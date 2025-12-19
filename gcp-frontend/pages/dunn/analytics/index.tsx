@@ -9,6 +9,7 @@ import SpkBreadcrumb from "@/shared/@spk-reusable-components/reusable-uielements
 import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
 import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
 import SpkTablescomponent from "@/shared/@spk-reusable-components/reusable-tables/tables-component";
+import SpkFlatpickr from "@/shared/@spk-reusable-components/reusable-plugins/spk-flatpicker";
 
 const Spkapexcharts = dynamic(
   () => import("@/shared/@spk-reusable-components/reusable-plugins/spk-apexcharts"),
@@ -22,9 +23,8 @@ const Spkapexcharts = dynamic(
 const API_BASE =
   (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/+$/, "") || "http://localhost:4000";
 
-// TEMP: pretend “today” is 2025-09-01 so we actually have data
-const ASSUMED_AS_OF = "2025-09-01";
-const ASSUMED_WEEK_NOTE = `Assuming today is ${ASSUMED_AS_OF}`;
+// Default assumption date (but user can change it)
+const DEFAULT_AS_OF = "2025-09-01";
 
 type StoresResponse = { brand: string; stores: string[] };
 type NumLike = number | string | null | undefined;
@@ -54,9 +54,7 @@ type DunnStore = { id: string; name: string };
 
 async function apiGet<T>(path: string): Promise<T> {
   const url = `${API_BASE}${path}`;
-  const res = await fetch(url, {
-    credentials: "include", // IMPORTANT: send session cookie
-  });
+  const res = await fetch(url, { credentials: "include" });
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -72,11 +70,11 @@ async function fetchDunnStores(): Promise<DunnStore[]> {
   return hasAll ? list : [{ id: "ALL", name: "All Stores" }, ...list];
 }
 
-async function fetchDunnDashboard(store: string, days = 7): Promise<DashboardResponse> {
+async function fetchDunnDashboard(store: string, days: number, asOf: string): Promise<DashboardResponse> {
   const qs = new URLSearchParams({
     store,
     days: String(days),
-    asOf: ASSUMED_AS_OF,
+    asOf,
   });
   return apiGet<DashboardResponse>(`/api/dunn/dashboard?${qs.toString()}`);
 }
@@ -91,10 +89,7 @@ function useRequireAuth() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/auth/me`, {
-          credentials: "include",
-        });
-
+        const res = await fetch(`${API_BASE}/api/auth/me`, { credentials: "include" });
         if (!res.ok) {
           router.replace("/");
           return;
@@ -125,8 +120,16 @@ function money(x: NumLike) {
   const n = num(x);
   const sign = n < 0 ? "-" : "";
   const v = Math.abs(n);
-  return `${sign}$${v.toFixed(2)}`;
+
+  // add commas + keep 2 decimals
+  const formatted = v.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+  return `${sign}$${formatted}`;
 }
+
 
 function shortMD(ymd: string) {
   const parts = ymd.split("-");
@@ -141,7 +144,6 @@ function weekdayFromYMD(ymd: string, style: "short" | "long" = "long") {
 }
 
 function weekdayIndexFromYMD(ymd: string): number {
-  // 0=Sun .. 6=Sat
   const [y, m, d] = ymd.split("-").map((x) => parseInt(x, 10));
   const dt = new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1));
   return dt.getUTCDay();
@@ -162,7 +164,16 @@ function pct(delta: number, base: number) {
   return (delta / base) * 100;
 }
 
+// IMPORTANT: format local date -> YYYY-MM-DD (avoid timezone shifting)
+function formatLocalYMD(d: Date): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 type TableMode = "exact" | "comparative";
+type CardMode = "week" | "day";
 
 type TableRow = {
   curDayName: string;
@@ -175,7 +186,7 @@ type TableRow = {
   pct: number | null;
 };
 
-const WEEKDAY_ORDER_SUN_START = [0, 1, 2, 3, 4, 5, 6] as const; // Sun..Sat
+const WEEKDAY_ORDER_SUN_START = [0, 1, 2, 3, 4, 5, 6] as const;
 
 const Sales = () => {
   const { checking } = useRequireAuth();
@@ -188,7 +199,12 @@ const Sales = () => {
   const [dash, setDash] = useState<DashboardResponse | null>(null);
 
   const [tableMode, setTableMode] = useState<TableMode>("exact");
+  const [cardMode, setCardMode] = useState<CardMode>("week");
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // user-editable assumed date
+  const [asOf, setAsOf] = useState<string>(DEFAULT_AS_OF);
+  const assumedNote = useMemo(() => `Assuming today is ${asOf}`, [asOf]);
 
   const selectedStore = useMemo(
     () => stores.find((s) => s.id === selectedStoreId) ?? { id: selectedStoreId, name: selectedStoreId },
@@ -205,7 +221,6 @@ const Sales = () => {
         setStores(s);
         setSelectedStoreId(s[0]?.id ?? "ALL");
       } catch (e: any) {
-        // If auth expired mid-flight, shove them out
         if (String(e?.message || "").includes("(401)")) router.replace("/");
         setErr(e?.message ?? "Failed to load stores");
       }
@@ -219,7 +234,7 @@ const Sales = () => {
       setLoading(true);
       setErr(null);
       try {
-        const d = await fetchDunnDashboard(selectedStoreId, 7);
+        const d = await fetchDunnDashboard(selectedStoreId, 7, asOf);
         setDash(d);
       } catch (e: any) {
         if (String(e?.message || "").includes("(401)")) {
@@ -232,23 +247,41 @@ const Sales = () => {
         setLoading(false);
       }
     })();
-  }, [checking, selectedStoreId, refreshKey, router]);
+  }, [checking, selectedStoreId, refreshKey, asOf, router]);
 
-  const totals = useMemo(() => {
-    const curOrders = num(dash?.current?.totals?.orders_count);
-    const lyOrders = num(dash?.last_year?.totals?.orders_count);
+  const curDaily = useMemo(() => (dash?.current?.daily ?? []) as DailyRow[], [dash]);
+  const lyDaily = useMemo(() => (dash?.last_year?.daily ?? []) as DailyRow[], [dash]);
 
-    const curNet = num(dash?.current?.totals?.net_sales);
-    const lyNet = num(dash?.last_year?.totals?.net_sales);
+  // "Day" cards = last day in the window
+  const cardDay = useMemo(() => {
+    const cur = curDaily.length ? curDaily[curDaily.length - 1] : null;
+    const ly = lyDaily.length ? lyDaily[lyDaily.length - 1] : null;
+    const label = cur?.day ? `${weekdayFromYMD(cur.day, "short")} ${cur.day}` : "—";
+    return { cur, ly, label };
+  }, [curDaily, lyDaily]);
+
+  const cardTotals = useMemo(() => {
+    const curSrc: Partial<Totals> | null =
+      cardMode === "week" ? dash?.current?.totals ?? null : (cardDay.cur as any);
+    const lySrc: Partial<Totals> | null =
+      cardMode === "week" ? dash?.last_year?.totals ?? null : (cardDay.ly as any);
+
+    const curOrders = num(curSrc?.orders_count);
+    const lyOrders = num(lySrc?.orders_count);
+
+    const curNet = num(curSrc?.net_sales);
+    const lyNet = num(lySrc?.net_sales);
 
     const deltaNet = curNet - lyNet;
     const netPct = pct(deltaNet, lyNet);
 
     return { curOrders, lyOrders, curNet, lyNet, deltaNet, netPct };
-  }, [dash]);
+  }, [dash, cardMode, cardDay]);
 
-  const curDaily = useMemo(() => (dash?.current?.daily ?? []) as DailyRow[], [dash]);
-  const lyDaily = useMemo(() => (dash?.last_year?.daily ?? []) as DailyRow[], [dash]);
+  const cardSubtitle = useMemo(() => {
+    if (cardMode === "week") return "This Week vs Same Week Last Year";
+    return `Day: ${cardDay.label} (vs last year window)`;
+  }, [cardMode, cardDay.label]);
 
   /** Chart */
   const chartOptions = useMemo(() => {
@@ -300,10 +333,8 @@ const Sales = () => {
       });
     }
 
-    // Comparative = align by weekday (Sun vs Sun, Mon vs Mon, ...)
     const curByWd = new Map<number, DailyRow>();
     const lyByWd = new Map<number, DailyRow>();
-
     for (const r of curDaily) curByWd.set(weekdayIndexFromYMD(r.day), r);
     for (const r of lyDaily) lyByWd.set(weekdayIndexFromYMD(r.day), r);
 
@@ -341,9 +372,18 @@ const Sales = () => {
   }, [curDaily, lyDaily, tableMode]);
 
   const tableModeLabel = tableMode === "exact" ? "Exact (same dates)" : "Comparative (match weekday)";
+  const cardModeLabel = cardMode === "week" ? "Week comparison" : "Day comparison";
 
-  // While checking auth, don’t render (avoids flicker)
+  // while checking auth, don’t render (avoids flicker)
   if (checking) return null;
+
+  // Flatpickr change handler (SpkFlatpickr wrappers vary; this is tolerant)
+  const handleAsOfChange = (val: any) => {
+    const d: Date | null =
+      Array.isArray(val) ? (val[0] instanceof Date ? val[0] : null) : val instanceof Date ? val : null;
+    if (!d) return;
+    setAsOf(formatLocalYMD(d));
+  };
 
   return (
     <Fragment>
@@ -363,13 +403,48 @@ const Sales = () => {
 
           <h1 className="page-title fw-medium fs-18 mb-0">Dunn Brothers — Sales</h1>
 
-          <div className="mt-2">
-            <span className="badge bg-warning-transparent">{ASSUMED_WEEK_NOTE}</span>
+          <div className="mt-2 d-flex align-items-center gap-2 flex-wrap">
+            <span className="badge bg-warning-transparent">{assumedNote}</span>
+            <span className="badge bg-light text-muted">{cardSubtitle}</span>
           </div>
         </div>
 
-        {/* Store selector */}
+        {/* Controls */}
         <div className="d-flex align-items-center gap-2 flex-wrap">
+          {/* ✅ As-of picker (same style as your dashboard template) */}
+          <div className="form-group">
+            <div className="input-group">
+              <div className="input-group-text bg-white border">
+                <i className="ri-calendar-line"></i>
+              </div>
+
+              <SpkFlatpickr
+                // forcing re-init when asOf changes helps some wrappers
+                key={asOf}
+                inputClass="form-control"
+                options={{
+                  mode: "single",
+                  dateFormat: "Y-m-d",
+                  defaultDate: asOf,
+                  // keep this if your data only exists up to DEFAULT_AS_OF:
+                  maxDate: formatLocalYMD(new Date()),
+                  allowInput: true,
+                }}
+                onfunChange={handleAsOfChange}
+                placeholder={asOf}
+              />
+
+              <SpkButton
+                Buttonvariant="light"
+                Customclass="btn btn-light"
+                onClickfunc={() => setAsOf(DEFAULT_AS_OF)}
+              >
+                Reset
+              </SpkButton>
+            </div>
+          </div>
+
+          {/* Store selector */}
           <div className="form-group">
             <select
               className="form-select"
@@ -385,6 +460,32 @@ const Sales = () => {
               ))}
             </select>
           </div>
+
+          {/* Card mode toggle */}
+          <SpkDropdown
+            toggleas="a"
+            Customtoggleclass="btn btn-light text-muted"
+            Toggletext={`Cards: ${cardModeLabel}`}
+          >
+            <Dropdown.Item
+              href="#!"
+              onClick={(e) => {
+                e.preventDefault();
+                setCardMode("week");
+              }}
+            >
+              Week comparison
+            </Dropdown.Item>
+            <Dropdown.Item
+              href="#!"
+              onClick={(e) => {
+                e.preventDefault();
+                setCardMode("day");
+              }}
+            >
+              Day comparison (last day in window)
+            </Dropdown.Item>
+          </SpkDropdown>
 
           <SpkButton
             Buttonvariant="white"
@@ -411,8 +512,10 @@ const Sales = () => {
                 <Card.Body>
                   <div className="d-flex align-items-start justify-content-between mb-2">
                     <div>
-                      <span className="d-block mb-1 text-muted">Net Sales (This Week)</span>
-                      <h5 className="mb-0 fw-medium">{money(totals.curNet)}</h5>
+                      <span className="d-block mb-1 text-muted">
+                        Net Sales ({cardMode === "week" ? "This Week" : "This Day"})
+                      </span>
+                      <h5 className="mb-0 fw-medium">{money(cardTotals.curNet)}</h5>
                       <span className="text-muted fs-11">{selectedStore?.name}</span>
                     </div>
                     <div className="avatar avatar-md bg-primary-transparent">
@@ -429,8 +532,10 @@ const Sales = () => {
                 <Card.Body>
                   <div className="d-flex align-items-start justify-content-between mb-2">
                     <div>
-                      <span className="d-block mb-1 text-muted">Net Sales (Last Year Same Week)</span>
-                      <h5 className="mb-0 fw-medium">{money(totals.lyNet)}</h5>
+                      <span className="d-block mb-1 text-muted">
+                        Net Sales ({cardMode === "week" ? "Last Year Same Week" : "Last Year Day"})
+                      </span>
+                      <h5 className="mb-0 fw-medium">{money(cardTotals.lyNet)}</h5>
                       <span className="text-muted fs-11">YoY benchmark</span>
                     </div>
                     <div className="avatar avatar-md bg-secondary-transparent">
@@ -448,9 +553,9 @@ const Sales = () => {
                   <div className="d-flex align-items-start justify-content-between mb-2">
                     <div>
                       <span className="d-block mb-1 text-muted">Δ Net Sales (YoY)</span>
-                      <h5 className="mb-0 fw-medium">{money(totals.deltaNet)}</h5>
+                      <h5 className="mb-0 fw-medium">{money(cardTotals.deltaNet)}</h5>
                       <span className="text-muted fs-11">
-                        {totals.netPct === null ? "—" : `${totals.netPct.toFixed(1)}%`}
+                        {cardTotals.netPct === null ? "—" : `${cardTotals.netPct.toFixed(1)}%`}
                       </span>
                     </div>
                     <div className="avatar avatar-md bg-success-transparent">
@@ -467,10 +572,14 @@ const Sales = () => {
                 <Card.Body>
                   <div className="d-flex align-items-start justify-content-between mb-2">
                     <div>
-                      <span className="d-block mb-1 text-muted">Total Orders (This Week)</span>
-                      <h5 className="mb-0 fw-medium">{Math.round(totals.curOrders).toLocaleString()}</h5>
+                      <span className="d-block mb-1 text-muted">
+                        Total Orders ({cardMode === "week" ? "This Week" : "This Day"})
+                      </span>
+                      <h5 className="mb-0 fw-medium">
+                        {Math.round(cardTotals.curOrders).toLocaleString()}
+                      </h5>
                       <span className="text-muted fs-11">
-                        Last year: {Math.round(totals.lyOrders).toLocaleString()}
+                        Last year: {Math.round(cardTotals.lyOrders).toLocaleString()}
                       </span>
                     </div>
                     <div className="avatar avatar-md bg-warning-transparent">
