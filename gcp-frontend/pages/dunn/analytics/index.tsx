@@ -1,5 +1,6 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import React, { Fragment, useEffect, useMemo, useState } from "react";
 import { Card, Col, Dropdown, Row } from "react-bootstrap";
 
@@ -18,11 +19,12 @@ const Spkapexcharts = dynamic(
  *  Dunn: API wiring (Neon-backed)
  *  ----------------------------- */
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/$/, "");
+const API_BASE =
+  (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/+$/, "") || "http://localhost:4000";
 
 // TEMP: pretend “today” is 2025-09-01 so we actually have data
 const ASSUMED_AS_OF = "2025-09-01";
-const ASSUMED_WEEK_NOTE = `Assuming today is ${ASSUMED_AS_OF} (data not available after Sep 2025)`;
+const ASSUMED_WEEK_NOTE = `Assuming today is ${ASSUMED_AS_OF}`;
 
 type StoresResponse = { brand: string; stores: string[] };
 type NumLike = number | string | null | undefined;
@@ -52,7 +54,10 @@ type DunnStore = { id: string; name: string };
 
 async function apiGet<T>(path: string): Promise<T> {
   const url = `${API_BASE}${path}`;
-  const res = await fetch(url);
+  const res = await fetch(url, {
+    credentials: "include", // IMPORTANT: send session cookie
+  });
+
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`GET ${path} failed (${res.status}): ${text || res.statusText}`);
@@ -74,6 +79,36 @@ async function fetchDunnDashboard(store: string, days = 7): Promise<DashboardRes
     asOf: ASSUMED_AS_OF,
   });
   return apiGet<DashboardResponse>(`/api/dunn/dashboard?${qs.toString()}`);
+}
+
+/** -----------------------------
+ *  Auth guard (redirect to / if session invalid)
+ *  ----------------------------- */
+function useRequireAuth() {
+  const router = useRouter();
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/auth/me`, {
+          credentials: "include",
+        });
+
+        if (!res.ok) {
+          router.replace("/");
+          return;
+        }
+      } catch {
+        router.replace("/");
+        return;
+      } finally {
+        setChecking(false);
+      }
+    })();
+  }, [router]);
+
+  return { checking };
 }
 
 /** helpers */
@@ -143,6 +178,9 @@ type TableRow = {
 const WEEKDAY_ORDER_SUN_START = [0, 1, 2, 3, 4, 5, 6] as const; // Sun..Sat
 
 const Sales = () => {
+  const { checking } = useRequireAuth();
+  const router = useRouter();
+
   const [stores, setStores] = useState<DunnStore[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>("ALL");
   const [loading, setLoading] = useState(false);
@@ -150,6 +188,7 @@ const Sales = () => {
   const [dash, setDash] = useState<DashboardResponse | null>(null);
 
   const [tableMode, setTableMode] = useState<TableMode>("exact");
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const selectedStore = useMemo(
     () => stores.find((s) => s.id === selectedStoreId) ?? { id: selectedStoreId, name: selectedStoreId },
@@ -157,6 +196,8 @@ const Sales = () => {
   );
 
   useEffect(() => {
+    if (checking) return;
+
     (async () => {
       try {
         setErr(null);
@@ -164,12 +205,16 @@ const Sales = () => {
         setStores(s);
         setSelectedStoreId(s[0]?.id ?? "ALL");
       } catch (e: any) {
+        // If auth expired mid-flight, shove them out
+        if (String(e?.message || "").includes("(401)")) router.replace("/");
         setErr(e?.message ?? "Failed to load stores");
       }
     })();
-  }, []);
+  }, [checking, router]);
 
   useEffect(() => {
+    if (checking) return;
+
     (async () => {
       setLoading(true);
       setErr(null);
@@ -177,13 +222,17 @@ const Sales = () => {
         const d = await fetchDunnDashboard(selectedStoreId, 7);
         setDash(d);
       } catch (e: any) {
+        if (String(e?.message || "").includes("(401)")) {
+          router.replace("/");
+          return;
+        }
         setErr(e?.message ?? "Failed to load dashboard");
         setDash(null);
       } finally {
         setLoading(false);
       }
     })();
-  }, [selectedStoreId]);
+  }, [checking, selectedStoreId, refreshKey, router]);
 
   const totals = useMemo(() => {
     const curOrders = num(dash?.current?.totals?.orders_count);
@@ -227,7 +276,6 @@ const Sales = () => {
   const tableRows: TableRow[] = useMemo(() => {
     if (!curDaily.length) return [];
 
-    // Exact = row i vs row i (what you already have)
     if (tableMode === "exact") {
       return curDaily.map((cur, i) => {
         const ly = lyDaily[i];
@@ -253,7 +301,6 @@ const Sales = () => {
     }
 
     // Comparative = align by weekday (Sun vs Sun, Mon vs Mon, ...)
-    // Build weekday -> row maps for both years, then output in Sunday-start order.
     const curByWd = new Map<number, DailyRow>();
     const lyByWd = new Map<number, DailyRow>();
 
@@ -274,10 +321,8 @@ const Sales = () => {
       const delta = curNet - lyNet;
       const p = pct(delta, lyNet);
 
-      // Use the weekday name from the number so it’s stable even if a date is missing
       const wdName = (() => {
-        // Make a stable date whose weekday matches `wd` (2023-01-01 is Sunday)
-        const base = new Date(Date.UTC(2023, 0, 1 + wd));
+        const base = new Date(Date.UTC(2023, 0, 1 + wd)); // 2023-01-01 is Sunday
         return base.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
       })();
 
@@ -295,8 +340,10 @@ const Sales = () => {
     return rows;
   }, [curDaily, lyDaily, tableMode]);
 
-  const tableModeLabel =
-    tableMode === "exact" ? "Exact (same dates)" : "Comparative (match weekday)";
+  const tableModeLabel = tableMode === "exact" ? "Exact (same dates)" : "Comparative (match weekday)";
+
+  // While checking auth, don’t render (avoids flicker)
+  if (checking) return null;
 
   return (
     <Fragment>
@@ -318,11 +365,6 @@ const Sales = () => {
 
           <div className="mt-2">
             <span className="badge bg-warning-transparent">{ASSUMED_WEEK_NOTE}</span>
-            {dash?.range ? (
-              <span className="badge bg-light text-muted ms-2">
-                API range: {dash.range.start} → {dash.range.end}
-              </span>
-            ) : null}
           </div>
         </div>
 
@@ -344,7 +386,11 @@ const Sales = () => {
             </select>
           </div>
 
-          <SpkButton Buttonvariant="white" Customclass="d-flex align-items-center">
+          <SpkButton
+            Buttonvariant="white"
+            Customclass="d-flex align-items-center"
+            onClickfunc={() => setRefreshKey((k) => k + 1)}
+          >
             {loading ? "Refreshing…" : "Refresh"}
           </SpkButton>
         </div>
@@ -423,7 +469,9 @@ const Sales = () => {
                     <div>
                       <span className="d-block mb-1 text-muted">Total Orders (This Week)</span>
                       <h5 className="mb-0 fw-medium">{Math.round(totals.curOrders).toLocaleString()}</h5>
-                      <span className="text-muted fs-11">Last year: {Math.round(totals.lyOrders).toLocaleString()}</span>
+                      <span className="text-muted fs-11">
+                        Last year: {Math.round(totals.lyOrders).toLocaleString()}
+                      </span>
                     </div>
                     <div className="avatar avatar-md bg-warning-transparent">
                       <i className="ti ti-receipt-2 fs-5"></i>
