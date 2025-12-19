@@ -30,8 +30,12 @@ const page = () => {
     setError("");
   };
 
-  const API_BASE =
-    process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "") || "http://localhost:4000";
+    const API_BASE_RAW = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+    const API_BASE = API_BASE_RAW.replace(/\/+$/, "");
+
+    if (!API_BASE && process.env.NODE_ENV === "production") {
+        throw new Error("NEXT_PUBLIC_API_BASE_URL is missing in production build");
+    }
 
   // If already logged in, redirect immediately
   useEffect(() => {
