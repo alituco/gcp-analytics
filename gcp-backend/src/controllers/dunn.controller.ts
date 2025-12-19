@@ -1,8 +1,39 @@
 import type { Request, Response } from "express";
-import { pool } from "../config/db"; 
+import { pool } from "../config/db";
 
-type DailyRow = {
-  day: string; // YYYY-MM-DD
+export function hello(_req: Request, res: Response) {
+  res.status(200).send("hello from dunn backend!");
+}
+
+function isYMD(s: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(s);
+}
+
+function toUtcDate(ymd: string): Date {
+  const [y, m, d] = ymd.split("-").map((x) => parseInt(x, 10));
+  return new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1));
+}
+
+function toYMD(d: Date): string {
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function addDaysUTC(d: Date, deltaDays: number): Date {
+  const out = new Date(d);
+  out.setUTCDate(out.getUTCDate() + deltaDays);
+  return out;
+}
+
+function addYearsUTC(d: Date, deltaYears: number): Date {
+  const out = new Date(d);
+  out.setUTCFullYear(out.getUTCFullYear() + deltaYears);
+  return out;
+}
+
+type Totals = {
   orders_count: number;
   net_sales: number;
   taxes: number;
@@ -11,147 +42,121 @@ type DailyRow = {
   tips: number;
 };
 
-function num(v: any): number {
-  const n = typeof v === "string" ? Number(v) : Number(v ?? 0);
-  return Number.isFinite(n) ? n : 0;
-}
-
-function isoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
-function addDays(d: Date, delta: number): Date {
-  const x = new Date(d);
-  x.setUTCDate(x.getUTCDate() + delta);
-  return x;
-}
-
-function addYears(d: Date, delta: number): Date {
-  const x = new Date(d);
-  x.setUTCFullYear(x.getUTCFullYear() + delta);
-  return x;
-}
-
-function totals(rows: DailyRow[]) {
-  return rows.reduce(
-    (a, r) => {
-      a.orders_count += r.orders_count;
-      a.net_sales += r.net_sales;
-      a.taxes += r.taxes;
-      a.discounts += r.discounts;
-      a.gross_sales += r.gross_sales;
-      a.tips += r.tips;
-      return a;
-    },
-    { orders_count: 0, net_sales: 0, taxes: 0, discounts: 0, gross_sales: 0, tips: 0 }
-  );
-}
-
-async function fetchDailyRange(params: {
-  brand: string;
-  storeName: string | null; // null => all stores
-  startDay: string; // YYYY-MM-DD
-  endDay: string;   // YYYY-MM-DD
-}): Promise<DailyRow[]> {
+export async function listStores(_req: Request, res: Response) {
+  const brand = "dunn_brothers";
   const { rows } = await pool.query(
     `
+    SELECT DISTINCT store_name
+    FROM daily_store_metrics
+    WHERE brand = $1
+      AND store_name IS NOT NULL
+    ORDER BY store_name ASC
+    `,
+    [brand]
+  );
+
+  res.json({
+    brand,
+    stores: ["ALL", ...rows.map((r) => r.store_name)],
+  });
+}
+
+export async function getDashboard(req: Request, res: Response) {
+  const brand = "dunn_brothers";
+  const store = String(req.query.store ?? "ALL");
+  const days = Math.max(1, Math.min(60, parseInt(String(req.query.days ?? "7"), 10) || 7));
+
+  // NEW: pretend “today” is whatever asOf says (YYYY-MM-DD)
+  const asOfRaw = req.query.asOf ? String(req.query.asOf) : null;
+  const endDateUTC = asOfRaw && isYMD(asOfRaw) ? toUtcDate(asOfRaw) : new Date(); // fallback
+  const end = toYMD(endDateUTC);
+
+  // inclusive range = (days) ending at `end`
+  const startDateUTC = addDaysUTC(endDateUTC, -(days - 1));
+  const start = toYMD(startDateUTC);
+
+  const endLY = toYMD(addYearsUTC(endDateUTC, -1));
+  const startLY = toYMD(addYearsUTC(startDateUTC, -1));
+
+  const storeFilterSql = store === "ALL" ? "" : " AND store_name = $4 ";
+
+  // current daily
+  const curDailyParams: any[] = [brand, start, end];
+  if (store !== "ALL") curDailyParams.push(store);
+
+  const curDailySql = `
     SELECT
       day::text AS day,
       SUM(orders_count)::int AS orders_count,
-      SUM(net_sales)   AS net_sales,
-      SUM(taxes)       AS taxes,
-      SUM(discounts)   AS discounts,
-      SUM(gross_sales) AS gross_sales,
-      SUM(tips)        AS tips
+      SUM(net_sales)::float8 AS net_sales,
+      SUM(taxes)::float8 AS taxes,
+      SUM(discounts)::float8 AS discounts,
+      SUM(gross_sales)::float8 AS gross_sales,
+      SUM(tips)::float8 AS tips
     FROM daily_store_metrics
     WHERE brand = $1
       AND day BETWEEN $2::date AND $3::date
-      AND ($4::text IS NULL OR store_name = $4)
+      ${storeFilterSql}
     GROUP BY day
-    ORDER BY day;
-    `,
-    [params.brand, params.startDay, params.endDay, params.storeName]
-  );
+    ORDER BY day ASC
+  `;
 
-  return rows.map((r: any) => ({
-    day: String(r.day),
-    orders_count: Number(r.orders_count ?? 0),
-    net_sales: num(r.net_sales),
-    taxes: num(r.taxes),
-    discounts: num(r.discounts),
-    gross_sales: num(r.gross_sales),
-    tips: num(r.tips),
-  }));
-}
+  const lyDailyParams: any[] = [brand, startLY, endLY];
+  if (store !== "ALL") lyDailyParams.push(store);
 
+  const lyDailySql = `
+    SELECT
+      day::text AS day,
+      SUM(orders_count)::int AS orders_count,
+      SUM(net_sales)::float8 AS net_sales,
+      SUM(taxes)::float8 AS taxes,
+      SUM(discounts)::float8 AS discounts,
+      SUM(gross_sales)::float8 AS gross_sales,
+      SUM(tips)::float8 AS tips
+    FROM daily_store_metrics
+    WHERE brand = $1
+      AND day BETWEEN $2::date AND $3::date
+      ${storeFilterSql}
+    GROUP BY day
+    ORDER BY day ASC
+  `;
 
+  const [curDaily, lyDaily] = await Promise.all([
+    pool.query(curDailySql, curDailyParams),
+    pool.query(lyDailySql, lyDailyParams),
+  ]);
 
+  const sumTotals = (rows: any[]): Totals => {
+    const t: Totals = { orders_count: 0, net_sales: 0, taxes: 0, discounts: 0, gross_sales: 0, tips: 0 };
+    for (const r of rows) {
+      t.orders_count += Number(r.orders_count ?? 0);
+      t.net_sales += Number(r.net_sales ?? 0);
+      t.taxes += Number(r.taxes ?? 0);
+      t.discounts += Number(r.discounts ?? 0);
+      t.gross_sales += Number(r.gross_sales ?? 0);
+      t.tips += Number(r.tips ?? 0);
+    }
+    // round cents
+    t.net_sales = Math.round(t.net_sales * 100) / 100;
+    t.taxes = Math.round(t.taxes * 100) / 100;
+    t.discounts = Math.round(t.discounts * 100) / 100;
+    t.gross_sales = Math.round(t.gross_sales * 100) / 100;
+    t.tips = Math.round(t.tips * 100) / 100;
+    return t;
+  };
 
+  const curTotals = sumTotals(curDaily.rows);
+  const lyTotals = sumTotals(lyDaily.rows);
 
-export function hello(_req: Request, res: Response) {
-  res.status(200).send("hello from dunn backend!");
-}
+  const deltaNet = curTotals.net_sales - lyTotals.net_sales;
+  const pct = lyTotals.net_sales === 0 ? null : (deltaNet / lyTotals.net_sales) * 100;
 
-export async function listStores(_req: Request, res: Response) {
-  try {
-    const brand = "dunn_brothers";
-
-    const { rows } = await pool.query(
-      `
-      SELECT DISTINCT store_name
-      FROM daily_store_metrics
-      WHERE brand = $1
-      ORDER BY store_name;
-      `,
-      [brand]
-    );
-
-    const stores = rows.map((r: any) => String(r.store_name));
-
-    res.status(200).json({ brand, stores: ["ALL", ...stores] });
-  } catch (e: any) {
-    console.error(e);
-    res.status(500).json({ error: "Failed to load stores" });
-  }
-}
-
-export async function dashboard(req: Request, res: Response) {
-  try {
-    const brand = "dunn_brothers";
-
-    const storeParam = typeof req.query.store === "string" ? req.query.store.trim() : "ALL";
-    const daysParam = typeof req.query.days === "string" ? Number(req.query.days) : 7;
-
-    const days = Number.isFinite(daysParam) ? Math.min(Math.max(daysParam, 1), 31) : 7;
-    const storeName = storeParam.toUpperCase() === "ALL" ? null : storeParam;
-
-    const end = new Date();
-    const start = addDays(end, -(days - 1));
-
-    const lyStart = addYears(start, -1);
-    const lyEnd = addYears(end, -1);
-
-    const [curDaily, lyDaily] = await Promise.all([
-      fetchDailyRange({ brand, storeName, startDay: isoDate(start), endDay: isoDate(end) }),
-      fetchDailyRange({ brand, storeName, startDay: isoDate(lyStart), endDay: isoDate(lyEnd) }),
-    ]);
-
-    const curTotals = totals(curDaily);
-    const lyTotals = totals(lyDaily);
-
-    const deltaNet = curTotals.net_sales - lyTotals.net_sales;
-    const pctNet = lyTotals.net_sales === 0 ? null : (deltaNet / lyTotals.net_sales) * 100;
-
-    res.status(200).json({
-      brand,
-      store: storeName ?? "ALL",
-      range: { start: isoDate(start), end: isoDate(end), days },
-      current: { daily: curDaily, totals: curTotals },
-      last_year: { daily: lyDaily, totals: lyTotals },
-      delta: { net_sales: deltaNet, net_sales_pct: pctNet },
-    });
-  } catch (e: any) {
-    console.error(e);
-    res.status(500).json({ error: "Failed to load dashboard" });
-  }
+  res.json({
+    brand,
+    store,
+    range: { start, end, days },
+    current: { daily: curDaily.rows, totals: curTotals },
+    last_year: { daily: lyDaily.rows, totals: lyTotals },
+    delta: { net_sales: deltaNet, net_sales_pct: pct },
+  });
 }

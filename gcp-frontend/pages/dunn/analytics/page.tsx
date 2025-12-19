@@ -1,154 +1,155 @@
-const Spkapexcharts = dynamic(() => import('@/shared/@spk-reusable-components/reusable-plugins/spk-apexcharts'), { ssr: false });
-import Spkcardscomponent from "@/shared/@spk-reusable-components/reusable-dashboards/spk-cards";
-import SpkCountrycard from "@/shared/@spk-reusable-components/reusable-dashboards/spk-countrycard";
-import SpkActivityCard from "@/shared/@spk-reusable-components/reusable-dashboards/spk-recentacticvecard";
-import SpkFlatpickr from "@/shared/@spk-reusable-components/reusable-plugins/spk-flatpicker";
-import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
-import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
-import SpkBreadcrumb from "@/shared/@spk-reusable-components/reusable-uielements/spk-breadcrumb";
-import SpkBadge from "@/shared/@spk-reusable-components/reusable-uielements/spk-badge";
-import SpkTablescomponent from "@/shared/@spk-reusable-components/reusable-tables/tables-component";
-import {
-  Cardsdata,
-  Countrydata,
-  Graph2options,
-  Graph2series,
-  Graph3options,
-  Graph3series,
-  Graph4options,
-  Graph4series,
-  Graph5options,
-  Graph5series,
-  Graphoptions,
-  Graphseries,
-  Latestdata,
-  Overoptions,
-  Overseries,
-  Recentorders,
-  Saleoptions,
-  Saleseries,
-  Sellingdata,
-  Staticoptions,
-  Staticseries,
-  activityData
-} from "@/shared/data/dashboard/salesdata";
-import Seo from "@/shared/layouts-components/seo/seo";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import React, { Fragment, useEffect, useMemo, useState } from "react";
-import { Card, Col, Dropdown, ProgressBar, Row } from "react-bootstrap";
+import { Card, Col, Dropdown, Row } from "react-bootstrap";
+
+import Seo from "@/shared/layouts-components/seo/seo";
+import SpkBreadcrumb from "@/shared/@spk-reusable-components/reusable-uielements/spk-breadcrumb";
+import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
+import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
+import SpkTablescomponent from "@/shared/@spk-reusable-components/reusable-tables/tables-component";
+
+const Spkapexcharts = dynamic(
+  () => import("@/shared/@spk-reusable-components/reusable-plugins/spk-apexcharts"),
+  { ssr: false }
+);
 
 /** -----------------------------
- *  Dunn: placeholder store + data (backend-ready)
+ *  Dunn: API wiring (Neon-backed)
  *  ----------------------------- */
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/$/, "");
+
+// TEMP: pretend “today” is 2025-09-01 so we actually have data
+const ASSUMED_AS_OF = "2025-09-01";
+const ASSUMED_WEEK_NOTE = `Assuming today is ${ASSUMED_AS_OF} (data not available after Sep 2025)`;
+
+type StoresResponse = { brand: string; stores: string[] };
+type NumLike = number | string | null | undefined;
+
+type DailyRow = {
+  day: string; // YYYY-MM-DD
+  orders_count: NumLike;
+  net_sales: NumLike;
+  taxes: NumLike;
+  discounts: NumLike;
+  gross_sales: NumLike;
+  tips: NumLike;
+};
+
+type Totals = Omit<DailyRow, "day">;
+
+type DashboardResponse = {
+  brand: string;
+  store: string;
+  range: { start: string; end: string; days: number };
+  current: { daily: DailyRow[]; totals: Totals };
+  last_year: { daily: DailyRow[]; totals: Totals };
+  delta: { net_sales: NumLike; net_sales_pct: NumLike | null };
+};
+
 type DunnStore = { id: string; name: string };
-type DayPoint = { date: string; netSales: number };
+
+async function apiGet<T>(path: string): Promise<T> {
+  const url = `${API_BASE}${path}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`GET ${path} failed (${res.status}): ${text || res.statusText}`);
+  }
+  return (await res.json()) as T;
+}
 
 async function fetchDunnStores(): Promise<DunnStore[]> {
-  // TODO: replace with backend:
-  // const res = await fetch("/api/dunn/stores"); return await res.json();
-  return [
-    { id: "ALL", name: "All Stores" },
-    { id: "217", name: "217 Burlington" },
-    { id: "051", name: "051 Stillwater" },
-    { id: "023", name: "023 Elk River" },
-    { id: "186", name: "186 Bettendorf" },
-  ];
+  const payload = await apiGet<StoresResponse>("/api/dunn/stores");
+  const list = payload.stores.map((s) => ({ id: s, name: s }));
+  const hasAll = list.some((x) => x.id === "ALL");
+  return hasAll ? list : [{ id: "ALL", name: "All Stores" }, ...list];
 }
 
-async function fetchNetSalesLast7Days(storeId: string): Promise<DayPoint[]> {
-  // TODO: replace with backend:
-  // const res = await fetch(`/api/dunn/net-sales?storeId=${storeId}&days=7`);
-  // return await res.json();
-
-  const days = lastNDaysYMD(7);
-  return days.map((d, i) => ({ date: d, netSales: mockNetSales(`${storeId}:cur`, i) }));
-}
-
-async function fetchNetSalesSameWeekLastYear(storeId: string): Promise<DayPoint[]> {
-  // TODO: replace with backend:
-  // const res = await fetch(`/api/dunn/net-sales?storeId=${storeId}&days=7&compare=lastYearSameWeek`);
-  // return await res.json();
-
-  const cur = lastNDaysYMD(7);
-  const ly = cur.map((d) => shiftYMDByYears(d, -1));
-  return ly.map((d, i) => ({ date: d, netSales: mockNetSales(`${storeId}:ly`, i) }));
+async function fetchDunnDashboard(store: string, days = 7): Promise<DashboardResponse> {
+  const qs = new URLSearchParams({
+    store,
+    days: String(days),
+    asOf: ASSUMED_AS_OF,
+  });
+  return apiGet<DashboardResponse>(`/api/dunn/dashboard?${qs.toString()}`);
 }
 
 /** helpers */
-function lastNDaysYMD(n: number): string[] {
-  const out: string[] = [];
-  const now = new Date();
-  for (let i = n - 1; i >= 0; i--) {
-    const d = new Date(now);
-    d.setDate(now.getDate() - i);
-    out.push(toYMD(d));
+function num(x: NumLike): number {
+  if (typeof x === "number") return Number.isFinite(x) ? x : 0;
+  if (typeof x === "string") {
+    const n = parseFloat(x);
+    return Number.isFinite(n) ? n : 0;
   }
-  return out;
+  return 0;
 }
-function toYMD(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-function fromYMD(ymd: string): Date {
-  const [y, m, d] = ymd.split("-").map((x) => parseInt(x, 10));
-  return new Date(y, (m ?? 1) - 1, d ?? 1);
-}
-function shiftYMDByYears(ymd: string, yearsDelta: number): string {
-  const d = fromYMD(ymd);
-  d.setFullYear(d.getFullYear() + yearsDelta);
-  return toYMD(d);
-}
-function sum(nums: number[]) {
-  return nums.reduce((a, b) => a + b, 0);
-}
-function money(x: number) {
-  const sign = x < 0 ? "-" : "";
-  const v = Math.abs(x);
+
+function money(x: NumLike) {
+  const n = num(x);
+  const sign = n < 0 ? "-" : "";
+  const v = Math.abs(n);
   return `${sign}$${v.toFixed(2)}`;
 }
+
 function shortMD(ymd: string) {
-  // YYYY-MM-DD -> MM/DD
   const parts = ymd.split("-");
   if (parts.length !== 3) return ymd;
   return `${parts[1]}/${parts[2]}`;
 }
-// deterministic mock
-function hashToUnit(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return ((h >>> 0) % 10000) / 10000;
+
+function weekdayFromYMD(ymd: string, style: "short" | "long" = "long") {
+  const [y, m, d] = ymd.split("-").map((x) => parseInt(x, 10));
+  const dt = new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1));
+  return dt.toLocaleDateString("en-US", { weekday: style, timeZone: "UTC" });
 }
-function mockNetSales(seed: string, idx: number): number {
-  const base = hashToUnit(seed) * 900 + 300; // 300..1200
-  const wave = Math.sin((idx + 1) * 1.05) * 140;
-  const noise = (hashToUnit(`${seed}:${idx}`) - 0.5) * 90;
-  return Math.max(0, Math.round((base + wave + noise) * 100) / 100);
+
+function weekdayIndexFromYMD(ymd: string): number {
+  // 0=Sun .. 6=Sat
+  const [y, m, d] = ymd.split("-").map((x) => parseInt(x, 10));
+  const dt = new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1));
+  return dt.getUTCDay();
 }
+
+function shiftYMDByYears(ymd: string, yearsDelta: number): string {
+  const [y, m, d] = ymd.split("-").map((x) => parseInt(x, 10));
+  const dt = new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1));
+  dt.setUTCFullYear(dt.getUTCFullYear() + yearsDelta);
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function pct(delta: number, base: number) {
+  if (!base) return null;
+  return (delta / base) * 100;
+}
+
+type TableMode = "exact" | "comparative";
+
+type TableRow = {
+  curDayName: string;
+  curDate: string;
+  curNet: number;
+  lyDayName: string;
+  lyDate: string;
+  lyNet: number;
+  delta: number;
+  pct: number | null;
+};
+
+const WEEKDAY_ORDER_SUN_START = [0, 1, 2, 3, 4, 5, 6] as const; // Sun..Sat
 
 const Sales = () => {
-  const [_startDate, setStartDate] = useState(new Date());
-  const handleDateChange = (date: Date | null) => {
-    if (date) setStartDate(date);
-  };
-
-  const [data, allData] = useState(Recentorders);
-  const handleRemove = (id: number) => {
-    const list = data.filter((idx) => idx.id !== id);
-    allData(list);
-  };
-
-  /** Dunn state */
   const [stores, setStores] = useState<DunnStore[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>("ALL");
-  const [loadingDunn, setLoadingDunn] = useState(false);
-  const [dunnCur, setDunnCur] = useState<DayPoint[]>([]);
-  const [dunnLy, setDunnLy] = useState<DayPoint[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [dash, setDash] = useState<DashboardResponse | null>(null);
+
+  const [tableMode, setTableMode] = useState<TableMode>("exact");
 
   const selectedStore = useMemo(
     () => stores.find((s) => s.id === selectedStoreId) ?? { id: selectedStoreId, name: selectedStoreId },
@@ -157,39 +158,52 @@ const Sales = () => {
 
   useEffect(() => {
     (async () => {
-      const s = await fetchDunnStores();
-      setStores(s);
-      setSelectedStoreId(s[0]?.id ?? "ALL");
+      try {
+        setErr(null);
+        const s = await fetchDunnStores();
+        setStores(s);
+        setSelectedStoreId(s[0]?.id ?? "ALL");
+      } catch (e: any) {
+        setErr(e?.message ?? "Failed to load stores");
+      }
     })();
   }, []);
 
   useEffect(() => {
     (async () => {
-      setLoadingDunn(true);
+      setLoading(true);
+      setErr(null);
       try {
-        const [cur, ly] = await Promise.all([
-          fetchNetSalesLast7Days(selectedStoreId),
-          fetchNetSalesSameWeekLastYear(selectedStoreId),
-        ]);
-        setDunnCur(cur);
-        setDunnLy(ly);
+        const d = await fetchDunnDashboard(selectedStoreId, 7);
+        setDash(d);
+      } catch (e: any) {
+        setErr(e?.message ?? "Failed to load dashboard");
+        setDash(null);
       } finally {
-        setLoadingDunn(false);
+        setLoading(false);
       }
     })();
   }, [selectedStoreId]);
 
-  const dunnSummary = useMemo(() => {
-    const curTotal = sum(dunnCur.map((p) => p.netSales));
-    const lyTotal = sum(dunnLy.map((p) => p.netSales));
-    const delta = curTotal - lyTotal;
-    const pct = lyTotal === 0 ? null : (delta / lyTotal) * 100;
-    return { curTotal, lyTotal, delta, pct };
-  }, [dunnCur, dunnLy]);
+  const totals = useMemo(() => {
+    const curOrders = num(dash?.current?.totals?.orders_count);
+    const lyOrders = num(dash?.last_year?.totals?.orders_count);
 
-  /** Apex chart for Dunn (space for graph now, data mocked until backend) */
-  const dunnChartOptions = useMemo(() => {
-    const categories = dunnCur.map((p) => shortMD(p.date));
+    const curNet = num(dash?.current?.totals?.net_sales);
+    const lyNet = num(dash?.last_year?.totals?.net_sales);
+
+    const deltaNet = curNet - lyNet;
+    const netPct = pct(deltaNet, lyNet);
+
+    return { curOrders, lyOrders, curNet, lyNet, deltaNet, netPct };
+  }, [dash]);
+
+  const curDaily = useMemo(() => (dash?.current?.daily ?? []) as DailyRow[], [dash]);
+  const lyDaily = useMemo(() => (dash?.last_year?.daily ?? []) as DailyRow[], [dash]);
+
+  /** Chart */
+  const chartOptions = useMemo(() => {
+    const categories = curDaily.map((r) => shortMD(r.day));
     return {
       chart: { type: "line", toolbar: { show: false } },
       stroke: { width: 3, curve: "smooth" },
@@ -200,19 +214,95 @@ const Sales = () => {
       grid: { strokeDashArray: 4 },
       tooltip: { y: { formatter: (val: number) => money(val) } },
     };
-  }, [dunnCur]);
+  }, [curDaily]);
 
-  const dunnChartSeries = useMemo(() => {
+  const chartSeries = useMemo(() => {
     return [
-      { name: "Last 7 Days", data: dunnCur.map((p) => p.netSales) },
-      { name: "Last Year Same Week", data: dunnLy.map((p) => p.netSales) },
+      { name: "This Year (7 days)", data: curDaily.map((r) => num(r.net_sales)) },
+      { name: "Last Year (same week)", data: lyDaily.map((r) => num(r.net_sales)) },
     ];
-  }, [dunnCur, dunnLy]);
+  }, [curDaily, lyDaily]);
+
+  /** Table rows */
+  const tableRows: TableRow[] = useMemo(() => {
+    if (!curDaily.length) return [];
+
+    // Exact = row i vs row i (what you already have)
+    if (tableMode === "exact") {
+      return curDaily.map((cur, i) => {
+        const ly = lyDaily[i];
+        const lyDate = ly?.day ?? shiftYMDByYears(cur.day, -1);
+
+        const curNet = num(cur.net_sales);
+        const lyNet = ly ? num(ly.net_sales) : 0;
+
+        const delta = curNet - lyNet;
+        const p = pct(delta, lyNet);
+
+        return {
+          curDayName: weekdayFromYMD(cur.day, "long"),
+          curDate: cur.day,
+          curNet,
+          lyDayName: weekdayFromYMD(lyDate, "long"),
+          lyDate,
+          lyNet,
+          delta,
+          pct: p,
+        };
+      });
+    }
+
+    // Comparative = align by weekday (Sun vs Sun, Mon vs Mon, ...)
+    // Build weekday -> row maps for both years, then output in Sunday-start order.
+    const curByWd = new Map<number, DailyRow>();
+    const lyByWd = new Map<number, DailyRow>();
+
+    for (const r of curDaily) curByWd.set(weekdayIndexFromYMD(r.day), r);
+    for (const r of lyDaily) lyByWd.set(weekdayIndexFromYMD(r.day), r);
+
+    const rows: TableRow[] = [];
+    for (const wd of WEEKDAY_ORDER_SUN_START) {
+      const cur = curByWd.get(wd);
+      const ly = lyByWd.get(wd);
+
+      const curDate = cur?.day ?? "—";
+      const lyDate = ly?.day ?? "—";
+
+      const curNet = cur ? num(cur.net_sales) : 0;
+      const lyNet = ly ? num(ly.net_sales) : 0;
+
+      const delta = curNet - lyNet;
+      const p = pct(delta, lyNet);
+
+      // Use the weekday name from the number so it’s stable even if a date is missing
+      const wdName = (() => {
+        // Make a stable date whose weekday matches `wd` (2023-01-01 is Sunday)
+        const base = new Date(Date.UTC(2023, 0, 1 + wd));
+        return base.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+      })();
+
+      rows.push({
+        curDayName: wdName,
+        curDate,
+        curNet,
+        lyDayName: wdName,
+        lyDate,
+        lyNet,
+        delta,
+        pct: p,
+      });
+    }
+    return rows;
+  }, [curDaily, lyDaily, tableMode]);
+
+  const tableModeLabel =
+    tableMode === "exact" ? "Exact (same dates)" : "Comparative (match weekday)";
 
   return (
     <Fragment>
       <Seo title="Dashboards-Sales" />
 
+      {/* Header */}
       <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2">
         <div>
           <SpkBreadcrumb Customclass="mb-1">
@@ -223,74 +313,67 @@ const Sales = () => {
               Sales
             </li>
           </SpkBreadcrumb>
-          <h1 className="page-title fw-medium fs-18 mb-0">Sales Dashboard</h1>
+
+          <h1 className="page-title fw-medium fs-18 mb-0">Dunn Brothers — Sales</h1>
+
+          <div className="mt-2">
+            <span className="badge bg-warning-transparent">{ASSUMED_WEEK_NOTE}</span>
+            {dash?.range ? (
+              <span className="badge bg-light text-muted ms-2">
+                API range: {dash.range.start} → {dash.range.end}
+              </span>
+            ) : null}
+          </div>
         </div>
 
-        <div className="d-flex sales-picker align-items-center gap-2 flex-wrap">
-          {/* Store selector (placeholder but backend-ready) */}
+        {/* Store selector */}
+        <div className="d-flex align-items-center gap-2 flex-wrap">
           <div className="form-group">
             <select
               className="form-select"
               value={selectedStoreId}
               onChange={(e) => setSelectedStoreId(e.target.value)}
-              style={{ minWidth: 220 }}
+              style={{ minWidth: 260 }}
+              disabled={stores.length === 0}
             >
               {stores.map((s) => (
                 <option key={s.id} value={s.id}>
-                  Dunn — {s.name}
+                  {s.name}
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="form-group">
-            <div className="input-group">
-              <div className="input-group-text bg-white border">
-                {" "}
-                <i className="ri-calendar-line"></i>{" "}
-              </div>
-              <SpkFlatpickr
-                inputClass="form-control"
-                options={{ mode: "range", dateFormat: "Y-m-d" }}
-                onfunChange={handleDateChange}
-                placeholder={["2016-10-10", "2016-10-20"]}
-              />
-            </div>
-          </div>
-
-          <div className="btn-list">
-            <SpkButton Buttonvariant="white">
-              <i className="ri-filter-3-line align-middle me-1 lh-1"></i> Filter
-            </SpkButton>
-            <SpkButton Buttonvariant="primary" Customclass="me-0">
-              <i className="ri-share-forward-line me-1"></i> Share
-            </SpkButton>
-          </div>
+          <SpkButton Buttonvariant="white" Customclass="d-flex align-items-center">
+            {loading ? "Refreshing…" : "Refresh"}
+          </SpkButton>
         </div>
       </div>
-      {/* <!-- End::page-header --> */}
 
-      {/* <!-- Start:: row-1 --> */}
+      {/* Content */}
       <Row>
         <Col xl={12}>
+          {err ? (
+            <div className="mb-3">
+              <span className="badge bg-danger-transparent">{err}</span>
+            </div>
+          ) : null}
+
           <Row>
-            {/* Replace the generic Cardsdata cards with Dunn weekly cards */}
             <Col xxl={3} xl={6}>
               <Card className="custom-card overflow-hidden main-content-card">
                 <Card.Body>
                   <div className="d-flex align-items-start justify-content-between mb-2">
                     <div>
-                      <span className="d-block mb-1 text-muted">Net Sales (Last 7 Days)</span>
-                      <h5 className="mb-0 fw-medium">{money(dunnSummary.curTotal)}</h5>
+                      <span className="d-block mb-1 text-muted">Net Sales (This Week)</span>
+                      <h5 className="mb-0 fw-medium">{money(totals.curNet)}</h5>
                       <span className="text-muted fs-11">{selectedStore?.name}</span>
                     </div>
                     <div className="avatar avatar-md bg-primary-transparent">
                       <i className="ti ti-cash fs-5"></i>
                     </div>
                   </div>
-                  <span className="text-muted fs-12">
-                    {loadingDunn ? "Loading…" : "Mocked until backend is ready"}
-                  </span>
+                  <span className="text-muted fs-12">{loading ? "Loading…" : "Live from Neon"}</span>
                 </Card.Body>
               </Card>
             </Col>
@@ -300,15 +383,15 @@ const Sales = () => {
                 <Card.Body>
                   <div className="d-flex align-items-start justify-content-between mb-2">
                     <div>
-                      <span className="d-block mb-1 text-muted">Last Year (Same Week)</span>
-                      <h5 className="mb-0 fw-medium">{money(dunnSummary.lyTotal)}</h5>
-                      <span className="text-muted fs-11">Same 7 dates -1 year</span>
+                      <span className="d-block mb-1 text-muted">Net Sales (Last Year Same Week)</span>
+                      <h5 className="mb-0 fw-medium">{money(totals.lyNet)}</h5>
+                      <span className="text-muted fs-11">YoY benchmark</span>
                     </div>
                     <div className="avatar avatar-md bg-secondary-transparent">
                       <i className="ti ti-calendar-stats fs-5"></i>
                     </div>
                   </div>
-                  <span className="text-muted fs-12">Benchmark</span>
+                  <span className="text-muted fs-12">Live from Neon</span>
                 </Card.Body>
               </Card>
             </Col>
@@ -318,17 +401,17 @@ const Sales = () => {
                 <Card.Body>
                   <div className="d-flex align-items-start justify-content-between mb-2">
                     <div>
-                      <span className="d-block mb-1 text-muted">Δ vs Last Year</span>
-                      <h5 className="mb-0 fw-medium">{money(dunnSummary.delta)}</h5>
+                      <span className="d-block mb-1 text-muted">Δ Net Sales (YoY)</span>
+                      <h5 className="mb-0 fw-medium">{money(totals.deltaNet)}</h5>
                       <span className="text-muted fs-11">
-                        {dunnSummary.pct === null ? "—" : `${dunnSummary.pct.toFixed(1)}%`}
+                        {totals.netPct === null ? "—" : `${totals.netPct.toFixed(1)}%`}
                       </span>
                     </div>
                     <div className="avatar avatar-md bg-success-transparent">
                       <i className="ti ti-trending-up fs-5"></i>
                     </div>
                   </div>
-                  <span className="text-muted fs-12">Change</span>
+                  <span className="text-muted fs-12">Change vs last year</span>
                 </Card.Body>
               </Card>
             </Col>
@@ -338,35 +421,29 @@ const Sales = () => {
                 <Card.Body>
                   <div className="d-flex align-items-start justify-content-between mb-2">
                     <div>
-                      <span className="d-block mb-1 text-muted">Store</span>
-                      <h6 className="mb-0 fw-medium">{selectedStore?.name ?? "—"}</h6>
-                      <span className="text-muted fs-11">Dunn Brothers</span>
+                      <span className="d-block mb-1 text-muted">Total Orders (This Week)</span>
+                      <h5 className="mb-0 fw-medium">{Math.round(totals.curOrders).toLocaleString()}</h5>
+                      <span className="text-muted fs-11">Last year: {Math.round(totals.lyOrders).toLocaleString()}</span>
                     </div>
                     <div className="avatar avatar-md bg-warning-transparent">
-                      <i className="ti ti-building-store fs-5"></i>
+                      <i className="ti ti-receipt-2 fs-5"></i>
                     </div>
                   </div>
-                  <span className="text-muted fs-12">Selection drives metrics</span>
+                  <span className="text-muted fs-12">From daily_store_metrics.orders_count</span>
                 </Card.Body>
               </Card>
             </Col>
 
-            {/* Replace Sales Overview graph with Dunn net sales graph (space for graphs is here) */}
-            <Col xxl={8} xl={6}>
+            <Col xxl={12}>
               <Card className="custom-card">
                 <Card.Header className="justify-content-between">
-                  <Card.Title>Net Sales — Last 7 Days vs Last Year Same Week</Card.Title>
-                  <SpkDropdown toggleas="a" Customtoggleclass="btn btn-sm btn-light text-muted" Toggletext="View">
-                    <Dropdown.Item href="#!">Last 7 Days</Dropdown.Item>
-                    <Dropdown.Item href="#!">This Week</Dropdown.Item>
-                    <Dropdown.Item href="#!">Last Week</Dropdown.Item>
-                  </SpkDropdown>
+                  <Card.Title>Net Sales — This Week vs Same Week Last Year</Card.Title>
                 </Card.Header>
                 <Card.Body>
                   <div id="dunn-net-sales-graph">
                     <Spkapexcharts
-                      chartOptions={dunnChartOptions}
-                      chartSeries={dunnChartSeries}
+                      chartOptions={chartOptions}
+                      chartSeries={chartSeries}
                       type="line"
                       width={"100%"}
                       height={315}
@@ -376,99 +453,74 @@ const Sales = () => {
               </Card>
             </Col>
 
-            {/* Keep your existing Order Statistics card */}
-            <Col xxl={4} xl={6}>
-              <Card className="custom-card overflow-hidden">
-                <Card.Header className="pb-0 justify-content-between">
-                  <Card.Title>Order Statistics</Card.Title>
-                  <SpkDropdown
-                    toggleas="a"
-                    Navigate="#!"
-                    Customtoggleclass="btn btn-light btn-icons btn-sm text-muted no-caret"
-                    IconClass="fe fe-more-vertical"
-                    Icon={true}
-                  >
-                    <Dropdown.Item className="border-bottom" href="#!">
-                      Today
-                    </Dropdown.Item>
-                    <Dropdown.Item className="border-bottom" href="#!">
-                      This Week
-                    </Dropdown.Item>
-                    <Dropdown.Item href="#!">Last Week</Dropdown.Item>
-                  </SpkDropdown>
-                </Card.Header>
-                <Card.Body className="pt-4 px-3">
-                  <div className="d-flex gap-3 mb-3 flex-wrap">
-                    <div className="avatar avatar-md bg-primary-transparent">
-                      <i className="ti ti-trending-up fs-5"></i>
-                    </div>
-                    <div className="flex-fill d-flex align-items-start justify-content-between">
-                      <div>
-                        <span className="fs-11 mb-1 d-block fw-medium">TOTAL ORDERS</span>
-                        <div className="d-flex align-items-center justify-content-between">
-                          <h4 className="mb-0 d-flex align-items-center">
-                            3,736
-                            <span className="text-success fs-12 ms-2 op-1">
-                              <i className="ti ti-trending-up align-middle me-1"></i>0.57%
-                            </span>
-                          </h4>
-                        </div>
-                      </div>
-                      <Link href="#!" className="text-success fs-12 text-decoration-underline">
-                        Earnings ?
-                      </Link>
-                    </div>
-                  </div>
-                  <div id="orders" className="my-2">
-                    <Spkapexcharts chartOptions={Staticoptions} chartSeries={Staticseries} type="donut" width={"100%"} height={175} />
-                  </div>
-                </Card.Body>
-                <div className="card-footer border-top border-block-start-dashed">
-                  <div className="d-grid">
-                    <SpkButton Buttonvariant="primary-ghost" Customclass="fw-medium waves-effect waves-light table-icon">
-                      Complete Statistics
-                      <i className="ti ti-arrow-narrow-right ms-2 fs-16 d-inline-block"></i>
-                    </SpkButton>
-                  </div>
-                </div>
-              </Card>
-            </Col>
-
-            {/* Add a small breakdown table (last 7 days) */}
+            {/* Table with mode toggle */}
             <Col xl={12}>
               <Card className="custom-card overflow-hidden">
                 <Card.Header className="justify-content-between">
-                  <Card.Title>Net Sales Breakdown (Last 7 Days)</Card.Title>
-                  <span className="text-muted fs-12">
-                    {loadingDunn ? "Loading…" : "Mock data (replace with backend)"}
-                  </span>
+                  <div className="d-flex align-items-center gap-2 flex-wrap">
+                    <Card.Title className="mb-0">Daily Comparison</Card.Title>
+                    <span className="badge bg-light text-muted">{tableModeLabel}</span>
+                  </div>
+
+                  <div className="d-flex align-items-center gap-2">
+                    <SpkDropdown
+                      toggleas="a"
+                      Customtoggleclass="btn btn-sm btn-light text-muted"
+                      Toggletext="Table Mode"
+                    >
+                      <Dropdown.Item
+                        href="#!"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setTableMode("exact");
+                        }}
+                      >
+                        Exact (same dates)
+                      </Dropdown.Item>
+                      <Dropdown.Item
+                        href="#!"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setTableMode("comparative");
+                        }}
+                      >
+                        Comparative (match weekday)
+                      </Dropdown.Item>
+                    </SpkDropdown>
+
+                    <span className="text-muted fs-12">{loading ? "Loading…" : "Live from Neon"}</span>
+                  </div>
                 </Card.Header>
+
                 <Card.Body className="p-0">
                   <div className="table-responsive">
                     <SpkTablescomponent
                       tableClass="table text-nowrap"
                       header={[
-                        { title: "Date" },
-                        { title: "Net Sales" },
-                        { title: "Last Year (Same Week)" },
+                        { title: "This Year — Day" },
+                        { title: "This Year — Date" },
+                        { title: "This Year — Net Sales" },
+                        { title: "Last Year — Day" },
+                        { title: "Last Year — Date" },
+                        { title: "Last Year — Net Sales" },
                         { title: "Δ" },
                         { title: "%" },
                       ]}
                     >
-                      {dunnCur.map((cur, i) => {
-                        const ly = dunnLy[i];
-                        const delta = cur.netSales - (ly?.netSales ?? 0);
-                        const pct = (ly?.netSales ?? 0) === 0 ? null : (delta / (ly!.netSales)) * 100;
-                        return (
-                          <tr key={cur.date}>
-                            <td className="fw-medium">{cur.date}</td>
-                            <td>{money(cur.netSales)}</td>
-                            <td>{ly ? money(ly.netSales) : "—"}</td>
-                            <td>{money(delta)}</td>
-                            <td>{pct === null ? "—" : `${pct.toFixed(1)}%`}</td>
-                          </tr>
-                        );
-                      })}
+                      {tableRows.map((r) => (
+                        <tr key={`${r.curDayName}-${r.curDate}-${r.lyDate}`}>
+                          <td className="text-muted">{r.curDayName}</td>
+                          <td className="fw-medium">{r.curDate}</td>
+                          <td>{money(r.curNet)}</td>
+
+                          <td className="text-muted">{r.lyDayName}</td>
+                          <td className="fw-medium">{r.lyDate}</td>
+                          <td>{money(r.lyNet)}</td>
+
+                          <td>{money(r.delta)}</td>
+                          <td>{r.pct === null ? "—" : `${r.pct.toFixed(1)}%`}</td>
+                        </tr>
+                      ))}
                     </SpkTablescomponent>
                   </div>
                 </Card.Body>
@@ -477,7 +529,6 @@ const Sales = () => {
           </Row>
         </Col>
       </Row>
-      
     </Fragment>
   );
 };
