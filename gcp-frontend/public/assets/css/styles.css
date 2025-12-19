@@ -53126,3 +53126,13 @@ select option {
 }
 
 /*# sourceMappingURL=styles.css.map */
+
+
+.desktop-logo .desktop-white{
+  width: 500px
+}
+
+.desktop-dark {
+  width: 100px; 
+  height: 50px !important
+}

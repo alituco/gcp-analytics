@@ -639,12 +639,12 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
 				onMouseLeave={() => Outhover()}>
 				<div className="main-sidebar-header">
 					<Link href="/components/dashboard/sales" className="header-logo">
-						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/desktop-logo.png`} alt="logo" className="desktop-logo" />
-						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/toggle-dark.png`} alt="logo" className="toggle-dark" />
-						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/desktop-dark.png`} alt="logo" className="desktop-dark" />
-						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/toggle-logo.png`} alt="logo" className="toggle-logo" />
-						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/toggle-white.png`} alt="logo" className="toggle-white" />
-						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/desktop-white.png`} alt="logo" className="desktop-white" />
+						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/gcp_logo.png`} alt="logo" className="desktop-logo" />
+						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/gcp_logo.png`} alt="logo" className="toggle-dark" />
+						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/gcp_logo.png`} alt="logo" className="desktop-dark" />
+						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/gcp_logo.png`} alt="logo" className="toggle-logo" />
+						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/gcp_logo.png`} alt="logo" className="toggle-white" />
+						<img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/gcp_logo.png`} alt="logo" className="desktop-white" />
 					</Link>
 				</div>
 				<SimpleBar className='main-sidebar' id="sidebar-scroll">

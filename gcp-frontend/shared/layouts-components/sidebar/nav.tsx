@@ -11,83 +11,10 @@ export const MENUITEMS: any = [
 
   {
     title: "Dashboards", icon: Dashboardicon, type: "sub", active: false, children: [
-      { path: "/components/dashboard/sales", type: "link", active: false, selected: false, title: "Sales" },
+      { path: "/dunn/analytics/page", type: "link", active: false, selected: false, title: "Sales" },
     ]
   },
 
-  {
-    menutitle: "WEB APPS"
-  },
       
-  {
-    icon: NestedmenuIcon,
-    title: "Nested Menu",
-    selected: false,
-    active: false,
-    type: "sub",
-    children: [
-      {
-        path: "",
-        title: "Nested-1",
-        type: "empty",
-        active: false,
-        selected: false,
-        dirchange: false,
-      },
-
-      {
-        title: "Nested-2",
-        type: "sub",
-        active: false,
-        selected: false,
-        dirchange: false,
-        children: [
-          {
-            path: "",
-            type: "empty",
-            active: false,
-            selected: false,
-            dirchange: false,
-            title: "Nested-2-1",
-          },
-          {
-            title: "Nested-2-2",
-            type: "sub",
-            ctive: false,
-            selected: false,
-            dirchange: false,
-            children: [
-              {
-                path: "",
-                type: "empty",
-                active: false,
-                selected: false,
-                dirchange: false,
-                title: "Nested-2-2-1",
-              },
-              {
-                path: "",
-                type: "empty",
-                active: false,
-                selected: false,
-                dirchange: false,
-                title: "Nested-2-2-2",
-              },
-            ]
-          },
-        ],
-      },
-    ],
-  },
-  {
-    menutitle: "PAGES"
-  },
-
-  {
-    icon: Erroricon, title: "Error", type: "sub", active: false, selected: false, children: [
-
-      { path: "/components/authentication/error/401-error", type: "link", active: false, selected: false, title: "401-Error" },
-    ]
-  },
 
 ]
