@@ -57,7 +57,7 @@ export async function listStores(_req: Request, res: Response) {
 
   res.json({
     brand,
-    stores: ["ALL", ...rows.map((r) => r.store_name)],
+    stores: ["ALL", ...rows.map((r: { store_name: string }) => r.store_name)],
   });
 }
 
