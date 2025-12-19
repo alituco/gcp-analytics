@@ -63,9 +63,15 @@ async function apiGet<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** ✅ UPDATED: "ALL" displays as "All Stores" */
 async function fetchDunnStores(): Promise<DunnStore[]> {
   const payload = await apiGet<StoresResponse>("/api/dunn/stores");
-  const list = payload.stores.map((s) => ({ id: s, name: s }));
+
+  const list: DunnStore[] = payload.stores.map((s) => ({
+    id: s,
+    name: s === "ALL" ? "All Stores" : s,
+  }));
+
   const hasAll = list.some((x) => x.id === "ALL");
   return hasAll ? list : [{ id: "ALL", name: "All Stores" }, ...list];
 }
@@ -121,7 +127,6 @@ function money(x: NumLike) {
   const sign = n < 0 ? "-" : "";
   const v = Math.abs(n);
 
-  // add commas + keep 2 decimals
   const formatted = v.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -129,7 +134,6 @@ function money(x: NumLike) {
 
   return `${sign}$${formatted}`;
 }
-
 
 function shortMD(ymd: string) {
   const parts = ymd.split("-");
@@ -193,6 +197,7 @@ const Sales = () => {
   const router = useRouter();
 
   const [stores, setStores] = useState<DunnStore[]>([]);
+  /** ✅ FIXED: remove trailing space */
   const [selectedStoreId, setSelectedStoreId] = useState<string>("ALL");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -374,7 +379,6 @@ const Sales = () => {
   const tableModeLabel = tableMode === "exact" ? "Exact (same dates)" : "Comparative (match weekday)";
   const cardModeLabel = cardMode === "week" ? "Week comparison" : "Day comparison";
 
-  // while checking auth, don’t render (avoids flicker)
   if (checking) return null;
 
   // Flatpickr change handler (SpkFlatpickr wrappers vary; this is tolerant)
@@ -411,7 +415,7 @@ const Sales = () => {
 
         {/* Controls */}
         <div className="d-flex align-items-center gap-2 flex-wrap">
-          {/* ✅ As-of picker (same style as your dashboard template) */}
+          {/* As-of picker */}
           <div className="form-group">
             <div className="input-group">
               <div className="input-group-text bg-white border">
@@ -419,14 +423,12 @@ const Sales = () => {
               </div>
 
               <SpkFlatpickr
-                // forcing re-init when asOf changes helps some wrappers
                 key={asOf}
                 inputClass="form-control"
                 options={{
                   mode: "single",
                   dateFormat: "Y-m-d",
                   defaultDate: asOf,
-                  // keep this if your data only exists up to DEFAULT_AS_OF:
                   maxDate: formatLocalYMD(new Date()),
                   allowInput: true,
                 }}
