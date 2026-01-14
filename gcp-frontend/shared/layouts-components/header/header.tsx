@@ -1,20 +1,18 @@
-
-import Link from 'next/link';
-import React, { Fragment, useEffect, useRef, useState } from 'react'
-import { basePath } from '@/next.config';
-import { Dropdown, Form, ListGroup, Modal } from 'react-bootstrap';
-import { ThemeChanger, removeFromCart } from '@/shared/redux/action';
-import store from '@/shared/redux/store';
-import { connect, useDispatch, useSelector } from 'react-redux';
-import { MENUITEMS } from '../sidebar/nav';
+import Link from "next/link";
+import React, { Fragment, useEffect, useRef, useState } from "react";
+import { basePath } from "@/next.config";
+import { Dropdown, Form, ListGroup, Modal } from "react-bootstrap";
+import { ThemeChanger, removeFromCart } from "@/shared/redux/action";
+import store from "@/shared/redux/store";
+import { connect, useDispatch, useSelector } from "react-redux";
+import { MENUITEMS } from "../sidebar/nav";
 import SimpleBar from "simplebar-react";
-import SpkBadge from '@/shared/@spk-reusable-components/reusable-uielements/spk-badge';
-import SpkButton from '@/shared/@spk-reusable-components/reusable-uielements/spk-button';
-import SpkDropdown from '@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown';
-import SpkListgroup from '@/shared/@spk-reusable-components/reusable-uielements/spk-listgroup';
+import SpkBadge from "@/shared/@spk-reusable-components/reusable-uielements/spk-badge";
+import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
+import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
+import SpkListgroup from "@/shared/@spk-reusable-components/reusable-uielements/spk-listgroup";
 
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
-
   //full screen
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -37,10 +35,12 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       // Exit fullscreen mode
       if (document.exitFullscreen) {
         document.exitFullscreen();
-      } else if (document.mozCancelFullScreen) {
-        document.mozCancelFullScreen();
-      } else if (document.exitFullscreen) {
-        document.exitFullscreen();
+      } else if ((document as any).mozCancelFullScreen) {
+        (document as any).mozCancelFullScreen();
+      } else if ((document as any).webkitExitFullscreen) {
+        (document as any).webkitExitFullscreen();
+      } else if ((document as any).msExitFullscreen) {
+        (document as any).msExitFullscreen();
       }
     }
   };
@@ -49,10 +49,10 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       setIsFullscreen(!!document.fullscreenElement);
     };
 
-    document.addEventListener('fullscreenchange', fullscreenChangeHandler);
+    document.addEventListener("fullscreenchange", fullscreenChangeHandler);
 
     return () => {
-      document.removeEventListener('fullscreenchange', fullscreenChangeHandler);
+      document.removeEventListener("fullscreenchange", fullscreenChangeHandler);
     };
   }, []);
 
@@ -64,7 +64,10 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       ThemeChanger({ ...theme, toggled: "close" });
     }
     if (window.innerWidth >= 992) {
-      ThemeChanger({ ...theme, toggled: local_varaiable.toggled ? local_varaiable.toggled : '' });
+      ThemeChanger({
+        ...theme,
+        toggled: local_varaiable.toggled ? local_varaiable.toggled : "",
+      });
     }
   }
 
@@ -80,49 +83,53 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
         switch (verticalStyle) {
           // closed
           case "closed":
-            ThemeChanger({ ...theme, "dataNavStyle": "" });
+            ThemeChanger({ ...theme, dataNavStyle: "" });
             if (theme.toggled === "close-menu-close") {
-              ThemeChanger({ ...theme, "toggled": "" });
+              ThemeChanger({ ...theme, toggled: "" });
             } else {
-              ThemeChanger({ ...theme, "toggled": "close-menu-close" });
+              ThemeChanger({ ...theme, toggled: "close-menu-close" });
             }
             break;
           // icon-overlay
           case "overlay":
-            ThemeChanger({ ...theme, "dataNavStyle": "" });
+            ThemeChanger({ ...theme, dataNavStyle: "" });
             if (theme.toggled === "icon-overlay-close") {
-              ThemeChanger({ ...theme, "toggled": "", "iconOverlay": '' });
+              ThemeChanger({ ...theme, toggled: "", iconOverlay: "" });
             } else {
               if (window.innerWidth >= 992) {
-                ThemeChanger({ ...theme, "toggled": "icon-overlay-close", "iconOverlay": '' });
+                ThemeChanger({
+                  ...theme,
+                  toggled: "icon-overlay-close",
+                  iconOverlay: "",
+                });
               }
             }
             break;
           // icon-text
           case "icontext":
-            ThemeChanger({ ...theme, "dataNavStyle": "" });
+            ThemeChanger({ ...theme, dataNavStyle: "" });
             if (theme.toggled === "icon-text-close") {
-              ThemeChanger({ ...theme, "toggled": "" });
+              ThemeChanger({ ...theme, toggled: "" });
             } else {
-              ThemeChanger({ ...theme, "toggled": "icon-text-close" });
+              ThemeChanger({ ...theme, toggled: "icon-text-close" });
             }
             break;
           // doublemenu
           case "doublemenu":
-            ThemeChanger({ ...theme, "dataNavStyle": "" });
-            ThemeChanger({ ...theme, "dataNavStyle": "" });
+            ThemeChanger({ ...theme, dataNavStyle: "" });
+            ThemeChanger({ ...theme, dataNavStyle: "" });
             if (theme.toggled === "double-menu-open") {
-              ThemeChanger({ ...theme, "toggled": "double-menu-close" });
+              ThemeChanger({ ...theme, toggled: "double-menu-close" });
             } else {
               let sidemenu = document.querySelector(".side-menu__item.active");
               if (sidemenu) {
-                ThemeChanger({ ...theme, "toggled": "double-menu-open" });
+                ThemeChanger({ ...theme, toggled: "double-menu-open" });
                 if (sidemenu.nextElementSibling) {
-                  sidemenu.nextElementSibling.classList.add("double-menu-active");
-                }
-                else {
-
-                  ThemeChanger({ ...theme, "toggled": "double-menu-close" });
+                  sidemenu.nextElementSibling.classList.add(
+                    "double-menu-active",
+                  );
+                } else {
+                  ThemeChanger({ ...theme, toggled: "double-menu-close" });
                 }
               }
             }
@@ -130,58 +137,56 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
           // detached
           case "detached":
             if (theme.toggled === "detached-close") {
-              ThemeChanger({ ...theme, "toggled": "", "iconOverlay": '' });
+              ThemeChanger({ ...theme, toggled: "", iconOverlay: "" });
             } else {
-              ThemeChanger({ ...theme, "toggled": "detached-close", "iconOverlay": '' });
+              ThemeChanger({
+                ...theme,
+                toggled: "detached-close",
+                iconOverlay: "",
+              });
             }
 
             break;
 
           // default
           case "default":
-            ThemeChanger({ ...theme, "toggled": "" });
+            ThemeChanger({ ...theme, toggled: "" });
         }
         switch (navStyle) {
           case "menu-click":
             if (theme.toggled === "menu-click-closed") {
-              ThemeChanger({ ...theme, "toggled": "" });
-            }
-            else {
-              ThemeChanger({ ...theme, "toggled": "menu-click-closed" });
+              ThemeChanger({ ...theme, toggled: "" });
+            } else {
+              ThemeChanger({ ...theme, toggled: "menu-click-closed" });
             }
             break;
           // icon-overlay
           case "menu-hover":
             if (theme.toggled === "menu-hover-closed") {
-              ThemeChanger({ ...theme, "toggled": "" });
+              ThemeChanger({ ...theme, toggled: "" });
             } else {
-              ThemeChanger({ ...theme, "toggled": "menu-hover-closed" });
-
+              ThemeChanger({ ...theme, toggled: "menu-hover-closed" });
             }
             break;
           case "icon-click":
             if (theme.toggled === "icon-click-closed") {
-              ThemeChanger({ ...theme, "toggled": "" });
+              ThemeChanger({ ...theme, toggled: "" });
             } else {
-              ThemeChanger({ ...theme, "toggled": "icon-click-closed" });
-
+              ThemeChanger({ ...theme, toggled: "icon-click-closed" });
             }
             break;
           case "icon-hover":
             if (theme.toggled === "icon-hover-closed") {
-              ThemeChanger({ ...theme, "toggled": "" });
+              ThemeChanger({ ...theme, toggled: "" });
             } else {
-              ThemeChanger({ ...theme, "toggled": "icon-hover-closed" });
-
+              ThemeChanger({ ...theme, toggled: "icon-hover-closed" });
             }
             break;
-
         }
       }
-    }
-    else {
+    } else {
       if (theme.toggled === "close") {
-        ThemeChanger({ ...theme, "toggled": "open" });
+        ThemeChanger({ ...theme, toggled: "open" });
 
         setTimeout(() => {
           if (theme.toggled == "open") {
@@ -211,37 +216,37 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
           });
         }, 100);
       } else {
-        ThemeChanger({ ...theme, "toggled": "close" });
+        ThemeChanger({ ...theme, toggled: "close" });
       }
     }
-
-
-
-  };
+  }
 
   //Dark Model
 
   const toggledark = () => {
-
     ThemeChanger({
       ...local_varaiable,
-      "dataThemeMode": local_varaiable.dataThemeMode == 'dark' ? 'light' : 'dark',
-      "dataHeaderStyles": local_varaiable.dataThemeMode == 'dark' ? 'light' : 'dark',
-      "dataMenuStyles": local_varaiable.dataNavLayout == 'horizontal' ? local_varaiable.dataThemeMode == 'dark' ? 'light' : 'dark' : "dark"
-
+      dataThemeMode: local_varaiable.dataThemeMode == "dark" ? "light" : "dark",
+      dataHeaderStyles:
+        local_varaiable.dataThemeMode == "dark" ? "light" : "dark",
+      dataMenuStyles:
+        local_varaiable.dataNavLayout == "horizontal"
+          ? local_varaiable.dataThemeMode == "dark"
+            ? "light"
+            : "dark"
+          : "dark",
     });
     const theme = store.getState();
 
-    if (theme.dataThemeMode != 'dark') {
-
+    if (theme.dataThemeMode != "dark") {
       ThemeChanger({
         ...theme,
-        "bodyBg": '',
-        "lightRgb": '',
-        "bodyBg2": '',
-        "inputBorder": '',
-        "formControlBg": '',
-        "gray": '',
+        bodyBg: "",
+        lightRgb: "",
+        bodyBg2: "",
+        inputBorder: "",
+        formControlBg: "",
+        gray: "",
       });
       localStorage.setItem("xintralighttheme", "light");
       localStorage.removeItem("xintradarktheme");
@@ -253,21 +258,21 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       localStorage.removeItem("lightRgb");
       localStorage.removeItem("formControlBg");
       localStorage.removeItem("gray");
-    }
-    else {
+    } else {
       localStorage.setItem("xintradarktheme", "dark");
       localStorage.removeItem("xintralighttheme");
       localStorage.removeItem("xintraMenu");
       localStorage.removeItem("xintraHeader");
     }
-
   };
 
   //Switcher-Icon
 
   const Switchericon = () => {
     document.querySelector(".offcanvas-end")?.classList.toggle("show");
-    if (document.querySelector(".switcher-backdrop")?.classList.contains("d-none")) {
+    if (
+      document.querySelector(".switcher-backdrop")?.classList.contains("d-none")
+    ) {
       document.querySelector(".switcher-backdrop")?.classList.add("d-block");
       document.querySelector(".switcher-backdrop")?.classList.remove("d-none");
     }
@@ -277,10 +282,13 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
 
   const searchRef = useRef(null);
 
-  const handleClick = (event: { target: any; }) => {
+  const handleClick = (event: { target: any }) => {
     const searchInput: any = searchRef.current;
 
-    if (searchInput && (searchInput === event.target || searchInput.contains(event.target))) {
+    if (
+      searchInput &&
+      (searchInput === event.target || searchInput.contains(event.target))
+    ) {
       document.querySelector(".header-search")?.classList.add("searchdrop");
     } else {
       document.querySelector(".header-search")?.classList.remove("searchdrop");
@@ -342,11 +350,16 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
     });
     for (const allElement of i) {
       if (allElement.title.toLowerCase().includes(inputvalue.toLowerCase())) {
-        if (allElement.title.toLowerCase().startsWith(inputvalue.toLowerCase())) {
+        if (
+          allElement.title.toLowerCase().startsWith(inputvalue.toLowerCase())
+        ) {
           setShow2(true);
 
           // Check if the element has a path and doesn't already exist in allElement2 before pushing
-          if (allElement.path && !allElement2.some((el: any) => el.title === allElement.title)) {
+          if (
+            allElement.path &&
+            !allElement2.some((el: any) => el.title === allElement.title)
+          ) {
             allElement2.push(allElement);
           }
         }
@@ -366,7 +379,6 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       }
     }
     setNavData(allElement2);
-
   };
 
   //Responsive Search
@@ -376,25 +388,104 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
   const handleShow = () => setShow(true);
 
   //Notification
-  const img = <span className="avatar avatar-md avatar-rounded bg-primary"> <img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/faces/1.jpg`} alt="user1" /> </span>
-  const img1 = <span className="avatar avatar-md bg-primary avatar-rounded fs-20"> <i className="fe fe-shopping-cart lh-1 "></i> </span>
-  const img2 = <span className="avatar avatar-md bg-orange avatar-rounded"> <img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/faces/10.jpg`} alt="user1" /> </span>
-  const img3 = <span className="avatar avatar-md bg-success avatar-rounded"> <img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/faces/11.jpg`} alt="user1" /> </span>
-  const img4 = <span className="avatar avatar-md bg-primary2 avatar-rounded"> <i className="ri-gift-line lh-1 fs-16"></i> </span>
+  const img = (
+    <span className="avatar avatar-md avatar-rounded bg-primary">
+      {" "}
+      <img
+        src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/faces/1.jpg`}
+        alt="user1"
+      />{" "}
+    </span>
+  );
+  const img1 = (
+    <span className="avatar avatar-md bg-primary avatar-rounded fs-20">
+      {" "}
+      <i className="fe fe-shopping-cart lh-1 "></i>{" "}
+    </span>
+  );
+  const img2 = (
+    <span className="avatar avatar-md bg-orange avatar-rounded">
+      {" "}
+      <img
+        src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/faces/10.jpg`}
+        alt="user1"
+      />{" "}
+    </span>
+  );
+  const img3 = (
+    <span className="avatar avatar-md bg-success avatar-rounded">
+      {" "}
+      <img
+        src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/faces/11.jpg`}
+        alt="user1"
+      />{" "}
+    </span>
+  );
+  const img4 = (
+    <span className="avatar avatar-md bg-primary2 avatar-rounded">
+      {" "}
+      <i className="ri-gift-line lh-1 fs-16"></i>{" "}
+    </span>
+  );
 
-  const content = <div className="text-muted fw-normal fs-12 header-notification-text text-truncate">Jane Sam sent you a message.</div>
-  const content1 = <div className="text-muted fw-normal fs-12 header-notification-text text-truncate">Order <span className="text-primary1">#54321</span> has been shipped.</div>
-  const content2 = <div className="text-muted fw-normal fs-12 header-notification-text text-truncate">Reacted: <span className="text-primary3">John Richard</span> on your next purchase!</div>
-  const content3 = <div className="text-muted fw-normal fs-12 header-notification-text text-truncate"><span className="text-info">Kelin Brown</span> has sent you the request.</div>
-  const content4 = <div className="text-muted fw-normal fs-12 header-notification-text text-truncate">Enjoy<span className="text-success">   20% off</span> on your next purchase!</div>
+  const content = (
+    <div className="text-muted fw-normal fs-12 header-notification-text text-truncate">
+      Jane Sam sent you a message.
+    </div>
+  );
+  const content1 = (
+    <div className="text-muted fw-normal fs-12 header-notification-text text-truncate">
+      Order <span className="text-primary1">#54321</span> has been shipped.
+    </div>
+  );
+  const content2 = (
+    <div className="text-muted fw-normal fs-12 header-notification-text text-truncate">
+      Reacted: <span className="text-primary3">John Richard</span> on your next
+      purchase!
+    </div>
+  );
+  const content3 = (
+    <div className="text-muted fw-normal fs-12 header-notification-text text-truncate">
+      <span className="text-info">Kelin Brown</span> has sent you the request.
+    </div>
+  );
+  const content4 = (
+    <div className="text-muted fw-normal fs-12 header-notification-text text-truncate">
+      Enjoy<span className="text-success"> 20% off</span> on your next purchase!
+    </div>
+  );
 
   const Notifications = [
     { id: 1, src: img, heading: "New Messages", data: content, data1: "Now" },
-    { id: 2, src: img1, heading: "Order Updates", data: content1, data1: "2 hours ago" },
-    { id: 3, src: img2, heading: "Comment on Post", data: content2, data1: "2 hours ago" },
-    { id: 4, src: img3, heading: "Follow Request", data: content3, data1: "1 Day ago" },
-    { id: 5, src: img4, heading: "Exclusive Offers", data: content4, data1: "5 hours ago" },
-  ]
+    {
+      id: 2,
+      src: img1,
+      heading: "Order Updates",
+      data: content1,
+      data1: "2 hours ago",
+    },
+    {
+      id: 3,
+      src: img2,
+      heading: "Comment on Post",
+      data: content2,
+      data1: "2 hours ago",
+    },
+    {
+      id: 4,
+      src: img3,
+      heading: "Follow Request",
+      data: content3,
+      data1: "1 Day ago",
+    },
+    {
+      id: 5,
+      src: img4,
+      heading: "Exclusive Offers",
+      data: content4,
+      data1: "5 hours ago",
+    },
+  ];
 
   const [notifications, setNotifications] = useState(Notifications); // assuming 'data' is an array of notifications
   const [unreadCount, setUnreadCount] = useState(5); // initial unread count
@@ -403,7 +494,9 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
 
   const handleRemove1 = (id: number) => {
     // Filter out the notification by id
-    const updatedNotifications = notifications.filter((notification) => notification.id !== id);
+    const updatedNotifications = notifications.filter(
+      (notification) => notification.id !== id,
+    );
     setNotifications(updatedNotifications);
     setUnreadCount(unreadCount - 1); // decrease unread count
   };
@@ -418,7 +511,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       price: "$78",
       discount: "$75",
       quantity: "1",
-      data: "Wireless freedom with crystal-clear sound and comfortable "
+      data: "Wireless freedom with crystal-clear sound and comfortable ",
     },
     {
       id: 2,
@@ -427,7 +520,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       price: "$30",
       discount: "$15",
       quantity: "2",
-      data: "Both fashion and functionality. "
+      data: "Both fashion and functionality. ",
     },
     {
       id: 3,
@@ -436,7 +529,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       price: "$84",
       discount: "$84",
       quantity: "1",
-      data: "Add natural beauty to your space "
+      data: "Add natural beauty to your space ",
     },
     {
       id: 4,
@@ -445,7 +538,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       price: "$37",
       discount: "$37",
       quantity: "1",
-      data: "Crafted from soft, breathable fabric and adorned with delightful "
+      data: "Crafted from soft, breathable fabric and adorned with delightful ",
     },
     {
       id: 5,
@@ -454,7 +547,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       price: "$29",
       discount: "$48",
       quantity: "2",
-      data: "ultimate in wearable technology,combining cutting-edge "
+      data: "ultimate in wearable technology,combining cutting-edge ",
     },
   ];
 
@@ -476,7 +569,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
   const handleDelete = (id: number, event: any) => {
     event.stopPropagation();
     // Remove item from local cart
-    const updatedLocalCart = localCart.filter(item => item.id !== id);
+    const updatedLocalCart = localCart.filter((item) => item.id !== id);
     setLocalCart(updatedLocalCart);
     // Update cart item count
     setCartItemCount(updatedLocalCart.length);
@@ -490,7 +583,10 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
     setCartItemCount(localCart.length);
   }, [localCart]);
 
-  const handleRemove = (itemId: number, event: React.MouseEvent<HTMLAnchorElement, MouseEvent>) => {
+  const handleRemove = (
+    itemId: number,
+    event: React.MouseEvent<HTMLAnchorElement, MouseEvent>,
+  ) => {
     event.stopPropagation();
     const updatedCart = localCart.filter((item) => item.id !== itemId);
     setLocalCart(updatedCart);
@@ -500,23 +596,47 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
   return (
     <Fragment>
       <header className="app-header sticky" id="header">
-
         {/* <!-- Start::main-header-container --> */}
         <div className="main-header-container container-fluid">
-
           {/* <!-- Start::header-content-left --> */}
           <div className="header-content-left">
-
             {/* <!-- Start::header-element --> */}
             <div className="header-element">
               <div className="horizontal-logo">
-                <Link href="/components/dashboard/sales" className="header-logo">
-                  <img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/desktop-logo.png`} alt="logo" className="desktop-logo" />
-                  <img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/toggle-dark.png`} alt="logo" className="toggle-dark" />
-                  <img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/desktop-dark.png`} alt="logo" className="desktop-dark" />
-                  <img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/toggle-logo.png`} alt="logo" className="toggle-logo" />
-                  <img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/toggle-white.png`} alt="logo" className="toggle-white" />
-                  <img src={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/brand-logos/desktop-white.png`} alt="logo" className="desktop-white" />
+                <Link
+                  href="/components/dashboard/sales"
+                  className="header-logo"
+                >
+                  <img
+                    src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/desktop-logo.png`}
+                    alt="logo"
+                    className="desktop-logo"
+                  />
+                  <img
+                    src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/toggle-dark.png`}
+                    alt="logo"
+                    className="toggle-dark"
+                  />
+                  <img
+                    src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/desktop-dark.png`}
+                    alt="logo"
+                    className="desktop-dark"
+                  />
+                  <img
+                    src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/toggle-logo.png`}
+                    alt="logo"
+                    className="toggle-logo"
+                  />
+                  <img
+                    src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/toggle-white.png`}
+                    alt="logo"
+                    className="toggle-white"
+                  />
+                  <img
+                    src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/desktop-white.png`}
+                    alt="logo"
+                    className="desktop-white"
+                  />
                 </Link>
               </div>
             </div>
@@ -524,7 +644,15 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
 
             {/* <!-- Start::header-element --> */}
             <div className="header-element mx-lg-0 mx-2">
-              <Link aria-label="Hide Sidebar" onClick={() => toggleSidebar()} className="sidemenu-toggle header-link animated-arrow hor-toggle horizontal-navtoggle" data-bs-toggle="sidebar" href="#!"><span></span></Link>
+              <Link
+                aria-label="Hide Sidebar"
+                onClick={() => toggleSidebar()}
+                className="sidemenu-toggle header-link animated-arrow hor-toggle horizontal-navtoggle"
+                data-bs-toggle="sidebar"
+                href="#!"
+              >
+                <span></span>
+              </Link>
             </div>
             {/* <!-- End::header-element --> */}
 
@@ -532,41 +660,63 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
 
             <div className="header-element header-search d-md-block d-none my-auto auto-complete-search">
               {/* Start::header-link */}
-              <input type="text" className="header-search-bar form-control" id="header-search" placeholder="Search for Results..." onClick={() => { }}
+              <input
+                type="text"
+                className="header-search-bar form-control"
+                id="header-search"
+                placeholder="Search for Results..."
+                onClick={() => {}}
                 autoComplete="off"
                 ref={searchRef}
                 defaultValue={InputValue}
-                onChange={(ele => { myfunction(ele.target.value); setInputValue(ele.target.value); })} autoCapitalize="off" />
-              {showa ?
+                onChange={(ele) => {
+                  myfunction(ele.target.value);
+                  setInputValue(ele.target.value);
+                }}
+                autoCapitalize="off"
+              />
+              {showa ? (
                 <div className="card search-result position-absolute">
                   <div className="card-header">
-                    <div className="card-title mb-0 text-break">Search result of {InputValue}</div>
+                    <div className="card-title mb-0 text-break">
+                      Search result of {InputValue}
+                    </div>
                   </div>
-                  <div className='card-body overflow-auto'>
-                    <SpkListgroup CustomClass='m-2'>
-                      {show2 ?
-                        NavData.map((e: any) =>
+                  <div className="card-body overflow-auto">
+                    <SpkListgroup CustomClass="m-2">
+                      {show2 ? (
+                        NavData.map((e: any) => (
                           <ListGroup.Item key={Math.random()} className="">
-                            <Link href={`${e.path}/`} className='search-result-item' onClick={() => { setShowa(false), setInputValue(""); }}>{e.title}</Link>
+                            <Link
+                              href={`${e.path}/`}
+                              className="search-result-item"
+                              onClick={() => {
+                                (setShowa(false), setInputValue(""));
+                              }}
+                            >
+                              {e.title}
+                            </Link>
                           </ListGroup.Item>
-                        )
-                        : <b className={`${searchcolor} `}>{searchval}</b>}
+                        ))
+                      ) : (
+                        <b className={`${searchcolor} `}>{searchval}</b>
+                      )}
                     </SpkListgroup>
                   </div>
                 </div>
-                : ""}
+              ) : (
+                ""
+              )}
               <Link href="#!" className="header-search-icon border-0">
                 <i className="ri-search-line"></i>
               </Link>
             </div>
             {/* <!-- End::header-element --> */}
-
           </div>
           {/* <!-- End::header-content-left --> */}
 
           {/* <!-- Start::header-content-right --> */}
           <ul className="header-content-right">
-
             {/* <!-- Start::header-element --> */}
             <li className="header-element d-md-none d-block">
               <Link href="#!" className="header-link" onClick={handleShow}>
@@ -577,26 +727,50 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
             </li>
 
             {/* <!-- Start::header-element --> */}
-            <li className="header-element header-theme-mode" >
+            <li className="header-element header-theme-mode">
               {/* <!-- Start::header-link|layout-setting --> */}
-              <Link href="#!" className="header-link layout-setting" onClick={() => toggledark()}>
-
+              <Link
+                href="#!"
+                className="header-link layout-setting"
+                onClick={() => toggledark()}
+              >
                 <span className="light-layout">
                   {/* <!-- Start::header-link-icon --> */}
-                  <svg xmlns="http://www.w3.org/2000/svg" className="w-6 h-6 header-link-icon" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z" />
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    className="w-6 h-6 header-link-icon"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth="1.5"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z"
+                    />
                   </svg>
                   {/* <!-- End::header-link-icon --> */}
                 </span>
 
                 <span className="dark-layout">
                   {/* <!-- Start::header-link-icon --> */}
-                  <svg xmlns="http://www.w3.org/2000/svg" className="w-6 h-6 header-link-icon" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z" />
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    className="w-6 h-6 header-link-icon"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth="1.5"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"
+                    />
                   </svg>
                   {/* <!-- End::header-link-icon --> */}
                 </span>
-
               </Link>
               {/* <!-- End::header-link|layout-setting --> */}
             </li>
@@ -604,15 +778,40 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
             {/* <!-- Start::header-element --> */}
             <li className="header-element header-fullscreen">
               {/* <!-- Start::header-link --> */}
-              <Link href="#!" className="header-link" onClick={toggleFullscreen}>
+              <Link
+                href="#!"
+                className="header-link"
+                onClick={toggleFullscreen}
+              >
                 {isFullscreen ? (
-
-                  <svg xmlns="http://www.w3.org/2000/svg" className="w-6 h-6 full-screen-close header-link-icon" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 9V4.5M9 9H4.5M9 9 3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5 5.25 5.25" />
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    className="w-6 h-6 full-screen-close header-link-icon"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth="1.5"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M9 9V4.5M9 9H4.5M9 9 3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5 5.25 5.25"
+                    />
                   </svg>
                 ) : (
-                  <svg xmlns="http://www.w3.org/2000/svg" className="w-6 h-6 full-screen-open header-link-icon" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    className="w-6 h-6 full-screen-open header-link-icon"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth="1.5"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15"
+                    />
                   </svg>
                 )}
               </Link>
@@ -621,50 +820,87 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
             {/* <!-- End::header-element --> */}
 
             {/* <!-- Start::header-element --> */}
-            <SpkDropdown Customclass="header-element" toggleas="a" Navigate='#!' Customtoggleclass='header-link no-caret' Id="mainHeaderProfile" Imagetag={true}
-              Imageclass='d-flex align-items-center avatar avatar-sm' Imagesrc={`${process.env.NODE_ENV === 'production' ? basePath : ''}/assets/images/faces/15.jpg`}
-              Menuclass='main-header-dropdown pt-0 overflow-hidden header-profile-dropdown dropdown-menu-end' Menulabel='mainHeaderProfile'>
+            <SpkDropdown
+              Customclass="header-element"
+              toggleas="a"
+              Navigate="#!"
+              Customtoggleclass="header-link no-caret"
+              Id="mainHeaderProfile"
+              Imagetag={true}
+              Imageclass="d-flex align-items-center avatar avatar-sm"
+              Imagesrc={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/faces/15.jpg`}
+              Menuclass="main-header-dropdown pt-0 overflow-hidden header-profile-dropdown dropdown-menu-end"
+              Menulabel="mainHeaderProfile"
+            >
               <Dropdown.Item className="text-center border-bottom">
                 <div>
-                  <span>
-                    FirstName LastName
-                  </span>
+                  <span>FirstName LastName</span>
                   <span className="d-block fs-12 text-muted">title</span>
                 </div>
               </Dropdown.Item>
-              <li><Link className="dropdown-item d-flex align-items-center" href="/components/pages/profile"><i className="fe fe-user p-1 rounded-circle bg-primary-transparent me-2 fs-16"></i>Profile</Link></li>
-              <li><Link className="dropdown-item d-flex align-items-center" href="/components/authentication/sign-in/cover"><i className="fe fe-lock p-1 rounded-circle bg-primary-transparent ut me-2 fs-16"></i>Log Out</Link></li>
+              <li>
+                <Link
+                  className="dropdown-item d-flex align-items-center"
+                  href="/components/pages/profile"
+                >
+                  <i className="fe fe-user p-1 rounded-circle bg-primary-transparent me-2 fs-16"></i>
+                  Profile
+                </Link>
+              </li>
+              <li>
+                <Link
+                  className="dropdown-item d-flex align-items-center"
+                  href="/components/authentication/sign-in/cover"
+                >
+                  <i className="fe fe-lock p-1 rounded-circle bg-primary-transparent ut me-2 fs-16"></i>
+                  Log Out
+                </Link>
+              </li>
             </SpkDropdown>
             {/* <!-- End::header-element --> */}
 
             {/* <!-- Start::header-element --> */}
 
             {/* <!-- End::header-element --> */}
-
           </ul>
           {/* <!-- End::header-content-right --> */}
-
         </div>
         {/* <!-- End::main-header-container --> */}
-
       </header>
-      <Modal show={show} onHide={handleClose} className="fade" id="header-responsive-search" tabIndex={-1} aria-labelledby="header-responsive-search">
+      <Modal
+        show={show}
+        onHide={handleClose}
+        className="fade"
+        id="header-responsive-search"
+        tabIndex={-1}
+        aria-labelledby="header-responsive-search"
+      >
         <div className="modal-content">
           <Modal.Body>
             <div className="input-group">
-              <Form.Control type="text" className="border-end-0" placeholder="Search Anything ..."
-                aria-label="Search Anything ..." aria-describedby="button-addon2" />
-              <SpkButton Buttonvariant='primary' Buttontype="button"
-                Id="button-addon2"><i className="bi bi-search"></i></SpkButton>
+              <Form.Control
+                type="text"
+                className="border-end-0"
+                placeholder="Search Anything ..."
+                aria-label="Search Anything ..."
+                aria-describedby="button-addon2"
+              />
+              <SpkButton
+                Buttonvariant="primary"
+                Buttontype="button"
+                Id="button-addon2"
+              >
+                <i className="bi bi-search"></i>
+              </SpkButton>
             </div>
           </Modal.Body>
         </div>
       </Modal>
     </Fragment>
-  )
-}
+  );
+};
 
 const mapStateToProps = (state: any) => ({
-  local_varaiable: state
+  local_varaiable: state,
 });
 export default connect(mapStateToProps, { ThemeChanger })(Header);

@@ -1,4 +1,4 @@
-@use '../variables';
+@use "../variables";
 /* Start:: cards */
 .card {
   margin-block-end: 1.5rem;
@@ -11,7 +11,7 @@
 }
 [data-theme-mode="dark"] {
   .card.custom-card {
-    box-shadow: 0px 2px 1px -1px rgba(255,255,255,0.05);
+    box-shadow: 0px 2px 1px -1px rgba(255, 255, 255, 0.05);
   }
 }
 .card.custom-card {
@@ -424,11 +424,10 @@
   /* End::Card With FullScreen */
 }
 
-
 @media (max-width: 575px) {
   .overlay-card {
     .card-text {
-      font-size: .613rem !important;
+      font-size: 0.613rem !important;
     }
   }
 }

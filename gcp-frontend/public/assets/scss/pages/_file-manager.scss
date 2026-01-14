@@ -1,4 +1,4 @@
-@use '../variables';
+@use "../variables";
 /* Start:: file-manager */
 .file-manager-folders,
 .selected-file-details {
@@ -24,7 +24,7 @@
     display: block;
     inset-inline-end: 0;
     inset-block-start: 0.5rem;
-    box-shadow: 0 0.125rem 0 rgba(10, 10, 10, .04);
+    box-shadow: 0 0.125rem 0 rgba(10, 10, 10, 0.04);
     border-inline-start: 1px solid var(--default-border);
   }
 }
@@ -87,7 +87,8 @@ ul.files-main-nav {
   }
 }
 #file-manager-storage {
-  .apexcharts-pie line, .apexcharts-pie circle {
+  .apexcharts-pie line,
+  .apexcharts-pie circle {
     stroke: transparent;
   }
   .apexcharts-datalabels-group {

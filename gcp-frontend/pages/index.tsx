@@ -3,11 +3,12 @@ import SpkAlert from "@/shared/@spk-reusable-components/reusable-uielements/spk-
 import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
 import Seo from "@/shared/layouts-components/seo/seo";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import React, { Fragment, useEffect, useState } from "react";
 import { Card, Col, Form, Nav, Tab } from "react-bootstrap";
 
-const page = () => {
+const Page = () => {
   const [passwordshow1, setpasswordshow1] = useState(false);
   const [err, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -30,12 +31,12 @@ const page = () => {
     setError("");
   };
 
-    const API_BASE_RAW = process.env.NEXT_PUBLIC_API_BASE_URL || "";
-    const API_BASE = API_BASE_RAW.replace(/\/+$/, "");
+  const API_BASE_RAW = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+  const API_BASE = API_BASE_RAW.replace(/\/+$/, "");
 
-    if (!API_BASE && process.env.NODE_ENV === "production") {
-        throw new Error("NEXT_PUBLIC_API_BASE_URL is missing in production build");
-    }
+  if (!API_BASE && process.env.NODE_ENV === "production") {
+    throw new Error("NEXT_PUBLIC_API_BASE_URL is missing in production build");
+  }
 
   // If already logged in, redirect immediately
   useEffect(() => {
@@ -99,7 +100,9 @@ const page = () => {
   useEffect(() => {
     document.querySelector("body")?.classList.add("authentication-background");
     return () => {
-      document.querySelector("body")?.classList.remove("authentication-background");
+      document
+        .querySelector("body")
+        ?.classList.remove("authentication-background");
     };
   }, []);
 
@@ -114,7 +117,7 @@ const page = () => {
           <Col xxl={4} xl={5} lg={5} md={6} sm={8} className="col-12">
             <div className="mb-3 d-flex justify-content-center">
               <Link href="#!">
-                <img
+                <Image
                   src={`${
                     process.env.NODE_ENV === "production" ? basePath : ""
                   }/assets/images/brand-logos/desktop-white.png`}
@@ -126,10 +129,13 @@ const page = () => {
 
             <Card className="custom-card my-4">
               <Tab.Container id="left-tabs-example" defaultActiveKey="basic">
-                <Nav variant="pills" className="justify-content-center authentication-tabs">
+                <Nav
+                  variant="pills"
+                  className="justify-content-center authentication-tabs"
+                >
                   <Nav.Item>
                     <Nav.Link eventKey="basic">
-                      <img
+                      <Image
                         src={`${
                           process.env.NODE_ENV === "production" ? basePath : ""
                         }/assets/images/brand-logos/nextjs.png`}
@@ -151,7 +157,10 @@ const page = () => {
                           {err && <SpkAlert variant="danger">{err}</SpkAlert>}
 
                           <Col xl={12}>
-                            <Form.Label htmlFor="signin-username" className="text-default">
+                            <Form.Label
+                              htmlFor="signin-username"
+                              className="text-default"
+                            >
                               Email
                             </Form.Label>
                             <Form.Control
@@ -166,7 +175,10 @@ const page = () => {
                           </Col>
 
                           <div className="col-xl-12 mb-2">
-                            <Form.Label htmlFor="signin-password" className="text-default d-block">
+                            <Form.Label
+                              htmlFor="signin-password"
+                              className="text-default d-block"
+                            >
                               Password
                               <Link href="#!" className="float-end text-danger">
                                 Forget password ?
@@ -195,7 +207,9 @@ const page = () => {
                               >
                                 <i
                                   className={`${
-                                    passwordshow1 ? "ri-eye-line" : "ri-eye-off-line"
+                                    passwordshow1
+                                      ? "ri-eye-line"
+                                      : "ri-eye-off-line"
                                   } align-middle`}
                                 ></i>
                               </Link>
@@ -251,4 +265,4 @@ const page = () => {
   );
 };
 
-export default page;
+export default Page;

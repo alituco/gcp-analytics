@@ -1,11 +1,11 @@
-;
 import reducer from "./reducer";
-import thunk from "redux-thunk";
 import { configureStore } from "@reduxjs/toolkit";
 
 const store = configureStore({
-  reducer: reducer,
-  // middleware: [thunk], // Pass the middleware as an array
+  reducer,
 });
 
 export default store;
+
+export type RootState = ReturnType<typeof store.getState>;
+export type AppDispatch = typeof store.dispatch;

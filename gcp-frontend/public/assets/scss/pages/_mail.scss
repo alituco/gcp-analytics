@@ -1,4 +1,4 @@
-@use '../variables';
+@use "../variables";
 /* Start:: mail */
 /* Start:: mail-app */
 .main-mail-container {
@@ -75,7 +75,8 @@
     li {
       padding: 1.1rem 1rem 0.625rem 1rem;
       border-bottom: 1px solid variables.$default-border;
-      &.active, &:hover {
+      &.active,
+      &:hover {
         background-color: variables.$primary-005;
       }
       &:last-child {
@@ -138,7 +139,7 @@
       padding: 0.55rem 0.8rem;
       border-radius: variables.$default-border;
       border-radius: variables.$default-radius;
-      font-weight: 500;                                           
+      font-weight: 500;
       div {
         color: variables.$text-muted;
       }
@@ -210,7 +211,7 @@
 }
 #mail-compose-editor {
   .ql-editor {
-    min-height: 12.62rem!important;
+    min-height: 12.62rem !important;
   }
 }
 .mail-compose {
@@ -225,13 +226,14 @@
 /* End:: mail-app */
 
 /* Start:: mail-settings */
-.mail-notification-settings,.mail-security-settings {
+.mail-notification-settings,
+.mail-security-settings {
   width: 60%;
 }
 @media (max-width: 575.98px) {
   #account-settings {
     .btn-group label {
-      font-size: .625rem;
+      font-size: 0.625rem;
     }
   }
 }
@@ -248,7 +250,8 @@
   padding: 0.65rem 0.8rem;
   border: 0;
 }
-.mail-settings-tab.nav-tabs-header .nav-item .nav-link:hover, .mail-settings-tab.nav-tabs-header .nav-item .nav-link:focus {
+.mail-settings-tab.nav-tabs-header .nav-item .nav-link:hover,
+.mail-settings-tab.nav-tabs-header .nav-item .nav-link:focus {
   border: 0;
 }
 /* End:: mail-settings */

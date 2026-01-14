@@ -1,4 +1,4 @@
-@use '../variables';
+@use "../variables";
 /* Start:: tables */
 @mixin tablecolor($color-bg) {
   background-color: variables.$white;

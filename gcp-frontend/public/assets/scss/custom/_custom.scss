@@ -1,4 +1,4 @@
-@use '../variables';
+@use "../variables";
 /* Start:: custom */
 /* Start::body */
 body {
@@ -21,7 +21,7 @@ body {
     transition: all ease 0.05s;
     background: variables.$light;
   }
-  
+
   :hover::-webkit-scrollbar-thumb {
     background: variables.$input-border;
   }
@@ -59,7 +59,7 @@ button {
 }
 @media (max-width: 991.98px) {
   .main-content {
-      padding-block-start: 3.75rem;
+    padding-block-start: 3.75rem;
   }
 }
 
@@ -67,7 +67,7 @@ button {
 
 /* Start::App Content */
 
-.bd-example>.dropdown-menu {
+.bd-example > .dropdown-menu {
   position: static;
   display: block;
 }
@@ -162,18 +162,18 @@ button {
 
 /* Start::Layouts */
 .bd-example-row [class^="col"],
-.bd-example-cssgrid .grid>* {
+.bd-example-cssgrid .grid > * {
   padding-block-start: 0.75rem;
   padding-block-end: 0.75rem;
   background-color: rgba(var(--light-rgb), 0.75);
   border: 1px solid variables.$default-border;
 }
 
-.bd-example-cssgrid .grid>* {
+.bd-example-cssgrid .grid > * {
   border-radius: 0.25rem;
 }
 
-@media (max-width:576px) {
+@media (max-width: 576px) {
   .nesting-grid-reponsive {
     .grid {
       --bs-columns: 1 !important;
@@ -255,7 +255,7 @@ button {
   background-color: transparent;
   border: 0;
 
-  >div {
+  > div {
     background-color: variables.$light;
     border: 1px solid variables.$custom-white;
   }
@@ -661,7 +661,6 @@ button {
 
 /* Start:Responsive Dropdowns */
 @media (max-width: 575.98px) {
-
   .cart-dropdown,
   .notifications-dropdown,
   .header-fullscreen {
@@ -832,9 +831,10 @@ button {
 /* End::invoice */
 
 /* Start::pricing */
-.pricing-card{
-  &:hover,&.hover {
-    box-shadow:  0px 7px 28px 0px rgba(100, 100, 110, 0.1);
+.pricing-card {
+  &:hover,
+  &.hover {
+    box-shadow: 0px 7px 28px 0px rgba(100, 100, 110, 0.1);
   }
 }
 
@@ -917,7 +917,7 @@ button {
     transition: all 0.25s cubic-bezier(0.5, 0.1, 0.75, 1.35);
   }
 }
-.switcher-pricing input[type=checkbox] {
+.switcher-pricing input[type="checkbox"] {
   appearance: none;
   cursor: pointer;
 }
@@ -938,7 +938,7 @@ button {
   .avatar.avatar-xl {
     border-radius: 50%;
   }
-} 
+}
 /* End::Team */
 
 /* Start:: To Do Task */
@@ -992,7 +992,7 @@ button.btn.todo-handle {
 
 /* Start:: Terms & Conditions */
 .terms-list {
-  >li {
+  > li {
     margin-block-end: 1.35rem;
     &:last-child {
       margin-block-end: 0;
@@ -1040,7 +1040,6 @@ button.btn.todo-handle {
 }
 
 .timeline {
-
   .timeline-end {
     position: relative;
     margin-inline-start: -16px;
@@ -1052,22 +1051,22 @@ button.btn.todo-handle {
   }
 
   .timeline-content {
-      margin-inline-start: 4rem;
-      margin-inline-end: 6%;
-      position: relative;
-      &::after {
-        display: block;
-        content: "";
-        width: 12px;
-        position: absolute;
-        inset-block-start: 0.1875rem;
-        height: 12px;
-        background-color: var(--custom-white);
-        border: 3px solid var(--primary-color);
-        z-index: 1;
-        border-radius: 50%;
-        inset-inline-start: -2.83rem;
-        box-shadow: 0px 0px 1px 3px var(--primary03);
+    margin-inline-start: 4rem;
+    margin-inline-end: 6%;
+    position: relative;
+    &::after {
+      display: block;
+      content: "";
+      width: 12px;
+      position: absolute;
+      inset-block-start: 0.1875rem;
+      height: 12px;
+      background-color: var(--custom-white);
+      border: 3px solid var(--primary-color);
+      z-index: 1;
+      border-radius: 50%;
+      inset-inline-start: -2.83rem;
+      box-shadow: 0px 0px 1px 3px var(--primary03);
     }
   }
 
@@ -1088,7 +1087,7 @@ button.btn.todo-handle {
   }
 
   .timeline-date {
-    font-size: .875rem;
+    font-size: 0.875rem;
     position: relative;
   }
 
@@ -1118,10 +1117,10 @@ button.btn.todo-handle {
       margin-block-end: 0.35rem;
     }
     .notification .notification-body {
-        margin-inline-end: 0;
+      margin-inline-end: 0;
     }
     .notification > li {
-        padding: 9px 0; 
+      padding: 9px 0;
     }
     .notification {
       padding-inline-start: 2.5rem !important;
@@ -1139,12 +1138,12 @@ button.btn.todo-handle {
   }
 }
 
-@media (max-width: 1365px) { 
+@media (max-width: 1365px) {
   .timeline-3 .timeline-steps .content-top {
     margin-block-start: 0;
   }
 }
-@media (min-width: 991.98px) and (max-width: 1150px) { 
+@media (min-width: 991.98px) and (max-width: 1150px) {
   .timeline-2 {
     .notification:before {
       display: none;
@@ -1193,7 +1192,6 @@ button.btn.todo-handle {
 }
 
 [dir="rtl"] {
-
   .timeline .row.timeline-right .timeline-box::after {
     border-color: transparent transparent transparent var(--custom-white);
   }
@@ -1214,11 +1212,11 @@ button.btn.todo-handle {
 .notification {
   list-style-type: none;
   padding: 0;
-  position: relative
+  position: relative;
 }
 
 .notification:before {
-  content: '';
+  content: "";
   position: absolute;
   inset-block-start: 55px;
   inset-block-end: 64px;
@@ -1227,10 +1225,10 @@ button.btn.todo-handle {
   margin-inline-start: -1px;
 }
 
-.notification>li {
+.notification > li {
   position: relative;
   min-height: 50px;
-  padding: 12px 0
+  padding: 12px 0;
 }
 
 .notification .notification-time {
@@ -1264,7 +1262,7 @@ button.btn.todo-handle {
   position: absolute;
   width: 10%;
   text-align: center;
-  inset-block-start: 51px
+  inset-block-start: 51px;
 }
 
 .notification .notification-icon a {
@@ -1278,7 +1276,7 @@ button.btn.todo-handle {
   color: variables.$custom-white;
   font-size: 14px;
   border: 3px solid variables.$primary;
-  transition: border-color .2s linear;
+  transition: border-color 0.2s linear;
   &.primary1 {
     border-color: variables.$primary-1;
   }
@@ -1316,8 +1314,8 @@ button.btn.todo-handle {
   }
 }
 
-.notification .notification-body>div+div {
-  margin-block-start: 15px
+.notification .notification-body > div + div {
+  margin-block-start: 15px;
 }
 .timeline {
   .profile-activity-media img {
@@ -1327,7 +1325,7 @@ button.btn.todo-handle {
     margin: 0.25rem;
   }
 }
-@media (max-width:576px) {
+@media (max-width: 576px) {
   .notification .notification-body:before {
     display: none;
   }
@@ -1390,33 +1388,33 @@ button.btn.todo-handle {
   display: flex;
   flex-direction: column;
   position: relative;
-  margin: 1rem
+  margin: 1rem;
 }
 
-@media (min-width:576px) {
+@media (min-width: 576px) {
   .timeline-steps .timeline-step:not(:last-child):after {
-      content: "";
-      display: block;
-      border-block-start: .125rem dotted rgba(var(--secondary-rgb), 0.2);
-      width: 6.46rem;
-      position: absolute;
-      inset-inline-start: 8rem;
-      inset-block-start: 0.35rem;
+    content: "";
+    display: block;
+    border-block-start: 0.125rem dotted rgba(var(--secondary-rgb), 0.2);
+    width: 6.46rem;
+    position: absolute;
+    inset-inline-start: 8rem;
+    inset-block-start: 0.35rem;
   }
   .timeline-steps .timeline-step:not(:first-child):before {
-      content: "";
-      display: block;
-      border-block-start: .125rem dotted rgba(var(--secondary-rgb), 0.2);
-      width: 5.6875rem;
-      position: absolute;
-      inset-inline-end: 8rem;
-      inset-block-start: 0.35rem
+    content: "";
+    display: block;
+    border-block-start: 0.125rem dotted rgba(var(--secondary-rgb), 0.2);
+    width: 5.6875rem;
+    position: absolute;
+    inset-inline-end: 8rem;
+    inset-block-start: 0.35rem;
   }
 }
 
 .timeline-steps .timeline-content {
   width: 13rem;
-  text-align: center
+  text-align: center;
 }
 
 .timeline-steps .timeline-content .inner-circle {
@@ -1559,7 +1557,7 @@ button.btn.todo-handle {
   .profile-activity-media {
     background-color: variables.$light;
     padding: 0.3rem;
-    border-radius: .5rem;
+    border-radius: 0.5rem;
     img {
       width: 4rem;
       height: 3rem;
@@ -1568,7 +1566,7 @@ button.btn.todo-handle {
     }
   }
 }
-.profile-settings-tab { 
+.profile-settings-tab {
   &.tab-style-8.nav-tabs.scaleX.nav-tabs > .nav-item > .nav-link {
     border: 0;
     &.active {
@@ -1579,7 +1577,8 @@ button.btn.todo-handle {
         inset-block-end: 1px;
       }
     }
-    &:hover, &:focus {
+    &:hover,
+    &:focus {
       border: 0;
     }
   }
@@ -1659,7 +1658,6 @@ button.btn.todo-handle {
   color: variables.$primary;
   border: 1px solid variables.$primary;
   backdrop-filter: blur(30px);
-  ;
   position: fixed;
   inset-block-end: 20px;
   inset-inline-end: 20px;
@@ -1681,7 +1679,6 @@ button.btn.todo-handle {
 /* End:: Back to Top */
 
 [dir="rtl"] {
-
   .rtl-rotate {
     transform: rotate(180deg);
   }
@@ -1713,7 +1710,6 @@ button.btn.todo-handle {
 
 /* Start:: Job Details */
 .swiper-related-jobs {
-
   .swiper-button-next,
   .swiper-button-prev {
     background-color: variables.$light;
@@ -1791,7 +1787,8 @@ button.btn.todo-handle {
       margin-block-end: 0.5rem;
     }
 
-    .choices, .Select2__control {
+    .choices,
+    .Select2__control {
       border-radius: variables.$default-radius !important;
       margin-block-end: 0.5rem;
 
@@ -1818,7 +1815,7 @@ button.btn.todo-handle {
 }
 .companies-search-input1 {
   .choices {
-    flex: 1 1 auto!important
+    flex: 1 1 auto !important;
   }
 }
 /* End:: Jobs Candidate Search */
@@ -1841,12 +1838,12 @@ button.btn.todo-handle {
     height: 35.75rem;
   }
 }
-@media  (max-width: 398px) {
+@media (max-width: 398px) {
   .swiper-vertical.swiper-related-profiles {
     height: 16rem;
   }
 }
-.job-candidate-details  {
+.job-candidate-details {
   overflow: hidden;
   z-index: 0;
   .candidate-bg-shape {
@@ -2017,25 +2014,25 @@ button.btn.todo-handle {
     border: 0.125rem dashed variables.$input-border !important;
   }
 
-  .filepond--root[data-style-panel-layout~="circle"] .filepond--image-preview-wrapper {
+  .filepond--root[data-style-panel-layout~="circle"]
+    .filepond--image-preview-wrapper {
     border-radius: 0.3rem;
   }
 }
 
 @media (min-width: 576px) {
   .create-nft-item {
-
-    .filepond--root[data-style-panel-layout~=circle] {
+    .filepond--root[data-style-panel-layout~="circle"] {
       height: 15.08rem !important;
       width: 22.25rem !important;
-      
     }
 
     .filepond--drop-label label {
       font-size: 0.75rem;
     }
 
-    .filepond--root[data-style-panel-layout~="circle"] .filepond--image-preview-wrapper,
+    .filepond--root[data-style-panel-layout~="circle"]
+      .filepond--image-preview-wrapper,
     .filepond--file {
       height: 15.75rem;
       width: 15.25rem !important;
@@ -2066,7 +2063,8 @@ button.btn.todo-handle {
   li {
     overflow: hidden;
     border-radius: 6px;
-    &:hover, &.active {
+    &:hover,
+    &.active {
       background-color: variables.$primary;
       color: variables.$white;
       border-radius: 6px;
@@ -2102,7 +2100,6 @@ button.btn.todo-handle {
 
 /* Start:: NFT Live Auction */
 .nft-tag.nft-tag-primary {
-
   &:hover,
   &.active {
     color: variables.$primary;
@@ -2120,7 +2117,6 @@ button.btn.todo-handle {
   }
 }
 .nft-tag.nft-tag-primary1 {
-
   &:hover,
   &.active {
     color: variables.$primary-1;
@@ -2138,7 +2134,6 @@ button.btn.todo-handle {
   }
 }
 .nft-tag.nft-tag-primary2 {
-
   &:hover,
   &.active {
     color: variables.$primary-2;
@@ -2156,7 +2151,6 @@ button.btn.todo-handle {
   }
 }
 .nft-tag.nft-tag-primary3 {
-
   &:hover,
   &.active {
     color: variables.$primary-3;
@@ -2175,7 +2169,6 @@ button.btn.todo-handle {
 }
 
 .nft-tag.nft-tag-secondary {
-
   &:hover,
   &.active {
     color: variables.$secondary;
@@ -2189,12 +2182,11 @@ button.btn.todo-handle {
 
   .nft-tag-icon {
     color: variables.$secondary;
-    background-color: rgba(var(--secondary-rgb), .1);
+    background-color: rgba(var(--secondary-rgb), 0.1);
   }
 }
 
 .nft-tag.nft-tag-warning {
-
   &:hover,
   &.active {
     color: variables.$warning;
@@ -2208,12 +2200,11 @@ button.btn.todo-handle {
 
   .nft-tag-icon {
     color: variables.$warning;
-    background-color: rgba(var(--warning-rgb), .1);
+    background-color: rgba(var(--warning-rgb), 0.1);
   }
 }
 
 .nft-tag.nft-tag-info {
-
   &:hover,
   &.active {
     color: variables.$info;
@@ -2227,12 +2218,11 @@ button.btn.todo-handle {
 
   .nft-tag-icon {
     color: variables.$info;
-    background-color: rgba(var(--info-rgb), .1);
+    background-color: rgba(var(--info-rgb), 0.1);
   }
 }
 
 .nft-tag.nft-tag-success {
-
   &:hover,
   &.active {
     color: variables.$success;
@@ -2246,12 +2236,11 @@ button.btn.todo-handle {
 
   .nft-tag-icon {
     color: variables.$success;
-    background-color: rgba(var(--success-rgb), .1);
+    background-color: rgba(var(--success-rgb), 0.1);
   }
 }
 
 .nft-tag.nft-tag-danger {
-
   &:hover,
   &.active {
     color: variables.$danger;
@@ -2265,12 +2254,11 @@ button.btn.todo-handle {
 
   .nft-tag-icon {
     color: variables.$danger;
-    background-color: rgba(var(--danger-rgb), .1);
+    background-color: rgba(var(--danger-rgb), 0.1);
   }
 }
 
 .nft-tag.nft-tag-dark {
-
   &:hover,
   &.active {
     color: variables.$dark;
@@ -2284,7 +2272,7 @@ button.btn.todo-handle {
 
   .nft-tag-icon {
     color: variables.$dark;
-    background-color: rgba(var(--dark-rgb), .1);
+    background-color: rgba(var(--dark-rgb), 0.1);
   }
 }
 
@@ -2362,7 +2350,9 @@ button.btn.todo-handle {
 
 /* Start:: Crypto Buy & Sell */
 #buy_sell-statistics {
-  .apexcharts-bar-series.apexcharts-plot-series .apexcharts-series .apexcharts-bar-area {
+  .apexcharts-bar-series.apexcharts-plot-series
+    .apexcharts-series
+    .apexcharts-bar-area {
     stroke: transparent;
   }
 }
@@ -2487,7 +2477,9 @@ button.btn.todo-handle {
   }
 }
 
-[data-theme-mode="dark"] #circle-custom .apexcharts-legend.apx-legend-position-left {
+[data-theme-mode="dark"]
+  #circle-custom
+  .apexcharts-legend.apx-legend-position-left {
   background-color: variables.$custom-white;
 }
 
@@ -2519,13 +2511,23 @@ h6 {
   color: variables.$default-text-color !important;
 }
 
-[data-theme-mode="light"][data-header-styles="transparent"] .page-header-breadcrumb h4,
-[data-theme-mode="light"][data-default-header-styles="transparent"] .page-header-breadcrumb h4 {
+[data-theme-mode="light"][data-header-styles="transparent"]
+  .page-header-breadcrumb
+  h4,
+[data-theme-mode="light"][data-default-header-styles="transparent"]
+  .page-header-breadcrumb
+  h4 {
   color: variables.$default-text-color !important;
 }
 
-[data-theme-mode="light"][data-header-styles="transparent"] .app-header .main-header-container .form-control,
-[data-theme-mode="light"][data-default-header-styles="transparent"] .app-header .main-header-container .form-control {
+[data-theme-mode="light"][data-header-styles="transparent"]
+  .app-header
+  .main-header-container
+  .form-control,
+[data-theme-mode="light"][data-default-header-styles="transparent"]
+  .app-header
+  .main-header-container
+  .form-control {
   background: variables.$white !important;
   color: variables.$default-text-color;
   box-shadow: 0px 2px 0px rgba(118, 138, 254, 0.03);
@@ -2552,26 +2554,26 @@ h6 {
   margin: 0px 0px -32px 0px;
 }
 
-.form-floating>.form-control:not(:-moz-placeholder-shown)~label::after {
+.form-floating > .form-control:not(:-moz-placeholder-shown) ~ label::after {
   background-color: transparent !important;
 }
 
-.form-floating>.form-control-plaintext~label::after,
-.form-floating>.form-control:focus~label::after,
-.form-floating>.form-control:not(:placeholder-shown)~label::after,
-.form-floating>.form-select~label::after {
+.form-floating > .form-control-plaintext ~ label::after,
+.form-floating > .form-control:focus ~ label::after,
+.form-floating > .form-control:not(:placeholder-shown) ~ label::after,
+.form-floating > .form-select ~ label::after {
   background-color: transparent !important;
 }
 
-.form-floating>.form-control:not(:-moz-placeholder-shown)~label {
+.form-floating > .form-control:not(:-moz-placeholder-shown) ~ label {
   color: variables.$text-muted !important;
   font-weight: 400;
 }
 
-.form-floating>.form-control-plaintext~label,
-.form-floating>.form-control:focus~label,
-.form-floating>.form-control:not(:placeholder-shown)~label,
-.form-floating>.form-select~label {
+.form-floating > .form-control-plaintext ~ label,
+.form-floating > .form-control:focus ~ label,
+.form-floating > .form-control:not(:placeholder-shown) ~ label,
+.form-floating > .form-select ~ label {
   color: variables.$text-muted !important;
   font-weight: 400;
 }
@@ -2639,13 +2641,15 @@ hr {
   height: 100%;
   object-fit: cover;
 }
-.swiper-pagination-custom .swiper-pagination-bullet.swiper-pagination-bullet-active img {
+.swiper-pagination-custom
+  .swiper-pagination-bullet.swiper-pagination-bullet-active
+  img {
   border: 3px solid variables.$primary;
   border-radius: 50%;
 }
 .testimonialSwiper01 .swiper-slide {
   scale: 0.8;
-} 
+}
 .testimonialSwiper01 .swiper-slide.swiper-slide-active {
   opacity: 1;
   scale: 1;
@@ -2659,7 +2663,7 @@ hr {
 }
 .testimonialSwiper01 .swiper-slide.swiper-slide-active .card {
   background: var(--primary-color);
-  color: variables.$custom-white; 
+  color: variables.$custom-white;
   .card-body {
     color: rgba(255, 255, 255, 1) !important;
   }
@@ -2668,34 +2672,34 @@ hr {
   }
 }
 .review-quote {
-    color: variables.$primary-005;
-    opacity: 1;
-    position: absolute;
-    font-size: 3rem;
-    inset-inline-start: auto;
-    inset-inline-end: 3px;
-    inset-block-start: 7.25rem;
-    &.primary {
-      color: variables.$primary-04;
-    }
-    &.primary1 {
-      color: rgba(var(--primary-tint1-rgb), 0.4);
-    }
-    &.primary2 {
-      color: rgba(var(--primary-tint2-rgb), 0.4);
-    }
-    &.primary3 {
-      color: rgba(var(--primary-tint3-rgb), 0.4);
-    }
-    &.secondary {
-      color: rgba(var(--secondary-rgb), 0.4);
-    }
-    &.success {
-      color: rgba(var(--success-rgb), 0.4);
-    }
-    &.warning {
-      color: rgba(var(--warning-rgb), 0.4);
-    }
+  color: variables.$primary-005;
+  opacity: 1;
+  position: absolute;
+  font-size: 3rem;
+  inset-inline-start: auto;
+  inset-inline-end: 3px;
+  inset-block-start: 7.25rem;
+  &.primary {
+    color: variables.$primary-04;
+  }
+  &.primary1 {
+    color: rgba(var(--primary-tint1-rgb), 0.4);
+  }
+  &.primary2 {
+    color: rgba(var(--primary-tint2-rgb), 0.4);
+  }
+  &.primary3 {
+    color: rgba(var(--primary-tint3-rgb), 0.4);
+  }
+  &.secondary {
+    color: rgba(var(--secondary-rgb), 0.4);
+  }
+  &.success {
+    color: rgba(var(--success-rgb), 0.4);
+  }
+  &.warning {
+    color: rgba(var(--warning-rgb), 0.4);
+  }
 }
 .reviews-container .card {
   background-color: rgba(255, 255, 255, 0.05);
@@ -2716,7 +2720,8 @@ hr {
 /* End:: reviews */
 
 /* Start:: sortable js */
-ul,ol{
+ul,
+ol {
   &.sortable-list {
     li {
       background-color: variables.$primary-005;
@@ -2734,11 +2739,13 @@ ul,ol{
         color: variables.$white;
       }
     }
-    .list-group-item+.list-group-item {
+    .list-group-item + .list-group-item {
       border-top-width: 1px;
     }
   }
-  &#shared-right,&#cloning-right,&#disabling-sorting-right {
+  &#shared-right,
+  &#cloning-right,
+  &#disabling-sorting-right {
     li {
       background-color: rgba(var(--secondary-rgb), 0.05);
       border: 1px solid rgba(var(--secondary-rgb), 0.05);
@@ -2746,7 +2753,7 @@ ul,ol{
   }
   .handle {
     cursor: grab;
-  } 
+  }
 }
 .grid-square {
   width: 100px;
@@ -2759,13 +2766,18 @@ ul,ol{
   margin-inline-end: 1.7rem;
   padding: 20px;
 }
-.nested-sortable, .nested-1, .nested-2, .nested-3 {
+.nested-sortable,
+.nested-1,
+.nested-2,
+.nested-3 {
   margin-block-start: 5px;
-  .list-group-item+.list-group-item {
+  .list-group-item + .list-group-item {
     border-top-width: 1px;
   }
 }
-.nested-1, .nested-2, .nested-3 {
+.nested-1,
+.nested-2,
+.nested-3 {
   background-color: rgba(var(--primary-rgb), 0.05);
   border: 1px solid rgba(var(--primary-rgb), 0.05);
   font-weight: 500;
@@ -2798,15 +2810,15 @@ ul,ol{
 .glightbox.card.search-images-card:hover:after {
   content: none;
 }
-.avatar.avatar-search{
+.avatar.avatar-search {
   height: 120px;
   width: inherit;
 }
 .search-images-card {
-  transition: all .4s;
+  transition: all 0.4s;
   &:hover {
     box-shadow: 0px 4px 16px variables.$black-1;
-    transition: all .4s;
+    transition: all 0.4s;
   }
 }
 /* End:: search results */
@@ -2816,7 +2828,8 @@ ul,ol{
 }
 
 @media (max-width: 767.98px) {
-  .swiper-related-jobs .swiper-button-next, .swiper-related-jobs .swiper-button-prev {
+  .swiper-related-jobs .swiper-button-next,
+  .swiper-related-jobs .swiper-button-prev {
     display: none;
   }
 }
@@ -2833,12 +2846,28 @@ ul,ol{
 /* End:: Full Canendar */
 
 /* Start:: Crypto Charts */
-#btc-chart .apexcharts-canvas, #btc-chart .apexcharts-svg, #bytecoin-chart .apexcharts-canvas, #bytecoin-chart .apexcharts-svg, 
-#dash-chart .apexcharts-canvas, #dash-chart .apexcharts-svg, #dash-price-graph .apexcharts-canvas, #dash-price-graph .apexcharts-svg, 
-#eos-chart .apexcharts-canvas, #eos-chart .apexcharts-svg, #lite-chart .apexcharts-canvas, #lite-chart .apexcharts-svg,
-#eth-chart .apexcharts-canvas, #eth-chart .apexcharts-svg, #glm-chart .apexcharts-canvas, #glm-chart .apexcharts-svg, #iota-chart .apexcharts-canvas, 
-#iota-chart .apexcharts-svg, #monero-chart .apexcharts-canvas, #monero-chart .apexcharts-svg, 
-#ripple-chart .apexcharts-canvas, #ripple-chart .apexcharts-svg {
+#btc-chart .apexcharts-canvas,
+#btc-chart .apexcharts-svg,
+#bytecoin-chart .apexcharts-canvas,
+#bytecoin-chart .apexcharts-svg,
+#dash-chart .apexcharts-canvas,
+#dash-chart .apexcharts-svg,
+#dash-price-graph .apexcharts-canvas,
+#dash-price-graph .apexcharts-svg,
+#eos-chart .apexcharts-canvas,
+#eos-chart .apexcharts-svg,
+#lite-chart .apexcharts-canvas,
+#lite-chart .apexcharts-svg,
+#eth-chart .apexcharts-canvas,
+#eth-chart .apexcharts-svg,
+#glm-chart .apexcharts-canvas,
+#glm-chart .apexcharts-svg,
+#iota-chart .apexcharts-canvas,
+#iota-chart .apexcharts-svg,
+#monero-chart .apexcharts-canvas,
+#monero-chart .apexcharts-svg,
+#ripple-chart .apexcharts-canvas,
+#ripple-chart .apexcharts-svg {
   width: 120px !important;
 }
 /* End:: Crypto Charts */
@@ -2846,84 +2875,87 @@ ul,ol{
 /* Start:: Print */
 @media print {
   * {
-      text-shadow: none !important;
-      box-shadow: none !important;
+    text-shadow: none !important;
+    box-shadow: none !important;
   }
 
   *::before,
   *::after {
-      text-shadow: none !important;
-      box-shadow: none !important;
+    text-shadow: none !important;
+    box-shadow: none !important;
   }
 
   a:not(.btn) {
-      text-decoration: underline;
+    text-decoration: underline;
   }
 
   abbr[title]::after {
-      content: " ("attr(title) ")";
+    content: " (" attr(title) ")";
   }
 
   pre {
-      white-space: pre-wrap !important;
-      border: 1px solid variables.$default-border;
-      page-break-inside: avoid;
+    white-space: pre-wrap !important;
+    border: 1px solid variables.$default-border;
+    page-break-inside: avoid;
   }
 
   blockquote {
-      border: 1px solid variables.$default-border;
-      page-break-inside: avoid;
+    border: 1px solid variables.$default-border;
+    page-break-inside: avoid;
   }
 
   thead {
-      display: table-header-group;
+    display: table-header-group;
   }
 
   tr,
   img {
-      page-break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   p,
   h2,
   h3 {
-      orphans: 3;
-      widows: 3;
+    orphans: 3;
+    widows: 3;
   }
 
   h2,
   h3 {
-      page-break-after: avoid;
+    page-break-after: avoid;
   }
 
   @page {
-      size: a4;
+    size: a4;
   }
 
   body,
   .container {
-      min-width: 992px !important;
+    min-width: 992px !important;
   }
 
   .table,
   .text-wrap table {
-      border-collapse: collapse !important;
+    border-collapse: collapse !important;
   }
 
   .table td,
   .text-wrap table td,
   .table th,
   .text-wrap table th {
-      background-color: variables.$custom-white !important;
+    background-color: variables.$custom-white !important;
   }
 
   .table-bordered th,
   .text-wrap table th,
   .table-bordered td,
   .text-wrap table td {
-      border: 1px solid variables.$default-border !important;
+    border: 1px solid variables.$default-border !important;
   }
-  .app-sidebar,.app-content .page-header-breadcrumb,.app-header,.footer {
+  .app-sidebar,
+  .app-content .page-header-breadcrumb,
+  .app-header,
+  .footer {
     display: none !important;
   }
   .main-content.app-content {
@@ -2934,33 +2966,33 @@ ul,ol{
 
 /* End:: custom */
 
-.ecommerce-recent-activity{
-  li{
-    &:last-child{
+.ecommerce-recent-activity {
+  li {
+    &:last-child {
       padding-bottom: 0px !important;
     }
   }
 }
 @media (max-width: 576px) {
-.create-nft-item .filepond--root[data-style-panel-layout~=circle] {
-  margin-left: auto !important;
-  margin-right: auto !important;
-  margin-top: 0px !important;
-  margin-bottom: 0px !important;
-  height: 8rem !important;
-  width: 8rem !important;
-}
+  .create-nft-item .filepond--root[data-style-panel-layout~="circle"] {
+    margin-left: auto !important;
+    margin-right: auto !important;
+    margin-top: 0px !important;
+    margin-bottom: 0px !important;
+    height: 8rem !important;
+    width: 8rem !important;
+  }
 }
 
-[dir="rtl"]{
-  .PhoneInput{
-    .PhoneInputCountry{
+[dir="rtl"] {
+  .PhoneInput {
+    .PhoneInputCountry {
       border-top-left-radius: 0px !important;
       border-bottom-left-radius: 0px !important;
       border-top-right-radius: 0.35rem !important;
       border-bottom-right-radius: 0.35rem !important;
     }
-    .PhoneInputInput{
+    .PhoneInputInput {
       border-top-right-radius: 0px !important;
       border-bottom-right-radius: 0px !important;
       border-top-left-radius: 0.35rem !important;

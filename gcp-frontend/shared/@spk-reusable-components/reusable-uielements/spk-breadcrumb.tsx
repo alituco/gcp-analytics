@@ -1,5 +1,5 @@
-import React, { Fragment } from 'react'
-import { Breadcrumb } from 'react-bootstrap'
+import React, { Fragment } from "react";
+import { Breadcrumb } from "react-bootstrap";
 
 interface Breadcrumbprops {
   bsPrefix?: string;
@@ -8,14 +8,25 @@ interface Breadcrumbprops {
   Label?: string;
   children?: React.ReactNode;
 }
-const SpkBreadcrumb: React.FC<Breadcrumbprops> = ({ Customclass, as, Label, bsPrefix, children }) => {
+const SpkBreadcrumb: React.FC<Breadcrumbprops> = ({
+  Customclass,
+  as,
+  Label,
+  bsPrefix,
+  children,
+}) => {
   return (
     <Fragment>
-      <Breadcrumb bsPrefix={bsPrefix} label={Label} as={as} className={Customclass}>
+      <Breadcrumb
+        bsPrefix={bsPrefix}
+        label={Label}
+        as={as}
+        className={Customclass}
+      >
         {children}
       </Breadcrumb>
     </Fragment>
-  )
-}
+  );
+};
 
-export default SpkBreadcrumb
+export default SpkBreadcrumb;
