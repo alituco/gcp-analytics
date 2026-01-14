@@ -1,5 +1,5 @@
 import Link from "next/link";
-import React, { Fragment, useEffect, useRef, useState } from "react";
+import React, { Fragment, useEffect, useRef, useState, useMemo } from "react";
 import { basePath } from "@/next.config";
 import { Dropdown, Form, ListGroup, Modal } from "react-bootstrap";
 import { ThemeChanger, removeFromCart } from "@/shared/redux/action";
@@ -11,6 +11,8 @@ import SpkBadge from "@/shared/@spk-reusable-components/reusable-uielements/spk-
 import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
 import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
 import SpkListgroup from "@/shared/@spk-reusable-components/reusable-uielements/spk-listgroup";
+
+const EMPTY_ARRAY: any[] = [];
 
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
   //full screen
@@ -554,12 +556,18 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
   const maxDisplayItems = 5;
 
   const dispatch = useDispatch();
-  const reduxCart = useSelector((state: any) => state.cart ?? []);
+  const reduxCart = useSelector((state: any) => {
+    const cart = state?.cart;
+    return Array.isArray(cart) ? cart : EMPTY_ARRAY;
+  });
   const [localCart, setLocalCart] = useState(cartProduct);
   const [remainingCount2, setRemainingCount2] = useState(0);
 
-  // Combine local and redux carts whenever they change
-  const card = [...localCart, ...(Array.isArray(reduxCart) ? reduxCart : [])];
+  // Combine local and redux carts whenever they change (memoized to keep stable reference)
+  const card = useMemo(
+    () => [...localCart, ...(Array.isArray(reduxCart) ? reduxCart : [])],
+    [localCart, reduxCart],
+  );
 
   useEffect(() => {
     setRemainingCount2(card.length);

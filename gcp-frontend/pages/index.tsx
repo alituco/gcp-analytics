@@ -122,6 +122,8 @@ const Page = () => {
                   }/assets/images/brand-logos/desktop-white.png`}
                   alt="logo"
                   className="desktop-logo"
+                  width={150}
+                  height={40}
                 />
               </Link>
             </div>
@@ -140,6 +142,8 @@ const Page = () => {
                         }/assets/images/brand-logos/nextjs.png`}
                         alt="logo"
                         className="avatar avatar-sm"
+                        width={30}
+                        height={30}
                       />
                     </Nav.Link>
                   </Nav.Item>
