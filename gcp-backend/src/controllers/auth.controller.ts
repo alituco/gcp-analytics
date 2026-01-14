@@ -6,18 +6,30 @@ import { verifyPassword } from "../services/auth/passwords";
 const COOKIE_NAME = process.env.COOKIE_NAME || "gcp_auth";
 const JWT_SECRET = process.env.JWT_SECRET || "dev_secret_change_me";
 
+type AuthedRequest = Request & {
+  auth?: {
+    userId: number;
+    email?: string;
+    role?: string;
+  };
+};
+
 function cookieOpts() {
   const prod = process.env.NODE_ENV === "production";
+  const sameSite: "lax" | "none" = prod ? "none" : "lax";
   return {
     httpOnly: true,
-    sameSite: "lax" as const,
-    secure: false,
+    // When frontend and backend are on different origins in prod, cookies need SameSite=None + Secure.
+    sameSite,
+    secure: prod,
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   };
 }
 
 export async function login(req: Request, res: Response) {
-  const email = String(req.body?.email || "").trim().toLowerCase();
+  const email = String(req.body?.email || "")
+    .trim()
+    .toLowerCase();
   const password = String(req.body?.password || "");
 
   if (!email || !password) {
@@ -37,7 +49,7 @@ export async function login(req: Request, res: Response) {
   const token = jwt.sign(
     { sub: user.id, email: user.email, role: user.role },
     JWT_SECRET,
-    { expiresIn: "7d" }
+    { expiresIn: "7d" },
   );
 
   res.cookie(COOKIE_NAME, token, cookieOpts());
@@ -50,16 +62,20 @@ export async function login(req: Request, res: Response) {
 
 export async function me(req: Request, res: Response) {
   // requireAuth already verified token, but we can return a fresh user record
-  const userId = (req as any).auth?.userId as number | undefined;
+  const userId = (req as AuthedRequest).auth?.userId;
   if (!userId) return res.status(401).json({ error: "unauthorized" });
 
   const user = await findUserById(userId);
   if (!user) return res.status(404).json({ error: "user not found" });
 
-  return res.json({ user: { id: user.id, email: user.email, role: user.role } });
+  return res.json({
+    user: { id: user.id, email: user.email, role: user.role },
+  });
 }
 
 export async function logout(_req: Request, res: Response) {
-  res.clearCookie(COOKIE_NAME, { httpOnly: true, sameSite: "lax" });
+  // Match cookie options so clear works reliably across environments
+  const { httpOnly, sameSite, secure } = cookieOpts();
+  res.clearCookie(COOKIE_NAME, { httpOnly, sameSite, secure });
   return res.json({ ok: true });
 }

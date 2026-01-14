@@ -52,7 +52,7 @@ export async function listStores(_req: Request, res: Response) {
       AND store_name IS NOT NULL
     ORDER BY store_name ASC
     `,
-    [brand]
+    [brand],
   );
 
   res.json({
@@ -64,11 +64,15 @@ export async function listStores(_req: Request, res: Response) {
 export async function getDashboard(req: Request, res: Response) {
   const brand = "dunn_brothers";
   const store = String(req.query.store ?? "ALL");
-  const days = Math.max(1, Math.min(60, parseInt(String(req.query.days ?? "7"), 10) || 7));
+  const days = Math.max(
+    1,
+    Math.min(60, parseInt(String(req.query.days ?? "7"), 10) || 7),
+  );
 
   // NEW: pretend “today” is whatever asOf says (YYYY-MM-DD)
   const asOfRaw = req.query.asOf ? String(req.query.asOf) : null;
-  const endDateUTC = asOfRaw && isYMD(asOfRaw) ? toUtcDate(asOfRaw) : new Date(); // fallback
+  const endDateUTC =
+    asOfRaw && isYMD(asOfRaw) ? toUtcDate(asOfRaw) : new Date(); // fallback
   const end = toYMD(endDateUTC);
 
   // inclusive range = (days) ending at `end`
@@ -81,7 +85,7 @@ export async function getDashboard(req: Request, res: Response) {
   const storeFilterSql = store === "ALL" ? "" : " AND store_name = $4 ";
 
   // current daily
-  const curDailyParams: any[] = [brand, start, end];
+  const curDailyParams: unknown[] = [brand, start, end];
   if (store !== "ALL") curDailyParams.push(store);
 
   const curDailySql = `
@@ -101,7 +105,7 @@ export async function getDashboard(req: Request, res: Response) {
     ORDER BY day ASC
   `;
 
-  const lyDailyParams: any[] = [brand, startLY, endLY];
+  const lyDailyParams: unknown[] = [brand, startLY, endLY];
   if (store !== "ALL") lyDailyParams.push(store);
 
   const lyDailySql = `
@@ -126,8 +130,16 @@ export async function getDashboard(req: Request, res: Response) {
     pool.query(lyDailySql, lyDailyParams),
   ]);
 
-  const sumTotals = (rows: any[]): Totals => {
-    const t: Totals = { orders_count: 0, net_sales: 0, taxes: 0, discounts: 0, gross_sales: 0, tips: 0 };
+  type RowLike = Record<string, unknown>;
+  const sumTotals = (rows: RowLike[]): Totals => {
+    const t: Totals = {
+      orders_count: 0,
+      net_sales: 0,
+      taxes: 0,
+      discounts: 0,
+      gross_sales: 0,
+      tips: 0,
+    };
     for (const r of rows) {
       t.orders_count += Number(r.orders_count ?? 0);
       t.net_sales += Number(r.net_sales ?? 0);
@@ -145,11 +157,12 @@ export async function getDashboard(req: Request, res: Response) {
     return t;
   };
 
-  const curTotals = sumTotals(curDaily.rows);
-  const lyTotals = sumTotals(lyDaily.rows);
+  const curTotals = sumTotals(curDaily.rows as RowLike[]);
+  const lyTotals = sumTotals(lyDaily.rows as RowLike[]);
 
   const deltaNet = curTotals.net_sales - lyTotals.net_sales;
-  const pct = lyTotals.net_sales === 0 ? null : (deltaNet / lyTotals.net_sales) * 100;
+  const pct =
+    lyTotals.net_sales === 0 ? null : (deltaNet / lyTotals.net_sales) * 100;
 
   res.json({
     brand,
