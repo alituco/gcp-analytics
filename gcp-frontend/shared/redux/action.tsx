@@ -2,11 +2,13 @@ export const ADD_TO_CART = "ADD_TO_CART";
 export const REMOVE_FROM_CART = "REMOVE_FROM_CART";
 export const UPDATE_CART_QUANTITY = "UPDATE_CART_QUANTITY";
 
+import { THEME_CHANGER } from "./reducer";
+
 export const ThemeChanger =
   (value: any) =>
   async (dispatch: (arg0: { type: string; payload: any }) => void) => {
     dispatch({
-      type: "ThemeChanger",
+      type: THEME_CHANGER,
       payload: value,
     });
   };
