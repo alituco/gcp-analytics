@@ -98,7 +98,10 @@ async function runAthenaQuery(sql: string): Promise<Record<string, string>[]> {
   return out;
 }
 
-function rowToObj(columns: string[], row: any): Record<string, string> {
+type AthenaCell = { VarCharValue?: string };
+type AthenaRow = { Data?: AthenaCell[] };
+
+function rowToObj(columns: string[], row: AthenaRow): Record<string, string> {
   const data = row.Data ?? [];
   const obj: Record<string, string> = {};
   for (let i = 0; i < columns.length; i++) {
@@ -129,7 +132,7 @@ function buildUpsertBatch(rows: MetricRow[]) {
   // 9 value columns (updated_at handled server-side)
   const cols =
     "(brand, store_name, day, orders_count, net_sales, taxes, discounts, gross_sales, tips, updated_at)";
-  const values: any[] = [];
+  const values: unknown[] = [];
   const placeholders: string[] = [];
 
   rows.forEach((r, idx) => {

@@ -85,7 +85,7 @@ export async function getDashboard(req: Request, res: Response) {
   const storeFilterSql = store === "ALL" ? "" : " AND store_name = $4 ";
 
   // current daily
-  const curDailyParams: any[] = [brand, start, end];
+  const curDailyParams: unknown[] = [brand, start, end];
   if (store !== "ALL") curDailyParams.push(store);
 
   const curDailySql = `
@@ -105,7 +105,7 @@ export async function getDashboard(req: Request, res: Response) {
     ORDER BY day ASC
   `;
 
-  const lyDailyParams: any[] = [brand, startLY, endLY];
+  const lyDailyParams: unknown[] = [brand, startLY, endLY];
   if (store !== "ALL") lyDailyParams.push(store);
 
   const lyDailySql = `
@@ -130,7 +130,8 @@ export async function getDashboard(req: Request, res: Response) {
     pool.query(lyDailySql, lyDailyParams),
   ]);
 
-  const sumTotals = (rows: any[]): Totals => {
+  type RowLike = Record<string, unknown>;
+  const sumTotals = (rows: RowLike[]): Totals => {
     const t: Totals = {
       orders_count: 0,
       net_sales: 0,
@@ -156,8 +157,8 @@ export async function getDashboard(req: Request, res: Response) {
     return t;
   };
 
-  const curTotals = sumTotals(curDaily.rows);
-  const lyTotals = sumTotals(lyDaily.rows);
+  const curTotals = sumTotals(curDaily.rows as RowLike[]);
+  const lyTotals = sumTotals(lyDaily.rows as RowLike[]);
 
   const deltaNet = curTotals.net_sales - lyTotals.net_sales;
   const pct =

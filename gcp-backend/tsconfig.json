@@ -6,7 +6,9 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
+    "rootDir": "src",
+    "outDir": "dist",
     "types": ["node"]
   },
-  "exclude": ["src/scripts/**/*"]
+  "exclude": ["node_modules", "dist", "src/**/*.js"]
 }
