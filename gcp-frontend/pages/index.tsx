@@ -4,7 +4,7 @@ import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk
 import Seo from "@/shared/layouts-components/seo/seo";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useRouter } from "next/router";
 import React, { Fragment, useEffect, useState } from "react";
 import { Card, Col, Form, Nav, Tab } from "react-bootstrap";
 
@@ -31,12 +31,8 @@ const Page = () => {
     setError("");
   };
 
-  const API_BASE_RAW = process.env.NEXT_PUBLIC_API_BASE_URL || "";
-  const API_BASE = API_BASE_RAW.replace(/\/+$/, "");
-
-  if (!API_BASE && process.env.NODE_ENV === "production") {
-    throw new Error("NEXT_PUBLIC_API_BASE_URL is missing in production build");
-  }
+  const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/+$/, "");
+  const withBase = (path: string) => (API_BASE ? `${API_BASE}${path}` : path);
 
   // If already logged in, redirect immediately
   useEffect(() => {
@@ -44,7 +40,7 @@ const Page = () => {
 
     (async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/auth/me`, {
+        const res = await fetch(withBase("/api/auth/me"), {
           method: "GET",
           credentials: "include",
         });
@@ -71,7 +67,7 @@ const Page = () => {
     setLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE}/api/auth/login`, {
+      const res = await fetch(withBase("/api/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include", // IMPORTANT: receive cookie
