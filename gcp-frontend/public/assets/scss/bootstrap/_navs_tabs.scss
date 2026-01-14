@@ -1,4 +1,4 @@
-@use '../variables';
+@use "../variables";
 /* Start:: navs_tabs */
 /* Start::Nav-link */
 .nav-item {
@@ -25,7 +25,7 @@
 }
 
 .navbar-nav .nav-link.active,
-.navbar-nav .show>.nav-link {
+.navbar-nav .show > .nav-link {
   color: variables.$primary;
 }
 
@@ -45,7 +45,6 @@
 
 .navbar-dark {
   &.bg-dark {
-
     .nav-link,
     .navbar-brand {
       color: variables.$white;
@@ -53,13 +52,13 @@
   }
 
   .navbar-nav .nav-link.active,
-  .navbar-nav .show>.nav-link {
+  .navbar-nav .show > .nav-link {
     color: variables.$white;
   }
 }
 
 .nav-pills .nav-link.active,
-.nav-pills .show>.nav-link {
+.nav-pills .show > .nav-link {
   color: variables.$white;
   background-color: variables.$primary;
 }
@@ -362,7 +361,7 @@
   }
 }
 
-@media screen and (max-width:767px) {
+@media screen and (max-width: 767px) {
   .vertical-tabs-3 {
     .nav-item {
       margin-inline-end: 0rem;
@@ -380,7 +379,6 @@
 
 /* Start:: Nav-tabs */
 .nav-link {
-
   &:focus,
   &:hover {
     color: variables.$primary;
@@ -727,7 +725,7 @@
   border-bottom: none;
   padding: 0px !important;
 
-  >.nav-item>.nav-link {
+  > .nav-item > .nav-link {
     border-bottom: 3px solid transparent;
     color: variables.$default-text-color;
 
@@ -747,7 +745,7 @@
   }
 
   &.scaleX.nav-tabs {
-    >.nav-item>.nav-link {
+    > .nav-item > .nav-link {
       position: relative;
       border-bottom: none;
       padding: 0.5rem;

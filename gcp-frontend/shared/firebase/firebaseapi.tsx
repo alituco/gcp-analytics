@@ -5,19 +5,19 @@ import "firebase/compat/auth";
 import "firebase/compat/firestore";
 
 const firebaseConfig = {
-	apiKey: "*************************",
-	authDomain: "************************",
-	projectId: "*****************************",
-	storageBucket: "*****************************",
-	messagingSenderId: "***********************",
-	appId: "*******************************",
-	measurementId: "******************",
+  apiKey: "*************************",
+  authDomain: "************************",
+  projectId: "*****************************",
+  storageBucket: "*****************************",
+  messagingSenderId: "***********************",
+  appId: "*******************************",
+  measurementId: "******************",
 };
 
 // Check if Firebase has already been initialized
 if (!firebase.apps.length) {
-	// Initialize Firebase
-	firebase.initializeApp(firebaseConfig);
+  // Initialize Firebase
+  firebase.initializeApp(firebaseConfig);
 }
 
 // Export Firebase services

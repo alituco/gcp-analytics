@@ -1,4 +1,4 @@
-@use '../variables';
+@use "../variables";
 /* Start::typography */
 /* Start::basic sizes */
 .fs-sm {
@@ -325,47 +325,73 @@
 /* Start::links */
 a {
   text-decoration: none;
-  color: rgba(var(--dark-rgb),var(--bs-link-opacity, 1));
+  color: rgba(var(--dark-rgb), var(--bs-link-opacity, 1));
   &:hover {
     opacity: 1;
-    color: rgba(var(--dark-rgb),var(--bs-link-opacity, 1));
+    color: rgba(var(--dark-rgb), var(--bs-link-opacity, 1));
   }
   &.link-underline {
-    text-decoration-color: rgba(var(--dark-rgb),var(--bs-link-underline-opacity))!important;
+    text-decoration-color: rgba(
+      var(--dark-rgb),
+      var(--bs-link-underline-opacity)
+    ) !important;
   }
   &.link-underline-primary {
-    text-decoration-color: rgba(var(--primary-rgb),var(--bs-link-underline-opacity))!important;
+    text-decoration-color: rgba(
+      var(--primary-rgb),
+      var(--bs-link-underline-opacity)
+    ) !important;
   }
   &.link-underline-primary1 {
-    text-decoration-color: rgba(var(--primary-tint1-rgb), 1)!important;
-
+    text-decoration-color: rgba(var(--primary-tint1-rgb), 1) !important;
   }
   &.link-underline-primary2 {
-    text-decoration-color: rgba(var(--primary-tint2-rgb), 1)!important;
+    text-decoration-color: rgba(var(--primary-tint2-rgb), 1) !important;
   }
   &.link-underline-primary3 {
-    text-decoration-color: rgba(var(--primary-tint3-rgb), 1)!important;
+    text-decoration-color: rgba(var(--primary-tint3-rgb), 1) !important;
   }
   &.link-underline-secondary {
-    text-decoration-color: rgba(var(--secondary-rgb),var(--bs-link-underline-opacity))!important;
+    text-decoration-color: rgba(
+      var(--secondary-rgb),
+      var(--bs-link-underline-opacity)
+    ) !important;
   }
   &.link-underline-warning {
-    text-decoration-color: rgba(var(--warning-rgb),var(--bs-link-underline-opacity))!important;
+    text-decoration-color: rgba(
+      var(--warning-rgb),
+      var(--bs-link-underline-opacity)
+    ) !important;
   }
   &.link-underline-info {
-    text-decoration-color: rgba(var(--info-rgb),var(--bs-link-underline-opacity))!important;
+    text-decoration-color: rgba(
+      var(--info-rgb),
+      var(--bs-link-underline-opacity)
+    ) !important;
   }
   &.link-underline-success {
-    text-decoration-color: rgba(var(--success-rgb),var(--bs-link-underline-opacity))!important;
+    text-decoration-color: rgba(
+      var(--success-rgb),
+      var(--bs-link-underline-opacity)
+    ) !important;
   }
   &.link-underline-danger {
-    text-decoration-color: rgba(var(--danger-rgb),var(--bs-link-underline-opacity))!important;
+    text-decoration-color: rgba(
+      var(--danger-rgb),
+      var(--bs-link-underline-opacity)
+    ) !important;
   }
   &.link-underline-light {
-    text-decoration-color: rgba(var(--light-rgb),var(--bs-link-underline-opacity))!important;
+    text-decoration-color: rgba(
+      var(--light-rgb),
+      var(--bs-link-underline-opacity)
+    ) !important;
   }
   &.link-underline-dark {
-    text-decoration-color: rgba(var(--dark-rgb),var(--bs-link-underline-opacity))!important;
+    text-decoration-color: rgba(
+      var(--dark-rgb),
+      var(--bs-link-underline-opacity)
+    ) !important;
   }
 }
 /* End::links */
@@ -373,121 +399,193 @@ a {
 /* Start::Colored Links */
 .link-primary {
   color: variables.$primary !important;
-  text-decoration-color: rgba(var(--primary-rgb),var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    var(--primary-rgb),
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(var(--primary-rgb),var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      var(--primary-rgb),
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$primary !important;
   }
 }
 .link-primary1 {
   color: variables.$primary-1 !important;
-  text-decoration-color: rgba(var(--primary-tint1-rgb),var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    var(--primary-tint1-rgb),
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(var(--primary-tint1-rgb),var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      var(--primary-tint1-rgb),
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$primary-1 !important;
   }
 }
 .link-primary2 {
   color: variables.$primary-2 !important;
-  text-decoration-color: rgba(var(--primary-tint2-rgb),var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    var(--primary-tint2-rgb),
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(var(--primary-tint1-rgb),var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      var(--primary-tint1-rgb),
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$primary-2 !important;
   }
 }
 .link-primary3 {
   color: variables.$primary-3 !important;
-  text-decoration-color: rgba(var(--primary-tint3-rgb),var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    var(--primary-tint3-rgb),
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(var(--primary-tint1-rgb),var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      var(--primary-tint1-rgb),
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$primary-1 !important;
   }
 }
 .link-secondary {
   color: variables.$secondary !important;
-  text-decoration-color: rgba(var(--secondary-rgb),var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    var(--secondary-rgb),
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(var(--secondary-rgb),var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      var(--secondary-rgb),
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$secondary !important;
   }
 }
 .link-success {
   color: variables.$success !important;
-  text-decoration-color: rgba(var(--success-rgb),var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    var(--success-rgb),
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(var(--success-rgb),var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      var(--success-rgb),
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$success !important;
   }
 }
 .link-danger {
   color: variables.$danger !important;
-  text-decoration-color: rgba(var(--danger-rgb),var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    var(--danger-rgb),
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(var(--danger-rgb),var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      var(--danger-rgb),
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$danger !important;
   }
 }
 .link-warning {
   color: variables.$warning !important;
-  text-decoration-color: rgba(var(--warning-rgb),var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    var(--warning-rgb),
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(var(--warning-rgb),var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      var(--warning-rgb),
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$warning !important;
   }
 }
 .link-info {
   color: variables.$info !important;
-  text-decoration-color: rgba(var(--info-rgb),var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    var(--info-rgb),
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(var(--info-rgb),var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      var(--info-rgb),
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$info !important;
   }
 }
 .link-light {
   color: variables.$light !important;
-  text-decoration-color: rgba(var(--light-rgb),var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    var(--light-rgb),
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(var(--light-rgb),var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      var(--light-rgb),
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$light !important;
   }
 }
 .link-dark {
   color: variables.$dark !important;
-  text-decoration-color: rgba(var(--dark-rgb),var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    var(--dark-rgb),
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(var(--dark-rgb),var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      var(--dark-rgb),
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$dark !important;
   }
 }
 .link-body-emphasis {
   color: variables.$dark !important;
-  text-decoration-color: rgba(#{var(--default-text-color)},var(--bs-link-underline-opacity, 1))!important;
+  text-decoration-color: rgba(
+    #{var(--default-text-color)},
+    var(--bs-link-underline-opacity, 1)
+  ) !important;
   &:hover,
   &:focus,
   &:active {
-    text-decoration-color: rgba(#{var(--default-text-color)},var(--bs-link-underline-opacity, 1))!important;
+    text-decoration-color: rgba(
+      #{var(--default-text-color)},
+      var(--bs-link-underline-opacity, 1)
+    ) !important;
     color: variables.$dark !important;
   }
 }
@@ -670,7 +768,7 @@ a {
   }
 }
 .w-auto {
-    width: auto;
+  width: auto;
 }
 .w-95 {
   width: 95%;
@@ -701,56 +799,89 @@ a {
 /* Start:: Focus Ring */
 .focus-ring {
   &:focus {
-    --bs-focus-ring-color: rgba(var(--primary-rgb), var(--bs-focus-ring-opacity));
+    --bs-focus-ring-color: rgba(
+      var(--primary-rgb),
+      var(--bs-focus-ring-opacity)
+    );
   }
   &.focus-ring-primary1 {
     &:focus {
-      --bs-focus-ring-color: rgba(var(--primary-tint1-rgb), var(--bs-focus-ring-opacity));
+      --bs-focus-ring-color: rgba(
+        var(--primary-tint1-rgb),
+        var(--bs-focus-ring-opacity)
+      );
     }
   }
   &.focus-ring-primary2 {
     &:focus {
-      --bs-focus-ring-color: rgba(var(--primary-tint2-rgb), var(--bs-focus-ring-opacity));
+      --bs-focus-ring-color: rgba(
+        var(--primary-tint2-rgb),
+        var(--bs-focus-ring-opacity)
+      );
     }
   }
   &.focus-ring-primary3 {
     &:focus {
-      --bs-focus-ring-color: rgba(var(--primary-tint3-rgb), var(--bs-focus-ring-opacity));
+      --bs-focus-ring-color: rgba(
+        var(--primary-tint3-rgb),
+        var(--bs-focus-ring-opacity)
+      );
     }
   }
   &.focus-ring-secondary {
     &:focus {
-      --bs-focus-ring-color: rgba(var(--secondary-rgb), var(--bs-focus-ring-opacity));
+      --bs-focus-ring-color: rgba(
+        var(--secondary-rgb),
+        var(--bs-focus-ring-opacity)
+      );
     }
   }
   &.focus-ring-success {
     &:focus {
-      --bs-focus-ring-color: rgba(var(--success-rgb), var(--bs-focus-ring-opacity));
+      --bs-focus-ring-color: rgba(
+        var(--success-rgb),
+        var(--bs-focus-ring-opacity)
+      );
     }
   }
   &.focus-ring-danger {
     &:focus {
-      --bs-focus-ring-color: rgba(var(--danger-rgb), var(--bs-focus-ring-opacity));
+      --bs-focus-ring-color: rgba(
+        var(--danger-rgb),
+        var(--bs-focus-ring-opacity)
+      );
     }
   }
   &.focus-ring-warning {
     &:focus {
-      --bs-focus-ring-color: rgba(var(--warning-rgb), var(--bs-focus-ring-opacity));
+      --bs-focus-ring-color: rgba(
+        var(--warning-rgb),
+        var(--bs-focus-ring-opacity)
+      );
     }
   }
   &.focus-ring-info {
     &:focus {
-      --bs-focus-ring-color: rgba(var(--info-rgb), var(--bs-focus-ring-opacity));
+      --bs-focus-ring-color: rgba(
+        var(--info-rgb),
+        var(--bs-focus-ring-opacity)
+      );
     }
   }
   &.focus-ring-light {
     &:focus {
-      --bs-focus-ring-color: rgba(var(--light-rgb), var(--bs-focus-ring-opacity));
+      --bs-focus-ring-color: rgba(
+        var(--light-rgb),
+        var(--bs-focus-ring-opacity)
+      );
     }
   }
   &.focus-ring-dark {
     &:focus {
-      --bs-focus-ring-color: rgba(var(--dark-rgb), var(--bs-focus-ring-opacity));
+      --bs-focus-ring-color: rgba(
+        var(--dark-rgb),
+        var(--bs-focus-ring-opacity)
+      );
     }
   }
 }

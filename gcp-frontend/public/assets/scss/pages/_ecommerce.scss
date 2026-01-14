@@ -1,4 +1,4 @@
-@use '../variables';
+@use "../variables";
 /* Start:: ecommerce */
 /* Start:: Products */
 
@@ -229,7 +229,7 @@
 /* Start:: Order Details */
 .order-track {
   .accordion {
-  position: relative;
+    position: relative;
     &:before {
       content: "";
       inset-inline-start: 14px;
@@ -353,7 +353,7 @@
       bottom: 30%;
       z-index: 2;
     }
-    
+
     .img-box-2 {
       .bg-primary-transparent {
         background-color: variables.$primary-02 !important;
@@ -419,8 +419,8 @@
 }
 .tag-badge {
   position: absolute;
-  inset-block-start: .75rem;
-  inset-inline-start: .75rem;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
 }
 .ecommerce-gallery {
   max-height: 430px;
@@ -461,16 +461,16 @@
   }
 }
 .glightbox.card {
-    .view-lightbox {
-      display: none;
-    }
+  .view-lightbox {
+    display: none;
+  }
 }
 .ad-gallery {
   display: none;
 }
 @media (min-width: 769px) {
   .glightbox-clean .gslide-media {
-      box-shadow: none !important;
+    box-shadow: none !important;
   }
 }
 .glightbox-clean .gslide-description {

@@ -1,7 +1,7 @@
-import Link from 'next/link'
-import React, { Fragment } from 'react'
-import { Card } from 'react-bootstrap'
-import SpkBadge from '../spk-badge';
+import Link from "next/link";
+import React, { Fragment } from "react";
+import { Card } from "react-bootstrap";
+import SpkBadge from "../spk-badge";
 
 interface Badge {
   text: string;
@@ -16,13 +16,25 @@ interface BorderCards {
   Class?: string;
   Navigate: string | URL;
 }
-const Spkborderedcards: React.FC<BorderCards> = ({ badges = [], images = [], Title, Color, Class, Navigate }) => {
+const Spkborderedcards: React.FC<BorderCards> = ({
+  badges = [],
+  images = [],
+  Title,
+  Color,
+  Class,
+  Navigate,
+}) => {
   return (
     <Fragment>
       <Card className={`border border-${Color} custom-card`}>
         <Card.Body>
-          <p className="fs-14 fw-medium mb-2 lh-1">{Title}
-            <Link href={Navigate}><i className={`bi bi-plus-square float-end text-${Class} fs-18`}></i></Link>
+          <p className="fs-14 fw-medium mb-2 lh-1">
+            {Title}
+            <Link href={Navigate}>
+              <i
+                className={`bi bi-plus-square float-end text-${Class} fs-18`}
+              ></i>
+            </Link>
           </p>
           <div className="d-flex flex-wrap gap-2 mb-4">
             {badges.map((badge, index) => (
@@ -41,7 +53,7 @@ const Spkborderedcards: React.FC<BorderCards> = ({ badges = [], images = [], Tit
         </Card.Body>
       </Card>
     </Fragment>
-  )
-}
+  );
+};
 
-export default Spkborderedcards
+export default Spkborderedcards;

@@ -1,4 +1,4 @@
-@use '../variables';
+@use "../variables";
 /* Start:: navbar */
 .navbar {
   border-radius: variables.$default-radius;
@@ -22,7 +22,7 @@
       position: relative;
       background-image: none;
       &:before {
-        content: '\F479';
+        content: "\F479";
         font-family: bootstrap-icons !important;
         position: absolute;
         font-size: 1rem;
@@ -35,7 +35,8 @@
     box-shadow: none;
   }
 }
-.navbar-nav .nav-link.active, .navbar-nav .nav-link.show {
+.navbar-nav .nav-link.active,
+.navbar-nav .nav-link.show {
   color: variables.$custom-black;
 }
 .navbar-brand {
@@ -44,7 +45,8 @@
     height: 1.5rem;
     line-height: 1.5rem;
   }
-  &:focus,&:hover {
+  &:focus,
+  &:hover {
     color: variables.$default-text-color;
   }
 }
@@ -181,10 +183,10 @@
     border-color: variables.$white-2;
   }
   .navbar-toggler {
-      border: 1px solid rgba(255,255,255,0.2);
-      .navbar-toggler-icon:before {
-          color: variables.$white;
-      }
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    .navbar-toggler-icon:before {
+      color: variables.$white;
+    }
   }
 }
 .navbar-secondary {
@@ -204,10 +206,10 @@
     border-color: variables.$white-2;
   }
   .navbar-toggler {
-      border: 1px solid rgba(255,255,255,0.2);
-      .navbar-toggler-icon:before {
-          color: variables.$white;
-      }
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    .navbar-toggler-icon:before {
+      color: variables.$white;
+    }
   }
 }
 .navbar-warning {
@@ -227,10 +229,10 @@
     border-color: variables.$white-2;
   }
   .navbar-toggler {
-      border: 1px solid rgba(255,255,255,0.2);
-      .navbar-toggler-icon:before {
-          color: variables.$white;
-      }
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    .navbar-toggler-icon:before {
+      color: variables.$white;
+    }
   }
 }
 .navbar-info {
@@ -250,10 +252,10 @@
     border-color: variables.$white-2;
   }
   .navbar-toggler {
-      border: 1px solid rgba(255,255,255,0.2);
-      .navbar-toggler-icon:before {
-          color: variables.$white;
-      }
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    .navbar-toggler-icon:before {
+      color: variables.$white;
+    }
   }
 }
 .navbar-success {
@@ -273,10 +275,10 @@
     border-color: variables.$white-2;
   }
   .navbar-toggler {
-      border: 1px solid rgba(255,255,255,0.2);
-      .navbar-toggler-icon:before {
-          color: variables.$white;
-      }
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    .navbar-toggler-icon:before {
+      color: variables.$white;
+    }
   }
 }
 .navbar-danger {
@@ -296,10 +298,10 @@
     border-color: variables.$white-2;
   }
   .navbar-toggler {
-      border: 1px solid rgba(255,255,255,0.2);
-      .navbar-toggler-icon:before {
-          color: variables.$white;
-      }
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    .navbar-toggler-icon:before {
+      color: variables.$white;
+    }
   }
 }
 .navbar-dark {
@@ -319,10 +321,10 @@
     border-color: variables.$white-2;
   }
   .navbar-toggler {
-      border: 1px solid variables.$white-1;
-      .navbar-toggler-icon:before {
-          color: variables.$custom-white;
-      }
+    border: 1px solid variables.$white-1;
+    .navbar-toggler-icon:before {
+      color: variables.$custom-white;
+    }
   }
 }
 /* End:: navbar solid color schemes */

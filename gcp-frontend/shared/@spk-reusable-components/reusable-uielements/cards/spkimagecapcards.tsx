@@ -1,8 +1,8 @@
-import React, { Fragment } from 'react'
-import { Card } from 'react-bootstrap'
+import React, { Fragment } from "react";
+import { Card } from "react-bootstrap";
 
 interface Imgcap {
-  Imgsrc?: string
+  Imgsrc?: string;
   Footertext?: string;
   CustomTitleclass?: string;
   Customimgclass?: string;
@@ -19,42 +19,68 @@ interface Imgcap {
   Imgafterfooter?: boolean;
 }
 
-const Spkimagecapcards: React.FC<Imgcap> = ({ Cardheader = false, Customclass, Title, Imgafterfooter = false, Imgposition, children, CustomTitleclass, Customimgclass, Custombodyclass, Customfooterclass, Imgsrc, CardFooter = false, Footertext }) => {
+const Spkimagecapcards: React.FC<Imgcap> = ({
+  Cardheader = false,
+  Customclass,
+  Title,
+  Imgafterfooter = false,
+  Imgposition,
+  children,
+  CustomTitleclass,
+  Customimgclass,
+  Custombodyclass,
+  Customfooterclass,
+  Imgsrc,
+  CardFooter = false,
+  Footertext,
+}) => {
   return (
     <Fragment>
       <Card className={`custom-card ${Customclass}`}>
-        {Imgposition === "before" ?
+        {Imgposition === "before" ? (
           <>
             <img src={Imgsrc} className={Customimgclass} alt="..." />
           </>
-          : ""}
-        {Cardheader ?
+        ) : (
+          ""
+        )}
+        {Cardheader ? (
           <Card.Header>
             <Card.Title className={CustomTitleclass}>{Title}</Card.Title>
-          </Card.Header> : ''}
+          </Card.Header>
+        ) : (
+          ""
+        )}
 
-        <Card.Body className={Custombodyclass}>
-          {children}
-        </Card.Body>
+        <Card.Body className={Custombodyclass}>{children}</Card.Body>
 
-        {Imgposition === "after" ?
+        {Imgposition === "after" ? (
           <>
             <img src={Imgsrc} className={Customimgclass} alt="..." />
           </>
-          : ""}
+        ) : (
+          ""
+        )}
 
-        {CardFooter ?
+        {CardFooter ? (
           <Card.Footer className={Customfooterclass}>
-            <p className="card-text mb-0"><small>{Footertext}</small></p>
-          </Card.Footer> : ""}
-        {Imgafterfooter ?
+            <p className="card-text mb-0">
+              <small>{Footertext}</small>
+            </p>
+          </Card.Footer>
+        ) : (
+          ""
+        )}
+        {Imgafterfooter ? (
           <>
             <img src={Imgsrc} className={Customimgclass} alt="..." />
           </>
-          : ""}
+        ) : (
+          ""
+        )}
       </Card>
     </Fragment>
-  )
-}
+  );
+};
 
-export default Spkimagecapcards
+export default Spkimagecapcards;

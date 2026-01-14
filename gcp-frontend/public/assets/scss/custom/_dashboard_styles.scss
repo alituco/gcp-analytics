@@ -1,7 +1,11 @@
-@use '../variables';
+@use "../variables";
 /* Start:: dashboard_styles */
 /* New Styles */
-#referrals-chart, #job-acceptance , #portfolio, #patients-chart, #follow-on-device {
+#referrals-chart,
+#job-acceptance,
+#portfolio,
+#patients-chart,
+#follow-on-device {
   .apexcharts-pie text {
     fill: variables.$default-text-color !important;
   }
@@ -11,7 +15,8 @@ ul.analytics-activity li {
   margin-block-end: 1.25rem;
 }
 #orders {
-  .apexcharts-pie line, .apexcharts-pie circle {
+  .apexcharts-pie line,
+  .apexcharts-pie circle {
     stroke: transparent;
   }
   .apexcharts-pie text {
@@ -69,7 +74,14 @@ ul.analytics-activity li {
     position: absolute;
     width: 100%;
     height: 100%;
-    background-image: linear-gradient(to right top, #ff9794, #fd8dac, #e58cc6, #bf7cdc, #6f78f4);
+    background-image: linear-gradient(
+      to right top,
+      #ff9794,
+      #fd8dac,
+      #e58cc6,
+      #bf7cdc,
+      #6f78f4
+    );
     z-index: -1;
   }
 
@@ -134,7 +146,7 @@ ul.analytics-activity li {
 
     &:nth-child(1) {
       &:before {
-        background-color: rgba(var(--primary-rgb), 1);  
+        background-color: rgba(var(--primary-rgb), 1);
         box-shadow: 0px 0px 0px 4px rgba(var(--primary-rgb), 0.15);
       }
     }
@@ -266,9 +278,9 @@ ul.analytics-activity li {
     border: 1px dashed var(--default-border);
     height: 100%;
   }
-	li {
-		padding-block-end: 1.3rem;
-	}
+  li {
+    padding-block-end: 1.3rem;
+  }
 }
 #revenue-report {
   padding-block-start: 6.1rem;
@@ -298,7 +310,8 @@ ul.analytics-activity li {
     margin-block-end: 0;
   }
 }
-.schedule-list li, .courses-instructors li {
+.schedule-list li,
+.courses-instructors li {
   margin-block-end: 1.3rem;
   &:last-child {
     margin-block-end: 0;
@@ -335,7 +348,11 @@ ul.analytics-activity li {
     width: 100%;
     height: 100%;
     border-radius: 0.75rem;
-    background-image: linear-gradient(to right, rgba(0, 0, 0, 0.5) 30%, transparent);
+    background-image: linear-gradient(
+      to right,
+      rgba(0, 0, 0, 0.5) 30%,
+      transparent
+    );
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
@@ -366,10 +383,9 @@ ul.analytics-activity li {
   background-color: rgba(0, 0, 0, 0.5);
 }
 .bid-amt svg {
-      width: 11px !important;
-      height: 17px !important;
-      margin-bottom: 4px;
-
+  width: 11px !important;
+  height: 17px !important;
+  margin-bottom: 4px;
 }
 .bg-crypto-balance {
   position: relative;
@@ -459,60 +475,60 @@ ul.analytics-activity li {
   }
 }
 .Upcoming-courses-schedule {
-	& > .list-item {
-		margin-block-end: 1.25rem;
-		&:last-child {
-			margin-block-end: 0;
-		}
-		&:nth-child(2) {
-			.course-schedule {
-				&::before {
-					background-color: variables.$primary;
-				}
-			}
-		}
-		&:nth-child(3) {
-			.course-schedule {
-				&::before {
-					background-color: variables.$primary-1;
-				}
-			}
-		}
-		&:nth-child(4) {
-			.course-schedule {
-				&::before {
-					background-color: variables.$primary-2;
-				}
-			}
-		}
-		&:nth-child(5) {
-			.course-schedule {
-				&::before {
-					background-color: variables.$primary-3;
-				}
-			}
-		}
-		&:nth-child(6) {
-			.course-schedule {
-				&::before {
-					background-color: variables.$secondary;
-				}
-			}
-		}
-	}
+  & > .list-item {
+    margin-block-end: 1.25rem;
+    &:last-child {
+      margin-block-end: 0;
+    }
+    &:nth-child(2) {
+      .course-schedule {
+        &::before {
+          background-color: variables.$primary;
+        }
+      }
+    }
+    &:nth-child(3) {
+      .course-schedule {
+        &::before {
+          background-color: variables.$primary-1;
+        }
+      }
+    }
+    &:nth-child(4) {
+      .course-schedule {
+        &::before {
+          background-color: variables.$primary-2;
+        }
+      }
+    }
+    &:nth-child(5) {
+      .course-schedule {
+        &::before {
+          background-color: variables.$primary-3;
+        }
+      }
+    }
+    &:nth-child(6) {
+      .course-schedule {
+        &::before {
+          background-color: variables.$secondary;
+        }
+      }
+    }
+  }
 }
 .course-schedule {
-	position: relative;
-	&::before {
-		content: "";
-		position: absolute;
-		inset-inline-start: -15px;
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -15px;
     inset-block-start: 0;
     height: 96%;
-		width: 0.2rem;
-		border-radius: 0.25rem;
-		background-color: variables.$info;
-	}
+    width: 0.2rem;
+    border-radius: 0.25rem;
+    background-color: variables.$info;
+  }
 }
 
 .svg-icon-med {
@@ -524,7 +540,7 @@ ul.analytics-activity li {
   border-radius: 50%;
   margin-block-end: -22px;
   &.opacity-1 {
-    opacity: 0.7 !important;  
+    opacity: 0.7 !important;
   }
   &.text-primary {
     background-color: variables.$primary-02;
@@ -574,11 +590,11 @@ ul.analytics-activity li {
 
 .med-banner-img {
   height: 11rem;
-    margin-block-start: 0;
-    position: absolute;
-    inset-inline-end: 42px;
-    content: "";
-    inset-block-start: 5px;
+  margin-block-start: 0;
+  position: absolute;
+  inset-inline-end: 42px;
+  content: "";
+  inset-block-start: 5px;
 }
 
 .upcoming-shedule .sh-link {
@@ -628,7 +644,7 @@ ul.analytics-activity li {
   height: 28px;
   border-radius: 50%;
   background-color: variables.$custom-white;
-  display: flex;  
+  display: flex;
   justify-content: center;
   align-items: center;
   cursor: pointer;
@@ -808,7 +824,7 @@ ul.analytics-activity li {
 
     &:nth-child(1) {
       &:before {
-        background-color: rgba(var(--primary-rgb), 1);  
+        background-color: rgba(var(--primary-rgb), 1);
         box-shadow: 0px 0px 0px 4px rgba(var(--primary-rgb), 0.15);
       }
     }
@@ -904,42 +920,42 @@ ul.analytics-activity li {
 
 .social-cards.insta::after {
   content: "\ee66";
- color: variables.$primary-1;
+  color: variables.$primary-1;
 }
 
 .social-cards.linkedin::after {
   content: "\eeb6";
- color: variables.$info;
+  color: variables.$info;
 }
 
 .social-cards.fb::after {
   content: "\ecbd";
- color: variables.$primary;
+  color: variables.$primary;
 }
 
 .social-cards.twit::after {
   content: "\f3e7";
- color: variables.$dark;
+  color: variables.$dark;
 }
 
 .social-cards.youtube::after {
   content: "\f2d5";
- color: variables.$danger;
+  color: variables.$danger;
 }
 
 .social-cards.msgr::after {
   content: "\ef4a";
- color: variables.$secondary;
+  color: variables.$secondary;
 }
 
 .stock-sparkline-charts {
   inset-block-end: -4px;
   inset-inline-end: 4px;
-  position:absolute;
+  position: absolute;
 }
 
 #stockCap {
-  .apexcharts-selection-rect{
+  .apexcharts-selection-rect {
     fill: rgba(0, 0, 0, 0.4);
   }
 }
@@ -951,16 +967,16 @@ ul.analytics-activity li {
 }
 
 .crm-card::after {
-  content: '';
-    position: absolute;
-    z-index: -1;
-    height: 100%;
-    width: 100%;
-    inset-inline-end: -1.85rem;
-    background-image: url(../images/media/media-73.png);
-    background-repeat: no-repeat;
-    opacity: 0.075;
-    transform: scaleX(-1);
+  content: "";
+  position: absolute;
+  z-index: -1;
+  height: 100%;
+  width: 100%;
+  inset-inline-end: -1.85rem;
+  background-image: url(../images/media/media-73.png);
+  background-repeat: no-repeat;
+  opacity: 0.075;
+  transform: scaleX(-1);
 }
 
 .buy-crypto {
@@ -969,18 +985,19 @@ ul.analytics-activity li {
   }
 }
 @media (min-width: 1400px) {
-
   .banner10-img {
     position: absolute;
     height: 7rem;
     inset-block-start: 39px;
     inset-inline-end: 18px;
   }
-
 }
 
 [dir="rtl"] {
-  #chart-21, #chart-22, #chart-23, #chart-24 {
+  #chart-21,
+  #chart-22,
+  #chart-23,
+  #chart-24 {
     .apexcharts-canvas {
       transform: scaleX(-1);
     }
@@ -1013,7 +1030,8 @@ ul.analytics-activity li {
     filter: invert(1);
   }
 }
-#balanceAnalysis, #monthly-target {
+#balanceAnalysis,
+#monthly-target {
   .apexcharts-radialbar text {
     fill: variables.$default-text-color !important;
   }
@@ -1026,14 +1044,20 @@ ul.analytics-activity li {
     content: none;
   }
 }
-@media(min-width: 1400px) and (max-width: 1600px) {
+@media (min-width: 1400px) and (max-width: 1600px) {
   .offer-card-details .offer-item-img {
     display: none;
   }
 }
 
-#bitcoin-change, #etherium-change, #tether-change, #solana-change, #cardano-change, #binance-change {
-  .apexcharts-svg, .apexcharts-canvas {
+#bitcoin-change,
+#etherium-change,
+#tether-change,
+#solana-change,
+#cardano-change,
+#binance-change {
+  .apexcharts-svg,
+  .apexcharts-canvas {
     width: 120px !important;
   }
 }
