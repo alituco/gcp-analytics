@@ -21,17 +21,10 @@ const Spkapexcharts = dynamic(
  *  Dunn: API wiring (Neon-backed)
  *  ----------------------------- */
 
-const API_BASE_RAW = process.env.NEXT_PUBLIC_API_BASE_URL || "";
-const API_BASE = API_BASE_RAW.replace(/\/+$/, "");
+const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/+$/, "");
 
-if (!API_BASE && process.env.NODE_ENV === "production") {
-  throw new Error("NEXT_PUBLIC_API_BASE_URL is missing in production build");
-}
 
-// In dev only, fall back to localhost for convenience
-const API_BASE_EFFECTIVE =
-  API_BASE ||
-  (process.env.NODE_ENV !== "production" ? "http://localhost:4000" : "");
+const withBase = (path: string) => (API_BASE ? `${API_BASE}${path}` : path);
 
 // Default assumption date (but user can change it)
 const DEFAULT_AS_OF = "2025-09-01";
@@ -63,8 +56,7 @@ type DashboardResponse = {
 type DunnStore = { id: string; name: string };
 
 async function apiGet<T>(path: string): Promise<T> {
-  const url = `${API_BASE_EFFECTIVE}${path}`;
-  const res = await fetch(url, { credentials: "include" });
+  const res = await fetch(withBase(path), { credentials: "include" });
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -111,7 +103,7 @@ function useRequireAuth() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch(`${API_BASE_EFFECTIVE}/api/auth/me`, {
+        const res = await fetch(withBase("/api/auth/me"), {
           credentials: "include",
         });
         if (!res.ok) {
@@ -125,7 +117,7 @@ function useRequireAuth() {
         setChecking(false);
       }
     })();
-  }, [router]);
+  }, [router, API_BASE]);
 
   return { checking };
 }
