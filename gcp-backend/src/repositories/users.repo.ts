@@ -14,7 +14,7 @@ export async function findUserByEmail(email: string): Promise<DbUser | null> {
      FROM users
      WHERE email = $1
      LIMIT 1`,
-    [email]
+    [email],
   );
   return rows[0] ?? null;
 }
@@ -25,17 +25,21 @@ export async function findUserById(id: number): Promise<DbUser | null> {
      FROM users
      WHERE id = $1
      LIMIT 1`,
-    [id]
+    [id],
   );
   return rows[0] ?? null;
 }
 
-export async function createUser(email: string, passwordHash: string, role = "admin") {
+export async function createUser(
+  email: string,
+  passwordHash: string,
+  role = "admin",
+) {
   const { rows } = await pool.query(
     `INSERT INTO users (email, password_hash, role)
      VALUES ($1, $2, $3)
      RETURNING id, email, role, is_active`,
-    [email, passwordHash, role]
+    [email, passwordHash, role],
   );
   return rows[0];
 }

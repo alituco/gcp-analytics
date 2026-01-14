@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { healthRoutes } from "./health.routes";
 import { dunnRoutes } from "./dunn.routes";
-import {authRoutes} from "./auth.routes";
+import { authRoutes } from "./auth.routes";
 
 export const routes = Router();
 

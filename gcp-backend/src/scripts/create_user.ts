@@ -13,7 +13,9 @@ async function main() {
   const role = arg("--role") || "admin";
 
   if (!email || !password) {
-    console.log("Usage: tsx src/scripts/create_user.ts --email you@x.com --password secret --role admin");
+    console.log(
+      "Usage: tsx src/scripts/create_user.ts --email you@x.com --password secret --role admin",
+    );
     process.exit(1);
   }
 

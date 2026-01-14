@@ -52,7 +52,7 @@ export async function listStores(_req: Request, res: Response) {
       AND store_name IS NOT NULL
     ORDER BY store_name ASC
     `,
-    [brand]
+    [brand],
   );
 
   res.json({
@@ -64,11 +64,15 @@ export async function listStores(_req: Request, res: Response) {
 export async function getDashboard(req: Request, res: Response) {
   const brand = "dunn_brothers";
   const store = String(req.query.store ?? "ALL");
-  const days = Math.max(1, Math.min(60, parseInt(String(req.query.days ?? "7"), 10) || 7));
+  const days = Math.max(
+    1,
+    Math.min(60, parseInt(String(req.query.days ?? "7"), 10) || 7),
+  );
 
   // NEW: pretend “today” is whatever asOf says (YYYY-MM-DD)
   const asOfRaw = req.query.asOf ? String(req.query.asOf) : null;
-  const endDateUTC = asOfRaw && isYMD(asOfRaw) ? toUtcDate(asOfRaw) : new Date(); // fallback
+  const endDateUTC =
+    asOfRaw && isYMD(asOfRaw) ? toUtcDate(asOfRaw) : new Date(); // fallback
   const end = toYMD(endDateUTC);
 
   // inclusive range = (days) ending at `end`
@@ -127,7 +131,14 @@ export async function getDashboard(req: Request, res: Response) {
   ]);
 
   const sumTotals = (rows: any[]): Totals => {
-    const t: Totals = { orders_count: 0, net_sales: 0, taxes: 0, discounts: 0, gross_sales: 0, tips: 0 };
+    const t: Totals = {
+      orders_count: 0,
+      net_sales: 0,
+      taxes: 0,
+      discounts: 0,
+      gross_sales: 0,
+      tips: 0,
+    };
     for (const r of rows) {
       t.orders_count += Number(r.orders_count ?? 0);
       t.net_sales += Number(r.net_sales ?? 0);
@@ -149,7 +160,8 @@ export async function getDashboard(req: Request, res: Response) {
   const lyTotals = sumTotals(lyDaily.rows);
 
   const deltaNet = curTotals.net_sales - lyTotals.net_sales;
-  const pct = lyTotals.net_sales === 0 ? null : (deltaNet / lyTotals.net_sales) * 100;
+  const pct =
+    lyTotals.net_sales === 0 ? null : (deltaNet / lyTotals.net_sales) * 100;
 
   res.json({
     brand,

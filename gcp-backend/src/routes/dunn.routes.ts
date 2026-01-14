@@ -1,5 +1,9 @@
 import { Router } from "express";
-import { hello, listStores, getDashboard } from "../controllers/dunn.controller";
+import {
+  hello,
+  listStores,
+  getDashboard,
+} from "../controllers/dunn.controller";
 
 export const dunnRoutes = Router();
 

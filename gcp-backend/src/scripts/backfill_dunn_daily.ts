@@ -8,8 +8,12 @@ import {
   GetQueryResultsCommand,
 } from "@aws-sdk/client-athena";
 
-
-const REQUIRED_ENVS = ["DATABASE_URL", "AWS_REGION", "ATHENA_DATABASE", "ATHENA_OUTPUT_S3"] as const;
+const REQUIRED_ENVS = [
+  "DATABASE_URL",
+  "AWS_REGION",
+  "ATHENA_DATABASE",
+  "ATHENA_OUTPUT_S3",
+] as const;
 for (const k of REQUIRED_ENVS) {
   if (!process.env[k]) throw new Error(`Missing env var: ${k}`);
 }
@@ -42,7 +46,7 @@ async function runAthenaQuery(sql: string): Promise<Record<string, string>[]> {
       WorkGroup: process.env.ATHENA_WORKGROUP ?? "primary",
       QueryExecutionContext: { Database: process.env.ATHENA_DATABASE! },
       ResultConfiguration: { OutputLocation: process.env.ATHENA_OUTPUT_S3! },
-    })
+    }),
   );
 
   const qid = start.QueryExecutionId;
@@ -50,12 +54,16 @@ async function runAthenaQuery(sql: string): Promise<Record<string, string>[]> {
 
   // Poll until done
   for (let i = 0; i < 300; i++) {
-    const exec = await athena.send(new GetQueryExecutionCommand({ QueryExecutionId: qid }));
+    const exec = await athena.send(
+      new GetQueryExecutionCommand({ QueryExecutionId: qid }),
+    );
     const state = exec.QueryExecution?.Status?.State;
 
     if (state === "SUCCEEDED") break;
     if (state === "FAILED" || state === "CANCELLED") {
-      throw new Error(`Athena ${state}: ${exec.QueryExecution?.Status?.StateChangeReason ?? "Unknown"}`);
+      throw new Error(
+        `Athena ${state}: ${exec.QueryExecution?.Status?.StateChangeReason ?? "Unknown"}`,
+      );
     }
     await sleep(1000);
   }
@@ -71,7 +79,7 @@ async function runAthenaQuery(sql: string): Promise<Record<string, string>[]> {
         QueryExecutionId: qid,
         NextToken: nextToken,
         MaxResults: 1000,
-      })
+      }),
     );
 
     const rows = res.ResultSet?.Rows ?? [];
@@ -119,14 +127,15 @@ function chunk<T>(arr: T[], size: number): T[][] {
 
 function buildUpsertBatch(rows: MetricRow[]) {
   // 9 value columns (updated_at handled server-side)
-  const cols = "(brand, store_name, day, orders_count, net_sales, taxes, discounts, gross_sales, tips, updated_at)";
+  const cols =
+    "(brand, store_name, day, orders_count, net_sales, taxes, discounts, gross_sales, tips, updated_at)";
   const values: any[] = [];
   const placeholders: string[] = [];
 
   rows.forEach((r, idx) => {
     const base = idx * 9;
     placeholders.push(
-      `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, now())`
+      `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, now())`,
     );
     values.push(
       r.brand,
@@ -137,7 +146,7 @@ function buildUpsertBatch(rows: MetricRow[]) {
       r.taxes,
       r.discounts,
       r.gross_sales,
-      r.tips
+      r.tips,
     );
   });
 

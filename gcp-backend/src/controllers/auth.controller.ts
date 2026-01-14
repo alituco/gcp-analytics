@@ -17,7 +17,9 @@ function cookieOpts() {
 }
 
 export async function login(req: Request, res: Response) {
-  const email = String(req.body?.email || "").trim().toLowerCase();
+  const email = String(req.body?.email || "")
+    .trim()
+    .toLowerCase();
   const password = String(req.body?.password || "");
 
   if (!email || !password) {
@@ -37,7 +39,7 @@ export async function login(req: Request, res: Response) {
   const token = jwt.sign(
     { sub: user.id, email: user.email, role: user.role },
     JWT_SECRET,
-    { expiresIn: "7d" }
+    { expiresIn: "7d" },
   );
 
   res.cookie(COOKIE_NAME, token, cookieOpts());
@@ -56,7 +58,9 @@ export async function me(req: Request, res: Response) {
   const user = await findUserById(userId);
   if (!user) return res.status(404).json({ error: "user not found" });
 
-  return res.json({ user: { id: user.id, email: user.email, role: user.role } });
+  return res.json({
+    user: { id: user.id, email: user.email, role: user.role },
+  });
 }
 
 export async function logout(_req: Request, res: Response) {
