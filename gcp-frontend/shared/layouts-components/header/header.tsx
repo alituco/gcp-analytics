@@ -554,12 +554,12 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
   const maxDisplayItems = 5;
 
   const dispatch = useDispatch();
-  const reduxCart = useSelector((state: any) => state.cart);
+  const reduxCart = useSelector((state: any) => state.cart ?? []);
   const [localCart, setLocalCart] = useState(cartProduct);
   const [remainingCount2, setRemainingCount2] = useState(0);
 
   // Combine local and redux carts whenever they change
-  const card = [...localCart, ...reduxCart];
+  const card = [...localCart, ...(Array.isArray(reduxCart) ? reduxCart : [])];
 
   useEffect(() => {
     setRemainingCount2(card.length);
