@@ -23,7 +23,7 @@ const Page = () => {
 
   const router = useRouter();
   const RouteChange = () => {
-    router.push("/dunn/analytics");
+    router.push("/app/analytics");
   };
 
   const changeHandler = (e: any) => {
@@ -49,7 +49,7 @@ const Page = () => {
         });
 
         if (!cancelled && res.ok) {
-          router.replace("/dunn/analytics");
+          router.replace("/app/analytics");
           return;
         }
       } catch {
