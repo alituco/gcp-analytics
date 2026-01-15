@@ -60,7 +60,7 @@ export const MENUITEMS: any = [
     active: false,
     children: [
       {
-        path: "/dunn/analytics/page",
+        path: "/app/analytics",
         type: "link",
         active: false,
         selected: false,
