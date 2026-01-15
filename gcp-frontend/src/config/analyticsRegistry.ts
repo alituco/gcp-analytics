@@ -1,0 +1,22 @@
+// Central registry for analytics pages.
+// Add a new analytic by:
+// 1) creating a page under `pages/app/analytics/<slug>.tsx`
+// 2) adding an entry here
+
+export type AnalyticsEntry = {
+  id: string;
+  title: string;
+  description?: string;
+  href: string;
+  status?: "ready" | "wip";
+};
+
+export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
+  {
+    id: "net-sales",
+    title: "Net Sales",
+    description: "This week vs same week last year",
+    href: "/app/analytics/net-sales",
+    status: "ready",
+  },
+];
