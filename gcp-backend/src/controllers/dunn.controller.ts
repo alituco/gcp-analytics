@@ -84,10 +84,12 @@ async function queryHourly(params: {
 
   const totals: HourlyTotals = { orders_count: 0, net_sales: 0 };
   for (const r of result.rows as Array<Record<string, unknown>>) {
-    totals.orders_count = (totals.orders_count ?? 0) + Number(r.orders_count ?? 0);
+    totals.orders_count =
+      (totals.orders_count ?? 0) + Number(r.orders_count ?? 0);
     totals.net_sales = (totals.net_sales ?? 0) + Number(r.net_sales ?? 0);
   }
-  if (typeof totals.net_sales === "number") totals.net_sales = Math.round(totals.net_sales * 100) / 100;
+  if (typeof totals.net_sales === "number")
+    totals.net_sales = Math.round(totals.net_sales * 100) / 100;
 
   return { rows: result.rows as HourlyRow[], totals };
 }
@@ -231,7 +233,8 @@ export async function getHourlySales(req: Request, res: Response) {
   const days = Math.max(1, daysRaw);
 
   const asOfRaw = req.query.asOf ? String(req.query.asOf) : null;
-  const endDateUTC = asOfRaw && isYMD(asOfRaw) ? toUtcDate(asOfRaw) : new Date();
+  const endDateUTC =
+    asOfRaw && isYMD(asOfRaw) ? toUtcDate(asOfRaw) : new Date();
   const end = toYMD(endDateUTC);
 
   const startDateUTC = addDaysUTC(endDateUTC, -(days - 1));
