@@ -42,6 +42,58 @@ type Totals = {
   tips: number;
 };
 
+type HourlyTotals = {
+  orders_count?: number;
+  net_sales?: number;
+};
+
+type HourlyRow = {
+  hour: number;
+  net_sales?: number;
+  orders_count?: number;
+};
+
+async function queryHourly(params: {
+  brand: string;
+  store: string;
+  start: string;
+  end: string;
+}): Promise<{ rows: HourlyRow[]; totals: HourlyTotals }> {
+  const { brand, store, start, end } = params;
+  const storeFilterSql = store === "ALL" ? "" : " AND store_name = $4 ";
+
+  // hour column is timestamptz; filter by timestamp range for the selected days.
+  const sql = `
+    SELECT
+      EXTRACT(HOUR FROM hour)::int AS hour,
+      SUM(net_sales)::float8 AS net_sales,
+      SUM(orders_count)::int AS orders_count
+    FROM hourly_store_metrics
+    WHERE brand = $1
+      AND hour >= ($2::date)::timestamptz
+      AND hour < (($3::date + 1)::timestamptz)
+      ${storeFilterSql}
+    GROUP BY 1
+    ORDER BY 1 ASC
+  `;
+
+  const qParams: unknown[] = [brand, start, end];
+  if (store !== "ALL") qParams.push(store);
+
+  const result = await pool.query(sql, qParams);
+
+  const totals: HourlyTotals = { orders_count: 0, net_sales: 0 };
+  for (const r of result.rows as Array<Record<string, unknown>>) {
+    totals.orders_count =
+      (totals.orders_count ?? 0) + Number(r.orders_count ?? 0);
+    totals.net_sales = (totals.net_sales ?? 0) + Number(r.net_sales ?? 0);
+  }
+  if (typeof totals.net_sales === "number")
+    totals.net_sales = Math.round(totals.net_sales * 100) / 100;
+
+  return { rows: result.rows as HourlyRow[], totals };
+}
+
 export async function listStores(_req: Request, res: Response) {
   const brand = "dunn_brothers";
   const { rows } = await pool.query(
@@ -171,5 +223,36 @@ export async function getDashboard(req: Request, res: Response) {
     current: { daily: curDaily.rows, totals: curTotals },
     last_year: { daily: lyDaily.rows, totals: lyTotals },
     delta: { net_sales: deltaNet, net_sales_pct: pct },
+  });
+}
+
+export async function getHourlySales(req: Request, res: Response) {
+  const brand = "dunn_brothers";
+  const store = String(req.query.store ?? "ALL");
+  const daysRaw = parseInt(String(req.query.days ?? "7"), 10) || 7;
+  const days = Math.max(1, daysRaw);
+
+  const asOfRaw = req.query.asOf ? String(req.query.asOf) : null;
+  const endDateUTC =
+    asOfRaw && isYMD(asOfRaw) ? toUtcDate(asOfRaw) : new Date();
+  const end = toYMD(endDateUTC);
+
+  const startDateUTC = addDaysUTC(endDateUTC, -(days - 1));
+  const start = toYMD(startDateUTC);
+
+  const endLY = toYMD(addYearsUTC(endDateUTC, -1));
+  const startLY = toYMD(addYearsUTC(startDateUTC, -1));
+
+  const [cur, ly] = await Promise.all([
+    queryHourly({ brand, store, start, end }),
+    queryHourly({ brand, store, start: startLY, end: endLY }),
+  ]);
+
+  res.json({
+    brand,
+    store,
+    range: { start, end, days },
+    current: { hourly: cur.rows, totals: cur.totals },
+    last_year: { hourly: ly.rows, totals: ly.totals },
   });
 }
