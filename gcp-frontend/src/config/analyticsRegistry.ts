@@ -26,4 +26,11 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/hourly-sales",
     status: "wip",
   },
+  {
+    id: "annual-sales",
+    title: "Annual Sales",
+    description: "Sales by year",
+    href: "/app/analytics/annual-sales",
+    status: "wip",
+  },
 ];
