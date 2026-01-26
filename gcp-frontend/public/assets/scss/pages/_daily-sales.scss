@@ -1,0 +1,135 @@
+// Daily Sales Dashboard Styles
+// Dark theme optimized for SaaS-style dashboard
+
+.daily-sales-dashboard {
+  // Variables for the dark theme
+  --ds-bg-dark: #19191c;
+  --ds-bg-card: #1e1e22;
+  --ds-border: rgba(255, 255, 255, 0.1);
+  --ds-text-primary: rgba(255, 255, 255, 0.9);
+  --ds-text-secondary: rgba(255, 255, 255, 0.6);
+  --ds-text-muted: rgba(255, 255, 255, 0.4);
+  --ds-success: #10b981;
+  --ds-danger: #ef4444;
+  --ds-accent: #a3e635;
+}
+
+// KPI Card Styles
+.kpi-card {
+  background: var(--custom-white);
+  border: 1px solid var(--default-border);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
+  }
+
+  .kpi-value {
+    font-size: 1.75rem;
+    letter-spacing: -0.5px;
+  }
+}
+
+// Success/Danger color overrides for better contrast
+.text-success {
+  color: #10b981 !important;
+}
+
+.text-danger {
+  color: #ef4444 !important;
+}
+
+// Chart card improvements
+.custom-card {
+  .card-header {
+    background: transparent;
+    border-bottom: 1px solid var(--default-border);
+    padding: 1rem 1.25rem;
+  }
+
+  .card-title {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--default-text-color);
+    margin-bottom: 0;
+  }
+}
+
+// Table improvements for dark mode
+[data-theme-mode="dark"] {
+  .table {
+    --bs-table-bg: transparent;
+    --bs-table-striped-bg: rgba(255, 255, 255, 0.02);
+
+    thead tr {
+      background: rgba(255, 255, 255, 0.03) !important;
+    }
+
+    th {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    td {
+      border-color: rgba(255, 255, 255, 0.05);
+      font-size: 0.875rem;
+    }
+  }
+
+  // List group for leaderboard
+  .list-group-item {
+    background: transparent;
+    border-color: rgba(255, 255, 255, 0.05);
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.03);
+    }
+  }
+
+  // Button group improvements
+  .btn-outline-secondary {
+    border-color: rgba(255, 255, 255, 0.2);
+    color: rgba(255, 255, 255, 0.7);
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.3);
+      color: #fff;
+    }
+  }
+
+  // Input styling for date picker
+  .input-group-text {
+    background: rgba(255, 255, 255, 0.05);
+  }
+}
+
+// Time range button group
+.btn-group {
+  .btn {
+    font-size: 0.6875rem;
+    font-weight: 500;
+    padding: 0.25rem 0.5rem;
+
+    &.btn-primary {
+      background: var(--primary-color);
+      border-color: var(--primary-color);
+    }
+  }
+}
+
+// Responsive adjustments
+@media (max-width: 1399.98px) {
+  .kpi-card .kpi-value {
+    font-size: 1.5rem;
+  }
+}
+
+@media (max-width: 991.98px) {
+  .kpi-card .kpi-value {
+    font-size: 1.25rem;
+  }
+}
