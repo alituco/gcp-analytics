@@ -159,17 +159,9 @@ export default function DailySalesDashboard() {
 
           {/* Leaderboards Row */}
           <Row className="mb-4">
-            <Col lg={6}>
+            <Col xs={12}>
               <Leaderboard
                 topPerformers={topPerformers}
-                bottomPerformers={[]}
-                timeRange={leaderboardTimeRange}
-                onTimeRangeChange={setLeaderboardTimeRange}
-              />
-            </Col>
-            <Col lg={6}>
-              <Leaderboard
-                topPerformers={[]}
                 bottomPerformers={bottomPerformers}
                 timeRange={leaderboardTimeRange}
                 onTimeRangeChange={setLeaderboardTimeRange}

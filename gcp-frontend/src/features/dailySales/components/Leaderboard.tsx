@@ -1,5 +1,5 @@
 import React from "react";
-import { Card, ButtonGroup, Button } from "react-bootstrap";
+import { Card, ButtonGroup, Button, Row, Col } from "react-bootstrap";
 import type { StorePerformance } from "../types";
 
 interface LeaderboardProps {
@@ -24,15 +24,35 @@ interface RankChangeProps {
 
 function RankChange({ change }: RankChangeProps) {
   if (change === 0) {
-    return <span className="rank-change" style={{ color: "rgba(255,255,255,0.4)" }}>—</span>;
+    return (
+      <div style={{
+        color: "rgba(255,255,255,0.4)",
+        width: "32px",
+        textAlign: "center",
+        fontSize: "0.6875rem"
+      }}>
+        —
+      </div>
+    );
   }
 
   const isUp = change > 0;
+  const color = isUp ? "#10b981" : "#ef4444";
+
   return (
-    <span className={`rank-change ${isUp ? "up" : "down"}`}>
-      <span className="triangle">{isUp ? "▲" : "▼"}</span>
-      {Math.abs(change)}
-    </span>
+    <div style={{
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: "2px",
+      color,
+      fontWeight: 600,
+      fontSize: "0.6875rem",
+      width: "32px"
+    }}>
+      <span style={{ fontSize: "0.5rem", lineHeight: 1 }}>{isUp ? "▲" : "▼"}</span>
+      <span>{Math.abs(change)}</span>
+    </div>
   );
 }
 
@@ -42,10 +62,18 @@ interface CustomerServiceRatingProps {
 
 function CustomerServiceRating({ rating }: CustomerServiceRatingProps) {
   return (
-    <span className="cs-rating">
-      <i className="ri-star-fill"></i>
-      {rating.toFixed(1)}
-    </span>
+    <div style={{
+      display: "flex",
+      alignItems: "center",
+      gap: "3px",
+      fontSize: "0.6875rem",
+      color: "rgba(255, 255, 255, 0.7)",
+      width: "36px",
+      justifyContent: "center"
+    }}>
+      <i className="ri-star-fill" style={{ color: "#fbbf24", fontSize: "0.625rem" }}></i>
+      <span>{rating.toFixed(1)}</span>
+    </div>
   );
 }
 
@@ -53,35 +81,18 @@ interface StoreListProps {
   title: string;
   stores: StorePerformance[];
   isTop: boolean;
-  timeRange: string;
-  onTimeRangeChange: (range: string) => void;
 }
 
-function StoreList({ title, stores, isTop, timeRange, onTimeRangeChange }: StoreListProps) {
+function StoreList({ title, stores, isTop }: StoreListProps) {
   const iconClass = isTop ? "ri-arrow-up-line" : "ri-arrow-down-line";
   const headerColor = isTop ? "text-success" : "text-danger";
 
   return (
-    <Card className="custom-card mb-3">
+    <Card className="custom-card h-100">
       <Card.Header className="py-2">
-        <div className="d-flex align-items-center justify-content-between">
-          <div className="d-flex align-items-center gap-2">
-            <i className={`${iconClass} ${headerColor} fs-16`}></i>
-            <Card.Title className="mb-0 fs-14">{title}</Card.Title>
-          </div>
-          <ButtonGroup size="sm">
-            {TIME_RANGES.map((range) => (
-              <Button
-                key={range}
-                variant={timeRange === range ? "primary" : "outline-secondary"}
-                onClick={() => onTimeRangeChange(range)}
-                className="px-2 py-1"
-                style={{ fontSize: "10px" }}
-              >
-                {range}
-              </Button>
-            ))}
-          </ButtonGroup>
+        <div className="d-flex align-items-center gap-2">
+          <i className={`${iconClass} ${headerColor} fs-16`}></i>
+          <Card.Title className="mb-0 fs-14">{title}</Card.Title>
         </div>
       </Card.Header>
       <Card.Body className="p-0">
@@ -97,10 +108,10 @@ function StoreList({ title, stores, isTop, timeRange, onTimeRangeChange }: Store
                   <div className="fw-medium fs-13">{store.storeName}</div>
                   <div className="text-muted fs-11">{store.location}</div>
                 </div>
-                <div className="d-flex align-items-center gap-3">
+                <div className="d-flex align-items-center" style={{ gap: "12px" }}>
                   <CustomerServiceRating rating={store.customerServiceRating} />
                   <RankChange change={store.rankChange} />
-                  <div className="text-end" style={{ minWidth: "60px" }}>
+                  <div className="text-end" style={{ minWidth: "55px" }}>
                     <div className="fw-semibold fs-13">
                       {formatCurrency(store.sales)}
                     </div>
@@ -129,24 +140,44 @@ export default function Leaderboard({
 }: LeaderboardProps) {
   return (
     <div>
-      {topPerformers.length > 0 && (
-        <StoreList
-          title="Top Performers"
-          stores={topPerformers}
-          isTop={true}
-          timeRange={timeRange}
-          onTimeRangeChange={onTimeRangeChange}
-        />
-      )}
-      {bottomPerformers.length > 0 && (
-        <StoreList
-          title="Needs Attention"
-          stores={bottomPerformers}
-          isTop={false}
-          timeRange={timeRange}
-          onTimeRangeChange={onTimeRangeChange}
-        />
-      )}
+      {/* Shared time range selector */}
+      <div className="d-flex justify-content-between align-items-center mb-3">
+        <span className="fw-semibold fs-14">Store Performance</span>
+        <ButtonGroup size="sm">
+          {TIME_RANGES.map((range) => (
+            <Button
+              key={range}
+              variant={timeRange === range ? "primary" : "outline-secondary"}
+              onClick={() => onTimeRangeChange(range)}
+              className="px-2 py-1"
+              style={{ fontSize: "10px" }}
+            >
+              {range}
+            </Button>
+          ))}
+        </ButtonGroup>
+      </div>
+
+      <Row>
+        {topPerformers.length > 0 && (
+          <Col lg={6} className="mb-3 mb-lg-0">
+            <StoreList
+              title="Top Performers"
+              stores={topPerformers}
+              isTop={true}
+            />
+          </Col>
+        )}
+        {bottomPerformers.length > 0 && (
+          <Col lg={6}>
+            <StoreList
+              title="Needs Attention"
+              stores={bottomPerformers}
+              isTop={false}
+            />
+          </Col>
+        )}
+      </Row>
     </div>
   );
 }
