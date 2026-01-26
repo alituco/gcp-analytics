@@ -25,14 +25,13 @@ interface RankChangeProps {
 function RankChange({ change }: RankChangeProps) {
   if (change === 0) {
     return (
-      <div style={{
+      <span style={{
         color: "rgba(255,255,255,0.4)",
-        width: "32px",
-        textAlign: "center",
-        fontSize: "0.6875rem"
+        fontSize: "0.6875rem",
+        marginLeft: "4px"
       }}>
         —
-      </div>
+      </span>
     );
   }
 
@@ -40,19 +39,18 @@ function RankChange({ change }: RankChangeProps) {
   const color = isUp ? "#10b981" : "#ef4444";
 
   return (
-    <div style={{
-      display: "flex",
+    <span style={{
+      display: "inline-flex",
       alignItems: "center",
-      justifyContent: "center",
-      gap: "2px",
+      gap: "1px",
       color,
       fontWeight: 600,
       fontSize: "0.6875rem",
-      width: "32px"
+      marginLeft: "4px"
     }}>
       <span style={{ fontSize: "0.5rem", lineHeight: 1 }}>{isUp ? "▲" : "▼"}</span>
       <span>{Math.abs(change)}</span>
-    </div>
+    </span>
   );
 }
 
@@ -66,12 +64,10 @@ function CustomerServiceRating({ rating }: CustomerServiceRatingProps) {
       display: "flex",
       alignItems: "center",
       gap: "3px",
-      fontSize: "0.6875rem",
+      fontSize: "0.75rem",
       color: "rgba(255, 255, 255, 0.7)",
-      width: "36px",
-      justifyContent: "center"
     }}>
-      <i className="ri-star-fill" style={{ color: "#fbbf24", fontSize: "0.625rem" }}></i>
+      <i className="ri-star-fill" style={{ color: "#fbbf24", fontSize: "0.6875rem" }}></i>
       <span>{rating.toFixed(1)}</span>
     </div>
   );
@@ -97,20 +93,33 @@ function StoreList({ title, stores, isTop }: StoreListProps) {
       </Card.Header>
       <Card.Body className="p-0">
         <ul className="list-group list-group-flush">
-          {stores.map((store) => {
+          {stores.map((store, index) => {
             const isPositive = store.compSalesPercent >= 0;
             return (
               <li
                 key={store.storeId}
                 className="list-group-item d-flex justify-content-between align-items-center py-2 px-3"
               >
-                <div>
-                  <div className="fw-medium fs-13">{store.storeName}</div>
-                  <div className="text-muted fs-11">{store.location}</div>
-                </div>
-                <div className="d-flex align-items-center" style={{ gap: "12px" }}>
-                  <CustomerServiceRating rating={store.customerServiceRating} />
+                {/* Left side: Rank number, rank change indicator, store name */}
+                <div className="d-flex align-items-center">
+                  <span style={{
+                    color: "rgba(255,255,255,0.5)",
+                    fontSize: "0.75rem",
+                    fontWeight: 600,
+                    minWidth: "18px"
+                  }}>
+                    {index + 1}.
+                  </span>
                   <RankChange change={store.rankChange} />
+                  <div style={{ marginLeft: "10px" }}>
+                    <div className="fw-medium fs-13">{store.storeName}</div>
+                    <div className="text-muted fs-11">{store.location}</div>
+                  </div>
+                </div>
+
+                {/* Right side: Customer rating and revenue */}
+                <div className="d-flex align-items-center" style={{ gap: "16px" }}>
+                  <CustomerServiceRating rating={store.customerServiceRating} />
                   <div className="text-end" style={{ minWidth: "55px" }}>
                     <div className="fw-semibold fs-13">
                       {formatCurrency(store.sales)}
