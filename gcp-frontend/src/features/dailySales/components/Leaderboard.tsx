@@ -26,9 +26,10 @@ function RankChange({ change }: RankChangeProps) {
   if (change === 0) {
     return (
       <span style={{
-        color: "rgba(255,255,255,0.4)",
+        color: "#fbbf24",
         fontSize: "0.6875rem",
-        marginLeft: "4px"
+        marginLeft: "4px",
+        fontWeight: 600
       }}>
         —
       </span>
