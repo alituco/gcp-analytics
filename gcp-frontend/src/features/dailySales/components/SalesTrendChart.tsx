@@ -41,7 +41,7 @@ export default function SalesTrendChart({
           borderRadius: 2,
         },
       },
-      colors: ["#a3e635", "#22d3ee"],
+      colors: ["#10b981", "#1e40af"],
       stroke: {
         width: [0, 3],
         curve: "smooth",
@@ -126,14 +126,14 @@ export default function SalesTrendChart({
           <div className="d-flex align-items-center gap-2">
             <span
               className="d-inline-block rounded-circle"
-              style={{ width: 8, height: 8, backgroundColor: "#a3e635" }}
+              style={{ width: 8, height: 8, backgroundColor: "#10b981" }}
             ></span>
-            <span className="text-muted fs-12">Completed</span>
+            <span className="text-muted fs-12">Sales</span>
             <span
               className="d-inline-block rounded-circle ms-2"
-              style={{ width: 8, height: 8, backgroundColor: "#22d3ee" }}
+              style={{ width: 8, height: 8, backgroundColor: "#1e40af" }}
             ></span>
-            <span className="text-muted fs-12">Pending</span>
+            <span className="text-muted fs-12">Guest Traffic</span>
           </div>
           <ButtonGroup size="sm">
             {TIME_RANGES.map((range) => (

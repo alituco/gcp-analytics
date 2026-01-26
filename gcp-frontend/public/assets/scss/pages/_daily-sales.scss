@@ -12,6 +12,69 @@
   --ds-success: #10b981;
   --ds-danger: #ef4444;
   --ds-accent: #a3e635;
+
+  // Uniform rounded corners for all cards and elements
+  .custom-card,
+  .card {
+    border-radius: 0.75rem !important;
+    overflow: hidden;
+
+    .card-header {
+      border-radius: 0 !important;
+    }
+
+    .card-body {
+      border-radius: 0 !important;
+    }
+
+    .list-group {
+      border-radius: 0 !important;
+
+      .list-group-item:last-child {
+        border-bottom-left-radius: 0.75rem !important;
+        border-bottom-right-radius: 0.75rem !important;
+      }
+    }
+  }
+
+  .kpi-card {
+    border-radius: 0.75rem !important;
+  }
+
+  // Rank change indicator styles
+  .rank-change {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+
+    &.up {
+      color: #10b981;
+    }
+
+    &.down {
+      color: #ef4444;
+    }
+
+    .triangle {
+      font-size: 0.5rem;
+    }
+  }
+
+  // Customer service rating badge
+  .cs-rating {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 0.6875rem;
+    color: rgba(255, 255, 255, 0.7);
+
+    i {
+      color: #fbbf24;
+      font-size: 0.625rem;
+    }
+  }
 }
 
 // KPI Card Styles

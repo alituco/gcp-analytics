@@ -19,9 +19,9 @@ interface SalesChannelChartProps {
 }
 
 const defaultData: SalesChannelData[] = [
-  { channel: "Dine-In", value: 55, color: "#3b82f6" },
-  { channel: "Togo", value: 30, color: "#f97316" },
-  { channel: "Catering", value: 15, color: "#6b7280" },
+  { channel: "Dine-In", value: 55, color: "#10b981" },
+  { channel: "Togo", value: 30, color: "#ef4444" },
+  { channel: "Catering", value: 15, color: "#1e40af" },
 ];
 
 export default function SalesChannelChart({ data = defaultData }: SalesChannelChartProps) {
@@ -48,6 +48,8 @@ export default function SalesChannelChart({ data = defaultData }: SalesChannelCh
       },
       plotOptions: {
         pie: {
+          startAngle: 0,
+          endAngle: 360,
           donut: {
             size: "65%",
             labels: {
@@ -72,8 +74,9 @@ export default function SalesChannelChart({ data = defaultData }: SalesChannelCh
         },
       },
       stroke: {
-        width: 2,
+        width: 3,
         colors: ["#19191c"],
+        lineCap: "round",
       },
       tooltip: {
         theme: "dark",

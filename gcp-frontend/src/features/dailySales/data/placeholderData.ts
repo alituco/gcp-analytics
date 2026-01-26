@@ -111,6 +111,8 @@ export const topPerformers: StorePerformance[] = [
     location: "San Francisco, CA",
     compSalesPercent: 12.4,
     sales: 19907,
+    customerServiceRating: 4.8,
+    rankChange: 3,
   },
   {
     storeId: "28",
@@ -118,6 +120,8 @@ export const topPerformers: StorePerformance[] = [
     location: "Albuquerque, NM",
     compSalesPercent: 11.9,
     sales: 19764,
+    customerServiceRating: 4.6,
+    rankChange: 5,
   },
   {
     storeId: "9",
@@ -125,6 +129,8 @@ export const topPerformers: StorePerformance[] = [
     location: "Dallas, TX",
     compSalesPercent: 8.3,
     sales: 19316,
+    customerServiceRating: 4.5,
+    rankChange: -1,
   },
   {
     storeId: "42",
@@ -132,6 +138,8 @@ export const topPerformers: StorePerformance[] = [
     location: "Minneapolis, MN",
     compSalesPercent: 7.6,
     sales: 19204,
+    customerServiceRating: 4.9,
+    rankChange: 2,
   },
   {
     storeId: "48",
@@ -139,6 +147,8 @@ export const topPerformers: StorePerformance[] = [
     location: "Aurora, CO",
     compSalesPercent: 10.5,
     sales: 18742,
+    customerServiceRating: 4.3,
+    rankChange: 0,
   },
 ];
 
@@ -149,6 +159,8 @@ export const bottomPerformers: StorePerformance[] = [
     location: "Austin, TX",
     compSalesPercent: -3.9,
     sales: 5174,
+    customerServiceRating: 3.2,
+    rankChange: -4,
   },
   {
     storeId: "26",
@@ -156,6 +168,8 @@ export const bottomPerformers: StorePerformance[] = [
     location: "Baltimore, MD",
     compSalesPercent: -20.3,
     sales: 5372,
+    customerServiceRating: 2.8,
+    rankChange: -8,
   },
   {
     storeId: "8",
@@ -163,6 +177,8 @@ export const bottomPerformers: StorePerformance[] = [
     location: "San Diego, CA",
     compSalesPercent: -33.7,
     sales: 6069,
+    customerServiceRating: 3.5,
+    rankChange: -2,
   },
   {
     storeId: "31",
@@ -170,6 +186,8 @@ export const bottomPerformers: StorePerformance[] = [
     location: "Mesa, AZ",
     compSalesPercent: -14.8,
     sales: 6113,
+    customerServiceRating: 3.1,
+    rankChange: -6,
   },
   {
     storeId: "30",
@@ -177,6 +195,8 @@ export const bottomPerformers: StorePerformance[] = [
     location: "Fresno, CA",
     compSalesPercent: -13.2,
     sales: 6132,
+    customerServiceRating: 3.4,
+    rankChange: -3,
   },
 ];
 

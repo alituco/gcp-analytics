@@ -1,4 +1,4 @@
-import React, { Fragment, useState } from "react";
+import React, { Fragment, useState, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { Card, Col, Row, ButtonGroup, Button } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
@@ -18,7 +18,39 @@ import {
   bottomPerformers,
   quartileData,
 } from "../data/placeholderData";
-import type { ViewFilter } from "../types";
+import type { ViewFilter, DailyDataPoint } from "../types";
+
+// Helper to filter data by time range
+const filterDataByTimeRange = (data: DailyDataPoint[], range: string): DailyDataPoint[] => {
+  const now = new Date();
+  let daysToShow = 30;
+
+  switch (range) {
+    case "1D":
+      daysToShow = 1;
+      break;
+    case "1W":
+      daysToShow = 7;
+      break;
+    case "1M":
+      daysToShow = 30;
+      break;
+    case "3M":
+      daysToShow = 90;
+      break;
+    case "YTD":
+      const startOfYear = new Date(now.getFullYear(), 0, 1);
+      daysToShow = Math.ceil((now.getTime() - startOfYear.getTime()) / (1000 * 60 * 60 * 24));
+      break;
+    case "1Y":
+      daysToShow = 365;
+      break;
+    default:
+      daysToShow = 30;
+  }
+
+  return data.slice(-Math.min(daysToShow, data.length));
+};
 
 // Dynamic imports for chart components to avoid SSR issues
 const SalesTrendChart = dynamic(() => import("./SalesTrendChart"), {
@@ -53,6 +85,7 @@ export default function DailySalesDashboard() {
   const [selectedDate] = useState<Date>(new Date(Date.now() - 86400000)); // Yesterday
   const [viewFilter, setViewFilter] = useState<ViewFilter>("system");
   const [chartTimeRange, setChartTimeRange] = useState("1M");
+  const [leaderboardTimeRange, setLeaderboardTimeRange] = useState("1M");
 
   const formattedDate = selectedDate.toLocaleDateString("en-US", {
     weekday: "long",
@@ -60,6 +93,12 @@ export default function DailySalesDashboard() {
     month: "long",
     day: "numeric",
   });
+
+  // Filter chart data based on selected time range
+  const filteredChartData = useMemo(
+    () => filterDataByTimeRange(dailyTrendData, chartTimeRange),
+    [chartTimeRange]
+  );
 
   return (
     <Fragment>
@@ -111,7 +150,7 @@ export default function DailySalesDashboard() {
           <Row className="mb-4">
             <Col xs={12}>
               <SalesTrendChart
-                data={dailyTrendData}
+                data={filteredChartData}
                 timeRange={chartTimeRange}
                 onTimeRangeChange={setChartTimeRange}
               />
@@ -124,10 +163,17 @@ export default function DailySalesDashboard() {
               <Leaderboard
                 topPerformers={topPerformers}
                 bottomPerformers={[]}
+                timeRange={leaderboardTimeRange}
+                onTimeRangeChange={setLeaderboardTimeRange}
               />
             </Col>
             <Col lg={6}>
-              <Leaderboard topPerformers={[]} bottomPerformers={bottomPerformers} />
+              <Leaderboard
+                topPerformers={[]}
+                bottomPerformers={bottomPerformers}
+                timeRange={leaderboardTimeRange}
+                onTimeRangeChange={setLeaderboardTimeRange}
+              />
             </Col>
           </Row>
 

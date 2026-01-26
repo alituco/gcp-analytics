@@ -39,4 +39,6 @@ export interface StorePerformance {
   location: string;
   compSalesPercent: number;
   sales: number;
+  customerServiceRating: number; // 1-5 scale
+  rankChange: number; // positive = moved up, negative = moved down
 }
