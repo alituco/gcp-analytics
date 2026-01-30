@@ -11,6 +11,19 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { Store } from "../types";
 
+// Override Leaflet's high z-index to prevent it from overlapping modals
+const mapContainerStyle = `
+  .leaflet-pane,
+  .leaflet-top,
+  .leaflet-bottom,
+  .leaflet-control {
+    z-index: 1 !important;
+  }
+  .leaflet-popup-pane {
+    z-index: 2 !important;
+  }
+`;
+
 // Fix for default marker icons in Next.js
 const createCustomIcon = (type: "corporate" | "franchise") => {
   const color = type === "corporate" ? "#8b5cf6" : "#10b981";
@@ -85,6 +98,7 @@ export default function StoreMap({
 
   return (
     <Card className="custom-card h-100">
+      <style>{mapContainerStyle}</style>
       <Card.Header className="d-flex justify-content-between align-items-center">
         <Card.Title className="mb-0 fs-15">{title}</Card.Title>
         <div className="d-flex align-items-center gap-3">
@@ -104,11 +118,11 @@ export default function StoreMap({
           </div>
         </div>
       </Card.Header>
-      <Card.Body className="p-0" style={{ height: "300px" }}>
+      <Card.Body className="p-0" style={{ height: "300px", position: "relative", zIndex: 0 }}>
         <MapContainer
           center={center}
           zoom={4}
-          style={{ height: "100%", width: "100%", borderRadius: "0 0 8px 8px" }}
+          style={{ height: "100%", width: "100%", borderRadius: "0 0 8px 8px", zIndex: 0 }}
           scrollWheelZoom={true}
         >
           {/* Dark mode tile layer using CartoDB Dark Matter */}
