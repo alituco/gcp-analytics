@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Card, Table, Badge, Collapse, Button, ButtonGroup, Form, Row, Col } from "react-bootstrap";
+import { Card, Table, Badge, Collapse, Button, ButtonGroup } from "react-bootstrap";
 import Link from "next/link";
 import type { StoreGroup, Store, StoreViewFilter } from "../types";
 
@@ -38,10 +38,21 @@ function ChangeIndicator({ value }: { value: number }) {
   );
 }
 
+// Column widths for consistent alignment
+const COL_WIDTHS = {
+  store: "30%",
+  region: "12%",
+  sales: "14%",
+  salesPercent: "12%",
+  traffic: "12%",
+  trafficPercent: "10%",
+  action: "10%",
+};
+
 function StoreRow({ store }: { store: Store }) {
   return (
     <tr className="store-row">
-      <td className="ps-5">
+      <td style={{ width: COL_WIDTHS.store, paddingLeft: "48px" }}>
         <div className="d-flex align-items-center">
           <span className="fw-medium">{store.storeName}</span>
           <Badge
@@ -65,7 +76,7 @@ function StoreRow({ store }: { store: Store }) {
           {store.city}, {store.state}
         </small>
       </td>
-      <td>
+      <td style={{ width: COL_WIDTHS.region }}>
         <Badge
           bg={store.type === "corporate" ? "primary-transparent" : "success-transparent"}
           className="text-capitalize"
@@ -73,15 +84,19 @@ function StoreRow({ store }: { store: Store }) {
           {store.region}
         </Badge>
       </td>
-      <td className="text-end fw-medium">{formatCurrency(store.weeklySales)}</td>
-      <td className="text-end">
+      <td style={{ width: COL_WIDTHS.sales }} className="text-end fw-medium">
+        {formatCurrency(store.weeklySales)}
+      </td>
+      <td style={{ width: COL_WIDTHS.salesPercent }} className="text-end">
         <ChangeIndicator value={store.salesChangePercent} />
       </td>
-      <td className="text-end fw-medium">{formatNumber(store.weeklyTraffic)}</td>
-      <td className="text-end">
+      <td style={{ width: COL_WIDTHS.traffic }} className="text-end fw-medium">
+        {formatNumber(store.weeklyTraffic)}
+      </td>
+      <td style={{ width: COL_WIDTHS.trafficPercent }} className="text-end">
         <ChangeIndicator value={store.trafficChangePercent} />
       </td>
-      <td>
+      <td style={{ width: COL_WIDTHS.action }}>
         <Link href={`/app/analytics/store/${store.storeId}`} passHref legacyBehavior>
           <Button
             as="a"
@@ -139,7 +154,7 @@ function GroupRow({ group, viewFilter }: { group: StoreGroup; viewFilter: StoreV
         }}
         onClick={() => setIsExpanded(!isExpanded)}
       >
-        <td>
+        <td style={{ width: COL_WIDTHS.store }}>
           <div className="d-flex align-items-center">
             <i
               className={`ri-arrow-${isExpanded ? "down" : "right"}-s-line fs-18 me-2`}
@@ -156,55 +171,34 @@ function GroupRow({ group, viewFilter }: { group: StoreGroup; viewFilter: StoreV
             </span>
           </div>
         </td>
-        <td>
+        <td style={{ width: COL_WIDTHS.region }}>
           <Badge bg="primary-transparent">All Regions</Badge>
         </td>
-        <td className="text-end fw-semibold">
+        <td style={{ width: COL_WIDTHS.sales }} className="text-end fw-semibold">
           {formatCurrency(totals.totalSales)}
         </td>
-        <td className="text-end">
+        <td style={{ width: COL_WIDTHS.salesPercent }} className="text-end">
           <ChangeIndicator value={totals.salesChangePercent} />
         </td>
-        <td className="text-end fw-semibold">
+        <td style={{ width: COL_WIDTHS.traffic }} className="text-end fw-semibold">
           {formatNumber(totals.totalTraffic)}
         </td>
-        <td className="text-end">
+        <td style={{ width: COL_WIDTHS.trafficPercent }} className="text-end">
           <ChangeIndicator value={totals.trafficChangePercent} />
         </td>
-        <td className="text-muted fs-12">Click to expand</td>
-      </tr>
-      <tr>
-        <td colSpan={7} className="p-0 border-0">
-          <Collapse in={isExpanded}>
-            <div>
-              <Table className="mb-0 nested-table" hover>
-                <tbody>
-                  {filteredStores.map((store) => (
-                    <StoreRow key={store.storeId} store={store} />
-                  ))}
-                </tbody>
-              </Table>
-            </div>
-          </Collapse>
+        <td style={{ width: COL_WIDTHS.action }} className="text-muted fs-12">
+          Click to expand
         </td>
       </tr>
+      {isExpanded && filteredStores.map((store) => (
+        <StoreRow key={store.storeId} store={store} />
+      ))}
     </>
   );
 }
 
 export default function StoreTable({ storeGroups }: StoreTableProps) {
   const [viewFilter, setViewFilter] = useState<StoreViewFilter>("system");
-  const [sortColumn, setSortColumn] = useState<string | null>(null);
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
-
-  const handleSort = (column: string) => {
-    if (sortColumn === column) {
-      setSortDirection(sortDirection === "asc" ? "desc" : "asc");
-    } else {
-      setSortColumn(column);
-      setSortDirection("desc");
-    }
-  };
 
   // Count comp stores
   const compStoreCount = useMemo(() => {
@@ -248,40 +242,40 @@ export default function StoreTable({ storeGroups }: StoreTableProps) {
       </Card.Header>
       <Card.Body className="p-0">
         <div className="table-responsive">
-          <Table className="mb-0 store-table" hover>
+          <Table className="mb-0 store-table" hover style={{ tableLayout: "fixed" }}>
             <thead>
               <tr>
-                <th className="py-3 ps-4" style={{ cursor: "pointer" }} onClick={() => handleSort("store")}>
+                <th style={{ width: COL_WIDTHS.store }} className="py-3 ps-4">
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Store <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
-                <th className="py-3">
+                <th style={{ width: COL_WIDTHS.region }} className="py-3">
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Region
                   </span>
                 </th>
-                <th className="py-3 text-end" style={{ cursor: "pointer" }} onClick={() => handleSort("sales")}>
+                <th style={{ width: COL_WIDTHS.sales }} className="py-3 text-end">
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Sales <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
-                <th className="py-3 text-end" style={{ cursor: "pointer" }} onClick={() => handleSort("salesPercent")}>
+                <th style={{ width: COL_WIDTHS.salesPercent }} className="py-3 text-end">
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Sales % <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
-                <th className="py-3 text-end" style={{ cursor: "pointer" }} onClick={() => handleSort("traffic")}>
+                <th style={{ width: COL_WIDTHS.traffic }} className="py-3 text-end">
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Traffic <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
-                <th className="py-3 text-end" style={{ cursor: "pointer" }} onClick={() => handleSort("trafficPercent")}>
+                <th style={{ width: COL_WIDTHS.trafficPercent }} className="py-3 text-end">
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Traffic % <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
-                <th className="py-3">
+                <th style={{ width: COL_WIDTHS.action }} className="py-3">
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Action
                   </span>
