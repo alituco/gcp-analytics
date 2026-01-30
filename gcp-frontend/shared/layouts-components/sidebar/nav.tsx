@@ -67,6 +67,13 @@ export const MENUITEMS: any = [
         title: "Daily Sales",
       },
       {
+        path: "/app/analytics/weekly-sales",
+        type: "link",
+        active: false,
+        selected: false,
+        title: "Weekly Sales",
+      },
+      {
         path: "/app/analytics",
         type: "link",
         active: false,
