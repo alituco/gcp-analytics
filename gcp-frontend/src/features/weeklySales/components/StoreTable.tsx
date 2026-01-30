@@ -1,6 +1,7 @@
-import React, { useState } from "react";
-import { Card, Table, Badge, Collapse } from "react-bootstrap";
-import type { StoreGroup, Store } from "../types";
+import React, { useState, useMemo } from "react";
+import { Card, Table, Badge, Collapse, Button, ButtonGroup, Form, Row, Col } from "react-bootstrap";
+import Link from "next/link";
+import type { StoreGroup, Store, StoreViewFilter } from "../types";
 
 interface StoreTableProps {
   storeGroups: StoreGroup[];
@@ -50,6 +51,15 @@ function StoreRow({ store }: { store: Store }) {
           >
             {store.storeId}
           </Badge>
+          {store.isComp && (
+            <Badge
+              bg="info-transparent"
+              className="ms-2"
+              style={{ fontSize: "9px" }}
+            >
+              COMP
+            </Badge>
+          )}
         </div>
         <small className="text-muted">
           {store.city}, {store.state}
@@ -71,16 +81,53 @@ function StoreRow({ store }: { store: Store }) {
       <td className="text-end">
         <ChangeIndicator value={store.trafficChangePercent} />
       </td>
-      <td></td>
+      <td>
+        <Link href={`/app/analytics/store/${store.storeId}`} passHref legacyBehavior>
+          <Button
+            as="a"
+            variant="outline-primary"
+            size="sm"
+            className="py-1 px-2"
+            style={{ fontSize: "11px" }}
+          >
+            More Details
+          </Button>
+        </Link>
+      </td>
     </tr>
   );
 }
 
-function GroupRow({ group }: { group: StoreGroup }) {
+function GroupRow({ group, viewFilter }: { group: StoreGroup; viewFilter: StoreViewFilter }) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const bgColor = group.type === "corporate" ? "rgba(139, 92, 246, 0.08)" : "rgba(16, 185, 129, 0.08)";
   const iconColor = group.type === "corporate" ? "#8b5cf6" : "#10b981";
+
+  // Filter stores based on view filter
+  const filteredStores = useMemo(() => {
+    if (viewFilter === "comp") {
+      return group.stores.filter((s) => s.isComp);
+    }
+    return group.stores;
+  }, [group.stores, viewFilter]);
+
+  // Recalculate totals for filtered stores
+  const totals = useMemo(() => {
+    const stores = filteredStores;
+    return {
+      totalSales: stores.reduce((sum, s) => sum + s.weeklySales, 0),
+      totalTraffic: stores.reduce((sum, s) => sum + s.weeklyTraffic, 0),
+      salesChangePercent: stores.length > 0
+        ? stores.reduce((sum, s) => sum + s.salesChangePercent, 0) / stores.length
+        : 0,
+      trafficChangePercent: stores.length > 0
+        ? stores.reduce((sum, s) => sum + s.trafficChangePercent, 0) / stores.length
+        : 0,
+    };
+  }, [filteredStores]);
+
+  if (filteredStores.length === 0) return null;
 
   return (
     <>
@@ -105,7 +152,7 @@ function GroupRow({ group }: { group: StoreGroup }) {
               style={{ color: iconColor }}
             ></i>
             <span className="fw-semibold">
-              {group.label} ({group.stores.length})
+              {group.label} ({filteredStores.length})
             </span>
           </div>
         </td>
@@ -113,16 +160,16 @@ function GroupRow({ group }: { group: StoreGroup }) {
           <Badge bg="primary-transparent">All Regions</Badge>
         </td>
         <td className="text-end fw-semibold">
-          {formatCurrency(group.totalSales)}
+          {formatCurrency(totals.totalSales)}
         </td>
         <td className="text-end">
-          <ChangeIndicator value={group.salesChangePercent} />
+          <ChangeIndicator value={totals.salesChangePercent} />
         </td>
         <td className="text-end fw-semibold">
-          {formatNumber(group.totalTraffic)}
+          {formatNumber(totals.totalTraffic)}
         </td>
         <td className="text-end">
-          <ChangeIndicator value={group.trafficChangePercent} />
+          <ChangeIndicator value={totals.trafficChangePercent} />
         </td>
         <td className="text-muted fs-12">Click to expand</td>
       </tr>
@@ -132,7 +179,7 @@ function GroupRow({ group }: { group: StoreGroup }) {
             <div>
               <Table className="mb-0 nested-table" hover>
                 <tbody>
-                  {group.stores.map((store) => (
+                  {filteredStores.map((store) => (
                     <StoreRow key={store.storeId} store={store} />
                   ))}
                 </tbody>
@@ -146,14 +193,65 @@ function GroupRow({ group }: { group: StoreGroup }) {
 }
 
 export default function StoreTable({ storeGroups }: StoreTableProps) {
+  const [viewFilter, setViewFilter] = useState<StoreViewFilter>("system");
+  const [sortColumn, setSortColumn] = useState<string | null>(null);
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
+
+  const handleSort = (column: string) => {
+    if (sortColumn === column) {
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc");
+    } else {
+      setSortColumn(column);
+      setSortDirection("desc");
+    }
+  };
+
+  // Count comp stores
+  const compStoreCount = useMemo(() => {
+    return storeGroups.reduce(
+      (sum, group) => sum + group.stores.filter((s) => s.isComp).length,
+      0
+    );
+  }, [storeGroups]);
+
+  const totalStoreCount = useMemo(() => {
+    return storeGroups.reduce((sum, group) => sum + group.stores.length, 0);
+  }, [storeGroups]);
+
   return (
     <Card className="custom-card">
+      <Card.Header className="d-flex justify-content-between align-items-center flex-wrap gap-3">
+        <Card.Title className="mb-0 fs-15">Store Performance</Card.Title>
+        <div className="d-flex align-items-center gap-3 flex-wrap">
+          <div className="d-flex align-items-center gap-2">
+            <span className="text-muted fs-12">View:</span>
+            <ButtonGroup size="sm">
+              <Button
+                variant={viewFilter === "system" ? "primary" : "outline-secondary"}
+                onClick={() => setViewFilter("system")}
+                className="px-3 py-1"
+                style={{ fontSize: "11px" }}
+              >
+                System-Wide ({totalStoreCount})
+              </Button>
+              <Button
+                variant={viewFilter === "comp" ? "primary" : "outline-secondary"}
+                onClick={() => setViewFilter("comp")}
+                className="px-3 py-1"
+                style={{ fontSize: "11px" }}
+              >
+                Comp Stores ({compStoreCount})
+              </Button>
+            </ButtonGroup>
+          </div>
+        </div>
+      </Card.Header>
       <Card.Body className="p-0">
         <div className="table-responsive">
           <Table className="mb-0 store-table" hover>
             <thead>
               <tr>
-                <th className="py-3 ps-4">
+                <th className="py-3 ps-4" style={{ cursor: "pointer" }} onClick={() => handleSort("store")}>
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Store <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
@@ -163,22 +261,22 @@ export default function StoreTable({ storeGroups }: StoreTableProps) {
                     Region
                   </span>
                 </th>
-                <th className="py-3 text-end">
+                <th className="py-3 text-end" style={{ cursor: "pointer" }} onClick={() => handleSort("sales")}>
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Sales <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
-                <th className="py-3 text-end">
+                <th className="py-3 text-end" style={{ cursor: "pointer" }} onClick={() => handleSort("salesPercent")}>
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Sales % <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
-                <th className="py-3 text-end">
+                <th className="py-3 text-end" style={{ cursor: "pointer" }} onClick={() => handleSort("traffic")}>
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Traffic <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
-                <th className="py-3 text-end">
+                <th className="py-3 text-end" style={{ cursor: "pointer" }} onClick={() => handleSort("trafficPercent")}>
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Traffic % <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
@@ -192,7 +290,7 @@ export default function StoreTable({ storeGroups }: StoreTableProps) {
             </thead>
             <tbody>
               {storeGroups.map((group) => (
-                <GroupRow key={group.type} group={group} />
+                <GroupRow key={group.type} group={group} viewFilter={viewFilter} />
               ))}
             </tbody>
           </Table>

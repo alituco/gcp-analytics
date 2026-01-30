@@ -10,12 +10,12 @@ import StoreTable from "./StoreTable";
 import {
   allStores,
   getStoreGroups,
-  weeklyTrendData,
+  generateWeeklyTrendDataFromStores,
   calculateKPIs,
   sampleCustomFilters,
   filterOptions,
 } from "../data/placeholderData";
-import type { FilterState, CustomFilter, Store } from "../types";
+import type { FilterState, CustomFilter } from "../types";
 
 // Dynamic imports for chart and map components to avoid SSR issues
 const WeeklyTrendChart = dynamic(() => import("./WeeklyTrendChart"), {
@@ -102,6 +102,12 @@ export default function WeeklySalesDashboard() {
     [filteredStores]
   );
 
+  // Generate chart data from filtered stores
+  const chartData = useMemo(
+    () => generateWeeklyTrendDataFromStores(filteredStores),
+    [filteredStores]
+  );
+
   // Handle saving custom filters
   const handleSaveCustomFilter = useCallback(
     (name: string, storeIds: string[]) => {
@@ -177,6 +183,7 @@ export default function WeeklySalesDashboard() {
             value={formatCurrency(kpis.totalWeeklySales)}
             changePercent={kpis.salesChangePercent}
             changeLabel="vs last week"
+            industryChangePercent={kpis.salesVsIndustryPercent}
             icon={
               <i
                 className="ri-money-dollar-circle-line fs-22"
@@ -192,6 +199,7 @@ export default function WeeklySalesDashboard() {
             value={formatNumber(kpis.totalTraffic)}
             changePercent={kpis.trafficChangePercent}
             changeLabel="vs last week"
+            industryChangePercent={kpis.trafficVsIndustryPercent}
             icon={
               <i
                 className="ri-group-line fs-22"
@@ -220,7 +228,7 @@ export default function WeeklySalesDashboard() {
       {/* Chart and Map Row */}
       <Row className="mb-4">
         <Col xl={6} className="mb-4 mb-xl-0">
-          <WeeklyTrendChart data={weeklyTrendData} />
+          <WeeklyTrendChart data={chartData} />
         </Col>
         <Col xl={6}>
           <StoreMap stores={filteredStores} />

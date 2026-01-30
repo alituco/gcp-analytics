@@ -5,6 +5,7 @@ import type {
   WeeklyDataPoint,
   CustomFilter,
   WeeklySalesKPI,
+  WeeklyStoreDataPoint,
 } from "../types";
 
 // US States with coordinates for map
@@ -100,6 +101,41 @@ const salesBands = ["$0-25K", "$25K-50K", "$50K-75K", "$75K+"];
 const geographies = ["Urban", "Suburban", "Rural"];
 const regions = ["West", "Southwest", "Midwest", "Southeast", "Northeast"];
 
+// Generate weekly history for a store
+function generateStoreWeeklyHistory(baseSales: number): WeeklyStoreDataPoint[] {
+  const data: WeeklyStoreDataPoint[] = [];
+  const now = new Date();
+
+  for (let i = 11; i >= 0; i--) {
+    const weekStart = new Date(now);
+    weekStart.setDate(weekStart.getDate() - i * 7);
+    const weekNum = Math.ceil(
+      (weekStart.getTime() - new Date(weekStart.getFullYear(), 0, 1).getTime()) /
+        (7 * 24 * 60 * 60 * 1000)
+    );
+
+    const variation = 0.8 + Math.random() * 0.4; // 80% to 120% of base
+    const sales = Math.round(baseSales * variation);
+    const traffic = Math.round(sales / 35);
+
+    // Growth vs previous week (random between -8% and +12%)
+    const salesGrowthPercent = Math.round((Math.random() * 20 - 8) * 10) / 10;
+    // Industry growth (typically between -2% and +5%)
+    const industryGrowthPercent = Math.round((Math.random() * 7 - 2) * 10) / 10;
+
+    data.push({
+      week: weekStart.toISOString().split("T")[0],
+      weekLabel: `W${weekNum}`,
+      sales,
+      traffic,
+      salesGrowthPercent,
+      industryGrowthPercent,
+    });
+  }
+
+  return data;
+}
+
 // Generate 50 stores - 25 corporate, 25 franchise
 function generateStores(): Store[] {
   const stores: Store[] = [];
@@ -131,6 +167,8 @@ function generateStores(): Store[] {
       trafficChangePercent: Math.round((Math.random() - 0.4) * 15 * 10) / 10,
       salesBand: salesBands[Math.floor(sales / 25000) % salesBands.length],
       geography: geographies[i % geographies.length],
+      isComp: i < 20, // First 20 corporate stores are comp stores
+      weeklyHistory: generateStoreWeeklyHistory(sales),
     });
     storeIndex++;
   }
@@ -161,6 +199,8 @@ function generateStores(): Store[] {
       trafficChangePercent: Math.round((Math.random() - 0.5) * 14 * 10) / 10,
       salesBand: salesBands[Math.floor(sales / 25000) % salesBands.length],
       geography: geographies[i % geographies.length],
+      isComp: i < 18, // First 18 franchise stores are comp stores
+      weeklyHistory: generateStoreWeeklyHistory(sales),
     });
     storeIndex++;
   }
@@ -201,7 +241,44 @@ export function getStoreGroups(stores: Store[]): StoreGroup[] {
   ];
 }
 
-// Generate weekly trend data (12 weeks)
+// Generate aggregated weekly trend data from stores
+export function generateWeeklyTrendDataFromStores(stores: Store[]): WeeklyDataPoint[] {
+  if (stores.length === 0) {
+    return generateWeeklyTrendData();
+  }
+
+  // Use the first store's history structure as a template
+  const template = stores[0].weeklyHistory;
+
+  return template.map((_, weekIndex) => {
+    let totalSales = 0;
+    let totalTraffic = 0;
+    let totalSalesGrowth = 0;
+    let totalIndustryGrowth = 0;
+
+    stores.forEach((store) => {
+      const weekData = store.weeklyHistory[weekIndex];
+      if (weekData) {
+        totalSales += weekData.sales;
+        totalTraffic += weekData.traffic;
+        totalSalesGrowth += weekData.salesGrowthPercent;
+        totalIndustryGrowth += weekData.industryGrowthPercent;
+      }
+    });
+
+    const storeCount = stores.length;
+    return {
+      week: template[weekIndex].week,
+      weekLabel: template[weekIndex].weekLabel,
+      sales: totalSales,
+      traffic: totalTraffic,
+      salesGrowthPercent: Math.round((totalSalesGrowth / storeCount) * 10) / 10,
+      industryGrowthPercent: Math.round((totalIndustryGrowth / storeCount) * 10) / 10,
+    };
+  });
+}
+
+// Generate weekly trend data (12 weeks) - fallback
 export function generateWeeklyTrendData(): WeeklyDataPoint[] {
   const data: WeeklyDataPoint[] = [];
   const now = new Date();
@@ -222,6 +299,8 @@ export function generateWeeklyTrendData(): WeeklyDataPoint[] {
       weekLabel: `W${weekNum}`,
       sales: Math.round(baseSales * seasonalMultiplier),
       traffic: Math.round((baseSales * seasonalMultiplier) / 38),
+      salesGrowthPercent: Math.round((Math.random() * 20 - 8) * 10) / 10,
+      industryGrowthPercent: Math.round((Math.random() * 7 - 2) * 10) / 10,
     });
   }
 
@@ -237,15 +316,25 @@ export function calculateKPIs(stores: Store[]): WeeklySalesKPI {
   const totalSales = stores.reduce((sum, s) => sum + s.weeklySales, 0);
   const totalTraffic = stores.reduce((sum, s) => sum + s.weeklyTraffic, 0);
   const avgSalesChange =
-    stores.reduce((sum, s) => sum + s.salesChangePercent, 0) / stores.length;
+    stores.length > 0
+      ? stores.reduce((sum, s) => sum + s.salesChangePercent, 0) / stores.length
+      : 0;
   const avgTrafficChange =
-    stores.reduce((sum, s) => sum + s.trafficChangePercent, 0) / stores.length;
+    stores.length > 0
+      ? stores.reduce((sum, s) => sum + s.trafficChangePercent, 0) / stores.length
+      : 0;
+
+  // Random industry comparison (placeholder)
+  const salesVsIndustry = Math.round((Math.random() * 6 - 2) * 10) / 10;
+  const trafficVsIndustry = Math.round((Math.random() * 5 - 2) * 10) / 10;
 
   return {
     totalWeeklySales: totalSales,
     salesChangePercent: Math.round(avgSalesChange * 10) / 10,
+    salesVsIndustryPercent: salesVsIndustry,
     totalTraffic: totalTraffic,
     trafficChangePercent: Math.round(avgTrafficChange * 10) / 10,
+    trafficVsIndustryPercent: trafficVsIndustry,
     activeStores: stores.length,
     corporateCount: corporate.length,
     franchiseCount: franchise.length,

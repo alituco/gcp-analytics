@@ -1,6 +1,7 @@
 // Types for the Weekly Sales Dashboard
 
 export type StoreType = "corporate" | "franchise";
+export type StoreViewFilter = "system" | "comp";
 
 export interface Store {
   storeId: string;
@@ -18,6 +19,17 @@ export interface Store {
   salesChangePercent: number;
   weeklyTraffic: number;
   trafficChangePercent: number;
+  isComp: boolean; // Whether this is a comp store
+  weeklyHistory: WeeklyStoreDataPoint[]; // Historical weekly data for this store
+}
+
+export interface WeeklyStoreDataPoint {
+  week: string;
+  weekLabel: string;
+  sales: number;
+  traffic: number;
+  salesGrowthPercent: number;
+  industryGrowthPercent: number;
 }
 
 export interface StoreGroup {
@@ -35,6 +47,8 @@ export interface WeeklyDataPoint {
   weekLabel: string;
   sales: number;
   traffic: number;
+  salesGrowthPercent: number;
+  industryGrowthPercent: number;
 }
 
 export interface CustomFilter {
@@ -55,8 +69,10 @@ export interface FilterState {
 export interface WeeklySalesKPI {
   totalWeeklySales: number;
   salesChangePercent: number;
+  salesVsIndustryPercent: number;
   totalTraffic: number;
   trafficChangePercent: number;
+  trafficVsIndustryPercent: number;
   activeStores: number;
   corporateCount: number;
   franchiseCount: number;
