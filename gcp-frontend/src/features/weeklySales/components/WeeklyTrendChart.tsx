@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { Card, ButtonGroup, Button } from "react-bootstrap";
 import type { WeeklyDataPoint } from "../types";
@@ -20,6 +20,15 @@ export default function WeeklyTrendChart({
   data,
 }: WeeklyTrendChartProps) {
   const [chartView, setChartView] = useState<ChartView>("sales-traffic");
+  const [chartKey, setChartKey] = useState(0);
+
+  // Force chart re-render after mount to fix ApexCharts dashArray bug with mixed series
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setChartKey((k) => k + 1);
+    }, 50);
+    return () => clearTimeout(timer);
+  }, []);
 
   const salesTrafficOptions = useMemo(() => {
     const categories = data.map((d) => d.weekLabel);
@@ -36,6 +45,7 @@ export default function WeeklyTrendChart({
       stroke: {
         width: [3, 3],
         curve: "smooth" as const,
+        dashArray: [0, 5],
       },
       fill: {
         type: ["gradient", "solid"],
@@ -308,23 +318,14 @@ export default function WeeklyTrendChart({
         </div>
       </Card.Header>
       <Card.Body>
-        {chartView === "sales-traffic" ? (
-          <SpkApexcharts
-            chartOptions={salesTrafficOptions}
-            chartSeries={salesTrafficSeries}
-            type="line"
-            width="100%"
-            height={300}
-          />
-        ) : (
-          <SpkApexcharts
-            chartOptions={growthComparisonOptions}
-            chartSeries={growthComparisonSeries}
-            type="line"
-            width="100%"
-            height={300}
-          />
-        )}
+        <SpkApexcharts
+          key={`${chartView}-${chartKey}`}
+          chartOptions={chartView === "sales-traffic" ? salesTrafficOptions : growthComparisonOptions}
+          chartSeries={chartView === "sales-traffic" ? salesTrafficSeries : growthComparisonSeries}
+          type="line"
+          width="100%"
+          height={300}
+        />
       </Card.Body>
     </Card>
   );
