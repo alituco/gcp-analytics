@@ -147,13 +147,15 @@ export default function DashboardBuilderPage() {
     <div
       className="d-flex dashboard-builder-fullscreen"
       style={{
-        position: "fixed",
-        top: "4.25rem", // Header height
-        left: "15rem", // Sidebar width
-        right: 0,
-        bottom: 0,
-        zIndex: 10,
+        height: "calc(100vh - 4.25rem)", // Full viewport minus header
         overflow: "hidden",
+        backgroundColor: "#19191c",
+        // Break out of container-fluid padding
+        marginLeft: "calc(-0.75rem - 0.75rem)", // container-fluid + main-content padding
+        marginRight: "calc(-0.75rem - 0.75rem)",
+        marginTop: "-1.5rem", // Remove top padding from container
+        marginBottom: "-1.5rem",
+        width: "calc(100% + 3rem)", // Compensate for horizontal margins
       }}
     >
       {/* Left Toolbar */}
@@ -244,20 +246,12 @@ export default function DashboardBuilderPage() {
         onDelete={deleteSavedDashboard}
       />
 
-      {/* Responsive sidebar positioning */}
+      {/* Ensure dashboard fills available space */}
       <style jsx global>{`
-        /* When sidebar is collapsed/icon-only mode */
-        [data-toggled="icon-overlay-close"] .dashboard-builder-fullscreen,
-        [data-toggled="close"] .dashboard-builder-fullscreen,
-        [data-toggled="detached-close"] .dashboard-builder-fullscreen {
-          left: 5rem !important;
-        }
-
-        /* Mobile: sidebar fully hidden */
-        @media (max-width: 991.98px) {
-          .dashboard-builder-fullscreen {
-            left: 0 !important;
-          }
+        /* Hide footer when dashboard builder is active */
+        .dashboard-builder-fullscreen ~ .footer,
+        .page:has(.dashboard-builder-fullscreen) .footer {
+          display: none !important;
         }
       `}</style>
     </div>
