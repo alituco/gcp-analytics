@@ -36,22 +36,37 @@ export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
               <th className="text-muted fw-medium">Period</th>
               <th className="text-muted fw-medium text-end">Sales $</th>
               <th className="text-muted fw-medium text-end">Traffic</th>
-              <th className="text-muted fw-medium text-end">% Var to LY</th>
+              <th className="text-muted fw-medium text-end">Variance</th>
             </tr>
           </thead>
           <tbody>
             {data.map((row) => {
-              const isPositive = row.varianceToLY >= 0;
+              const isLYPositive = row.varianceToLY >= 0;
+              const isIndustryPositive = row.varianceToIndustry >= 0;
               return (
                 <tr key={row.horizon}>
                   <td className="fw-semibold">{row.horizon}</td>
                   <td className="text-end">{formatCurrency(row.sales)}</td>
                   <td className="text-end">{formatNumber(row.trafficCount)}</td>
-                  <td
-                    className={`text-end fw-medium ${isPositive ? "text-success" : "text-danger"}`}
-                  >
-                    {isPositive ? "+" : ""}
-                    {row.varianceToLY.toFixed(1)}%
+                  <td className="text-end">
+                    <div className="d-flex flex-column align-items-end">
+                      <div className={`d-flex align-items-center ${isLYPositive ? "text-success" : "text-danger"}`}>
+                        <i className={`ri-arrow-${isLYPositive ? "up" : "down"}-line fs-12 me-1`}></i>
+                        <span className="fw-medium fs-12">
+                          {isLYPositive ? "+" : ""}
+                          {row.varianceToLY.toFixed(1)}%
+                        </span>
+                        <span className="text-muted fs-10 ms-1">LY</span>
+                      </div>
+                      <div className={`d-flex align-items-center mt-1 ${isIndustryPositive ? "text-success" : "text-danger"}`}>
+                        <i className={`ri-arrow-${isIndustryPositive ? "up" : "down"}-line fs-12 me-1`}></i>
+                        <span className="fw-medium fs-12">
+                          {isIndustryPositive ? "+" : ""}
+                          {row.varianceToIndustry.toFixed(1)}%
+                        </span>
+                        <span className="text-muted fs-10 ms-1">Ind</span>
+                      </div>
+                    </div>
                   </td>
                 </tr>
               );

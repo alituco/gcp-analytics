@@ -15,6 +15,8 @@ export const kpiMetrics: KPIMetric[] = [
     value: 847250,
     previousValue: 812400,
     changePercent: 4.3,
+    changePercentIndustry: 2.1,
+    budgetPercent: 102.5,
     format: "currency",
   },
   {
@@ -22,6 +24,8 @@ export const kpiMetrics: KPIMetric[] = [
     value: 24680,
     previousValue: 25120,
     changePercent: -1.8,
+    changePercentIndustry: -0.5,
+    budgetPercent: 98.7,
     format: "number",
   },
   {
@@ -29,6 +33,7 @@ export const kpiMetrics: KPIMetric[] = [
     value: 34.32,
     previousValue: 32.34,
     changePercent: 6.1,
+    changePercentIndustry: 3.2,
     format: "currency",
   },
   {
@@ -36,6 +41,7 @@ export const kpiMetrics: KPIMetric[] = [
     value: 3.2,
     previousValue: 2.8,
     changePercent: 0.4,
+    changePercentIndustry: 1.5,
     format: "percent",
   },
 ];
@@ -68,9 +74,9 @@ const generateDailyData = (): DailyDataPoint[] => {
 export const dailyTrendData: DailyDataPoint[] = generateDailyData();
 
 export const timeHorizonData: TimeHorizonData[] = [
-  { horizon: "PTD", sales: 423500, trafficCount: 12340, varianceToLY: 3.8 },
-  { horizon: "QTD", sales: 2847250, trafficCount: 82450, varianceToLY: 2.1 },
-  { horizon: "YTD", sales: 10234500, trafficCount: 298750, varianceToLY: 4.5 },
+  { horizon: "PTD", sales: 423500, trafficCount: 12340, varianceToLY: 3.8, varianceToIndustry: 1.5 },
+  { horizon: "QTD", sales: 2847250, trafficCount: 82450, varianceToLY: 2.1, varianceToIndustry: -0.3 },
+  { horizon: "YTD", sales: 10234500, trafficCount: 298750, varianceToLY: 4.5, varianceToIndustry: 2.2 },
 ];
 
 export const segmentData: SegmentRow[] = [

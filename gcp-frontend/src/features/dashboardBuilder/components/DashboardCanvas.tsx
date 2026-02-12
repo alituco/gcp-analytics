@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useState, useEffect, useRef } from "react";
 import GridLayout from "react-grid-layout";
 import type { WidgetConfig } from "../types";
 import WidgetWrapper from "./widgets/WidgetWrapper";
@@ -27,6 +27,21 @@ export default function DashboardCanvas({
   onDeleteWidget,
   selectedWidgetId,
 }: DashboardCanvasProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(1200);
+
+  useEffect(() => {
+    const updateWidth = () => {
+      if (containerRef.current) {
+        setContainerWidth(containerRef.current.offsetWidth - 32); // subtract padding
+      }
+    };
+
+    updateWidth();
+    window.addEventListener("resize", updateWidth);
+    return () => window.removeEventListener("resize", updateWidth);
+  }, []);
+
   // Convert widgets to grid layout format
   const layout = useMemo(
     () =>
@@ -88,8 +103,8 @@ export default function DashboardCanvas({
   if (widgets.length === 0) {
     return (
       <div
+        ref={containerRef}
         className="d-flex flex-column align-items-center justify-content-center h-100 text-muted"
-        style={{ minHeight: 400 }}
       >
         <i className="ri-dashboard-line fs-48 mb-3 opacity-50"></i>
         <h5 className="mb-2">No widgets yet</h5>
@@ -101,13 +116,13 @@ export default function DashboardCanvas({
   }
 
   return (
-    <div className="dashboard-canvas" style={{ padding: "16px" }}>
+    <div ref={containerRef} className="dashboard-canvas h-100" style={{ padding: "16px" }}>
       <GridLayout
         className="layout"
         layout={layout}
         cols={COLS}
         rowHeight={ROW_HEIGHT}
-        width={1200}
+        width={containerWidth}
         onLayoutChange={handleLayoutChange}
         draggableHandle=".card-header"
         isResizable={true}

@@ -144,7 +144,7 @@ export default function DashboardBuilderPage() {
   }, [resetDashboard]);
 
   return (
-    <div className="d-flex" style={{ minHeight: "calc(100vh - 120px)" }}>
+    <div className="d-flex" style={{ height: "calc(100vh - 60px)", overflow: "hidden" }}>
       {/* Left Toolbar */}
       <DashboardToolbar
         onAddWidget={handleAddWidget}

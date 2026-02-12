@@ -9,6 +9,8 @@ export interface KPIMetric {
   value: number;
   previousValue: number;
   changePercent: number;
+  changePercentIndustry?: number;
+  budgetPercent?: number;
   format: "currency" | "number" | "percent";
 }
 
@@ -23,6 +25,7 @@ export interface TimeHorizonData {
   sales: number;
   trafficCount: number;
   varianceToLY: number;
+  varianceToIndustry: number;
 }
 
 export interface SegmentRow {
