@@ -145,12 +145,15 @@ export default function DashboardBuilderPage() {
 
   return (
     <div
-      className="d-flex"
+      className="d-flex dashboard-builder-fullscreen"
       style={{
-        height: "calc(100vh - 60px)",
+        position: "fixed",
+        top: "4.25rem", // Header height
+        left: "15rem", // Sidebar width
+        right: 0,
+        bottom: 0,
+        zIndex: 10,
         overflow: "hidden",
-        margin: "-1.5rem",
-        width: "calc(100% + 3rem)",
       }}
     >
       {/* Left Toolbar */}
@@ -240,6 +243,23 @@ export default function DashboardBuilderPage() {
         onLoad={handleConfirmLoad}
         onDelete={deleteSavedDashboard}
       />
+
+      {/* Responsive sidebar positioning */}
+      <style jsx global>{`
+        /* When sidebar is collapsed/icon-only mode */
+        [data-toggled="icon-overlay-close"] .dashboard-builder-fullscreen,
+        [data-toggled="close"] .dashboard-builder-fullscreen,
+        [data-toggled="detached-close"] .dashboard-builder-fullscreen {
+          left: 5rem !important;
+        }
+
+        /* Mobile: sidebar fully hidden */
+        @media (max-width: 991.98px) {
+          .dashboard-builder-fullscreen {
+            left: 0 !important;
+          }
+        }
+      `}</style>
     </div>
   );
 }
