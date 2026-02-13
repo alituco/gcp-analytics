@@ -84,6 +84,7 @@ const VIEW_FILTERS: { value: ViewFilter; label: string }[] = [
 export default function DailySalesDashboard() {
   const [selectedDate] = useState<Date>(new Date(Date.now() - 86400000)); // Yesterday
   const [viewFilter, setViewFilter] = useState<ViewFilter>("system");
+  const [kpiTimeRange, setKpiTimeRange] = useState("1D");
   const [chartTimeRange, setChartTimeRange] = useState("1M");
   const [leaderboardTimeRange, setLeaderboardTimeRange] = useState("1M");
 
@@ -100,15 +101,17 @@ export default function DailySalesDashboard() {
     [chartTimeRange]
   );
 
+  const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
+
   return (
     <Fragment>
-      <Seo title="Daily Sales Dashboard" />
+      <Seo title="Main Dashboard" />
 
       {/* Header Section */}
       <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
         <div>
           <h1 className="page-title fw-semibold fs-20 mb-1">
-            Daily Sales Dashboard
+            Main Dashboard
           </h1>
           <p className="text-muted fs-13 mb-0">{formattedDate}</p>
         </div>
@@ -134,6 +137,22 @@ export default function DailySalesDashboard() {
       </div>
 
       {/* KPI Cards Row */}
+      <div className="d-flex justify-content-between align-items-center mb-3">
+        <span className="fw-semibold fs-14">Key Metrics</span>
+        <ButtonGroup size="sm">
+          {KPI_TIME_RANGES.map((range) => (
+            <Button
+              key={range}
+              variant={kpiTimeRange === range ? "primary" : "outline-secondary"}
+              onClick={() => setKpiTimeRange(range)}
+              className="px-2 py-1"
+              style={{ fontSize: "10px" }}
+            >
+              {range}
+            </Button>
+          ))}
+        </ButtonGroup>
+      </div>
       <Row className="mb-4">
         {kpiMetrics.map((metric, idx) => (
           <Col key={idx} xl={3} lg={6} className="mb-3 mb-xl-0">

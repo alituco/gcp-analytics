@@ -62,11 +62,17 @@ interface CustomerServiceRatingProps {
 function CustomerServiceRating({ rating }: CustomerServiceRatingProps) {
   return (
     <div className="d-flex align-items-center text-muted" style={{
-      gap: "3px",
+      gap: "4px",
       fontSize: "0.75rem",
+      lineHeight: 1,
     }}>
-      <i className="ri-star-fill" style={{ color: "#fbbf24", fontSize: "0.6875rem" }}></i>
-      <span>{rating.toFixed(1)}</span>
+      <i className="ri-star-fill" style={{
+        color: "#fbbf24",
+        fontSize: "0.75rem",
+        display: "flex",
+        alignItems: "center",
+      }}></i>
+      <span style={{ lineHeight: 1 }}>{rating.toFixed(1)}</span>
     </div>
   );
 }
