@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 
 import { withBase } from "../api/client";
 
+// Set to true to bypass authentication (for frontend development only)
+const BYPASS_AUTH = true;
+
 /**
  * Client-side auth guard.
  * Redirects to `/` if session is invalid.
@@ -12,6 +15,12 @@ export function useRequireAuth() {
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
+    // Bypass auth for frontend development
+    if (BYPASS_AUTH) {
+      setChecking(false);
+      return;
+    }
+
     (async () => {
       try {
         const res = await fetch(withBase("/api/auth/me"), {

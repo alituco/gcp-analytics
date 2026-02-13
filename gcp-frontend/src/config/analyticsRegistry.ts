@@ -13,6 +13,20 @@ export type AnalyticsEntry = {
 
 export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
   {
+    id: "daily-sales",
+    title: "Daily Sales Dashboard",
+    description: "System-wide daily performance metrics",
+    href: "/app/analytics/daily-sales",
+    status: "ready",
+  },
+  {
+    id: "weekly-sales",
+    title: "Weekly Sales Tracker",
+    description: "Multi-unit franchise performance tracking",
+    href: "/app/analytics/weekly-sales",
+    status: "ready",
+  },
+  {
     id: "net-sales",
     title: "Net Sales",
     description: "This week vs same week last year",

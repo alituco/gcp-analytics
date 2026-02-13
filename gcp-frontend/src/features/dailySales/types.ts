@@ -1,0 +1,47 @@
+// Types for the Daily Sales Dashboard
+
+export type ViewFilter = "system" | "corporate" | "franchise" | "comp";
+
+export type TimeHorizon = "PTD" | "QTD" | "YTD";
+
+export interface KPIMetric {
+  label: string;
+  value: number;
+  previousValue: number;
+  changePercent: number;
+  changePercentIndustry?: number;
+  budgetPercent?: number;
+  format: "currency" | "number" | "percent";
+}
+
+export interface DailyDataPoint {
+  date: string;
+  sales: number;
+  traffic: number;
+}
+
+export interface TimeHorizonData {
+  horizon: TimeHorizon;
+  sales: number;
+  trafficCount: number;
+  varianceToLY: number;
+  varianceToIndustry: number;
+}
+
+export interface SegmentRow {
+  segment: string;
+  sales: number;
+  traffic: number;
+  avgCheck: number;
+  compSales: number;
+}
+
+export interface StorePerformance {
+  storeId: string;
+  storeName: string;
+  location: string;
+  compSalesPercent: number;
+  sales: number;
+  customerServiceRating: number; // 1-5 scale
+  rankChange: number; // positive = moved up, negative = moved down
+}

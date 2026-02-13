@@ -60,11 +60,32 @@ export const MENUITEMS: any = [
     active: false,
     children: [
       {
+        path: "/app/analytics/daily-sales",
+        type: "link",
+        active: false,
+        selected: false,
+        title: "Daily Sales",
+      },
+      {
+        path: "/app/analytics/weekly-sales",
+        type: "link",
+        active: false,
+        selected: false,
+        title: "Weekly Sales",
+      },
+      {
+        path: "/app/analytics/dashboard-builder",
+        type: "link",
+        active: false,
+        selected: false,
+        title: "Dashboard Builder",
+      },
+      {
         path: "/app/analytics",
         type: "link",
         active: false,
         selected: false,
-        title: "Sales",
+        title: "All Analytics",
       },
     ],
   },
