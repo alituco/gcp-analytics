@@ -7,7 +7,8 @@ const parser = new Parser();
 
 // Add custom functions
 parser.functions.SUM = (...args: number[]) => args.reduce((a, b) => a + b, 0);
-parser.functions.AVG = (...args: number[]) => args.reduce((a, b) => a + b, 0) / args.length;
+parser.functions.AVG = (...args: number[]) =>
+  args.reduce((a, b) => a + b, 0) / args.length;
 parser.functions.MAX = (...args: number[]) => Math.max(...args);
 parser.functions.MIN = (...args: number[]) => Math.min(...args);
 parser.functions.ABS = (x: number) => Math.abs(x);
@@ -41,7 +42,9 @@ export function useFormulaEngine() {
 
         // Check if all variables are available fields
         const missingFields = variables.filter(
-          (v) => !availableFields.includes(v) && !["SUM", "AVG", "MAX", "MIN", "ABS", "ROUND"].includes(v)
+          (v) =>
+            !availableFields.includes(v) &&
+            !["SUM", "AVG", "MAX", "MIN", "ABS", "ROUND"].includes(v),
         );
 
         if (missingFields.length > 0) {
@@ -60,12 +63,15 @@ export function useFormulaEngine() {
         };
       }
     },
-    []
+    [],
   );
 
   // Evaluate a formula with given data context
   const evaluateFormula = useCallback(
-    (formula: string, context: Record<string, number>): FormulaEvaluationResult => {
+    (
+      formula: string,
+      context: Record<string, number>,
+    ): FormulaEvaluationResult => {
       try {
         const expr = parser.parse(formula);
         const value = expr.evaluate(context);
@@ -82,7 +88,7 @@ export function useFormulaEngine() {
         };
       }
     },
-    []
+    [],
   );
 
   // Evaluate formula using data from a data source
@@ -107,7 +113,7 @@ export function useFormulaEngine() {
         };
       }
     },
-    [evaluateFormula]
+    [evaluateFormula],
   );
 
   // Get preview result for formula builder
@@ -134,7 +140,7 @@ export function useFormulaEngine() {
 
       return result.value.toFixed(2);
     },
-    [evaluateWithDataSource]
+    [evaluateWithDataSource],
   );
 
   // Extract dependencies from a formula

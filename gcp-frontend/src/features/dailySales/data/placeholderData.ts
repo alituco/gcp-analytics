@@ -119,20 +119,30 @@ const baseKpiData = {
 };
 
 // Function to get KPI metrics based on view filter and time range
-export const getKpiMetrics = (viewFilter: ViewFilter, timeRange: string): KPIMetric[] => {
-  const data = baseKpiData[viewFilter]?.[timeRange as keyof typeof baseKpiData.system]
-    || baseKpiData.system["1D"];
+export const getKpiMetrics = (
+  viewFilter: ViewFilter,
+  timeRange: string,
+): KPIMetric[] => {
+  const data =
+    baseKpiData[viewFilter]?.[timeRange as keyof typeof baseKpiData.system] ||
+    baseKpiData.system["1D"];
 
-  const salesLabel = viewFilter === "system" ? "Total System Sales"
-    : viewFilter === "corporate" ? "Corporate Sales"
-    : viewFilter === "franchise" ? "Franchise Sales"
-    : "Comp Store Sales";
+  const salesLabel =
+    viewFilter === "system"
+      ? "Total System Sales"
+      : viewFilter === "corporate"
+        ? "Corporate Sales"
+        : viewFilter === "franchise"
+          ? "Franchise Sales"
+          : "Comp Store Sales";
 
   return [
     {
       label: salesLabel,
       value: data.sales.value,
-      previousValue: Math.round(data.sales.value / (1 + data.sales.change / 100)),
+      previousValue: Math.round(
+        data.sales.value / (1 + data.sales.change / 100),
+      ),
       changePercent: data.sales.change,
       changePercentIndustry: data.sales.industry,
       budgetPercent: data.sales.budget,
@@ -141,7 +151,9 @@ export const getKpiMetrics = (viewFilter: ViewFilter, timeRange: string): KPIMet
     {
       label: "Total Guest Traffic",
       value: data.traffic.value,
-      previousValue: Math.round(data.traffic.value / (1 + data.traffic.change / 100)),
+      previousValue: Math.round(
+        data.traffic.value / (1 + data.traffic.change / 100),
+      ),
       changePercent: data.traffic.change,
       changePercentIndustry: data.traffic.industry,
       budgetPercent: data.traffic.budget,
@@ -172,13 +184,15 @@ export const kpiMetrics: KPIMetric[] = getKpiMetrics("system", "1D");
 // Multipliers for different view filters to create visible data differences
 const viewFilterMultipliers = {
   system: { sales: 1.0, traffic: 1.0, variance: 1.0 },
-  corporate: { sales: 0.52, traffic: 0.50, variance: 1.3 },
-  franchise: { sales: 0.48, traffic: 0.50, variance: 0.7 },
+  corporate: { sales: 0.52, traffic: 0.5, variance: 1.3 },
+  franchise: { sales: 0.48, traffic: 0.5, variance: 0.7 },
   comp: { sales: 0.92, traffic: 0.92, variance: 1.1 },
 };
 
 // Generate 30 days of data with view filter support
-const generateDailyData = (viewFilter: ViewFilter = "system"): DailyDataPoint[] => {
+const generateDailyData = (
+  viewFilter: ViewFilter = "system",
+): DailyDataPoint[] => {
   const data: DailyDataPoint[] = [];
   const today = new Date();
   const multiplier = viewFilterMultipliers[viewFilter];
@@ -196,7 +210,9 @@ const generateDailyData = (viewFilter: ViewFilter = "system"): DailyDataPoint[] 
     data.push({
       date: date.toISOString().split("T")[0],
       sales: Math.round(baseSales * weekendMultiplier * multiplier.sales),
-      traffic: Math.round((baseSales * weekendMultiplier) / 32 * multiplier.traffic),
+      traffic: Math.round(
+        ((baseSales * weekendMultiplier) / 32) * multiplier.traffic,
+      ),
     });
   }
 
@@ -214,28 +230,102 @@ export const dailyTrendData: DailyDataPoint[] = generateDailyData("system");
 // Time horizon data by view filter
 const baseTimeHorizonData = {
   system: [
-    { horizon: "PTD" as const, sales: 423500, trafficCount: 12340, varianceToLY: 3.8, varianceToIndustry: 1.5 },
-    { horizon: "QTD" as const, sales: 2847250, trafficCount: 82450, varianceToLY: 2.1, varianceToIndustry: -0.3 },
-    { horizon: "YTD" as const, sales: 10234500, trafficCount: 298750, varianceToLY: 4.5, varianceToIndustry: 2.2 },
+    {
+      horizon: "PTD" as const,
+      sales: 423500,
+      trafficCount: 12340,
+      varianceToLY: 3.8,
+      varianceToIndustry: 1.5,
+    },
+    {
+      horizon: "QTD" as const,
+      sales: 2847250,
+      trafficCount: 82450,
+      varianceToLY: 2.1,
+      varianceToIndustry: -0.3,
+    },
+    {
+      horizon: "YTD" as const,
+      sales: 10234500,
+      trafficCount: 298750,
+      varianceToLY: 4.5,
+      varianceToIndustry: 2.2,
+    },
   ],
   corporate: [
-    { horizon: "PTD" as const, sales: 220220, trafficCount: 6170, varianceToLY: 5.2, varianceToIndustry: 2.8 },
-    { horizon: "QTD" as const, sales: 1480570, trafficCount: 41225, varianceToLY: 3.5, varianceToIndustry: 1.2 },
-    { horizon: "YTD" as const, sales: 5321940, trafficCount: 149375, varianceToLY: 5.8, varianceToIndustry: 3.5 },
+    {
+      horizon: "PTD" as const,
+      sales: 220220,
+      trafficCount: 6170,
+      varianceToLY: 5.2,
+      varianceToIndustry: 2.8,
+    },
+    {
+      horizon: "QTD" as const,
+      sales: 1480570,
+      trafficCount: 41225,
+      varianceToLY: 3.5,
+      varianceToIndustry: 1.2,
+    },
+    {
+      horizon: "YTD" as const,
+      sales: 5321940,
+      trafficCount: 149375,
+      varianceToLY: 5.8,
+      varianceToIndustry: 3.5,
+    },
   ],
   franchise: [
-    { horizon: "PTD" as const, sales: 203280, trafficCount: 6170, varianceToLY: 2.4, varianceToIndustry: 0.2 },
-    { horizon: "QTD" as const, sales: 1366680, trafficCount: 41225, varianceToLY: 0.7, varianceToIndustry: -1.8 },
-    { horizon: "YTD" as const, sales: 4912560, trafficCount: 149375, varianceToLY: 3.2, varianceToIndustry: 0.9 },
+    {
+      horizon: "PTD" as const,
+      sales: 203280,
+      trafficCount: 6170,
+      varianceToLY: 2.4,
+      varianceToIndustry: 0.2,
+    },
+    {
+      horizon: "QTD" as const,
+      sales: 1366680,
+      trafficCount: 41225,
+      varianceToLY: 0.7,
+      varianceToIndustry: -1.8,
+    },
+    {
+      horizon: "YTD" as const,
+      sales: 4912560,
+      trafficCount: 149375,
+      varianceToLY: 3.2,
+      varianceToIndustry: 0.9,
+    },
   ],
   comp: [
-    { horizon: "PTD" as const, sales: 389620, trafficCount: 11353, varianceToLY: 3.5, varianceToIndustry: 1.2 },
-    { horizon: "QTD" as const, sales: 2619470, trafficCount: 75854, varianceToLY: 2.8, varianceToIndustry: 0.5 },
-    { horizon: "YTD" as const, sales: 9415740, trafficCount: 274850, varianceToLY: 4.2, varianceToIndustry: 1.9 },
+    {
+      horizon: "PTD" as const,
+      sales: 389620,
+      trafficCount: 11353,
+      varianceToLY: 3.5,
+      varianceToIndustry: 1.2,
+    },
+    {
+      horizon: "QTD" as const,
+      sales: 2619470,
+      trafficCount: 75854,
+      varianceToLY: 2.8,
+      varianceToIndustry: 0.5,
+    },
+    {
+      horizon: "YTD" as const,
+      sales: 9415740,
+      trafficCount: 274850,
+      varianceToLY: 4.2,
+      varianceToIndustry: 1.9,
+    },
   ],
 };
 
-export const getTimeHorizonData = (viewFilter: ViewFilter): TimeHorizonData[] => {
+export const getTimeHorizonData = (
+  viewFilter: ViewFilter,
+): TimeHorizonData[] => {
   return baseTimeHorizonData[viewFilter] || baseTimeHorizonData.system;
 };
 
@@ -244,24 +334,96 @@ export const timeHorizonData: TimeHorizonData[] = baseTimeHorizonData.system;
 // Segment data - only shown for system view, filtered for others
 const baseSegmentData: Record<ViewFilter, SegmentRow[]> = {
   system: [
-    { segment: "Corporate", sales: 423500, traffic: 12340, avgCheck: 34.32, compSales: 4.2 },
-    { segment: "Franchise", sales: 423750, traffic: 12340, avgCheck: 34.35, compSales: 2.8 },
-    { segment: "Comp Stores", sales: 782500, traffic: 22800, avgCheck: 34.32, compSales: 3.5 },
-    { segment: "Non-Comp/New", sales: 64750, traffic: 1880, avgCheck: 34.44, compSales: null as unknown as number },
+    {
+      segment: "Corporate",
+      sales: 423500,
+      traffic: 12340,
+      avgCheck: 34.32,
+      compSales: 4.2,
+    },
+    {
+      segment: "Franchise",
+      sales: 423750,
+      traffic: 12340,
+      avgCheck: 34.35,
+      compSales: 2.8,
+    },
+    {
+      segment: "Comp Stores",
+      sales: 782500,
+      traffic: 22800,
+      avgCheck: 34.32,
+      compSales: 3.5,
+    },
+    {
+      segment: "Non-Comp/New",
+      sales: 64750,
+      traffic: 1880,
+      avgCheck: 34.44,
+      compSales: null as unknown as number,
+    },
   ],
   corporate: [
-    { segment: "Region West", sales: 148225, traffic: 4319, avgCheck: 34.32, compSales: 5.1 },
-    { segment: "Region Central", sales: 127050, traffic: 3702, avgCheck: 34.32, compSales: 4.8 },
-    { segment: "Region East", sales: 148225, traffic: 4319, avgCheck: 34.32, compSales: 2.7 },
+    {
+      segment: "Region West",
+      sales: 148225,
+      traffic: 4319,
+      avgCheck: 34.32,
+      compSales: 5.1,
+    },
+    {
+      segment: "Region Central",
+      sales: 127050,
+      traffic: 3702,
+      avgCheck: 34.32,
+      compSales: 4.8,
+    },
+    {
+      segment: "Region East",
+      sales: 148225,
+      traffic: 4319,
+      avgCheck: 34.32,
+      compSales: 2.7,
+    },
   ],
   franchise: [
-    { segment: "Region West", sales: 152550, traffic: 4444, avgCheck: 34.33, compSales: 3.2 },
-    { segment: "Region Central", sales: 118762, traffic: 3459, avgCheck: 34.34, compSales: 2.1 },
-    { segment: "Region East", sales: 152438, traffic: 4437, avgCheck: 34.36, compSales: 3.1 },
+    {
+      segment: "Region West",
+      sales: 152550,
+      traffic: 4444,
+      avgCheck: 34.33,
+      compSales: 3.2,
+    },
+    {
+      segment: "Region Central",
+      sales: 118762,
+      traffic: 3459,
+      avgCheck: 34.34,
+      compSales: 2.1,
+    },
+    {
+      segment: "Region East",
+      sales: 152438,
+      traffic: 4437,
+      avgCheck: 34.36,
+      compSales: 3.1,
+    },
   ],
   comp: [
-    { segment: "Corporate Comp", sales: 391250, traffic: 11400, avgCheck: 34.32, compSales: 4.2 },
-    { segment: "Franchise Comp", sales: 391250, traffic: 11400, avgCheck: 34.32, compSales: 2.8 },
+    {
+      segment: "Corporate Comp",
+      sales: 391250,
+      traffic: 11400,
+      avgCheck: 34.32,
+      compSales: 4.2,
+    },
+    {
+      segment: "Franchise Comp",
+      sales: 391250,
+      traffic: 11400,
+      avgCheck: 34.32,
+      compSales: 2.8,
+    },
   ],
 };
 
@@ -274,71 +436,395 @@ export const segmentData: SegmentRow[] = baseSegmentData.system;
 // Store performers by view filter
 const baseTopPerformers: Record<ViewFilter, StorePerformance[]> = {
   system: [
-    { storeId: "15", storeName: "Store 15", location: "San Francisco, CA", compSalesPercent: 12.4, sales: 19907, customerServiceRating: 4.8, rankChange: 3 },
-    { storeId: "28", storeName: "Store 28", location: "Albuquerque, NM", compSalesPercent: 11.9, sales: 19764, customerServiceRating: 4.6, rankChange: 5 },
-    { storeId: "9", storeName: "Store 9", location: "Dallas, TX", compSalesPercent: 8.3, sales: 19316, customerServiceRating: 4.5, rankChange: -1 },
-    { storeId: "42", storeName: "Store 42", location: "Minneapolis, MN", compSalesPercent: 7.6, sales: 19204, customerServiceRating: 4.9, rankChange: 2 },
-    { storeId: "48", storeName: "Store 48", location: "Aurora, CO", compSalesPercent: 10.5, sales: 18742, customerServiceRating: 4.3, rankChange: 0 },
+    {
+      storeId: "15",
+      storeName: "Store 15",
+      location: "San Francisco, CA",
+      compSalesPercent: 12.4,
+      sales: 19907,
+      customerServiceRating: 4.8,
+      rankChange: 3,
+    },
+    {
+      storeId: "28",
+      storeName: "Store 28",
+      location: "Albuquerque, NM",
+      compSalesPercent: 11.9,
+      sales: 19764,
+      customerServiceRating: 4.6,
+      rankChange: 5,
+    },
+    {
+      storeId: "9",
+      storeName: "Store 9",
+      location: "Dallas, TX",
+      compSalesPercent: 8.3,
+      sales: 19316,
+      customerServiceRating: 4.5,
+      rankChange: -1,
+    },
+    {
+      storeId: "42",
+      storeName: "Store 42",
+      location: "Minneapolis, MN",
+      compSalesPercent: 7.6,
+      sales: 19204,
+      customerServiceRating: 4.9,
+      rankChange: 2,
+    },
+    {
+      storeId: "48",
+      storeName: "Store 48",
+      location: "Aurora, CO",
+      compSalesPercent: 10.5,
+      sales: 18742,
+      customerServiceRating: 4.3,
+      rankChange: 0,
+    },
   ],
   corporate: [
-    { storeId: "15", storeName: "Store 15", location: "San Francisco, CA", compSalesPercent: 14.2, sales: 21500, customerServiceRating: 4.9, rankChange: 2 },
-    { storeId: "42", storeName: "Store 42", location: "Minneapolis, MN", compSalesPercent: 12.8, sales: 20100, customerServiceRating: 4.8, rankChange: 4 },
-    { storeId: "9", storeName: "Store 9", location: "Dallas, TX", compSalesPercent: 10.1, sales: 19800, customerServiceRating: 4.6, rankChange: 1 },
-    { storeId: "3", storeName: "Store 3", location: "Chicago, IL", compSalesPercent: 9.5, sales: 19200, customerServiceRating: 4.7, rankChange: -1 },
-    { storeId: "7", storeName: "Store 7", location: "Seattle, WA", compSalesPercent: 8.8, sales: 18900, customerServiceRating: 4.5, rankChange: 3 },
+    {
+      storeId: "15",
+      storeName: "Store 15",
+      location: "San Francisco, CA",
+      compSalesPercent: 14.2,
+      sales: 21500,
+      customerServiceRating: 4.9,
+      rankChange: 2,
+    },
+    {
+      storeId: "42",
+      storeName: "Store 42",
+      location: "Minneapolis, MN",
+      compSalesPercent: 12.8,
+      sales: 20100,
+      customerServiceRating: 4.8,
+      rankChange: 4,
+    },
+    {
+      storeId: "9",
+      storeName: "Store 9",
+      location: "Dallas, TX",
+      compSalesPercent: 10.1,
+      sales: 19800,
+      customerServiceRating: 4.6,
+      rankChange: 1,
+    },
+    {
+      storeId: "3",
+      storeName: "Store 3",
+      location: "Chicago, IL",
+      compSalesPercent: 9.5,
+      sales: 19200,
+      customerServiceRating: 4.7,
+      rankChange: -1,
+    },
+    {
+      storeId: "7",
+      storeName: "Store 7",
+      location: "Seattle, WA",
+      compSalesPercent: 8.8,
+      sales: 18900,
+      customerServiceRating: 4.5,
+      rankChange: 3,
+    },
   ],
   franchise: [
-    { storeId: "28", storeName: "Store 28", location: "Albuquerque, NM", compSalesPercent: 9.8, sales: 17500, customerServiceRating: 4.5, rankChange: 1 },
-    { storeId: "48", storeName: "Store 48", location: "Aurora, CO", compSalesPercent: 8.2, sales: 16800, customerServiceRating: 4.3, rankChange: 2 },
-    { storeId: "55", storeName: "Store 55", location: "Phoenix, AZ", compSalesPercent: 7.5, sales: 16200, customerServiceRating: 4.4, rankChange: -2 },
-    { storeId: "62", storeName: "Store 62", location: "Las Vegas, NV", compSalesPercent: 6.9, sales: 15800, customerServiceRating: 4.2, rankChange: 0 },
-    { storeId: "71", storeName: "Store 71", location: "Portland, OR", compSalesPercent: 6.3, sales: 15400, customerServiceRating: 4.6, rankChange: 1 },
+    {
+      storeId: "28",
+      storeName: "Store 28",
+      location: "Albuquerque, NM",
+      compSalesPercent: 9.8,
+      sales: 17500,
+      customerServiceRating: 4.5,
+      rankChange: 1,
+    },
+    {
+      storeId: "48",
+      storeName: "Store 48",
+      location: "Aurora, CO",
+      compSalesPercent: 8.2,
+      sales: 16800,
+      customerServiceRating: 4.3,
+      rankChange: 2,
+    },
+    {
+      storeId: "55",
+      storeName: "Store 55",
+      location: "Phoenix, AZ",
+      compSalesPercent: 7.5,
+      sales: 16200,
+      customerServiceRating: 4.4,
+      rankChange: -2,
+    },
+    {
+      storeId: "62",
+      storeName: "Store 62",
+      location: "Las Vegas, NV",
+      compSalesPercent: 6.9,
+      sales: 15800,
+      customerServiceRating: 4.2,
+      rankChange: 0,
+    },
+    {
+      storeId: "71",
+      storeName: "Store 71",
+      location: "Portland, OR",
+      compSalesPercent: 6.3,
+      sales: 15400,
+      customerServiceRating: 4.6,
+      rankChange: 1,
+    },
   ],
   comp: [
-    { storeId: "15", storeName: "Store 15", location: "San Francisco, CA", compSalesPercent: 12.4, sales: 19907, customerServiceRating: 4.8, rankChange: 3 },
-    { storeId: "28", storeName: "Store 28", location: "Albuquerque, NM", compSalesPercent: 11.9, sales: 19764, customerServiceRating: 4.6, rankChange: 5 },
-    { storeId: "42", storeName: "Store 42", location: "Minneapolis, MN", compSalesPercent: 10.2, sales: 19500, customerServiceRating: 4.9, rankChange: 1 },
-    { storeId: "9", storeName: "Store 9", location: "Dallas, TX", compSalesPercent: 8.3, sales: 19316, customerServiceRating: 4.5, rankChange: -1 },
-    { storeId: "3", storeName: "Store 3", location: "Chicago, IL", compSalesPercent: 7.8, sales: 18900, customerServiceRating: 4.7, rankChange: 2 },
+    {
+      storeId: "15",
+      storeName: "Store 15",
+      location: "San Francisco, CA",
+      compSalesPercent: 12.4,
+      sales: 19907,
+      customerServiceRating: 4.8,
+      rankChange: 3,
+    },
+    {
+      storeId: "28",
+      storeName: "Store 28",
+      location: "Albuquerque, NM",
+      compSalesPercent: 11.9,
+      sales: 19764,
+      customerServiceRating: 4.6,
+      rankChange: 5,
+    },
+    {
+      storeId: "42",
+      storeName: "Store 42",
+      location: "Minneapolis, MN",
+      compSalesPercent: 10.2,
+      sales: 19500,
+      customerServiceRating: 4.9,
+      rankChange: 1,
+    },
+    {
+      storeId: "9",
+      storeName: "Store 9",
+      location: "Dallas, TX",
+      compSalesPercent: 8.3,
+      sales: 19316,
+      customerServiceRating: 4.5,
+      rankChange: -1,
+    },
+    {
+      storeId: "3",
+      storeName: "Store 3",
+      location: "Chicago, IL",
+      compSalesPercent: 7.8,
+      sales: 18900,
+      customerServiceRating: 4.7,
+      rankChange: 2,
+    },
   ],
 };
 
 const baseBottomPerformers: Record<ViewFilter, StorePerformance[]> = {
   system: [
-    { storeId: "10", storeName: "Store 10", location: "Austin, TX", compSalesPercent: -3.9, sales: 5174, customerServiceRating: 3.2, rankChange: -4 },
-    { storeId: "26", storeName: "Store 26", location: "Baltimore, MD", compSalesPercent: -20.3, sales: 5372, customerServiceRating: 2.8, rankChange: -8 },
-    { storeId: "8", storeName: "Store 8", location: "San Diego, CA", compSalesPercent: -33.7, sales: 6069, customerServiceRating: 3.5, rankChange: -2 },
-    { storeId: "31", storeName: "Store 31", location: "Mesa, AZ", compSalesPercent: -14.8, sales: 6113, customerServiceRating: 3.1, rankChange: -6 },
-    { storeId: "30", storeName: "Store 30", location: "Fresno, CA", compSalesPercent: -13.2, sales: 6132, customerServiceRating: 3.4, rankChange: -3 },
+    {
+      storeId: "10",
+      storeName: "Store 10",
+      location: "Austin, TX",
+      compSalesPercent: -3.9,
+      sales: 5174,
+      customerServiceRating: 3.2,
+      rankChange: -4,
+    },
+    {
+      storeId: "26",
+      storeName: "Store 26",
+      location: "Baltimore, MD",
+      compSalesPercent: -20.3,
+      sales: 5372,
+      customerServiceRating: 2.8,
+      rankChange: -8,
+    },
+    {
+      storeId: "8",
+      storeName: "Store 8",
+      location: "San Diego, CA",
+      compSalesPercent: -33.7,
+      sales: 6069,
+      customerServiceRating: 3.5,
+      rankChange: -2,
+    },
+    {
+      storeId: "31",
+      storeName: "Store 31",
+      location: "Mesa, AZ",
+      compSalesPercent: -14.8,
+      sales: 6113,
+      customerServiceRating: 3.1,
+      rankChange: -6,
+    },
+    {
+      storeId: "30",
+      storeName: "Store 30",
+      location: "Fresno, CA",
+      compSalesPercent: -13.2,
+      sales: 6132,
+      customerServiceRating: 3.4,
+      rankChange: -3,
+    },
   ],
   corporate: [
-    { storeId: "8", storeName: "Store 8", location: "San Diego, CA", compSalesPercent: -8.2, sales: 6500, customerServiceRating: 3.4, rankChange: -3 },
-    { storeId: "12", storeName: "Store 12", location: "Denver, CO", compSalesPercent: -6.5, sales: 6800, customerServiceRating: 3.6, rankChange: -2 },
-    { storeId: "19", storeName: "Store 19", location: "Boston, MA", compSalesPercent: -5.1, sales: 7100, customerServiceRating: 3.3, rankChange: -4 },
-    { storeId: "23", storeName: "Store 23", location: "Miami, FL", compSalesPercent: -4.2, sales: 7300, customerServiceRating: 3.5, rankChange: -1 },
-    { storeId: "5", storeName: "Store 5", location: "Atlanta, GA", compSalesPercent: -3.8, sales: 7500, customerServiceRating: 3.7, rankChange: 0 },
+    {
+      storeId: "8",
+      storeName: "Store 8",
+      location: "San Diego, CA",
+      compSalesPercent: -8.2,
+      sales: 6500,
+      customerServiceRating: 3.4,
+      rankChange: -3,
+    },
+    {
+      storeId: "12",
+      storeName: "Store 12",
+      location: "Denver, CO",
+      compSalesPercent: -6.5,
+      sales: 6800,
+      customerServiceRating: 3.6,
+      rankChange: -2,
+    },
+    {
+      storeId: "19",
+      storeName: "Store 19",
+      location: "Boston, MA",
+      compSalesPercent: -5.1,
+      sales: 7100,
+      customerServiceRating: 3.3,
+      rankChange: -4,
+    },
+    {
+      storeId: "23",
+      storeName: "Store 23",
+      location: "Miami, FL",
+      compSalesPercent: -4.2,
+      sales: 7300,
+      customerServiceRating: 3.5,
+      rankChange: -1,
+    },
+    {
+      storeId: "5",
+      storeName: "Store 5",
+      location: "Atlanta, GA",
+      compSalesPercent: -3.8,
+      sales: 7500,
+      customerServiceRating: 3.7,
+      rankChange: 0,
+    },
   ],
   franchise: [
-    { storeId: "26", storeName: "Store 26", location: "Baltimore, MD", compSalesPercent: -25.1, sales: 4800, customerServiceRating: 2.6, rankChange: -6 },
-    { storeId: "10", storeName: "Store 10", location: "Austin, TX", compSalesPercent: -18.5, sales: 5100, customerServiceRating: 3.0, rankChange: -5 },
-    { storeId: "31", storeName: "Store 31", location: "Mesa, AZ", compSalesPercent: -15.2, sales: 5400, customerServiceRating: 2.9, rankChange: -7 },
-    { storeId: "30", storeName: "Store 30", location: "Fresno, CA", compSalesPercent: -12.8, sales: 5700, customerServiceRating: 3.2, rankChange: -3 },
-    { storeId: "44", storeName: "Store 44", location: "Tucson, AZ", compSalesPercent: -10.5, sales: 5900, customerServiceRating: 3.1, rankChange: -4 },
+    {
+      storeId: "26",
+      storeName: "Store 26",
+      location: "Baltimore, MD",
+      compSalesPercent: -25.1,
+      sales: 4800,
+      customerServiceRating: 2.6,
+      rankChange: -6,
+    },
+    {
+      storeId: "10",
+      storeName: "Store 10",
+      location: "Austin, TX",
+      compSalesPercent: -18.5,
+      sales: 5100,
+      customerServiceRating: 3.0,
+      rankChange: -5,
+    },
+    {
+      storeId: "31",
+      storeName: "Store 31",
+      location: "Mesa, AZ",
+      compSalesPercent: -15.2,
+      sales: 5400,
+      customerServiceRating: 2.9,
+      rankChange: -7,
+    },
+    {
+      storeId: "30",
+      storeName: "Store 30",
+      location: "Fresno, CA",
+      compSalesPercent: -12.8,
+      sales: 5700,
+      customerServiceRating: 3.2,
+      rankChange: -3,
+    },
+    {
+      storeId: "44",
+      storeName: "Store 44",
+      location: "Tucson, AZ",
+      compSalesPercent: -10.5,
+      sales: 5900,
+      customerServiceRating: 3.1,
+      rankChange: -4,
+    },
   ],
   comp: [
-    { storeId: "26", storeName: "Store 26", location: "Baltimore, MD", compSalesPercent: -20.3, sales: 5372, customerServiceRating: 2.8, rankChange: -8 },
-    { storeId: "8", storeName: "Store 8", location: "San Diego, CA", compSalesPercent: -15.2, sales: 5800, customerServiceRating: 3.5, rankChange: -2 },
-    { storeId: "31", storeName: "Store 31", location: "Mesa, AZ", compSalesPercent: -14.8, sales: 6113, customerServiceRating: 3.1, rankChange: -6 },
-    { storeId: "30", storeName: "Store 30", location: "Fresno, CA", compSalesPercent: -13.2, sales: 6132, customerServiceRating: 3.4, rankChange: -3 },
-    { storeId: "10", storeName: "Store 10", location: "Austin, TX", compSalesPercent: -10.5, sales: 6400, customerServiceRating: 3.2, rankChange: -4 },
+    {
+      storeId: "26",
+      storeName: "Store 26",
+      location: "Baltimore, MD",
+      compSalesPercent: -20.3,
+      sales: 5372,
+      customerServiceRating: 2.8,
+      rankChange: -8,
+    },
+    {
+      storeId: "8",
+      storeName: "Store 8",
+      location: "San Diego, CA",
+      compSalesPercent: -15.2,
+      sales: 5800,
+      customerServiceRating: 3.5,
+      rankChange: -2,
+    },
+    {
+      storeId: "31",
+      storeName: "Store 31",
+      location: "Mesa, AZ",
+      compSalesPercent: -14.8,
+      sales: 6113,
+      customerServiceRating: 3.1,
+      rankChange: -6,
+    },
+    {
+      storeId: "30",
+      storeName: "Store 30",
+      location: "Fresno, CA",
+      compSalesPercent: -13.2,
+      sales: 6132,
+      customerServiceRating: 3.4,
+      rankChange: -3,
+    },
+    {
+      storeId: "10",
+      storeName: "Store 10",
+      location: "Austin, TX",
+      compSalesPercent: -10.5,
+      sales: 6400,
+      customerServiceRating: 3.2,
+      rankChange: -4,
+    },
   ],
 };
 
-export const getTopPerformers = (viewFilter: ViewFilter): StorePerformance[] => {
+export const getTopPerformers = (
+  viewFilter: ViewFilter,
+): StorePerformance[] => {
   return baseTopPerformers[viewFilter] || baseTopPerformers.system;
 };
 
-export const getBottomPerformers = (viewFilter: ViewFilter): StorePerformance[] => {
+export const getBottomPerformers = (
+  viewFilter: ViewFilter,
+): StorePerformance[] => {
   return baseBottomPerformers[viewFilter] || baseBottomPerformers.system;
 };
 
@@ -346,7 +832,10 @@ export const topPerformers: StorePerformance[] = baseTopPerformers.system;
 export const bottomPerformers: StorePerformance[] = baseBottomPerformers.system;
 
 // Quartile data by view filter
-const baseQuartileData: Record<ViewFilter, { quartile: string; auv: number; delta: number }[]> = {
+const baseQuartileData: Record<
+  ViewFilter,
+  { quartile: string; auv: number; delta: number }[]
+> = {
   system: [
     { quartile: "#1", auv: 1700, delta: 10 },
     { quartile: "#2", auv: 1300, delta: 30 },

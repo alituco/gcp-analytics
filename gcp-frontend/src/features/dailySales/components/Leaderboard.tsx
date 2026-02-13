@@ -25,12 +25,14 @@ interface RankChangeProps {
 function RankChange({ change }: RankChangeProps) {
   if (change === 0) {
     return (
-      <span style={{
-        color: "#fbbf24",
-        fontSize: "0.6875rem",
-        marginLeft: "4px",
-        fontWeight: 600
-      }}>
+      <span
+        style={{
+          color: "#fbbf24",
+          fontSize: "0.6875rem",
+          marginLeft: "4px",
+          fontWeight: 600,
+        }}
+      >
         —
       </span>
     );
@@ -40,16 +42,20 @@ function RankChange({ change }: RankChangeProps) {
   const color = isUp ? "#10b981" : "#ef4444";
 
   return (
-    <span style={{
-      display: "inline-flex",
-      alignItems: "center",
-      gap: "1px",
-      color,
-      fontWeight: 600,
-      fontSize: "0.6875rem",
-      marginLeft: "4px"
-    }}>
-      <span style={{ fontSize: "0.5rem", lineHeight: 1 }}>{isUp ? "▲" : "▼"}</span>
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "1px",
+        color,
+        fontWeight: 600,
+        fontSize: "0.6875rem",
+        marginLeft: "4px",
+      }}
+    >
+      <span style={{ fontSize: "0.5rem", lineHeight: 1 }}>
+        {isUp ? "▲" : "▼"}
+      </span>
       <span>{Math.abs(change)}</span>
     </span>
   );
@@ -61,17 +67,23 @@ interface CustomerServiceRatingProps {
 
 function CustomerServiceRating({ rating }: CustomerServiceRatingProps) {
   return (
-    <div className="d-flex align-items-center text-muted" style={{
-      gap: "4px",
-      fontSize: "0.75rem",
-      lineHeight: 1,
-    }}>
-      <i className="ri-star-fill" style={{
-        color: "#fbbf24",
+    <div
+      className="d-flex align-items-center text-muted"
+      style={{
+        gap: "4px",
         fontSize: "0.75rem",
-        display: "flex",
-        alignItems: "center",
-      }}></i>
+        lineHeight: 1,
+      }}
+    >
+      <i
+        className="ri-star-fill"
+        style={{
+          color: "#fbbf24",
+          fontSize: "0.75rem",
+          display: "flex",
+          alignItems: "center",
+        }}
+      ></i>
       <span style={{ lineHeight: 1 }}>{rating.toFixed(1)}</span>
     </div>
   );
@@ -106,12 +118,14 @@ function StoreList({ title, stores, isTop }: StoreListProps) {
               >
                 {/* Left side: Rank number, rank change indicator, store name */}
                 <div className="d-flex align-items-center">
-                  <span style={{
-                    color: "rgba(255,255,255,0.5)",
-                    fontSize: "0.75rem",
-                    fontWeight: 600,
-                    minWidth: "18px"
-                  }}>
+                  <span
+                    style={{
+                      color: "rgba(255,255,255,0.5)",
+                      fontSize: "0.75rem",
+                      fontWeight: 600,
+                      minWidth: "18px",
+                    }}
+                  >
                     {index + 1}.
                   </span>
                   <RankChange change={store.rankChange} />
@@ -122,7 +136,10 @@ function StoreList({ title, stores, isTop }: StoreListProps) {
                 </div>
 
                 {/* Right side: Customer rating and revenue */}
-                <div className="d-flex align-items-center" style={{ gap: "16px" }}>
+                <div
+                  className="d-flex align-items-center"
+                  style={{ gap: "16px" }}
+                >
                   <CustomerServiceRating rating={store.customerServiceRating} />
                   <div className="text-end" style={{ minWidth: "55px" }}>
                     <div className="fw-semibold fs-13">

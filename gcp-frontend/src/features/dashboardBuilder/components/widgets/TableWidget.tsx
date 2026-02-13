@@ -37,12 +37,17 @@ export default function TableWidget({ widget }: TableWidgetProps) {
     }
 
     // Use configured columns or auto-generate from data
-    const columns = widget.tableOptions?.columns ||
-      Object.keys(data[0] || {}).slice(0, 5).map((key) => ({
-        field: key,
-        label: key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, " $1"),
-        format: undefined,
-      }));
+    const columns =
+      widget.tableOptions?.columns ||
+      Object.keys(data[0] || {})
+        .slice(0, 5)
+        .map((key) => ({
+          field: key,
+          label:
+            key.charAt(0).toUpperCase() +
+            key.slice(1).replace(/([A-Z])/g, " $1"),
+          format: undefined,
+        }));
 
     // Sort if configured
     let rows = [...data];
@@ -75,7 +80,10 @@ export default function TableWidget({ widget }: TableWidgetProps) {
   }
 
   return (
-    <div className="table-responsive" style={{ maxHeight: "100%", overflow: "auto" }}>
+    <div
+      className="table-responsive"
+      style={{ maxHeight: "100%", overflow: "auto" }}
+    >
       <Table hover size="sm" className="mb-0" style={{ fontSize: "12px" }}>
         <thead>
           <tr>
@@ -106,7 +114,7 @@ export default function TableWidget({ widget }: TableWidgetProps) {
                 >
                   {formatValue(
                     (row as Record<string, unknown>)[col.field],
-                    col.format
+                    col.format,
                   )}
                 </td>
               ))}

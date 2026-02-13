@@ -53,7 +53,10 @@ export default function SaveDashboardModal({
 
   return (
     <Modal show={show} onHide={onHide} centered>
-      <Modal.Header closeButton style={{ borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+      <Modal.Header
+        closeButton
+        style={{ borderBottom: "1px solid rgba(255,255,255,0.1)" }}
+      >
         <Modal.Title>
           {mode === "save" ? "Save Dashboard" : "Load Dashboard"}
         </Modal.Title>

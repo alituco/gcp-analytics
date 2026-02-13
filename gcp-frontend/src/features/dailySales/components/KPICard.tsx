@@ -30,9 +30,12 @@ export default function KPICard({ metric }: KPICardProps) {
   const changeIcon = isPositive ? "ri-arrow-up-line" : "ri-arrow-down-line";
 
   const hasIndustryComparison = metric.changePercentIndustry !== undefined;
-  const isIndustryPositive = hasIndustryComparison && metric.changePercentIndustry! >= 0;
+  const isIndustryPositive =
+    hasIndustryComparison && metric.changePercentIndustry! >= 0;
   const industryColor = isIndustryPositive ? "text-success" : "text-danger";
-  const industryIcon = isIndustryPositive ? "ri-arrow-up-line" : "ri-arrow-down-line";
+  const industryIcon = isIndustryPositive
+    ? "ri-arrow-up-line"
+    : "ri-arrow-down-line";
 
   const hasBudget = metric.budgetPercent !== undefined;
 

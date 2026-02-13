@@ -28,7 +28,13 @@ export interface WidgetSize {
 }
 
 // Data Field Definition
-export type DataCategory = "sales" | "traffic" | "growth" | "store" | "time" | "channel";
+export type DataCategory =
+  | "sales"
+  | "traffic"
+  | "growth"
+  | "store"
+  | "time"
+  | "channel";
 export type DataType = "number" | "currency" | "percent" | "string" | "date";
 export type FormatType = "currency" | "number" | "percent" | "compact";
 
@@ -126,7 +132,10 @@ export interface Dashboard {
 // State Management Actions
 export type DashboardAction =
   | { type: "ADD_WIDGET"; payload: WidgetConfig }
-  | { type: "UPDATE_WIDGET"; payload: { id: string; config: Partial<WidgetConfig> } }
+  | {
+      type: "UPDATE_WIDGET";
+      payload: { id: string; config: Partial<WidgetConfig> };
+    }
   | { type: "DELETE_WIDGET"; payload: string }
   | { type: "UPDATE_LAYOUT"; payload: WidgetConfig[] }
   | { type: "ADD_CALCULATED_FIELD"; payload: CalculatedField }

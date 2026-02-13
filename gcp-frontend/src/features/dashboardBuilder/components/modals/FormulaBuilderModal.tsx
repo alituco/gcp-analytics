@@ -36,7 +36,8 @@ export default function FormulaBuilderModal({
   const [format, setFormat] = useState<FormatType>("number");
   const [dataSource, setDataSource] = useState<DataSourceKey>("dailySales");
 
-  const { validateFormula, getFormulaPreview, getFormulaDependencies } = useFormulaEngine();
+  const { validateFormula, getFormulaPreview, getFormulaDependencies } =
+    useFormulaEngine();
 
   useEffect(() => {
     if (field) {
@@ -50,23 +51,22 @@ export default function FormulaBuilderModal({
     }
   }, [field, show]);
 
-  const availableFieldIds = useMemo(
-    () => dataFields.map((f) => f.id),
-    []
-  );
+  const availableFieldIds = useMemo(() => dataFields.map((f) => f.id), []);
 
   const validation = useMemo(
     () => validateFormula(formula, availableFieldIds),
-    [formula, availableFieldIds, validateFormula]
+    [formula, availableFieldIds, validateFormula],
   );
 
   const preview = useMemo(
     () => (validation.valid ? getFormulaPreview(formula, dataSource) : null),
-    [formula, dataSource, validation.valid, getFormulaPreview]
+    [formula, dataSource, validation.valid, getFormulaPreview],
   );
 
   const insertField = (fieldId: string) => {
-    setFormula((prev) => prev + (prev && !prev.endsWith(" ") ? " " : "") + fieldId);
+    setFormula(
+      (prev) => prev + (prev && !prev.endsWith(" ") ? " " : "") + fieldId,
+    );
   };
 
   const insertOperator = (op: string) => {
@@ -101,7 +101,10 @@ export default function FormulaBuilderModal({
 
   return (
     <Modal show={show} onHide={onHide} size="lg" centered>
-      <Modal.Header closeButton style={{ borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+      <Modal.Header
+        closeButton
+        style={{ borderBottom: "1px solid rgba(255,255,255,0.1)" }}
+      >
         <Modal.Title>
           {field ? "Edit Calculated Field" : "Create Calculated Field"}
         </Modal.Title>
@@ -130,7 +133,10 @@ export default function FormulaBuilderModal({
             style={{
               fontFamily: "monospace",
               backgroundColor: "#19191c",
-              border: validation.valid || !formula ? "1px solid rgba(255,255,255,0.1)" : "1px solid #ef4444",
+              border:
+                validation.valid || !formula
+                  ? "1px solid rgba(255,255,255,0.1)"
+                  : "1px solid #ef4444",
             }}
           />
           {!validation.valid && formula && (
@@ -213,7 +219,9 @@ export default function FormulaBuilderModal({
 
         {/* Preview Data Source */}
         <Form.Group className="mb-3">
-          <Form.Label className="fs-12 text-muted">Preview with Data Source</Form.Label>
+          <Form.Label className="fs-12 text-muted">
+            Preview with Data Source
+          </Form.Label>
           <Form.Select
             size="sm"
             value={dataSource}

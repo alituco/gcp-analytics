@@ -135,12 +135,14 @@ export function getSampleData(source: DataSourceKey): unknown {
 export function getAggregatedValue(
   source: DataSourceKey,
   field: string,
-  aggregation: "sum" | "avg" | "max" | "min" | "last" = "last"
+  aggregation: "sum" | "avg" | "max" | "min" | "last" = "last",
 ): number {
   const data = getSampleData(source);
 
   if (Array.isArray(data)) {
-    const values = data.map((d: Record<string, unknown>) => d[field] as number).filter((v) => typeof v === "number");
+    const values = data
+      .map((d: Record<string, unknown>) => d[field] as number)
+      .filter((v) => typeof v === "number");
     if (values.length === 0) return 0;
 
     switch (aggregation) {
@@ -166,7 +168,7 @@ export function getAggregatedValue(
 // Get time series data for charts
 export function getTimeSeriesData(
   source: DataSourceKey,
-  fields: string[]
+  fields: string[],
 ): { categories: string[]; series: { name: string; data: number[] }[] } {
   const data = getSampleData(source);
 
@@ -192,7 +194,7 @@ export function getTimeSeriesData(
 export function getPieChartData(
   source: DataSourceKey,
   labelField: string,
-  valueField: string
+  valueField: string,
 ): { labels: string[]; series: number[] } {
   const data = getSampleData(source);
 

@@ -33,9 +33,7 @@ export default function QuartileTable({ data }: QuartileTableProps) {
               return (
                 <tr key={idx} className={isTotal ? "fw-semibold bg-light" : ""}>
                   <td>{row.quartile}</td>
-                  <td className="text-end">
-                    {row.auv.toLocaleString()}
-                  </td>
+                  <td className="text-end">{row.auv.toLocaleString()}</td>
                   <td
                     className={`text-end ${isPositive ? "text-success" : "text-danger"}`}
                   >

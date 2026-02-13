@@ -6,7 +6,7 @@ import type { DailyDataPoint } from "../types";
 const SpkApexcharts = dynamic(
   () =>
     import("@/shared/@spk-reusable-components/reusable-plugins/spk-apexcharts"),
-  { ssr: false }
+  { ssr: false },
 );
 
 interface SalesTrendChartProps {
@@ -25,7 +25,10 @@ export default function SalesTrendChart({
   const chartOptions = useMemo(() => {
     const categories = data.map((d) => {
       const date = new Date(d.date);
-      return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      return date.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+      });
     });
 
     return {
@@ -115,7 +118,7 @@ export default function SalesTrendChart({
         data: data.map((d) => d.traffic),
       },
     ],
-    [data]
+    [data],
   );
 
   return (

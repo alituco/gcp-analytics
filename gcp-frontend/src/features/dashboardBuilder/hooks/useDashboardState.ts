@@ -1,5 +1,10 @@
 import { useReducer, useCallback, useEffect } from "react";
-import type { Dashboard, DashboardAction, WidgetConfig, CalculatedField } from "../types";
+import type {
+  Dashboard,
+  DashboardAction,
+  WidgetConfig,
+  CalculatedField,
+} from "../types";
 
 const STORAGE_KEY = "custom_dashboards";
 
@@ -19,7 +24,10 @@ function createEmptyDashboard(): Dashboard {
   };
 }
 
-function dashboardReducer(state: Dashboard, action: DashboardAction): Dashboard {
+function dashboardReducer(
+  state: Dashboard,
+  action: DashboardAction,
+): Dashboard {
   switch (action.type) {
     case "ADD_WIDGET":
       return {
@@ -32,7 +40,7 @@ function dashboardReducer(state: Dashboard, action: DashboardAction): Dashboard 
       return {
         ...state,
         widgets: state.widgets.map((w) =>
-          w.id === action.payload.id ? { ...w, ...action.payload.config } : w
+          w.id === action.payload.id ? { ...w, ...action.payload.config } : w,
         ),
         updatedAt: new Date().toISOString(),
       };
@@ -61,7 +69,9 @@ function dashboardReducer(state: Dashboard, action: DashboardAction): Dashboard 
     case "DELETE_CALCULATED_FIELD":
       return {
         ...state,
-        calculatedFields: state.calculatedFields.filter((f) => f.id !== action.payload),
+        calculatedFields: state.calculatedFields.filter(
+          (f) => f.id !== action.payload,
+        ),
         updatedAt: new Date().toISOString(),
       };
 
@@ -69,7 +79,7 @@ function dashboardReducer(state: Dashboard, action: DashboardAction): Dashboard 
       return {
         ...state,
         calculatedFields: state.calculatedFields.map((f) =>
-          f.id === action.payload.id ? action.payload : f
+          f.id === action.payload.id ? action.payload : f,
         ),
         updatedAt: new Date().toISOString(),
       };
@@ -93,7 +103,11 @@ function dashboardReducer(state: Dashboard, action: DashboardAction): Dashboard 
 }
 
 export function useDashboardState() {
-  const [dashboard, dispatch] = useReducer(dashboardReducer, null, createEmptyDashboard);
+  const [dashboard, dispatch] = useReducer(
+    dashboardReducer,
+    null,
+    createEmptyDashboard,
+  );
 
   // Actions
   const addWidget = useCallback((widget: Omit<WidgetConfig, "id">) => {
@@ -105,9 +119,12 @@ export function useDashboardState() {
     return newWidget.id;
   }, []);
 
-  const updateWidget = useCallback((id: string, config: Partial<WidgetConfig>) => {
-    dispatch({ type: "UPDATE_WIDGET", payload: { id, config } });
-  }, []);
+  const updateWidget = useCallback(
+    (id: string, config: Partial<WidgetConfig>) => {
+      dispatch({ type: "UPDATE_WIDGET", payload: { id, config } });
+    },
+    [],
+  );
 
   const deleteWidget = useCallback((id: string) => {
     dispatch({ type: "DELETE_WIDGET", payload: id });
@@ -117,14 +134,17 @@ export function useDashboardState() {
     dispatch({ type: "UPDATE_LAYOUT", payload: widgets });
   }, []);
 
-  const addCalculatedField = useCallback((field: Omit<CalculatedField, "id">) => {
-    const newField: CalculatedField = {
-      ...field,
-      id: generateId(),
-    };
-    dispatch({ type: "ADD_CALCULATED_FIELD", payload: newField });
-    return newField.id;
-  }, []);
+  const addCalculatedField = useCallback(
+    (field: Omit<CalculatedField, "id">) => {
+      const newField: CalculatedField = {
+        ...field,
+        id: generateId(),
+      };
+      dispatch({ type: "ADD_CALCULATED_FIELD", payload: newField });
+      return newField.id;
+    },
+    [],
+  );
 
   const deleteCalculatedField = useCallback((id: string) => {
     dispatch({ type: "DELETE_CALCULATED_FIELD", payload: id });

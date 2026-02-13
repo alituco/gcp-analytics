@@ -73,12 +73,12 @@ export default function FilterBar({
     setSelectedStoreIds((prev) =>
       prev.includes(storeId)
         ? prev.filter((id) => id !== storeId)
-        : [...prev, storeId]
+        : [...prev, storeId],
     );
   };
 
   const activeCustomFilter = customFilters.find(
-    (f) => f.id === filters.customFilterId
+    (f) => f.id === filters.customFilterId,
   );
 
   return (
@@ -206,7 +206,9 @@ export default function FilterBar({
             />
           </Form.Group>
 
-          <Form.Label>Select Stores ({selectedStoreIds.length} selected)</Form.Label>
+          <Form.Label>
+            Select Stores ({selectedStoreIds.length} selected)
+          </Form.Label>
           <div
             style={{
               maxHeight: "300px",

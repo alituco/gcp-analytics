@@ -1,12 +1,6 @@
 import React, { useEffect, useMemo } from "react";
 import { Card } from "react-bootstrap";
-import {
-  MapContainer,
-  TileLayer,
-  Marker,
-  Popup,
-  useMap,
-} from "react-leaflet";
+import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { Store } from "../types";
@@ -52,7 +46,7 @@ function AutoZoom({ stores }: AutoZoomProps) {
     if (stores.length === 0) return;
 
     const bounds = L.latLngBounds(
-      stores.map((store) => [store.latitude, store.longitude])
+      stores.map((store) => [store.latitude, store.longitude]),
     );
 
     map.fitBounds(bounds, {
@@ -118,11 +112,19 @@ export default function StoreMap({
           </div>
         </div>
       </Card.Header>
-      <Card.Body className="p-0" style={{ height: "300px", position: "relative", zIndex: 0 }}>
+      <Card.Body
+        className="p-0"
+        style={{ height: "300px", position: "relative", zIndex: 0 }}
+      >
         <MapContainer
           center={center}
           zoom={4}
-          style={{ height: "100%", width: "100%", borderRadius: "0 0 8px 8px", zIndex: 0 }}
+          style={{
+            height: "100%",
+            width: "100%",
+            borderRadius: "0 0 8px 8px",
+            zIndex: 0,
+          }}
           scrollWheelZoom={true}
         >
           {/* Dark mode tile layer using CartoDB Dark Matter */}

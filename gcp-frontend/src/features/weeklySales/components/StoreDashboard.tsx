@@ -8,7 +8,7 @@ import type { Store, WeeklyDataPoint } from "../types";
 const SpkApexcharts = dynamic(
   () =>
     import("@/shared/@spk-reusable-components/reusable-plugins/spk-apexcharts"),
-  { ssr: false }
+  { ssr: false },
 );
 
 interface StoreDashboardProps {
@@ -27,7 +27,13 @@ function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-US").format(value);
 }
 
-function ChangeIndicator({ value, size = "normal" }: { value: number; size?: "normal" | "large" }) {
+function ChangeIndicator({
+  value,
+  size = "normal",
+}: {
+  value: number;
+  size?: "normal" | "large";
+}) {
   const isPositive = value >= 0;
   const fontSize = size === "large" ? "fs-16" : "fs-14";
   return (
@@ -297,33 +303,41 @@ export default function StoreDashboard({ store }: StoreDashboardProps) {
 
   const salesSeries = useMemo(
     () => [{ name: "Sales", data: chartData.map((d) => d.sales) }],
-    [chartData]
+    [chartData],
   );
 
   const trafficSeries = useMemo(
     () => [{ name: "Traffic", data: chartData.map((d) => d.traffic) }],
-    [chartData]
+    [chartData],
   );
 
   const growthSeries = useMemo(
     () => [
-      { name: "Store Growth", data: chartData.map((d) => d.salesGrowthPercent) },
-      { name: "Industry Growth", data: chartData.map((d) => d.industryGrowthPercent) },
+      {
+        name: "Store Growth",
+        data: chartData.map((d) => d.salesGrowthPercent),
+      },
+      {
+        name: "Industry Growth",
+        data: chartData.map((d) => d.industryGrowthPercent),
+      },
     ],
-    [chartData]
+    [chartData],
   );
 
   // Calculate averages
   const avgSalesGrowth = useMemo(
     () =>
-      chartData.reduce((sum, d) => sum + d.salesGrowthPercent, 0) / chartData.length,
-    [chartData]
+      chartData.reduce((sum, d) => sum + d.salesGrowthPercent, 0) /
+      chartData.length,
+    [chartData],
   );
 
   const avgIndustryGrowth = useMemo(
     () =>
-      chartData.reduce((sum, d) => sum + d.industryGrowthPercent, 0) / chartData.length,
-    [chartData]
+      chartData.reduce((sum, d) => sum + d.industryGrowthPercent, 0) /
+      chartData.length,
+    [chartData],
   );
 
   return (
@@ -343,7 +357,11 @@ export default function StoreDashboard({ store }: StoreDashboardProps) {
               {store.storeName}
             </h1>
             <Badge
-              bg={store.type === "corporate" ? "primary-transparent" : "success-transparent"}
+              bg={
+                store.type === "corporate"
+                  ? "primary-transparent"
+                  : "success-transparent"
+              }
               className="ms-2 text-capitalize"
             >
               {store.type}
@@ -472,7 +490,9 @@ export default function StoreDashboard({ store }: StoreDashboardProps) {
         <Col xs={12}>
           <Card className="custom-card">
             <Card.Header className="d-flex justify-content-between align-items-center">
-              <Card.Title className="mb-0 fs-15">Sales Growth vs Industry</Card.Title>
+              <Card.Title className="mb-0 fs-15">
+                Sales Growth vs Industry
+              </Card.Title>
               <div className="d-flex align-items-center gap-3">
                 <div className="d-flex align-items-center gap-2">
                   <span

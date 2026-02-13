@@ -66,11 +66,11 @@ export default function WeeklySalesDashboard() {
     // Apply custom filter if selected
     if (filters.customFilterId) {
       const customFilter = customFilters.find(
-        (cf) => cf.id === filters.customFilterId
+        (cf) => cf.id === filters.customFilterId,
       );
       if (customFilter) {
         stores = stores.filter((s) =>
-          customFilter.storeIds.includes(s.storeId)
+          customFilter.storeIds.includes(s.storeId),
         );
       }
       return stores;
@@ -99,13 +99,13 @@ export default function WeeklySalesDashboard() {
   // Get store groups for the table
   const storeGroups = useMemo(
     () => getStoreGroups(filteredStores),
-    [filteredStores]
+    [filteredStores],
   );
 
   // Generate chart data from filtered stores
   const chartData = useMemo(
     () => generateWeeklyTrendDataFromStores(filteredStores),
-    [filteredStores]
+    [filteredStores],
   );
 
   // Handle saving custom filters
@@ -120,7 +120,7 @@ export default function WeeklySalesDashboard() {
       setCustomFilters((prev) => [...prev, newFilter]);
       setFilters((prev) => ({ ...prev, customFilterId: newFilter.id }));
     },
-    []
+    [],
   );
 
   // Handle deleting custom filters

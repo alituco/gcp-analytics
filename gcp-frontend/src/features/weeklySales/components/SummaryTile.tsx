@@ -24,7 +24,8 @@ export default function SummaryTile({
 }: SummaryTileProps) {
   const isPositive = changePercent !== undefined && changePercent >= 0;
   const showChange = changePercent !== undefined;
-  const isIndustryPositive = industryChangePercent !== undefined && industryChangePercent >= 0;
+  const isIndustryPositive =
+    industryChangePercent !== undefined && industryChangePercent >= 0;
   const showIndustry = industryChangePercent !== undefined;
 
   return (

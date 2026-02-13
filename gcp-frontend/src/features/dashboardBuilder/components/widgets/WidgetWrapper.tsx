@@ -22,14 +22,20 @@ export default function WidgetWrapper({
       className="custom-card h-100"
       style={{
         backgroundColor: "#1e1e22",
-        border: isEditing ? "2px solid #8b5cf6" : "1px solid rgba(255,255,255,0.1)",
+        border: isEditing
+          ? "2px solid #8b5cf6"
+          : "1px solid rgba(255,255,255,0.1)",
         position: "relative",
         overflow: "hidden",
       }}
     >
       <Card.Header
         className="d-flex justify-content-between align-items-center py-2 px-3"
-        style={{ cursor: "move", backgroundColor: "#1e1e22", borderBottom: "1px solid rgba(255,255,255,0.1)" }}
+        style={{
+          cursor: "move",
+          backgroundColor: "#1e1e22",
+          borderBottom: "1px solid rgba(255,255,255,0.1)",
+        }}
       >
         <div className="d-flex flex-column">
           <span className="fw-semibold fs-14">{widget.title}</span>
@@ -64,7 +70,10 @@ export default function WidgetWrapper({
           </Button>
         </div>
       </Card.Header>
-      <Card.Body className="p-3" style={{ overflow: "hidden", backgroundColor: "#1e1e22" }}>
+      <Card.Body
+        className="p-3"
+        style={{ overflow: "hidden", backgroundColor: "#1e1e22" }}
+      >
         {children}
       </Card.Body>
     </Card>

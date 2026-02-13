@@ -3,8 +3,9 @@ import Seo from "@/shared/layouts-components/seo/seo";
 import dynamic from "next/dynamic";
 
 const DashboardBuilderPage = dynamic(
-  () => import("@/src/features/dashboardBuilder/components/DashboardBuilderPage"),
-  { ssr: false }
+  () =>
+    import("@/src/features/dashboardBuilder/components/DashboardBuilderPage"),
+  { ssr: false },
 );
 
 export default function DashboardBuilder() {

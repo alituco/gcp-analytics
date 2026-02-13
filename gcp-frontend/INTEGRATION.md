@@ -5,6 +5,7 @@ This document describes the data structures and API contracts needed to integrat
 ## Overview
 
 The Main Dashboard (`/app/analytics/daily-sales`) displays sales analytics with the following features:
+
 - **View Filter**: Dropdown to filter all data by segment (System-Wide, Corporate-Only, Franchise-Only, Comp-Only)
 - **KPI Cards**: 4 metric cards with time range selector (1D, 1W, 1M, 3M)
 - **Sales Trend Chart**: Line chart showing daily sales/traffic over time
@@ -20,75 +21,82 @@ The Main Dashboard (`/app/analytics/daily-sales`) displays sales analytics with 
 All types are defined in `src/features/dailySales/types.ts`:
 
 ### ViewFilter
+
 ```typescript
 type ViewFilter = "system" | "corporate" | "franchise" | "comp";
 ```
 
 ### KPIMetric
+
 ```typescript
 interface KPIMetric {
-  label: string;                    // Display label (e.g., "Total System Sales")
-  value: number;                    // Current value
-  previousValue: number;            // Previous period value (for calculating change)
-  changePercent: number;            // % change vs. last year
-  changePercentIndustry?: number;   // % change vs. industry benchmark (optional)
-  budgetPercent?: number;           // % of budget achieved (optional, shows circular progress)
+  label: string; // Display label (e.g., "Total System Sales")
+  value: number; // Current value
+  previousValue: number; // Previous period value (for calculating change)
+  changePercent: number; // % change vs. last year
+  changePercentIndustry?: number; // % change vs. industry benchmark (optional)
+  budgetPercent?: number; // % of budget achieved (optional, shows circular progress)
   format: "currency" | "number" | "percent";
 }
 ```
 
 ### DailyDataPoint
+
 ```typescript
 interface DailyDataPoint {
-  date: string;    // ISO date string "YYYY-MM-DD"
-  sales: number;   // Sales amount in dollars
+  date: string; // ISO date string "YYYY-MM-DD"
+  sales: number; // Sales amount in dollars
   traffic: number; // Guest traffic count
 }
 ```
 
 ### TimeHorizonData
+
 ```typescript
 type TimeHorizon = "PTD" | "QTD" | "YTD";
 
 interface TimeHorizonData {
   horizon: TimeHorizon;
-  sales: number;           // Total sales for period
-  trafficCount: number;    // Total traffic for period
-  varianceToLY: number;    // % variance to last year
+  sales: number; // Total sales for period
+  trafficCount: number; // Total traffic for period
+  varianceToLY: number; // % variance to last year
   varianceToIndustry: number; // % variance to industry
 }
 ```
 
 ### SegmentRow
+
 ```typescript
 interface SegmentRow {
-  segment: string;    // Segment name (e.g., "Corporate", "Franchise")
-  sales: number;      // Total sales
-  traffic: number;    // Traffic count
-  avgCheck: number;   // Average check amount
-  compSales: number;  // Comp sales % (null for non-comp)
+  segment: string; // Segment name (e.g., "Corporate", "Franchise")
+  sales: number; // Total sales
+  traffic: number; // Traffic count
+  avgCheck: number; // Average check amount
+  compSales: number; // Comp sales % (null for non-comp)
 }
 ```
 
 ### StorePerformance
+
 ```typescript
 interface StorePerformance {
   storeId: string;
   storeName: string;
-  location: string;              // City, State format
-  compSalesPercent: number;      // Comp sales % change
-  sales: number;                 // Total sales
+  location: string; // City, State format
+  compSalesPercent: number; // Comp sales % change
+  sales: number; // Total sales
   customerServiceRating: number; // 1-5 scale
-  rankChange: number;            // Positive = moved up, negative = moved down
+  rankChange: number; // Positive = moved up, negative = moved down
 }
 ```
 
 ### QuartileData
+
 ```typescript
 interface QuartileData {
-  quartile: string;  // "#1", "#2", "#3", "#4", or "Total"
-  auv: number;       // Average unit volume
-  delta: number;     // Change from previous period
+  quartile: string; // "#1", "#2", "#3", "#4", or "Total"
+  auv: number; // Average unit volume
+  delta: number; // Change from previous period
 }
 ```
 
@@ -97,6 +105,7 @@ interface QuartileData {
 ## Required API Endpoints
 
 ### 1. KPI Metrics
+
 ```
 GET /api/analytics/kpi
 ```
@@ -108,6 +117,7 @@ GET /api/analytics/kpi
 | timeRange | string | Yes | "1D", "1W", "1M", or "3M" |
 
 **Response:**
+
 ```json
 {
   "metrics": [
@@ -150,6 +160,7 @@ GET /api/analytics/kpi
 ```
 
 **Notes:**
+
 - The first KPI label should change based on viewFilter:
   - system: "Total System Sales"
   - corporate: "Corporate Sales"
@@ -161,6 +172,7 @@ GET /api/analytics/kpi
 ---
 
 ### 2. Daily Trend Data
+
 ```
 GET /api/analytics/daily-trend
 ```
@@ -172,6 +184,7 @@ GET /api/analytics/daily-trend
 | days | number | No | Number of days (default: 30, max: 365) |
 
 **Response:**
+
 ```json
 {
   "data": [
@@ -183,12 +196,14 @@ GET /api/analytics/daily-trend
 ```
 
 **Notes:**
+
 - Frontend will filter this data based on chart time range (1D, 1W, 1M, 3M, YTD, 1Y)
 - Always return at least 30 days of data for chart smoothness
 
 ---
 
 ### 3. Time Horizon Data
+
 ```
 GET /api/analytics/time-horizon
 ```
@@ -199,12 +214,31 @@ GET /api/analytics/time-horizon
 | viewFilter | ViewFilter | Yes | Filter by segment |
 
 **Response:**
+
 ```json
 {
   "data": [
-    { "horizon": "PTD", "sales": 423500, "trafficCount": 12340, "varianceToLY": 3.8, "varianceToIndustry": 1.5 },
-    { "horizon": "QTD", "sales": 2847250, "trafficCount": 82450, "varianceToLY": 2.1, "varianceToIndustry": -0.3 },
-    { "horizon": "YTD", "sales": 10234500, "trafficCount": 298750, "varianceToLY": 4.5, "varianceToIndustry": 2.2 }
+    {
+      "horizon": "PTD",
+      "sales": 423500,
+      "trafficCount": 12340,
+      "varianceToLY": 3.8,
+      "varianceToIndustry": 1.5
+    },
+    {
+      "horizon": "QTD",
+      "sales": 2847250,
+      "trafficCount": 82450,
+      "varianceToLY": 2.1,
+      "varianceToIndustry": -0.3
+    },
+    {
+      "horizon": "YTD",
+      "sales": 10234500,
+      "trafficCount": 298750,
+      "varianceToLY": 4.5,
+      "varianceToIndustry": 2.2
+    }
   ]
 }
 ```
@@ -212,6 +246,7 @@ GET /api/analytics/time-horizon
 ---
 
 ### 4. Segment Data
+
 ```
 GET /api/analytics/segments
 ```
@@ -222,18 +257,44 @@ GET /api/analytics/segments
 | viewFilter | ViewFilter | Yes | Filter by segment |
 
 **Response:**
+
 ```json
 {
   "data": [
-    { "segment": "Corporate", "sales": 423500, "traffic": 12340, "avgCheck": 34.32, "compSales": 4.2 },
-    { "segment": "Franchise", "sales": 423750, "traffic": 12340, "avgCheck": 34.35, "compSales": 2.8 },
-    { "segment": "Comp Stores", "sales": 782500, "traffic": 22800, "avgCheck": 34.32, "compSales": 3.5 },
-    { "segment": "Non-Comp/New", "sales": 64750, "traffic": 1880, "avgCheck": 34.44, "compSales": null }
+    {
+      "segment": "Corporate",
+      "sales": 423500,
+      "traffic": 12340,
+      "avgCheck": 34.32,
+      "compSales": 4.2
+    },
+    {
+      "segment": "Franchise",
+      "sales": 423750,
+      "traffic": 12340,
+      "avgCheck": 34.35,
+      "compSales": 2.8
+    },
+    {
+      "segment": "Comp Stores",
+      "sales": 782500,
+      "traffic": 22800,
+      "avgCheck": 34.32,
+      "compSales": 3.5
+    },
+    {
+      "segment": "Non-Comp/New",
+      "sales": 64750,
+      "traffic": 1880,
+      "avgCheck": 34.44,
+      "compSales": null
+    }
   ]
 }
 ```
 
 **Notes:**
+
 - Segments change based on viewFilter:
   - system: Corporate, Franchise, Comp Stores, Non-Comp/New
   - corporate: Region West, Region Central, Region East
@@ -244,6 +305,7 @@ GET /api/analytics/segments
 ---
 
 ### 5. Store Performance (Leaderboard)
+
 ```
 GET /api/analytics/store-performance
 ```
@@ -257,6 +319,7 @@ GET /api/analytics/store-performance
 | limit | number | No | Number of stores (default: 5) |
 
 **Response:**
+
 ```json
 {
   "stores": [
@@ -275,6 +338,7 @@ GET /api/analytics/store-performance
 ```
 
 **Notes:**
+
 - `rankChange`: positive = moved up in rankings, negative = moved down, 0 = no change
 - `customerServiceRating`: 1-5 scale with 1 decimal place
 - Top performers sorted by highest compSalesPercent
@@ -283,6 +347,7 @@ GET /api/analytics/store-performance
 ---
 
 ### 6. Quartile Data
+
 ```
 GET /api/analytics/quartiles
 ```
@@ -293,6 +358,7 @@ GET /api/analytics/quartiles
 | viewFilter | ViewFilter | Yes | Filter by segment |
 
 **Response:**
+
 ```json
 {
   "data": [
@@ -323,6 +389,7 @@ export const getQuartileData = (viewFilter: ViewFilter): QuartileData[]
 ```
 
 To integrate with the backend:
+
 1. Create API client functions that call your endpoints
 2. Replace the placeholder function calls in `src/features/dailySales/components/DailySalesDashboard.tsx`
 3. Use React Query, SWR, or similar for data fetching with caching
@@ -347,21 +414,25 @@ DailySalesDashboard.tsx (main component)
 ## UI Behavior
 
 ### View Filter Dropdown
+
 - Located in page header
 - Changes ALL data on the page when selected
 - Options: System-Wide, Corporate-Only, Franchise-Only, Comp-Only
 
 ### KPI Time Range Selector
+
 - Located above KPI cards
 - Only affects the 4 KPI cards
 - Options: 1D, 1W, 1M, 3M
 
 ### Chart Time Range Selector
+
 - Located in chart header
 - Only affects the sales trend chart
 - Options: 1D, 1W, 1M, 3M, YTD, 1Y
 
 ### Leaderboard Time Range Selector
+
 - Located above store lists
 - Only affects store performance data
 - Options: 1D, 1W, 1M, 3M
@@ -394,14 +465,14 @@ Replace placeholder calls with API calls in `DailySalesDashboard.tsx`:
 // Before (placeholder)
 const currentKpiMetrics = useMemo(
   () => getKpiMetrics(viewFilter, kpiTimeRange),
-  [viewFilter, kpiTimeRange]
+  [viewFilter, kpiTimeRange],
 );
 
 // After (API integration with React Query)
 const { data: currentKpiMetrics } = useQuery(
-  ['kpi', viewFilter, kpiTimeRange],
+  ["kpi", viewFilter, kpiTimeRange],
   () => fetchKpiMetrics(viewFilter, kpiTimeRange),
-  { staleTime: 60000 }
+  { staleTime: 60000 },
 );
 ```
 
@@ -410,6 +481,7 @@ const { data: currentKpiMetrics } = useQuery(
 ## Contact
 
 For questions about the frontend implementation, check:
+
 - Component code: `src/features/dailySales/components/`
 - Types: `src/features/dailySales/types.ts`
 - Placeholder data: `src/features/dailySales/data/placeholderData.ts`

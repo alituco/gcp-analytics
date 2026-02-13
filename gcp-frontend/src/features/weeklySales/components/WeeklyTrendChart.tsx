@@ -6,7 +6,7 @@ import type { WeeklyDataPoint } from "../types";
 const SpkApexcharts = dynamic(
   () =>
     import("@/shared/@spk-reusable-components/reusable-plugins/spk-apexcharts"),
-  { ssr: false }
+  { ssr: false },
 );
 
 type ChartView = "sales-traffic" | "growth-comparison";
@@ -16,9 +16,7 @@ interface WeeklyTrendChartProps {
   title?: string;
 }
 
-export default function WeeklyTrendChart({
-  data,
-}: WeeklyTrendChartProps) {
+export default function WeeklyTrendChart({ data }: WeeklyTrendChartProps) {
   const [chartView, setChartView] = useState<ChartView>("sales-traffic");
   const [chartKey, setChartKey] = useState(0);
 
@@ -82,8 +80,8 @@ export default function WeeklyTrendChart({
               val >= 1000000
                 ? `$${(val / 1000000).toFixed(1)}M`
                 : val >= 1000
-                ? `$${(val / 1000).toFixed(0)}K`
-                : `$${val}`,
+                  ? `$${(val / 1000).toFixed(0)}K`
+                  : `$${val}`,
           },
         },
         {
@@ -95,7 +93,9 @@ export default function WeeklyTrendChart({
           labels: {
             style: { colors: "#6e829f" },
             formatter: (val: number) =>
-              val >= 1000 ? `${(val / 1000).toFixed(0)}K` : Math.round(val).toString(),
+              val >= 1000
+                ? `${(val / 1000).toFixed(0)}K`
+                : Math.round(val).toString(),
           },
         },
       ],
@@ -232,7 +232,7 @@ export default function WeeklyTrendChart({
         data: data.map((d) => d.traffic),
       },
     ],
-    [data]
+    [data],
   );
 
   const growthComparisonSeries = useMemo(
@@ -248,12 +248,13 @@ export default function WeeklyTrendChart({
         data: data.map((d) => d.industryGrowthPercent),
       },
     ],
-    [data]
+    [data],
   );
 
-  const currentTitle = chartView === "sales-traffic"
-    ? "Weekly Sales & Traffic Trend"
-    : "Sales Growth vs Industry";
+  const currentTitle =
+    chartView === "sales-traffic"
+      ? "Weekly Sales & Traffic Trend"
+      : "Sales Growth vs Industry";
 
   return (
     <Card className="custom-card h-100">
@@ -299,7 +300,9 @@ export default function WeeklyTrendChart({
           </div>
           <ButtonGroup size="sm">
             <Button
-              variant={chartView === "sales-traffic" ? "primary" : "outline-secondary"}
+              variant={
+                chartView === "sales-traffic" ? "primary" : "outline-secondary"
+              }
               onClick={() => setChartView("sales-traffic")}
               className="px-3 py-1"
               style={{ fontSize: "11px" }}
@@ -307,7 +310,11 @@ export default function WeeklyTrendChart({
               Sales & Traffic
             </Button>
             <Button
-              variant={chartView === "growth-comparison" ? "primary" : "outline-secondary"}
+              variant={
+                chartView === "growth-comparison"
+                  ? "primary"
+                  : "outline-secondary"
+              }
               onClick={() => setChartView("growth-comparison")}
               className="px-3 py-1"
               style={{ fontSize: "11px" }}
@@ -320,8 +327,16 @@ export default function WeeklyTrendChart({
       <Card.Body>
         <SpkApexcharts
           key={`${chartView}-${chartKey}`}
-          chartOptions={chartView === "sales-traffic" ? salesTrafficOptions : growthComparisonOptions}
-          chartSeries={chartView === "sales-traffic" ? salesTrafficSeries : growthComparisonSeries}
+          chartOptions={
+            chartView === "sales-traffic"
+              ? salesTrafficOptions
+              : growthComparisonOptions
+          }
+          chartSeries={
+            chartView === "sales-traffic"
+              ? salesTrafficSeries
+              : growthComparisonSeries
+          }
           type="line"
           width="100%"
           height={300}

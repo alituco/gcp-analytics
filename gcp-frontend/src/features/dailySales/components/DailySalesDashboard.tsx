@@ -21,7 +21,10 @@ import {
 import type { ViewFilter, DailyDataPoint } from "../types";
 
 // Helper to filter data by time range
-const filterDataByTimeRange = (data: DailyDataPoint[], range: string): DailyDataPoint[] => {
+const filterDataByTimeRange = (
+  data: DailyDataPoint[],
+  range: string,
+): DailyDataPoint[] => {
   const now = new Date();
   let daysToShow = 30;
 
@@ -40,7 +43,9 @@ const filterDataByTimeRange = (data: DailyDataPoint[], range: string): DailyData
       break;
     case "YTD":
       const startOfYear = new Date(now.getFullYear(), 0, 1);
-      daysToShow = Math.ceil((now.getTime() - startOfYear.getTime()) / (1000 * 60 * 60 * 24));
+      daysToShow = Math.ceil(
+        (now.getTime() - startOfYear.getTime()) / (1000 * 60 * 60 * 24),
+      );
       break;
     case "1Y":
       daysToShow = 365;
@@ -57,7 +62,10 @@ const SalesTrendChart = dynamic(() => import("./SalesTrendChart"), {
   ssr: false,
   loading: () => (
     <Card className="custom-card">
-      <Card.Body className="d-flex justify-content-center align-items-center" style={{ height: 400 }}>
+      <Card.Body
+        className="d-flex justify-content-center align-items-center"
+        style={{ height: 400 }}
+      >
         <span className="text-muted">Loading chart...</span>
       </Card.Body>
     </Card>
@@ -68,7 +76,10 @@ const SalesChannelChart = dynamic(() => import("./SalesChannelChart"), {
   ssr: false,
   loading: () => (
     <Card className="custom-card">
-      <Card.Body className="d-flex justify-content-center align-items-center" style={{ height: 280 }}>
+      <Card.Body
+        className="d-flex justify-content-center align-items-center"
+        style={{ height: 280 }}
+      >
         <span className="text-muted">Loading chart...</span>
       </Card.Body>
     </Card>
@@ -99,45 +110,45 @@ export default function DailySalesDashboard() {
   // Get all data based on view filter
   const currentDailyTrendData = useMemo(
     () => getDailyTrendData(viewFilter),
-    [viewFilter]
+    [viewFilter],
   );
 
   // Filter chart data based on selected time range
   const filteredChartData = useMemo(
     () => filterDataByTimeRange(currentDailyTrendData, chartTimeRange),
-    [currentDailyTrendData, chartTimeRange]
+    [currentDailyTrendData, chartTimeRange],
   );
 
   // Get KPI metrics based on view filter and time range
   const currentKpiMetrics = useMemo(
     () => getKpiMetrics(viewFilter, kpiTimeRange),
-    [viewFilter, kpiTimeRange]
+    [viewFilter, kpiTimeRange],
   );
 
   // Get other data based on view filter
   const currentTimeHorizonData = useMemo(
     () => getTimeHorizonData(viewFilter),
-    [viewFilter]
+    [viewFilter],
   );
 
   const currentSegmentData = useMemo(
     () => getSegmentData(viewFilter),
-    [viewFilter]
+    [viewFilter],
   );
 
   const currentTopPerformers = useMemo(
     () => getTopPerformers(viewFilter),
-    [viewFilter]
+    [viewFilter],
   );
 
   const currentBottomPerformers = useMemo(
     () => getBottomPerformers(viewFilter),
-    [viewFilter]
+    [viewFilter],
   );
 
   const currentQuartileData = useMemo(
     () => getQuartileData(viewFilter),
-    [viewFilter]
+    [viewFilter],
   );
 
   const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
@@ -149,9 +160,7 @@ export default function DailySalesDashboard() {
       {/* Header Section */}
       <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
         <div>
-          <h1 className="page-title fw-semibold fs-20 mb-1">
-            Main Dashboard
-          </h1>
+          <h1 className="page-title fw-semibold fs-20 mb-1">Main Dashboard</h1>
           <p className="text-muted fs-13 mb-0">{formattedDate}</p>
         </div>
 

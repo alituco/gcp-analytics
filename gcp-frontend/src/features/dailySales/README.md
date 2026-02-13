@@ -61,6 +61,7 @@ Accessible at: `/app/analytics/daily-sales`
 ## Styling
 
 Custom SCSS located at:
+
 ```
 public/assets/scss/pages/_daily-sales.scss
 ```

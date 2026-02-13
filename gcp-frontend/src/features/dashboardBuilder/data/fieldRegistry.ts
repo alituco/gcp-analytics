@@ -179,7 +179,9 @@ export function getFieldsBySource(source: DataSourceKey): DataField[] {
   return dataFields.filter((f) => f.source === source);
 }
 
-export function getFieldsByCategory(category: DataField["category"]): DataField[] {
+export function getFieldsByCategory(
+  category: DataField["category"],
+): DataField[] {
   return dataFields.filter((f) => f.category === category);
 }
 

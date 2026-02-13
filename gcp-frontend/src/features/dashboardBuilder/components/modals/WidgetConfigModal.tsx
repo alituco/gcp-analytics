@@ -1,13 +1,27 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Modal, Button, Form, Row, Col, ButtonGroup } from "react-bootstrap";
 import dynamic from "next/dynamic";
-import type { WidgetConfig, WidgetType, DataSourceKey, ChartOptions } from "../../types";
-import { dataFields, dataSourceLabels, getFieldsBySource } from "../../data/fieldRegistry";
-import { getTimeSeriesData, getPieChartData, getAggregatedValue } from "../../data/sampleData";
+import type {
+  WidgetConfig,
+  WidgetType,
+  DataSourceKey,
+  ChartOptions,
+} from "../../types";
+import {
+  dataFields,
+  dataSourceLabels,
+  getFieldsBySource,
+} from "../../data/fieldRegistry";
+import {
+  getTimeSeriesData,
+  getPieChartData,
+  getAggregatedValue,
+} from "../../data/sampleData";
 
 const SpkApexcharts = dynamic(
-  () => import("@/shared/@spk-reusable-components/reusable-plugins/spk-apexcharts"),
-  { ssr: false }
+  () =>
+    import("@/shared/@spk-reusable-components/reusable-plugins/spk-apexcharts"),
+  { ssr: false },
 );
 
 interface WidgetConfigModalProps {
@@ -57,9 +71,9 @@ export default function WidgetConfigModal({
   onHide,
   onSave,
 }: WidgetConfigModalProps) {
-  const [config, setConfig] = useState<Omit<WidgetConfig, "id"> & { id?: string }>(
-    widget || DEFAULT_WIDGET
-  );
+  const [config, setConfig] = useState<
+    Omit<WidgetConfig, "id"> & { id?: string }
+  >(widget || DEFAULT_WIDGET);
 
   useEffect(() => {
     if (widget) {
@@ -71,7 +85,7 @@ export default function WidgetConfigModal({
 
   const availableFields = useMemo(
     () => getFieldsBySource(config.dataSource),
-    [config.dataSource]
+    [config.dataSource],
   );
 
   const handleChange = (field: string, value: unknown) => {
@@ -97,20 +111,28 @@ export default function WidgetConfigModal({
     onHide();
   };
 
-  const isPieOrDonut = config.type === "pie-chart" || config.type === "donut-chart";
+  const isPieOrDonut =
+    config.type === "pie-chart" || config.type === "donut-chart";
   const isChart = config.type.includes("chart");
   const isKPI = config.type === "kpi-card";
   const isTable = config.type === "data-table";
 
   return (
     <Modal show={show} onHide={onHide} size="xl" centered>
-      <Modal.Header closeButton style={{ borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+      <Modal.Header
+        closeButton
+        style={{ borderBottom: "1px solid rgba(255,255,255,0.1)" }}
+      >
         <Modal.Title>{isNew ? "Add Widget" : "Configure Widget"}</Modal.Title>
       </Modal.Header>
       <Modal.Body>
         <Row>
           {/* Left side - Preview */}
-          <Col md={5} className="border-end" style={{ borderColor: "rgba(255,255,255,0.1) !important" }}>
+          <Col
+            md={5}
+            className="border-end"
+            style={{ borderColor: "rgba(255,255,255,0.1) !important" }}
+          >
             <h6 className="text-muted mb-3">Preview</h6>
             <div
               className="rounded p-3"
@@ -148,7 +170,9 @@ export default function WidgetConfigModal({
                   <Button
                     key={t.value}
                     size="sm"
-                    variant={config.type === t.value ? "primary" : "outline-secondary"}
+                    variant={
+                      config.type === t.value ? "primary" : "outline-secondary"
+                    }
                     onClick={() => handleChange("type", t.value)}
                     className="d-flex align-items-center gap-1"
                   >
@@ -165,7 +189,9 @@ export default function WidgetConfigModal({
               <Form.Select
                 size="sm"
                 value={config.dataSource}
-                onChange={(e) => handleChange("dataSource", e.target.value as DataSourceKey)}
+                onChange={(e) =>
+                  handleChange("dataSource", e.target.value as DataSourceKey)
+                }
               >
                 {Object.entries(dataSourceLabels).map(([key, label]) => (
                   <option key={key} value={key}>
@@ -177,7 +203,9 @@ export default function WidgetConfigModal({
 
             {/* Primary Field */}
             <Form.Group className="mb-3">
-              <Form.Label className="fs-12 text-muted">Primary Field</Form.Label>
+              <Form.Label className="fs-12 text-muted">
+                Primary Field
+              </Form.Label>
               <Form.Select
                 size="sm"
                 value={config.primaryField}
@@ -194,11 +222,15 @@ export default function WidgetConfigModal({
             {/* Secondary Field (for charts with multiple series) */}
             {isChart && !isPieOrDonut && (
               <Form.Group className="mb-3">
-                <Form.Label className="fs-12 text-muted">Secondary Field (optional)</Form.Label>
+                <Form.Label className="fs-12 text-muted">
+                  Secondary Field (optional)
+                </Form.Label>
                 <Form.Select
                   size="sm"
                   value={config.secondaryField || ""}
-                  onChange={(e) => handleChange("secondaryField", e.target.value || undefined)}
+                  onChange={(e) =>
+                    handleChange("secondaryField", e.target.value || undefined)
+                  }
                 >
                   <option value="">None</option>
                   {availableFields.map((f) => (
@@ -213,11 +245,15 @@ export default function WidgetConfigModal({
             {/* Category Field (for pie/donut) */}
             {isPieOrDonut && (
               <Form.Group className="mb-3">
-                <Form.Label className="fs-12 text-muted">Category Field</Form.Label>
+                <Form.Label className="fs-12 text-muted">
+                  Category Field
+                </Form.Label>
                 <Form.Select
                   size="sm"
                   value={config.categoryField || "channel"}
-                  onChange={(e) => handleChange("categoryField", e.target.value)}
+                  onChange={(e) =>
+                    handleChange("categoryField", e.target.value)
+                  }
                 >
                   <option value="channel">Channel</option>
                   <option value="horizon">Time Horizon</option>
@@ -228,7 +264,9 @@ export default function WidgetConfigModal({
             {/* Chart Options */}
             {isChart && (
               <Form.Group className="mb-3">
-                <Form.Label className="fs-12 text-muted">Primary Color</Form.Label>
+                <Form.Label className="fs-12 text-muted">
+                  Primary Color
+                </Form.Label>
                 <div className="d-flex gap-2 flex-wrap">
                   {COLORS.map((c) => (
                     <Button
@@ -245,7 +283,9 @@ export default function WidgetConfigModal({
                             ? "2px solid #fff"
                             : "none",
                       }}
-                      onClick={() => handleChartOptionChange("colors", [c.value])}
+                      onClick={() =>
+                        handleChartOptionChange("colors", [c.value])
+                      }
                     />
                   ))}
                 </div>
@@ -259,7 +299,9 @@ export default function WidgetConfigModal({
                   id="show-legend"
                   label="Show Legend"
                   checked={config.chartOptions?.showLegend ?? false}
-                  onChange={(e) => handleChartOptionChange("showLegend", e.target.checked)}
+                  onChange={(e) =>
+                    handleChartOptionChange("showLegend", e.target.checked)
+                  }
                 />
               </Form.Group>
             )}
@@ -281,17 +323,22 @@ export default function WidgetConfigModal({
 // Preview component
 function WidgetPreview({ config }: { config: Omit<WidgetConfig, "id"> }) {
   const isKPI = config.type === "kpi-card";
-  const isPieOrDonut = config.type === "pie-chart" || config.type === "donut-chart";
+  const isPieOrDonut =
+    config.type === "pie-chart" || config.type === "donut-chart";
   const isTable = config.type === "data-table";
 
   if (isKPI) {
-    const value = getAggregatedValue(config.dataSource, config.primaryField, "last");
+    const value = getAggregatedValue(
+      config.dataSource,
+      config.primaryField,
+      "last",
+    );
     const formatted =
       value >= 1000000
         ? `$${(value / 1000000).toFixed(2)}M`
         : value >= 1000
-        ? `$${(value / 1000).toFixed(1)}K`
-        : `$${value}`;
+          ? `$${(value / 1000).toFixed(1)}K`
+          : `$${value}`;
 
     return (
       <div className="text-center py-4">
@@ -311,14 +358,19 @@ function WidgetPreview({ config }: { config: Omit<WidgetConfig, "id"> }) {
   }
 
   // Chart preview
-  const chartType = config.type.replace("-chart", "") as "line" | "bar" | "area" | "pie" | "donut";
+  const chartType = config.type.replace("-chart", "") as
+    | "line"
+    | "bar"
+    | "area"
+    | "pie"
+    | "donut";
   const colors = config.chartOptions?.colors || ["#10b981"];
 
   if (isPieOrDonut) {
     const { labels, series } = getPieChartData(
       config.dataSource,
       config.categoryField || "channel",
-      config.primaryField
+      config.primaryField,
     );
 
     return (
@@ -357,7 +409,11 @@ function WidgetPreview({ config }: { config: Omit<WidgetConfig, "id"> }) {
           type: chartType === "area" ? "gradient" : "solid",
           gradient: { opacityFrom: 0.4, opacityTo: 0.05 },
         },
-        xaxis: { categories, labels: { show: false }, axisBorder: { show: false } },
+        xaxis: {
+          categories,
+          labels: { show: false },
+          axisBorder: { show: false },
+        },
         yaxis: { labels: { show: false } },
         grid: { show: false },
         dataLabels: { enabled: false },

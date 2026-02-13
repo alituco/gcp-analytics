@@ -1,4 +1,10 @@
-import React, { useCallback, useMemo, useState, useEffect, useRef } from "react";
+import React, {
+  useCallback,
+  useMemo,
+  useState,
+  useEffect,
+  useRef,
+} from "react";
 import GridLayout from "react-grid-layout";
 import type { WidgetConfig } from "../types";
 import WidgetWrapper from "./widgets/WidgetWrapper";
@@ -54,7 +60,7 @@ export default function DashboardCanvas({
         minW: w.minW || 2,
         minH: w.minH || 2,
       })),
-    [widgets]
+    [widgets],
   );
 
   // Handle layout changes from grid
@@ -75,7 +81,7 @@ export default function DashboardCanvas({
       });
       onLayoutChange(updatedWidgets);
     },
-    [widgets, onLayoutChange]
+    [widgets, onLayoutChange],
   );
 
   // Render widget content based on type
@@ -109,14 +115,19 @@ export default function DashboardCanvas({
         <i className="ri-dashboard-line fs-48 mb-3 opacity-50"></i>
         <h5 className="mb-2">No widgets yet</h5>
         <p className="fs-14 opacity-75">
-          Click the <i className="ri-add-line"></i> button to add your first widget
+          Click the <i className="ri-add-line"></i> button to add your first
+          widget
         </p>
       </div>
     );
   }
 
   return (
-    <div ref={containerRef} className="dashboard-canvas h-100" style={{ padding: "16px" }}>
+    <div
+      ref={containerRef}
+      className="dashboard-canvas h-100"
+      style={{ padding: "16px" }}
+    >
       <GridLayout
         className="layout"
         layout={layout}

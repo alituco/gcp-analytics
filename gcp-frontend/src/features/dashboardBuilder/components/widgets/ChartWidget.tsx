@@ -5,8 +5,9 @@ import { getTimeSeriesData, getPieChartData } from "../../data/sampleData";
 import { getFieldById } from "../../data/fieldRegistry";
 
 const SpkApexcharts = dynamic(
-  () => import("@/shared/@spk-reusable-components/reusable-plugins/spk-apexcharts"),
-  { ssr: false }
+  () =>
+    import("@/shared/@spk-reusable-components/reusable-plugins/spk-apexcharts"),
+  { ssr: false },
 );
 
 interface ChartWidgetProps {
@@ -28,7 +29,7 @@ export default function ChartWidget({ widget }: ChartWidgetProps) {
       const { labels, series: pieData } = getPieChartData(
         widget.dataSource,
         labelField,
-        valueField
+        valueField,
       );
 
       return {
@@ -69,7 +70,8 @@ export default function ChartWidget({ widget }: ChartWidgetProps) {
                     color: "#fff",
                     formatter: (val: string) => {
                       const num = parseFloat(val);
-                      if (num >= 1000000) return `$${(num / 1000000).toFixed(1)}M`;
+                      if (num >= 1000000)
+                        return `$${(num / 1000000).toFixed(1)}M`;
                       if (num >= 1000) return `$${(num / 1000).toFixed(0)}K`;
                       return val;
                     },
@@ -79,9 +81,14 @@ export default function ChartWidget({ widget }: ChartWidgetProps) {
                     label: "Total",
                     color: "#6e829f",
                     formatter: (w: { globals: { seriesTotals: number[] } }) => {
-                      const total = w.globals.seriesTotals.reduce((a, b) => a + b, 0);
-                      if (total >= 1000000) return `$${(total / 1000000).toFixed(1)}M`;
-                      if (total >= 1000) return `$${(total / 1000).toFixed(0)}K`;
+                      const total = w.globals.seriesTotals.reduce(
+                        (a, b) => a + b,
+                        0,
+                      );
+                      if (total >= 1000000)
+                        return `$${(total / 1000000).toFixed(1)}M`;
+                      if (total >= 1000)
+                        return `$${(total / 1000).toFixed(0)}K`;
                       return String(total);
                     },
                   },
@@ -109,7 +116,7 @@ export default function ChartWidget({ widget }: ChartWidgetProps) {
 
     const { categories, series: seriesData } = getTimeSeriesData(
       widget.dataSource,
-      fields
+      fields,
     );
 
     const formattedSeries = seriesData.map((s, i) => {
@@ -135,7 +142,10 @@ export default function ChartWidget({ widget }: ChartWidgetProps) {
         colors: colors.slice(0, fields.length),
         stroke: {
           width: chartType === "bar" ? 0 : 3,
-          curve: widget.chartOptions?.curved !== false ? ("smooth" as const) : ("straight" as const),
+          curve:
+            widget.chartOptions?.curved !== false
+              ? ("smooth" as const)
+              : ("straight" as const),
         },
         fill: {
           type: chartType === "area" ? "gradient" : "solid",

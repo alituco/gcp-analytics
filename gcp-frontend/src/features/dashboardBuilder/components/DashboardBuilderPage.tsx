@@ -12,7 +12,10 @@ import type { WidgetConfig, CalculatedField, Dashboard } from "../types";
 const DashboardCanvas = dynamic(() => import("./DashboardCanvas"), {
   ssr: false,
   loading: () => (
-    <div className="d-flex align-items-center justify-content-center" style={{ minHeight: 400 }}>
+    <div
+      className="d-flex align-items-center justify-content-center"
+      style={{ minHeight: 400 }}
+    >
       <div className="spinner-border text-primary" role="status">
         <span className="visually-hidden">Loading...</span>
       </div>
@@ -86,7 +89,7 @@ export default function DashboardBuilderPage() {
       }
       setSelectedWidgetId(null);
     },
-    [widgetModal.isNew, addWidget, updateWidget]
+    [widgetModal.isNew, addWidget, updateWidget],
   );
 
   const handleDeleteWidget = useCallback(
@@ -94,7 +97,7 @@ export default function DashboardBuilderPage() {
       deleteWidget(id);
       setSelectedWidgetId(null);
     },
-    [deleteWidget]
+    [deleteWidget],
   );
 
   // Formula handlers
@@ -110,7 +113,7 @@ export default function DashboardBuilderPage() {
         addCalculatedField(field);
       }
     },
-    [formulaModal.field, addCalculatedField, updateCalculatedField]
+    [formulaModal.field, addCalculatedField, updateCalculatedField],
   );
 
   // Save/Load handlers
@@ -127,18 +130,22 @@ export default function DashboardBuilderPage() {
       setName(name);
       setTimeout(() => saveDashboard(), 0);
     },
-    [setName, saveDashboard]
+    [setName, saveDashboard],
   );
 
   const handleConfirmLoad = useCallback(
     (dashboard: Dashboard) => {
       loadDashboard(dashboard);
     },
-    [loadDashboard]
+    [loadDashboard],
   );
 
   const handleReset = useCallback(() => {
-    if (confirm("Are you sure you want to reset the dashboard? All unsaved changes will be lost.")) {
+    if (
+      confirm(
+        "Are you sure you want to reset the dashboard? All unsaved changes will be lost.",
+      )
+    ) {
       resetDashboard();
     }
   }, [resetDashboard]);
@@ -184,12 +191,15 @@ export default function DashboardBuilderPage() {
               }}
             />
             <span className="text-muted fs-12">
-              {dashboard.widgets.length} widget{dashboard.widgets.length !== 1 ? "s" : ""}
+              {dashboard.widgets.length} widget
+              {dashboard.widgets.length !== 1 ? "s" : ""}
             </span>
           </div>
           <div className="d-flex align-items-center gap-2 text-muted fs-12">
             <i className="ri-time-line"></i>
-            <span>Last updated: {new Date(dashboard.updatedAt).toLocaleTimeString()}</span>
+            <span>
+              Last updated: {new Date(dashboard.updatedAt).toLocaleTimeString()}
+            </span>
           </div>
         </div>
 
@@ -246,7 +256,9 @@ export default function DashboardBuilderPage() {
         .page:has(.dashboard-builder-fullscreen) .main-content.app-content {
           padding: 0 !important;
         }
-        .page:has(.dashboard-builder-fullscreen) .main-content.app-content > .container-fluid {
+        .page:has(.dashboard-builder-fullscreen)
+          .main-content.app-content
+          > .container-fluid {
           padding: 0 !important;
           max-width: 100% !important;
         }

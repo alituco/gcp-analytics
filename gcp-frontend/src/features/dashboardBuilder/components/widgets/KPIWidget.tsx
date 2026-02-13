@@ -32,7 +32,7 @@ export default function KPIWidget({ widget }: KPIWidgetProps) {
     const primaryValue = getAggregatedValue(
       widget.dataSource,
       widget.primaryField,
-      "last"
+      "last",
     );
 
     let comparisonValue: number | null = null;
@@ -40,7 +40,7 @@ export default function KPIWidget({ widget }: KPIWidgetProps) {
       comparisonValue = getAggregatedValue(
         widget.dataSource,
         widget.kpiOptions.comparisonField,
-        "last"
+        "last",
       );
     }
 
@@ -63,9 +63,7 @@ export default function KPIWidget({ widget }: KPIWidgetProps) {
           >
             {formatValue(primaryValue, format)}
           </div>
-          {field && (
-            <div className="text-muted fs-12 mt-1">{field.label}</div>
-          )}
+          {field && <div className="text-muted fs-12 mt-1">{field.label}</div>}
         </div>
         <div
           className="d-flex align-items-center justify-content-center rounded"

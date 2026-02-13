@@ -5,7 +5,7 @@ import { Card } from "react-bootstrap";
 const SpkApexcharts = dynamic(
   () =>
     import("@/shared/@spk-reusable-components/reusable-plugins/spk-apexcharts"),
-  { ssr: false }
+  { ssr: false },
 );
 
 interface SalesChannelData {
@@ -24,7 +24,9 @@ const defaultData: SalesChannelData[] = [
   { channel: "Catering", value: 15, color: "#1e40af" },
 ];
 
-export default function SalesChannelChart({ data = defaultData }: SalesChannelChartProps) {
+export default function SalesChannelChart({
+  data = defaultData,
+}: SalesChannelChartProps) {
   const chartOptions = useMemo(
     () => ({
       chart: {
@@ -82,7 +84,7 @@ export default function SalesChannelChart({ data = defaultData }: SalesChannelCh
         theme: "dark",
       },
     }),
-    [data]
+    [data],
   );
 
   const chartSeries = useMemo(() => data.map((d) => d.value), [data]);

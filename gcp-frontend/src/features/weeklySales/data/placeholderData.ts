@@ -110,8 +110,9 @@ function generateStoreWeeklyHistory(baseSales: number): WeeklyStoreDataPoint[] {
     const weekStart = new Date(now);
     weekStart.setDate(weekStart.getDate() - i * 7);
     const weekNum = Math.ceil(
-      (weekStart.getTime() - new Date(weekStart.getFullYear(), 0, 1).getTime()) /
-        (7 * 24 * 60 * 60 * 1000)
+      (weekStart.getTime() -
+        new Date(weekStart.getFullYear(), 0, 1).getTime()) /
+        (7 * 24 * 60 * 60 * 1000),
     );
 
     const variation = 0.8 + Math.random() * 0.4; // 80% to 120% of base
@@ -242,7 +243,9 @@ export function getStoreGroups(stores: Store[]): StoreGroup[] {
 }
 
 // Generate aggregated weekly trend data from stores
-export function generateWeeklyTrendDataFromStores(stores: Store[]): WeeklyDataPoint[] {
+export function generateWeeklyTrendDataFromStores(
+  stores: Store[],
+): WeeklyDataPoint[] {
   if (stores.length === 0) {
     return generateWeeklyTrendData();
   }
@@ -273,7 +276,8 @@ export function generateWeeklyTrendDataFromStores(stores: Store[]): WeeklyDataPo
       sales: totalSales,
       traffic: totalTraffic,
       salesGrowthPercent: Math.round((totalSalesGrowth / storeCount) * 10) / 10,
-      industryGrowthPercent: Math.round((totalIndustryGrowth / storeCount) * 10) / 10,
+      industryGrowthPercent:
+        Math.round((totalIndustryGrowth / storeCount) * 10) / 10,
     };
   });
 }
@@ -287,8 +291,9 @@ export function generateWeeklyTrendData(): WeeklyDataPoint[] {
     const weekStart = new Date(now);
     weekStart.setDate(weekStart.getDate() - i * 7);
     const weekNum = Math.ceil(
-      (weekStart.getTime() - new Date(weekStart.getFullYear(), 0, 1).getTime()) /
-        (7 * 24 * 60 * 60 * 1000)
+      (weekStart.getTime() -
+        new Date(weekStart.getFullYear(), 0, 1).getTime()) /
+        (7 * 24 * 60 * 60 * 1000),
     );
 
     const baseSales = 2500000 + Math.random() * 500000;
@@ -321,7 +326,8 @@ export function calculateKPIs(stores: Store[]): WeeklySalesKPI {
       : 0;
   const avgTrafficChange =
     stores.length > 0
-      ? stores.reduce((sum, s) => sum + s.trafficChangePercent, 0) / stores.length
+      ? stores.reduce((sum, s) => sum + s.trafficChangePercent, 0) /
+        stores.length
       : 0;
 
   // Random industry comparison (placeholder)

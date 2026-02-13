@@ -65,7 +65,10 @@ export default function CircularProgress({
             textAlign: "center",
           }}
         >
-          <span className="fw-semibold" style={{ fontSize: size * 0.22, color }}>
+          <span
+            className="fw-semibold"
+            style={{ fontSize: size * 0.22, color }}
+          >
             {percent.toFixed(1)}%
           </span>
         </div>

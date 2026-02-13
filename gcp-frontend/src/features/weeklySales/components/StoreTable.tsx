@@ -1,5 +1,12 @@
 import React, { useState, useMemo } from "react";
-import { Card, Table, Badge, Collapse, Button, ButtonGroup } from "react-bootstrap";
+import {
+  Card,
+  Table,
+  Badge,
+  Collapse,
+  Button,
+  ButtonGroup,
+} from "react-bootstrap";
 import Link from "next/link";
 import type { StoreGroup, Store, StoreViewFilter } from "../types";
 
@@ -78,7 +85,11 @@ function StoreRow({ store }: { store: Store }) {
       </td>
       <td style={{ width: COL_WIDTHS.region }}>
         <Badge
-          bg={store.type === "corporate" ? "primary-transparent" : "success-transparent"}
+          bg={
+            store.type === "corporate"
+              ? "primary-transparent"
+              : "success-transparent"
+          }
           className="text-capitalize"
         >
           {store.region}
@@ -97,7 +108,11 @@ function StoreRow({ store }: { store: Store }) {
         <ChangeIndicator value={store.trafficChangePercent} />
       </td>
       <td style={{ width: COL_WIDTHS.action }}>
-        <Link href={`/app/analytics/store/${store.storeId}`} passHref legacyBehavior>
+        <Link
+          href={`/app/analytics/store/${store.storeId}`}
+          passHref
+          legacyBehavior
+        >
           <Button
             as="a"
             variant="outline-primary"
@@ -113,10 +128,19 @@ function StoreRow({ store }: { store: Store }) {
   );
 }
 
-function GroupRow({ group, viewFilter }: { group: StoreGroup; viewFilter: StoreViewFilter }) {
+function GroupRow({
+  group,
+  viewFilter,
+}: {
+  group: StoreGroup;
+  viewFilter: StoreViewFilter;
+}) {
   const [isExpanded, setIsExpanded] = useState(false);
 
-  const bgColor = group.type === "corporate" ? "rgba(139, 92, 246, 0.08)" : "rgba(16, 185, 129, 0.08)";
+  const bgColor =
+    group.type === "corporate"
+      ? "rgba(139, 92, 246, 0.08)"
+      : "rgba(16, 185, 129, 0.08)";
   const iconColor = group.type === "corporate" ? "#8b5cf6" : "#10b981";
 
   // Filter stores based on view filter
@@ -133,12 +157,16 @@ function GroupRow({ group, viewFilter }: { group: StoreGroup; viewFilter: StoreV
     return {
       totalSales: stores.reduce((sum, s) => sum + s.weeklySales, 0),
       totalTraffic: stores.reduce((sum, s) => sum + s.weeklyTraffic, 0),
-      salesChangePercent: stores.length > 0
-        ? stores.reduce((sum, s) => sum + s.salesChangePercent, 0) / stores.length
-        : 0,
-      trafficChangePercent: stores.length > 0
-        ? stores.reduce((sum, s) => sum + s.trafficChangePercent, 0) / stores.length
-        : 0,
+      salesChangePercent:
+        stores.length > 0
+          ? stores.reduce((sum, s) => sum + s.salesChangePercent, 0) /
+            stores.length
+          : 0,
+      trafficChangePercent:
+        stores.length > 0
+          ? stores.reduce((sum, s) => sum + s.trafficChangePercent, 0) /
+            stores.length
+          : 0,
     };
   }, [filteredStores]);
 
@@ -174,13 +202,19 @@ function GroupRow({ group, viewFilter }: { group: StoreGroup; viewFilter: StoreV
         <td style={{ width: COL_WIDTHS.region }}>
           <Badge bg="primary-transparent">All Regions</Badge>
         </td>
-        <td style={{ width: COL_WIDTHS.sales }} className="text-end fw-semibold">
+        <td
+          style={{ width: COL_WIDTHS.sales }}
+          className="text-end fw-semibold"
+        >
           {formatCurrency(totals.totalSales)}
         </td>
         <td style={{ width: COL_WIDTHS.salesPercent }} className="text-end">
           <ChangeIndicator value={totals.salesChangePercent} />
         </td>
-        <td style={{ width: COL_WIDTHS.traffic }} className="text-end fw-semibold">
+        <td
+          style={{ width: COL_WIDTHS.traffic }}
+          className="text-end fw-semibold"
+        >
           {formatNumber(totals.totalTraffic)}
         </td>
         <td style={{ width: COL_WIDTHS.trafficPercent }} className="text-end">
@@ -190,9 +224,10 @@ function GroupRow({ group, viewFilter }: { group: StoreGroup; viewFilter: StoreV
           Click to expand
         </td>
       </tr>
-      {isExpanded && filteredStores.map((store) => (
-        <StoreRow key={store.storeId} store={store} />
-      ))}
+      {isExpanded &&
+        filteredStores.map((store) => (
+          <StoreRow key={store.storeId} store={store} />
+        ))}
     </>
   );
 }
@@ -204,7 +239,7 @@ export default function StoreTable({ storeGroups }: StoreTableProps) {
   const compStoreCount = useMemo(() => {
     return storeGroups.reduce(
       (sum, group) => sum + group.stores.filter((s) => s.isComp).length,
-      0
+      0,
     );
   }, [storeGroups]);
 
@@ -221,7 +256,9 @@ export default function StoreTable({ storeGroups }: StoreTableProps) {
             <span className="text-muted fs-12">View:</span>
             <ButtonGroup size="sm">
               <Button
-                variant={viewFilter === "system" ? "primary" : "outline-secondary"}
+                variant={
+                  viewFilter === "system" ? "primary" : "outline-secondary"
+                }
                 onClick={() => setViewFilter("system")}
                 className="px-3 py-1"
                 style={{ fontSize: "11px" }}
@@ -229,7 +266,9 @@ export default function StoreTable({ storeGroups }: StoreTableProps) {
                 System-Wide ({totalStoreCount})
               </Button>
               <Button
-                variant={viewFilter === "comp" ? "primary" : "outline-secondary"}
+                variant={
+                  viewFilter === "comp" ? "primary" : "outline-secondary"
+                }
                 onClick={() => setViewFilter("comp")}
                 className="px-3 py-1"
                 style={{ fontSize: "11px" }}
@@ -242,7 +281,11 @@ export default function StoreTable({ storeGroups }: StoreTableProps) {
       </Card.Header>
       <Card.Body className="p-0">
         <div className="table-responsive">
-          <Table className="mb-0 store-table" hover style={{ tableLayout: "fixed" }}>
+          <Table
+            className="mb-0 store-table"
+            hover
+            style={{ tableLayout: "fixed" }}
+          >
             <thead>
               <tr>
                 <th style={{ width: COL_WIDTHS.store }} className="py-3 ps-4">
@@ -255,22 +298,34 @@ export default function StoreTable({ storeGroups }: StoreTableProps) {
                     Region
                   </span>
                 </th>
-                <th style={{ width: COL_WIDTHS.sales }} className="py-3 text-end">
+                <th
+                  style={{ width: COL_WIDTHS.sales }}
+                  className="py-3 text-end"
+                >
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Sales <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
-                <th style={{ width: COL_WIDTHS.salesPercent }} className="py-3 text-end">
+                <th
+                  style={{ width: COL_WIDTHS.salesPercent }}
+                  className="py-3 text-end"
+                >
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Sales % <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
-                <th style={{ width: COL_WIDTHS.traffic }} className="py-3 text-end">
+                <th
+                  style={{ width: COL_WIDTHS.traffic }}
+                  className="py-3 text-end"
+                >
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Traffic <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
-                <th style={{ width: COL_WIDTHS.trafficPercent }} className="py-3 text-end">
+                <th
+                  style={{ width: COL_WIDTHS.trafficPercent }}
+                  className="py-3 text-end"
+                >
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
                     Traffic % <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
@@ -284,7 +339,11 @@ export default function StoreTable({ storeGroups }: StoreTableProps) {
             </thead>
             <tbody>
               {storeGroups.map((group) => (
-                <GroupRow key={group.type} group={group} viewFilter={viewFilter} />
+                <GroupRow
+                  key={group.type}
+                  group={group}
+                  viewFilter={viewFilter}
+                />
               ))}
             </tbody>
           </Table>
