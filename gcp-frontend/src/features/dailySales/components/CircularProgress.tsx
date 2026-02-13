@@ -15,8 +15,9 @@ export default function CircularProgress({
 }: CircularProgressProps) {
   const radius = (size - strokeWidth) / 2;
   const circumference = radius * 2 * Math.PI;
-  const cappedPercent = Math.min(percent, 120); // Cap at 120% for visual
-  const offset = circumference - (cappedPercent / 100) * circumference;
+  // For values over 100%, show a full circle (percent >= 100 fills completely)
+  const displayPercent = Math.min(Math.max(percent, 0), 100);
+  const offset = circumference - (displayPercent / 100) * circumference;
 
   // Color based on performance
   const getColor = () => {
