@@ -7,44 +7,167 @@ import type {
   TimeHorizonData,
   SegmentRow,
   StorePerformance,
+  ViewFilter,
 } from "../types";
 
-export const kpiMetrics: KPIMetric[] = [
-  {
-    label: "Total System Sales",
-    value: 847250,
-    previousValue: 812400,
-    changePercent: 4.3,
-    changePercentIndustry: 2.1,
-    budgetPercent: 102.5,
-    format: "currency",
+// Base KPI data that gets modified by filters
+const baseKpiData = {
+  system: {
+    "1D": {
+      sales: { value: 847250, change: 4.3, industry: 2.1, budget: 102.5 },
+      traffic: { value: 24680, change: -1.8, industry: -0.5, budget: 98.7 },
+      avgCheck: { value: 34.32, change: 6.1, industry: 3.2 },
+      compSales: { value: 3.2, change: 0.4, industry: 1.5 },
+    },
+    "1W": {
+      sales: { value: 5930750, change: 5.1, industry: 2.8, budget: 104.2 },
+      traffic: { value: 172760, change: -0.9, industry: 0.2, budget: 99.8 },
+      avgCheck: { value: 34.33, change: 6.0, industry: 3.1 },
+      compSales: { value: 3.8, change: 0.6, industry: 1.8 },
+    },
+    "1M": {
+      sales: { value: 25423000, change: 3.8, industry: 1.9, budget: 101.5 },
+      traffic: { value: 740920, change: -2.4, industry: -1.1, budget: 97.2 },
+      avgCheck: { value: 34.31, change: 6.3, industry: 3.4 },
+      compSales: { value: 2.9, change: 0.2, industry: 1.2 },
+    },
+    "3M": {
+      sales: { value: 76269000, change: 4.5, industry: 2.3, budget: 103.1 },
+      traffic: { value: 2222760, change: -1.5, industry: -0.3, budget: 98.9 },
+      avgCheck: { value: 34.32, change: 6.1, industry: 3.2 },
+      compSales: { value: 3.4, change: 0.5, industry: 1.6 },
+    },
   },
-  {
-    label: "Total Guest Traffic",
-    value: 24680,
-    previousValue: 25120,
-    changePercent: -1.8,
-    changePercentIndustry: -0.5,
-    budgetPercent: 98.7,
-    format: "number",
+  corporate: {
+    "1D": {
+      sales: { value: 423500, change: 5.2, industry: 3.0, budget: 105.1 },
+      traffic: { value: 12340, change: -0.8, industry: 0.5, budget: 100.2 },
+      avgCheck: { value: 34.32, change: 6.0, industry: 3.1 },
+      compSales: { value: 4.1, change: 0.8, industry: 2.2 },
+    },
+    "1W": {
+      sales: { value: 2964500, change: 6.0, industry: 3.5, budget: 106.8 },
+      traffic: { value: 86380, change: 0.2, industry: 1.1, budget: 101.5 },
+      avgCheck: { value: 34.33, change: 5.9, industry: 3.0 },
+      compSales: { value: 4.6, change: 1.0, industry: 2.5 },
+    },
+    "1M": {
+      sales: { value: 12711500, change: 4.8, industry: 2.6, budget: 104.2 },
+      traffic: { value: 370460, change: -1.2, industry: 0.1, budget: 99.1 },
+      avgCheck: { value: 34.31, change: 6.2, industry: 3.3 },
+      compSales: { value: 3.9, change: 0.6, industry: 1.9 },
+    },
+    "3M": {
+      sales: { value: 38134500, change: 5.5, industry: 3.1, budget: 105.5 },
+      traffic: { value: 1111380, change: -0.5, industry: 0.6, budget: 100.4 },
+      avgCheck: { value: 34.32, change: 6.0, industry: 3.1 },
+      compSales: { value: 4.3, change: 0.9, industry: 2.3 },
+    },
   },
-  {
-    label: "Average Check",
-    value: 34.32,
-    previousValue: 32.34,
-    changePercent: 6.1,
-    changePercentIndustry: 3.2,
-    format: "currency",
+  franchise: {
+    "1D": {
+      sales: { value: 423750, change: 3.4, industry: 1.2, budget: 99.8 },
+      traffic: { value: 12340, change: -2.8, industry: -1.5, budget: 97.1 },
+      avgCheck: { value: 34.35, change: 6.3, industry: 3.4 },
+      compSales: { value: 2.3, change: -0.1, industry: 0.8 },
+    },
+    "1W": {
+      sales: { value: 2966250, change: 4.2, industry: 2.1, budget: 101.5 },
+      traffic: { value: 86380, change: -2.0, industry: -0.7, budget: 98.2 },
+      avgCheck: { value: 34.34, change: 6.2, industry: 3.3 },
+      compSales: { value: 3.0, change: 0.2, industry: 1.1 },
+    },
+    "1M": {
+      sales: { value: 12711500, change: 2.8, industry: 1.2, budget: 98.8 },
+      traffic: { value: 370460, change: -3.6, industry: -2.3, budget: 95.4 },
+      avgCheck: { value: 34.32, change: 6.4, industry: 3.5 },
+      compSales: { value: 1.9, change: -0.2, industry: 0.5 },
+    },
+    "3M": {
+      sales: { value: 38134500, change: 3.5, industry: 1.5, budget: 100.6 },
+      traffic: { value: 1111380, change: -2.5, industry: -1.2, budget: 97.4 },
+      avgCheck: { value: 34.33, change: 6.2, industry: 3.3 },
+      compSales: { value: 2.5, change: 0.1, industry: 0.9 },
+    },
   },
-  {
-    label: "Comp Sales %",
-    value: 3.2,
-    previousValue: 2.8,
-    changePercent: 0.4,
-    changePercentIndustry: 1.5,
-    format: "percent",
+  comp: {
+    "1D": {
+      sales: { value: 782500, change: 3.5, industry: 1.3, budget: 101.2 },
+      traffic: { value: 22800, change: -1.2, industry: 0.1, budget: 99.5 },
+      avgCheck: { value: 34.32, change: 4.8, industry: 2.0 },
+      compSales: { value: 3.5, change: 0.5, industry: 1.6 },
+    },
+    "1W": {
+      sales: { value: 5477500, change: 4.3, industry: 2.2, budget: 102.8 },
+      traffic: { value: 159600, change: -0.5, industry: 0.7, budget: 100.8 },
+      avgCheck: { value: 34.31, change: 4.9, industry: 2.1 },
+      compSales: { value: 4.0, change: 0.7, industry: 1.9 },
+    },
+    "1M": {
+      sales: { value: 23475000, change: 3.2, industry: 1.5, budget: 100.5 },
+      traffic: { value: 684000, change: -1.8, industry: -0.5, budget: 98.1 },
+      avgCheck: { value: 34.32, change: 5.0, industry: 2.2 },
+      compSales: { value: 3.2, change: 0.3, industry: 1.3 },
+    },
+    "3M": {
+      sales: { value: 70425000, change: 3.9, industry: 1.9, budget: 101.8 },
+      traffic: { value: 2052000, change: -1.0, industry: 0.2, budget: 99.6 },
+      avgCheck: { value: 34.32, change: 4.9, industry: 2.1 },
+      compSales: { value: 3.7, change: 0.6, industry: 1.7 },
+    },
   },
-];
+};
+
+// Function to get KPI metrics based on view filter and time range
+export const getKpiMetrics = (viewFilter: ViewFilter, timeRange: string): KPIMetric[] => {
+  const data = baseKpiData[viewFilter]?.[timeRange as keyof typeof baseKpiData.system]
+    || baseKpiData.system["1D"];
+
+  const salesLabel = viewFilter === "system" ? "Total System Sales"
+    : viewFilter === "corporate" ? "Corporate Sales"
+    : viewFilter === "franchise" ? "Franchise Sales"
+    : "Comp Store Sales";
+
+  return [
+    {
+      label: salesLabel,
+      value: data.sales.value,
+      previousValue: Math.round(data.sales.value / (1 + data.sales.change / 100)),
+      changePercent: data.sales.change,
+      changePercentIndustry: data.sales.industry,
+      budgetPercent: data.sales.budget,
+      format: "currency",
+    },
+    {
+      label: "Total Guest Traffic",
+      value: data.traffic.value,
+      previousValue: Math.round(data.traffic.value / (1 + data.traffic.change / 100)),
+      changePercent: data.traffic.change,
+      changePercentIndustry: data.traffic.industry,
+      budgetPercent: data.traffic.budget,
+      format: "number",
+    },
+    {
+      label: "Average Check",
+      value: data.avgCheck.value,
+      previousValue: data.avgCheck.value / (1 + data.avgCheck.change / 100),
+      changePercent: data.avgCheck.change,
+      changePercentIndustry: data.avgCheck.industry,
+      format: "currency",
+    },
+    {
+      label: "Comp Sales %",
+      value: data.compSales.value,
+      previousValue: data.compSales.value - data.compSales.change,
+      changePercent: data.compSales.change,
+      changePercentIndustry: data.compSales.industry,
+      format: "percent",
+    },
+  ];
+};
+
+// Legacy export for backwards compatibility
+export const kpiMetrics: KPIMetric[] = getKpiMetrics("system", "1D");
 
 // Generate 30 days of data
 const generateDailyData = (): DailyDataPoint[] => {

@@ -1,6 +1,6 @@
 import React, { Fragment, useState, useMemo } from "react";
 import dynamic from "next/dynamic";
-import { Card, Col, Row, ButtonGroup, Button } from "react-bootstrap";
+import { Card, Col, Row, ButtonGroup, Button, Form } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
 
 import KPICard from "./KPICard";
@@ -10,7 +10,7 @@ import Leaderboard from "./Leaderboard";
 import QuartileTable from "./QuartileTable";
 
 import {
-  kpiMetrics,
+  getKpiMetrics,
   dailyTrendData,
   timeHorizonData,
   segmentData,
@@ -79,6 +79,7 @@ const VIEW_FILTERS: { value: ViewFilter; label: string }[] = [
   { value: "system", label: "System-Wide" },
   { value: "corporate", label: "Corporate-Only" },
   { value: "franchise", label: "Franchise-Only" },
+  { value: "comp", label: "Comp-Only" },
 ];
 
 export default function DailySalesDashboard() {
@@ -101,6 +102,12 @@ export default function DailySalesDashboard() {
     [chartTimeRange]
   );
 
+  // Get KPI metrics based on view filter and time range
+  const currentKpiMetrics = useMemo(
+    () => getKpiMetrics(viewFilter, kpiTimeRange),
+    [viewFilter, kpiTimeRange]
+  );
+
   const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
 
   return (
@@ -117,22 +124,19 @@ export default function DailySalesDashboard() {
         </div>
 
         <div className="d-flex align-items-center gap-3 flex-wrap">
-          {/* View Filter Toggle */}
-          <ButtonGroup>
+          {/* View Filter Dropdown */}
+          <Form.Select
+            size="sm"
+            value={viewFilter}
+            onChange={(e) => setViewFilter(e.target.value as ViewFilter)}
+            style={{ width: "160px" }}
+          >
             {VIEW_FILTERS.map((filter) => (
-              <Button
-                key={filter.value}
-                variant={
-                  viewFilter === filter.value ? "primary" : "outline-secondary"
-                }
-                onClick={() => setViewFilter(filter.value)}
-                className="px-3"
-                size="sm"
-              >
+              <option key={filter.value} value={filter.value}>
                 {filter.label}
-              </Button>
+              </option>
             ))}
-          </ButtonGroup>
+          </Form.Select>
         </div>
       </div>
 
@@ -154,7 +158,7 @@ export default function DailySalesDashboard() {
         </ButtonGroup>
       </div>
       <Row className="mb-4">
-        {kpiMetrics.map((metric, idx) => (
+        {currentKpiMetrics.map((metric, idx) => (
           <Col key={idx} xl={3} lg={6} className="mb-3 mb-xl-0">
             <KPICard metric={metric} />
           </Col>

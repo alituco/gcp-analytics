@@ -1,6 +1,6 @@
 // Types for the Daily Sales Dashboard
 
-export type ViewFilter = "system" | "corporate" | "franchise";
+export type ViewFilter = "system" | "corporate" | "franchise" | "comp";
 
 export type TimeHorizon = "PTD" | "QTD" | "YTD";
 
