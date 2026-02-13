@@ -5,7 +5,8 @@ import React, {
   useEffect,
   useRef,
 } from "react";
-import GridLayout from "react-grid-layout";
+import GridLayout, { ResponsiveGridLayout } from "react-grid-layout";
+import type { Layout } from "react-grid-layout";
 import type { WidgetConfig } from "../types";
 import WidgetWrapper from "./widgets/WidgetWrapper";
 import KPIWidget from "./widgets/KPIWidget";
@@ -14,6 +15,8 @@ import TableWidget from "./widgets/TableWidget";
 
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
+
+type Layouts = Record<string, Layout>;
 
 interface DashboardCanvasProps {
   widgets: WidgetConfig[];
@@ -63,9 +66,11 @@ export default function DashboardCanvas({
     [widgets],
   );
 
+  const layouts = useMemo<Layouts>(() => ({ lg: layout }), [layout]);
+
   // Handle layout changes from grid
   const handleLayoutChange = useCallback(
-    (newLayout: GridLayout.Layout[]) => {
+    (newLayout: Layout) => {
       const updatedWidgets = widgets.map((widget) => {
         const layoutItem = newLayout.find((l) => l.i === widget.id);
         if (layoutItem) {
@@ -128,18 +133,13 @@ export default function DashboardCanvas({
       className="dashboard-canvas h-100"
       style={{ padding: "16px" }}
     >
-      <GridLayout
+      <ResponsiveGridLayout
         className="layout"
-        layout={layout}
-        cols={COLS}
+        layouts={layouts}
+        cols={{ lg: COLS, md: 10, sm: 6, xs: 4, xxs: 2 }}
         rowHeight={ROW_HEIGHT}
         width={containerWidth}
         onLayoutChange={handleLayoutChange}
-        draggableHandle=".card-header"
-        isResizable={true}
-        isDraggable={true}
-        compactType="vertical"
-        preventCollision={false}
         margin={[16, 16]}
       >
         {widgets.map((widget) => (
@@ -154,7 +154,7 @@ export default function DashboardCanvas({
             </WidgetWrapper>
           </div>
         ))}
-      </GridLayout>
+      </ResponsiveGridLayout>
 
       <style jsx global>{`
         .react-grid-item.react-grid-placeholder {

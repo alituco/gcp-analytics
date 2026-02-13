@@ -7,6 +7,13 @@ interface TableWidgetProps {
   widget: WidgetConfig;
 }
 
+type TableColumn = {
+  field: string;
+  label: string;
+  format?: string;
+  width?: number | string;
+};
+
 function formatValue(value: unknown, format?: string): string {
   if (value === null || value === undefined) return "-";
   if (typeof value === "string") return value;
@@ -33,12 +40,12 @@ export default function TableWidget({ widget }: TableWidgetProps) {
     const data = getSampleData(widget.dataSource);
 
     if (!Array.isArray(data)) {
-      return { columns: [], rows: [] };
+      return { columns: [] as TableColumn[], rows: [] };
     }
 
     // Use configured columns or auto-generate from data
-    const columns =
-      widget.tableOptions?.columns ||
+    const columns: TableColumn[] =
+      (widget.tableOptions?.columns as TableColumn[] | undefined) ||
       Object.keys(data[0] || {})
         .slice(0, 5)
         .map((key) => ({
