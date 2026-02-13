@@ -11,12 +11,12 @@ import QuartileTable from "./QuartileTable";
 
 import {
   getKpiMetrics,
-  dailyTrendData,
-  timeHorizonData,
-  segmentData,
-  topPerformers,
-  bottomPerformers,
-  quartileData,
+  getDailyTrendData,
+  getTimeHorizonData,
+  getSegmentData,
+  getTopPerformers,
+  getBottomPerformers,
+  getQuartileData,
 } from "../data/placeholderData";
 import type { ViewFilter, DailyDataPoint } from "../types";
 
@@ -96,16 +96,48 @@ export default function DailySalesDashboard() {
     day: "numeric",
   });
 
+  // Get all data based on view filter
+  const currentDailyTrendData = useMemo(
+    () => getDailyTrendData(viewFilter),
+    [viewFilter]
+  );
+
   // Filter chart data based on selected time range
   const filteredChartData = useMemo(
-    () => filterDataByTimeRange(dailyTrendData, chartTimeRange),
-    [chartTimeRange]
+    () => filterDataByTimeRange(currentDailyTrendData, chartTimeRange),
+    [currentDailyTrendData, chartTimeRange]
   );
 
   // Get KPI metrics based on view filter and time range
   const currentKpiMetrics = useMemo(
     () => getKpiMetrics(viewFilter, kpiTimeRange),
     [viewFilter, kpiTimeRange]
+  );
+
+  // Get other data based on view filter
+  const currentTimeHorizonData = useMemo(
+    () => getTimeHorizonData(viewFilter),
+    [viewFilter]
+  );
+
+  const currentSegmentData = useMemo(
+    () => getSegmentData(viewFilter),
+    [viewFilter]
+  );
+
+  const currentTopPerformers = useMemo(
+    () => getTopPerformers(viewFilter),
+    [viewFilter]
+  );
+
+  const currentBottomPerformers = useMemo(
+    () => getBottomPerformers(viewFilter),
+    [viewFilter]
+  );
+
+  const currentQuartileData = useMemo(
+    () => getQuartileData(viewFilter),
+    [viewFilter]
   );
 
   const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
@@ -184,8 +216,8 @@ export default function DailySalesDashboard() {
           <Row className="mb-4">
             <Col xs={12}>
               <Leaderboard
-                topPerformers={topPerformers}
-                bottomPerformers={bottomPerformers}
+                topPerformers={currentTopPerformers}
+                bottomPerformers={currentBottomPerformers}
                 timeRange={leaderboardTimeRange}
                 onTimeRangeChange={setLeaderboardTimeRange}
               />
@@ -195,7 +227,7 @@ export default function DailySalesDashboard() {
           {/* Segment Table */}
           <Row className="mb-4">
             <Col xs={12}>
-              <SegmentTable data={segmentData} />
+              <SegmentTable data={currentSegmentData} />
             </Col>
           </Row>
         </Col>
@@ -204,7 +236,7 @@ export default function DailySalesDashboard() {
         <Col xl={3}>
           {/* Time Horizon Grid */}
           <div className="mb-4">
-            <TimeHorizonGrid data={timeHorizonData} />
+            <TimeHorizonGrid data={currentTimeHorizonData} />
           </div>
 
           {/* Sales Channel Chart */}
@@ -214,7 +246,7 @@ export default function DailySalesDashboard() {
 
           {/* Quartile Table */}
           <div className="mb-4">
-            <QuartileTable data={quartileData} />
+            <QuartileTable data={currentQuartileData} />
           </div>
         </Col>
       </Row>
