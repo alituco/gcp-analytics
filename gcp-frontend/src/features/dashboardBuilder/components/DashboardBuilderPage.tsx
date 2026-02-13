@@ -150,12 +150,6 @@ export default function DashboardBuilderPage() {
         height: "calc(100vh - 4.25rem)", // Full viewport minus header
         overflow: "hidden",
         backgroundColor: "#19191c",
-        // Break out of container-fluid padding
-        marginLeft: "calc(-0.75rem - 0.75rem)", // container-fluid + main-content padding
-        marginRight: "calc(-0.75rem - 0.75rem)",
-        marginTop: "-1.5rem", // Remove top padding from container
-        marginBottom: "-1.5rem",
-        width: "calc(100% + 3rem)", // Compensate for horizontal margins
       }}
     >
       {/* Left Toolbar */}
@@ -246,10 +240,17 @@ export default function DashboardBuilderPage() {
         onDelete={deleteSavedDashboard}
       />
 
-      {/* Ensure dashboard fills available space */}
+      {/* Override parent container styles for full-screen dashboard */}
       <style jsx global>{`
-        /* Hide footer when dashboard builder is active */
-        .dashboard-builder-fullscreen ~ .footer,
+        /* Remove padding from parent containers */
+        .page:has(.dashboard-builder-fullscreen) .main-content.app-content {
+          padding: 0 !important;
+        }
+        .page:has(.dashboard-builder-fullscreen) .main-content.app-content > .container-fluid {
+          padding: 0 !important;
+          max-width: 100% !important;
+        }
+        /* Hide footer */
         .page:has(.dashboard-builder-fullscreen) .footer {
           display: none !important;
         }
