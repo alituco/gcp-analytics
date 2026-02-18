@@ -1,4 +1,4 @@
-import React, { Fragment, useState, useMemo } from "react";
+import React, { Fragment, useState, useMemo, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { Card, Col, Row, ButtonGroup, Button, Form } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
@@ -19,6 +19,8 @@ import {
   getQuartileData,
 } from "../data/placeholderData";
 import type { ViewFilter, DailyDataPoint } from "../types";
+import { fetchStores, type Store } from "../../../lib/api/stores";
+import { getSelectedBrand } from "../../../lib/auth/brandSelection";
 
 // Helper to filter data by time range
 const filterDataByTimeRange = (
@@ -100,6 +102,29 @@ export default function DailySalesDashboard() {
   const [chartTimeRange, setChartTimeRange] = useState("1M");
   const [leaderboardTimeRange, setLeaderboardTimeRange] = useState("1M");
 
+  // Store filtering state
+  const [stores, setStores] = useState<Store[]>([]);
+  const [selectedStores, setSelectedStores] = useState<string[]>([]);
+  const [loadingStores, setLoadingStores] = useState(true);
+
+  // Load stores on mount
+  useEffect(() => {
+    const selectedBrand = getSelectedBrand();
+    if (!selectedBrand) return;
+
+    (async () => {
+      try {
+        setLoadingStores(true);
+        const storesList = await fetchStores(selectedBrand);
+        setStores(storesList);
+      } catch (err) {
+        console.error("Failed to load stores:", err);
+      } finally {
+        setLoadingStores(false);
+      }
+    })();
+  }, []);
+
   const formattedDate = selectedDate.toLocaleDateString("en-US", {
     weekday: "long",
     year: "numeric",
@@ -175,6 +200,31 @@ export default function DailySalesDashboard() {
             {VIEW_FILTERS.map((filter) => (
               <option key={filter.value} value={filter.value}>
                 {filter.label}
+              </option>
+            ))}
+          </Form.Select>
+
+          {/* Store Dropdown */}
+          <Form.Select
+            size="sm"
+            value={selectedStores.length === 1 ? selectedStores[0] : ""}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (value === "") {
+                setSelectedStores([]);
+              } else {
+                setSelectedStores([value]);
+              }
+            }}
+            style={{ width: "250px" }}
+            disabled={loadingStores || stores.length === 0}
+          >
+            <option value="">
+              {loadingStores ? "Loading..." : "All Stores"}
+            </option>
+            {stores.map((store) => (
+              <option key={store.id} value={store.store_key}>
+                {store.display_name} ({store.store_key})
               </option>
             ))}
           </Form.Select>
