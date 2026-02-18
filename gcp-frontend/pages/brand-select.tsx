@@ -1,0 +1,203 @@
+import { basePath } from "@/next.config";
+import Seo from "@/shared/layouts-components/seo/seo";
+import Link from "next/link";
+import Image from "next/image";
+import { useRouter } from "next/router";
+import React, { Fragment, useEffect, useState } from "react";
+import { Card, Col } from "react-bootstrap";
+
+const BrandData: Record<string, { name: string; logo: string; color: string }> =
+  {
+    rusty_taco: {
+      name: "Rusty Taco",
+      logo: "/assets/images/brand-logos/rusty-taco.png",
+      color: "#e63946",
+    },
+    dunn_brothers: {
+      name: "Dunn Brothers",
+      logo: "/assets/images/brand-logos/dunn-brothers.png",
+      color: "#2a9d8f",
+    },
+  };
+
+const BrandSelectPage = () => {
+  const router = useRouter();
+  const [brands, setBrands] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
+    /\/+$/,
+    "",
+  );
+  const withBase = (path: string) => (API_BASE ? `${API_BASE}${path}` : path);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        // Check if user is logged in
+        const meRes = await fetch(withBase("/api/auth/me"), {
+          credentials: "include",
+        });
+
+        if (!meRes.ok) {
+          router.replace("/");
+          return;
+        }
+
+        // Fetch accessible brands
+        const brandsRes = await fetch(withBase("/api/auth/brands"), {
+          credentials: "include",
+        });
+
+        if (!brandsRes.ok) {
+          setError("Failed to load brands");
+          return;
+        }
+
+        const data = await brandsRes.json();
+        const accessibleBrands = data.brands || [];
+
+        console.log("🔍 Accessible brands from backend:", accessibleBrands);
+
+        if (accessibleBrands.length === 0) {
+          setError("No brands available. Contact your administrator.");
+          return;
+        }
+
+        // If only one brand, auto-select and redirect
+        if (accessibleBrands.length === 1) {
+          console.log("✅ Auto-selecting single brand:", accessibleBrands[0]);
+          localStorage.setItem("selectedBrand", accessibleBrands[0]);
+          router.replace("/app/analytics");
+          return;
+        }
+
+        console.log("✅ Showing brand selection UI for:", accessibleBrands);
+
+        setBrands(accessibleBrands);
+      } catch (err: any) {
+        setError(err?.message || "Network error");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [router]);
+
+  const selectBrand = (brandKey: string) => {
+    localStorage.setItem("selectedBrand", brandKey);
+    router.push("/app/analytics");
+  };
+
+  useEffect(() => {
+    document.querySelector("body")?.classList.add("authentication-background");
+    return () => {
+      document
+        .querySelector("body")
+        ?.classList.remove("authentication-background");
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="container">
+        <div className="row justify-content-center align-items-center authentication authentication-basic h-100">
+          <Col xxl={6} xl={7} lg={8} md={10} sm={12}>
+            <div className="text-center">
+              <div className="spinner-border text-primary" role="status">
+                <span className="visually-hidden">Loading...</span>
+              </div>
+            </div>
+          </Col>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <Fragment>
+      <Seo title="Select Brand" />
+      <div className="container">
+        <div className="row justify-content-center align-items-center authentication authentication-basic h-100 pt-3">
+          <Col xxl={8} xl={9} lg={10} md={12}>
+            <div className="mb-4 text-center">
+              <Link href="#!">
+                <Image
+                  src={`${
+                    process.env.NODE_ENV === "production" ? basePath : ""
+                  }/assets/images/brand-logos/desktop-white.png`}
+                  alt="logo"
+                  className="desktop-logo"
+                  width={150}
+                  height={40}
+                />
+              </Link>
+            </div>
+
+            <Card className="custom-card my-4">
+              <Card.Body className="p-5">
+                <h4 className="text-center mb-3">Select Your Brand</h4>
+                <p className="text-center text-muted mb-4">
+                  Choose which brand you want to view
+                </p>
+
+                {error && (
+                  <div className="alert alert-danger text-center mb-4">
+                    {error}
+                  </div>
+                )}
+
+                <div className="row g-4">
+                  {brands.map((brandKey) => {
+                    const brand = BrandData[brandKey];
+                    if (!brand) return null;
+
+                    return (
+                      <Col key={brandKey} md={6}>
+                        <Card
+                          className="custom-card border h-100 cursor-pointer hover-card"
+                          onClick={() => selectBrand(brandKey)}
+                          style={{
+                            cursor: "pointer",
+                            transition: "all 0.3s ease",
+                          }}
+                        >
+                          <Card.Body className="text-center p-4">
+                            <div
+                              className="mb-3 d-flex align-items-center justify-content-center"
+                              style={{ minHeight: "80px" }}
+                            >
+                              <h3 className="mb-0">{brand.name}</h3>
+                            </div>
+                            <button
+                              className="btn btn-primary w-100"
+                              style={{
+                                backgroundColor: brand.color,
+                                borderColor: brand.color,
+                              }}
+                            >
+                              Select {brand.name}
+                            </button>
+                          </Card.Body>
+                        </Card>
+                      </Col>
+                    );
+                  })}
+                </div>
+              </Card.Body>
+            </Card>
+          </Col>
+        </div>
+      </div>
+
+      <style jsx>{`
+        .hover-card:hover {
+          transform: translateY(-4px);
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+        }
+      `}</style>
+    </Fragment>
+  );
+};
+
+export default BrandSelectPage;
