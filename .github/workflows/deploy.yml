@@ -42,7 +42,8 @@ jobs:
           context: ./gcp-frontend
           push: true
           build-args: |
-            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+            # Do NOT set NEXT_PUBLIC_API_BASE_URL in prod; force same-origin /api/* so rewrites proxy auth safely.
+            NEXT_PUBLIC_API_BASE_URL=
           tags: |
             ghcr.io/${{ github.repository_owner }}/gcp-frontend:prod
             ghcr.io/${{ github.repository_owner }}/gcp-frontend:${{ github.sha }}
