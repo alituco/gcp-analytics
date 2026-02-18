@@ -102,28 +102,38 @@ export default function DailySalesDashboard() {
   const [chartTimeRange, setChartTimeRange] = useState("1M");
   const [leaderboardTimeRange, setLeaderboardTimeRange] = useState("1M");
 
-  // Store filtering state
+  // Brand/store filtering state
+  const [selectedBrandFilter, setSelectedBrandFilter] = useState<
+    "rusty_taco" | "dunn_brothers" | "both"
+  >("both");
+
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
   const [loadingStores, setLoadingStores] = useState(true);
 
-  // Load stores on mount
+  // Load stores whenever the brand filter changes
   useEffect(() => {
     const selectedBrand = getSelectedBrand();
     if (!selectedBrand) return;
 
+    // If user selected a single brand at login, don't allow fetching other brands.
+    // (If you want cross-brand viewing, remove this gating.)
+    const effectiveBrandKeys =
+      selectedBrandFilter === "both" ? [selectedBrand] : [selectedBrandFilter];
+
     (async () => {
       try {
         setLoadingStores(true);
-        const storesList = await fetchStores(selectedBrand);
+        const storesList = await fetchStores(effectiveBrandKeys);
         setStores(storesList);
+        setSelectedStores([]);
       } catch (err) {
         console.error("Failed to load stores:", err);
       } finally {
         setLoadingStores(false);
       }
     })();
-  }, []);
+  }, [selectedBrandFilter]);
 
   const formattedDate = selectedDate.toLocaleDateString("en-US", {
     weekday: "long",
@@ -204,6 +214,22 @@ export default function DailySalesDashboard() {
             ))}
           </Form.Select>
 
+          {/* Restaurant (Brand) Dropdown */}
+          <Form.Select
+            size="sm"
+            value={selectedBrandFilter}
+            onChange={(e) =>
+              setSelectedBrandFilter(
+                e.target.value as "rusty_taco" | "dunn_brothers" | "both",
+              )
+            }
+            style={{ width: "200px" }}
+          >
+            <option value="both">Both Restaurants</option>
+            <option value="rusty_taco">Rusty Taco</option>
+            <option value="dunn_brothers">Dunn Brothers</option>
+          </Form.Select>
+
           {/* Store Dropdown */}
           <Form.Select
             size="sm"
@@ -216,14 +242,17 @@ export default function DailySalesDashboard() {
                 setSelectedStores([value]);
               }
             }}
-            style={{ width: "250px" }}
+            style={{ width: "280px" }}
             disabled={loadingStores || stores.length === 0}
           >
             <option value="">
               {loadingStores ? "Loading..." : "All Stores"}
             </option>
             {stores.map((store) => (
-              <option key={store.id} value={store.store_key}>
+              <option
+                key={`${store.brand_key}:${store.id}`}
+                value={store.store_key}
+              >
                 {store.display_name} ({store.store_key})
               </option>
             ))}

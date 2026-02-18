@@ -10,16 +10,25 @@ type AuthedRequest = Request & {
   };
 };
 
+function parseBrandKeys(q: unknown): string[] {
+  if (!q) return [];
+  const raw = Array.isArray(q) ? q.join(",") : String(q);
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 /**
- * GET /api/stores?brand=<brandKey>
- * Returns stores accessible to the user for the specified brand.
+ * GET /api/stores?brand=<brandKey>[&brand=<brandKey2>] or /api/stores?brand=key1,key2
+ * Returns stores accessible to the user for the specified brand(s).
  */
 export async function getStores(req: Request, res: Response) {
   const userId = (req as AuthedRequest).auth?.userId;
   if (!userId) return res.status(401).json({ error: "unauthorized" });
 
-  const brandKey = req.query.brand as string;
-  if (!brandKey) {
+  const brandKeys = parseBrandKeys(req.query.brand);
+  if (brandKeys.length === 0) {
     return res.status(400).json({ error: "brand query parameter required" });
   }
 
@@ -28,7 +37,12 @@ export async function getStores(req: Request, res: Response) {
     return res.status(403).json({ error: "user has no franchisee access" });
   }
 
-  const stores = await getUserAccessibleStores(user.franchisee_id, brandKey);
+  const storesNested = await Promise.all(
+    brandKeys.map((brandKey) =>
+      getUserAccessibleStores(user.franchisee_id as number, brandKey),
+    ),
+  );
 
+  const stores = storesNested.flat();
   return res.json({ stores });
 }

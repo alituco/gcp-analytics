@@ -13,11 +13,22 @@ export type Store = {
   is_active: boolean;
 };
 
+function buildBrandQuery(brandKeys: string | string[]) {
+  const keys = Array.isArray(brandKeys) ? brandKeys : [brandKeys];
+  const csv = keys
+    .map((k) => k.trim())
+    .filter(Boolean)
+    .join(",");
+  return `brand=${encodeURIComponent(csv)}`;
+}
+
 /**
- * Fetch stores accessible to the user for a specific brand.
+ * Fetch stores accessible to the user for one or more brands.
  */
-export async function fetchStores(brandKey: string): Promise<Store[]> {
-  const url = withBase(`/api/stores?brand=${encodeURIComponent(brandKey)}`);
+export async function fetchStores(
+  brandKeys: string | string[],
+): Promise<Store[]> {
+  const url = withBase(`/api/stores?${buildBrandQuery(brandKeys)}`);
 
   const res = await fetch(url, {
     credentials: "include",
