@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/router";
 import React, { Fragment, useEffect, useState } from "react";
 import { Card, Col } from "react-bootstrap";
+import { withBase } from "@/src/lib/api/client";
 
 const BrandData: Record<string, { name: string; logo: string; color: string }> =
   {
@@ -25,12 +26,6 @@ const BrandSelectPage = () => {
   const [brands, setBrands] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
-  const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
-    /\/+$/,
-    "",
-  );
-  const withBase = (path: string) => (API_BASE ? `${API_BASE}${path}` : path);
 
   useEffect(() => {
     (async () => {
