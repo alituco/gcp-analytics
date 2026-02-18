@@ -7,6 +7,7 @@ import Image from "next/image";
 import { useRouter } from "next/router";
 import React, { Fragment, useEffect, useState } from "react";
 import { Card, Col, Form, Nav, Tab } from "react-bootstrap";
+import { withBase } from "@/src/lib/api/client";
 
 const Page = () => {
   const [passwordshow1, setpasswordshow1] = useState(false);
@@ -30,12 +31,6 @@ const Page = () => {
     setData({ ...data, [e.target.name]: e.target.value });
     setError("");
   };
-
-  const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
-    /\/+$/,
-    "",
-  );
-  const withBase = (path: string) => (API_BASE ? `${API_BASE}${path}` : path);
 
   // If already logged in, redirect immediately
   useEffect(() => {
@@ -68,7 +63,7 @@ const Page = () => {
     return () => {
       cancelled = true;
     };
-  }, [API_BASE, router]);
+  }, [router]);
 
   async function loginWithBackend(e?: { preventDefault: () => void }) {
     e?.preventDefault();

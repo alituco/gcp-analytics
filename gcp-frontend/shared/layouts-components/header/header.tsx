@@ -17,6 +17,7 @@ import {
   getBrandName,
   clearSelectedBrand,
 } from "@/src/lib/auth/brandSelection";
+import { withBase } from "@/src/lib/api/client";
 
 const EMPTY_ARRAY: any[] = [];
 
@@ -38,13 +39,6 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
   // Handle logout
   const handleLogout = async () => {
     try {
-      const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
-        /\/+$/,
-        "",
-      );
-      const withBase = (path: string) =>
-        API_BASE ? `${API_BASE}${path}` : path;
-
       await fetch(withBase("/api/auth/logout"), {
         method: "POST",
         credentials: "include",
