@@ -1,8 +1,4 @@
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
-  /\/+$/,
-  "",
-);
-const withBase = (path: string) => (API_BASE ? `${API_BASE}${path}` : path);
+import { withBase } from "./client";
 
 export type Store = {
   id: number;

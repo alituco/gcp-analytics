@@ -1,6 +1,10 @@
 /**@type {import('next').NextConfig} */
 const path = require("path");
 const isProd = process.env.NODE_ENV === "production";
+
+const BACKEND_ORIGIN =
+  process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://127.0.0.1:4001";
+
 const nextConfig = {
   // Option A: do NOT use static export. This allows runtime/authenticated pages.
   // output: "export",
@@ -20,6 +24,15 @@ const nextConfig = {
     includePaths: [path.join(__dirname, "public/assets/scss")],
     silenceDeprecations: ["legacy-js-api"],
     quietDeps: true,
+  },
+
+  async rewrites() {
+    return [
+      {
+        source: "/api/:path*",
+        destination: `${BACKEND_ORIGIN}/api/:path*`,
+      },
+    ];
   },
 
   // exportPathMap is only for `next export` and must be removed for normal builds.

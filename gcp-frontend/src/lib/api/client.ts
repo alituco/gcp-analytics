@@ -15,8 +15,11 @@ export class ApiError extends Error {
   }
 }
 
-export const withBase = (path: string) =>
-  API_BASE ? `${API_BASE}${path}` : path;
+export const withBase = (path: string) => {
+  // If NEXT_PUBLIC_API_BASE_URL is set, use it.
+  // Otherwise use same-origin paths (e.g. /api/...) so Next rewrites can proxy to backend.
+  return API_BASE ? `${API_BASE}${path}` : path;
+};
 
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(withBase(path), { credentials: "include" });
