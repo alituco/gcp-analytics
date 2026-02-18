@@ -23,7 +23,7 @@ const Page = () => {
 
   const router = useRouter();
   const RouteChange = () => {
-    router.push("/app/analytics");
+    router.push("/brand-select");
   };
 
   const changeHandler = (e: any) => {
@@ -49,7 +49,13 @@ const Page = () => {
         });
 
         if (!cancelled && res.ok) {
-          router.replace("/app/analytics");
+          // Check if brand is already selected
+          const selectedBrand = localStorage.getItem("selectedBrand");
+          if (selectedBrand) {
+            router.replace("/app/analytics");
+          } else {
+            router.replace("/brand-select");
+          }
           return;
         }
       } catch {

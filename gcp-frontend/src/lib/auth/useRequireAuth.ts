@@ -8,7 +8,7 @@ const BYPASS_AUTH = true;
 
 /**
  * Client-side auth guard.
- * Redirects to `/` if session is invalid.
+ * Redirects to `/` if session is invalid, or `/brand-select` if no brand selected.
  */
 export function useRequireAuth() {
   const router = useRouter();
@@ -28,6 +28,13 @@ export function useRequireAuth() {
         });
         if (!res.ok) {
           router.replace("/");
+          return;
+        }
+
+        // Check if brand is selected
+        const selectedBrand = localStorage.getItem("selectedBrand");
+        if (!selectedBrand) {
+          router.replace("/brand-select");
           return;
         }
       } catch {

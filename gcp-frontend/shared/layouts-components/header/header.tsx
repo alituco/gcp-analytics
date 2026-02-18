@@ -11,10 +11,52 @@ import SpkBadge from "@/shared/@spk-reusable-components/reusable-uielements/spk-
 import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
 import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
 import SpkListgroup from "@/shared/@spk-reusable-components/reusable-uielements/spk-listgroup";
+import { useRouter } from "next/router";
+import {
+  getSelectedBrand,
+  getBrandName,
+  clearSelectedBrand,
+} from "@/src/lib/auth/brandSelection";
 
 const EMPTY_ARRAY: any[] = [];
 
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
+  const router = useRouter();
+  const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
+
+  // Load selected brand on mount
+  useEffect(() => {
+    setSelectedBrand(getSelectedBrand());
+  }, []);
+
+  // Handle brand switch
+  const handleSwitchBrand = () => {
+    clearSelectedBrand();
+    router.push("/brand-select");
+  };
+
+  // Handle logout
+  const handleLogout = async () => {
+    try {
+      const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
+        /\/+$/,
+        "",
+      );
+      const withBase = (path: string) =>
+        API_BASE ? `${API_BASE}${path}` : path;
+
+      await fetch(withBase("/api/auth/logout"), {
+        method: "POST",
+        credentials: "include",
+      });
+
+      clearSelectedBrand();
+      router.push("/");
+    } catch (err) {
+      console.error("Logout failed:", err);
+    }
+  };
+
   //full screen
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -846,23 +888,47 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
                   <span className="d-block fs-12 text-muted">title</span>
                 </div>
               </Dropdown.Item>
+              {selectedBrand && (
+                <Dropdown.Item className="text-center border-bottom">
+                  <div>
+                    <span className="d-block fs-11 text-muted mb-1">
+                      Current Brand
+                    </span>
+                    <span className="badge bg-primary">
+                      {getBrandName(selectedBrand)}
+                    </span>
+                  </div>
+                </Dropdown.Item>
+              )}
               <li>
-                <Link
+                <button
                   className="dropdown-item d-flex align-items-center"
-                  href="/components/pages/profile"
+                  onClick={handleSwitchBrand}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    width: "100%",
+                    textAlign: "left",
+                  }}
                 >
-                  <i className="fe fe-user p-1 rounded-circle bg-primary-transparent me-2 fs-16"></i>
-                  Profile
-                </Link>
+                  <i className="fe fe-repeat p-1 rounded-circle bg-info-transparent me-2 fs-16"></i>
+                  Switch Brand
+                </button>
               </li>
               <li>
-                <Link
+                <button
                   className="dropdown-item d-flex align-items-center"
-                  href="/components/authentication/sign-in/cover"
+                  onClick={handleLogout}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    width: "100%",
+                    textAlign: "left",
+                  }}
                 >
-                  <i className="fe fe-lock p-1 rounded-circle bg-primary-transparent ut me-2 fs-16"></i>
+                  <i className="fe fe-lock p-1 rounded-circle bg-primary-transparent me-2 fs-16"></i>
                   Log Out
-                </Link>
+                </button>
               </li>
             </SpkDropdown>
             {/* <!-- End::header-element --> */}
