@@ -44,6 +44,9 @@ jobs:
           build-args: |
             # Do NOT set NEXT_PUBLIC_API_BASE_URL in prod; force same-origin /api/* so rewrites proxy auth safely.
             NEXT_PUBLIC_API_BASE_URL=
+            # Backend origin for Next rewrites (must be reachable from inside the frontend container).
+            # Use the docker-compose service name (stable) rather than the container name.
+            NEXT_PUBLIC_BACKEND_ORIGIN=http://backend:4001
           tags: |
             ghcr.io/${{ github.repository_owner }}/gcp-frontend:prod
             ghcr.io/${{ github.repository_owner }}/gcp-frontend:${{ github.sha }}
