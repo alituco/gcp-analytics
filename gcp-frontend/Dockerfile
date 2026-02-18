@@ -9,9 +9,11 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Build-time env var (baked into the Next.js bundle)
+# Build-time env vars (baked into the Next.js build)
 ARG NEXT_PUBLIC_API_BASE_URL=""
+ARG NEXT_PUBLIC_BACKEND_ORIGIN=""
 ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+ENV NEXT_PUBLIC_BACKEND_ORIGIN=${NEXT_PUBLIC_BACKEND_ORIGIN}
 ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN npm run build
@@ -21,9 +23,11 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# If you also want it available at runtime (won't affect already-built client bundle)
+# Runtime env vars (also used by next.config.js at server start)
 ARG NEXT_PUBLIC_API_BASE_URL=""
+ARG NEXT_PUBLIC_BACKEND_ORIGIN=""
 ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+ENV NEXT_PUBLIC_BACKEND_ORIGIN=${NEXT_PUBLIC_BACKEND_ORIGIN}
 
 # Copy only what Next needs at runtime
 COPY --from=builder /app/public ./public
