@@ -3,6 +3,8 @@ const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
   "",
 );
 
+const IS_PROD = process.env.NODE_ENV === "production";
+
 export class ApiError extends Error {
   status: number;
   bodyText?: string;
@@ -16,8 +18,12 @@ export class ApiError extends Error {
 }
 
 export const withBase = (path: string) => {
-  // If NEXT_PUBLIC_API_BASE_URL is set, use it.
-  // Otherwise use same-origin paths (e.g. /api/...) so Next rewrites can proxy to backend.
+  // In production we MUST use same-origin paths (e.g. /api/...) so Next rewrites can proxy
+  // to the backend and cookies remain first-party.
+  //
+  // In development we allow NEXT_PUBLIC_API_BASE_URL to point directly at the backend.
+  if (IS_PROD) return path;
+
   return API_BASE ? `${API_BASE}${path}` : path;
 };
 
