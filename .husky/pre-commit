@@ -1,3 +1,4 @@
 #!/bin/sh
 . "$(dirname "$0")/_/husky.sh"
 npx --prefix gcp-frontend lint-staged
+npx --prefix gcp-backend lint-staged

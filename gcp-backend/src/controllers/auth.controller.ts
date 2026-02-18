@@ -1,6 +1,10 @@
 import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
-import { findUserByEmail, findUserById } from "../repositories/users.repo";
+import {
+  findUserByEmail,
+  findUserById,
+  getUserAccessibleBrands,
+} from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
 
 const COOKIE_NAME = process.env.COOKIE_NAME || "gcp_auth";
@@ -56,7 +60,12 @@ export async function login(req: Request, res: Response) {
 
   return res.json({
     ok: true,
-    user: { id: user.id, email: user.email, role: user.role },
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      franchisee_id: user.franchisee_id,
+    },
   });
 }
 
@@ -69,7 +78,12 @@ export async function me(req: Request, res: Response) {
   if (!user) return res.status(404).json({ error: "user not found" });
 
   return res.json({
-    user: { id: user.id, email: user.email, role: user.role },
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      franchisee_id: user.franchisee_id,
+    },
   });
 }
 
@@ -78,4 +92,13 @@ export async function logout(_req: Request, res: Response) {
   const { httpOnly, sameSite, secure } = cookieOpts();
   res.clearCookie(COOKIE_NAME, { httpOnly, sameSite, secure });
   return res.json({ ok: true });
+}
+
+export async function getBrands(req: Request, res: Response) {
+  const userId = (req as AuthedRequest).auth?.userId;
+  if (!userId) return res.status(401).json({ error: "unauthorized" });
+
+  const brands = await getUserAccessibleBrands(userId);
+
+  return res.json({ brands });
 }

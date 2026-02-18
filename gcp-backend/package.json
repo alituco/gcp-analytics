@@ -13,7 +13,8 @@
     "format:check": "prettier -c .",
     "ci": "npm run format:check && npm run lint && npm run typecheck",
     "backfill:dunn": "tsx src/scripts/backfill_dunn_daily.ts",
-    "user:create": "tsx src/scripts/create_user.ts"
+    "user:create": "tsx src/scripts/create_user.ts",
+    "lint-staged": "lint-staged"
   },
   "keywords": [],
   "author": "",
@@ -42,9 +43,15 @@
     "@typescript-eslint/parser": "^8.53.0",
     "eslint": "^8.57.1",
     "eslint-config-prettier": "^10.1.8",
+    "lint-staged": "^16.2.7",
     "nodemon": "^3.1.11",
     "prettier": "^3.7.4",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,jsx,json,md,yml,yaml}": [
+      "prettier -w"
+    ]
   }
 }
