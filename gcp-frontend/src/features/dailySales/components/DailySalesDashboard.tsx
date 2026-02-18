@@ -111,15 +111,59 @@ export default function DailySalesDashboard() {
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
   const [loadingStores, setLoadingStores] = useState(true);
 
-  // Load stores whenever the brand filter changes
+  const [accessibleBrands, setAccessibleBrands] = useState<string[]>([]);
+  const [loadingBrands, setLoadingBrands] = useState(true);
+
+  const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
+    /\/+$/,
+    "",
+  );
+  const withBase = (path: string) => (API_BASE ? `${API_BASE}${path}` : path);
+
+  // Load accessible brands for this user
+  useEffect(() => {
+    (async () => {
+      try {
+        setLoadingBrands(true);
+        const res = await fetch(withBase("/api/auth/brands"), {
+          credentials: "include",
+        });
+        if (!res.ok)
+          throw new Error(`Failed to fetch brands: ${res.statusText}`);
+        const data = await res.json();
+        const brands = Array.isArray(data?.brands) ? data.brands : [];
+        setAccessibleBrands(brands);
+
+        // If user only has one brand, force it (and keep UI simple)
+        if (brands.length === 1) {
+          setSelectedBrandFilter(brands[0] as any);
+        }
+      } catch (err) {
+        console.error("Failed to load accessible brands:", err);
+        setAccessibleBrands([]);
+      } finally {
+        setLoadingBrands(false);
+      }
+    })();
+  }, []);
+
+  // Load stores whenever brand selection changes
   useEffect(() => {
     const selectedBrand = getSelectedBrand();
     if (!selectedBrand) return;
 
-    // If user selected a single brand at login, don't allow fetching other brands.
-    // (If you want cross-brand viewing, remove this gating.)
+    // Option 2: only allow user to choose from brands returned by backend
     const effectiveBrandKeys =
-      selectedBrandFilter === "both" ? [selectedBrand] : [selectedBrandFilter];
+      selectedBrandFilter === "both"
+        ? accessibleBrands
+        : [selectedBrandFilter].filter((b) => accessibleBrands.includes(b));
+
+    if (effectiveBrandKeys.length === 0) {
+      setStores([]);
+      setSelectedStores([]);
+      setLoadingStores(false);
+      return;
+    }
 
     (async () => {
       try {
@@ -133,7 +177,7 @@ export default function DailySalesDashboard() {
         setLoadingStores(false);
       }
     })();
-  }, [selectedBrandFilter]);
+  }, [selectedBrandFilter, accessibleBrands]);
 
   const formattedDate = selectedDate.toLocaleDateString("en-US", {
     weekday: "long",
@@ -214,21 +258,27 @@ export default function DailySalesDashboard() {
             ))}
           </Form.Select>
 
-          {/* Restaurant (Brand) Dropdown */}
-          <Form.Select
-            size="sm"
-            value={selectedBrandFilter}
-            onChange={(e) =>
-              setSelectedBrandFilter(
-                e.target.value as "rusty_taco" | "dunn_brothers" | "both",
-              )
-            }
-            style={{ width: "200px" }}
-          >
-            <option value="both">Both Restaurants</option>
-            <option value="rusty_taco">Rusty Taco</option>
-            <option value="dunn_brothers">Dunn Brothers</option>
-          </Form.Select>
+          {/* Restaurant (Brand) Dropdown - show only if user has >1 accessible brand */}
+          {loadingBrands ? null : accessibleBrands.length > 1 ? (
+            <Form.Select
+              size="sm"
+              value={selectedBrandFilter}
+              onChange={(e) =>
+                setSelectedBrandFilter(
+                  e.target.value as "rusty_taco" | "dunn_brothers" | "both",
+                )
+              }
+              style={{ width: "200px" }}
+            >
+              <option value="both">Both Restaurants</option>
+              {accessibleBrands.includes("rusty_taco") && (
+                <option value="rusty_taco">Rusty Taco</option>
+              )}
+              {accessibleBrands.includes("dunn_brothers") && (
+                <option value="dunn_brothers">Dunn Brothers</option>
+              )}
+            </Form.Select>
+          ) : null}
 
           {/* Store Dropdown */}
           <Form.Select
