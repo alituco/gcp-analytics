@@ -45,7 +45,9 @@ export async function createUser(
   return rows[0];
 }
 
-export async function getUserAccessibleBrands(userId: number): Promise<string[]> {
+export async function getUserAccessibleBrands(
+  userId: number,
+): Promise<string[]> {
   const user = await findUserById(userId);
   if (!user) return [];
 

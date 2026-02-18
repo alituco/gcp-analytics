@@ -1,6 +1,10 @@
 import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
-import { findUserByEmail, findUserById, getUserAccessibleBrands } from "../repositories/users.repo";
+import {
+  findUserByEmail,
+  findUserById,
+  getUserAccessibleBrands,
+} from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
 
 const COOKIE_NAME = process.env.COOKIE_NAME || "gcp_auth";
