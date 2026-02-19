@@ -1,0 +1,138 @@
+/**
+ * Generic Athena query-execution helper.
+ *
+ * Starts a query, polls until it finishes, and returns typed rows.
+ * Uses the AWS SDK v3 Athena client that is already a project dependency.
+ */
+import "dotenv/config"; // ensure env vars are loaded before client init
+
+import {
+  AthenaClient,
+  StartQueryExecutionCommand,
+  GetQueryExecutionCommand,
+  GetQueryResultsCommand,
+  QueryExecutionState,
+  type ResultSet,
+} from "@aws-sdk/client-athena";
+
+// ── client singleton ────────────────────────────────────────────────────────
+const athena = new AthenaClient({
+  region: process.env.AWS_REGION ?? "us-east-1",
+  credentials: {
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
+  },
+});
+
+const ATHENA_DATABASE = process.env.ATHENA_DATABASE ?? "gcp_bronze";
+const ATHENA_OUTPUT =
+  process.env.ATHENA_OUTPUT_LOCATION ??
+  "s3://gcp-lake-dev/athena-query-results/";
+const ATHENA_WORKGROUP = process.env.ATHENA_WORKGROUP ?? "primary";
+
+const POLL_INTERVAL_MS = 500; // half a second between polls
+const MAX_POLL_MS = 120_000; // hard timeout — 2 min
+
+// ── public API ──────────────────────────────────────────────────────────────
+
+/**
+ * Execute an Athena SQL string and return the result rows as plain objects.
+ *
+ * Each row is a `Record<string, string | null>` keyed by the column name
+ * returned in the result-set metadata.
+ */
+export async function runAthenaQuery(
+  sql: string,
+): Promise<Record<string, string | null>[]> {
+  // 1. Start the query
+  // When the workgroup has Managed Query Results enabled, passing
+  // ResultConfiguration causes an InvalidRequestException. Only set it
+  // when ATHENA_USE_MANAGED_RESULTS is not "true".
+  const useManagedResults = process.env.ATHENA_USE_MANAGED_RESULTS === "true";
+
+  const startResp = await athena.send(
+    new StartQueryExecutionCommand({
+      QueryString: sql,
+      QueryExecutionContext: { Database: ATHENA_DATABASE },
+      WorkGroup: ATHENA_WORKGROUP,
+      ...(useManagedResults
+        ? {}
+        : { ResultConfiguration: { OutputLocation: ATHENA_OUTPUT } }),
+    }),
+  );
+
+  const queryId = startResp.QueryExecutionId;
+  if (!queryId) throw new Error("Athena did not return a QueryExecutionId");
+
+  // 2. Poll until terminal state
+  const deadline = Date.now() + MAX_POLL_MS;
+  let state: string | undefined;
+
+  while (Date.now() < deadline) {
+    const exec = await athena.send(
+      new GetQueryExecutionCommand({ QueryExecutionId: queryId }),
+    );
+    state = exec.QueryExecution?.Status?.State;
+
+    if (state === QueryExecutionState.SUCCEEDED) {
+      break;
+    }
+
+    if (
+      state === QueryExecutionState.FAILED ||
+      state === QueryExecutionState.CANCELLED
+    ) {
+      const reason =
+        exec.QueryExecution?.Status?.StateChangeReason ?? "unknown error";
+      throw new Error(`Athena query ${state}: ${reason}`);
+    }
+
+    // still running / queued — wait and retry
+    await sleep(POLL_INTERVAL_MS);
+  }
+
+  if (state !== QueryExecutionState.SUCCEEDED) {
+    throw new Error(`Athena query timed out after ${MAX_POLL_MS / 1000}s`);
+  }
+
+  // 3. Paginate through results
+  const allRows: Record<string, string | null>[] = [];
+  let nextToken: string | undefined;
+  let isFirstPage = true;
+
+  do {
+    const page = await athena.send(
+      new GetQueryResultsCommand({
+        QueryExecutionId: queryId,
+        NextToken: nextToken,
+      }),
+    );
+
+    const rs: ResultSet | undefined = page.ResultSet;
+    const columns =
+      rs?.ResultSetMetadata?.ColumnInfo?.map((c) => c.Name ?? "") ?? [];
+    const dataRows = rs?.Rows ?? [];
+
+    // The first row of the first page is the header — skip it.
+    const startIdx = isFirstPage ? 1 : 0;
+
+    for (let i = startIdx; i < dataRows.length; i++) {
+      const row: Record<string, string | null> = {};
+      const cells = dataRows[i].Data ?? [];
+      for (let c = 0; c < columns.length; c++) {
+        row[columns[c]] = cells[c]?.VarCharValue ?? null;
+      }
+      allRows.push(row);
+    }
+
+    isFirstPage = false;
+    nextToken = page.NextToken;
+  } while (nextToken);
+
+  return allRows;
+}
+
+// ── helpers ─────────────────────────────────────────────────────────────────
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}

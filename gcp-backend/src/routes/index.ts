@@ -3,6 +3,7 @@ import { healthRoutes } from "./health.routes";
 import { dunnRoutes } from "./dunn.routes";
 import { authRoutes } from "./auth.routes";
 import storesRoutes from "./stores.routes";
+import { rustyRoutes } from "./rusty.routes";
 
 export const routes = Router();
 
@@ -10,3 +11,4 @@ routes.use(healthRoutes);
 routes.use(dunnRoutes);
 routes.use(authRoutes);
 routes.use(storesRoutes);
+routes.use(rustyRoutes);

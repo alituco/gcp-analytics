@@ -1,0 +1,29 @@
+import { Router } from "express";
+import {
+  hello,
+  getDashboard,
+  getKpis,
+  getDailyTrend,
+  getTimeHorizons,
+  getLeaderboard,
+  getSalesChannels,
+  listStores,
+} from "../controllers/rusty.controller";
+
+export const rustyRoutes = Router();
+
+// Smoke test
+rustyRoutes.get("/rusty/hello", hello);
+
+// Full dashboard (single request – used by the main page)
+rustyRoutes.get("/rusty/dashboard", getDashboard);
+
+// Granular endpoints (for partial refreshes when a filter changes)
+rustyRoutes.get("/rusty/kpis", getKpis);
+rustyRoutes.get("/rusty/daily-trend", getDailyTrend);
+rustyRoutes.get("/rusty/time-horizons", getTimeHorizons);
+rustyRoutes.get("/rusty/leaderboard", getLeaderboard);
+rustyRoutes.get("/rusty/sales-channels", getSalesChannels);
+
+// Store list from Athena data
+rustyRoutes.get("/rusty/stores", listStores);
