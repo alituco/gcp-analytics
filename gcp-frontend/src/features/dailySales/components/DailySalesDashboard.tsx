@@ -2,6 +2,7 @@ import React, { Fragment, useState, useMemo, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { Card, Col, Row, ButtonGroup, Button, Form } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
+import { withBase } from "@/src/lib/api/client";
 
 import KPICard from "./KPICard";
 import TimeHorizonGrid from "./TimeHorizonGrid";
@@ -114,11 +115,7 @@ export default function DailySalesDashboard() {
   const [accessibleBrands, setAccessibleBrands] = useState<string[]>([]);
   const [loadingBrands, setLoadingBrands] = useState(true);
 
-  const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
-    /\/+$/,
-    "",
-  );
-  const withBase = (path: string) => (API_BASE ? `${API_BASE}${path}` : path);
+  // Use the shared withBase from client.ts (respects prod same-origin proxy)
 
   // Load accessible brands for this user
   useEffect(() => {
