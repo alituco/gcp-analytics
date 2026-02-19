@@ -19,13 +19,11 @@ type AuthedRequest = Request & {
 };
 
 function cookieOpts() {
-  const prod = process.env.NODE_ENV === "production";
-  const sameSite: "lax" | "none" = prod ? "none" : "lax";
+  const secure = process.env.COOKIE_SECURE === "true"; // opt-in when behind HTTPS
   return {
     httpOnly: true,
-    // When frontend and backend are on different origins in prod, cookies need SameSite=None + Secure.
-    sameSite,
-    secure: prod,
+    sameSite: "lax" as const,
+    secure,
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   };
 }
