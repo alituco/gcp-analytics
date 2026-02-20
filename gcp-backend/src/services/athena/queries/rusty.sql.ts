@@ -222,6 +222,33 @@ ORDER BY net_sales_cents DESC
 }
 
 /**
+ * Segment breakdown by order_type with full metrics.
+ * Used for the SegmentTable — returns sales, check_count, avg check per channel.
+ */
+export function segmentByChannelSql(opts: {
+  startDate: string;
+  endDate: string;
+  storeIds?: number[];
+}): string {
+  const months = yyyymmRange(opts.startDate, opts.endDate);
+  return `
+SELECT
+  COALESCE(order_type, 'Unknown')       AS order_type,
+  COUNT(*)                               AS check_count,
+  COALESCE(SUM(guest_count), 0)          AS guest_count,
+  COALESCE(SUM(net_sales_cents), 0)      AS net_sales_cents,
+  COALESCE(SUM(gross_sales_cents), 0)    AS gross_sales_cents
+FROM ${TABLE}
+WHERE restaurant = 'rusty_taco'
+  AND yyyymm IN (${yyyymmIn(months)})
+  AND busi_date BETWEEN DATE '${opts.startDate}' AND DATE '${opts.endDate}'
+  ${storeFilter(opts.storeIds)}
+GROUP BY COALESCE(order_type, 'Unknown')
+ORDER BY net_sales_cents DESC
+  `.trim();
+}
+
+/**
  * Distinct stores that have data in a date range.
  */
 export function distinctStoresSql(opts: {

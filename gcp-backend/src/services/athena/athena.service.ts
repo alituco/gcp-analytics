@@ -30,8 +30,9 @@ const ATHENA_OUTPUT =
   "s3://gcp-lake-dev/athena-query-results/";
 const ATHENA_WORKGROUP = process.env.ATHENA_WORKGROUP ?? "primary";
 
-const POLL_INTERVAL_MS = 500; // half a second between polls
-const MAX_POLL_MS = 120_000; // hard timeout — 2 min
+const INITIAL_POLL_MS = 200; // start polling fast
+const MAX_POLL_MS = 2000; // cap backoff at 2s
+const TIMEOUT_MS = 120_000; // hard timeout — 2 min
 
 // ── public API ──────────────────────────────────────────────────────────────
 
@@ -44,6 +45,8 @@ const MAX_POLL_MS = 120_000; // hard timeout — 2 min
 export async function runAthenaQuery(
   sql: string,
 ): Promise<Record<string, string | null>[]> {
+  console.log("[athena] SQL:\n", sql);
+
   // 1. Start the query
   // When the workgroup has Managed Query Results enabled, passing
   // ResultConfiguration causes an InvalidRequestException. Only set it
@@ -64,11 +67,15 @@ export async function runAthenaQuery(
   const queryId = startResp.QueryExecutionId;
   if (!queryId) throw new Error("Athena did not return a QueryExecutionId");
 
-  // 2. Poll until terminal state
-  const deadline = Date.now() + MAX_POLL_MS;
+  // 2. Poll until terminal state (exponential backoff: 200→300→450→…→2000ms)
+  const deadline = Date.now() + TIMEOUT_MS;
   let state: string | undefined;
+  let pollMs = INITIAL_POLL_MS;
 
   while (Date.now() < deadline) {
+    await sleep(pollMs);
+    pollMs = Math.min(Math.round(pollMs * 1.5), MAX_POLL_MS);
+
     const exec = await athena.send(
       new GetQueryExecutionCommand({ QueryExecutionId: queryId }),
     );
@@ -87,12 +94,11 @@ export async function runAthenaQuery(
       throw new Error(`Athena query ${state}: ${reason}`);
     }
 
-    // still running / queued — wait and retry
-    await sleep(POLL_INTERVAL_MS);
+    // still running / queued — next iteration will sleep and retry
   }
 
   if (state !== QueryExecutionState.SUCCEEDED) {
-    throw new Error(`Athena query timed out after ${MAX_POLL_MS / 1000}s`);
+    throw new Error(`Athena query timed out after ${TIMEOUT_MS / 1000}s`);
   }
 
   // 3. Paginate through results
@@ -129,6 +135,12 @@ export async function runAthenaQuery(
     nextToken = page.NextToken;
   } while (nextToken);
 
+  console.log(
+    "[athena] Returned",
+    allRows.length,
+    "rows. First row:",
+    allRows[0],
+  );
   return allRows;
 }
 

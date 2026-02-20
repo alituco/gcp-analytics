@@ -18,17 +18,25 @@ import SegmentTable from "./SegmentTable";
 import Leaderboard from "./Leaderboard";
 import QuartileTable from "./QuartileTable";
 
-import {
-  getTimeHorizonData,
-  getSegmentData,
-  getTopPerformers,
-  getBottomPerformers,
-  getQuartileData,
-} from "../data/placeholderData";
-import type { ViewFilter, DailyDataPoint, KPIMetric } from "../types";
+import type {
+  ViewFilter,
+  DailyDataPoint,
+  KPIMetric,
+  TimeHorizonData,
+  StorePerformance,
+  SegmentRow,
+} from "../types";
 import { fetchStores, type Store } from "../../../lib/api/stores";
 import { getSelectedBrand } from "../../../lib/auth/brandSelection";
-import { fetchRustyKpis, fetchRustyDailyTrend } from "../../../lib/api/rusty";
+import {
+  fetchRustyKpis,
+  fetchRustyDailyTrend,
+  fetchRustyTimeHorizons,
+  fetchRustyLeaderboard,
+  fetchRustySalesChannels,
+  fetchRustyQuartiles,
+  fetchRustySegments,
+} from "../../../lib/api/rusty";
 
 // Dynamic imports for chart components to avoid SSR issues
 const SalesTrendChart = dynamic(() => import("./SalesTrendChart"), {
@@ -98,6 +106,42 @@ export default function DailySalesDashboard() {
   const [liveTrend, setLiveTrend] = useState<DailyDataPoint[]>([]);
   const [loadingTrend, setLoadingTrend] = useState(false);
   const [trendError, setTrendError] = useState<string | null>(null);
+
+  // ── Live data state (remaining widgets) ─────────────────────────────────
+  const [liveTimeHorizons, setLiveTimeHorizons] = useState<TimeHorizonData[]>(
+    [],
+  );
+  const [loadingTimeHorizons, setLoadingTimeHorizons] = useState(false);
+  const [timeHorizonsError, setTimeHorizonsError] = useState<string | null>(
+    null,
+  );
+
+  const [liveTopPerformers, setLiveTopPerformers] = useState<
+    StorePerformance[]
+  >([]);
+  const [liveBottomPerformers, setLiveBottomPerformers] = useState<
+    StorePerformance[]
+  >([]);
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+
+  const [liveSalesChannels, setLiveSalesChannels] = useState<
+    { channel: string; value: number; color: string }[]
+  >([]);
+  const [loadingSalesChannels, setLoadingSalesChannels] = useState(false);
+  const [salesChannelsError, setSalesChannelsError] = useState<string | null>(
+    null,
+  );
+
+  const [liveQuartiles, setLiveQuartiles] = useState<
+    { quartile: string; auv: number; delta: number }[]
+  >([]);
+  const [loadingQuartiles, setLoadingQuartiles] = useState(false);
+  const [quartilesError, setQuartilesError] = useState<string | null>(null);
+
+  const [liveSegments, setLiveSegments] = useState<SegmentRow[]>([]);
+  const [loadingSegments, setLoadingSegments] = useState(false);
+  const [segmentsError, setSegmentsError] = useState<string | null>(null);
 
   // Derive storeIds for the Athena queries.
   // When a specific store is selected → filter to just that store.
@@ -244,27 +288,141 @@ export default function DailySalesDashboard() {
     day: "numeric",
   });
 
-  // ── Placeholder data for widgets not yet wired to backend ───────────────
-  const currentTimeHorizonData = useMemo(
-    () => getTimeHorizonData(viewFilter),
-    [viewFilter],
-  );
-  const currentSegmentData = useMemo(
-    () => getSegmentData(viewFilter),
-    [viewFilter],
-  );
-  const currentTopPerformers = useMemo(
-    () => getTopPerformers(viewFilter),
-    [viewFilter],
-  );
-  const currentBottomPerformers = useMemo(
-    () => getBottomPerformers(viewFilter),
-    [viewFilter],
-  );
-  const currentQuartileData = useMemo(
-    () => getQuartileData(viewFilter),
-    [viewFilter],
-  );
+  // ── Fetch time horizons (PTD/QTD/YTD) from backend ─────────────────────
+  useEffect(() => {
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingTimeHorizons(true);
+        setTimeHorizonsError(null);
+        const resp = await fetchRustyTimeHorizons({
+          asOf,
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) setLiveTimeHorizons(resp.timeHorizons);
+      } catch (err: any) {
+        console.error("[TimeHorizons fetch]", err);
+        if (!cancelled)
+          setTimeHorizonsError(err.message ?? "Failed to load time horizons");
+      } finally {
+        if (!cancelled) setLoadingTimeHorizons(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, selectedStoreIds, loadingStores]);
+
+  // ── Fetch leaderboard from backend ──────────────────────────────────────
+  useEffect(() => {
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingLeaderboard(true);
+        setLeaderboardError(null);
+        const resp = await fetchRustyLeaderboard({
+          asOf,
+          range: leaderboardTimeRange,
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) {
+          setLiveTopPerformers(resp.topPerformers);
+          setLiveBottomPerformers(resp.bottomPerformers);
+        }
+      } catch (err: any) {
+        console.error("[Leaderboard fetch]", err);
+        if (!cancelled)
+          setLeaderboardError(err.message ?? "Failed to load leaderboard");
+      } finally {
+        if (!cancelled) setLoadingLeaderboard(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, leaderboardTimeRange, selectedStoreIds, loadingStores]);
+
+  // ── Fetch sales channels from backend ───────────────────────────────────
+  useEffect(() => {
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingSalesChannels(true);
+        setSalesChannelsError(null);
+        const resp = await fetchRustySalesChannels({
+          asOf,
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) setLiveSalesChannels(resp.salesChannels);
+      } catch (err: any) {
+        console.error("[SalesChannels fetch]", err);
+        if (!cancelled)
+          setSalesChannelsError(err.message ?? "Failed to load sales channels");
+      } finally {
+        if (!cancelled) setLoadingSalesChannels(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, selectedStoreIds, loadingStores]);
+
+  // ── Fetch quartiles from backend ────────────────────────────────────────
+  useEffect(() => {
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingQuartiles(true);
+        setQuartilesError(null);
+        const resp = await fetchRustyQuartiles({
+          asOf,
+          range: leaderboardTimeRange, // same range as leaderboard
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) setLiveQuartiles(resp.quartiles);
+      } catch (err: any) {
+        console.error("[Quartiles fetch]", err);
+        if (!cancelled)
+          setQuartilesError(err.message ?? "Failed to load quartiles");
+      } finally {
+        if (!cancelled) setLoadingQuartiles(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, leaderboardTimeRange, selectedStoreIds, loadingStores]);
+
+  // ── Fetch segments from backend ─────────────────────────────────────────
+  useEffect(() => {
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingSegments(true);
+        setSegmentsError(null);
+        const resp = await fetchRustySegments({
+          asOf,
+          range: kpiTimeRange,
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) setLiveSegments(resp.segments);
+      } catch (err: any) {
+        console.error("[Segments fetch]", err);
+        if (!cancelled)
+          setSegmentsError(err.message ?? "Failed to load segments");
+      } finally {
+        if (!cancelled) setLoadingSegments(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores]);
 
   const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
 
@@ -437,41 +595,156 @@ export default function DailySalesDashboard() {
             </Col>
           </Row>
 
-          {/* Leaderboards Row */}
+          {/* Leaderboards Row — live from backend */}
           <Row className="mb-4">
             <Col xs={12}>
-              <Leaderboard
-                topPerformers={currentTopPerformers}
-                bottomPerformers={currentBottomPerformers}
-                timeRange={leaderboardTimeRange}
-                onTimeRangeChange={setLeaderboardTimeRange}
-              />
+              {leaderboardError ? (
+                <div className="alert alert-danger" role="alert">
+                  <i className="ri-error-warning-line me-2"></i>
+                  Failed to load leaderboard: {leaderboardError}
+                </div>
+              ) : loadingLeaderboard && liveTopPerformers.length === 0 ? (
+                <Card className="custom-card">
+                  <Card.Body
+                    className="d-flex justify-content-center align-items-center"
+                    style={{ height: 200 }}
+                  >
+                    <Spinner animation="border" className="text-muted" />
+                  </Card.Body>
+                </Card>
+              ) : (
+                <Leaderboard
+                  topPerformers={liveTopPerformers}
+                  bottomPerformers={liveBottomPerformers}
+                  timeRange={leaderboardTimeRange}
+                  onTimeRangeChange={setLeaderboardTimeRange}
+                />
+              )}
             </Col>
           </Row>
 
-          {/* Segment Table */}
+          {/* Segment Table — live from backend */}
           <Row className="mb-4">
             <Col xs={12}>
-              <SegmentTable data={currentSegmentData} />
+              {segmentsError ? (
+                <div className="alert alert-danger" role="alert">
+                  <i className="ri-error-warning-line me-2"></i>
+                  Failed to load segments: {segmentsError}
+                </div>
+              ) : loadingSegments && liveSegments.length === 0 ? (
+                <Card className="custom-card">
+                  <Card.Body
+                    className="d-flex justify-content-center align-items-center"
+                    style={{ height: 150 }}
+                  >
+                    <Spinner animation="border" className="text-muted" />
+                  </Card.Body>
+                </Card>
+              ) : (
+                <SegmentTable data={liveSegments} />
+              )}
             </Col>
           </Row>
         </Col>
 
         {/* Right Sidebar */}
         <Col xl={3}>
-          {/* Time Horizon Grid */}
+          {/* Time Horizon Grid — live from backend */}
           <div className="mb-4">
-            <TimeHorizonGrid data={currentTimeHorizonData} />
+            {timeHorizonsError ? (
+              <Card className="custom-card">
+                <Card.Body>
+                  <div className="alert alert-danger mb-0" role="alert">
+                    <i className="ri-error-warning-line me-2"></i>
+                    Failed to load time horizons: {timeHorizonsError}
+                  </div>
+                </Card.Body>
+              </Card>
+            ) : loadingTimeHorizons && liveTimeHorizons.length === 0 ? (
+              <Card className="custom-card">
+                <Card.Header>
+                  <Card.Title className="mb-0">
+                    Time Horizon Comparison
+                  </Card.Title>
+                </Card.Header>
+                <Card.Body
+                  className="d-flex justify-content-center align-items-center"
+                  style={{ height: 120 }}
+                >
+                  <Spinner
+                    animation="border"
+                    size="sm"
+                    className="text-muted"
+                  />
+                </Card.Body>
+              </Card>
+            ) : (
+              <TimeHorizonGrid data={liveTimeHorizons} />
+            )}
           </div>
 
-          {/* Sales Channel Chart */}
+          {/* Sales Channel Chart — live from backend */}
           <div className="mb-4">
-            <SalesChannelChart />
+            {salesChannelsError ? (
+              <Card className="custom-card">
+                <Card.Body>
+                  <div className="alert alert-danger mb-0" role="alert">
+                    <i className="ri-error-warning-line me-2"></i>
+                    Failed to load sales channels: {salesChannelsError}
+                  </div>
+                </Card.Body>
+              </Card>
+            ) : loadingSalesChannels && liveSalesChannels.length === 0 ? (
+              <Card className="custom-card">
+                <Card.Header>
+                  <Card.Title className="mb-0">Sales Channel</Card.Title>
+                </Card.Header>
+                <Card.Body
+                  className="d-flex justify-content-center align-items-center"
+                  style={{ height: 280 }}
+                >
+                  <Spinner
+                    animation="border"
+                    size="sm"
+                    className="text-muted"
+                  />
+                </Card.Body>
+              </Card>
+            ) : (
+              <SalesChannelChart data={liveSalesChannels} />
+            )}
           </div>
 
-          {/* Quartile Table */}
+          {/* Quartile Table — live from backend */}
           <div className="mb-4">
-            <QuartileTable data={currentQuartileData} />
+            {quartilesError ? (
+              <Card className="custom-card">
+                <Card.Body>
+                  <div className="alert alert-danger mb-0" role="alert">
+                    <i className="ri-error-warning-line me-2"></i>
+                    Failed to load quartiles: {quartilesError}
+                  </div>
+                </Card.Body>
+              </Card>
+            ) : loadingQuartiles && liveQuartiles.length === 0 ? (
+              <Card className="custom-card">
+                <Card.Header>
+                  <Card.Title className="mb-0">AUV by Quartile</Card.Title>
+                </Card.Header>
+                <Card.Body
+                  className="d-flex justify-content-center align-items-center"
+                  style={{ height: 120 }}
+                >
+                  <Spinner
+                    animation="border"
+                    size="sm"
+                    className="text-muted"
+                  />
+                </Card.Body>
+              </Card>
+            ) : (
+              <QuartileTable data={liveQuartiles} />
+            )}
           </div>
         </Col>
       </Row>

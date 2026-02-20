@@ -10,6 +10,7 @@ import type {
   DailyDataPoint,
   TimeHorizonData,
   StorePerformance,
+  SegmentRow,
 } from "../../features/dailySales/types";
 
 // ── response shapes from the backend ────────────────────────────────────────
@@ -69,6 +70,20 @@ interface RustyStore {
 interface RustyStoresResponse {
   brand: "rusty_taco";
   stores: RustyStore[];
+}
+
+interface RustyQuartilesResponse {
+  brand: "rusty_taco";
+  asOf: string;
+  range: string;
+  quartiles: { quartile: string; auv: number; delta: number }[];
+}
+
+interface RustySegmentsResponse {
+  brand: "rusty_taco";
+  asOf: string;
+  range: string;
+  segments: SegmentRow[];
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -186,4 +201,30 @@ export async function fetchRustyStores(opts?: {
     `/api/rusty/stores${qs({ asOf: opts?.asOf })}`,
   );
   return resp.stores;
+}
+
+/**
+ * Fetch AUV quartile breakdown.
+ */
+export async function fetchRustyQuartiles(opts: {
+  asOf?: string;
+  range?: string;
+  storeIds?: number[];
+}): Promise<RustyQuartilesResponse> {
+  return get<RustyQuartilesResponse>(
+    `/api/rusty/quartiles${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+  );
+}
+
+/**
+ * Fetch segment breakdown (by order type / channel).
+ */
+export async function fetchRustySegments(opts: {
+  asOf?: string;
+  range?: string;
+  storeIds?: number[];
+}): Promise<RustySegmentsResponse> {
+  return get<RustySegmentsResponse>(
+    `/api/rusty/segments${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+  );
 }

@@ -12,6 +12,8 @@ import {
   getRustyTimeHorizons,
   getRustyLeaderboard,
   getRustySalesChannels,
+  getRustyQuartiles,
+  getRustySegments,
   getRustyStores,
 } from "../services/rusty/rusty.service";
 
@@ -177,6 +179,48 @@ export async function getSalesChannels(req: Request, res: Response) {
     return res.json({ brand: "rusty_taco", asOf, salesChannels });
   } catch (err) {
     console.error("[rusty/sales-channels]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/quartiles
+ *
+ * Query params: asOf, range (1D|1W|1M|3M), storeIds
+ */
+export async function getQuartiles(req: Request, res: Response) {
+  try {
+    const asOf = isYMD(String(req.query.asOf ?? ""))
+      ? String(req.query.asOf)
+      : defaultAsOf();
+    const range = String(req.query.range ?? "1M");
+    const storeIds = parseStoreIds(req.query.storeIds);
+
+    const quartiles = await getRustyQuartiles(asOf, range, storeIds);
+    return res.json({ brand: "rusty_taco", asOf, range, quartiles });
+  } catch (err) {
+    console.error("[rusty/quartiles]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/segments
+ *
+ * Query params: asOf, range (1D|1W|1M|3M), storeIds
+ */
+export async function getSegments(req: Request, res: Response) {
+  try {
+    const asOf = isYMD(String(req.query.asOf ?? ""))
+      ? String(req.query.asOf)
+      : defaultAsOf();
+    const range = String(req.query.range ?? "1M");
+    const storeIds = parseStoreIds(req.query.storeIds);
+
+    const segments = await getRustySegments(asOf, range, storeIds);
+    return res.json({ brand: "rusty_taco", asOf, range, segments });
+  } catch (err) {
+    console.error("[rusty/segments]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }

@@ -24,7 +24,9 @@ export default function SalesTrendChart({
 }: SalesTrendChartProps) {
   const chartOptions = useMemo(() => {
     const categories = data.map((d) => {
-      const date = new Date(d.date);
+      // Parse as local date to avoid timezone-shift (YYYY-MM-DD → UTC → wrong local day)
+      const [y, m, day] = d.date.split("-").map(Number);
+      const date = new Date(y, m - 1, day);
       return date.toLocaleDateString("en-US", {
         month: "short",
         day: "numeric",
@@ -77,7 +79,7 @@ export default function SalesTrendChart({
         },
         {
           opposite: true,
-          title: { text: "Traffic", style: { color: "#6e829f" } },
+          title: { text: "Checks", style: { color: "#6e829f" } },
           labels: {
             style: { colors: "#6e829f" },
             formatter: (val: number) => Math.round(val).toString(),
@@ -94,7 +96,15 @@ export default function SalesTrendChart({
         strokeDashArray: 4,
       },
       tooltip: {
+        shared: true,
+        intersect: false,
         theme: "dark",
+        x: {
+          formatter: (
+            _val: number,
+            { dataPointIndex }: { dataPointIndex: number },
+          ) => categories[dataPointIndex] ?? "",
+        },
         y: {
           formatter: (val: number, { seriesIndex }: { seriesIndex: number }) =>
             seriesIndex === 0
@@ -113,7 +123,7 @@ export default function SalesTrendChart({
         data: data.map((d) => d.sales),
       },
       {
-        name: "Guest Traffic",
+        name: "Checks",
         type: "line",
         data: data.map((d) => d.traffic),
       },
@@ -136,7 +146,7 @@ export default function SalesTrendChart({
               className="d-inline-block rounded-circle ms-2"
               style={{ width: 8, height: 8, backgroundColor: "#1e40af" }}
             ></span>
-            <span className="text-muted fs-12">Guest Traffic</span>
+            <span className="text-muted fs-12">Checks</span>
           </div>
           <ButtonGroup size="sm">
             {TIME_RANGES.map((range) => (

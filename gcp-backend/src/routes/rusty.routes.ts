@@ -7,6 +7,8 @@ import {
   getTimeHorizons,
   getLeaderboard,
   getSalesChannels,
+  getQuartiles,
+  getSegments,
   listStores,
 } from "../controllers/rusty.controller";
 
@@ -24,6 +26,8 @@ rustyRoutes.get("/rusty/daily-trend", getDailyTrend);
 rustyRoutes.get("/rusty/time-horizons", getTimeHorizons);
 rustyRoutes.get("/rusty/leaderboard", getLeaderboard);
 rustyRoutes.get("/rusty/sales-channels", getSalesChannels);
+rustyRoutes.get("/rusty/quartiles", getQuartiles);
+rustyRoutes.get("/rusty/segments", getSegments);
 
 // Store list from Athena data
 rustyRoutes.get("/rusty/stores", listStores);

@@ -10,6 +10,7 @@ import {
   periodTotalsSql,
   storePeriodTotalsSql,
   salesByChannelSql,
+  segmentByChannelSql,
   distinctStoresSql,
 } from "../athena/queries/rusty.sql";
 
@@ -20,6 +21,7 @@ import type {
   StorePerformanceResponse,
   SalesChannelResponse,
   QuartileResponse,
+  SegmentResponse,
   RustyDashboardResponse,
 } from "../../models/rusty.types";
 
@@ -194,6 +196,23 @@ export async function getRustySalesChannels(
   return fetchSalesChannels(asOf, storeIds);
 }
 
+export async function getRustyQuartiles(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<QuartileResponse[]> {
+  const lb = await fetchLeaderboard(asOf, range, storeIds);
+  return computeQuartiles(lb.allStores);
+}
+
+export async function getRustySegments(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<SegmentResponse[]> {
+  return fetchSegments(asOf, range, storeIds);
+}
+
 export async function getRustyStores(asOf: string) {
   // Look back 90 days from asOf to find stores with data
   const startDate = addDays(asOf, -90);
@@ -229,10 +248,12 @@ async function fetchKpis(
   const cur = curRows[0] ?? {};
   const ly = lyRows[0] ?? {};
 
+  console.log("[rusty/kpis] raw Athena row:", JSON.stringify(cur));
+
   const netSales = c2d(num(cur.net_sales_cents));
   const lyNetSales = c2d(num(ly.net_sales_cents));
-  const traffic = num(cur.guest_count);
-  const lyTraffic = num(ly.guest_count);
+  const traffic = num(cur.check_count);
+  const lyTraffic = num(ly.check_count);
   const checkCount = num(cur.check_count);
   const lyCheckCount = num(ly.check_count);
   const avgCheck = checkCount > 0 ? netSales / checkCount : 0;
@@ -250,7 +271,7 @@ async function fetchKpis(
       format: "currency",
     },
     {
-      label: "Total Guest Traffic",
+      label: "Total Checks",
       value: traffic,
       previousValue: lyTraffic,
       changePercent: pctChange(traffic, lyTraffic),
@@ -287,7 +308,7 @@ async function fetchDailyTrend(
   return rows.map((r) => ({
     date: r.busi_date ?? "",
     sales: c2d(num(r.net_sales_cents)),
-    traffic: num(r.guest_count),
+    traffic: num(r.check_count),
   }));
 }
 
@@ -326,7 +347,7 @@ async function fetchTimeHorizons(
 
       const sales = c2d(num(cur.net_sales_cents));
       const lySales = c2d(num(ly.net_sales_cents));
-      const traffic = num(cur.guest_count);
+      const traffic = num(cur.check_count);
 
       return {
         horizon: h.label,
@@ -449,6 +470,49 @@ async function fetchSalesChannels(
       channel,
       value: Math.round((num(r.net_sales_cents) / totalCents) * 1000) / 10,
       color,
+    };
+  });
+}
+
+// ── internal: segments (by order type / channel) ────────────────────────────
+
+async function fetchSegments(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<SegmentResponse[]> {
+  const { startDate, endDate } = resolveRange(asOf, range);
+  const lyStart = addYears(startDate, -1);
+  const lyEnd = addYears(endDate, -1);
+
+  const [curRows, lyRows] = await Promise.all([
+    runAthenaQuery(segmentByChannelSql({ startDate, endDate, storeIds })),
+    runAthenaQuery(
+      segmentByChannelSql({ startDate: lyStart, endDate: lyEnd, storeIds }),
+    ),
+  ]);
+
+  // Build LY lookup by order_type
+  const lyMap = new Map<string, number>();
+  for (const r of lyRows) {
+    lyMap.set(r.order_type ?? "Unknown", num(r.net_sales_cents));
+  }
+
+  return curRows.map((r) => {
+    const channel = r.order_type ?? "Unknown";
+    const salesCents = num(r.net_sales_cents);
+    const checks = num(r.check_count);
+    const sales = c2d(salesCents);
+    const avgCheck = checks > 0 ? Math.round((sales / checks) * 100) / 100 : 0;
+    const lySalesCents = lyMap.get(channel) ?? 0;
+    const compSales = pctChange(salesCents, lySalesCents);
+
+    return {
+      segment: channel,
+      sales,
+      traffic: checks,
+      avgCheck,
+      compSales,
     };
   });
 }

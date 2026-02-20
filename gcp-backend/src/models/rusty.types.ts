@@ -80,6 +80,15 @@ export interface SalesChannelResponse {
   color: string;
 }
 
+/** Segment row (order-type breakdown) */
+export interface SegmentResponse {
+  segment: string;
+  sales: number;
+  traffic: number;
+  avgCheck: number;
+  compSales: number;
+}
+
 /** Quartile AUV row */
 export interface QuartileResponse {
   quartile: string;
