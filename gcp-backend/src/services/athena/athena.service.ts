@@ -45,8 +45,6 @@ const TIMEOUT_MS = 120_000; // hard timeout — 2 min
 export async function runAthenaQuery(
   sql: string,
 ): Promise<Record<string, string | null>[]> {
-  console.log("[athena] SQL:\n", sql);
-
   // 1. Start the query
   // When the workgroup has Managed Query Results enabled, passing
   // ResultConfiguration causes an InvalidRequestException. Only set it
@@ -135,12 +133,6 @@ export async function runAthenaQuery(
     nextToken = page.NextToken;
   } while (nextToken);
 
-  console.log(
-    "[athena] Returned",
-    allRows.length,
-    "rows. First row:",
-    allRows[0],
-  );
   return allRows;
 }
 

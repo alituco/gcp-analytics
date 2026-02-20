@@ -248,8 +248,6 @@ async function fetchKpis(
   const cur = curRows[0] ?? {};
   const ly = lyRows[0] ?? {};
 
-  console.log("[rusty/kpis] raw Athena row:", JSON.stringify(cur));
-
   const netSales = c2d(num(cur.net_sales_cents));
   const lyNetSales = c2d(num(ly.net_sales_cents));
   const traffic = num(cur.check_count);
