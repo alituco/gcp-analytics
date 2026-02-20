@@ -74,13 +74,23 @@ const VIEW_FILTERS: { value: ViewFilter; label: string }[] = [
   { value: "comp", label: "Comp-Only" },
 ];
 
-/** Convert selected date to YYYY-MM-DD string */
+/** Convert a Date to YYYY-MM-DD in local time (avoids UTC shift near midnight) */
 function toYMD(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/** Default "as of" date = today minus 2 days (data isn't ready until ~2 days later) */
+function defaultAsOfDate(): Date {
+  const d = new Date();
+  d.setDate(d.getDate() - 2);
+  return d;
 }
 
 export default function DailySalesDashboard() {
-  const [selectedDate] = useState<Date>(new Date(Date.now() - 86400000)); // Yesterday
+  const [selectedDate, setSelectedDate] = useState<Date>(defaultAsOfDate);
   const [viewFilter, setViewFilter] = useState<ViewFilter>("system");
   const [kpiTimeRange, setKpiTimeRange] = useState("1D");
   const [chartTimeRange, setChartTimeRange] = useState("1M");
@@ -434,7 +444,23 @@ export default function DailySalesDashboard() {
       <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
         <div>
           <h1 className="page-title fw-semibold fs-20 mb-1">Main Dashboard</h1>
-          <p className="text-muted fs-13 mb-0">{formattedDate}</p>
+          <div className="d-flex align-items-center gap-2 mt-1">
+            <span className="text-muted fs-13">{formattedDate}</span>
+            <Form.Control
+              type="date"
+              size="sm"
+              value={toYMD(selectedDate)}
+              max={toYMD(defaultAsOfDate())}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) return;
+                const [y, m, d] = val.split("-").map(Number);
+                setSelectedDate(new Date(y, m - 1, d));
+              }}
+              style={{ width: "150px" }}
+              className="border-opacity-50"
+            />
+          </div>
         </div>
 
         <div className="d-flex align-items-center gap-3 flex-wrap">
