@@ -36,6 +36,7 @@ import {
   fetchRustySalesChannels,
   fetchRustyQuartiles,
   fetchRustySegments,
+  downloadDailyFlashPdf,
 } from "../../../lib/api/rusty";
 
 // Dynamic imports for chart components to avoid SSR issues
@@ -152,6 +153,9 @@ export default function DailySalesDashboard() {
   const [liveSegments, setLiveSegments] = useState<SegmentRow[]>([]);
   const [loadingSegments, setLoadingSegments] = useState(false);
   const [segmentsError, setSegmentsError] = useState<string | null>(null);
+
+  // PDF download state
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   // Derive storeIds for the Athena queries.
   // When a specific store is selected → filter to just that store.
@@ -527,6 +531,41 @@ export default function DailySalesDashboard() {
               </option>
             ))}
           </Form.Select>
+
+          {/* Download Daily Flash PDF */}
+          <Button
+            size="sm"
+            variant="outline-primary"
+            disabled={downloadingPdf}
+            onClick={async () => {
+              try {
+                setDownloadingPdf(true);
+                await downloadDailyFlashPdf({
+                  asOf,
+                  storeIds: selectedStoreIds,
+                });
+              } catch (err: any) {
+                console.error("[PDF download]", err);
+                alert(
+                  "Failed to generate PDF: " + (err.message ?? "Unknown error"),
+                );
+              } finally {
+                setDownloadingPdf(false);
+              }
+            }}
+          >
+            {downloadingPdf ? (
+              <>
+                <Spinner animation="border" size="sm" className="me-1" />
+                Generating…
+              </>
+            ) : (
+              <>
+                <i className="ri-file-pdf-2-line me-1"></i>
+                Daily Flash
+              </>
+            )}
+          </Button>
         </div>
       </div>
 

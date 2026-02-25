@@ -53,9 +53,10 @@ function addDays(ymd: string, n: number): string {
   return toYMD(d);
 }
 
-function addYears(ymd: string, n: number): string {
+/** Shift a YYYY-MM-DD by `n` weeks (e.g. -52 = 364 days back). */
+function shiftWeeks(ymd: string, n: number): string {
   const d = new Date(ymd + "T00:00:00Z");
-  d.setUTCFullYear(d.getUTCFullYear() + n);
+  d.setUTCDate(d.getUTCDate() + n * 7);
   return toYMD(d);
 }
 
@@ -234,9 +235,9 @@ async function fetchKpis(
 ): Promise<KpiResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
 
-  // Last year equivalent
-  const lyStart = addYears(startDate, -1);
-  const lyEnd = addYears(endDate, -1);
+  // Last year equivalent — 52 weeks back so day-of-week aligns
+  const lyStart = shiftWeeks(startDate, -52);
+  const lyEnd = shiftWeeks(endDate, -52);
 
   const [curRows, lyRows] = await Promise.all([
     runAthenaQuery(periodTotalsSql({ startDate, endDate, storeIds })),
@@ -324,8 +325,8 @@ async function fetchTimeHorizons(
 
   const results = await Promise.all(
     horizons.map(async (h) => {
-      const lyStart = addYears(h.startDate, -1);
-      const lyEnd = addYears(h.endDate, -1);
+      const lyStart = shiftWeeks(h.startDate, -52);
+      const lyEnd = shiftWeeks(h.endDate, -52);
 
       const [curRows, lyRows] = await Promise.all([
         runAthenaQuery(
@@ -379,8 +380,8 @@ async function fetchLeaderboard(
   allStores: StoreWithSales[];
 }> {
   const { startDate, endDate } = resolveRange(asOf, range);
-  const lyStart = addYears(startDate, -1);
-  const lyEnd = addYears(endDate, -1);
+  const lyStart = shiftWeeks(startDate, -52);
+  const lyEnd = shiftWeeks(endDate, -52);
 
   const [curRows, lyRows] = await Promise.all([
     runAthenaQuery(storePeriodTotalsSql({ startDate, endDate, storeIds })),
@@ -480,8 +481,8 @@ async function fetchSegments(
   storeIds?: number[],
 ): Promise<SegmentResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
-  const lyStart = addYears(startDate, -1);
-  const lyEnd = addYears(endDate, -1);
+  const lyStart = shiftWeeks(startDate, -52);
+  const lyEnd = shiftWeeks(endDate, -52);
 
   const [curRows, lyRows] = await Promise.all([
     runAthenaQuery(segmentByChannelSql({ startDate, endDate, storeIds })),

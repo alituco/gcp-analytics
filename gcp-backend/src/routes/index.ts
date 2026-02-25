@@ -4,6 +4,7 @@ import { dunnRoutes } from "./dunn.routes";
 import { authRoutes } from "./auth.routes";
 import storesRoutes from "./stores.routes";
 import { rustyRoutes } from "./rusty.routes";
+import { reportRoutes } from "./reports.routes";
 
 export const routes = Router();
 
@@ -12,3 +13,4 @@ routes.use(dunnRoutes);
 routes.use(authRoutes);
 routes.use(storesRoutes);
 routes.use(rustyRoutes);
+routes.use(reportRoutes);

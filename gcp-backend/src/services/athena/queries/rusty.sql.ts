@@ -10,7 +10,7 @@
  *  - Use `store_id_num` for numeric joins, `store_id` for display (zero-padded).
  */
 
-const TABLE = "gcp_bronze.rusty_checks_combined_latest_normalized";
+const TABLE = "gcp_bronze.rusty_checks_combined_latest_normalized_with_aloha";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 

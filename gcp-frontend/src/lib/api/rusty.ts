@@ -228,3 +228,34 @@ export async function fetchRustySegments(opts: {
     `/api/rusty/segments${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
   );
 }
+
+/**
+ * Download the Daily Sales Flash PDF report.
+ * Triggers a browser file download.
+ */
+export async function downloadDailyFlashPdf(opts: {
+  asOf?: string;
+  storeIds?: number[];
+}): Promise<void> {
+  const url = withBase(
+    `/api/reports/daily-flash${qs({ asOf: opts.asOf, storeIds: opts.storeIds?.join(",") })}`,
+  );
+  const res = await fetch(url, { credentials: "include" });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(
+      `GET /api/reports/daily-flash → ${res.status}: ${text || res.statusText}`,
+    );
+  }
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download =
+    res.headers.get("content-disposition")?.match(/filename="(.+)"/)?.[1] ??
+    `Rusty_Taco_Daily_Flash_${opts.asOf ?? "report"}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(blobUrl);
+}

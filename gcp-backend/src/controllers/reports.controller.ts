@@ -1,0 +1,86 @@
+/**
+ * Reports controller — generates downloadable PDF reports.
+ */
+import type { Request, Response } from "express";
+import { buildDailyFlashData } from "../services/reports/dailyFlash.service";
+import { generateDailyFlashPdf } from "../services/reports/dailyFlash.template";
+
+// ── helpers ─────────────────────────────────────────────────────────────────
+
+function isYMD(s: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(s);
+}
+
+function defaultAsOf(): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() - 2);
+  return d.toISOString().slice(0, 10);
+}
+
+function parseStoreIds(raw: unknown): number[] | undefined {
+  if (!raw) return undefined;
+  const str = Array.isArray(raw) ? raw.join(",") : String(raw);
+  const ids = str
+    .split(",")
+    .map((s) => parseInt(s.trim(), 10))
+    .filter((n) => !isNaN(n) && n > 0);
+  return ids.length > 0 ? ids : undefined;
+}
+
+// ── handlers ────────────────────────────────────────────────────────────────
+
+/**
+ * GET /reports/daily-flash
+ *
+ * Generates and returns a Daily Sales Flash PDF.
+ *
+ * Query params:
+ *   asOf       YYYY-MM-DD (default: 2 days ago)
+ *   storeIds   comma-separated store_id_num values (default: all)
+ *
+ * Returns: application/pdf
+ */
+export async function getDailyFlashPdf(req: Request, res: Response) {
+  try {
+    const asOf = isYMD(String(req.query.asOf ?? ""))
+      ? String(req.query.asOf)
+      : defaultAsOf();
+    const storeIds = parseStoreIds(req.query.storeIds);
+
+    // 1. Fetch & shape data from Athena
+    const data = await buildDailyFlashData(asOf, storeIds);
+
+    // 2. Generate PDF buffer
+    const pdfBuffer = await generateDailyFlashPdf(data);
+
+    // 3. Return as downloadable PDF
+    const filename = `Rusty_Taco_Daily_Flash_${asOf}.pdf`;
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Length", pdfBuffer.length);
+    return res.send(pdfBuffer);
+  } catch (err) {
+    console.error("[reports/daily-flash]", err);
+    return res.status(500).json({ error: "Failed to generate report" });
+  }
+}
+
+/**
+ * GET /reports/daily-flash/data
+ *
+ * Returns the raw JSON data that would feed the PDF (useful for debugging).
+ */
+export async function getDailyFlashData(req: Request, res: Response) {
+  try {
+    const asOf = isYMD(String(req.query.asOf ?? ""))
+      ? String(req.query.asOf)
+      : defaultAsOf();
+    const storeIds = parseStoreIds(req.query.storeIds);
+
+    const data = await buildDailyFlashData(asOf, storeIds);
+    return res.json(data);
+  } catch (err) {
+    console.error("[reports/daily-flash/data]", err);
+    return res.status(500).json({ error: "Failed to build report data" });
+  }
+}
