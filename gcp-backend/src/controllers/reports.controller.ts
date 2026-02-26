@@ -11,10 +11,15 @@ function isYMD(s: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(s);
 }
 
-function defaultAsOf(): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - 2);
-  return d.toISOString().slice(0, 10);
+/** Require explicit UTC YYYY-MM-DD (no defaults). */
+function requireAsOf(req: Request, res: Response): string | null {
+  const raw = req.query.asOf;
+  const asOf = Array.isArray(raw) ? raw[0] : String(raw ?? "");
+  if (!asOf || !isYMD(asOf)) {
+    res.status(400).json({ error: "asOf is required (YYYY-MM-DD)" });
+    return null;
+  }
+  return asOf;
 }
 
 function parseStoreIds(raw: unknown): number[] | undefined {
@@ -42,9 +47,8 @@ function parseStoreIds(raw: unknown): number[] | undefined {
  */
 export async function getDailyFlashPdf(req: Request, res: Response) {
   try {
-    const asOf = isYMD(String(req.query.asOf ?? ""))
-      ? String(req.query.asOf)
-      : defaultAsOf();
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
     const storeIds = parseStoreIds(req.query.storeIds);
 
     // 1. Fetch & shape data from Athena
@@ -72,9 +76,8 @@ export async function getDailyFlashPdf(req: Request, res: Response) {
  */
 export async function getDailyFlashData(req: Request, res: Response) {
   try {
-    const asOf = isYMD(String(req.query.asOf ?? ""))
-      ? String(req.query.asOf)
-      : defaultAsOf();
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
     const storeIds = parseStoreIds(req.query.storeIds);
 
     const data = await buildDailyFlashData(asOf, storeIds);

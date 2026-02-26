@@ -112,7 +112,7 @@ async function get<T>(url: string): Promise<T> {
  * Fetch the full Rusty Taco dashboard in one shot.
  */
 export async function fetchRustyDashboard(opts: {
-  asOf?: string;
+  asOf: string;
   storeIds?: number[];
   kpiRange?: string;
   chartRange?: string;
@@ -132,7 +132,7 @@ export async function fetchRustyDashboard(opts: {
  * Fetch only KPIs (for time-range toggle without reloading everything).
  */
 export async function fetchRustyKpis(opts: {
-  asOf?: string;
+  asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<RustyKpisResponse> {
@@ -145,7 +145,7 @@ export async function fetchRustyKpis(opts: {
  * Fetch daily trend data (for chart time-range toggle).
  */
 export async function fetchRustyDailyTrend(opts: {
-  asOf?: string;
+  asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<RustyDailyTrendResponse> {
@@ -158,7 +158,7 @@ export async function fetchRustyDailyTrend(opts: {
  * Fetch PTD / QTD / YTD time horizons.
  */
 export async function fetchRustyTimeHorizons(opts: {
-  asOf?: string;
+  asOf: string;
   storeIds?: number[];
 }): Promise<RustyTimeHorizonsResponse> {
   return get<RustyTimeHorizonsResponse>(
@@ -170,7 +170,7 @@ export async function fetchRustyTimeHorizons(opts: {
  * Fetch leaderboard (top/bottom performers).
  */
 export async function fetchRustyLeaderboard(opts: {
-  asOf?: string;
+  asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<RustyLeaderboardResponse> {
@@ -183,7 +183,7 @@ export async function fetchRustyLeaderboard(opts: {
  * Fetch sales channel breakdown.
  */
 export async function fetchRustySalesChannels(opts: {
-  asOf?: string;
+  asOf: string;
   storeIds?: number[];
 }): Promise<RustySalesChannelsResponse> {
   return get<RustySalesChannelsResponse>(
@@ -194,11 +194,11 @@ export async function fetchRustySalesChannels(opts: {
 /**
  * Fetch distinct Rusty Taco stores (from Athena data).
  */
-export async function fetchRustyStores(opts?: {
-  asOf?: string;
+export async function fetchRustyStores(opts: {
+  asOf: string;
 }): Promise<RustyStore[]> {
   const resp = await get<RustyStoresResponse>(
-    `/api/rusty/stores${qs({ asOf: opts?.asOf })}`,
+    `/api/rusty/stores${qs({ asOf: opts.asOf })}`,
   );
   return resp.stores;
 }
@@ -207,7 +207,7 @@ export async function fetchRustyStores(opts?: {
  * Fetch AUV quartile breakdown.
  */
 export async function fetchRustyQuartiles(opts: {
-  asOf?: string;
+  asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<RustyQuartilesResponse> {
@@ -220,7 +220,7 @@ export async function fetchRustyQuartiles(opts: {
  * Fetch segment breakdown (by order type / channel).
  */
 export async function fetchRustySegments(opts: {
-  asOf?: string;
+  asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<RustySegmentsResponse> {
@@ -234,7 +234,7 @@ export async function fetchRustySegments(opts: {
  * Triggers a browser file download.
  */
 export async function downloadDailyFlashPdf(opts: {
-  asOf?: string;
+  asOf: string;
   storeIds?: number[];
 }): Promise<void> {
   const url = withBase(

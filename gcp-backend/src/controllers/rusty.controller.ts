@@ -23,11 +23,15 @@ function isYMD(s: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(s);
 }
 
-/** Default "as of" = yesterday UTC */
-function defaultAsOf(): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
+/** Require explicit UTC YYYY-MM-DD (no defaults). */
+function requireAsOf(req: Request, res: Response): string | null {
+  const raw = req.query.asOf;
+  const asOf = Array.isArray(raw) ? raw[0] : String(raw ?? "");
+  if (!asOf || !isYMD(asOf)) {
+    res.status(400).json({ error: "asOf is required (YYYY-MM-DD)" });
+    return null;
+  }
+  return asOf;
 }
 
 function parseStoreIds(raw: unknown): number[] | undefined {
@@ -61,9 +65,8 @@ export function hello(_req: Request, res: Response) {
  */
 export async function getDashboard(req: Request, res: Response) {
   try {
-    const asOf = isYMD(String(req.query.asOf ?? ""))
-      ? String(req.query.asOf)
-      : defaultAsOf();
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
 
     const data = await getRustyDashboard({
       asOf,
@@ -87,9 +90,8 @@ export async function getDashboard(req: Request, res: Response) {
  */
 export async function getKpis(req: Request, res: Response) {
   try {
-    const asOf = isYMD(String(req.query.asOf ?? ""))
-      ? String(req.query.asOf)
-      : defaultAsOf();
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
     const range = String(req.query.range ?? "1D");
     const storeIds = parseStoreIds(req.query.storeIds);
 
@@ -108,9 +110,8 @@ export async function getKpis(req: Request, res: Response) {
  */
 export async function getDailyTrend(req: Request, res: Response) {
   try {
-    const asOf = isYMD(String(req.query.asOf ?? ""))
-      ? String(req.query.asOf)
-      : defaultAsOf();
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
     const range = String(req.query.range ?? "1M");
     const storeIds = parseStoreIds(req.query.storeIds);
 
@@ -129,9 +130,8 @@ export async function getDailyTrend(req: Request, res: Response) {
  */
 export async function getTimeHorizons(req: Request, res: Response) {
   try {
-    const asOf = isYMD(String(req.query.asOf ?? ""))
-      ? String(req.query.asOf)
-      : defaultAsOf();
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
     const storeIds = parseStoreIds(req.query.storeIds);
 
     const timeHorizons = await getRustyTimeHorizons(asOf, storeIds);
@@ -149,9 +149,8 @@ export async function getTimeHorizons(req: Request, res: Response) {
  */
 export async function getLeaderboard(req: Request, res: Response) {
   try {
-    const asOf = isYMD(String(req.query.asOf ?? ""))
-      ? String(req.query.asOf)
-      : defaultAsOf();
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
     const range = String(req.query.range ?? "1M");
     const storeIds = parseStoreIds(req.query.storeIds);
 
@@ -170,9 +169,8 @@ export async function getLeaderboard(req: Request, res: Response) {
  */
 export async function getSalesChannels(req: Request, res: Response) {
   try {
-    const asOf = isYMD(String(req.query.asOf ?? ""))
-      ? String(req.query.asOf)
-      : defaultAsOf();
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
     const storeIds = parseStoreIds(req.query.storeIds);
 
     const salesChannels = await getRustySalesChannels(asOf, storeIds);
@@ -190,9 +188,8 @@ export async function getSalesChannels(req: Request, res: Response) {
  */
 export async function getQuartiles(req: Request, res: Response) {
   try {
-    const asOf = isYMD(String(req.query.asOf ?? ""))
-      ? String(req.query.asOf)
-      : defaultAsOf();
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
     const range = String(req.query.range ?? "1M");
     const storeIds = parseStoreIds(req.query.storeIds);
 
@@ -211,9 +208,8 @@ export async function getQuartiles(req: Request, res: Response) {
  */
 export async function getSegments(req: Request, res: Response) {
   try {
-    const asOf = isYMD(String(req.query.asOf ?? ""))
-      ? String(req.query.asOf)
-      : defaultAsOf();
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
     const range = String(req.query.range ?? "1M");
     const storeIds = parseStoreIds(req.query.storeIds);
 
@@ -233,9 +229,8 @@ export async function getSegments(req: Request, res: Response) {
  */
 export async function listStores(req: Request, res: Response) {
   try {
-    const asOf = isYMD(String(req.query.asOf ?? ""))
-      ? String(req.query.asOf)
-      : defaultAsOf();
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
 
     const stores = await getRustyStores(asOf);
     return res.json({ brand: "rusty_taco", stores });

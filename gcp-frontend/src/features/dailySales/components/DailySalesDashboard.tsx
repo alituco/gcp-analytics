@@ -75,19 +75,22 @@ const VIEW_FILTERS: { value: ViewFilter; label: string }[] = [
   { value: "comp", label: "Comp-Only" },
 ];
 
-/** Convert a Date to YYYY-MM-DD in local time (avoids UTC shift near midnight) */
-function toYMD(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+/** Convert a Date to UTC YYYY-MM-DD */
+function toYMDUtc(d: Date): string {
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
-/** Default "as of" date = today minus 2 days (data isn't ready until ~2 days later) */
+/** Default "as of" date = today minus 2 days (UTC) */
 function defaultAsOfDate(): Date {
-  const d = new Date();
-  d.setDate(d.getDate() - 2);
-  return d;
+  const now = new Date();
+  const utcMidnight = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+  utcMidnight.setUTCDate(utcMidnight.getUTCDate() - 2);
+  return utcMidnight;
 }
 
 export default function DailySalesDashboard() {
@@ -182,7 +185,7 @@ export default function DailySalesDashboard() {
     return undefined; // stores haven't loaded yet
   }, [selectedStores, stores]);
 
-  const asOf = useMemo(() => toYMD(selectedDate), [selectedDate]);
+  const asOf = useMemo(() => toYMDUtc(selectedDate), [selectedDate]);
 
   // ── Load accessible brands ──────────────────────────────────────────────
   useEffect(() => {
@@ -453,8 +456,8 @@ export default function DailySalesDashboard() {
             <Form.Control
               type="date"
               size="sm"
-              value={toYMD(selectedDate)}
-              max={toYMD(defaultAsOfDate())}
+              value={toYMDUtc(selectedDate)}
+              max={toYMDUtc(defaultAsOfDate())}
               onChange={(e) => {
                 const val = e.target.value;
                 if (!val) return;
