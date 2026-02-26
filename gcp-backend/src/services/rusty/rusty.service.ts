@@ -13,6 +13,7 @@ import {
   segmentByChannelSql,
   distinctStoresSql,
 } from "../athena/queries/rusty.sql";
+import { getCachedDailyTotals } from "../athena/dailyTrendCache";
 
 import type {
   KpiResponse,
@@ -32,8 +33,12 @@ function c2d(cents: number): number {
   return Math.round(cents) / 100;
 }
 
-function num(v: string | null | undefined): number {
-  return v == null ? 0 : Number(v) || 0;
+function num(v: string | number | null | undefined): number {
+  if (v == null) return 0;
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+  if (v === "") return 0;
+  const parsed = Number(v);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function pctChange(cur: number, prev: number): number {
@@ -301,8 +306,21 @@ async function fetchDailyTrend(
   storeIds?: number[],
 ): Promise<DailyDataPointResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
-  const sql = dailyTotalsSql({ startDate, endDate, storeIds });
-  const rows = await runAthenaQuery(sql);
+  const prefix = `rusty:${[...(storeIds ?? [])].sort((a, b) => a - b).join(",")}`;
+  const rows = await getCachedDailyTotals({
+    prefix,
+    startDate,
+    endDate,
+    fetchRange: async (s, e) => {
+      const sql = dailyTotalsSql({ startDate: s, endDate: e, storeIds });
+      const res = await runAthenaQuery(sql);
+      return res.map((r) => ({
+        busi_date: r.busi_date ?? "",
+        net_sales_cents: num(r.net_sales_cents),
+        check_count: num(r.check_count),
+      }));
+    },
+  });
 
   return rows.map((r) => ({
     date: r.busi_date ?? "",

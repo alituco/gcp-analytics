@@ -1,5 +1,14 @@
 import type { Request, Response } from "express";
 import { pool } from "../config/db";
+import {
+  getDunnDailyTrend,
+  getDunnKpis,
+  getDunnLeaderboard,
+  getDunnQuartiles,
+  getDunnSalesChannels,
+  getDunnSegments,
+  getDunnTimeHorizons,
+} from "../services/dunn/dunnDailySales.service";
 
 export function hello(_req: Request, res: Response) {
   res.status(200).send("hello from dunn backend!");
@@ -7,6 +16,35 @@ export function hello(_req: Request, res: Response) {
 
 function isYMD(s: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(s);
+}
+
+/** Require explicit UTC YYYY-MM-DD (no defaults). */
+function requireAsOf(req: Request, res: Response): string | null {
+  const raw = req.query.asOf;
+  let asOf = "";
+  if (Array.isArray(raw)) {
+    const first = raw[0];
+    asOf = typeof first === "string" ? first : "";
+  } else if (typeof raw === "string") {
+    asOf = raw;
+  } else {
+    asOf = "";
+  }
+  if (!asOf || !isYMD(asOf)) {
+    res.status(400).json({ error: "asOf is required (YYYY-MM-DD)" });
+    return null;
+  }
+  return asOf;
+}
+
+function parseStoreIds(raw: unknown): number[] | undefined {
+  if (!raw) return undefined;
+  const str = Array.isArray(raw) ? raw.join(",") : String(raw);
+  const ids = str
+    .split(",")
+    .map((s) => parseInt(s.trim(), 10))
+    .filter((n) => !isNaN(n) && n > 0);
+  return ids.length > 0 ? ids : undefined;
 }
 
 function toUtcDate(ymd: string): Date {
@@ -111,6 +149,118 @@ export async function listStores(_req: Request, res: Response) {
     brand,
     stores: ["ALL", ...rows.map((r: { store_name: string }) => r.store_name)],
   });
+}
+
+// ── Daily Sales (Athena bronze) endpoints ───────────────────────────────────
+
+/** GET /dunn/kpis */
+export async function getKpis(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+    const range = String(req.query.range ?? "1D");
+    const storeIds = parseStoreIds(req.query.storeIds);
+
+    const kpis = await getDunnKpis(asOf, range, storeIds);
+    return res.json({ brand: "dunn_brothers", asOf, range, kpis });
+  } catch (err) {
+    console.error("[dunn/kpis]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/** GET /dunn/daily-trend */
+export async function getDailyTrend(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+    const range = String(req.query.range ?? "1M");
+    const storeIds = parseStoreIds(req.query.storeIds);
+
+    const dailyTrend = await getDunnDailyTrend(asOf, range, storeIds);
+    return res.json({ brand: "dunn_brothers", asOf, range, dailyTrend });
+  } catch (err) {
+    console.error("[dunn/daily-trend]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/** GET /dunn/time-horizons */
+export async function getTimeHorizons(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+    const storeIds = parseStoreIds(req.query.storeIds);
+
+    const timeHorizons = await getDunnTimeHorizons(asOf, storeIds);
+    return res.json({ brand: "dunn_brothers", asOf, timeHorizons });
+  } catch (err) {
+    console.error("[dunn/time-horizons]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/** GET /dunn/leaderboard */
+export async function getLeaderboard(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+    const range = String(req.query.range ?? "1M");
+    const storeIds = parseStoreIds(req.query.storeIds);
+
+    const data = await getDunnLeaderboard(asOf, range, storeIds);
+    return res.json({ brand: "dunn_brothers", asOf, range, ...data });
+  } catch (err) {
+    console.error("[dunn/leaderboard]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/** GET /dunn/sales-channels */
+export async function getSalesChannels(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+    const storeIds = parseStoreIds(req.query.storeIds);
+
+    const salesChannels = await getDunnSalesChannels(asOf, storeIds);
+    return res.json({ brand: "dunn_brothers", asOf, salesChannels });
+  } catch (err) {
+    console.error("[dunn/sales-channels]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/** GET /dunn/quartiles */
+export async function getQuartiles(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+    const range = String(req.query.range ?? "1M");
+    const storeIds = parseStoreIds(req.query.storeIds);
+
+    const quartiles = await getDunnQuartiles(asOf, range, storeIds);
+    return res.json({ brand: "dunn_brothers", asOf, range, quartiles });
+  } catch (err) {
+    console.error("[dunn/quartiles]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/** GET /dunn/segments */
+export async function getSegments(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+    const range = String(req.query.range ?? "1M");
+    const storeIds = parseStoreIds(req.query.storeIds);
+
+    const segments = await getDunnSegments(asOf, range, storeIds);
+    return res.json({ brand: "dunn_brothers", asOf, range, segments });
+  } catch (err) {
+    console.error("[dunn/segments]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
 }
 
 export async function getDashboard(req: Request, res: Response) {
