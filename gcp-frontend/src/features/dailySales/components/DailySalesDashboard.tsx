@@ -169,6 +169,17 @@ export default function DailySalesDashboard() {
   // PDF download state
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
+  const isLoadingAny =
+    loadingBrands ||
+    loadingStores ||
+    loadingKpis ||
+    loadingTrend ||
+    loadingTimeHorizons ||
+    loadingLeaderboard ||
+    loadingSalesChannels ||
+    loadingQuartiles ||
+    loadingSegments;
+
   // Derive storeIds for the Athena queries.
   // When a specific store is selected → filter to just that store.
   // When "All Stores" is selected → filter to ALL of the user's accessible
@@ -525,6 +536,12 @@ export default function DailySalesDashboard() {
         </div>
 
         <div className="d-flex align-items-center gap-3 flex-wrap">
+          {isLoadingAny ? (
+            <div className="d-flex align-items-center text-muted fs-12">
+              <Spinner animation="border" size="sm" className="me-2" />
+              Updating…
+            </div>
+          ) : null}
           {/* View Filter Dropdown */}
           <Form.Select
             size="sm"
@@ -652,7 +669,7 @@ export default function DailySalesDashboard() {
           <i className="ri-error-warning-line me-2"></i>
           Failed to load KPIs: {kpiError}
         </div>
-      ) : loadingKpis && liveKpis.length === 0 ? (
+      ) : loadingKpis ? (
         <Row className="mb-4">
           {[0, 1, 2, 3].map((i) => (
             <Col key={i} xl={3} lg={6} className="mb-3 mb-xl-0">
@@ -697,7 +714,7 @@ export default function DailySalesDashboard() {
                     </div>
                   </Card.Body>
                 </Card>
-              ) : loadingTrend && liveTrend.length === 0 ? (
+              ) : loadingTrend ? (
                 <Card className="custom-card">
                   <Card.Header className="d-flex justify-content-between align-items-center">
                     <Card.Title className="mb-0">Purchase Activity</Card.Title>
@@ -727,7 +744,7 @@ export default function DailySalesDashboard() {
                   <i className="ri-error-warning-line me-2"></i>
                   Failed to load leaderboard: {leaderboardError}
                 </div>
-              ) : loadingLeaderboard && liveTopPerformers.length === 0 ? (
+              ) : loadingLeaderboard ? (
                 <Card className="custom-card">
                   <Card.Body
                     className="d-flex justify-content-center align-items-center"
@@ -755,7 +772,7 @@ export default function DailySalesDashboard() {
                   <i className="ri-error-warning-line me-2"></i>
                   Failed to load segments: {segmentsError}
                 </div>
-              ) : loadingSegments && liveSegments.length === 0 ? (
+              ) : loadingSegments ? (
                 <Card className="custom-card">
                   <Card.Body
                     className="d-flex justify-content-center align-items-center"
@@ -784,7 +801,7 @@ export default function DailySalesDashboard() {
                   </div>
                 </Card.Body>
               </Card>
-            ) : loadingTimeHorizons && liveTimeHorizons.length === 0 ? (
+            ) : loadingTimeHorizons ? (
               <Card className="custom-card">
                 <Card.Header>
                   <Card.Title className="mb-0">
@@ -818,7 +835,7 @@ export default function DailySalesDashboard() {
                   </div>
                 </Card.Body>
               </Card>
-            ) : loadingSalesChannels && liveSalesChannels.length === 0 ? (
+            ) : loadingSalesChannels ? (
               <Card className="custom-card">
                 <Card.Header>
                   <Card.Title className="mb-0">Sales Channel</Card.Title>
@@ -850,7 +867,7 @@ export default function DailySalesDashboard() {
                   </div>
                 </Card.Body>
               </Card>
-            ) : loadingQuartiles && liveQuartiles.length === 0 ? (
+            ) : loadingQuartiles ? (
               <Card className="custom-card">
                 <Card.Header>
                   <Card.Title className="mb-0">AUV by Quartile</Card.Title>
