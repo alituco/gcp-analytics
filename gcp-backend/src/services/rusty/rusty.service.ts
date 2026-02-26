@@ -33,8 +33,12 @@ function c2d(cents: number): number {
   return Math.round(cents) / 100;
 }
 
-function num(v: string | null | undefined): number {
-  return v == null ? 0 : Number(v) || 0;
+function num(v: string | number | null | undefined): number {
+  if (v == null) return 0;
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+  if (v === "") return 0;
+  const parsed = Number(v);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function pctChange(cur: number, prev: number): number {
