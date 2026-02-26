@@ -1,6 +1,14 @@
 import React, { Fragment, useState, useMemo, useEffect } from "react";
 import dynamic from "next/dynamic";
-import { Card, Col, Row, ButtonGroup, Button, Form } from "react-bootstrap";
+import {
+  Card,
+  Col,
+  Row,
+  ButtonGroup,
+  Button,
+  Form,
+  Spinner,
+} from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
 
@@ -10,55 +18,26 @@ import SegmentTable from "./SegmentTable";
 import Leaderboard from "./Leaderboard";
 import QuartileTable from "./QuartileTable";
 
-import {
-  getKpiMetrics,
-  getDailyTrendData,
-  getTimeHorizonData,
-  getSegmentData,
-  getTopPerformers,
-  getBottomPerformers,
-  getQuartileData,
-} from "../data/placeholderData";
-import type { ViewFilter, DailyDataPoint } from "../types";
+import type {
+  ViewFilter,
+  DailyDataPoint,
+  KPIMetric,
+  TimeHorizonData,
+  StorePerformance,
+  SegmentRow,
+} from "../types";
 import { fetchStores, type Store } from "../../../lib/api/stores";
 import { getSelectedBrand } from "../../../lib/auth/brandSelection";
-
-// Helper to filter data by time range
-const filterDataByTimeRange = (
-  data: DailyDataPoint[],
-  range: string,
-): DailyDataPoint[] => {
-  const now = new Date();
-  let daysToShow = 30;
-
-  switch (range) {
-    case "1D":
-      daysToShow = 1;
-      break;
-    case "1W":
-      daysToShow = 7;
-      break;
-    case "1M":
-      daysToShow = 30;
-      break;
-    case "3M":
-      daysToShow = 90;
-      break;
-    case "YTD":
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      daysToShow = Math.ceil(
-        (now.getTime() - startOfYear.getTime()) / (1000 * 60 * 60 * 24),
-      );
-      break;
-    case "1Y":
-      daysToShow = 365;
-      break;
-    default:
-      daysToShow = 30;
-  }
-
-  return data.slice(-Math.min(daysToShow, data.length));
-};
+import {
+  fetchRustyKpis,
+  fetchRustyDailyTrend,
+  fetchRustyTimeHorizons,
+  fetchRustyLeaderboard,
+  fetchRustySalesChannels,
+  fetchRustyQuartiles,
+  fetchRustySegments,
+  downloadDailyFlashPdf,
+} from "../../../lib/api/rusty";
 
 // Dynamic imports for chart components to avoid SSR issues
 const SalesTrendChart = dynamic(() => import("./SalesTrendChart"), {
@@ -96,8 +75,26 @@ const VIEW_FILTERS: { value: ViewFilter; label: string }[] = [
   { value: "comp", label: "Comp-Only" },
 ];
 
+/** Convert a Date to UTC YYYY-MM-DD */
+function toYMDUtc(d: Date): string {
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/** Default "as of" date = today minus 2 days (UTC) */
+function defaultAsOfDate(): Date {
+  const now = new Date();
+  const utcMidnight = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+  utcMidnight.setUTCDate(utcMidnight.getUTCDate() - 2);
+  return utcMidnight;
+}
+
 export default function DailySalesDashboard() {
-  const [selectedDate] = useState<Date>(new Date(Date.now() - 86400000)); // Yesterday
+  const [selectedDate, setSelectedDate] = useState<Date>(defaultAsOfDate);
   const [viewFilter, setViewFilter] = useState<ViewFilter>("system");
   const [kpiTimeRange, setKpiTimeRange] = useState("1D");
   const [chartTimeRange, setChartTimeRange] = useState("1M");
@@ -115,9 +112,82 @@ export default function DailySalesDashboard() {
   const [accessibleBrands, setAccessibleBrands] = useState<string[]>([]);
   const [loadingBrands, setLoadingBrands] = useState(true);
 
-  // Use the shared withBase from client.ts (respects prod same-origin proxy)
+  // ── Live data state (KPIs + Purchase Activity) ──────────────────────────
+  const [liveKpis, setLiveKpis] = useState<KPIMetric[]>([]);
+  const [loadingKpis, setLoadingKpis] = useState(false);
+  const [kpiError, setKpiError] = useState<string | null>(null);
 
-  // Load accessible brands for this user
+  const [liveTrend, setLiveTrend] = useState<DailyDataPoint[]>([]);
+  const [loadingTrend, setLoadingTrend] = useState(false);
+  const [trendError, setTrendError] = useState<string | null>(null);
+
+  // ── Live data state (remaining widgets) ─────────────────────────────────
+  const [liveTimeHorizons, setLiveTimeHorizons] = useState<TimeHorizonData[]>(
+    [],
+  );
+  const [loadingTimeHorizons, setLoadingTimeHorizons] = useState(false);
+  const [timeHorizonsError, setTimeHorizonsError] = useState<string | null>(
+    null,
+  );
+
+  const [liveTopPerformers, setLiveTopPerformers] = useState<
+    StorePerformance[]
+  >([]);
+  const [liveBottomPerformers, setLiveBottomPerformers] = useState<
+    StorePerformance[]
+  >([]);
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+
+  const [liveSalesChannels, setLiveSalesChannels] = useState<
+    { channel: string; value: number; color: string }[]
+  >([]);
+  const [loadingSalesChannels, setLoadingSalesChannels] = useState(false);
+  const [salesChannelsError, setSalesChannelsError] = useState<string | null>(
+    null,
+  );
+
+  const [liveQuartiles, setLiveQuartiles] = useState<
+    { quartile: string; auv: number; delta: number }[]
+  >([]);
+  const [loadingQuartiles, setLoadingQuartiles] = useState(false);
+  const [quartilesError, setQuartilesError] = useState<string | null>(null);
+
+  const [liveSegments, setLiveSegments] = useState<SegmentRow[]>([]);
+  const [loadingSegments, setLoadingSegments] = useState(false);
+  const [segmentsError, setSegmentsError] = useState<string | null>(null);
+
+  // PDF download state
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  // Derive storeIds for the Athena queries.
+  // When a specific store is selected → filter to just that store.
+  // When "All Stores" is selected → filter to ALL of the user's accessible
+  // stores so we never query data the user shouldn't see.
+  const selectedStoreIds: number[] | undefined = useMemo(() => {
+    if (selectedStores.length > 0) {
+      // User picked a specific store from the dropdown
+      const ids = selectedStores
+        .map((key) => parseInt(key, 10))
+        .filter((n) => !isNaN(n) && n > 0);
+      return ids.length > 0 ? ids : undefined;
+    }
+
+    // "All Stores" — scope to every store the user has access to
+    if (stores.length > 0) {
+      const ids = stores
+        .filter((s) => s.brand_key === "rusty_taco")
+        .map((s) => parseInt(s.store_key, 10))
+        .filter((n) => !isNaN(n) && n > 0);
+      return ids.length > 0 ? ids : undefined;
+    }
+
+    return undefined; // stores haven't loaded yet
+  }, [selectedStores, stores]);
+
+  const asOf = useMemo(() => toYMDUtc(selectedDate), [selectedDate]);
+
+  // ── Load accessible brands ──────────────────────────────────────────────
   useEffect(() => {
     (async () => {
       try {
@@ -131,7 +201,6 @@ export default function DailySalesDashboard() {
         const brands = Array.isArray(data?.brands) ? data.brands : [];
         setAccessibleBrands(brands);
 
-        // If user only has one brand, force it (and keep UI simple)
         if (brands.length === 1) {
           setSelectedBrandFilter(brands[0] as any);
         }
@@ -144,12 +213,11 @@ export default function DailySalesDashboard() {
     })();
   }, []);
 
-  // Load stores whenever brand selection changes
+  // ── Load stores whenever brand selection changes ────────────────────────
   useEffect(() => {
     const selectedBrand = getSelectedBrand();
     if (!selectedBrand) return;
 
-    // Option 2: only allow user to choose from brands returned by backend
     const effectiveBrandKeys =
       selectedBrandFilter === "both"
         ? accessibleBrands
@@ -176,6 +244,60 @@ export default function DailySalesDashboard() {
     })();
   }, [selectedBrandFilter, accessibleBrands]);
 
+  // ── Fetch KPIs from backend ─────────────────────────────────────────────
+  useEffect(() => {
+    // Wait until we know the user's accessible stores before querying
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingKpis(true);
+        setKpiError(null);
+        const resp = await fetchRustyKpis({
+          asOf,
+          range: kpiTimeRange,
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) setLiveKpis(resp.kpis);
+      } catch (err: any) {
+        console.error("[KPI fetch]", err);
+        if (!cancelled) setKpiError(err.message ?? "Failed to load KPIs");
+      } finally {
+        if (!cancelled) setLoadingKpis(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores]);
+
+  // ── Fetch daily trend from backend ──────────────────────────────────────
+  useEffect(() => {
+    // Wait until we know the user's accessible stores before querying
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingTrend(true);
+        setTrendError(null);
+        const resp = await fetchRustyDailyTrend({
+          asOf,
+          range: chartTimeRange,
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) setLiveTrend(resp.dailyTrend);
+      } catch (err: any) {
+        console.error("[Trend fetch]", err);
+        if (!cancelled) setTrendError(err.message ?? "Failed to load trend");
+      } finally {
+        if (!cancelled) setLoadingTrend(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, chartTimeRange, selectedStoreIds, loadingStores]);
+
   const formattedDate = selectedDate.toLocaleDateString("en-US", {
     weekday: "long",
     year: "numeric",
@@ -183,49 +305,141 @@ export default function DailySalesDashboard() {
     day: "numeric",
   });
 
-  // Get all data based on view filter
-  const currentDailyTrendData = useMemo(
-    () => getDailyTrendData(viewFilter),
-    [viewFilter],
-  );
+  // ── Fetch time horizons (PTD/QTD/YTD) from backend ─────────────────────
+  useEffect(() => {
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingTimeHorizons(true);
+        setTimeHorizonsError(null);
+        const resp = await fetchRustyTimeHorizons({
+          asOf,
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) setLiveTimeHorizons(resp.timeHorizons);
+      } catch (err: any) {
+        console.error("[TimeHorizons fetch]", err);
+        if (!cancelled)
+          setTimeHorizonsError(err.message ?? "Failed to load time horizons");
+      } finally {
+        if (!cancelled) setLoadingTimeHorizons(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, selectedStoreIds, loadingStores]);
 
-  // Filter chart data based on selected time range
-  const filteredChartData = useMemo(
-    () => filterDataByTimeRange(currentDailyTrendData, chartTimeRange),
-    [currentDailyTrendData, chartTimeRange],
-  );
+  // ── Fetch leaderboard from backend ──────────────────────────────────────
+  useEffect(() => {
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingLeaderboard(true);
+        setLeaderboardError(null);
+        const resp = await fetchRustyLeaderboard({
+          asOf,
+          range: leaderboardTimeRange,
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) {
+          setLiveTopPerformers(resp.topPerformers);
+          setLiveBottomPerformers(resp.bottomPerformers);
+        }
+      } catch (err: any) {
+        console.error("[Leaderboard fetch]", err);
+        if (!cancelled)
+          setLeaderboardError(err.message ?? "Failed to load leaderboard");
+      } finally {
+        if (!cancelled) setLoadingLeaderboard(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, leaderboardTimeRange, selectedStoreIds, loadingStores]);
 
-  // Get KPI metrics based on view filter and time range
-  const currentKpiMetrics = useMemo(
-    () => getKpiMetrics(viewFilter, kpiTimeRange),
-    [viewFilter, kpiTimeRange],
-  );
+  // ── Fetch sales channels from backend ───────────────────────────────────
+  useEffect(() => {
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingSalesChannels(true);
+        setSalesChannelsError(null);
+        const resp = await fetchRustySalesChannels({
+          asOf,
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) setLiveSalesChannels(resp.salesChannels);
+      } catch (err: any) {
+        console.error("[SalesChannels fetch]", err);
+        if (!cancelled)
+          setSalesChannelsError(err.message ?? "Failed to load sales channels");
+      } finally {
+        if (!cancelled) setLoadingSalesChannels(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, selectedStoreIds, loadingStores]);
 
-  // Get other data based on view filter
-  const currentTimeHorizonData = useMemo(
-    () => getTimeHorizonData(viewFilter),
-    [viewFilter],
-  );
+  // ── Fetch quartiles from backend ────────────────────────────────────────
+  useEffect(() => {
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingQuartiles(true);
+        setQuartilesError(null);
+        const resp = await fetchRustyQuartiles({
+          asOf,
+          range: leaderboardTimeRange, // same range as leaderboard
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) setLiveQuartiles(resp.quartiles);
+      } catch (err: any) {
+        console.error("[Quartiles fetch]", err);
+        if (!cancelled)
+          setQuartilesError(err.message ?? "Failed to load quartiles");
+      } finally {
+        if (!cancelled) setLoadingQuartiles(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, leaderboardTimeRange, selectedStoreIds, loadingStores]);
 
-  const currentSegmentData = useMemo(
-    () => getSegmentData(viewFilter),
-    [viewFilter],
-  );
-
-  const currentTopPerformers = useMemo(
-    () => getTopPerformers(viewFilter),
-    [viewFilter],
-  );
-
-  const currentBottomPerformers = useMemo(
-    () => getBottomPerformers(viewFilter),
-    [viewFilter],
-  );
-
-  const currentQuartileData = useMemo(
-    () => getQuartileData(viewFilter),
-    [viewFilter],
-  );
+  // ── Fetch segments from backend ─────────────────────────────────────────
+  useEffect(() => {
+    if (loadingStores || !selectedStoreIds) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingSegments(true);
+        setSegmentsError(null);
+        const resp = await fetchRustySegments({
+          asOf,
+          range: kpiTimeRange,
+          storeIds: selectedStoreIds,
+        });
+        if (!cancelled) setLiveSegments(resp.segments);
+      } catch (err: any) {
+        console.error("[Segments fetch]", err);
+        if (!cancelled)
+          setSegmentsError(err.message ?? "Failed to load segments");
+      } finally {
+        if (!cancelled) setLoadingSegments(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores]);
 
   const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
 
@@ -237,7 +451,23 @@ export default function DailySalesDashboard() {
       <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
         <div>
           <h1 className="page-title fw-semibold fs-20 mb-1">Main Dashboard</h1>
-          <p className="text-muted fs-13 mb-0">{formattedDate}</p>
+          <div className="d-flex align-items-center gap-2 mt-1">
+            <span className="text-muted fs-13">{formattedDate}</span>
+            <Form.Control
+              type="date"
+              size="sm"
+              value={toYMDUtc(selectedDate)}
+              max={toYMDUtc(defaultAsOfDate())}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) return;
+                const [y, m, d] = val.split("-").map(Number);
+                setSelectedDate(new Date(y, m - 1, d));
+              }}
+              style={{ width: "150px" }}
+              className="border-opacity-50"
+            />
+          </div>
         </div>
 
         <div className="d-flex align-items-center gap-3 flex-wrap">
@@ -304,6 +534,41 @@ export default function DailySalesDashboard() {
               </option>
             ))}
           </Form.Select>
+
+          {/* Download Daily Flash PDF */}
+          <Button
+            size="sm"
+            variant="outline-primary"
+            disabled={downloadingPdf}
+            onClick={async () => {
+              try {
+                setDownloadingPdf(true);
+                await downloadDailyFlashPdf({
+                  asOf,
+                  storeIds: selectedStoreIds,
+                });
+              } catch (err: any) {
+                console.error("[PDF download]", err);
+                alert(
+                  "Failed to generate PDF: " + (err.message ?? "Unknown error"),
+                );
+              } finally {
+                setDownloadingPdf(false);
+              }
+            }}
+          >
+            {downloadingPdf ? (
+              <>
+                <Spinner animation="border" size="sm" className="me-1" />
+                Generating…
+              </>
+            ) : (
+              <>
+                <i className="ri-file-pdf-2-line me-1"></i>
+                Daily Flash
+              </>
+            )}
+          </Button>
         </div>
       </div>
 
@@ -324,64 +589,230 @@ export default function DailySalesDashboard() {
           ))}
         </ButtonGroup>
       </div>
-      <Row className="mb-4">
-        {currentKpiMetrics.map((metric, idx) => (
-          <Col key={idx} xl={3} lg={6} className="mb-3 mb-xl-0">
-            <KPICard metric={metric} />
-          </Col>
-        ))}
-      </Row>
+
+      {/* KPI Cards — live from backend */}
+      {kpiError ? (
+        <div className="alert alert-danger mb-4" role="alert">
+          <i className="ri-error-warning-line me-2"></i>
+          Failed to load KPIs: {kpiError}
+        </div>
+      ) : loadingKpis && liveKpis.length === 0 ? (
+        <Row className="mb-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Col key={i} xl={3} lg={6} className="mb-3 mb-xl-0">
+              <Card className="custom-card kpi-card">
+                <Card.Body
+                  className="p-4 d-flex justify-content-center align-items-center"
+                  style={{ minHeight: 120 }}
+                >
+                  <Spinner
+                    animation="border"
+                    size="sm"
+                    className="text-muted"
+                  />
+                </Card.Body>
+              </Card>
+            </Col>
+          ))}
+        </Row>
+      ) : (
+        <Row className="mb-4">
+          {liveKpis.map((metric, idx) => (
+            <Col key={idx} xl={3} lg={6} className="mb-3 mb-xl-0">
+              <KPICard metric={metric} />
+            </Col>
+          ))}
+        </Row>
+      )}
 
       {/* Main Content Grid */}
       <Row>
         {/* Left Column - Charts & Tables */}
         <Col xl={9}>
-          {/* Sales Trend Chart */}
+          {/* Sales Trend Chart — live from backend */}
           <Row className="mb-4">
             <Col xs={12}>
-              <SalesTrendChart
-                data={filteredChartData}
-                timeRange={chartTimeRange}
-                onTimeRangeChange={setChartTimeRange}
-              />
+              {trendError ? (
+                <Card className="custom-card">
+                  <Card.Body>
+                    <div className="alert alert-danger mb-0" role="alert">
+                      <i className="ri-error-warning-line me-2"></i>
+                      Failed to load trend: {trendError}
+                    </div>
+                  </Card.Body>
+                </Card>
+              ) : loadingTrend && liveTrend.length === 0 ? (
+                <Card className="custom-card">
+                  <Card.Header className="d-flex justify-content-between align-items-center">
+                    <Card.Title className="mb-0">Purchase Activity</Card.Title>
+                  </Card.Header>
+                  <Card.Body
+                    className="d-flex justify-content-center align-items-center"
+                    style={{ height: 350 }}
+                  >
+                    <Spinner animation="border" className="text-muted" />
+                  </Card.Body>
+                </Card>
+              ) : (
+                <SalesTrendChart
+                  data={liveTrend}
+                  timeRange={chartTimeRange}
+                  onTimeRangeChange={setChartTimeRange}
+                />
+              )}
             </Col>
           </Row>
 
-          {/* Leaderboards Row */}
+          {/* Leaderboards Row — live from backend */}
           <Row className="mb-4">
             <Col xs={12}>
-              <Leaderboard
-                topPerformers={currentTopPerformers}
-                bottomPerformers={currentBottomPerformers}
-                timeRange={leaderboardTimeRange}
-                onTimeRangeChange={setLeaderboardTimeRange}
-              />
+              {leaderboardError ? (
+                <div className="alert alert-danger" role="alert">
+                  <i className="ri-error-warning-line me-2"></i>
+                  Failed to load leaderboard: {leaderboardError}
+                </div>
+              ) : loadingLeaderboard && liveTopPerformers.length === 0 ? (
+                <Card className="custom-card">
+                  <Card.Body
+                    className="d-flex justify-content-center align-items-center"
+                    style={{ height: 200 }}
+                  >
+                    <Spinner animation="border" className="text-muted" />
+                  </Card.Body>
+                </Card>
+              ) : (
+                <Leaderboard
+                  topPerformers={liveTopPerformers}
+                  bottomPerformers={liveBottomPerformers}
+                  timeRange={leaderboardTimeRange}
+                  onTimeRangeChange={setLeaderboardTimeRange}
+                />
+              )}
             </Col>
           </Row>
 
-          {/* Segment Table */}
+          {/* Segment Table — live from backend */}
           <Row className="mb-4">
             <Col xs={12}>
-              <SegmentTable data={currentSegmentData} />
+              {segmentsError ? (
+                <div className="alert alert-danger" role="alert">
+                  <i className="ri-error-warning-line me-2"></i>
+                  Failed to load segments: {segmentsError}
+                </div>
+              ) : loadingSegments && liveSegments.length === 0 ? (
+                <Card className="custom-card">
+                  <Card.Body
+                    className="d-flex justify-content-center align-items-center"
+                    style={{ height: 150 }}
+                  >
+                    <Spinner animation="border" className="text-muted" />
+                  </Card.Body>
+                </Card>
+              ) : (
+                <SegmentTable data={liveSegments} />
+              )}
             </Col>
           </Row>
         </Col>
 
         {/* Right Sidebar */}
         <Col xl={3}>
-          {/* Time Horizon Grid */}
+          {/* Time Horizon Grid — live from backend */}
           <div className="mb-4">
-            <TimeHorizonGrid data={currentTimeHorizonData} />
+            {timeHorizonsError ? (
+              <Card className="custom-card">
+                <Card.Body>
+                  <div className="alert alert-danger mb-0" role="alert">
+                    <i className="ri-error-warning-line me-2"></i>
+                    Failed to load time horizons: {timeHorizonsError}
+                  </div>
+                </Card.Body>
+              </Card>
+            ) : loadingTimeHorizons && liveTimeHorizons.length === 0 ? (
+              <Card className="custom-card">
+                <Card.Header>
+                  <Card.Title className="mb-0">
+                    Time Horizon Comparison
+                  </Card.Title>
+                </Card.Header>
+                <Card.Body
+                  className="d-flex justify-content-center align-items-center"
+                  style={{ height: 120 }}
+                >
+                  <Spinner
+                    animation="border"
+                    size="sm"
+                    className="text-muted"
+                  />
+                </Card.Body>
+              </Card>
+            ) : (
+              <TimeHorizonGrid data={liveTimeHorizons} />
+            )}
           </div>
 
-          {/* Sales Channel Chart */}
+          {/* Sales Channel Chart — live from backend */}
           <div className="mb-4">
-            <SalesChannelChart />
+            {salesChannelsError ? (
+              <Card className="custom-card">
+                <Card.Body>
+                  <div className="alert alert-danger mb-0" role="alert">
+                    <i className="ri-error-warning-line me-2"></i>
+                    Failed to load sales channels: {salesChannelsError}
+                  </div>
+                </Card.Body>
+              </Card>
+            ) : loadingSalesChannels && liveSalesChannels.length === 0 ? (
+              <Card className="custom-card">
+                <Card.Header>
+                  <Card.Title className="mb-0">Sales Channel</Card.Title>
+                </Card.Header>
+                <Card.Body
+                  className="d-flex justify-content-center align-items-center"
+                  style={{ height: 280 }}
+                >
+                  <Spinner
+                    animation="border"
+                    size="sm"
+                    className="text-muted"
+                  />
+                </Card.Body>
+              </Card>
+            ) : (
+              <SalesChannelChart data={liveSalesChannels} />
+            )}
           </div>
 
-          {/* Quartile Table */}
+          {/* Quartile Table — live from backend */}
           <div className="mb-4">
-            <QuartileTable data={currentQuartileData} />
+            {quartilesError ? (
+              <Card className="custom-card">
+                <Card.Body>
+                  <div className="alert alert-danger mb-0" role="alert">
+                    <i className="ri-error-warning-line me-2"></i>
+                    Failed to load quartiles: {quartilesError}
+                  </div>
+                </Card.Body>
+              </Card>
+            ) : loadingQuartiles && liveQuartiles.length === 0 ? (
+              <Card className="custom-card">
+                <Card.Header>
+                  <Card.Title className="mb-0">AUV by Quartile</Card.Title>
+                </Card.Header>
+                <Card.Body
+                  className="d-flex justify-content-center align-items-center"
+                  style={{ height: 120 }}
+                >
+                  <Spinner
+                    animation="border"
+                    size="sm"
+                    className="text-muted"
+                  />
+                </Card.Body>
+              </Card>
+            ) : (
+              <QuartileTable data={liveQuartiles} />
+            )}
           </div>
         </Col>
       </Row>

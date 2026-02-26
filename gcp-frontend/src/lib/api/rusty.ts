@@ -1,0 +1,261 @@
+/**
+ * Frontend API client for Rusty Taco endpoints.
+ *
+ * All functions use the shared withBase() helper so they respect
+ * NEXT_PUBLIC_API_BASE_URL in dev and same-origin proxy in prod.
+ */
+import { withBase } from "./client";
+import type {
+  KPIMetric,
+  DailyDataPoint,
+  TimeHorizonData,
+  StorePerformance,
+  SegmentRow,
+} from "../../features/dailySales/types";
+
+// ── response shapes from the backend ────────────────────────────────────────
+
+interface RustyDashboardResponse {
+  brand: "rusty_taco";
+  asOf: string;
+  kpis: KPIMetric[];
+  dailyTrend: DailyDataPoint[];
+  timeHorizons: TimeHorizonData[];
+  topPerformers: StorePerformance[];
+  bottomPerformers: StorePerformance[];
+  salesChannels: { channel: string; value: number; color: string }[];
+  quartiles: { quartile: string; auv: number; delta: number }[];
+}
+
+interface RustyKpisResponse {
+  brand: "rusty_taco";
+  asOf: string;
+  range: string;
+  kpis: KPIMetric[];
+}
+
+interface RustyDailyTrendResponse {
+  brand: "rusty_taco";
+  asOf: string;
+  range: string;
+  dailyTrend: DailyDataPoint[];
+}
+
+interface RustyTimeHorizonsResponse {
+  brand: "rusty_taco";
+  asOf: string;
+  timeHorizons: TimeHorizonData[];
+}
+
+interface RustyLeaderboardResponse {
+  brand: "rusty_taco";
+  asOf: string;
+  range: string;
+  topPerformers: StorePerformance[];
+  bottomPerformers: StorePerformance[];
+}
+
+interface RustySalesChannelsResponse {
+  brand: "rusty_taco";
+  asOf: string;
+  salesChannels: { channel: string; value: number; color: string }[];
+}
+
+interface RustyStore {
+  storeId: string;
+  storeIdNum: number;
+  storeName: string;
+}
+
+interface RustyStoresResponse {
+  brand: "rusty_taco";
+  stores: RustyStore[];
+}
+
+interface RustyQuartilesResponse {
+  brand: "rusty_taco";
+  asOf: string;
+  range: string;
+  quartiles: { quartile: string; auv: number; delta: number }[];
+}
+
+interface RustySegmentsResponse {
+  brand: "rusty_taco";
+  asOf: string;
+  range: string;
+  segments: SegmentRow[];
+}
+
+// ── helpers ─────────────────────────────────────────────────────────────────
+
+function qs(params: Record<string, string | number | undefined>): string {
+  const entries = Object.entries(params).filter(([, v]) => v !== undefined);
+  if (entries.length === 0) return "";
+  return (
+    "?" +
+    entries.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&")
+  );
+}
+
+async function get<T>(url: string): Promise<T> {
+  const res = await fetch(withBase(url), { credentials: "include" });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`GET ${url} → ${res.status}: ${text || res.statusText}`);
+  }
+  return (await res.json()) as T;
+}
+
+// ── public API ──────────────────────────────────────────────────────────────
+
+/**
+ * Fetch the full Rusty Taco dashboard in one shot.
+ */
+export async function fetchRustyDashboard(opts: {
+  asOf: string;
+  storeIds?: number[];
+  kpiRange?: string;
+  chartRange?: string;
+  leaderboardRange?: string;
+}): Promise<RustyDashboardResponse> {
+  const params: Record<string, string | undefined> = {
+    asOf: opts.asOf,
+    storeIds: opts.storeIds?.join(","),
+    kpiRange: opts.kpiRange,
+    chartRange: opts.chartRange,
+    leaderboardRange: opts.leaderboardRange,
+  };
+  return get<RustyDashboardResponse>(`/api/rusty/dashboard${qs(params)}`);
+}
+
+/**
+ * Fetch only KPIs (for time-range toggle without reloading everything).
+ */
+export async function fetchRustyKpis(opts: {
+  asOf: string;
+  range?: string;
+  storeIds?: number[];
+}): Promise<RustyKpisResponse> {
+  return get<RustyKpisResponse>(
+    `/api/rusty/kpis${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+  );
+}
+
+/**
+ * Fetch daily trend data (for chart time-range toggle).
+ */
+export async function fetchRustyDailyTrend(opts: {
+  asOf: string;
+  range?: string;
+  storeIds?: number[];
+}): Promise<RustyDailyTrendResponse> {
+  return get<RustyDailyTrendResponse>(
+    `/api/rusty/daily-trend${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+  );
+}
+
+/**
+ * Fetch PTD / QTD / YTD time horizons.
+ */
+export async function fetchRustyTimeHorizons(opts: {
+  asOf: string;
+  storeIds?: number[];
+}): Promise<RustyTimeHorizonsResponse> {
+  return get<RustyTimeHorizonsResponse>(
+    `/api/rusty/time-horizons${qs({ asOf: opts.asOf, storeIds: opts.storeIds?.join(",") })}`,
+  );
+}
+
+/**
+ * Fetch leaderboard (top/bottom performers).
+ */
+export async function fetchRustyLeaderboard(opts: {
+  asOf: string;
+  range?: string;
+  storeIds?: number[];
+}): Promise<RustyLeaderboardResponse> {
+  return get<RustyLeaderboardResponse>(
+    `/api/rusty/leaderboard${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+  );
+}
+
+/**
+ * Fetch sales channel breakdown.
+ */
+export async function fetchRustySalesChannels(opts: {
+  asOf: string;
+  storeIds?: number[];
+}): Promise<RustySalesChannelsResponse> {
+  return get<RustySalesChannelsResponse>(
+    `/api/rusty/sales-channels${qs({ asOf: opts.asOf, storeIds: opts.storeIds?.join(",") })}`,
+  );
+}
+
+/**
+ * Fetch distinct Rusty Taco stores (from Athena data).
+ */
+export async function fetchRustyStores(opts: {
+  asOf: string;
+}): Promise<RustyStore[]> {
+  const resp = await get<RustyStoresResponse>(
+    `/api/rusty/stores${qs({ asOf: opts.asOf })}`,
+  );
+  return resp.stores;
+}
+
+/**
+ * Fetch AUV quartile breakdown.
+ */
+export async function fetchRustyQuartiles(opts: {
+  asOf: string;
+  range?: string;
+  storeIds?: number[];
+}): Promise<RustyQuartilesResponse> {
+  return get<RustyQuartilesResponse>(
+    `/api/rusty/quartiles${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+  );
+}
+
+/**
+ * Fetch segment breakdown (by order type / channel).
+ */
+export async function fetchRustySegments(opts: {
+  asOf: string;
+  range?: string;
+  storeIds?: number[];
+}): Promise<RustySegmentsResponse> {
+  return get<RustySegmentsResponse>(
+    `/api/rusty/segments${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+  );
+}
+
+/**
+ * Download the Daily Sales Flash PDF report.
+ * Triggers a browser file download.
+ */
+export async function downloadDailyFlashPdf(opts: {
+  asOf: string;
+  storeIds?: number[];
+}): Promise<void> {
+  const url = withBase(
+    `/api/reports/daily-flash${qs({ asOf: opts.asOf, storeIds: opts.storeIds?.join(",") })}`,
+  );
+  const res = await fetch(url, { credentials: "include" });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(
+      `GET /api/reports/daily-flash → ${res.status}: ${text || res.statusText}`,
+    );
+  }
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download =
+    res.headers.get("content-disposition")?.match(/filename="(.+)"/)?.[1] ??
+    `Rusty_Taco_Daily_Flash_${opts.asOf ?? "report"}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(blobUrl);
+}
