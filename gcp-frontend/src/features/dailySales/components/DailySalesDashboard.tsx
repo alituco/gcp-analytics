@@ -29,6 +29,15 @@ import type {
 import { fetchStores, type Store } from "../../../lib/api/stores";
 import { getSelectedBrand } from "../../../lib/auth/brandSelection";
 import {
+  fetchDunnKpis,
+  fetchDunnDailyTrend,
+  fetchDunnTimeHorizons,
+  fetchDunnLeaderboard,
+  fetchDunnSalesChannels,
+  fetchDunnQuartiles,
+  fetchDunnSegments,
+} from "../../../lib/api/dunn";
+import {
   fetchRustyKpis,
   fetchRustyDailyTrend,
   fetchRustyTimeHorizons,
@@ -102,8 +111,8 @@ export default function DailySalesDashboard() {
 
   // Brand/store filtering state
   const [selectedBrandFilter, setSelectedBrandFilter] = useState<
-    "rusty_taco" | "dunn_brothers" | "both"
-  >("both");
+    "rusty_taco" | "dunn_brothers"
+  >("dunn_brothers");
 
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
@@ -176,16 +185,17 @@ export default function DailySalesDashboard() {
     // "All Stores" — scope to every store the user has access to
     if (stores.length > 0) {
       const ids = stores
-        .filter((s) => s.brand_key === "rusty_taco")
+        .filter((s) => s.brand_key === selectedBrandFilter)
         .map((s) => parseInt(s.store_key, 10))
         .filter((n) => !isNaN(n) && n > 0);
       return ids.length > 0 ? ids : undefined;
     }
 
     return undefined; // stores haven't loaded yet
-  }, [selectedStores, stores]);
+  }, [selectedStores, stores, selectedBrandFilter]);
 
   const asOf = useMemo(() => toYMDUtc(selectedDate), [selectedDate]);
+  const isDunn = selectedBrandFilter === "dunn_brothers";
 
   // ── Load accessible brands ──────────────────────────────────────────────
   useEffect(() => {
@@ -201,8 +211,13 @@ export default function DailySalesDashboard() {
         const brands = Array.isArray(data?.brands) ? data.brands : [];
         setAccessibleBrands(brands);
 
-        if (brands.length === 1) {
-          setSelectedBrandFilter(brands[0] as any);
+        if (brands.length > 0) {
+          const preferred = brands.includes("dunn_brothers")
+            ? "dunn_brothers"
+            : brands[0];
+          setSelectedBrandFilter((prev) =>
+            brands.includes(prev) ? prev : (preferred as any),
+          );
         }
       } catch (err) {
         console.error("Failed to load accessible brands:", err);
@@ -218,10 +233,9 @@ export default function DailySalesDashboard() {
     const selectedBrand = getSelectedBrand();
     if (!selectedBrand) return;
 
-    const effectiveBrandKeys =
-      selectedBrandFilter === "both"
-        ? accessibleBrands
-        : [selectedBrandFilter].filter((b) => accessibleBrands.includes(b));
+    const effectiveBrandKeys = [selectedBrandFilter].filter((b) =>
+      accessibleBrands.includes(b),
+    );
 
     if (effectiveBrandKeys.length === 0) {
       setStores([]);
@@ -253,11 +267,17 @@ export default function DailySalesDashboard() {
       try {
         setLoadingKpis(true);
         setKpiError(null);
-        const resp = await fetchRustyKpis({
-          asOf,
-          range: kpiTimeRange,
-          storeIds: selectedStoreIds,
-        });
+        const resp = isDunn
+          ? await fetchDunnKpis({
+              asOf,
+              range: kpiTimeRange,
+              storeIds: selectedStoreIds,
+            })
+          : await fetchRustyKpis({
+              asOf,
+              range: kpiTimeRange,
+              storeIds: selectedStoreIds,
+            });
         if (!cancelled) setLiveKpis(resp.kpis);
       } catch (err: any) {
         console.error("[KPI fetch]", err);
@@ -269,7 +289,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores]);
+  }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores, isDunn]);
 
   // ── Fetch daily trend from backend ──────────────────────────────────────
   useEffect(() => {
@@ -280,11 +300,17 @@ export default function DailySalesDashboard() {
       try {
         setLoadingTrend(true);
         setTrendError(null);
-        const resp = await fetchRustyDailyTrend({
-          asOf,
-          range: chartTimeRange,
-          storeIds: selectedStoreIds,
-        });
+        const resp = isDunn
+          ? await fetchDunnDailyTrend({
+              asOf,
+              range: chartTimeRange,
+              storeIds: selectedStoreIds,
+            })
+          : await fetchRustyDailyTrend({
+              asOf,
+              range: chartTimeRange,
+              storeIds: selectedStoreIds,
+            });
         if (!cancelled) setLiveTrend(resp.dailyTrend);
       } catch (err: any) {
         console.error("[Trend fetch]", err);
@@ -296,7 +322,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, chartTimeRange, selectedStoreIds, loadingStores]);
+  }, [asOf, chartTimeRange, selectedStoreIds, loadingStores, isDunn]);
 
   const formattedDate = selectedDate.toLocaleDateString("en-US", {
     weekday: "long",
@@ -313,10 +339,15 @@ export default function DailySalesDashboard() {
       try {
         setLoadingTimeHorizons(true);
         setTimeHorizonsError(null);
-        const resp = await fetchRustyTimeHorizons({
-          asOf,
-          storeIds: selectedStoreIds,
-        });
+        const resp = isDunn
+          ? await fetchDunnTimeHorizons({
+              asOf,
+              storeIds: selectedStoreIds,
+            })
+          : await fetchRustyTimeHorizons({
+              asOf,
+              storeIds: selectedStoreIds,
+            });
         if (!cancelled) setLiveTimeHorizons(resp.timeHorizons);
       } catch (err: any) {
         console.error("[TimeHorizons fetch]", err);
@@ -329,7 +360,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, selectedStoreIds, loadingStores]);
+  }, [asOf, selectedStoreIds, loadingStores, isDunn]);
 
   // ── Fetch leaderboard from backend ──────────────────────────────────────
   useEffect(() => {
@@ -339,11 +370,17 @@ export default function DailySalesDashboard() {
       try {
         setLoadingLeaderboard(true);
         setLeaderboardError(null);
-        const resp = await fetchRustyLeaderboard({
-          asOf,
-          range: leaderboardTimeRange,
-          storeIds: selectedStoreIds,
-        });
+        const resp = isDunn
+          ? await fetchDunnLeaderboard({
+              asOf,
+              range: leaderboardTimeRange,
+              storeIds: selectedStoreIds,
+            })
+          : await fetchRustyLeaderboard({
+              asOf,
+              range: leaderboardTimeRange,
+              storeIds: selectedStoreIds,
+            });
         if (!cancelled) {
           setLiveTopPerformers(resp.topPerformers);
           setLiveBottomPerformers(resp.bottomPerformers);
@@ -359,7 +396,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, leaderboardTimeRange, selectedStoreIds, loadingStores]);
+  }, [asOf, leaderboardTimeRange, selectedStoreIds, loadingStores, isDunn]);
 
   // ── Fetch sales channels from backend ───────────────────────────────────
   useEffect(() => {
@@ -369,10 +406,15 @@ export default function DailySalesDashboard() {
       try {
         setLoadingSalesChannels(true);
         setSalesChannelsError(null);
-        const resp = await fetchRustySalesChannels({
-          asOf,
-          storeIds: selectedStoreIds,
-        });
+        const resp = isDunn
+          ? await fetchDunnSalesChannels({
+              asOf,
+              storeIds: selectedStoreIds,
+            })
+          : await fetchRustySalesChannels({
+              asOf,
+              storeIds: selectedStoreIds,
+            });
         if (!cancelled) setLiveSalesChannels(resp.salesChannels);
       } catch (err: any) {
         console.error("[SalesChannels fetch]", err);
@@ -385,7 +427,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, selectedStoreIds, loadingStores]);
+  }, [asOf, selectedStoreIds, loadingStores, isDunn]);
 
   // ── Fetch quartiles from backend ────────────────────────────────────────
   useEffect(() => {
@@ -395,11 +437,17 @@ export default function DailySalesDashboard() {
       try {
         setLoadingQuartiles(true);
         setQuartilesError(null);
-        const resp = await fetchRustyQuartiles({
-          asOf,
-          range: leaderboardTimeRange, // same range as leaderboard
-          storeIds: selectedStoreIds,
-        });
+        const resp = isDunn
+          ? await fetchDunnQuartiles({
+              asOf,
+              range: leaderboardTimeRange, // same range as leaderboard
+              storeIds: selectedStoreIds,
+            })
+          : await fetchRustyQuartiles({
+              asOf,
+              range: leaderboardTimeRange, // same range as leaderboard
+              storeIds: selectedStoreIds,
+            });
         if (!cancelled) setLiveQuartiles(resp.quartiles);
       } catch (err: any) {
         console.error("[Quartiles fetch]", err);
@@ -412,7 +460,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, leaderboardTimeRange, selectedStoreIds, loadingStores]);
+  }, [asOf, leaderboardTimeRange, selectedStoreIds, loadingStores, isDunn]);
 
   // ── Fetch segments from backend ─────────────────────────────────────────
   useEffect(() => {
@@ -422,11 +470,17 @@ export default function DailySalesDashboard() {
       try {
         setLoadingSegments(true);
         setSegmentsError(null);
-        const resp = await fetchRustySegments({
-          asOf,
-          range: kpiTimeRange,
-          storeIds: selectedStoreIds,
-        });
+        const resp = isDunn
+          ? await fetchDunnSegments({
+              asOf,
+              range: kpiTimeRange,
+              storeIds: selectedStoreIds,
+            })
+          : await fetchRustySegments({
+              asOf,
+              range: kpiTimeRange,
+              storeIds: selectedStoreIds,
+            });
         if (!cancelled) setLiveSegments(resp.segments);
       } catch (err: any) {
         console.error("[Segments fetch]", err);
@@ -439,7 +493,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores]);
+  }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores, isDunn]);
 
   const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
 
@@ -492,12 +546,11 @@ export default function DailySalesDashboard() {
               value={selectedBrandFilter}
               onChange={(e) =>
                 setSelectedBrandFilter(
-                  e.target.value as "rusty_taco" | "dunn_brothers" | "both",
+                  e.target.value as "rusty_taco" | "dunn_brothers",
                 )
               }
               style={{ width: "200px" }}
             >
-              <option value="both">Both Restaurants</option>
               {accessibleBrands.includes("rusty_taco") && (
                 <option value="rusty_taco">Rusty Taco</option>
               )}
@@ -536,39 +589,42 @@ export default function DailySalesDashboard() {
           </Form.Select>
 
           {/* Download Daily Flash PDF */}
-          <Button
-            size="sm"
-            variant="outline-primary"
-            disabled={downloadingPdf}
-            onClick={async () => {
-              try {
-                setDownloadingPdf(true);
-                await downloadDailyFlashPdf({
-                  asOf,
-                  storeIds: selectedStoreIds,
-                });
-              } catch (err: any) {
-                console.error("[PDF download]", err);
-                alert(
-                  "Failed to generate PDF: " + (err.message ?? "Unknown error"),
-                );
-              } finally {
-                setDownloadingPdf(false);
-              }
-            }}
-          >
-            {downloadingPdf ? (
-              <>
-                <Spinner animation="border" size="sm" className="me-1" />
-                Generating…
-              </>
-            ) : (
-              <>
-                <i className="ri-file-pdf-2-line me-1"></i>
-                Daily Flash
-              </>
-            )}
-          </Button>
+          {!isDunn ? (
+            <Button
+              size="sm"
+              variant="outline-primary"
+              disabled={downloadingPdf}
+              onClick={async () => {
+                try {
+                  setDownloadingPdf(true);
+                  await downloadDailyFlashPdf({
+                    asOf,
+                    storeIds: selectedStoreIds,
+                  });
+                } catch (err: any) {
+                  console.error("[PDF download]", err);
+                  alert(
+                    "Failed to generate PDF: " +
+                      (err.message ?? "Unknown error"),
+                  );
+                } finally {
+                  setDownloadingPdf(false);
+                }
+              }}
+            >
+              {downloadingPdf ? (
+                <>
+                  <Spinner animation="border" size="sm" className="me-1" />
+                  Generating…
+                </>
+              ) : (
+                <>
+                  <i className="ri-file-pdf-2-line me-1"></i>
+                  Daily Flash
+                </>
+              )}
+            </Button>
+          ) : null}
         </div>
       </div>
 
