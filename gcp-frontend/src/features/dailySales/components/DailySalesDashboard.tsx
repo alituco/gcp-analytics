@@ -92,13 +92,13 @@ function toYMDUtc(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-/** Default "as of" date = today minus 2 days (UTC) */
+/** Default "as of" date = today minus 1 day (UTC) */
 function defaultAsOfDate(): Date {
   const now = new Date();
   const utcMidnight = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
   );
-  utcMidnight.setUTCDate(utcMidnight.getUTCDate() - 2);
+  utcMidnight.setUTCDate(utcMidnight.getUTCDate() - 1);
   return utcMidnight;
 }
 
