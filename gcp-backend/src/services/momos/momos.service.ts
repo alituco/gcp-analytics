@@ -50,8 +50,8 @@ function cacheTtlMs(): number {
   return ttlSeconds * 1000;
 }
 
-function isCacheValid(): cache is CacheEntry {
-  return !!cache && Date.now() < cache.expiresAt;
+function isCacheValid(entry: CacheEntry | null): entry is CacheEntry {
+  return !!entry && Date.now() < entry.expiresAt;
 }
 
 function parseStoreId(outletName: string | undefined | null): number | null {
@@ -241,7 +241,7 @@ async function refreshCache(): Promise<CacheEntry> {
 }
 
 export async function getMomosRatingsMap(): Promise<Map<number, MomosRating>> {
-  if (isCacheValid()) return cache.ratings;
+  if (isCacheValid(cache)) return cache.ratings;
 
   if (!inflight) {
     inflight = refreshCache()
