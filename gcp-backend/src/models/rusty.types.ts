@@ -71,6 +71,9 @@ export interface StorePerformanceResponse {
   sales: number;
   customerServiceRating: number;
   rankChange: number;
+  reviewCount?: number;
+  reviewPeriodStart?: string;
+  reviewPeriodEnd?: string;
 }
 
 /** Sales channel donut slice */

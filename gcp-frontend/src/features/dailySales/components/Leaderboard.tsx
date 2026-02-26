@@ -1,5 +1,13 @@
 import React from "react";
-import { Card, ButtonGroup, Button, Row, Col } from "react-bootstrap";
+import {
+  Card,
+  ButtonGroup,
+  Button,
+  Row,
+  Col,
+  OverlayTrigger,
+  Tooltip,
+} from "react-bootstrap";
 import type { StorePerformance } from "../types";
 
 interface LeaderboardProps {
@@ -63,10 +71,27 @@ function RankChange({ change }: RankChangeProps) {
 
 interface CustomerServiceRatingProps {
   rating: number;
+  reviewCount?: number;
+  reviewPeriodStart?: string;
+  reviewPeriodEnd?: string;
 }
 
-function CustomerServiceRating({ rating }: CustomerServiceRatingProps) {
-  return (
+function CustomerServiceRating({
+  rating,
+  reviewCount,
+  reviewPeriodStart,
+  reviewPeriodEnd,
+}: CustomerServiceRatingProps) {
+  const hasReviews = (reviewCount ?? 0) > 0;
+  const period =
+    reviewPeriodStart && reviewPeriodEnd
+      ? `${reviewPeriodStart} → ${reviewPeriodEnd}`
+      : "Last 30 days";
+  const tooltipText = hasReviews
+    ? `Rating: ${rating.toFixed(1)}\nReviews: ${reviewCount}\nPeriod: ${period}`
+    : `No reviews in last 30 days\nPeriod: ${period}`;
+
+  const content = (
     <div
       className="d-flex align-items-center text-muted"
       style={{
@@ -84,8 +109,23 @@ function CustomerServiceRating({ rating }: CustomerServiceRatingProps) {
           alignItems: "center",
         }}
       ></i>
-      <span style={{ lineHeight: 1 }}>{rating.toFixed(1)}</span>
+      <span style={{ lineHeight: 1 }}>
+        {hasReviews ? rating.toFixed(1) : "No reviews"}
+      </span>
     </div>
+  );
+
+  return (
+    <OverlayTrigger
+      placement="top"
+      overlay={
+        <Tooltip id="momos-rating-tooltip" style={{ whiteSpace: "pre-line" }}>
+          {tooltipText}
+        </Tooltip>
+      }
+    >
+      <span>{content}</span>
+    </OverlayTrigger>
   );
 }
 
@@ -140,7 +180,12 @@ function StoreList({ title, stores, isTop }: StoreListProps) {
                   className="d-flex align-items-center"
                   style={{ gap: "16px" }}
                 >
-                  <CustomerServiceRating rating={store.customerServiceRating} />
+                  <CustomerServiceRating
+                    rating={store.customerServiceRating}
+                    reviewCount={store.reviewCount}
+                    reviewPeriodStart={store.reviewPeriodStart}
+                    reviewPeriodEnd={store.reviewPeriodEnd}
+                  />
                   <div className="text-end" style={{ minWidth: "55px" }}>
                     <div className="fw-semibold fs-13">
                       {formatCurrency(store.sales)}
