@@ -112,7 +112,7 @@ export default function DailySalesDashboard() {
   // Brand/store filtering state
   const [selectedBrandFilter, setSelectedBrandFilter] = useState<
     "rusty_taco" | "dunn_brothers"
-  >("dunn_brothers");
+  >("rusty_taco");
 
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
@@ -223,8 +223,8 @@ export default function DailySalesDashboard() {
         setAccessibleBrands(brands);
 
         if (brands.length > 0) {
-          const preferred = brands.includes("dunn_brothers")
-            ? "dunn_brothers"
+          const preferred = brands.includes("rusty_taco")
+            ? "rusty_taco"
             : brands[0];
           setSelectedBrandFilter((prev) =>
             brands.includes(prev) ? prev : (preferred as any),
