@@ -26,7 +26,15 @@ function isYMD(s: string): boolean {
 /** Require explicit UTC YYYY-MM-DD (no defaults). */
 function requireAsOf(req: Request, res: Response): string | null {
   const raw = req.query.asOf;
-  const asOf = Array.isArray(raw) ? raw[0] : String(raw ?? "");
+  let asOf = "";
+  if (Array.isArray(raw)) {
+    const first = raw[0];
+    asOf = typeof first === "string" ? first : "";
+  } else if (typeof raw === "string") {
+    asOf = raw;
+  } else {
+    asOf = "";
+  }
   if (!asOf || !isYMD(asOf)) {
     res.status(400).json({ error: "asOf is required (YYYY-MM-DD)" });
     return null;
