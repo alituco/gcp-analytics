@@ -8,12 +8,7 @@
  * Columns: Mon–Sun (sales + %vsLY) | WTD + %vsLY | PTD + %vsLY | QTD + %vsLY | YTD + %vsLY
  */
 import PDFDocument from "pdfkit";
-import type {
-  DailyFlashReportData,
-  SummaryFlashRow,
-  StoreFlashRow,
-  DaySales,
-} from "../../models/report.types";
+import type { DailyFlashReportData, DaySales } from "../../models/report.types";
 
 // ── layout constants ────────────────────────────────────────────────────────
 
@@ -31,7 +26,6 @@ const PERIOD_PCT_W = 26; // ×4 = 104 → period pairs = 256
 // Total: 44 + 406 + 256 = 706  (fits in 764)
 
 const DAY_PAIR_W = DAY_SALES_W + DAY_PCT_W; // 58
-const PERIOD_PAIR_W = PERIOD_SALES_W + PERIOD_PCT_W; // 64
 
 // Row heights
 const HEADER_ROW_H = 11;
