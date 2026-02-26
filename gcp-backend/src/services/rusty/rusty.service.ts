@@ -14,6 +14,7 @@ import {
   distinctStoresSql,
 } from "../athena/queries/rusty.sql";
 import { getCachedDailyTotals } from "../athena/dailyTrendCache";
+import { getMomosRatingsMap } from "../momos/momos.service";
 
 import type {
   KpiResponse,
@@ -401,11 +402,12 @@ async function fetchLeaderboard(
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
 
-  const [curRows, lyRows] = await Promise.all([
+  const [curRows, lyRows, momosRatings] = await Promise.all([
     runAthenaQuery(storePeriodTotalsSql({ startDate, endDate, storeIds })),
     runAthenaQuery(
       storePeriodTotalsSql({ startDate: lyStart, endDate: lyEnd, storeIds }),
     ),
+    getMomosRatingsMap(),
   ]);
 
   // Build LY lookup by store_id_num
@@ -432,17 +434,24 @@ async function fetchLeaderboard(
     }))
     .sort((a, b) => b.compPct - a.compPct);
 
-  const toResponse = (
-    s: (typeof ranked)[number],
-  ): StorePerformanceResponse => ({
-    storeId: s.storeId,
-    storeName: s.storeName,
-    location: "", // no location data in the Athena table
-    compSalesPercent: s.compPct,
-    sales: c2d(s.netSalesCur),
-    customerServiceRating: 0, // not available in this data source
-    rankChange: 0, // would require comparing to a prior period's ranking
-  });
+  const toResponse = (s: (typeof ranked)[number]): StorePerformanceResponse => {
+    const storeIdNum = Number(s.storeId);
+    const rating = Number.isFinite(storeIdNum)
+      ? momosRatings.get(storeIdNum)
+      : undefined;
+    return {
+      storeId: s.storeId,
+      storeName: s.storeName,
+      location: "", // no location data in the Athena table
+      compSalesPercent: s.compPct,
+      sales: c2d(s.netSalesCur),
+      customerServiceRating: rating?.rating ?? 0,
+      rankChange: 0, // would require comparing to a prior period's ranking
+      reviewCount: rating?.reviewCount ?? 0,
+      reviewPeriodStart: rating?.periodStart,
+      reviewPeriodEnd: rating?.periodEnd,
+    };
+  };
 
   const top = ranked.slice(0, 5).map(toResponse);
   const bottom = ranked.slice(-5).reverse().map(toResponse);

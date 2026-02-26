@@ -44,4 +44,7 @@ export interface StorePerformance {
   sales: number;
   customerServiceRating: number; // 1-5 scale
   rankChange: number; // positive = moved up, negative = moved down
+  reviewCount?: number;
+  reviewPeriodStart?: string;
+  reviewPeriodEnd?: string;
 }
