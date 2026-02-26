@@ -106,8 +106,8 @@ export default function DailySalesDashboard() {
   const [selectedDate, setSelectedDate] = useState<Date>(defaultAsOfDate);
   const [viewFilter, setViewFilter] = useState<ViewFilter>("system");
   const [kpiTimeRange, setKpiTimeRange] = useState("1D");
-  const [chartTimeRange, setChartTimeRange] = useState("1M");
-  const [leaderboardTimeRange, setLeaderboardTimeRange] = useState("1M");
+  const [chartTimeRange, setChartTimeRange] = useState("1W");
+  const [leaderboardTimeRange, setLeaderboardTimeRange] = useState("1W");
 
   // Brand/store filtering state
   const [selectedBrandFilter, setSelectedBrandFilter] = useState<

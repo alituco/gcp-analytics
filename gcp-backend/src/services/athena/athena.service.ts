@@ -29,10 +29,54 @@ const ATHENA_OUTPUT =
   process.env.ATHENA_OUTPUT_LOCATION ??
   "s3://gcp-lake-dev/athena-query-results/";
 const ATHENA_WORKGROUP = process.env.ATHENA_WORKGROUP ?? "primary";
+const ATHENA_CACHE_TTL_SECONDS = Number(
+  process.env.ATHENA_CACHE_TTL_SECONDS ?? "300",
+);
+const ATHENA_CACHE_MAX_ENTRIES = Number(
+  process.env.ATHENA_CACHE_MAX_ENTRIES ?? "200",
+);
 
 const INITIAL_POLL_MS = 200; // start polling fast
 const MAX_POLL_MS = 2000; // cap backoff at 2s
 const TIMEOUT_MS = 120_000; // hard timeout — 2 min
+
+type CacheEntry = {
+  expiresAt: number;
+  value: Record<string, string | null>[];
+};
+
+const queryCache = new Map<string, CacheEntry>();
+
+function getCached(sql: string): Record<string, string | null>[] | null {
+  if (
+    !Number.isFinite(ATHENA_CACHE_TTL_SECONDS) ||
+    ATHENA_CACHE_TTL_SECONDS <= 0
+  )
+    return null;
+  const entry = queryCache.get(sql);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    queryCache.delete(sql);
+    return null;
+  }
+  return entry.value;
+}
+
+function setCached(sql: string, value: Record<string, string | null>[]) {
+  if (
+    !Number.isFinite(ATHENA_CACHE_TTL_SECONDS) ||
+    ATHENA_CACHE_TTL_SECONDS <= 0
+  )
+    return;
+  queryCache.set(sql, {
+    expiresAt: Date.now() + ATHENA_CACHE_TTL_SECONDS * 1000,
+    value,
+  });
+  if (queryCache.size > ATHENA_CACHE_MAX_ENTRIES) {
+    const oldestKey = queryCache.keys().next().value as string | undefined;
+    if (oldestKey) queryCache.delete(oldestKey);
+  }
+}
 
 // ── public API ──────────────────────────────────────────────────────────────
 
@@ -45,6 +89,8 @@ const TIMEOUT_MS = 120_000; // hard timeout — 2 min
 export async function runAthenaQuery(
   sql: string,
 ): Promise<Record<string, string | null>[]> {
+  const cached = getCached(sql);
+  if (cached) return cached;
   // 1. Start the query
   // When the workgroup has Managed Query Results enabled, passing
   // ResultConfiguration causes an InvalidRequestException. Only set it
@@ -133,6 +179,7 @@ export async function runAthenaQuery(
     nextToken = page.NextToken;
   } while (nextToken);
 
+  setCached(sql, allRows);
   return allRows;
 }
 
