@@ -119,6 +119,22 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
 
   y += 8;
 
+  // ── Section 1b: Comp Summary ────────────────────────────────────────────
+  y = drawSectionLabel(doc, "COMP SUMMARY", y);
+  y = drawSummaryHeader(doc, data.dayHeaders, y);
+  for (const row of data.compSummary) {
+    const bg =
+      row.label === "Corporate"
+        ? CORP_BG
+        : row.label === "Total"
+          ? TOTAL_BG
+          : undefined;
+    const bold = row.label === "Total";
+    y = drawSummaryRow(doc, row.label, row, y, bg, bold);
+  }
+
+  y += 8;
+
   // ── Section 2: Store Detail ─────────────────────────────────────────────
   y = drawSectionLabel(doc, "STORE DETAIL", y);
   y = drawStoreHeader(doc, data.dayHeaders, y);

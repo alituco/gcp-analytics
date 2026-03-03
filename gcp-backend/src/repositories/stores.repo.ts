@@ -52,6 +52,7 @@ export type DbBrandStoreMetadata = {
   display_name: string;
   owner_franchisee_id: number;
   franchisee_name: string | null;
+  comp: boolean;
 };
 
 export async function getBrandStoreDisplayNames(
@@ -78,7 +79,8 @@ export async function getBrandStoreMetadata(
       s.store_key,
       s.display_name,
       s.owner_franchisee_id,
-      f.name AS franchisee_name
+      f.name AS franchisee_name,
+      s.comp
     FROM stores s
     LEFT JOIN franchisees f
       ON f.id = s.owner_franchisee_id

@@ -48,6 +48,8 @@ export interface DailyFlashReportData {
   dayDates: string[];
   /** Section 1: Corporate / Franchise / Total summary rows */
   summary: SummaryFlashRow[];
+  /** Section 1b: Comp-only summary rows */
+  compSummary: SummaryFlashRow[];
   /** Section 2: Per-store detail rows */
   stores: StoreFlashRow[];
   /** Corporate store ID for reference */

@@ -283,12 +283,17 @@ export async function buildDailyFlashData(
     {
       storeName: string;
       franchiseeName?: string;
+      comp: boolean;
     }
   >();
   for (const s of brandStores) {
     const cleanName = sanitizeStoreDisplayName(s.display_name, s.store_key);
     const cleanFranchisee = s.franchisee_name?.trim() || undefined;
-    const meta = { storeName: cleanName, franchiseeName: cleanFranchisee };
+    const meta = {
+      storeName: cleanName,
+      franchiseeName: cleanFranchisee,
+      comp: s.comp ?? true,
+    };
     storeMetaByKey.set(s.store_key.trim(), meta);
     storeMetaByKey.set(normalizeStoreKey(s.store_key), meta);
   }
@@ -379,6 +384,16 @@ export async function buildDailyFlashData(
     };
   });
 
+  const isCompStore = (sid: number): boolean => {
+    const storeId = storeIdLookup.get(sid) ?? String(sid);
+    const meta =
+      storeMetaByKey.get(storeId.trim()) ??
+      storeMetaByKey.get(normalizeStoreKey(storeId)) ??
+      storeMetaByKey.get(String(sid));
+    // Default true to match DB default for legacy/missing mappings.
+    return meta?.comp ?? true;
+  };
+
   // ── Build summary rows (Section 1) ─────────────────────────────────────
 
   function aggregateRows(filter: (sid: number) => boolean): {
@@ -443,11 +458,23 @@ export async function buildDailyFlashData(
   const corpAgg = aggregateRows((sid) => sid === CORPORATE_STORE_ID);
   const franAgg = aggregateRows((sid) => sid !== CORPORATE_STORE_ID);
   const totalAgg = aggregateRows(() => true);
+  const compFranAgg = aggregateRows(
+    (sid) => sid !== CORPORATE_STORE_ID && isCompStore(sid),
+  );
+  const compTotalAgg = aggregateRows(
+    (sid) => sid === CORPORATE_STORE_ID || isCompStore(sid),
+  );
 
   const summary: SummaryFlashRow[] = [
     { label: "Corporate", ...corpAgg },
     { label: "Franchise", ...franAgg },
     { label: "Total", ...totalAgg },
+  ];
+
+  const compSummary: SummaryFlashRow[] = [
+    { label: "Corporate", ...corpAgg },
+    { label: "Franchise", ...compFranAgg },
+    { label: "Total", ...compTotalAgg },
   ];
 
   // ── Build header labels ─────────────────────────────────────────────────
@@ -466,6 +493,7 @@ export async function buildDailyFlashData(
     dayHeaders,
     dayDates,
     summary,
+    compSummary,
     stores: storeRows,
     corporateStoreId: CORPORATE_STORE_ID,
   };
