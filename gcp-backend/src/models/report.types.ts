@@ -14,6 +14,9 @@ export interface DaySales {
 export interface StoreFlashRow {
   storeId: string;
   storeIdNum: number;
+  storeName?: string;
+  franchiseeName?: string;
+  storeDisplayLabel?: string;
   label: string; // "Corporate" or "Franchise"
   /** One entry per day of the week (Mon→Sun). Null = no data yet (future day) */
   days: (DaySales | null)[];

@@ -41,3 +41,51 @@ export async function getUserAccessibleStores(
 
   return rows;
 }
+
+export type DbBrandStoreDisplayName = {
+  store_key: string;
+  display_name: string;
+};
+
+export type DbBrandStoreMetadata = {
+  store_key: string;
+  display_name: string;
+  owner_franchisee_id: number;
+  franchisee_name: string | null;
+};
+
+export async function getBrandStoreDisplayNames(
+  brandKey: string,
+): Promise<DbBrandStoreDisplayName[]> {
+  const { rows } = await pool.query<DbBrandStoreDisplayName>(
+    `
+    SELECT store_key, display_name
+    FROM stores
+    WHERE brand_key = $1
+      AND is_active = true
+    `,
+    [brandKey],
+  );
+  return rows;
+}
+
+export async function getBrandStoreMetadata(
+  brandKey: string,
+): Promise<DbBrandStoreMetadata[]> {
+  const { rows } = await pool.query<DbBrandStoreMetadata>(
+    `
+    SELECT
+      s.store_key,
+      s.display_name,
+      s.owner_franchisee_id,
+      f.name AS franchisee_name
+    FROM stores s
+    LEFT JOIN franchisees f
+      ON f.id = s.owner_franchisee_id
+    WHERE s.brand_key = $1
+      AND s.is_active = true
+    `,
+    [brandKey],
+  );
+  return rows;
+}
