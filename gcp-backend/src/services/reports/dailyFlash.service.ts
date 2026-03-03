@@ -9,6 +9,8 @@ import {
   storeDailyTotalsSql,
   storePeriodTotalsSql,
 } from "../athena/queries/rusty.sql";
+import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
+import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 
 import type {
   DailyFlashReportData,
@@ -21,6 +23,7 @@ import type {
 
 /** Store 536 is the sole corporate location */
 const CORPORATE_STORE_ID = 536;
+const RUSTY_TACO_BRAND_KEY = "rusty_taco";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -64,26 +67,58 @@ function weekSunday(monday: string): string {
   return toYMD(d);
 }
 
-/** First day of the month containing `ymd` */
-function monthStart(ymd: string): string {
-  return ymd.slice(0, 8) + "01";
-}
-
-/** First day of the quarter containing `ymd` */
-function quarterStart(ymd: string): string {
-  const m = parseInt(ymd.slice(5, 7), 10);
-  const qm = Math.floor((m - 1) / 3) * 3 + 1;
-  return ymd.slice(0, 5) + String(qm).padStart(2, "0") + "-01";
-}
-
-/** First day of the year containing `ymd` */
-function yearStart(ymd: string): string {
-  return ymd.slice(0, 5) + "01-01";
-}
-
 function formatShortDate(ymd: string): string {
   const [y, m, d] = ymd.split("-");
   return `${parseInt(m)}/${parseInt(d)}/${y}`;
+}
+
+function normalizeStoreKey(v: string): string {
+  const digits = v.replace(/\D/g, "");
+  if (!digits) return v.trim();
+  return String(parseInt(digits, 10));
+}
+
+function escapeRegex(v: string): string {
+  return v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function sanitizeStoreDisplayName(name: string, storeKey: string): string {
+  let out = name.trim();
+
+  // Strip leading ID decorations like "(3959) " or "3959 - ".
+  out = out.replace(/^\s*\(?\d+\)?\s*(?:[-:]\s*)?/u, "");
+
+  // Strip trailing self-ID decorations like "#3959", "(3959)", "- 3959".
+  const normalizedKey = normalizeStoreKey(storeKey);
+  if (normalizedKey) {
+    const key = escapeRegex(normalizedKey);
+    out = out.replace(
+      new RegExp(
+        `\\s*(?:#\\s*${key}|\\(${key}\\)|[-:]\\s*${key}|${key})\\s*$`,
+        "u",
+      ),
+      "",
+    );
+  }
+
+  out = out.replace(/\s{2,}/g, " ").trim();
+  return out || name.trim();
+}
+
+function buildStoreDisplayLabel(
+  storeId: string,
+  franchiseeName?: string,
+  storeName?: string,
+): string {
+  const cleanFranchisee = franchiseeName?.trim();
+  const cleanStoreName = storeName?.trim();
+  if (cleanFranchisee && cleanStoreName) {
+    return `${storeId} | ${cleanFranchisee} | ${cleanStoreName}`;
+  }
+  if (cleanStoreName) {
+    return `${storeId} | ${cleanStoreName}`;
+  }
+  return storeId;
 }
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -94,6 +129,11 @@ export async function buildDailyFlashData(
   asOf: string,
   storeIds?: number[],
 ): Promise<DailyFlashReportData> {
+  const fiscalBounds = await getDailyFlashFiscalBounds(
+    RUSTY_TACO_BRAND_KEY,
+    asOf,
+  );
+
   const monday = weekMonday(asOf);
   const sunday = weekSunday(monday);
 
@@ -108,15 +148,17 @@ export async function buildDailyFlashData(
   // Prior year equivalents — 52 weeks back so day-of-week aligns
   const lyMonday = shiftWeeks(monday, -52);
   const lySunday = shiftWeeks(sunday, -52);
-  const lyAsOf = shiftWeeks(asOf, -52);
 
   // Period boundaries
-  const ptdStart = monthStart(asOf);
-  const qtdStart = quarterStart(asOf);
-  const ytdStart = yearStart(asOf);
-  const lyPtdStart = shiftWeeks(ptdStart, -52);
-  const lyQtdStart = shiftWeeks(qtdStart, -52);
-  const lyYtdStart = shiftWeeks(ytdStart, -52);
+  const ptdStart = fiscalBounds.ptd.startDate;
+  const lyPtdStart = fiscalBounds.lyPtd.startDate;
+  const lyPtdEnd = fiscalBounds.lyPtd.endDate;
+  const qtdStart = fiscalBounds.qtd.startDate;
+  const lyQtdStart = fiscalBounds.lyQtd.startDate;
+  const lyQtdEnd = fiscalBounds.lyQtd.endDate;
+  const ytdStart = fiscalBounds.ytd.startDate;
+  const lyYtdStart = fiscalBounds.lyYtd.startDate;
+  const lyYtdEnd = fiscalBounds.lyYtd.endDate;
 
   // ── Fire all Athena queries in parallel ─────────────────────────────────
   const [
@@ -148,7 +190,7 @@ export async function buildDailyFlashData(
     runAthenaQuery(
       storePeriodTotalsSql({
         startDate: lyPtdStart,
-        endDate: lyAsOf,
+        endDate: lyPtdEnd,
         storeIds,
       }),
     ),
@@ -159,7 +201,7 @@ export async function buildDailyFlashData(
     runAthenaQuery(
       storePeriodTotalsSql({
         startDate: lyQtdStart,
-        endDate: lyAsOf,
+        endDate: lyQtdEnd,
         storeIds,
       }),
     ),
@@ -170,7 +212,7 @@ export async function buildDailyFlashData(
     runAthenaQuery(
       storePeriodTotalsSql({
         startDate: lyYtdStart,
-        endDate: lyAsOf,
+        endDate: lyYtdEnd,
         storeIds,
       }),
     ),
@@ -235,6 +277,27 @@ export async function buildDailyFlashData(
     }
   }
 
+  const brandStores = await getBrandStoreMetadata(RUSTY_TACO_BRAND_KEY);
+  const storeMetaByKey = new Map<
+    string,
+    {
+      storeName: string;
+      franchiseeName?: string;
+      comp: boolean;
+    }
+  >();
+  for (const s of brandStores) {
+    const cleanName = sanitizeStoreDisplayName(s.display_name, s.store_key);
+    const cleanFranchisee = s.franchisee_name?.trim() || undefined;
+    const meta = {
+      storeName: cleanName,
+      franchiseeName: cleanFranchisee,
+      comp: s.comp ?? true,
+    };
+    storeMetaByKey.set(s.store_key.trim(), meta);
+    storeMetaByKey.set(normalizeStoreKey(s.store_key), meta);
+  }
+
   // ── Helper: build DaySales for a store on a given day ───────────────────
 
   function dayCell(storeIdNum: number, dayYmd: string): DaySales | null {
@@ -293,10 +356,26 @@ export async function buildDailyFlashData(
 
   const storeRows: StoreFlashRow[] = sortedStoreIds.map((sid) => {
     const isCorp = sid === CORPORATE_STORE_ID;
+    const storeId = storeIdLookup.get(sid) ?? String(sid);
+    const meta =
+      storeMetaByKey.get(storeId.trim()) ??
+      storeMetaByKey.get(normalizeStoreKey(storeId)) ??
+      storeMetaByKey.get(String(sid));
+    const storeName = meta?.storeName;
+    const franchiseeName = meta?.franchiseeName;
+    const storeDisplayLabel = buildStoreDisplayLabel(
+      storeId,
+      franchiseeName,
+      storeName,
+    );
+
     return {
-      storeId: storeIdLookup.get(sid) ?? String(sid),
+      storeId,
       storeIdNum: sid,
-      label: isCorp ? "Corporate" : "Franchise",
+      storeName,
+      franchiseeName,
+      storeDisplayLabel,
+      label: franchiseeName ?? (isCorp ? "Corporate" : "Franchise"),
       days: weekDays.map((d) => dayCell(sid, d)),
       wtd: wtdCell(sid),
       ptd: periodCell(curPtd, lyPtd, sid),
@@ -304,6 +383,16 @@ export async function buildDailyFlashData(
       ytd: periodCell(curYtd, lyYtd, sid),
     };
   });
+
+  const isCompStore = (sid: number): boolean => {
+    const storeId = storeIdLookup.get(sid) ?? String(sid);
+    const meta =
+      storeMetaByKey.get(storeId.trim()) ??
+      storeMetaByKey.get(normalizeStoreKey(storeId)) ??
+      storeMetaByKey.get(String(sid));
+    // Default true to match DB default for legacy/missing mappings.
+    return meta?.comp ?? true;
+  };
 
   // ── Build summary rows (Section 1) ─────────────────────────────────────
 
@@ -369,11 +458,23 @@ export async function buildDailyFlashData(
   const corpAgg = aggregateRows((sid) => sid === CORPORATE_STORE_ID);
   const franAgg = aggregateRows((sid) => sid !== CORPORATE_STORE_ID);
   const totalAgg = aggregateRows(() => true);
+  const compFranAgg = aggregateRows(
+    (sid) => sid !== CORPORATE_STORE_ID && isCompStore(sid),
+  );
+  const compTotalAgg = aggregateRows(
+    (sid) => sid === CORPORATE_STORE_ID || isCompStore(sid),
+  );
 
   const summary: SummaryFlashRow[] = [
     { label: "Corporate", ...corpAgg },
     { label: "Franchise", ...franAgg },
     { label: "Total", ...totalAgg },
+  ];
+
+  const compSummary: SummaryFlashRow[] = [
+    { label: "Corporate", ...corpAgg },
+    { label: "Franchise", ...compFranAgg },
+    { label: "Total", ...compTotalAgg },
   ];
 
   // ── Build header labels ─────────────────────────────────────────────────
@@ -392,6 +493,7 @@ export async function buildDailyFlashData(
     dayHeaders,
     dayDates,
     summary,
+    compSummary,
     stores: storeRows,
     corporateStoreId: CORPORATE_STORE_ID,
   };

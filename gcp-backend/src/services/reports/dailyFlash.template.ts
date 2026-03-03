@@ -8,7 +8,11 @@
  * Columns: Mon–Sun (sales + %vsLY) | WTD + %vsLY | PTD + %vsLY | QTD + %vsLY | YTD + %vsLY
  */
 import PDFDocument from "pdfkit";
-import type { DailyFlashReportData, DaySales } from "../../models/report.types";
+import type {
+  DailyFlashReportData,
+  DaySales,
+  StoreFlashRow,
+} from "../../models/report.types";
 
 // ── layout constants ────────────────────────────────────────────────────────
 
@@ -17,13 +21,17 @@ const PAGE_H = 612; // landscape letter height (8.5 in × 72)
 const MARGIN = 14;
 const USABLE_W = PAGE_W - MARGIN * 2; // 764
 
-// Column widths — must fit: label + 7×(day+pct) + 4×(period+pct) ≤ 764
-const LABEL_COL_W = 44; //  44
-const DAY_SALES_W = 34; // ×7 = 238
-const DAY_PCT_W = 24; // ×7 = 168  → day pairs = 406
-const PERIOD_SALES_W = 38; // ×4 = 152
-const PERIOD_PCT_W = 26; // ×4 = 104 → period pairs = 256
-// Total: 44 + 406 + 256 = 706  (fits in 764)
+// Column widths — must fit: left cols + 7×(day+pct) + 4×(period+pct) = 764
+const STORE_ID_COL_W = 30;
+const ENTITY_COL_W = 62;
+const STORE_NAME_COL_W = 54;
+const LEFT_COLS_W = STORE_ID_COL_W + ENTITY_COL_W + STORE_NAME_COL_W; // 146
+
+const DAY_SALES_W = 32; // ×7 = 224
+const DAY_PCT_W = 22; // ×7 = 154  → day pairs = 378
+const PERIOD_SALES_W = 36; // ×4 = 144
+const PERIOD_PCT_W = 24; // ×4 = 96 → period pairs = 240
+// Total: 146 + 378 + 240 = 764
 
 const DAY_PAIR_W = DAY_SALES_W + DAY_PCT_W; // 58
 
@@ -34,7 +42,7 @@ const DATA_ROW_H = 10;
 // Fonts
 const FONT_SIZE_TITLE = 10;
 const FONT_SIZE_HEADER = 4.5;
-const FONT_SIZE_DATA = 4.5;
+const FONT_SIZE_DATA = 4.0;
 const FONT_SIZE_SECTION = 6;
 
 // Colors
@@ -97,7 +105,7 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
 
   // ── Section 1: Summary ──────────────────────────────────────────────────
   y = drawSectionLabel(doc, "SYSTEM SUMMARY", y);
-  y = drawTableHeader(doc, data.dayHeaders, y);
+  y = drawSummaryHeader(doc, data.dayHeaders, y);
   for (const row of data.summary) {
     const bg =
       row.label === "Corporate"
@@ -106,14 +114,30 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
           ? TOTAL_BG
           : undefined;
     const bold = row.label === "Total";
-    y = drawDataRow(doc, row.label, row, y, bg, bold);
+    y = drawSummaryRow(doc, row.label, row, y, bg, bold);
+  }
+
+  y += 8;
+
+  // ── Section 1b: Comp Summary ────────────────────────────────────────────
+  y = drawSectionLabel(doc, "COMP SUMMARY", y);
+  y = drawSummaryHeader(doc, data.dayHeaders, y);
+  for (const row of data.compSummary) {
+    const bg =
+      row.label === "Corporate"
+        ? CORP_BG
+        : row.label === "Total"
+          ? TOTAL_BG
+          : undefined;
+    const bold = row.label === "Total";
+    y = drawSummaryRow(doc, row.label, row, y, bg, bold);
   }
 
   y += 8;
 
   // ── Section 2: Store Detail ─────────────────────────────────────────────
   y = drawSectionLabel(doc, "STORE DETAIL", y);
-  y = drawTableHeader(doc, data.dayHeaders, y);
+  y = drawStoreHeader(doc, data.dayHeaders, y);
 
   for (let i = 0; i < data.stores.length; i++) {
     // Check if we need a new page
@@ -121,19 +145,18 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
       doc.addPage();
       y = MARGIN;
       y = drawSectionLabel(doc, "STORE DETAIL (continued)", y);
-      y = drawTableHeader(doc, data.dayHeaders, y);
+      y = drawStoreHeader(doc, data.dayHeaders, y);
     }
 
     const store = data.stores[i];
     const bg = i % 2 === 1 ? ALT_ROW_BG : undefined;
-    const label = store.storeId;
-    y = drawDataRow(doc, label, store, y, bg, false);
+    y = drawStoreRow(doc, store, y, bg);
   }
 }
 
 // ── table header ────────────────────────────────────────────────────────────
 
-function drawTableHeader(
+function drawSummaryHeader(
   doc: PDFKit.PDFDocument,
   dayHeaders: string[],
   y: number,
@@ -145,9 +168,8 @@ function drawTableHeader(
 
   let x = MARGIN;
 
-  // Label column
-  doc.text("", x + 1, y + 2, { width: LABEL_COL_W - 2 });
-  x += LABEL_COL_W;
+  doc.text("Entity", x + 1, y + 2, { width: LEFT_COLS_W - 2 });
+  x += LEFT_COLS_W;
 
   // Day columns
   for (const hdr of dayHeaders) {
@@ -174,6 +196,47 @@ function drawTableHeader(
   return y + HEADER_ROW_H;
 }
 
+function drawStoreHeader(
+  doc: PDFKit.PDFDocument,
+  dayHeaders: string[],
+  y: number,
+): number {
+  // Background
+  doc.rect(MARGIN, y, USABLE_W, HEADER_ROW_H).fill(HEADER_BG);
+
+  doc.font("Helvetica-Bold").fontSize(FONT_SIZE_HEADER).fillColor(HEADER_FG);
+
+  let x = MARGIN;
+  doc.text("Store ID", x + 1, y + 2, { width: STORE_ID_COL_W - 2 });
+  x += STORE_ID_COL_W;
+  doc.text("Entity", x + 1, y + 2, { width: ENTITY_COL_W - 2 });
+  x += ENTITY_COL_W;
+  doc.text("Store Name", x + 1, y + 2, { width: STORE_NAME_COL_W - 2 });
+  x += STORE_NAME_COL_W;
+
+  for (const hdr of dayHeaders) {
+    doc.text(hdr, x + 1, y + 2, { width: DAY_SALES_W - 2, align: "right" });
+    x += DAY_SALES_W;
+    doc.text("% LY", x + 1, y + 2, { width: DAY_PCT_W - 2, align: "right" });
+    x += DAY_PCT_W;
+  }
+
+  for (const label of ["WTD", "PTD", "QTD", "YTD"]) {
+    doc.text(label, x + 1, y + 2, {
+      width: PERIOD_SALES_W - 2,
+      align: "right",
+    });
+    x += PERIOD_SALES_W;
+    doc.text("% LY", x + 1, y + 2, {
+      width: PERIOD_PCT_W - 2,
+      align: "right",
+    });
+    x += PERIOD_PCT_W;
+  }
+
+  return y + HEADER_ROW_H;
+}
+
 // ── data row ────────────────────────────────────────────────────────────────
 
 interface RowData {
@@ -184,31 +247,31 @@ interface RowData {
   ytd: DaySales;
 }
 
-function drawDataRow(
+function truncateToWidth(
   doc: PDFKit.PDFDocument,
-  label: string,
-  row: RowData,
-  y: number,
-  bgColor?: string,
-  bold?: boolean,
-): number {
-  // Background
-  if (bgColor) {
-    doc.rect(MARGIN, y, USABLE_W, DATA_ROW_H).fill(bgColor);
+  text: string,
+  maxWidth: number,
+): string {
+  if (!text) return "";
+  if (doc.widthOfString(text) <= maxWidth) return text;
+  const ellipsis = "...";
+  const ellipsisWidth = doc.widthOfString(ellipsis);
+  if (ellipsisWidth >= maxWidth) return ellipsis;
+
+  let out = text;
+  while (out.length > 0 && doc.widthOfString(out) + ellipsisWidth > maxWidth) {
+    out = out.slice(0, -1);
   }
+  return out.length > 0 ? out + ellipsis : ellipsis;
+}
 
-  const fontName = bold ? "Helvetica-Bold" : "Helvetica";
-  doc.font(fontName).fontSize(FONT_SIZE_DATA);
-
-  let x = MARGIN;
-  const textY = y + 2;
-
-  // Label
-  doc.fillColor("#1a1a1a").text(label, x + 1, textY, {
-    width: LABEL_COL_W - 2,
-    lineBreak: false,
-  });
-  x += LABEL_COL_W;
+function drawMetricCells(
+  doc: PDFKit.PDFDocument,
+  row: RowData,
+  xStart: number,
+  textY: number,
+): void {
+  let x = xStart;
 
   // Day columns
   for (const cell of row.days) {
@@ -254,7 +317,90 @@ function drawDataRow(
       });
     x += PERIOD_PCT_W;
   }
+}
 
+function drawSummaryRow(
+  doc: PDFKit.PDFDocument,
+  label: string,
+  row: RowData,
+  y: number,
+  bgColor?: string,
+  bold?: boolean,
+): number {
+  // Background
+  if (bgColor) {
+    doc.rect(MARGIN, y, USABLE_W, DATA_ROW_H).fill(bgColor);
+  }
+
+  const fontName = bold ? "Helvetica-Bold" : "Helvetica";
+  doc.font(fontName).fontSize(FONT_SIZE_DATA);
+
+  let x = MARGIN;
+  const textY = y + 2;
+
+  const labelMaxWidth = LEFT_COLS_W - 2;
+  const fittedLabel = truncateToWidth(doc, label, labelMaxWidth);
+  doc.fillColor("#1a1a1a").text(fittedLabel, x + 1, textY, {
+    width: LEFT_COLS_W - 2,
+    lineBreak: false,
+  });
+  x += LEFT_COLS_W;
+
+  drawMetricCells(doc, row, x, textY);
+
+  return y + DATA_ROW_H;
+}
+
+function drawStoreRow(
+  doc: PDFKit.PDFDocument,
+  store: StoreFlashRow,
+  y: number,
+  bgColor?: string,
+): number {
+  if (bgColor) {
+    doc.rect(MARGIN, y, USABLE_W, DATA_ROW_H).fill(bgColor);
+  }
+
+  doc.font("Helvetica").fontSize(FONT_SIZE_DATA);
+
+  let x = MARGIN;
+  const textY = y + 2;
+
+  const storeIdText = truncateToWidth(
+    doc,
+    store.storeId ?? "",
+    STORE_ID_COL_W - 2,
+  );
+  const entityText = truncateToWidth(
+    doc,
+    store.franchiseeName ?? "",
+    ENTITY_COL_W - 2,
+  );
+  const storeNameText = truncateToWidth(
+    doc,
+    store.storeName ?? "",
+    STORE_NAME_COL_W - 2,
+  );
+
+  doc.fillColor("#1a1a1a").text(storeIdText, x + 1, textY, {
+    width: STORE_ID_COL_W - 2,
+    lineBreak: false,
+  });
+  x += STORE_ID_COL_W;
+
+  doc.fillColor("#1a1a1a").text(entityText, x + 1, textY, {
+    width: ENTITY_COL_W - 2,
+    lineBreak: false,
+  });
+  x += ENTITY_COL_W;
+
+  doc.fillColor("#1a1a1a").text(storeNameText, x + 1, textY, {
+    width: STORE_NAME_COL_W - 2,
+    lineBreak: false,
+  });
+  x += STORE_NAME_COL_W;
+
+  drawMetricCells(doc, store, x, textY);
   return y + DATA_ROW_H;
 }
 
@@ -277,20 +423,13 @@ function drawSectionLabel(
 
 function fmtDollar(v: number): string {
   if (v === 0) return "—";
-  // Use K suffix for values ≥ 100,000 to save space
-  if (Math.abs(v) >= 100000) {
-    return "$" + (v / 1000).toFixed(0) + "K";
-  }
-  if (Math.abs(v) >= 1000) {
-    return (
-      "$" +
-      v.toLocaleString("en-US", {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 0,
-      })
-    );
-  }
-  return "$" + v.toFixed(0);
+  return (
+    "$" +
+    v.toLocaleString("en-US", {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    })
+  );
 }
 
 function fmtPct(v: number): string {
