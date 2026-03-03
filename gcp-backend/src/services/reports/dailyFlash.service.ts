@@ -9,6 +9,7 @@ import {
   storeDailyTotalsSql,
   storePeriodTotalsSql,
 } from "../athena/queries/rusty.sql";
+import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
 
 import type {
   DailyFlashReportData,
@@ -21,6 +22,7 @@ import type {
 
 /** Store 536 is the sole corporate location */
 const CORPORATE_STORE_ID = 536;
+const RUSTY_TACO_BRAND_KEY = "rusty_taco";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -64,23 +66,6 @@ function weekSunday(monday: string): string {
   return toYMD(d);
 }
 
-/** First day of the month containing `ymd` */
-function monthStart(ymd: string): string {
-  return ymd.slice(0, 8) + "01";
-}
-
-/** First day of the quarter containing `ymd` */
-function quarterStart(ymd: string): string {
-  const m = parseInt(ymd.slice(5, 7), 10);
-  const qm = Math.floor((m - 1) / 3) * 3 + 1;
-  return ymd.slice(0, 5) + String(qm).padStart(2, "0") + "-01";
-}
-
-/** First day of the year containing `ymd` */
-function yearStart(ymd: string): string {
-  return ymd.slice(0, 5) + "01-01";
-}
-
 function formatShortDate(ymd: string): string {
   const [y, m, d] = ymd.split("-");
   return `${parseInt(m)}/${parseInt(d)}/${y}`;
@@ -94,6 +79,11 @@ export async function buildDailyFlashData(
   asOf: string,
   storeIds?: number[],
 ): Promise<DailyFlashReportData> {
+  const fiscalBounds = await getDailyFlashFiscalBounds(
+    RUSTY_TACO_BRAND_KEY,
+    asOf,
+  );
+
   const monday = weekMonday(asOf);
   const sunday = weekSunday(monday);
 
@@ -108,15 +98,17 @@ export async function buildDailyFlashData(
   // Prior year equivalents — 52 weeks back so day-of-week aligns
   const lyMonday = shiftWeeks(monday, -52);
   const lySunday = shiftWeeks(sunday, -52);
-  const lyAsOf = shiftWeeks(asOf, -52);
 
   // Period boundaries
-  const ptdStart = monthStart(asOf);
-  const qtdStart = quarterStart(asOf);
-  const ytdStart = yearStart(asOf);
-  const lyPtdStart = shiftWeeks(ptdStart, -52);
-  const lyQtdStart = shiftWeeks(qtdStart, -52);
-  const lyYtdStart = shiftWeeks(ytdStart, -52);
+  const ptdStart = fiscalBounds.ptd.startDate;
+  const lyPtdStart = fiscalBounds.lyPtd.startDate;
+  const lyPtdEnd = fiscalBounds.lyPtd.endDate;
+  const qtdStart = fiscalBounds.qtd.startDate;
+  const lyQtdStart = fiscalBounds.lyQtd.startDate;
+  const lyQtdEnd = fiscalBounds.lyQtd.endDate;
+  const ytdStart = fiscalBounds.ytd.startDate;
+  const lyYtdStart = fiscalBounds.lyYtd.startDate;
+  const lyYtdEnd = fiscalBounds.lyYtd.endDate;
 
   // ── Fire all Athena queries in parallel ─────────────────────────────────
   const [
@@ -148,7 +140,7 @@ export async function buildDailyFlashData(
     runAthenaQuery(
       storePeriodTotalsSql({
         startDate: lyPtdStart,
-        endDate: lyAsOf,
+        endDate: lyPtdEnd,
         storeIds,
       }),
     ),
@@ -159,7 +151,7 @@ export async function buildDailyFlashData(
     runAthenaQuery(
       storePeriodTotalsSql({
         startDate: lyQtdStart,
-        endDate: lyAsOf,
+        endDate: lyQtdEnd,
         storeIds,
       }),
     ),
@@ -170,7 +162,7 @@ export async function buildDailyFlashData(
     runAthenaQuery(
       storePeriodTotalsSql({
         startDate: lyYtdStart,
-        endDate: lyAsOf,
+        endDate: lyYtdEnd,
         storeIds,
       }),
     ),
