@@ -14,6 +14,9 @@ export interface DaySales {
 export interface StoreFlashRow {
   storeId: string;
   storeIdNum: number;
+  storeName?: string;
+  franchiseeName?: string;
+  storeDisplayLabel?: string;
   label: string; // "Corporate" or "Franchise"
   /** One entry per day of the week (Mon→Sun). Null = no data yet (future day) */
   days: (DaySales | null)[];
@@ -45,6 +48,8 @@ export interface DailyFlashReportData {
   dayDates: string[];
   /** Section 1: Corporate / Franchise / Total summary rows */
   summary: SummaryFlashRow[];
+  /** Section 1b: Comp-only summary rows */
+  compSummary: SummaryFlashRow[];
   /** Section 2: Per-store detail rows */
   stores: StoreFlashRow[];
   /** Corporate store ID for reference */
