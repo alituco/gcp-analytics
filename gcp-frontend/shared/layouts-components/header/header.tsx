@@ -647,10 +647,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
             {/* <!-- Start::header-element --> */}
             <div className="header-element">
               <div className="horizontal-logo">
-                <Link
-                  href="/components/dashboard/sales"
-                  className="header-logo"
-                >
+                <Link href="/app/analytics" className="header-logo">
                   <img
                     src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/desktop-logo.png`}
                     alt="logo"

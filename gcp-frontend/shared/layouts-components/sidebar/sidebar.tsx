@@ -746,7 +746,7 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
         onMouseLeave={() => Outhover()}
       >
         <div className="main-sidebar-header">
-          <Link href="/components/dashboard/sales" className="header-logo">
+          <Link href="/app/analytics" className="header-logo">
             <img
               src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/gcp_logo.png`}
               alt="logo"
