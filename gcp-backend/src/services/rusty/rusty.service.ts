@@ -1,18 +1,10 @@
 /**
  * Rusty Taco service layer.
  *
- * Queries Athena (via athena.service.ts + rusty.sql.ts) and shapes the raw
- * cent-based rows into the dollar-based JSON shapes the frontend expects.
+ * Reads from Postgres serving-layer tables and returns the same dashboard
+ * response shape the frontend currently expects.
  */
-import { runAthenaQuery } from "../athena/athena.service";
-import {
-  dailyTotalsSql,
-  periodTotalsSql,
-  storePeriodTotalsSql,
-  salesByChannelSql,
-  segmentByChannelSql,
-  distinctStoresSql,
-} from "../athena/queries/rusty.sql";
+import { pool } from "../../config/db";
 import { getCachedDailyTotals } from "../athena/dailyTrendCache";
 import { getMomosRatingsMap } from "../momos/momos.service";
 
@@ -26,6 +18,8 @@ import type {
   SegmentResponse,
   RustyDashboardResponse,
 } from "../../models/rusty.types";
+
+const BRAND_KEY = "rusty_taco";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -45,6 +39,11 @@ function num(v: string | number | null | undefined): number {
 function pctChange(cur: number, prev: number): number {
   if (prev === 0) return cur === 0 ? 0 : 100;
   return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
+}
+
+function storeIdsParam(storeIds?: number[]): number[] | null {
+  if (!storeIds || storeIds.length === 0) return null;
+  return [...new Set(storeIds.filter((n) => Number.isFinite(n) && n > 0))];
 }
 
 // ── date math (UTC-safe) ────────────────────────────────────────────────────
@@ -105,6 +104,160 @@ function resolveRange(
     default:
       return { startDate: addDays(endDate, -29), endDate };
   }
+}
+
+// ── sql helpers ─────────────────────────────────────────────────────────────
+
+function periodAggSql() {
+  return `
+SELECT
+  COALESCE(SUM(d.check_count), 0)       AS check_count,
+  COALESCE(SUM(d.guest_count), 0)       AS guest_count,
+  COALESCE(SUM(d.net_sales_cents), 0)   AS net_sales_cents,
+  COALESCE(SUM(d.gross_sales_cents), 0) AS gross_sales_cents,
+  COALESCE(SUM(d.taxes_cents), 0)       AS taxes_cents,
+  COALESCE(SUM(d.total_cents), 0)       AS total_cents,
+  COALESCE(SUM(d.tips_cents), 0)        AS tips_cents,
+  COALESCE(SUM(d.discounts_cents), 0)   AS discounts_cents
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+  `.trim();
+}
+
+function dailyAggSql() {
+  return `
+SELECT
+  d.business_date::text                AS busi_date,
+  COALESCE(SUM(d.net_sales_cents), 0)  AS net_sales_cents,
+  COALESCE(SUM(d.check_count), 0)      AS check_count
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY d.business_date
+ORDER BY d.business_date ASC
+  `.trim();
+}
+
+function storePeriodAggSql() {
+  return `
+SELECT
+  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id,
+  COALESCE(
+    NULLIF(s.display_name, ''),
+    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
+  ) AS store_name,
+  COALESCE(SUM(d.net_sales_cents), 0) AS net_sales_cents
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY 1, 2
+ORDER BY net_sales_cents DESC
+  `.trim();
+}
+
+function channelAggSql() {
+  return `
+SELECT
+  COALESCE(NULLIF(d.order_type, ''), 'Unknown') AS order_type,
+  COALESCE(SUM(d.check_count), 0)               AS check_count,
+  COALESCE(SUM(d.net_sales_cents), 0)           AS net_sales_cents,
+  COALESCE(SUM(d.guest_count), 0)               AS guest_count,
+  COALESCE(SUM(d.gross_sales_cents), 0)         AS gross_sales_cents
+FROM serving.fact_store_day_channel d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY COALESCE(NULLIF(d.order_type, ''), 'Unknown')
+ORDER BY net_sales_cents DESC
+  `.trim();
+}
+
+async function queryPeriodAgg(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+) {
+  const { rows } = await pool.query(periodAggSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return rows[0] ?? {};
+}
+
+async function queryDailyAgg(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+) {
+  const { rows } = await pool.query(dailyAggSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return rows as Array<Record<string, string | number | null>>;
+}
+
+async function queryStorePeriodAgg(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+) {
+  const { rows } = await pool.query(storePeriodAggSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return rows as Array<Record<string, string | number | null>>;
+}
+
+async function queryChannelAgg(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+) {
+  const { rows } = await pool.query(channelAggSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return rows as Array<Record<string, string | number | null>>;
 }
 
 // ── public: full dashboard endpoint ─────────────────────────────────────────
@@ -223,12 +376,30 @@ export async function getRustySegments(
 export async function getRustyStores(asOf: string) {
   // Look back 90 days from asOf to find stores with data
   const startDate = addDays(asOf, -90);
-  const sql = distinctStoresSql({ startDate, endDate: asOf });
-  const rows = await runAthenaQuery(sql);
+  const sql = `
+SELECT DISTINCT
+  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id,
+  CASE
+    WHEN s.store_key ~ '^[0-9]+$'
+      THEN COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
+    ELSE NULL
+  END AS store_id_num,
+  COALESCE(
+    NULLIF(s.display_name, ''),
+    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
+  ) AS store_name
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+ORDER BY store_id_num ASC NULLS LAST, store_id ASC
+  `.trim();
+  const { rows } = await pool.query(sql, [BRAND_KEY, startDate, asOf]);
   return rows.map((r) => ({
-    storeId: r.store_id ?? "",
-    storeIdNum: num(r.store_id_num),
-    storeName: r.store_name ?? r.store_id ?? "",
+    storeId: (r.store_id as string | null) ?? "",
+    storeIdNum: num(r.store_id_num as string | number | null),
+    storeName:
+      (r.store_name as string | null) ?? (r.store_id as string | null) ?? "",
   }));
 }
 
@@ -245,22 +416,17 @@ async function fetchKpis(
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
 
-  const [curRows, lyRows] = await Promise.all([
-    runAthenaQuery(periodTotalsSql({ startDate, endDate, storeIds })),
-    runAthenaQuery(
-      periodTotalsSql({ startDate: lyStart, endDate: lyEnd, storeIds }),
-    ),
+  const [cur, ly] = await Promise.all([
+    queryPeriodAgg(startDate, endDate, storeIds),
+    queryPeriodAgg(lyStart, lyEnd, storeIds),
   ]);
 
-  const cur = curRows[0] ?? {};
-  const ly = lyRows[0] ?? {};
-
-  const netSales = c2d(num(cur.net_sales_cents));
-  const lyNetSales = c2d(num(ly.net_sales_cents));
-  const traffic = num(cur.check_count);
-  const lyTraffic = num(ly.check_count);
-  const checkCount = num(cur.check_count);
-  const lyCheckCount = num(ly.check_count);
+  const netSales = c2d(num(cur.net_sales_cents as string | number | null));
+  const lyNetSales = c2d(num(ly.net_sales_cents as string | number | null));
+  const traffic = num(cur.check_count as string | number | null);
+  const lyTraffic = num(ly.check_count as string | number | null);
+  const checkCount = num(cur.check_count as string | number | null);
+  const lyCheckCount = num(ly.check_count as string | number | null);
   const avgCheck = checkCount > 0 ? netSales / checkCount : 0;
   const lyAvgCheck = lyCheckCount > 0 ? lyNetSales / lyCheckCount : 0;
 
@@ -313,12 +479,11 @@ async function fetchDailyTrend(
     startDate,
     endDate,
     fetchRange: async (s, e) => {
-      const sql = dailyTotalsSql({ startDate: s, endDate: e, storeIds });
-      const res = await runAthenaQuery(sql);
+      const res = await queryDailyAgg(s, e, storeIds);
       return res.map((r) => ({
-        busi_date: r.busi_date ?? "",
-        net_sales_cents: num(r.net_sales_cents),
-        check_count: num(r.check_count),
+        busi_date: (r.busi_date as string | null) ?? "",
+        net_sales_cents: num(r.net_sales_cents as string | number | null),
+        check_count: num(r.check_count as string | number | null),
       }));
     },
   });
@@ -347,32 +512,21 @@ async function fetchTimeHorizons(
       const lyStart = shiftWeeks(h.startDate, -52);
       const lyEnd = shiftWeeks(h.endDate, -52);
 
-      const [curRows, lyRows] = await Promise.all([
-        runAthenaQuery(
-          periodTotalsSql({
-            startDate: h.startDate,
-            endDate: h.endDate,
-            storeIds,
-          }),
-        ),
-        runAthenaQuery(
-          periodTotalsSql({ startDate: lyStart, endDate: lyEnd, storeIds }),
-        ),
+      const [cur, ly] = await Promise.all([
+        queryPeriodAgg(h.startDate, h.endDate, storeIds),
+        queryPeriodAgg(lyStart, lyEnd, storeIds),
       ]);
 
-      const cur = curRows[0] ?? {};
-      const ly = lyRows[0] ?? {};
-
-      const sales = c2d(num(cur.net_sales_cents));
-      const lySales = c2d(num(ly.net_sales_cents));
-      const traffic = num(cur.check_count);
+      const sales = c2d(num(cur.net_sales_cents as string | number | null));
+      const lySales = c2d(num(ly.net_sales_cents as string | number | null));
+      const traffic = num(cur.check_count as string | number | null);
 
       return {
         horizon: h.label,
         sales,
         trafficCount: traffic,
         varianceToLY: pctChange(sales, lySales),
-        varianceToIndustry: 0, // no industry data in Athena yet
+        varianceToIndustry: 0, // no industry data
       };
     }),
   );
@@ -403,25 +557,27 @@ async function fetchLeaderboard(
   const lyEnd = shiftWeeks(endDate, -52);
 
   const [curRows, lyRows, momosRatings] = await Promise.all([
-    runAthenaQuery(storePeriodTotalsSql({ startDate, endDate, storeIds })),
-    runAthenaQuery(
-      storePeriodTotalsSql({ startDate: lyStart, endDate: lyEnd, storeIds }),
-    ),
+    queryStorePeriodAgg(startDate, endDate, storeIds),
+    queryStorePeriodAgg(lyStart, lyEnd, storeIds),
     getMomosRatingsMap(),
   ]);
 
-  // Build LY lookup by store_id_num
+  // Build LY lookup by normalized numeric store id
   const lyMap = new Map<number, number>();
   for (const r of lyRows) {
-    lyMap.set(num(r.store_id_num), num(r.net_sales_cents));
+    lyMap.set(
+      num(r.store_id as string | number | null),
+      num(r.net_sales_cents as string | number | null),
+    );
   }
 
   const allStores: StoreWithSales[] = curRows.map((r) => {
-    const storeNum = num(r.store_id_num);
+    const storeId = (r.store_id as string | null) ?? "";
+    const storeNum = num(storeId);
     return {
-      storeId: r.store_id ?? String(storeNum),
-      storeName: r.store_name ?? r.store_id ?? String(storeNum),
-      netSalesCur: num(r.net_sales_cents),
+      storeId,
+      storeName: (r.store_name as string | null) ?? storeId,
+      netSalesCur: num(r.net_sales_cents as string | number | null),
       netSalesLy: lyMap.get(storeNum) ?? 0,
     };
   });
@@ -442,11 +598,11 @@ async function fetchLeaderboard(
     return {
       storeId: s.storeId,
       storeName: s.storeName,
-      location: "", // no location data in the Athena table
+      location: "",
       compSalesPercent: s.compPct,
       sales: c2d(s.netSalesCur),
       customerServiceRating: rating?.rating ?? 0,
-      rankChange: 0, // would require comparing to a prior period's ranking
+      rankChange: 0, // requires historical rank snapshots
       reviewCount: rating?.reviewCount ?? 0,
       reviewPeriodStart: rating?.periodStart,
       reviewPeriodEnd: rating?.periodEnd,
@@ -478,23 +634,29 @@ async function fetchSalesChannels(
 ): Promise<SalesChannelResponse[]> {
   // Use last 30 days for channel breakdown
   const startDate = addDays(asOf, -29);
-  const sql = salesByChannelSql({ startDate, endDate: asOf, storeIds });
-  const rows = await runAthenaQuery(sql);
+  const rows = await queryChannelAgg(startDate, asOf, storeIds);
 
-  const totalCents = rows.reduce((s, r) => s + num(r.net_sales_cents), 0);
+  const totalCents = rows.reduce(
+    (s, r) => s + num(r.net_sales_cents as string | number | null),
+    0,
+  );
   if (totalCents === 0) return [];
 
   const fallbackColors = ["#8b5cf6", "#ec4899", "#14b8a6", "#f97316"];
   let colorIdx = 0;
 
   return rows.map((r) => {
-    const channel = r.order_type ?? "Unknown";
+    const channel = (r.order_type as string | null) ?? "Unknown";
     const color =
       CHANNEL_COLORS[channel] ??
       fallbackColors[colorIdx++ % fallbackColors.length];
     return {
       channel,
-      value: Math.round((num(r.net_sales_cents) / totalCents) * 1000) / 10,
+      value:
+        Math.round(
+          (num(r.net_sales_cents as string | number | null) / totalCents) *
+            1000,
+        ) / 10,
       color,
     };
   });
@@ -512,22 +674,23 @@ async function fetchSegments(
   const lyEnd = shiftWeeks(endDate, -52);
 
   const [curRows, lyRows] = await Promise.all([
-    runAthenaQuery(segmentByChannelSql({ startDate, endDate, storeIds })),
-    runAthenaQuery(
-      segmentByChannelSql({ startDate: lyStart, endDate: lyEnd, storeIds }),
-    ),
+    queryChannelAgg(startDate, endDate, storeIds),
+    queryChannelAgg(lyStart, lyEnd, storeIds),
   ]);
 
   // Build LY lookup by order_type
   const lyMap = new Map<string, number>();
   for (const r of lyRows) {
-    lyMap.set(r.order_type ?? "Unknown", num(r.net_sales_cents));
+    lyMap.set(
+      (r.order_type as string | null) ?? "Unknown",
+      num(r.net_sales_cents as string | number | null),
+    );
   }
 
   return curRows.map((r) => {
-    const channel = r.order_type ?? "Unknown";
-    const salesCents = num(r.net_sales_cents);
-    const checks = num(r.check_count);
+    const channel = (r.order_type as string | null) ?? "Unknown";
+    const salesCents = num(r.net_sales_cents as string | number | null);
+    const checks = num(r.check_count as string | number | null);
     const sales = c2d(salesCents);
     const avgCheck = checks > 0 ? Math.round((sales / checks) * 100) / 100 : 0;
     const lySalesCents = lyMap.get(channel) ?? 0;

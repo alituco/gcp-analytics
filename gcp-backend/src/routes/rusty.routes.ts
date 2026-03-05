@@ -29,5 +29,5 @@ rustyRoutes.get("/rusty/sales-channels", getSalesChannels);
 rustyRoutes.get("/rusty/quartiles", getQuartiles);
 rustyRoutes.get("/rusty/segments", getSegments);
 
-// Store list from Athena data
+// Store list from serving-layer data
 rustyRoutes.get("/rusty/stores", listStores);
