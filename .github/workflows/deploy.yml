@@ -57,18 +57,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify Plum host-service files exist
+        run: |
+          ls -la plum_scraping/requirements.txt
+          ls -la plum_scraping/scripts/plumpos_get_session_chrome.py
+          ls -la plum_scraping/scripts/rusty_plum_host_service.py
+          ls -la plum_scraping/deploy/install_rusty_plum_host.sh
+          ls -la plum_scraping/deploy/rusty-plum-host.service
+
       - name: Sync Plum host-service files to VPS
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          source: |
-            plum_scraping/requirements.txt
-            plum_scraping/scripts/plumpos_get_session_chrome.py
-            plum_scraping/scripts/rusty_plum_host_service.py
-            plum_scraping/deploy/install_rusty_plum_host.sh
-            plum_scraping/deploy/rusty-plum-host.service
+          source: "plum_scraping/requirements.txt,plum_scraping/scripts/plumpos_get_session_chrome.py,plum_scraping/scripts/rusty_plum_host_service.py,plum_scraping/deploy/install_rusty_plum_host.sh,plum_scraping/deploy/rusty-plum-host.service"
           target: /opt/gcp-analytics
           overwrite: true
 
