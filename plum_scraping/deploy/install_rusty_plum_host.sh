@@ -40,8 +40,8 @@ install -m 0644 "$UNIT_SRC" "$UNIT_DEST"
 if [ ! -f "$ENV_DEST" ]; then
   cat >"$ENV_DEST" <<'EOF'
 # Override defaults for rusty-plum-host.service.
-# Keep bind as 172.17.0.1 so Docker backend can reach it.
-PLUM_HOST_SERVICE_BIND=172.17.0.1
+# Bind to all host interfaces so backend container can reach service via gateway.
+PLUM_HOST_SERVICE_BIND=0.0.0.0
 PLUM_HOST_SERVICE_PORT=8787
 PLUM_SESSION_ORG=rusty
 # Set to 1 only if you maintain an active GUI session for opsgui.
