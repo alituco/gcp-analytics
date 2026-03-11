@@ -65,15 +65,18 @@ function readDefaultGateway(): string | null {
 }
 
 function buildServiceUrls(): string[] {
-  const bases = new Set<string>();
-  // Common host gateway in default Docker bridge.
-  bases.add("http://172.17.0.1:8787");
+  const bases: string[] = [];
+  const addBase = (base: string) => {
+    if (!bases.includes(base)) bases.push(base);
+  };
   // Linux Docker host gateway for this container network.
   const gw = readDefaultGateway();
-  if (gw) bases.add(`http://${gw}:8787`);
+  if (gw) addBase(`http://${gw}:8787`);
   // Docker Desktop and some Linux setups.
-  bases.add("http://host.docker.internal:8787");
-  return [...bases].map((base) => `${base}/rusty_plum_daily_sales_report`);
+  addBase("http://host.docker.internal:8787");
+  // Common host gateway in default Docker bridge.
+  addBase("http://172.17.0.1:8787");
+  return bases.map((base) => `${base}/rusty_plum_daily_sales_report`);
 }
 
 function parsePayload(payload: unknown): PlumSessionPayload {
@@ -95,8 +98,9 @@ export async function runRustyPlumDailySalesReport(): Promise<PlumSessionPayload
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
+  const perEndpointTimeoutMs = 10_000;
 
-  let lastNetworkErr = "";
+  const networkErrors: string[] = [];
   for (const url of urls) {
     let response: Response;
     try {
@@ -104,11 +108,11 @@ export async function runRustyPlumDailySalesReport(): Promise<PlumSessionPayload
         method: "POST",
         headers,
         body: "{}",
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(perEndpointTimeoutMs),
       });
     } catch (err) {
       const detail = err instanceof Error ? err.message : "unknown error";
-      lastNetworkErr = `${url}: ${detail}`;
+      networkErrors.push(`${url}: ${detail}`);
       continue;
     }
 
@@ -133,6 +137,6 @@ export async function runRustyPlumDailySalesReport(): Promise<PlumSessionPayload
   throw new PlumProxyError(
     "failed to reach plum host service",
     502,
-    lastNetworkErr || "no reachable host-service endpoint",
+    networkErrors.join(" | ") || "no reachable host-service endpoint",
   );
 }
