@@ -86,6 +86,13 @@ interface RustySegmentsResponse {
   segments: SegmentRow[];
 }
 
+export interface RustyPlumDailySalesReportResponse {
+  cookies: Record<string, string>;
+  headers: Record<string, string>;
+  rawCookiesText?: string;
+  generatedAt: string;
+}
+
 // ── helpers ─────────────────────────────────────────────────────────────────
 
 function qs(params: Record<string, string | number | undefined>): string {
@@ -258,4 +265,26 @@ export async function downloadDailyFlashPdf(opts: {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(blobUrl);
+}
+
+/**
+ * Trigger host-side Plum cookie refresh and return raw cookies/headers.
+ */
+export async function runRustyPlumDailySalesReport(): Promise<RustyPlumDailySalesReportResponse> {
+  const url = withBase("/api/rusty/plum/daily-sales-report");
+  const res = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: "{}",
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(
+      `POST /api/rusty/plum/daily-sales-report → ${res.status}: ${text || res.statusText}`,
+    );
+  }
+  return (await res.json()) as RustyPlumDailySalesReportResponse;
 }

@@ -49,12 +49,16 @@ HEADERS_OUT = DATA_DIR / "headers.json"
 HOST_RE     = re.compile(r"https://(gcpu[0-9]+\.plumpos\.com)/", re.I)
 PLUMPOS_HOME_RE = re.compile(r"^https://(www\.)?plumpos\.com/?", re.I)
 
-def start_driver(headful: bool) -> webdriver.Chrome:
+def start_driver(headful: bool, window_width: int, window_height: int) -> webdriver.Chrome:
     opts = Options()
     opts.add_argument(f"--user-data-dir={USER_DATA_DIR}")
     opts.add_argument(f"--profile-directory={PROFILE_DIR}")
+    opts.add_argument(f"--window-size={window_width},{window_height}")
+    opts.add_argument("--force-device-scale-factor=1")
     if not headful:
         opts.add_argument("--headless=new")          # Chrome 118+
+    else:
+        opts.add_argument("--start-maximized")
     # capture DevTools console messages
     opts.set_capability("goog:loggingPrefs", {"browser": "ALL"})
 
@@ -328,6 +332,47 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
         time.sleep(0.25)
     return False
 
+def maybe_accept_resolution_warning(driver: webdriver.Chrome, timeout: float = 5) -> bool:
+    """
+    Dismisses the in-app minimum-resolution warning popup (1200 x 800) if shown.
+    """
+    end = time.time() + timeout
+    while time.time() < end:
+        switch_to_latest_window(driver)
+        try:
+            clicked = driver.execute_script(
+                """
+                const body = (document.body?.innerText || '').toLowerCase();
+                const hasWarning =
+                  (body.includes('1200') && body.includes('800')) ||
+                  body.includes('screen resolution') ||
+                  body.includes('recommended resolution');
+                if (!hasWarning) return false;
+
+                const words = ['ok', 'okay', 'continue', 'proceed', 'got it', 'close'];
+                const nodes = Array.from(document.querySelectorAll(
+                  'button,a,[role="button"],input[type="button"],input[type="submit"]'
+                ));
+                for (const n of nodes) {
+                  const txt = ((n.textContent || n.value || '').trim().toLowerCase());
+                  if (!words.some(w => txt.includes(w))) continue;
+                  const r = n.getBoundingClientRect();
+                  if (r.width < 2 || r.height < 2) continue;
+                  n.click();
+                  return true;
+                }
+                return false;
+                """
+            )
+            if clicked:
+                print("[•] dismissed resolution warning popup")
+                time.sleep(0.3)
+                return True
+        except Exception:
+            pass
+        time.sleep(0.2)
+    return False
+
 def flip_gcpu_host(url: str) -> str:
     if "gcpu1.plumpos.com" in url:
         return url.replace("gcpu1.plumpos.com", "gcpu2.plumpos.com")
@@ -393,26 +438,46 @@ def main() -> None:
         default=HEADERS_OUT,
         help="path to write headers JSON",
     )
+    ap.add_argument(
+        "--window-width",
+        type=int,
+        default=1400,
+        help="Chrome window width for headful mode (default: 1400)",
+    )
+    ap.add_argument(
+        "--window-height",
+        type=int,
+        default=900,
+        help="Chrome window height for headful mode (default: 900)",
+    )
     ns = ap.parse_args()
 
-    drv = start_driver(headful=ns.headful)
+    drv = start_driver(
+        headful=ns.headful,
+        window_width=max(ns.window_width, 1200),
+        window_height=max(ns.window_height, 800),
+    )
     try:
         start_url = ns.launch_url or DEFAULT_LAUNCH_URL or SSO_URL
         active_launch_url = start_url if "/launch-app" in start_url else PLUMPOS_REDIRECT_LAUNCH_URL
         plumpos_hits = 0
         print(f"[•] opening start URL: {start_url}")
         drv.get(start_url)
+        maybe_accept_resolution_warning(drv, timeout=2)
         _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(drv, active_launch_url, plumpos_hits)
         maybe_pass_cust_lang_page(drv)
+        maybe_accept_resolution_warning(drv, timeout=2)
         _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(drv, active_launch_url, plumpos_hits)
         if (ns.org or "").strip().lower() == "rusty":
             maybe_click_rusty_org_card(drv, timeout=4)
         maybe_pick_org(drv, ns.org)
+        maybe_accept_resolution_warning(drv, timeout=2)
         _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(drv, active_launch_url, plumpos_hits)
 
         # wait for any login session cookie on SSO stage (selectedApp may be null/missing now)
         for _ in range(60):
             _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(drv, active_launch_url, plumpos_hits)
+            maybe_accept_resolution_warning(drv, timeout=0.6)
             if (ns.org or "").strip().lower() == "rusty":
                 maybe_click_rusty_org_card(drv, timeout=1)
             jar = cookies_to_dict(drv)
@@ -426,6 +491,7 @@ def main() -> None:
         # Do not force navigation to /hwPOSDashBoard; keep cookies from current flow.
         for _ in range(60):
             _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(drv, active_launch_url, plumpos_hits)
+            maybe_accept_resolution_warning(drv, timeout=0.6)
             jar = cookies_to_dict(drv)
             if any(k.lower().startswith("jsessionid") for k in jar):
                 break

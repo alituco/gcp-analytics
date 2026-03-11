@@ -10,7 +10,9 @@ import {
   getQuartiles,
   getSegments,
   listStores,
+  runPlumDailySalesReport,
 } from "../controllers/rusty.controller";
+import { requireAuth } from "../middleware/requireAuth";
 
 export const rustyRoutes = Router();
 
@@ -31,3 +33,10 @@ rustyRoutes.get("/rusty/segments", getSegments);
 
 // Store list from serving-layer data
 rustyRoutes.get("/rusty/stores", listStores);
+
+// Plum session helper proxy
+rustyRoutes.post(
+  "/rusty/plum/daily-sales-report",
+  requireAuth,
+  runPlumDailySalesReport,
+);

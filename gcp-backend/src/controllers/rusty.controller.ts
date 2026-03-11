@@ -16,6 +16,10 @@ import {
   getRustySegments,
   getRustyStores,
 } from "../services/rusty/rusty.service";
+import {
+  PlumProxyError,
+  runRustyPlumDailySalesReport,
+} from "../services/plum/rustyPlumProxy.service";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -245,5 +249,26 @@ export async function listStores(req: Request, res: Response) {
   } catch (err) {
     console.error("[rusty/stores]", err);
     return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * POST /rusty/plum/daily-sales-report
+ *
+ * Runs host-side Plum session helper and returns fresh cookies/headers JSON.
+ */
+export async function runPlumDailySalesReport(_req: Request, res: Response) {
+  try {
+    const payload = await runRustyPlumDailySalesReport();
+    return res.status(200).json(payload);
+  } catch (err) {
+    if (err instanceof PlumProxyError) {
+      return res.status(err.statusCode).json({
+        error: "plum_service_failed",
+        detail: err.detail ?? err.message,
+      });
+    }
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(502).json({ error: "plum_service_failed", detail });
   }
 }
