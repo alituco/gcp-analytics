@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 export type PlumSessionPayload = {
   cookies: Record<string, string>;
   headers: Record<string, string>;
@@ -31,46 +33,50 @@ function ensureObjectRecord(
   return out;
 }
 
-function buildServiceUrl(): string {
-  // Fixed host-service URL for this simplified debug flow.
-  const base = "http://172.17.0.1:8787";
-  return `${base}/rusty_plum_daily_sales_report`;
+function decodeGatewayHex(gatewayHex: string): string | null {
+  if (!/^[0-9A-Fa-f]{8}$/.test(gatewayHex)) return null;
+  const parts = gatewayHex.match(/../g);
+  if (!parts || parts.length !== 4) return null;
+  const octets = parts
+    .reverse()
+    .map((p) => parseInt(p, 16))
+    .filter((n) => Number.isFinite(n) && n >= 0 && n <= 255);
+  if (octets.length !== 4) return null;
+  return octets.join(".");
 }
 
-export async function runRustyPlumDailySalesReport(): Promise<PlumSessionPayload> {
-  const url = buildServiceUrl();
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
-
-  let response: Response;
+function readDefaultGateway(): string | null {
   try {
-    response = await fetch(url, {
-      method: "POST",
-      headers,
-      body: "{}",
-    });
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : "unknown error";
-    throw new PlumProxyError("failed to reach plum host service", 502, detail);
-  }
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new PlumProxyError(
-      "plum host service request failed",
-      502,
-      `status=${response.status} body=${text || response.statusText}`,
-    );
-  }
-
-  let payload: unknown;
-  try {
-    payload = await response.json();
+    const raw = readFileSync("/proc/net/route", "utf8");
+    const lines = raw.trim().split("\n");
+    for (const line of lines.slice(1)) {
+      const cols = line.trim().split(/\s+/);
+      if (cols.length < 3) continue;
+      const destination = cols[1];
+      const gateway = cols[2];
+      if (destination === "00000000") {
+        return decodeGatewayHex(gateway);
+      }
+    }
   } catch {
-    throw new PlumProxyError("plum host service returned invalid JSON");
+    return null;
   }
+  return null;
+}
 
+function buildServiceUrls(): string[] {
+  const bases = new Set<string>();
+  // Common host gateway in default Docker bridge.
+  bases.add("http://172.17.0.1:8787");
+  // Linux Docker host gateway for this container network.
+  const gw = readDefaultGateway();
+  if (gw) bases.add(`http://${gw}:8787`);
+  // Docker Desktop and some Linux setups.
+  bases.add("http://host.docker.internal:8787");
+  return [...bases].map((base) => `${base}/rusty_plum_daily_sales_report`);
+}
+
+function parsePayload(payload: unknown): PlumSessionPayload {
   const body = payload as Record<string, unknown>;
   return {
     cookies: ensureObjectRecord(body.cookies, "cookies"),
@@ -82,4 +88,51 @@ export async function runRustyPlumDailySalesReport(): Promise<PlumSessionPayload
     rawCookiesText:
       typeof body.rawCookiesText === "string" ? body.rawCookiesText : undefined,
   };
+}
+
+export async function runRustyPlumDailySalesReport(): Promise<PlumSessionPayload> {
+  const urls = buildServiceUrls();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+
+  let lastNetworkErr = "";
+  for (const url of urls) {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers,
+        body: "{}",
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "unknown error";
+      lastNetworkErr = `${url}: ${detail}`;
+      continue;
+    }
+
+    if (!response.ok) {
+      const text = await response.text().catch(() => "");
+      throw new PlumProxyError(
+        "plum host service request failed",
+        502,
+        `url=${url} status=${response.status} body=${text || response.statusText}`,
+      );
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new PlumProxyError("plum host service returned invalid JSON");
+    }
+    return parsePayload(payload);
+  }
+
+  throw new PlumProxyError(
+    "failed to reach plum host service",
+    502,
+    lastNetworkErr || "no reachable host-service endpoint",
+  );
 }
