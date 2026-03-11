@@ -98,19 +98,23 @@ export async function runRustyPlumDailySalesReport(): Promise<PlumSessionPayload
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
-  // Running the Selenium helper can take a while (browser startup + auth/session checks).
-  // Keep this high enough to avoid aborting mid-run, which can trigger follow-up "busy" conflicts.
-  const perEndpointTimeoutMs = 120_000;
+  // Keep primary timeout below common upstream proxy timeouts (~60s) to avoid socket resets.
+  const primaryTimeoutMs = 55_000;
+  // Fallback hosts should fail fast.
+  const fallbackTimeoutMs = 8_000;
 
   const networkErrors: string[] = [];
-  for (const url of urls) {
+  for (let i = 0; i < urls.length; i += 1) {
+    const url = urls[i];
+    const timeoutMs = i === 0 ? primaryTimeoutMs : fallbackTimeoutMs;
+
     let response: Response;
     try {
       response = await fetch(url, {
         method: "POST",
         headers,
         body: "{}",
-        signal: AbortSignal.timeout(perEndpointTimeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
       const detail = err instanceof Error ? err.message : "unknown error";
