@@ -8,7 +8,7 @@ User=opsgui
 Group=opsgui
 WorkingDirectory=/opt/gcp-analytics
 Environment=HOME=/home/opsgui
-Environment=PLUM_HOST_SERVICE_BIND=172.17.0.1
+Environment=PLUM_HOST_SERVICE_BIND=0.0.0.0
 Environment=PLUM_HOST_SERVICE_PORT=8787
 Environment=PLUM_SESSION_ORG=rusty
 Environment=PLUM_SESSION_HEADFUL=0
