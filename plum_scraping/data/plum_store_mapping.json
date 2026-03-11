@@ -1,0 +1,69 @@
+{
+  "Affinity LLC": [
+    { "store_id": "003959", "ssPK": 3082 }
+  ],
+  "Corporate": [
+    { "store_id": "000536", "ssPK": 2621 }
+  ],
+  "Dia De Los Tacos LLC": [
+    { "store_id": "003855", "ssPK": 5631 },
+    { "store_id": "003874", "ssPK": 5602 }
+  ],
+  "Dos Jones LLC": [
+    { "store_id": "003771", "ssPK": 5731 }
+  ],
+  "Five Horsemen LLC": [
+    { "store_id": "003888", "ssPK": 5571 },
+    { "store_id": "003972", "ssPK": 6071 }
+  ],
+  "Flatin RT Lawrence LLC": [
+    { "store_id": "003894", "ssPK": 5611 }
+  ],
+  "Gala Capital Partners": [
+    { "store_id": "001231", "ssPK": 5621 }
+  ],
+  "Good 2 Go Eats LLC": [
+    { "store_id": "003958", "ssPK": 5641 },
+    { "store_id": "003971", "ssPK": 5601 }
+  ],
+  "Greenbriar Restaurant Holdings Inc": [
+    { "store_id": "003769", "ssPK": 5734 },
+    { "store_id": "003770", "ssPK": 5732 },
+    { "store_id": "003826", "ssPK": 5733 },
+    { "store_id": "003830", "ssPK": 5735 }
+  ],
+  "Home Run Restaurant Group": [
+    { "store_id": "003962", "ssPK": 5681 }
+  ],
+  "Lions Den LLC": [
+    { "store_id": "003898", "ssPK": 5651 },
+    { "store_id": "003960", "ssPK": 3081 }
+  ],
+  "MBC Restaurant Holdings LLC": [
+    { "store_id": "003950", "ssPK": 5671 },
+    { "store_id": "003951", "ssPK": 5672 }
+  ],
+  "NETaco Inc": [
+    { "store_id": "003773", "ssPK": 5652 },
+    { "store_id": "003775", "ssPK": 5654 },
+    { "store_id": "003809", "ssPK": 5656 },
+    { "store_id": "003838", "ssPK": 5655 },
+    { "store_id": "003877", "ssPK": 5653 },
+    { "store_id": "003893", "ssPK": 5612 }
+  ],
+  "NY Restaurants LLC": [
+    { "store_id": "003852", "ssPK": 5801 }
+  ],
+  "RVA Taco LLC": [
+    { "store_id": "003863", "ssPK": 5901 }
+  ],
+  "Sonoran Restaurant Group": [
+    { "store_id": "003858", "ssPK": 5522 },
+    { "store_id": "003876", "ssPK": 5521 },
+    { "store_id": "003896", "ssPK": 3661 }
+  ],
+  "Threewitt LLC": [
+    { "store_id": "003825", "ssPK": 5737 },
+    { "store_id": "003856", "ssPK": 5736 }
+  ]
+}
