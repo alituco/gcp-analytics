@@ -98,7 +98,9 @@ export async function runRustyPlumDailySalesReport(): Promise<PlumSessionPayload
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
-  const perEndpointTimeoutMs = 10_000;
+  // Running the Selenium helper can take a while (browser startup + auth/session checks).
+  // Keep this high enough to avoid aborting mid-run, which can trigger follow-up "busy" conflicts.
+  const perEndpointTimeoutMs = 120_000;
 
   const networkErrors: string[] = [];
   for (const url of urls) {
