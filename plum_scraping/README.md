@@ -93,3 +93,20 @@ sudo -u opsgui vncserver :1 -localhost yes -geometry 1470x900 -depth 24
 ```
 
 - If fetch fails auth, rerun `plumpos_get_session_chrome.py --headful` to refresh cookies.
+
+## Host Service (for frontend button flow)
+
+This starts a small local API on the VM host that runs the session helper and returns cookies JSON.
+
+```bash
+cd ~/gcp_analytics
+source .venv/bin/activate
+export PLUM_HOST_SERVICE_BIND=127.0.0.1
+export PLUM_HOST_SERVICE_PORT=8787
+python plum_scraping/scripts/rusty_plum_host_service.py
+```
+
+Endpoint:
+
+- `POST /rusty_plum_daily_sales_report`
+- Returns `cookies`, `headers`, and `rawCookiesText` for debugging
