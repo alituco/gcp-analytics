@@ -1,0 +1,34 @@
+ssPK,store_id,org,busiDate,status_code,host_used,net_sales,gross_sales,net_sales_source_field
+2621,000536,Corporate,03/01/2026,200,gcpu1.plumpos.com,5583.32,6051.18,sales
+3081,003960,Lions Den LLC,03/01/2026,200,gcpu1.plumpos.com,,,no_matching_day_row
+3082,003959,Affinity LLC,03/01/2026,200,gcpu1.plumpos.com,14612.58,15598.06,sales
+3661,003896,Sonoran Restaurant Group,03/01/2026,200,gcpu1.plumpos.com,2656.48,2948.74,sales
+5521,003876,Sonoran Restaurant Group,03/01/2026,200,gcpu1.plumpos.com,1756.04,1962.06,sales
+5522,003858,Sonoran Restaurant Group,03/01/2026,200,gcpu1.plumpos.com,2804.72,3095.87,sales
+5571,003888,Five Horsemen LLC,03/01/2026,200,gcpu1.plumpos.com,,,no_matching_day_row
+5601,003971,Good 2 Go Eats LLC,03/01/2026,200,gcpu1.plumpos.com,,,no_matching_day_row
+5602,003874,Dia De Los Tacos LLC,03/01/2026,200,gcpu1.plumpos.com,,,no_matching_day_row
+5611,003894,Flatin RT Lawrence LLC,03/01/2026,200,gcpu1.plumpos.com,,,no_matching_day_row
+5612,003893,NETaco Inc,03/01/2026,200,gcpu1.plumpos.com,1425.54,1503.94,sales
+5621,001231,Gala Capital Partners,03/01/2026,200,gcpu1.plumpos.com,,,no_matching_day_row
+5631,003855,Dia De Los Tacos LLC,03/01/2026,200,gcpu1.plumpos.com,,,no_matching_day_row
+5641,003958,Good 2 Go Eats LLC,03/01/2026,200,gcpu1.plumpos.com,349.61,421.6,sales
+5651,003898,Lions Den LLC,03/01/2026,200,gcpu1.plumpos.com,6237.16,6751.81,sales
+5652,003773,NETaco Inc,03/01/2026,200,gcpu1.plumpos.com,1755.73,1914.29,sales
+5653,003877,NETaco Inc,03/01/2026,200,gcpu1.plumpos.com,2389.98,2623.61,sales
+5654,003775,NETaco Inc,03/01/2026,200,gcpu1.plumpos.com,1746.4,1904.1,sales
+5655,003838,NETaco Inc,03/01/2026,200,gcpu1.plumpos.com,991.95,1091.78,sales
+5656,003809,NETaco Inc,03/01/2026,200,gcpu1.plumpos.com,2683.55,2946.5,sales
+5671,003950,MBC Restaurant Holdings LLC,03/01/2026,200,gcpu1.plumpos.com,,,no_matching_day_row
+5672,003951,MBC Restaurant Holdings LLC,03/01/2026,200,gcpu1.plumpos.com,,,no_matching_day_row
+5681,003962,Home Run Restaurant Group,03/01/2026,200,gcpu1.plumpos.com,,,no_matching_day_row
+5731,003771,Dos Jones LLC,03/01/2026,200,gcpu1.plumpos.com,5615.59,6162.78,sales
+5732,003770,Greenbriar Restaurant Holdings Inc,03/01/2026,200,gcpu1.plumpos.com,3472.29,3767.7,sales
+5733,003826,Greenbriar Restaurant Holdings Inc,03/01/2026,200,gcpu1.plumpos.com,2817.44,3130.44,sales
+5734,003769,Greenbriar Restaurant Holdings Inc,03/01/2026,200,gcpu1.plumpos.com,3898.03,4284.82,sales
+5735,003830,Greenbriar Restaurant Holdings Inc,03/01/2026,200,gcpu1.plumpos.com,2258.88,2491.98,sales
+5736,003856,Threewitt LLC,03/01/2026,200,gcpu1.plumpos.com,2527.47,2662.28,sales
+5737,003825,Threewitt LLC,03/01/2026,200,gcpu1.plumpos.com,1475.35,1589.31,sales
+5801,003852,NY Restaurants LLC,03/01/2026,200,gcpu1.plumpos.com,521.59,545.52,sales
+5901,003863,RVA Taco LLC,03/01/2026,200,gcpu1.plumpos.com,,,no_matching_day_row
+6071,003972,Five Horsemen LLC,03/01/2026,200,gcpu1.plumpos.com,1348.62,1459.92,sales

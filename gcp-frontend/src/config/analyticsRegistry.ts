@@ -47,4 +47,11 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/annual-sales",
     status: "wip",
   },
+  {
+    id: "rusty-plum-daily-sales-report",
+    title: "Rusty Plum Daily Sales Report",
+    description: "Trigger Plum cookie refresh and show raw cookies JSON",
+    href: "/app/analytics/rusty-plum-daily-sales-report",
+    status: "ready",
+  },
 ];
