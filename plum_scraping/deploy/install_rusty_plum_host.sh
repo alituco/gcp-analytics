@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="${1:-/opt/gcp-analytics}"
+VENV_PATH="$REPO_ROOT/.venv-plum"
+REQ_FILE="$REPO_ROOT/plum_scraping/requirements.txt"
+UNIT_SRC="$REPO_ROOT/plum_scraping/deploy/rusty-plum-host.service"
+UNIT_DEST="/etc/systemd/system/rusty-plum-host.service"
+ENV_DEST="/etc/default/rusty-plum-host"
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "python3 is required"
+  exit 1
+fi
+
+mkdir -p "$REPO_ROOT/plum_scraping/data" "$REPO_ROOT/plum_scraping/scripts"
+
+if [ ! -d "$VENV_PATH" ]; then
+  if ! python3 -m venv "$VENV_PATH" >/dev/null 2>&1; then
+    apt-get update
+    apt-get install -y python3-venv python3-pip
+    python3 -m venv "$VENV_PATH"
+  fi
+fi
+
+"$VENV_PATH/bin/pip" install --upgrade pip
+"$VENV_PATH/bin/pip" install -r "$REQ_FILE"
+
+if ! id -u opsgui >/dev/null 2>&1; then
+  echo "user 'opsgui' does not exist; create it before enabling service"
+  exit 1
+fi
+
+if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+  echo "warning: Chrome/Chromium binary not found. Service will start but requests may fail."
+fi
+
+install -m 0644 "$UNIT_SRC" "$UNIT_DEST"
+
+if [ ! -f "$ENV_DEST" ]; then
+  cat >"$ENV_DEST" <<'EOF'
+# Override defaults for rusty-plum-host.service.
+# Keep bind as 172.17.0.1 so Docker backend can reach it.
+PLUM_HOST_SERVICE_BIND=172.17.0.1
+PLUM_HOST_SERVICE_PORT=8787
+PLUM_SESSION_ORG=rusty
+# Set to 1 only if you maintain an active GUI session for opsgui.
+PLUM_SESSION_HEADFUL=0
+PLUM_SESSION_WINDOW_WIDTH=1400
+PLUM_SESSION_WINDOW_HEIGHT=900
+PLUM_HOST_SERVICE_TIMEOUT_SEC=180
+EOF
+fi
+
+chown -R opsgui:opsgui "$REPO_ROOT/plum_scraping"
+chmod +x "$REPO_ROOT/plum_scraping/scripts/"*.py
+
+systemctl daemon-reload
+systemctl enable rusty-plum-host.service
+systemctl restart rusty-plum-host.service
+systemctl --no-pager --full status rusty-plum-host.service || true
