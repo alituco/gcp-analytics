@@ -29,6 +29,14 @@ HEADERS_FILE = SCRAPER_ROOT / "data" / "headers.json"
 HOST = os.getenv("PLUM_HOST_SERVICE_BIND", "127.0.0.1")
 PORT = int(os.getenv("PLUM_HOST_SERVICE_PORT", "8787"))
 TIMEOUT_SEC = int(os.getenv("PLUM_HOST_SERVICE_TIMEOUT_SEC", "180"))
+ORG = os.getenv("PLUM_SESSION_ORG", "rusty")
+WINDOW_WIDTH = int(os.getenv("PLUM_SESSION_WINDOW_WIDTH", "1400"))
+WINDOW_HEIGHT = int(os.getenv("PLUM_SESSION_WINDOW_HEIGHT", "900"))
+SESSION_HEADFUL = os.getenv("PLUM_SESSION_HEADFUL", "0").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+}
 
 _run_lock = threading.Lock()
 
@@ -45,18 +53,19 @@ def _run_session_helper() -> Dict[str, Any]:
     cmd = [
         sys.executable,
         str(HELPER_SCRIPT),
-        "--headful",
         "--org",
-        "rusty",
+        ORG,
         "--window-width",
-        "1400",
+        str(WINDOW_WIDTH),
         "--window-height",
-        "900",
+        str(WINDOW_HEIGHT),
         "--cookies-file",
         str(COOKIES_FILE),
         "--headers-file",
         str(HEADERS_FILE),
     ]
+    if SESSION_HEADFUL:
+        cmd.insert(2, "--headful")
     proc = subprocess.run(
         cmd,
         capture_output=True,

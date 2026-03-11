@@ -110,3 +110,17 @@ Endpoint:
 
 - `POST /rusty_plum_daily_sales_report`
 - Returns `cookies`, `headers`, and `rawCookiesText` for debugging
+
+## CI/CD Hosting
+
+`prod` deploys now also sync and install the host service using:
+
+- `plum_scraping/deploy/install_rusty_plum_host.sh`
+- `plum_scraping/deploy/rusty-plum-host.service`
+
+After deploy, verify on VPS:
+
+```bash
+systemctl status rusty-plum-host.service --no-pager
+journalctl -u rusty-plum-host.service -n 200 --no-pager
+```
