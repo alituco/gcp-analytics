@@ -1,9 +1,10 @@
 # Deployment (Architecture)
 
-This repo deploys **two Docker services**:
+This repo deploys **two Docker services** and one host service:
 
 - **Frontend**: `gcp-frontend` (Next.js) → runs on the VPS as a container, exposed on **:3003**
 - **Backend**: `gcp-backend` (Node/Express) → runs on the VPS as a container, exposed on **:4001**
+- **Plum host service**: `rusty-plum-host.service` (systemd, Python) → runs on VPS host, bound to **172.17.0.1:8787**
 
 Deploys are automatic when `prod` is updated.
 
@@ -23,6 +24,9 @@ On push/merge to `prod`, GitHub Actions:
 3. **SSH’s into the VPS**, then runs:
    - `docker compose pull`
    - `docker compose up -d --remove-orphans`
+   - syncs `plum_scraping` host-service files
+   - runs `plum_scraping/deploy/install_rusty_plum_host.sh`
+   - restarts `rusty-plum-host.service`
 
 Key idea: **build in GitHub, run on VPS** (VPS only pulls + restarts).
 
@@ -104,6 +108,8 @@ cd /opt/gcp-analytics
 docker compose ps
 docker compose logs -f --tail=200 backend
 docker compose logs -f --tail=200 frontend
+systemctl status rusty-plum-host.service --no-pager
+journalctl -u rusty-plum-host.service -n 200 --no-pager
 ```
 
 ---
