@@ -376,10 +376,7 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
     const pdfBuffer = await generateDailyFlashPdf(data);
     const filename = `Rusty_Taco_Daily_Flash_Plumbased_${asOf}.pdf`;
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename=\"${filename}\"`,
-    );
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("Content-Length", pdfBuffer.length);
     return res.send(pdfBuffer);
   } catch (err) {
