@@ -203,6 +203,10 @@ def _run_daily_sales_fetch(busi_date: str, report_source: str | None = None) -> 
             cmd.append("--auto-launch-session")
         else:
             cmd.append("--no-auto-launch-session")
+        if SESSION_HEADFUL:
+            cmd.append("--session-headful")
+        else:
+            cmd.append("--no-session-headful")
         if SALES_REFRESH_ON_401:
             cmd.append("--refresh-on-401")
         else:
