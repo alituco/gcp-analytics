@@ -2,6 +2,9 @@
 """
 Harvest Plum POS app-session cookies using an existing Chrome profile.
 
+This helper validates the captured browser session by replaying:
+  POST /hwot007/rest/auth/ajax/EOCustUser.custAppStoreList
+
 Outputs
 -------
 ../data/cookies.json  – cookie jar
@@ -9,11 +12,17 @@ Outputs
 """
 
 from __future__ import annotations
-import json, re, time, sys
-from pathlib import Path
-from typing import Dict, Optional
-from urllib.parse import unquote
 
+import base64
+import json
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.error import HTTPError, URLError
+from urllib.parse import unquote
+from urllib.request import Request, urlopen
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
@@ -21,22 +30,15 @@ from selenium.webdriver.common.by import By
 from webdriver_manager.chrome import ChromeDriverManager
 
 # ─── EDIT ME ────────────────────────────────────────────────────────────────
-USER_DATA_DIR  = str(Path.home() / "chrome-profiles" / "plumpos")   # <― ①
-PROFILE_DIR    = "Default"                                          # <― ②
-SSO_URL        = "https://growthsso.altametrics.com/hwsso/#/login"
+USER_DATA_DIR = str(Path.home() / "chrome-profiles" / "plumpos")  # <― ①
+PROFILE_DIR = "Default"  # <― ②
+SSO_URL = "https://growthsso.altametrics.com/hwsso/#/login"
 DEFAULT_LAUNCH_URL = (
     "https://gcpu2.plumpos.com/hwot007/#/hw/en/"
     "eyJpc1NTT011bHRpcGxlT3JnRXhpc3RzIjp0cnVlLCJzaG93UHN3ZEV4cGlyeU1zZyI6ZmFsc2Us"
     "ImRheXNUb1Bzd2RFeHBpcmUiOjM2NSwiaXNNb2JMb2dpbiI6ZmFsc2UsIndJbmRleCI6MCwic2FQ"
     "SyI6MCwic2F1UEsiOjUyMzAzLCJzY3VQSyI6NTQ5NTMsInNjUEsiOjEyMDAyLCJzY2NQSyI6MTIw"
     "MDIsInNzUEsiOjU4NzEsInJpZCI6IjAuODYifQ==/launch-app"
-)
-PLUMPOS_REDIRECT_LAUNCH_URL = (
-    "https://gcpu2.plumpos.com/hwot007/#/hw/en/"
-    "eyJpc1NTT011bHRpcGxlT3JnRXhpc3RzIjp0cnVlLCJzaG93UHN3ZEV4cGlyeU1zZyI6ZmFsc2Us"
-    "ImRheXNUb1Bzd2RFeHBpcmUiOjM2NSwiaXNNb2JMb2dpbiI6ZmFsc2UsIndJbmRleCI6MCwic2FQ"
-    "SyI6MCwic2F1UEsiOjUyMzAzLCJzY3VQSyI6NTQ5NTMsInNjUEsiOjEyMDAyLCJzY2NQSyI6MTIw"
-    "MDIsInNzUEsiOjU2NTR9/launch-app"
 )
 # ────────────────────────────────────────────────────────────────────────────
 
@@ -46,29 +48,46 @@ DATA_DIR = SCRAPER_ROOT / "data"
 
 COOKIES_OUT = DATA_DIR / "cookies.json"
 HEADERS_OUT = DATA_DIR / "headers.json"
-HOST_RE     = re.compile(r"https://(gcpu[0-9]+\.plumpos\.com)/", re.I)
+PROBE_PATH = "/hwot007/rest/auth/ajax/EOCustUser.custAppStoreList"
+PROBE_ACTION_ID = "EOCustUser_custAppStoreList"
+VALID_HOSTS = {"gcpu1.plumpos.com", "gcpu2.plumpos.com"}
+HOST_RE = re.compile(r"https://(gcpu[0-9]+\.plumpos\.com)(?:/|$)", re.I)
+HW_CONTEXT_RE = re.compile(
+    r"https://(gcpu[0-9]+\.plumpos\.com)/hwot007/#/hw/en/([^/?#]+)/",
+    re.I,
+)
 PLUMPOS_HOME_RE = re.compile(r"^https://(www\.)?plumpos\.com/?", re.I)
 
-def start_driver(headful: bool, window_width: int, window_height: int) -> webdriver.Chrome:
+
+def is_login_url(url: str) -> bool:
+    u = (url or "").strip().lower()
+    return "#/login" in u or "/hwsso/#/login" in u or u.endswith("/login")
+
+
+def start_driver(
+    headful: bool,
+    window_width: int,
+    window_height: int,
+) -> webdriver.Chrome:
     opts = Options()
     opts.add_argument(f"--user-data-dir={USER_DATA_DIR}")
     opts.add_argument(f"--profile-directory={PROFILE_DIR}")
     opts.add_argument(f"--window-size={window_width},{window_height}")
     opts.add_argument("--force-device-scale-factor=1")
     if not headful:
-        opts.add_argument("--headless=new")          # Chrome 118+
+        opts.add_argument("--headless=new")  # Chrome 118+
     else:
         opts.add_argument("--start-maximized")
-    # capture DevTools console messages
     opts.set_capability("goog:loggingPrefs", {"browser": "ALL"})
-
     return webdriver.Chrome(
         service=Service(ChromeDriverManager().install()),
         options=opts,
     )
 
+
 def cookies_to_dict(driver: webdriver.Chrome) -> Dict[str, str]:
     return {c["name"]: c["value"] for c in driver.get_cookies()}
+
 
 def switch_to_latest_window(driver: webdriver.Chrome) -> None:
     try:
@@ -78,41 +97,88 @@ def switch_to_latest_window(driver: webdriver.Chrome) -> None:
     except Exception:
         pass
 
+
+def normalize_gcpu_host(host: Optional[str]) -> Optional[str]:
+    raw = (host or "").strip().lower()
+    if raw in VALID_HOSTS:
+        return raw
+    return None
+
+
+def fallback_host(host: Optional[str]) -> Optional[str]:
+    h = normalize_gcpu_host(host)
+    if h == "gcpu1.plumpos.com":
+        return "gcpu2.plumpos.com"
+    if h == "gcpu2.plumpos.com":
+        return "gcpu1.plumpos.com"
+    return None
+
+
+def extract_host_from_url(url: str) -> Optional[str]:
+    m = HOST_RE.search(url or "")
+    if not m:
+        return None
+    return normalize_gcpu_host(m.group(1))
+
+
 def infer_host_from_cookie_values(cookie_dict: Dict[str, str]) -> Optional[str]:
     for val in cookie_dict.values():
         if not isinstance(val, str):
             continue
         m = HOST_RE.search(unquote(val))
         if m:
-            return m.group(1).lower()
+            return normalize_gcpu_host(m.group(1))
     return None
 
+
+def decode_hw_context_blob(blob: str) -> Dict[str, Any]:
+    raw = unquote(blob or "").strip()
+    if not raw:
+        return {}
+    candidate = raw.replace("-", "+").replace("_", "/")
+    candidate += "=" * ((4 - len(candidate) % 4) % 4)
+    try:
+        decoded = base64.b64decode(candidate).decode("utf-8")
+    except Exception:
+        return {}
+    try:
+        obj = json.loads(decoded)
+    except json.JSONDecodeError:
+        return {}
+    return obj if isinstance(obj, dict) else {}
+
+
+def extract_selected_object_hash_from_url(
+    url: str,
+) -> Tuple[Optional[str], Optional[str], Dict[str, Any]]:
+    m = HW_CONTEXT_RE.search(url or "")
+    if not m:
+        return None, None, {}
+    host = normalize_gcpu_host(m.group(1))
+    blob = m.group(2)
+    return host, blob, decode_hw_context_blob(blob)
+
+
 def xpath_literal(text: str) -> str:
-    """Return a safe XPath string literal for arbitrary text."""
     if "'" not in text:
         return f"'{text}'"
     if '"' not in text:
         return f'"{text}"'
     parts = text.split("'")
-    # concat('a', "'", 'b', "'", 'c')
-    tokens = []
-    for i, p in enumerate(parts):
-        if p:
-            tokens.append(f"'{p}'")
+    tokens: List[str] = []
+    for i, part in enumerate(parts):
+        if part:
+            tokens.append(f"'{part}'")
         if i != len(parts) - 1:
             tokens.append('"\'"')
     return f"concat({', '.join(tokens)})"
 
+
 def maybe_pick_org(driver: webdriver.Chrome, org_hint: str | None, timeout: int = 20) -> None:
-    """
-    If an org/app chooser appears (e.g. Rusty vs Dunn), click the matching card.
-    We keep selectors broad because the chooser markup can vary by tenant/theme.
-    """
     if not org_hint:
         return
     target = org_hint.lower()
     phrases = [target]
-    # Exact phrase variants for this page.
     if target == "rusty":
         phrases = [
             "rusty taco's organization",
@@ -121,6 +187,7 @@ def maybe_pick_org(driver: webdriver.Chrome, org_hint: str | None, timeout: int 
             "rusty taco organization",
             "rusty",
         ]
+
     def click_continue_js() -> bool:
         try:
             return bool(
@@ -155,7 +222,6 @@ def maybe_pick_org(driver: webdriver.Chrome, org_hint: str | None, timeout: int 
     end = time.time() + timeout
     while time.time() < end:
         switch_to_latest_window(driver)
-        # try in main doc + each iframe
         frame_indices = [None] + list(range(len(driver.find_elements(By.TAG_NAME, "iframe"))))
         for frame_idx in frame_indices:
             try:
@@ -181,7 +247,10 @@ def maybe_pick_org(driver: webdriver.Chrome, org_hint: str | None, timeout: int 
                         try:
                             if not el.is_displayed():
                                 continue
-                            driver.execute_script("arguments[0].scrollIntoView({block:'center'});", el)
+                            driver.execute_script(
+                                "arguments[0].scrollIntoView({block:'center'});",
+                                el,
+                            )
                             driver.execute_script("arguments[0].click();", el)
                             click_continue_js()
                             driver.switch_to.default_content()
@@ -190,7 +259,6 @@ def maybe_pick_org(driver: webdriver.Chrome, org_hint: str | None, timeout: int 
                             return
                         except Exception:
                             continue
-        # Fallback: click first visible element containing target text via JS
         try:
             clicked = driver.execute_script(
                 """
@@ -209,7 +277,6 @@ def maybe_pick_org(driver: webdriver.Chrome, org_hint: str | None, timeout: int 
                     if (!phrases.some(p => t.includes(p))) continue;
                     const r = n.getBoundingClientRect();
                     if (r.width < 2 || r.height < 2) continue;
-                    // prefer clicking selectable ancestor card/button
                     const c = n.closest('button,a,[role="button"],label,li,div') || n;
                     c.click();
                     const inp = c.querySelector?.('input[type="radio"],input[type="checkbox"]');
@@ -230,11 +297,8 @@ def maybe_pick_org(driver: webdriver.Chrome, org_hint: str | None, timeout: int 
             pass
         time.sleep(0.3)
 
+
 def maybe_pass_cust_lang_page(driver: webdriver.Chrome, timeout: int = 20) -> None:
-    """
-    New SSO flow can stop on /custLangPage. Click through common buttons
-    so we can reach /hwot007 and capture session cookies.
-    """
     clicks = [
         "//button[contains(translate(normalize-space(.), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'continue')]",
         "//button[contains(translate(normalize-space(.), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'next')]",
@@ -259,6 +323,7 @@ def maybe_pass_cust_lang_page(driver: webdriver.Chrome, timeout: int = 20) -> No
                 except Exception:
                     continue
         time.sleep(0.3)
+
 
 def maybe_click_plumpos_login(driver: webdriver.Chrome, timeout: int = 8) -> bool:
     end = time.time() + timeout
@@ -291,6 +356,7 @@ def maybe_click_plumpos_login(driver: webdriver.Chrome, timeout: int = 8) -> boo
             pass
         time.sleep(0.3)
     return False
+
 
 def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> bool:
     end = time.time() + timeout
@@ -332,10 +398,8 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
         time.sleep(0.25)
     return False
 
+
 def maybe_accept_resolution_warning(driver: webdriver.Chrome, timeout: float = 5) -> bool:
-    """
-    Dismisses the in-app minimum-resolution warning popup (1200 x 800) if shown.
-    """
     end = time.time() + timeout
     while time.time() < end:
         switch_to_latest_window(driver)
@@ -373,24 +437,41 @@ def maybe_accept_resolution_warning(driver: webdriver.Chrome, timeout: float = 5
         time.sleep(0.2)
     return False
 
-def flip_gcpu_host(url: str) -> str:
-    if "gcpu1.plumpos.com" in url:
-        return url.replace("gcpu1.plumpos.com", "gcpu2.plumpos.com")
-    if "gcpu2.plumpos.com" in url:
-        return url.replace("gcpu2.plumpos.com", "gcpu1.plumpos.com")
-    return url
 
-def redirect_if_plumpos_home(driver: webdriver.Chrome, launch_url: str, plumpos_hits: int) -> tuple[bool, str, int]:
+def force_gcpu_host(url: str, host: str) -> str:
+    target = normalize_gcpu_host(host)
+    if not target:
+        return url
+    return re.sub(r"gcpu[0-9]+\.plumpos\.com", target, url, flags=re.I)
+
+
+def redirect_if_plumpos_home(
+    driver: webdriver.Chrome,
+    launch_url: str,
+    plumpos_hits: int,
+    pinned_host: Optional[str] = None,
+    force_launch_redirect: bool = True,
+) -> tuple[bool, str, int]:
     switch_to_latest_window(driver)
     cur = (driver.current_url or "").strip()
     if PLUMPOS_HOME_RE.match(cur):
         plumpos_hits += 1
         if maybe_click_plumpos_login(driver, timeout=4):
             return True, launch_url, plumpos_hits
+        if not force_launch_redirect:
+            print("[•] landed on plumpos.com; waiting for native redirect/login")
+            time.sleep(0.6)
+            return True, launch_url, plumpos_hits
         target = launch_url
-        # If we keep bouncing, flip cluster host to break redirect loops.
         if plumpos_hits > 1:
-            target = flip_gcpu_host(launch_url)
+            if pinned_host:
+                target = force_gcpu_host(launch_url, pinned_host)
+            else:
+                target = force_gcpu_host(
+                    launch_url,
+                    fallback_host(extract_host_from_url(launch_url) or "gcpu2.plumpos.com")
+                    or "gcpu2.plumpos.com",
+                )
             if target != launch_url:
                 print(f"[•] redirect loop detected ({plumpos_hits}); switching host in launch URL")
                 launch_url = target
@@ -400,17 +481,216 @@ def redirect_if_plumpos_home(driver: webdriver.Chrome, launch_url: str, plumpos_
         return True, launch_url, plumpos_hits
     return False, launch_url, plumpos_hits
 
+
+def is_post_org_app_context(url: str) -> bool:
+    lower = (url or "").lower()
+    if "/hwot007/hwposdashboard/" in lower:
+        return True
+    if "/appredirection" in lower:
+        return True
+    _host, _blob, selected_obj = extract_selected_object_hash_from_url(url)
+    return bool(selected_obj)
+
+
+def build_cookie_header(cookie_dict: Dict[str, str]) -> str:
+    pairs: List[str] = []
+    for key, value in cookie_dict.items():
+        if value is None:
+            continue
+        pairs.append(f"{key}={value}")
+    return "; ".join(pairs)
+
+
+def read_user_agent(driver: webdriver.Chrome) -> str:
+    try:
+        ua = str(driver.execute_script("return navigator.userAgent") or "").strip()
+    except Exception:
+        ua = ""
+    return ua or "Mozilla/5.0"
+
+
+def collect_csrf_candidates(driver: webdriver.Chrome, cookie_dict: Dict[str, str]) -> List[str]:
+    out: List[str] = []
+
+    def add(value: Any) -> None:
+        token = str(value or "").strip()
+        if not token:
+            return
+        if token not in out:
+            out.append(token)
+
+    for key, value in cookie_dict.items():
+        lk = str(key).lower()
+        if "csrf" in lk or "xsrf" in lk:
+            add(value)
+
+    try:
+        found = driver.execute_script(
+            """
+            return (() => {
+              const out = [];
+              const add = (v) => {
+                if (v === null || v === undefined) return;
+                const s = String(v).trim();
+                if (!s) return;
+                if (!out.includes(s)) out.push(s);
+              };
+              const names = [
+                "csrf",
+                "csrfToken",
+                "csrf-token",
+                "X-CSRF-Token",
+                "x-csrf-token",
+                "XSRF-TOKEN",
+                "xsrf-token",
+                "_csrf",
+                "csrftoken"
+              ];
+              const stores = [window.localStorage, window.sessionStorage];
+              for (const store of stores) {
+                if (!store) continue;
+                for (const name of names) {
+                  try { add(store.getItem(name)); } catch (_) {}
+                }
+                for (let i = 0; i < store.length; i += 1) {
+                  const key = store.key(i) || "";
+                  const lower = key.toLowerCase();
+                  if (!lower.includes("csrf") && !lower.includes("xsrf")) continue;
+                  try { add(store.getItem(key)); } catch (_) {}
+                }
+              }
+              for (const name of names) {
+                try { add(window[name]); } catch (_) {}
+              }
+              return out;
+            })();
+            """
+        )
+        if isinstance(found, list):
+            for token in found:
+                add(token)
+    except Exception:
+        pass
+
+    return out
+
+
+def build_probe_payload(selected_object_hash: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(selected_object_hash, dict) or not selected_object_hash:
+        raise ValueError("selectedObjectHash missing from launch-app context")
+    header_id = selected_object_hash.get("scuPK")
+    if header_id in (None, ""):
+        raise ValueError("selectedObjectHash.scuPK missing from launch-app context")
+    return {
+        "queryParamHash": {
+            "actionID": PROBE_ACTION_ID,
+            "headerID": header_id,
+            "langId": "en",
+        },
+        "selectedObjectHash": selected_object_hash,
+    }
+
+
+def build_probe_headers(
+    host: str,
+    cookie_header: str,
+    user_agent: str,
+    csrf_token: str,
+) -> Dict[str, str]:
+    headers = {
+        "User-Agent": user_agent,
+        "Accept": "application/json, text/plain, */*",
+        "Content-Type": "application/json;charset=utf-8",
+        "Origin": f"https://{host}",
+        "Referer": f"https://{host}/hwot007/",
+        "Connection": "keep-alive",
+        "Cookie": cookie_header,
+        "X-Requested-With": "XMLHttpRequest",
+    }
+    if csrf_token:
+        headers["csrf"] = csrf_token
+        headers["X-CSRF-Token"] = csrf_token
+    return headers
+
+
+def run_validation_probe(
+    hosts: List[str],
+    selected_object_hash: Dict[str, Any],
+    cookie_dict: Dict[str, str],
+    csrf_candidates: List[str],
+    user_agent: str,
+) -> Tuple[Optional[str], str]:
+    payload = build_probe_payload(selected_object_hash)
+    body = json.dumps(payload, separators=(",", ":"))
+    cookie_header = build_cookie_header(cookie_dict)
+    if not cookie_header:
+        return None, ""
+
+    unique_hosts: List[str] = []
+    for host in hosts:
+        norm = normalize_gcpu_host(host)
+        if norm and norm not in unique_hosts:
+            unique_hosts.append(norm)
+
+    tokens: List[str] = []
+    for token in csrf_candidates:
+        t = str(token or "").strip()
+        if t and t not in tokens:
+            tokens.append(t)
+    if "" not in tokens:
+        tokens.append("")
+
+    for host in unique_hosts:
+        url = f"https://{host}{PROBE_PATH}"
+        for token in tokens:
+            token_kind = "set" if token else "empty"
+            print(f"[probe] host={host} csrf={token_kind} -> POST {PROBE_PATH}")
+            headers = build_probe_headers(
+                host=host,
+                cookie_header=cookie_header,
+                user_agent=user_agent,
+                csrf_token=token,
+            )
+            try:
+                req = Request(
+                    url=url,
+                    data=body.encode("utf-8"),
+                    headers=headers,
+                    method="POST",
+                )
+                with urlopen(req, timeout=45) as resp:
+                    status = int(resp.getcode() or 0)
+            except HTTPError as exc:
+                status = int(exc.code or 0)
+            except URLError as exc:
+                print(f"[probe] host={host} request failed: {exc}")
+                break
+
+            print(f"[probe] host={host} status={status}")
+            if status == 200:
+                return host, token
+            if status not in {401, 403}:
+                break
+    return None, ""
+
+
 def main() -> None:
-    import argparse, textwrap
+    import argparse
+    import textwrap
+
     ap = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description=textwrap.dedent("""\
-            Collect app-session cookies once the Angular bundle has loaded.
-            With a pre-authenticated profile this runs in < 3 seconds.
-        """)
+        description=textwrap.dedent(
+            """\
+            Collect app-session cookies from Chrome profile and validate with a real Plum API probe.
+            """
+        ),
     )
-    ap.add_argument("--headful", action="store_true",
-                    help="open a visible browser window (default: headless)")
+    ap.add_argument(
+        "--headful",
+        action="store_true",
+        help="open a visible browser window (default: headless)",
+    )
     ap.add_argument(
         "--org",
         default="rusty",
@@ -419,12 +699,12 @@ def main() -> None:
     ap.add_argument(
         "--host",
         default=None,
-        help="force app host (gcpu1.plumpos.com or gcpu2.plumpos.com); default infers from cookies",
+        help="prefer app host (gcpu1.plumpos.com or gcpu2.plumpos.com); probe will fallback if needed",
     )
     ap.add_argument(
         "--launch-url",
-        default=DEFAULT_LAUNCH_URL,
-        help="direct Plum launch-app URL to open first",
+        default=SSO_URL,
+        help="starting URL (default: SSO login); launch-app URL is also accepted",
     )
     ap.add_argument(
         "--cookies-file",
@@ -452,69 +732,140 @@ def main() -> None:
     )
     ns = ap.parse_args()
 
+    pinned_host = normalize_gcpu_host(ns.host)
+    if ns.host and not pinned_host:
+        raise SystemExit("--host must be gcpu1.plumpos.com or gcpu2.plumpos.com")
+
     drv = start_driver(
         headful=ns.headful,
         window_width=max(ns.window_width, 1200),
         window_height=max(ns.window_height, 800),
     )
     try:
-        start_url = ns.launch_url or DEFAULT_LAUNCH_URL or SSO_URL
-        active_launch_url = start_url if "/launch-app" in start_url else PLUMPOS_REDIRECT_LAUNCH_URL
+        start_url = (ns.launch_url or SSO_URL).strip() or SSO_URL
+        active_launch_url = (
+            start_url if "/launch-app" in start_url.lower() else DEFAULT_LAUNCH_URL
+        )
+        if pinned_host:
+            start_url = force_gcpu_host(start_url, pinned_host)
+            active_launch_url = force_gcpu_host(active_launch_url, pinned_host)
+
         plumpos_hits = 0
         print(f"[•] opening start URL: {start_url}")
         drv.get(start_url)
-        maybe_accept_resolution_warning(drv, timeout=2)
-        _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(drv, active_launch_url, plumpos_hits)
-        maybe_pass_cust_lang_page(drv)
-        maybe_accept_resolution_warning(drv, timeout=2)
-        _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(drv, active_launch_url, plumpos_hits)
-        if (ns.org or "").strip().lower() == "rusty":
-            maybe_click_rusty_org_card(drv, timeout=4)
-        maybe_pick_org(drv, ns.org)
-        maybe_accept_resolution_warning(drv, timeout=2)
-        _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(drv, active_launch_url, plumpos_hits)
 
-        # wait for any login session cookie on SSO stage (selectedApp may be null/missing now)
-        for _ in range(60):
-            _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(drv, active_launch_url, plumpos_hits)
+        reached_session_context = False
+        org_selection_done = False
+        org_click_attempts = 0
+        latest_context: Dict[str, Any] = {}
+        latest_blob: Optional[str] = None
+        latest_host_from_context: Optional[str] = None
+
+        for _ in range(180):
+            switch_to_latest_window(drv)
+            pre_cur = (drv.current_url or "").strip()
+            if is_post_org_app_context(pre_cur):
+                org_selection_done = True
+
+            _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(
+                drv,
+                active_launch_url,
+                plumpos_hits,
+                pinned_host,
+                force_launch_redirect=not org_selection_done,
+            )
+            maybe_pass_cust_lang_page(drv, timeout=1)
             maybe_accept_resolution_warning(drv, timeout=0.6)
-            if (ns.org or "").strip().lower() == "rusty":
-                maybe_click_rusty_org_card(drv, timeout=1)
+
+            switch_to_latest_window(drv)
+            mid_cur = (drv.current_url or "").strip()
+            if is_post_org_app_context(mid_cur):
+                org_selection_done = True
+
+            if not org_selection_done and org_click_attempts < 8:
+                if (ns.org or "").strip().lower() == "rusty":
+                    maybe_click_rusty_org_card(drv, timeout=1)
+                maybe_pick_org(drv, ns.org, timeout=1)
+                org_click_attempts += 1
+
+            switch_to_latest_window(drv)
+            cur = (drv.current_url or "").strip()
+            host_from_cur, blob, selected_obj = extract_selected_object_hash_from_url(cur)
+            if host_from_cur:
+                latest_host_from_context = host_from_cur
+            if blob:
+                latest_blob = blob
+            if selected_obj:
+                latest_context = selected_obj
+
             jar = cookies_to_dict(drv)
-            if any(k.lower().startswith("jsessionid") for k in jar):
+            has_jsession = any(k.lower().startswith("jsessionid") for k in jar)
+            if selected_obj and has_jsession and not is_login_url(cur):
+                reached_session_context = True
                 break
             time.sleep(0.5)
-        else:
-            print("[!] no JSESSION cookie yet on start URL; proceeding with current page cookies")
 
-        host = (ns.host or infer_host_from_cookie_values(jar) or "gcpu2.plumpos.com").lower()
-        # Do not force navigation to /hwPOSDashBoard; keep cookies from current flow.
-        for _ in range(60):
-            _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(drv, active_launch_url, plumpos_hits)
-            maybe_accept_resolution_warning(drv, timeout=0.6)
-            jar = cookies_to_dict(drv)
-            if any(k.lower().startswith("jsessionid") for k in jar):
-                break
-            time.sleep(0.5)
-        else:
-            print("[!] no JSESSION cookie detected; session may be incomplete")
+        switch_to_latest_window(drv)
+        final_url = (drv.current_url or "").strip()
+        if is_login_url(final_url):
+            print(f"[!] still on login page after flow: {final_url}")
+            raise SystemExit(
+                "Session is not authenticated. Sign in with this Chrome profile, then rerun helper."
+            )
+        if not reached_session_context:
+            raise SystemExit(
+                "Did not reach post-org app context with decoded session data; aborting."
+            )
+        if not latest_context:
+            raise SystemExit(
+                "Could not decode selectedObjectHash from post-org app URL; aborting."
+            )
 
-        # Some sessions explicitly use selectedApp=null for this request path.
         jar = cookies_to_dict(drv)
+        if not any(k.lower().startswith("jsessionid") for k in jar):
+            raise SystemExit("No JSESSIONID cookie found; aborting.")
         jar.setdefault("selectedApp", "null")
 
-        # csrf is optional for this API flow; keep only if already present in cookies.
-        token = str(jar.get("csrf", "") or "")
+        csrf_candidates = collect_csrf_candidates(drv, jar)
+        print(f"[•] csrf candidates found: {len(csrf_candidates)}")
+        if latest_blob:
+            print(f"[•] launch context blob decoded (len={len(latest_blob)})")
+
+        live_host = extract_host_from_url(final_url) or latest_host_from_context
+        inferred_host = infer_host_from_cookie_values(jar)
+        primary_host = pinned_host or live_host or inferred_host or "gcpu2.plumpos.com"
+        secondary_host = fallback_host(primary_host)
+        hosts_to_try = [primary_host]
+        if secondary_host and secondary_host not in hosts_to_try:
+            hosts_to_try.append(secondary_host)
+
+        print(f"[•] probe host order: {hosts_to_try}")
+        validated_host, validated_token = run_validation_probe(
+            hosts=hosts_to_try,
+            selected_object_hash=latest_context,
+            cookie_dict=jar,
+            csrf_candidates=csrf_candidates,
+            user_agent=read_user_agent(drv),
+        )
+        if not validated_host:
+            raise SystemExit(
+                "Session validation probe failed on both hosts; not writing cookies/headers."
+            )
+
+        host = validated_host
+        token = validated_token
 
         ns.cookies_file.parent.mkdir(parents=True, exist_ok=True)
         ns.headers_file.parent.mkdir(parents=True, exist_ok=True)
         ns.cookies_file.write_text(json.dumps(jar, indent=2))
         ns.headers_file.write_text(json.dumps({"csrf": token, "host": host}, indent=2))
         print(f"✔ cookies saved to {ns.cookies_file}")
-        print(f"✔ csrf  = {token or '<empty>'} (optional)")
+        print(f"✔ csrf  = {token or '<empty>'}")
         print(f"✔ host  = {host}")
+        print(f"✔ final_url = {final_url or '<empty>'}")
     finally:
         drv.quit()
+
 
 if __name__ == "__main__":
     main()

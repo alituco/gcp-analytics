@@ -1,9 +1,26 @@
 import { readFileSync } from "node:fs";
 
+export type PlumStoreNetSales = {
+  ssPK: string;
+  store_id: string;
+  org: string;
+  busiDate: string;
+  status_code: string;
+  host_used: string;
+  action_used: string;
+  url_used: string;
+  net_sales: string;
+  gross_sales: string;
+  net_sales_source_field: string;
+};
+
 export type PlumSessionPayload = {
-  cookies: Record<string, string>;
-  headers: Record<string, string>;
+  busiDate: string;
+  stores: PlumStoreNetSales[];
   generatedAt: string;
+  reportType?: string;
+  cookies?: Record<string, string>;
+  headers?: Record<string, string>;
   rawCookiesText?: string;
 };
 
@@ -19,18 +36,26 @@ export class PlumProxyError extends Error {
   }
 }
 
-function ensureObjectRecord(
-  value: unknown,
-  fieldName: "cookies" | "headers",
-): Record<string, string> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new PlumProxyError(`invalid ${fieldName} payload from plum service`);
+function ensureStoreRows(value: unknown): PlumStoreNetSales[] {
+  if (!Array.isArray(value)) {
+    throw new PlumProxyError("invalid stores payload from plum service");
   }
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof v === "string") out[k] = v;
-  }
-  return out;
+  return value.map((row) => {
+    const rec = (row || {}) as Record<string, unknown>;
+    return {
+      ssPK: String(rec.ssPK ?? ""),
+      store_id: String(rec.store_id ?? ""),
+      org: String(rec.org ?? ""),
+      busiDate: String(rec.busiDate ?? ""),
+      status_code: String(rec.status_code ?? ""),
+      host_used: String(rec.host_used ?? ""),
+      action_used: String(rec.action_used ?? ""),
+      url_used: String(rec.url_used ?? ""),
+      net_sales: String(rec.net_sales ?? ""),
+      gross_sales: String(rec.gross_sales ?? ""),
+      net_sales_source_field: String(rec.net_sales_source_field ?? ""),
+    };
+  });
 }
 
 function decodeGatewayHex(gatewayHex: string): string | null {
@@ -64,11 +89,27 @@ function readDefaultGateway(): string | null {
   return null;
 }
 
-function buildServiceUrls(): string[] {
+function buildServiceUrls(path: string): string[] {
   const bases: string[] = [];
   const addBase = (base: string) => {
     if (!bases.includes(base)) bases.push(base);
   };
+
+  // Local/dev override (comma-separated base URLs).
+  const envBases = (process.env.PLUM_HOST_SERVICE_URLS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const base of envBases) addBase(base);
+
+  // Single-value override (kept for compatibility).
+  if (process.env.PLUM_HOST_SERVICE_URL) {
+    addBase(process.env.PLUM_HOST_SERVICE_URL.trim());
+  }
+
+  // Local host fallback for non-container local runs.
+  addBase("http://127.0.0.1:8787");
+
   // Linux Docker host gateway for this container network.
   const gw = readDefaultGateway();
   if (gw) addBase(`http://${gw}:8787`);
@@ -76,32 +117,68 @@ function buildServiceUrls(): string[] {
   addBase("http://host.docker.internal:8787");
   // Common host gateway in default Docker bridge.
   addBase("http://172.17.0.1:8787");
-  return bases.map((base) => `${base}/rusty_plum_daily_sales_report`);
+  return bases.map((base) => `${base}${path}`);
+}
+
+function parseTimeoutEnv(name: string, fallbackMs: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallbackMs;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return fallbackMs;
+  return Math.floor(n);
+}
+
+function parseStringRecord(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const rec = value as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rec)) {
+    if (v === undefined || v === null) continue;
+    out[k] = String(v);
+  }
+  return out;
 }
 
 function parsePayload(payload: unknown): PlumSessionPayload {
   const body = payload as Record<string, unknown>;
   return {
-    cookies: ensureObjectRecord(body.cookies, "cookies"),
-    headers: ensureObjectRecord(body.headers, "headers"),
+    busiDate: typeof body.busiDate === "string" ? body.busiDate : "",
+    stores: ensureStoreRows(body.stores),
     generatedAt:
       typeof body.generatedAt === "string"
         ? body.generatedAt
         : new Date().toISOString(),
+    reportType:
+      typeof body.reportType === "string" ? body.reportType : undefined,
+    cookies: parseStringRecord(body.cookies),
+    headers: parseStringRecord(body.headers),
     rawCookiesText:
       typeof body.rawCookiesText === "string" ? body.rawCookiesText : undefined,
   };
 }
 
-export async function runRustyPlumDailySalesReport(): Promise<PlumSessionPayload> {
-  const urls = buildServiceUrls();
+async function runRustyPlumReport(
+  endpointPath:
+    | "/rusty_plum_daily_sales_report"
+    | "/rusty_plum_daily_flash_report",
+  busiDate: string,
+): Promise<PlumSessionPayload> {
+  const urls = buildServiceUrls(endpointPath);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
-  // Keep primary timeout below common upstream proxy timeouts (~60s) to avoid socket resets.
-  const primaryTimeoutMs = 55_000;
-  // Fallback hosts should fail fast.
-  const fallbackTimeoutMs = 8_000;
+  // Frontend API route now has its own longer timeout, so backend can wait longer too.
+  const primaryTimeoutMs = parseTimeoutEnv(
+    "PLUM_HOST_PRIMARY_TIMEOUT_MS",
+    120_000,
+  );
+  // Fallback hosts should still fail relatively quickly.
+  const fallbackTimeoutMs = parseTimeoutEnv(
+    "PLUM_HOST_FALLBACK_TIMEOUT_MS",
+    20_000,
+  );
 
   const networkErrors: string[] = [];
   for (let i = 0; i < urls.length; i += 1) {
@@ -113,7 +190,7 @@ export async function runRustyPlumDailySalesReport(): Promise<PlumSessionPayload
       response = await fetch(url, {
         method: "POST",
         headers,
-        body: "{}",
+        body: JSON.stringify({ busi_date: busiDate }),
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
@@ -145,4 +222,16 @@ export async function runRustyPlumDailySalesReport(): Promise<PlumSessionPayload
     502,
     networkErrors.join(" | ") || "no reachable host-service endpoint",
   );
+}
+
+export async function runRustyPlumDailySalesReport(
+  busiDate: string,
+): Promise<PlumSessionPayload> {
+  return runRustyPlumReport("/rusty_plum_daily_sales_report", busiDate);
+}
+
+export async function runRustyPlumDailyFlashReport(
+  busiDate: string,
+): Promise<PlumSessionPayload> {
+  return runRustyPlumReport("/rusty_plum_daily_flash_report", busiDate);
 }

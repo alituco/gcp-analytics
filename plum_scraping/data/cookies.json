@@ -1,12 +1,8 @@
 {
-  "cookiepal-consent": "consentid:T6E4jZg1NVudfAsyZfTkj2vAsqiIFNEf,consent:yes,action:yes,necessary:yes,functional:yes,analytics:yes,performance:yes,advertisement:yes,other:yes,excluded:no",
-  "userAppLang": "%7B%22langCode%22%3A%22en%22%2C%22icon%22%3A%22i18n%2Fflag%2Fus.png%22%2C%22name%22%3A%22English%22%7D",
-  "_clck": "pro216%5E2%5Eg49%5E0%5E2260",
-  "_ga_5QYFZRLZTW": "GS2.1.s1753376189$o1$g0$t1753376189$j60$l0$h0",
-  "logoutUrl": "https%3A%2F%2Fsso.plumpos.com%2Fhwsso%2F%23%2Flogin",
   "chatGrpPK": "null",
-  "JSESSIONID": "73B987CB787EBA7D6252E7EAA4E79037",
-  "_clsk": "vn4mqu%5E1773216349925%5E4%5E1%5Ez.clarity.ms%2Fcollect",
-  "isSplashPageEnabledOnLogin": "true",
+  "JSESSIONID": "E878A0F042E16CD6F07AF879DE4E1B4A",
+  "userAppLang": "%7B%22langCode%22%3A%22en%22%2C%22icon%22%3A%22i18n%2Fflag%2Fus.png%22%2C%22name%22%3A%22English%22%7D",
+  "cookiepal-consent": "consentid:fzKdFcQaHM9PpBJDsuLsO0oTRSqCvehf,consent:no,action:,necessary:yes,functional:no,analytics:no,performance:no,advertisement:no,other:no,excluded:no",
+  "logoutUrl": "https%3A%2F%2Fgrowthsso.altametrics.com%2Fhwsso%2F%23%2Flogin",
   "selectedApp": "null"
 }

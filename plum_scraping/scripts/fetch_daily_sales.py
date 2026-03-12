@@ -22,11 +22,11 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import unquote
 
 import requests
-from requests import RequestException
+from requests import RequestException, Response
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -38,6 +38,16 @@ HEADERS_FILE = DATA_DIR / "headers.json"
 OUT_DIR = DATA_DIR
 STORE_MAPPING_FILE = DATA_DIR / "plum_store_mapping.json"
 SESSION_HELPER = SCRIPT_DIR / "plumpos_get_session_chrome.py"
+REPORT_VARIANTS = {
+    "weekly": (
+        "EOSiteCSGroup_weeklyCashReportData",
+        "/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData",
+    ),
+    "dashboard": (
+        "EOSiteMain_posDashBoard",
+        "/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard",
+    ),
+}
 DEFAULT_LAUNCH_URL = (
     "https://gcpu2.plumpos.com/hwot007/#/hw/en/"
     "eyJpc1NTT011bHRpcGxlT3JnRXhpc3RzIjp0cnVlLCJzaG93UHN3ZEV4cGlyeU1zZyI6ZmFsc2Us"
@@ -142,16 +152,94 @@ def normalize_money(v: Any) -> Optional[float]:
     return None
 
 
+def _iter_dict_nodes(node: Any) -> Iterator[Dict[str, Any]]:
+    if isinstance(node, dict):
+        yield node
+        for value in node.values():
+            yield from _iter_dict_nodes(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _iter_dict_nodes(item)
+
+
+def _normalize_busi_date(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    token = text[:10]
+    if len(token) == 10 and token[4] == "-" and token[7] == "-":
+        yyyy, mm, dd = token.split("-")
+        return f"{mm}/{dd}/{yyyy}"
+    if len(token) == 10 and token[2] == "/" and token[5] == "/":
+        return token
+    return text
+
+
+def _matches_busi_date(row: Dict[str, Any], busi_date: str) -> bool:
+    expected = _normalize_busi_date(busi_date)
+    for key in ("busiDate", "busi_date", "businessDate", "date"):
+        if key in row and _normalize_busi_date(row.get(key)) == expected:
+            return True
+    return False
+
+
+def _has_sales_hint(row: Dict[str, Any]) -> bool:
+    for key in row.keys():
+        k = str(key).lower()
+        if "net" in k and ("sale" in k or "amount" in k):
+            return True
+        if "gross" in k and ("sale" in k or "amount" in k):
+            return True
+    return False
+
+
 def extract_day_row(payload: Dict[str, Any], busi_date: str) -> Dict[str, Any]:
-    data = payload.get("responseResult", {}).get("result", {}).get("data", {})
-    day_rows = data.get("dayDetailArray")
-    if isinstance(day_rows, list):
-        for row in day_rows:
-            if isinstance(row, dict) and row.get("busiDate") == busi_date:
-                return row
-    # fallback: some payloads return a single-day rollup at top-level data
-    if isinstance(data, dict) and data.get("busiDate") == busi_date:
-        return data
+    data = payload.get("responseResult", {}).get("result", {}).get("data", payload)
+    search_root: Any = data if isinstance(data, (dict, list)) else payload
+
+    # Weekly cash report responses are a list of day objects.
+    # Always prefer the matching day's cshMain rollup over day-part detail rows.
+    if isinstance(data, list):
+        for day in data:
+            if not isinstance(day, dict):
+                continue
+            csh_main = day.get("cshMain")
+            if isinstance(csh_main, dict) and _matches_busi_date(csh_main, busi_date):
+                return csh_main
+        for day in data:
+            if isinstance(day, dict) and _matches_busi_date(day, busi_date):
+                return day
+
+    if isinstance(data, dict):
+        day_rows = data.get("dayDetailArray")
+        if isinstance(day_rows, list):
+            for row in day_rows:
+                if not isinstance(row, dict):
+                    continue
+                csh_main = row.get("cshMain")
+                if isinstance(csh_main, dict) and _matches_busi_date(csh_main, busi_date):
+                    return csh_main
+                if _matches_busi_date(row, busi_date):
+                    return row
+
+        # Some payloads return a single-day rollup at top-level data.
+        csh_main = data.get("cshMain")
+        if isinstance(csh_main, dict) and _matches_busi_date(csh_main, busi_date):
+            return csh_main
+        if _matches_busi_date(data, busi_date):
+            return data
+
+    # Generic fallback: first prefer rows with canonical daily sales.
+    for row in _iter_dict_nodes(search_root):
+        if _matches_busi_date(row, busi_date) and "sales" in row:
+            return row
+    for row in _iter_dict_nodes(search_root):
+        if _matches_busi_date(row, busi_date) and _has_sales_hint(row):
+            return row
+    for row in _iter_dict_nodes(search_root):
+        if _matches_busi_date(row, busi_date):
+            return row
+
     return {}
 
 
@@ -160,42 +248,91 @@ def extract_net_sales(payload: Dict[str, Any], busi_date: str) -> Tuple[Optional
     if not row:
         return None, "no_matching_day_row", None
 
-    # Prefer explicit net-sales naming, then observed "sales" field.
-    for key in ("netSales", "net_sales", "sales"):
+    # Prefer "sales" first. For Plum dashboard/weekly payloads this has proven
+    # to be the canonical daily net sales field, while "netSales" can be a
+    # different metric for some stores/views.
+    for key in (
+        "sales",
+        "netSales",
+        "net_sales",
+        "netSale",
+        "netSalesAmt",
+        "netAmount",
+    ):
         if key in row:
             net = normalize_money(row.get(key))
-            gross = normalize_money(row.get("grossSales"))
+            gross = None
+            for gross_key in ("grossSales", "gross_sales", "grossSale", "grossAmount"):
+                if gross_key in row:
+                    gross = normalize_money(row.get(gross_key))
+                    break
             return net, key, gross
+
+    for key in row.keys():
+        k = str(key).lower()
+        if "net" in k and ("sale" in k or "amount" in k):
+            net = normalize_money(row.get(key))
+            gross = None
+            for gross_key in row.keys():
+                gk = str(gross_key).lower()
+                if "gross" in gk and ("sale" in gk or "amount" in gk):
+                    gross = normalize_money(row.get(gross_key))
+                    break
+            return net, str(key), gross
+
     return None, "no_net_field", normalize_money(row.get("grossSales"))
+
+
+def day_row_debug_fields(payload: Dict[str, Any], busi_date: str) -> Dict[str, Any]:
+    row = extract_day_row(payload, busi_date)
+    if not row:
+        return {}
+    keys = (
+        "busiDate",
+        "businessDate",
+        "date",
+        "sales",
+        "netSales",
+        "net_sales",
+        "netSale",
+        "netSalesAmt",
+        "netAmount",
+        "grossSales",
+        "gross_sales",
+        "grossSale",
+        "grossAmount",
+    )
+    out: Dict[str, Any] = {}
+    for key in keys:
+        if key in row:
+            out[key] = row.get(key)
+    return out
 
 
 def build_payload(
     busi_date: str,
     store_id: int,
     meta: Dict[str, Any],
+    action_id: str,
     is_refresh: bool,
     w_index: int,
     mid: str,
     is_sso_multiple_org_exists: bool,
 ) -> Dict[str, Any]:
+    object_hash: Dict[str, Any] = {
+        "busiDate": busi_date,
+    }
+    # Weekly endpoint is observed to use only busiDate in objectHash.
+    # Keep isRefresh only for dashboard mode.
+    if action_id == "EOSiteMain_posDashBoard":
+        object_hash["isRefresh"] = is_refresh
+
     return {
         "queryParamHash": {
-            "typeID": None,
-            "id": None,
             "langId": "en",
-            "actionID": "EOSiteMain_posDashBoard",
-            "headerID": None,
-            "includeMetaData": None,
-            "serialID": None,
-            "qualValueMap": None,
-            "entityName": None,
-            "isSession": None,
-            "useReqLang": False,
+            "actionID": action_id,
         },
-        "objectHash": {
-            "busiDate": busi_date,
-            "isRefresh": is_refresh,
-        },
+        "objectHash": object_hash,
         "selectedObjectHash": {
             "ssPK": store_id,
             "sccPK": int(meta.get("sccPK", 12002)),
@@ -216,9 +353,15 @@ def build_payload(
 def make_headers(host: str, csrf: str = "") -> Dict[str, str]:
     return {
         "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "en-US,en;q=0.9",
         "Content-Type": "application/json",
         "Origin": f"https://{host}",
         "Referer": f"https://{host}/hwot007/hwPOSDashBoard/",
+        "Connection": "keep-alive",
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "same-origin",
+        "TE": "trailers",
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) "
             "Gecko/20100101 Firefox/140.0"
@@ -236,6 +379,13 @@ def build_cookie_subset(cookies: Dict[str, Any]) -> Dict[str, str]:
         "logoutUrl",
         "JSESSIONID",
         "loggingEnabled",
+        # Auth/session companion cookies seen in real Plum browser requests.
+        "EaLtAlaMi",
+        "PaLtAsWdOrSa",
+        "RaLtArEebMeM",
+        "mid",
+        "xpiHeader",
+        "upgradeNotif",
         "selectedApp",
         "_clck",
         "cookiepal-consent",
@@ -250,6 +400,16 @@ def build_cookie_subset(cookies: Dict[str, Any]) -> Dict[str, str]:
     # Your captured request can carry selectedApp=null; keep that shape if absent.
     out.setdefault("selectedApp", "null")
     return out
+
+
+def build_cookie_header(cookies: Dict[str, Any]) -> str:
+    pairs: List[str] = []
+    for k, v in cookies.items():
+        if v is None:
+            continue
+        pairs.append(f"{k}={v}")
+    return "; ".join(pairs)
+
 
 def infer_host_from_cookies(cookies: Dict[str, Any]) -> Optional[str]:
     """
@@ -286,6 +446,72 @@ def fallback_host(host: str) -> Optional[str]:
     if h == "gcpu2.plumpos.com":
         return "gcpu1.plumpos.com"
     return None
+
+
+def build_request_headers(
+    host: str,
+    csrf: str,
+    send_csrf_headers: bool,
+    cookie_header: str = "",
+) -> Dict[str, str]:
+    headers = make_headers(host, csrf)
+    if cookie_header:
+        headers["Cookie"] = cookie_header
+    if send_csrf_headers and csrf:
+        headers["X-CSRF-Token"] = csrf
+        headers["csrf"] = csrf
+    return headers
+
+
+def post_with_host_fallback(
+    sess: requests.Session,
+    payload: Dict[str, Any],
+    primary_host: str,
+    secondary_host: Optional[str],
+    path: str,
+    csrf: str,
+    send_csrf_headers: bool,
+    cookie_header: str,
+    store_id: int,
+) -> Tuple[Response, str, str, Dict[str, str]]:
+    host_used = primary_host
+    url = f"https://{host_used}{path}"
+    headers = build_request_headers(host_used, csrf, send_csrf_headers, cookie_header)
+    try:
+        resp = sess.post(
+            url,
+            data=json.dumps(payload, separators=(",", ":")),
+            headers=headers,
+            timeout=45,
+        )
+    except RequestException as exc:
+        if not secondary_host:
+            raise
+        host_used = secondary_host
+        url = f"https://{host_used}{path}"
+        headers = build_request_headers(host_used, csrf, send_csrf_headers, cookie_header)
+        print(f"[WARN] primary host {primary_host} failed: {exc}")
+        print(f"       retrying store={store_id} on {secondary_host} ...")
+        resp = sess.post(
+            url,
+            data=json.dumps(payload, separators=(",", ":")),
+            headers=headers,
+            timeout=45,
+        )
+
+    if resp.status_code == 401 and secondary_host and host_used == primary_host:
+        host_used = secondary_host
+        url = f"https://{host_used}{path}"
+        headers = build_request_headers(host_used, csrf, send_csrf_headers, cookie_header)
+        print(f"[WARN] 401 on {primary_host}; retrying store={store_id} on {secondary_host} ...")
+        resp = sess.post(
+            url,
+            data=json.dumps(payload, separators=(",", ":")),
+            headers=headers,
+            timeout=45,
+        )
+
+    return resp, host_used, url, headers
 
 
 def maybe_refresh_session(
@@ -375,6 +601,12 @@ def main() -> None:
     )
     ap.add_argument("--debug", action="store_true")
     ap.add_argument(
+        "--report-source",
+        choices=["auto", "weekly", "dashboard"],
+        default="auto",
+        help="which Plum report endpoint to use (auto tries weekly then dashboard)",
+    )
+    ap.add_argument(
         "--full-cookie-jar",
         action="store_true",
         help="send all cookies from file; default sends a cURL-like minimal subset",
@@ -383,6 +615,12 @@ def main() -> None:
         "--send-csrf-headers",
         action="store_true",
         help="include csrf headers (off by default to match your captured cURL)",
+    )
+    ap.add_argument(
+        "--host-fallback",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="allow automatic retry on the other gcpu host if request fails/401",
     )
     ap.add_argument(
         "--refresh-on-401",
@@ -414,6 +652,36 @@ def main() -> None:
     )
     ns = ap.parse_args()
 
+    def load_auth_files_or_refresh(host_hint: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        try:
+            return load_json(ns.cookies_file), load_json(ns.headers_file)
+        except (FileNotFoundError, json.JSONDecodeError) as exc:
+            if ns.auto_launch_session:
+                print(f"[WARN] failed to load auth files ({exc}); launching session helper ...")
+                refreshed = maybe_refresh_session(
+                    enabled=True,
+                    already_refreshed=False,
+                    org=ns.org,
+                    host=host_hint,
+                    cookies_file=ns.cookies_file,
+                    headers_file=ns.headers_file,
+                    launch_url=ns.launch_url,
+                    headful=ns.session_headful,
+                )
+                if refreshed:
+                    try:
+                        return load_json(ns.cookies_file), load_json(ns.headers_file)
+                    except (FileNotFoundError, json.JSONDecodeError) as exc2:
+                        raise SystemExit(
+                            f"Auth files still unavailable after session refresh: {exc2}"
+                        ) from exc2
+                raise SystemExit(
+                    "Auth files are missing/invalid and session helper did not refresh them."
+                ) from exc
+            raise SystemExit(
+                f"Auth files missing/invalid: {exc}. Re-run with --auto-launch-session."
+            ) from exc
+
     # Bootstrap auth artifacts if missing
     pre_host = (ns.host or "gcpu2.plumpos.com").lower()
     if ns.auto_launch_session and (not ns.cookies_file.exists() or not ns.headers_file.exists()):
@@ -430,8 +698,7 @@ def main() -> None:
         )
 
     sspk_meta = load_sspk_map(ns.store_mapping_file)
-    cookies = load_json(ns.cookies_file)
-    hdr_meta = load_json(ns.headers_file)
+    cookies, hdr_meta = load_auth_files_or_refresh(pre_host)
     csrf = str(hdr_meta.get("csrf", "") or "")
     if csrf and "csrf" not in cookies:
         cookies["csrf"] = csrf
@@ -451,8 +718,7 @@ def main() -> None:
             headful=ns.session_headful,
         )
         if refreshed:
-            cookies = load_json(ns.cookies_file)
-            hdr_meta = load_json(ns.headers_file)
+            cookies, hdr_meta = load_auth_files_or_refresh(pre_host)
             csrf = str(hdr_meta.get("csrf", "") or "")
             if csrf and "csrf" not in cookies:
                 cookies["csrf"] = csrf
@@ -482,20 +748,23 @@ def main() -> None:
     inferred_host = infer_host_from_cookies(cookies)
     primary_host = (ns.host or header_host or inferred_host or "gcpu2.plumpos.com").lower()
     secondary_host = fallback_host(primary_host)
-    primary_url = f"https://{primary_host}/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard"
-    primary_headers = make_headers(primary_host, csrf)
-    if ns.send_csrf_headers:
-        if not csrf:
-            print("[WARN] --send-csrf-headers requested but no csrf is available; skipping csrf headers.")
-        else:
-            primary_headers["X-CSRF-Token"] = csrf
-            primary_headers["csrf"] = csrf
+    if not ns.host_fallback:
+        secondary_host = None
+    if ns.report_source == "auto":
+        report_modes = ["weekly", "dashboard"]
+    else:
+        report_modes = [ns.report_source]
     busi_date_dir = ns.out_dir / ns.busi_date.replace("/", "-")
     busi_date_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"[INFO] URL: {primary_url}")
+    if ns.send_csrf_headers and not csrf:
+        print("[WARN] --send-csrf-headers requested but no csrf is available; skipping csrf headers.")
+
+    report_debug_urls = [f"https://{primary_host}{REPORT_VARIANTS[m][1]}" for m in report_modes]
+    print(f"[INFO] URLs: {report_debug_urls}")
     print(f"[INFO] Date: {ns.busi_date}")
     print(f"[INFO] Stores: {store_ids}")
+    print(f"[INFO] Report source: {ns.report_source}")
     chosen = ns.host or header_host or inferred_host
     if inferred_host and chosen and str(chosen).lower() != inferred_host:
         print(
@@ -508,130 +777,131 @@ def main() -> None:
     with requests.Session() as sess:
         send_cookies = cookies if ns.full_cookie_jar else build_cookie_subset(cookies)
         sess.cookies.update(send_cookies)
+        cookie_header = build_cookie_header(send_cookies)
+        if ns.debug:
+            cookie_keys = sorted(send_cookies.keys())
+            print(f"[DEBUG] sending {len(cookie_keys)} cookies: {cookie_keys}")
+            print(f"[DEBUG] cookie header length: {len(cookie_header)}")
         for store_id in store_ids:
-            payload = build_payload(
-                busi_date=ns.busi_date,
-                store_id=store_id,
-                meta=meta,
-                is_refresh=ns.is_refresh,
-                w_index=ns.w_index,
-                mid=ns.mid,
-                is_sso_multiple_org_exists=ns.is_sso_multiple_org_exists,
-            )
-            host_used = primary_host
-            headers = primary_headers
-            url = primary_url
-            tried_fallback = False
-            try:
-                resp = sess.post(
-                    url,
-                    data=json.dumps(payload, separators=(",", ":")),
-                    headers=headers,
-                    timeout=45,
+            best_row: Optional[Dict[str, Any]] = None
+
+            for report_mode in report_modes:
+                action_id, path = REPORT_VARIANTS[report_mode]
+                payload = build_payload(
+                    busi_date=ns.busi_date,
+                    store_id=store_id,
+                    meta=meta,
+                    action_id=action_id,
+                    is_refresh=ns.is_refresh,
+                    w_index=ns.w_index,
+                    mid=ns.mid,
+                    is_sso_multiple_org_exists=ns.is_sso_multiple_org_exists,
                 )
-            except RequestException as exc:
-                if secondary_host:
-                    tried_fallback = True
-                    host_used = secondary_host
-                    url = f"https://{secondary_host}/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard"
-                    headers = make_headers(secondary_host, csrf)
-                    if ns.send_csrf_headers and csrf:
-                        headers["X-CSRF-Token"] = csrf
-                        headers["csrf"] = csrf
-                    print(f"[WARN] primary host {primary_host} failed: {exc}")
-                    print(f"       retrying store={store_id} on {secondary_host} ...")
-                    try:
-                        resp = sess.post(
-                            url,
-                            data=json.dumps(payload, separators=(",", ":")),
-                            headers=headers,
-                            timeout=45,
-                        )
-                    except RequestException as exc2:
-                        print(f"[ERR] store={store_id} fallback host also failed: {exc2}")
-                        continue
-                else:
-                    print(f"[ERR] store={store_id} request failed: {exc}")
+                try:
+                    resp, host_used, url, _headers = post_with_host_fallback(
+                        sess=sess,
+                        payload=payload,
+                        primary_host=primary_host,
+                        secondary_host=secondary_host,
+                        path=path,
+                        csrf=csrf,
+                        send_csrf_headers=ns.send_csrf_headers,
+                        cookie_header=cookie_header,
+                        store_id=store_id,
+                    )
+                except RequestException as exc:
+                    print(f"[ERR] store={store_id} mode={report_mode} request failed: {exc}")
                     continue
 
-            if resp.status_code == 401 and secondary_host and host_used == primary_host:
-                tried_fallback = True
-                host_used = secondary_host
-                url = f"https://{secondary_host}/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard"
-                headers = make_headers(secondary_host, csrf)
-                if ns.send_csrf_headers and csrf:
-                    headers["X-CSRF-Token"] = csrf
-                    headers["csrf"] = csrf
-                print(f"[WARN] 401 on {primary_host}; retrying store={store_id} on {secondary_host} ...")
-                resp = sess.post(
-                    url,
-                    data=json.dumps(payload, separators=(",", ":")),
-                    headers=headers,
-                    timeout=45,
-                )
-
-            if resp.status_code == 401 and ns.refresh_on_401:
-                refreshed = maybe_refresh_session(
-                    enabled=True,
-                    already_refreshed=session_refreshed,
-                    org=ns.org,
-                    host=host_used,
-                    cookies_file=ns.cookies_file,
-                    headers_file=ns.headers_file,
-                    launch_url=ns.launch_url,
-                    headful=ns.session_headful,
-                )
-                if refreshed:
-                    session_refreshed = True
-                    # Reload auth artifacts, reset session cookies, and retry current store once.
-                    cookies = load_json(ns.cookies_file)
-                    hdr_meta = load_json(ns.headers_file)
-                    csrf = str(hdr_meta.get("csrf", csrf) or "")
-                    send_cookies = cookies if ns.full_cookie_jar else build_cookie_subset(cookies)
-                    sess.cookies.clear()
-                    sess.cookies.update(send_cookies)
-                    headers = make_headers(host_used, csrf)
-                    if ns.send_csrf_headers and csrf:
-                        headers["X-CSRF-Token"] = csrf
-                        headers["csrf"] = csrf
-                    print(f"[WARN] retrying store={store_id} after session refresh ...")
-                    resp = sess.post(
-                        url,
-                        data=json.dumps(payload, separators=(",", ":")),
-                        headers=headers,
-                        timeout=45,
+                if resp.status_code == 401 and ns.refresh_on_401:
+                    refreshed = maybe_refresh_session(
+                        enabled=True,
+                        already_refreshed=session_refreshed,
+                        org=ns.org,
+                        host=host_used,
+                        cookies_file=ns.cookies_file,
+                        headers_file=ns.headers_file,
+                        launch_url=ns.launch_url,
+                        headful=ns.session_headful,
                     )
+                    if refreshed:
+                        session_refreshed = True
+                        cookies, hdr_meta = load_auth_files_or_refresh(host_used)
+                        csrf = str(hdr_meta.get("csrf", csrf) or "")
+                        send_cookies = cookies if ns.full_cookie_jar else build_cookie_subset(cookies)
+                        sess.cookies.clear()
+                        sess.cookies.update(send_cookies)
+                        cookie_header = build_cookie_header(send_cookies)
+                        if ns.debug:
+                            cookie_keys = sorted(send_cookies.keys())
+                            print(f"[DEBUG] after refresh sending {len(cookie_keys)} cookies: {cookie_keys}")
+                            print(f"[DEBUG] after refresh cookie header length: {len(cookie_header)}")
+                        print(f"[WARN] retrying store={store_id} mode={report_mode} after session refresh ...")
+                        try:
+                            resp, host_used, url, _headers = post_with_host_fallback(
+                                sess=sess,
+                                payload=payload,
+                                primary_host=primary_host,
+                                secondary_host=secondary_host,
+                                path=path,
+                                csrf=csrf,
+                                send_csrf_headers=ns.send_csrf_headers,
+                                cookie_header=cookie_header,
+                                store_id=store_id,
+                            )
+                        except RequestException as exc:
+                            print(
+                                f"[ERR] store={store_id} mode={report_mode} retry failed after refresh: {exc}"
+                            )
+                            continue
 
-            response_headers = short_headers(dict(resp.headers))
-            try:
-                parsed = resp.json()
-            except ValueError:
-                parsed = {}
+                response_headers = short_headers(dict(resp.headers))
+                try:
+                    parsed = resp.json()
+                except ValueError:
+                    parsed = {}
 
-            net_sales, net_source_field, gross_sales = extract_net_sales(parsed, ns.busi_date)
-            meta_row = sspk_meta.get(store_id, {})
-            summary_rows.append(
-                {
+                net_sales, net_source_field, gross_sales = extract_net_sales(parsed, ns.busi_date)
+                meta_row = sspk_meta.get(store_id, {})
+                row = {
                     "ssPK": store_id,
                     "store_id": meta_row.get("store_id", ""),
                     "org": meta_row.get("org", ""),
                     "busiDate": ns.busi_date,
                     "status_code": resp.status_code,
                     "host_used": host_used,
+                    "action_used": action_id,
+                    "url_used": url,
                     "net_sales": net_sales,
                     "gross_sales": gross_sales,
                     "net_sales_source_field": net_source_field,
                 }
-            )
+                best_row = row
 
-            print(f"[{resp.status_code}] store={store_id} host={host_used}")
-            if ns.debug or resp.status_code >= 400:
-                print(f"  headers: {json.dumps(response_headers, ensure_ascii=True)}")
-                if not resp.text:
-                    print("  body: <empty>")
-                else:
-                    body_preview = resp.text[:400].replace("\n", " ")
-                    print(f"  body: {body_preview}")
+                print(f"[{resp.status_code}] store={store_id} host={host_used} mode={report_mode}")
+                if ns.debug or resp.status_code >= 400:
+                    print(f"  headers: {json.dumps(response_headers, ensure_ascii=True)}")
+                    if not resp.text:
+                        print("  body: <empty>")
+                    else:
+                        body_preview = resp.text[:400].replace("\n", " ")
+                        print(f"  body: {body_preview}")
+                if ns.debug and resp.status_code < 400:
+                    dbg = day_row_debug_fields(parsed, ns.busi_date)
+                    if dbg:
+                        print(f"  day_row_fields: {json.dumps(dbg, ensure_ascii=True)}")
+
+                # Successful extraction; don't try other modes.
+                if resp.status_code < 400 and net_source_field not in {"no_matching_day_row", "no_net_field"}:
+                    break
+
+                # In auto mode, weekly may return different shape/no date row. Fall through to dashboard.
+                if report_mode == "weekly" and ns.report_source == "auto":
+                    print(f"[WARN] store={store_id} weekly mode did not yield net sales, trying dashboard ...")
+                    continue
+
+            if best_row is not None:
+                summary_rows.append(best_row)
 
     summary_path = busi_date_dir / "onefile.csv"
     with summary_path.open("w", newline="", encoding="utf-8") as fh:

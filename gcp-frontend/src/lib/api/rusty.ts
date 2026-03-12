@@ -87,10 +87,25 @@ interface RustySegmentsResponse {
 }
 
 export interface RustyPlumDailySalesReportResponse {
-  cookies: Record<string, string>;
-  headers: Record<string, string>;
-  rawCookiesText?: string;
+  busiDate: string;
+  stores: Array<{
+    ssPK: string;
+    store_id: string;
+    org: string;
+    busiDate: string;
+    status_code: string;
+    host_used: string;
+    action_used: string;
+    url_used: string;
+    net_sales: string;
+    gross_sales: string;
+    net_sales_source_field: string;
+  }>;
   generatedAt: string;
+  reportType?: string;
+  cookies?: Record<string, string>;
+  headers?: Record<string, string>;
+  rawCookiesText?: string;
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -270,7 +285,9 @@ export async function downloadDailyFlashPdf(opts: {
 /**
  * Trigger host-side Plum cookie refresh and return raw cookies/headers.
  */
-export async function runRustyPlumDailySalesReport(): Promise<RustyPlumDailySalesReportResponse> {
+export async function runRustyPlumDailySalesReport(
+  busiDate: string,
+): Promise<RustyPlumDailySalesReportResponse> {
   const url = withBase("/api/rusty/plum/daily-sales-report");
   const res = await fetch(url, {
     method: "POST",
@@ -278,7 +295,7 @@ export async function runRustyPlumDailySalesReport(): Promise<RustyPlumDailySale
     headers: {
       "Content-Type": "application/json",
     },
-    body: "{}",
+    body: JSON.stringify({ busi_date: busiDate }),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -287,4 +304,70 @@ export async function runRustyPlumDailySalesReport(): Promise<RustyPlumDailySale
     );
   }
   return (await res.json()) as RustyPlumDailySalesReportResponse;
+}
+
+/**
+ * Trigger scraper-backed Plum Daily Flash request flow.
+ */
+export async function runRustyPlumDailyFlashReport(
+  busiDate: string,
+): Promise<RustyPlumDailySalesReportResponse> {
+  const url = withBase("/api/rusty/plum/daily-flash-report");
+  const res = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ busi_date: busiDate }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(
+      `POST /api/rusty/plum/daily-flash-report → ${res.status}: ${text || res.statusText}`,
+    );
+  }
+  return (await res.json()) as RustyPlumDailySalesReportResponse;
+}
+
+/**
+ * Download hybrid Daily Flash PDF:
+ * current week/WTD from Plum scraper, the rest from serving layer.
+ */
+export async function downloadRustyPlumDailyFlashPdf(opts: {
+  asOf: string;
+  storeIds?: number[];
+}): Promise<void> {
+  const url = withBase("/api/rusty/plum/daily-flash-pdf");
+  const res = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      asOf: opts.asOf,
+      storeIds: opts.storeIds,
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(
+      `POST /api/rusty/plum/daily-flash-pdf → ${res.status}: ${text || res.statusText}`,
+    );
+  }
+
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download =
+    res.headers
+      .get("content-disposition")
+      ?.match(/filename="?([^"]+)"?/)?.[1] ??
+    `Rusty_Taco_Daily_Flash_Plumbased_${opts.asOf}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(blobUrl);
 }
