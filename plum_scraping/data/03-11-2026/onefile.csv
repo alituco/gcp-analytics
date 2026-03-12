@@ -1,0 +1,34 @@
+ssPK,store_id,org,busiDate,status_code,host_used,action_used,url_used,net_sales,gross_sales,net_sales_source_field
+2621,000536,Corporate,03/11/2026,200,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData,28.91,62.6,netSales
+3081,003960,Lions Den LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+3082,003959,Affinity LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData,831.5,886.76,netSales
+3661,003896,Sonoran Restaurant Group,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5521,003876,Sonoran Restaurant Group,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5522,003858,Sonoran Restaurant Group,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5571,003888,Five Horsemen LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5601,003971,Good 2 Go Eats LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5602,003874,Dia De Los Tacos LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5611,003894,Flatin RT Lawrence LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5612,003893,NETaco Inc,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5621,001231,Gala Capital Partners,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5631,003855,Dia De Los Tacos LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5641,003958,Good 2 Go Eats LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5651,003898,Lions Den LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData,0.0,0.0,netSales
+5652,003773,NETaco Inc,03/11/2026,200,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData,0.0,0.0,netSales
+5653,003877,NETaco Inc,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5654,003775,NETaco Inc,03/11/2026,200,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData,0.0,0.0,netSales
+5655,003838,NETaco Inc,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5656,003809,NETaco Inc,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5671,003950,MBC Restaurant Holdings LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5672,003951,MBC Restaurant Holdings LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5681,003962,Home Run Restaurant Group,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5731,003771,Dos Jones LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData,307.8,332.7,netSales
+5732,003770,Greenbriar Restaurant Holdings Inc,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5733,003826,Greenbriar Restaurant Holdings Inc,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5734,003769,Greenbriar Restaurant Holdings Inc,03/11/2026,200,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData,66.03,142.96,netSales
+5735,003830,Greenbriar Restaurant Holdings Inc,03/11/2026,200,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData,0.0,0.0,netSales
+5736,003856,Threewitt LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5737,003825,Threewitt LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5801,003852,NY Restaurants LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+5901,003863,RVA Taco LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteMain_posDashBoard,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteMain_posDashBoard,,,no_matching_day_row
+6071,003972,Five Horsemen LLC,03/11/2026,200,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,https://gcpu1.plumpos.com/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData,0.0,0.0,netSales
