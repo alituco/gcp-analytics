@@ -19,7 +19,10 @@ import {
 import {
   PlumProxyError,
   runRustyPlumDailySalesReport,
+  runRustyPlumDailyFlashReport,
 } from "../services/plum/rustyPlumProxy.service";
+import { generateDailyFlashPdf } from "../services/reports/dailyFlash.template";
+import { buildRustyPlumHybridDailyFlashData } from "../services/reports/rustyPlumDailyFlashHybrid.service";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -257,10 +260,128 @@ export async function listStores(req: Request, res: Response) {
  *
  * Runs host-side Plum session helper and returns fresh cookies/headers JSON.
  */
-export async function runPlumDailySalesReport(_req: Request, res: Response) {
+export async function runPlumDailySalesReport(req: Request, res: Response) {
+  const body = (req.body || {}) as { busi_date?: unknown };
+  const raw = typeof body.busi_date === "string" ? body.busi_date.trim() : "";
+  if (!raw) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "busi_date is required (MM/DD/YYYY or YYYY-MM-DD)",
+    });
+  }
+  const busiDate = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? `${raw.slice(5, 7)}/${raw.slice(8, 10)}/${raw.slice(0, 4)}`
+    : raw;
+  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(busiDate)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "invalid busi_date format (use MM/DD/YYYY or YYYY-MM-DD)",
+    });
+  }
+
   try {
-    const payload = await runRustyPlumDailySalesReport();
+    const payload = await runRustyPlumDailySalesReport(busiDate);
     return res.status(200).json(payload);
+  } catch (err) {
+    if (err instanceof PlumProxyError) {
+      return res.status(err.statusCode).json({
+        error: "plum_service_failed",
+        detail: err.detail ?? err.message,
+      });
+    }
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(502).json({ error: "plum_service_failed", detail });
+  }
+}
+
+/**
+ * POST /rusty/plum/daily-flash-report
+ *
+ * Runs host-side Plum Daily Flash scraper flow and returns per-store scraped values.
+ */
+export async function runPlumDailyFlashReport(req: Request, res: Response) {
+  const body = (req.body || {}) as { busi_date?: unknown };
+  const raw = typeof body.busi_date === "string" ? body.busi_date.trim() : "";
+  if (!raw) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "busi_date is required (MM/DD/YYYY or YYYY-MM-DD)",
+    });
+  }
+  const busiDate = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? `${raw.slice(5, 7)}/${raw.slice(8, 10)}/${raw.slice(0, 4)}`
+    : raw;
+  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(busiDate)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "invalid busi_date format (use MM/DD/YYYY or YYYY-MM-DD)",
+    });
+  }
+
+  try {
+    const payload = await runRustyPlumDailyFlashReport(busiDate);
+    return res.status(200).json(payload);
+  } catch (err) {
+    if (err instanceof PlumProxyError) {
+      return res.status(err.statusCode).json({
+        error: "plum_service_failed",
+        detail: err.detail ?? err.message,
+      });
+    }
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(502).json({ error: "plum_service_failed", detail });
+  }
+}
+
+/**
+ * POST /rusty/plum/daily-flash-pdf
+ *
+ * Generates a hybrid Daily Flash PDF:
+ * - current week days + WTD sales from Plum scraper flow
+ * - LY / PTD / QTD / YTD from serving-layer Daily Flash service
+ */
+export async function runPlumDailyFlashPdf(req: Request, res: Response) {
+  const body = (req.body || {}) as {
+    asOf?: unknown;
+    busi_date?: unknown;
+    storeIds?: unknown;
+  };
+  const rawDate =
+    typeof body.asOf === "string" && body.asOf.trim()
+      ? body.asOf.trim()
+      : typeof body.busi_date === "string"
+        ? body.busi_date.trim()
+        : "";
+  if (!rawDate) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "asOf is required (YYYY-MM-DD)",
+    });
+  }
+
+  const asOf = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    ? rawDate
+    : /^\d{2}\/\d{2}\/\d{4}$/.test(rawDate)
+      ? `${rawDate.slice(6, 10)}-${rawDate.slice(0, 2)}-${rawDate.slice(3, 5)}`
+      : "";
+  if (!asOf || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "invalid asOf format (use YYYY-MM-DD)",
+    });
+  }
+
+  try {
+    const data = await buildRustyPlumHybridDailyFlashData(asOf, body.storeIds);
+    const pdfBuffer = await generateDailyFlashPdf(data);
+    const filename = `Rusty_Taco_Daily_Flash_Plumbased_${asOf}.pdf`;
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename=\"${filename}\"`,
+    );
+    res.setHeader("Content-Length", pdfBuffer.length);
+    return res.send(pdfBuffer);
   } catch (err) {
     if (err instanceof PlumProxyError) {
       return res.status(err.statusCode).json({

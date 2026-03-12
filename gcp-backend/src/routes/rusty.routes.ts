@@ -11,6 +11,8 @@ import {
   getSegments,
   listStores,
   runPlumDailySalesReport,
+  runPlumDailyFlashReport,
+  runPlumDailyFlashPdf,
 } from "../controllers/rusty.controller";
 import { requireAuth } from "../middleware/requireAuth";
 
@@ -39,4 +41,14 @@ rustyRoutes.post(
   "/rusty/plum/daily-sales-report",
   requireAuth,
   runPlumDailySalesReport,
+);
+rustyRoutes.post(
+  "/rusty/plum/daily-flash-report",
+  requireAuth,
+  runPlumDailyFlashReport,
+);
+rustyRoutes.post(
+  "/rusty/plum/daily-flash-pdf",
+  requireAuth,
+  runPlumDailyFlashPdf,
 );
