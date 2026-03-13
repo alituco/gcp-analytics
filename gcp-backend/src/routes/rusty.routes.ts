@@ -10,6 +10,8 @@ import {
   getQuartiles,
   getSegments,
   listStores,
+  getPlumSettings,
+  putPlumSettings,
   runPlumDailySalesReport,
   runPlumDailyFlashReport,
   runPlumDailyFlashPdf,
@@ -35,6 +37,10 @@ rustyRoutes.get("/rusty/segments", getSegments);
 
 // Store list from serving-layer data
 rustyRoutes.get("/rusty/stores", listStores);
+
+// Rusty Plum dashboard settings
+rustyRoutes.get("/rusty/plum/settings", requireAuth, getPlumSettings);
+rustyRoutes.put("/rusty/plum/settings", requireAuth, putPlumSettings);
 
 // Plum session helper proxy
 rustyRoutes.post(

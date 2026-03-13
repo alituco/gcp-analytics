@@ -1,0 +1,289 @@
+import {
+  getReportDeliveryConfig,
+  upsertReportDeliveryConfig,
+  type UpsertReportDeliveryConfigInput,
+} from "../../repositories/reportDelivery.repo";
+
+const BRAND_KEY = "rusty_taco";
+const REPORT_KEY = "plum_daily_sales";
+
+export type StoreMode = "include" | "exclude";
+export type ScheduleFrequency = "daily" | "weekly" | "monthly";
+
+export class RustyPlumSettingsValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RustyPlumSettingsValidationError";
+  }
+}
+
+export type RustyPlumSettings = {
+  brandKey: string;
+  reportKey: string;
+  storeMode: StoreMode;
+  selectedStoreIds: number[];
+  recipients: string[];
+  schedule: {
+    enabled: boolean;
+    frequency: ScheduleFrequency;
+    dayOfWeek: number | null;
+    dayOfMonth: number | null;
+    timeLocal: string;
+    timezone: string;
+    manualSendEnabled: boolean;
+  };
+  updatedAt: string | null;
+};
+
+type NormalizedSettingsInput = {
+  storeMode: StoreMode;
+  selectedStoreIds: number[];
+  recipients: string[];
+  schedule: RustyPlumSettings["schedule"];
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const TIME_LOCAL_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function defaults(): RustyPlumSettings {
+  return {
+    brandKey: BRAND_KEY,
+    reportKey: REPORT_KEY,
+    storeMode: "include",
+    selectedStoreIds: [],
+    recipients: [],
+    schedule: {
+      enabled: false,
+      frequency: "daily",
+      dayOfWeek: 1,
+      dayOfMonth: 1,
+      timeLocal: "08:00",
+      timezone: "America/Phoenix",
+      manualSendEnabled: true,
+    },
+    updatedAt: null,
+  };
+}
+
+function asPositiveInt(value: unknown): number | null {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number.parseInt(value, 10)
+        : NaN;
+  if (!Number.isFinite(n)) return null;
+  const out = Math.trunc(n);
+  return out > 0 ? out : null;
+}
+
+function asInteger(value: unknown): number | null {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number.parseInt(value, 10)
+        : NaN;
+  if (!Number.isFinite(n)) return null;
+  return Math.trunc(n);
+}
+
+function uniqueSortedPositiveInts(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<number>();
+  for (const value of raw) {
+    const n = asPositiveInt(value);
+    if (n == null) continue;
+    seen.add(n);
+  }
+  return [...seen].sort((a, b) => a - b);
+}
+
+function normalizeRecipients(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const email = String(item ?? "")
+      .trim()
+      .toLowerCase();
+    if (!email) continue;
+    if (!EMAIL_RE.test(email)) {
+      throw new RustyPlumSettingsValidationError(
+        `invalid recipient email: ${email}`,
+      );
+    }
+    if (seen.has(email)) {
+      throw new RustyPlumSettingsValidationError(
+        `duplicate recipient email: ${email}`,
+      );
+    }
+    seen.add(email);
+    out.push(email);
+  }
+  return out;
+}
+
+function normalizeSchedule(raw: unknown): RustyPlumSettings["schedule"] {
+  const fallback = defaults().schedule;
+  const input =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+
+  const enabled =
+    typeof input.enabled === "boolean" ? input.enabled : fallback.enabled;
+
+  const frequencyRaw =
+    typeof input.frequency === "string"
+      ? input.frequency.trim().toLowerCase()
+      : fallback.frequency;
+  const frequency: ScheduleFrequency =
+    frequencyRaw === "daily" ||
+    frequencyRaw === "weekly" ||
+    frequencyRaw === "monthly"
+      ? frequencyRaw
+      : fallback.frequency;
+
+  const dayOfWeekRaw = asInteger(input.dayOfWeek);
+  const dayOfWeek =
+    dayOfWeekRaw != null && dayOfWeekRaw >= 0 && dayOfWeekRaw <= 6
+      ? dayOfWeekRaw
+      : null;
+
+  const dayOfMonthRaw = asPositiveInt(input.dayOfMonth);
+  const dayOfMonth =
+    dayOfMonthRaw != null && dayOfMonthRaw >= 1 && dayOfMonthRaw <= 31
+      ? dayOfMonthRaw
+      : null;
+
+  const timeLocal =
+    typeof input.timeLocal === "string" && TIME_LOCAL_RE.test(input.timeLocal)
+      ? input.timeLocal
+      : fallback.timeLocal;
+
+  const timezoneRaw =
+    typeof input.timezone === "string" ? input.timezone.trim() : "";
+  const timezone = timezoneRaw || fallback.timezone;
+
+  const manualSendEnabled =
+    typeof input.manualSendEnabled === "boolean"
+      ? input.manualSendEnabled
+      : fallback.manualSendEnabled;
+
+  return {
+    enabled,
+    frequency,
+    dayOfWeek:
+      frequency === "weekly" ? (dayOfWeek ?? fallback.dayOfWeek) : dayOfWeek,
+    dayOfMonth:
+      frequency === "monthly"
+        ? (dayOfMonth ?? fallback.dayOfMonth)
+        : dayOfMonth,
+    timeLocal,
+    timezone,
+    manualSendEnabled,
+  };
+}
+
+function normalizeInput(raw: unknown): NormalizedSettingsInput {
+  const body =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+
+  const storeModeRaw =
+    typeof body.storeMode === "string"
+      ? body.storeMode.trim().toLowerCase()
+      : "";
+  if (storeModeRaw !== "include" && storeModeRaw !== "exclude") {
+    throw new RustyPlumSettingsValidationError(
+      "storeMode must be include or exclude",
+    );
+  }
+
+  return {
+    storeMode: storeModeRaw,
+    selectedStoreIds: uniqueSortedPositiveInts(body.selectedStoreIds),
+    recipients: normalizeRecipients(body.recipients),
+    schedule: normalizeSchedule(body.schedule),
+  };
+}
+
+function toResponse(
+  stored: {
+    config: {
+      store_mode: string;
+      schedule_enabled: boolean;
+      schedule_frequency: string;
+      schedule_day_of_week: number | null;
+      schedule_day_of_month: number | null;
+      schedule_time_local: string;
+      schedule_timezone: string;
+      manual_send_enabled: boolean;
+      updated_at: Date;
+    };
+    selectedStoreIds: number[];
+    recipients: string[];
+  } | null,
+): RustyPlumSettings {
+  const base = defaults();
+  if (!stored) return base;
+
+  const cfg = stored.config;
+  const storeMode =
+    cfg.store_mode === "include" || cfg.store_mode === "exclude"
+      ? cfg.store_mode
+      : base.storeMode;
+  const frequency =
+    cfg.schedule_frequency === "daily" ||
+    cfg.schedule_frequency === "weekly" ||
+    cfg.schedule_frequency === "monthly"
+      ? cfg.schedule_frequency
+      : base.schedule.frequency;
+
+  return {
+    brandKey: BRAND_KEY,
+    reportKey: REPORT_KEY,
+    storeMode,
+    selectedStoreIds: stored.selectedStoreIds,
+    recipients: stored.recipients,
+    schedule: {
+      enabled: cfg.schedule_enabled,
+      frequency,
+      dayOfWeek: cfg.schedule_day_of_week,
+      dayOfMonth: cfg.schedule_day_of_month,
+      timeLocal: cfg.schedule_time_local || base.schedule.timeLocal,
+      timezone: cfg.schedule_timezone || base.schedule.timezone,
+      manualSendEnabled: cfg.manual_send_enabled,
+    },
+    updatedAt: cfg.updated_at?.toISOString?.() ?? null,
+  };
+}
+
+export async function getRustyPlumSettings(): Promise<RustyPlumSettings> {
+  const stored = await getReportDeliveryConfig(BRAND_KEY, REPORT_KEY);
+  return toResponse(stored);
+}
+
+export async function saveRustyPlumSettings(
+  rawInput: unknown,
+): Promise<RustyPlumSettings> {
+  const normalized = normalizeInput(rawInput);
+  const upsertInput: UpsertReportDeliveryConfigInput = {
+    brandKey: BRAND_KEY,
+    reportKey: REPORT_KEY,
+    storeMode: normalized.storeMode,
+    selectedStoreIds: normalized.selectedStoreIds,
+    recipients: normalized.recipients,
+    scheduleEnabled: normalized.schedule.enabled,
+    scheduleFrequency: normalized.schedule.frequency,
+    scheduleDayOfWeek: normalized.schedule.dayOfWeek,
+    scheduleDayOfMonth: normalized.schedule.dayOfMonth,
+    scheduleTimeLocal: normalized.schedule.timeLocal,
+    scheduleTimezone: normalized.schedule.timezone,
+    manualSendEnabled: normalized.schedule.manualSendEnabled,
+  };
+  const stored = await upsertReportDeliveryConfig(upsertInput);
+  return toResponse(stored);
+}

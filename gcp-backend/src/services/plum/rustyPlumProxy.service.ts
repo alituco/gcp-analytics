@@ -170,6 +170,7 @@ async function runRustyPlumReport(
     | "/rusty_plum_daily_sales_report"
     | "/rusty_plum_daily_flash_report",
   busiDate: string,
+  storeIds?: number[],
 ): Promise<PlumSessionPayload> {
   const urls = buildServiceUrls(endpointPath);
   const headers: Record<string, string> = {
@@ -202,10 +203,14 @@ async function runRustyPlumReport(
 
       let response: Response;
       try {
+        const body: Record<string, unknown> = { busi_date: busiDate };
+        if (storeIds && storeIds.length > 0) {
+          body.store_ids = storeIds;
+        }
         response = await fetch(url, {
           method: "POST",
           headers,
-          body: JSON.stringify({ busi_date: busiDate }),
+          body: JSON.stringify(body),
           signal: AbortSignal.timeout(requestTimeoutMs),
         });
       } catch (err) {
@@ -262,12 +267,22 @@ async function runRustyPlumReport(
 
 export async function runRustyPlumDailySalesReport(
   busiDate: string,
+  storeIds?: number[],
 ): Promise<PlumSessionPayload> {
-  return runRustyPlumReport("/rusty_plum_daily_sales_report", busiDate);
+  return runRustyPlumReport(
+    "/rusty_plum_daily_sales_report",
+    busiDate,
+    storeIds,
+  );
 }
 
 export async function runRustyPlumDailyFlashReport(
   busiDate: string,
+  storeIds?: number[],
 ): Promise<PlumSessionPayload> {
-  return runRustyPlumReport("/rusty_plum_daily_flash_report", busiDate);
+  return runRustyPlumReport(
+    "/rusty_plum_daily_flash_report",
+    busiDate,
+    storeIds,
+  );
 }
