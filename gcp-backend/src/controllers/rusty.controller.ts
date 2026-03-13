@@ -23,6 +23,11 @@ import {
 } from "../services/plum/rustyPlumProxy.service";
 import { generateDailyFlashPdf } from "../services/reports/dailyFlash.template";
 import { buildRustyPlumHybridDailyFlashData } from "../services/reports/rustyPlumDailyFlashHybrid.service";
+import {
+  getRustyPlumSettings,
+  RustyPlumSettingsValidationError,
+  saveRustyPlumSettings,
+} from "../services/rusty/rustyPlumSettings.service";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -57,6 +62,26 @@ function parseStoreIds(raw: unknown): number[] | undefined {
     .map((s) => parseInt(s.trim(), 10))
     .filter((n) => !isNaN(n) && n > 0);
   return ids.length > 0 ? ids : undefined;
+}
+
+function parseStoreIdsFromBody(raw: unknown): number[] | null | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const values = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+      ? raw.split(",")
+      : null;
+  if (!values) return null;
+
+  const seen = new Set<number>();
+  for (const value of values) {
+    const n = Number.parseInt(String(value).trim(), 10);
+    if (!Number.isFinite(n) || n <= 0) {
+      return null;
+    }
+    seen.add(n);
+  }
+  return [...seen].sort((a, b) => a - b);
 }
 
 // ── handlers ────────────────────────────────────────────────────────────────
@@ -261,7 +286,7 @@ export async function listStores(req: Request, res: Response) {
  * Runs host-side Plum session helper and returns fresh cookies/headers JSON.
  */
 export async function runPlumDailySalesReport(req: Request, res: Response) {
-  const body = (req.body || {}) as { busi_date?: unknown };
+  const body = (req.body || {}) as { busi_date?: unknown; storeIds?: unknown };
   const raw = typeof body.busi_date === "string" ? body.busi_date.trim() : "";
   if (!raw) {
     return res.status(400).json({
@@ -279,8 +304,22 @@ export async function runPlumDailySalesReport(req: Request, res: Response) {
     });
   }
 
+  const storeIds = parseStoreIdsFromBody(body.storeIds);
+  if (storeIds === null) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds must be an array of positive integers",
+    });
+  }
+  if (body.storeIds !== undefined && storeIds && storeIds.length === 0) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds resolved to empty selection",
+    });
+  }
+
   try {
-    const payload = await runRustyPlumDailySalesReport(busiDate);
+    const payload = await runRustyPlumDailySalesReport(busiDate, storeIds);
     return res.status(200).json(payload);
   } catch (err) {
     if (err instanceof PlumProxyError) {
@@ -300,7 +339,7 @@ export async function runPlumDailySalesReport(req: Request, res: Response) {
  * Runs host-side Plum Daily Flash scraper flow and returns per-store scraped values.
  */
 export async function runPlumDailyFlashReport(req: Request, res: Response) {
-  const body = (req.body || {}) as { busi_date?: unknown };
+  const body = (req.body || {}) as { busi_date?: unknown; storeIds?: unknown };
   const raw = typeof body.busi_date === "string" ? body.busi_date.trim() : "";
   if (!raw) {
     return res.status(400).json({
@@ -318,8 +357,22 @@ export async function runPlumDailyFlashReport(req: Request, res: Response) {
     });
   }
 
+  const storeIds = parseStoreIdsFromBody(body.storeIds);
+  if (storeIds === null) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds must be an array of positive integers",
+    });
+  }
+  if (body.storeIds !== undefined && storeIds && storeIds.length === 0) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds resolved to empty selection",
+    });
+  }
+
   try {
-    const payload = await runRustyPlumDailyFlashReport(busiDate);
+    const payload = await runRustyPlumDailyFlashReport(busiDate, storeIds);
     return res.status(200).json(payload);
   } catch (err) {
     if (err instanceof PlumProxyError) {
@@ -371,8 +424,22 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
     });
   }
 
+  const storeIds = parseStoreIdsFromBody(body.storeIds);
+  if (storeIds === null) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds must be an array of positive integers",
+    });
+  }
+  if (body.storeIds !== undefined && storeIds && storeIds.length === 0) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds resolved to empty selection",
+    });
+  }
+
   try {
-    const data = await buildRustyPlumHybridDailyFlashData(asOf, body.storeIds);
+    const data = await buildRustyPlumHybridDailyFlashData(asOf, storeIds);
     const pdfBuffer = await generateDailyFlashPdf(data);
     const filename = `Rusty_Taco_Daily_Flash_Plumbased_${asOf}.pdf`;
     res.setHeader("Content-Type", "application/pdf");
@@ -388,5 +455,43 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
     }
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(502).json({ error: "plum_service_failed", detail });
+  }
+}
+
+/**
+ * GET /rusty/plum/settings
+ *
+ * Returns global settings for the Rusty Plum daily sales dashboard.
+ */
+export async function getPlumSettings(_req: Request, res: Response) {
+  try {
+    const settings = await getRustyPlumSettings();
+    return res.status(200).json(settings);
+  } catch (err) {
+    console.error("[rusty/plum/settings/get]", err);
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+/**
+ * PUT /rusty/plum/settings
+ *
+ * Upserts global settings for the Rusty Plum daily sales dashboard.
+ */
+export async function putPlumSettings(req: Request, res: Response) {
+  try {
+    const settings = await saveRustyPlumSettings(req.body ?? {});
+    return res.status(200).json(settings);
+  } catch (err) {
+    if (err instanceof RustyPlumSettingsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: err.message,
+      });
+    }
+    console.error("[rusty/plum/settings/put]", err);
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
   }
 }

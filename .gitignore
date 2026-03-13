@@ -25,3 +25,5 @@ coverage/
 # Misc
 *.log
 scratch/
+
+*/cookies.json

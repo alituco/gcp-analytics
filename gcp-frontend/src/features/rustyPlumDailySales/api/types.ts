@@ -21,3 +21,39 @@ export interface RustyPlumDailySalesReportResponse {
   headers?: Record<string, string>;
   rawCookiesText?: string;
 }
+
+export type RustyPlumStoreMode = "include" | "exclude";
+export type RustyPlumScheduleFrequency = "daily" | "weekly" | "monthly";
+
+export type RustyPlumSettings = {
+  brandKey: string;
+  reportKey: string;
+  storeMode: RustyPlumStoreMode;
+  selectedStoreIds: number[];
+  recipients: string[];
+  schedule: {
+    enabled: boolean;
+    frequency: RustyPlumScheduleFrequency;
+    dayOfWeek: number | null;
+    dayOfMonth: number | null;
+    timeLocal: string;
+    timezone: string;
+    manualSendEnabled: boolean;
+  };
+  updatedAt: string | null;
+};
+
+export type RustyPlumSettingsPutBody = {
+  storeMode: RustyPlumStoreMode;
+  selectedStoreIds: number[];
+  recipients: string[];
+  schedule: {
+    enabled: boolean;
+    frequency: RustyPlumScheduleFrequency;
+    dayOfWeek: number | null;
+    dayOfMonth: number | null;
+    timeLocal: string;
+    timezone: string;
+    manualSendEnabled: boolean;
+  };
+};

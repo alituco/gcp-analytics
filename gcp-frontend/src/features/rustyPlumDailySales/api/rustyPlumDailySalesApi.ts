@@ -1,6 +1,10 @@
 import { withBase } from "@/src/lib/api/client";
 
-import type { RustyPlumDailySalesReportResponse } from "./types";
+import type {
+  RustyPlumDailySalesReportResponse,
+  RustyPlumSettings,
+  RustyPlumSettingsPutBody,
+} from "./types";
 
 async function postJson<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(withBase(path), {
@@ -34,10 +38,11 @@ function resolveDownloadFilename(
 
 export async function runRustyPlumDailySalesReport(
   busiDate: string,
+  storeIds?: number[],
 ): Promise<RustyPlumDailySalesReportResponse> {
   return postJson<RustyPlumDailySalesReportResponse>(
     "/api/rusty/plum/daily-sales-report",
-    { busi_date: busiDate },
+    { busi_date: busiDate, storeIds },
   );
 }
 
@@ -75,4 +80,36 @@ export async function downloadRustyPlumDailyFlashPdf(opts: {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(blobUrl);
+}
+
+export async function getRustyPlumSettings(): Promise<RustyPlumSettings> {
+  const path = "/api/rusty/plum/settings";
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`GET ${path} → ${res.status}: ${text || res.statusText}`);
+  }
+  return (await res.json()) as RustyPlumSettings;
+}
+
+export async function putRustyPlumSettings(
+  body: RustyPlumSettingsPutBody,
+): Promise<RustyPlumSettings> {
+  const path = "/api/rusty/plum/settings";
+  const res = await fetch(withBase(path), {
+    method: "PUT",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`PUT ${path} → ${res.status}: ${text || res.statusText}`);
+  }
+  return (await res.json()) as RustyPlumSettings;
 }

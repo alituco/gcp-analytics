@@ -16,38 +16,44 @@ export function useRustyPlumDailySales() {
     useState<RustyPlumDailySalesReportResponse | null>(null);
   const [busiDate, setBusiDate] = useState<string>(getInitialBusiDate);
 
-  const runReport = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      if (!busiDate) {
-        throw new Error("Please select a busi_date");
+  const runReport = useCallback(
+    async (storeIds?: number[]) => {
+      try {
+        setLoading(true);
+        setError(null);
+        if (!busiDate) {
+          throw new Error("Please select a busi_date");
+        }
+        const payload = await runRustyPlumDailySalesReport(busiDate, storeIds);
+        setResult(payload);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Unknown error";
+        setError(message);
+      } finally {
+        setLoading(false);
       }
-      const payload = await runRustyPlumDailySalesReport(busiDate);
-      setResult(payload);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Unknown error";
-      setError(message);
-    } finally {
-      setLoading(false);
-    }
-  }, [busiDate]);
+    },
+    [busiDate],
+  );
 
-  const downloadPdf = useCallback(async () => {
-    try {
-      setPdfLoading(true);
-      setError(null);
-      if (!busiDate) {
-        throw new Error("Please select a busi_date");
+  const downloadPdf = useCallback(
+    async (storeIds?: number[]) => {
+      try {
+        setPdfLoading(true);
+        setError(null);
+        if (!busiDate) {
+          throw new Error("Please select a busi_date");
+        }
+        await downloadRustyPlumDailyFlashPdf({ asOf: busiDate, storeIds });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Unknown error";
+        setError(message);
+      } finally {
+        setPdfLoading(false);
       }
-      await downloadRustyPlumDailyFlashPdf({ asOf: busiDate });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Unknown error";
-      setError(message);
-    } finally {
-      setPdfLoading(false);
-    }
-  }, [busiDate]);
+    },
+    [busiDate],
+  );
 
   return {
     loading,
@@ -58,5 +64,6 @@ export function useRustyPlumDailySales() {
     setBusiDate,
     runReport,
     downloadPdf,
+    setError,
   };
 }
