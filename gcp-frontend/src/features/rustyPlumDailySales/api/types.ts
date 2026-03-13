@@ -57,3 +57,30 @@ export type RustyPlumSettingsPutBody = {
     manualSendEnabled: boolean;
   };
 };
+
+export type RustyPlumManualSendResponse = {
+  ok: true;
+  runId: number;
+  recipients: string[];
+  storeIds: number[];
+  filename: string;
+  providerMessageId: string | null;
+};
+
+export type RustyPlumRunStatus = "queued" | "running" | "succeeded" | "failed";
+
+export type RustyPlumReportRun = {
+  id: number;
+  triggerType: "manual" | "scheduled";
+  asOfDate: string;
+  status: RustyPlumRunStatus;
+  errorText: string | null;
+  requestedByEmail: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+export type RustyPlumRunsResponse = {
+  runs: RustyPlumReportRun[];
+};

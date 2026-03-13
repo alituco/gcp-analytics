@@ -1,24 +1,3 @@
-psql (17.0, server 17.8 (6108b59))
-SSL connection (protocol: TLSv1.3, cipher: TLS_AES_256_GCM_SHA384, compression: off, ALPN: postgresql)
-Type "help" for help.
-
-neondb=> \d
-                     List of relations
- Schema |          Name           |   Type   |    Owner     
---------+-------------------------+----------+--------------
- public | brands                  | table    | neondb_owner
- public | daily_store_metrics     | table    | neondb_owner
- public | fiscal_periods          | table    | neondb_owner
- public | franchisee_store_access | table    | neondb_owner
- public | franchisees             | table    | neondb_owner
- public | franchisees_id_seq      | sequence | neondb_owner
- public | hourly_store_metrics    | table    | neondb_owner
- public | stores                  | table    | neondb_owner
- public | stores_id_seq           | sequence | neondb_owner
- public | users                   | table    | neondb_owner
- public | users_id_seq            | sequence | neondb_owner
-(11 rows)
-
 neondb=> \d brands
                           Table "public.brands"
     Column    |           Type           | Collation | Nullable | Default 
@@ -32,7 +11,27 @@ Indexes:
     "brands_pkey" PRIMARY KEY, btree (brand_key)
 Referenced by:
     TABLE "fiscal_periods" CONSTRAINT "fiscal_periods_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
+    TABLE "report_delivery_configs" CONSTRAINT "report_delivery_configs_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
     TABLE "stores" CONSTRAINT "stores_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
+
+neondb=> \d daily_store_metrics
+                    Table "public.daily_store_metrics"
+    Column    |           Type           | Collation | Nullable | Default 
+--------------+--------------------------+-----------+----------+---------
+ brand        | text                     |           | not null | 
+ store_name   | text                     |           | not null | 
+ day          | date                     |           | not null | 
+ orders_count | integer                  |           | not null | 0
+ net_sales    | numeric(14,2)            |           | not null | 0
+ taxes        | numeric(14,2)            |           | not null | 0
+ discounts    | numeric(14,2)            |           | not null | 0
+ gross_sales  | numeric(14,2)            |           | not null | 0
+ tips         | numeric(14,2)            |           | not null | 0
+ updated_at   | timestamp with time zone |           | not null | now()
+Indexes:
+    "daily_store_metrics_pkey" PRIMARY KEY, btree (brand, store_name, day)
+    "daily_store_metrics_day_idx" btree (brand, day DESC)
+    "daily_store_metrics_store_day_idx" btree (brand, store_name, day DESC)
 
 neondb=> \d fiscal_periods
                         Table "public.fiscal_periods"
@@ -58,23 +57,6 @@ Check constraints:
 Foreign-key constraints:
     "fiscal_periods_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
 
-neondb=> \d franchisees
-                                       Table "public.franchisees"
-   Column   |           Type           | Collation | Nullable |                 Default                 
-------------+--------------------------+-----------+----------+-----------------------------------------
- id         | bigint                   |           | not null | nextval('franchisees_id_seq'::regclass)
- name       | text                     |           | not null | 
- is_active  | boolean                  |           | not null | true
- created_at | timestamp with time zone |           | not null | now()
- updated_at | timestamp with time zone |           | not null | now()
-Indexes:
-    "franchisees_pkey" PRIMARY KEY, btree (id)
-    "franchisees_name_key" UNIQUE CONSTRAINT, btree (name)
-Referenced by:
-    TABLE "franchisee_store_access" CONSTRAINT "franchisee_store_access_franchisee_id_fkey" FOREIGN KEY (franchisee_id) REFERENCES franchisees(id) ON DELETE CASCADE
-    TABLE "stores" CONSTRAINT "stores_owner_franchisee_id_fkey" FOREIGN KEY (owner_franchisee_id) REFERENCES franchisees(id) ON DELETE RESTRICT
-    TABLE "users" CONSTRAINT "users_franchisee_id_fkey" FOREIGN KEY (franchisee_id) REFERENCES franchisees(id) ON DELETE SET NULL
-
 neondb=> \d franchisee_store_access
                         Table "public.franchisee_store_access"
        Column       |           Type           | Collation | Nullable |    Default     
@@ -93,6 +75,23 @@ Foreign-key constraints:
     "franchisee_store_access_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
     "franchisee_store_access_franchisee_id_fkey" FOREIGN KEY (franchisee_id) REFERENCES franchisees(id) ON DELETE CASCADE
     "franchisee_store_access_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
+
+neondb=> \d franchisees
+                                       Table "public.franchisees"
+   Column   |           Type           | Collation | Nullable |                 Default                 
+------------+--------------------------+-----------+----------+-----------------------------------------
+ id         | bigint                   |           | not null | nextval('franchisees_id_seq'::regclass)
+ name       | text                     |           | not null | 
+ is_active  | boolean                  |           | not null | true
+ created_at | timestamp with time zone |           | not null | now()
+ updated_at | timestamp with time zone |           | not null | now()
+Indexes:
+    "franchisees_pkey" PRIMARY KEY, btree (id)
+    "franchisees_name_key" UNIQUE CONSTRAINT, btree (name)
+Referenced by:
+    TABLE "franchisee_store_access" CONSTRAINT "franchisee_store_access_franchisee_id_fkey" FOREIGN KEY (franchisee_id) REFERENCES franchisees(id) ON DELETE CASCADE
+    TABLE "stores" CONSTRAINT "stores_owner_franchisee_id_fkey" FOREIGN KEY (owner_franchisee_id) REFERENCES franchisees(id) ON DELETE RESTRICT
+    TABLE "users" CONSTRAINT "users_franchisee_id_fkey" FOREIGN KEY (franchisee_id) REFERENCES franchisees(id) ON DELETE SET NULL
 
 neondb=> \d hourly_store_metrics
                      Table "public.hourly_store_metrics"
@@ -113,6 +112,107 @@ Indexes:
     "hourly_store_metrics_pkey" PRIMARY KEY, btree (brand, store_name, hour)
     "hourly_store_metrics_hour_idx" btree (brand, hour DESC)
     "hourly_store_metrics_store_hour_idx" btree (brand, store_name, hour DESC)
+
+neondb=> \d report_delivery_config_stores
+              Table "public.report_delivery_config_stores"
+   Column   |           Type           | Collation | Nullable | Default 
+------------+--------------------------+-----------+----------+---------
+ config_id  | bigint                   |           | not null | 
+ store_id   | bigint                   |           | not null | 
+ created_at | timestamp with time zone |           | not null | now()
+Indexes:
+    "report_delivery_config_stores_pkey" PRIMARY KEY, btree (config_id, store_id)
+    "report_delivery_config_stores_store_idx" btree (store_id)
+Foreign-key constraints:
+    "report_delivery_config_stores_config_id_fkey" FOREIGN KEY (config_id) REFERENCES report_delivery_configs(id) ON DELETE CASCADE
+    "report_delivery_config_stores_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
+
+neondb=> \d report_delivery_configs
+                                           Table "public.report_delivery_configs"
+       Column        |           Type           | Collation | Nullable |                       Default                       
+---------------------+--------------------------+-----------+----------+-----------------------------------------------------
+ id                  | bigint                   |           | not null | nextval('report_delivery_configs_id_seq'::regclass)
+ brand_key           | text                     |           | not null | 
+ report_key          | text                     |           | not null | 
+ store_mode          | text                     |           | not null | 'exclude'::text
+ schedule_enabled    | boolean                  |           | not null | false
+ schedule_cron       | text                     |           |          | 
+ schedule_timezone   | text                     |           | not null | 'America/Phoenix'::text
+ manual_send_enabled | boolean                  |           | not null | true
+ is_active           | boolean                  |           | not null | true
+ created_by_user_id  | bigint                   |           |          | 
+ updated_by_user_id  | bigint                   |           |          | 
+ created_at          | timestamp with time zone |           | not null | now()
+ updated_at          | timestamp with time zone |           | not null | now()
+Indexes:
+    "report_delivery_configs_pkey" PRIMARY KEY, btree (id)
+    "report_delivery_configs_brand_key_report_key_key" UNIQUE CONSTRAINT, btree (brand_key, report_key)
+Check constraints:
+    "report_delivery_configs_check" CHECK (schedule_enabled = false OR schedule_cron IS NOT NULL)
+    "report_delivery_configs_store_mode_check" CHECK (store_mode = ANY (ARRAY['include'::text, 'exclude'::text]))
+Foreign-key constraints:
+    "report_delivery_configs_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
+    "report_delivery_configs_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    "report_delivery_configs_updated_by_user_id_fkey" FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+Referenced by:
+    TABLE "report_delivery_config_stores" CONSTRAINT "report_delivery_config_stores_config_id_fkey" FOREIGN KEY (config_id) REFERENCES report_delivery_configs(id) ON DELETE CASCADE
+    TABLE "report_delivery_recipients" CONSTRAINT "report_delivery_recipients_config_id_fkey" FOREIGN KEY (config_id) REFERENCES report_delivery_configs(id) ON DELETE CASCADE
+    TABLE "report_delivery_runs" CONSTRAINT "report_delivery_runs_config_id_fkey" FOREIGN KEY (config_id) REFERENCES report_delivery_configs(id) ON DELETE RESTRICT
+    TABLE "report_delivery_selected_stores" CONSTRAINT "report_delivery_selected_stores_config_id_fkey" FOREIGN KEY (config_id) REFERENCES report_delivery_configs(id) ON DELETE CASCADE
+
+neondb=> \d report_delivery_recipients
+                                       Table "public.report_delivery_recipients"
+   Column   |           Type           | Collation | Nullable |                        Default                         
+------------+--------------------------+-----------+----------+--------------------------------------------------------
+ id         | bigint                   |           | not null | nextval('report_delivery_recipients_id_seq'::regclass)
+ config_id  | bigint                   |           | not null | 
+ email      | text                     |           | not null | 
+ is_active  | boolean                  |           | not null | true
+ created_at | timestamp with time zone |           | not null | now()
+ updated_at | timestamp with time zone |           | not null | now()
+Indexes:
+    "report_delivery_recipients_pkey" PRIMARY KEY, btree (id)
+    "report_delivery_recipients_cfg_email_uq" UNIQUE, btree (config_id, lower(email))
+Foreign-key constraints:
+    "report_delivery_recipients_config_id_fkey" FOREIGN KEY (config_id) REFERENCES report_delivery_configs(id) ON DELETE CASCADE
+
+neondb=> \d report_delivery_runs
+                                            Table "public.report_delivery_runs"
+        Column        |           Type           | Collation | Nullable |                     Default                      
+----------------------+--------------------------+-----------+----------+--------------------------------------------------
+ id                   | bigint                   |           | not null | nextval('report_delivery_runs_id_seq'::regclass)
+ config_id            | bigint                   |           | not null | 
+ trigger_type         | text                     |           | not null | 
+ requested_by_user_id | bigint                   |           |          | 
+ as_of_date           | date                     |           | not null | 
+ status               | text                     |           | not null | 'queued'::text
+ error_text           | text                     |           |          | 
+ started_at           | timestamp with time zone |           |          | 
+ finished_at          | timestamp with time zone |           |          | 
+ created_at           | timestamp with time zone |           | not null | now()
+Indexes:
+    "report_delivery_runs_pkey" PRIMARY KEY, btree (id)
+    "report_delivery_runs_cfg_created_idx" btree (config_id, created_at DESC)
+    "report_delivery_runs_status_created_idx" btree (status, created_at DESC)
+Check constraints:
+    "report_delivery_runs_status_check" CHECK (status = ANY (ARRAY['queued'::text, 'running'::text, 'succeeded'::text, 'failed'::text]))
+    "report_delivery_runs_trigger_type_check" CHECK (trigger_type = ANY (ARRAY['manual'::text, 'scheduled'::text]))
+Foreign-key constraints:
+    "report_delivery_runs_config_id_fkey" FOREIGN KEY (config_id) REFERENCES report_delivery_configs(id) ON DELETE RESTRICT
+    "report_delivery_runs_requested_by_user_id_fkey" FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+
+neondb=> \d report_delivery_selected_stores
+              Table "public.report_delivery_selected_stores"
+    Column    |           Type           | Collation | Nullable | Default 
+--------------+--------------------------+-----------+----------+---------
+ config_id    | bigint                   |           | not null | 
+ store_id_num | integer                  |           | not null | 
+ created_at   | timestamp with time zone |           | not null | now()
+Indexes:
+    "report_delivery_selected_stores_pkey" PRIMARY KEY, btree (config_id, store_id_num)
+    "report_delivery_selected_stores_store_id_num_idx" btree (store_id_num)
+Foreign-key constraints:
+    "report_delivery_selected_stores_config_id_fkey" FOREIGN KEY (config_id) REFERENCES report_delivery_configs(id) ON DELETE CASCADE
 
 neondb=> \d stores
                                            Table "public.stores"
@@ -142,6 +242,7 @@ Referenced by:
     TABLE "serving.fact_store_day" CONSTRAINT "fact_store_day_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id)
     TABLE "serving.fact_store_hour" CONSTRAINT "fact_store_hour_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id)
     TABLE "franchisee_store_access" CONSTRAINT "franchisee_store_access_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
+    TABLE "report_delivery_config_stores" CONSTRAINT "report_delivery_config_stores_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
     TABLE "serving.store_comp_day" CONSTRAINT "store_comp_day_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id)
 
 neondb=> \d users
@@ -165,60 +266,8 @@ Foreign-key constraints:
     "users_franchisee_id_fkey" FOREIGN KEY (franchisee_id) REFERENCES franchisees(id) ON DELETE SET NULL
 Referenced by:
     TABLE "franchisee_store_access" CONSTRAINT "franchisee_store_access_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    TABLE "report_delivery_configs" CONSTRAINT "report_delivery_configs_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    TABLE "report_delivery_configs" CONSTRAINT "report_delivery_configs_updated_by_user_id_fkey" FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    TABLE "report_delivery_runs" CONSTRAINT "report_delivery_runs_requested_by_user_id_fkey" FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE SET NULL
 
 neondb=> 
-
----
-
-## Report Delivery Tables (Rusty Plum Settings)
-
-These tables back the Rusty Plum Daily Sales settings page (global config by
-brand/report key, selected stores include/exclude list, and recipients).
-
-```sql
-CREATE TABLE public.report_delivery_configs (
-  id BIGSERIAL PRIMARY KEY,
-  brand_key TEXT NOT NULL,
-  report_key TEXT NOT NULL,
-  store_mode TEXT NOT NULL CHECK (store_mode IN ('include', 'exclude')),
-  schedule_enabled BOOLEAN NOT NULL DEFAULT false,
-  schedule_frequency TEXT NOT NULL DEFAULT 'daily'
-    CHECK (schedule_frequency IN ('daily', 'weekly', 'monthly')),
-  schedule_day_of_week INTEGER,
-  schedule_day_of_month INTEGER,
-  schedule_time_local TEXT NOT NULL DEFAULT '08:00',
-  schedule_timezone TEXT NOT NULL DEFAULT 'America/Phoenix',
-  manual_send_enabled BOOLEAN NOT NULL DEFAULT true,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (brand_key, report_key)
-);
-
-CREATE INDEX report_delivery_configs_brand_report_idx
-  ON public.report_delivery_configs (brand_key, report_key);
-
-CREATE TABLE public.report_delivery_selected_stores (
-  config_id BIGINT NOT NULL
-    REFERENCES public.report_delivery_configs(id) ON DELETE CASCADE,
-  store_id_num INTEGER NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (config_id, store_id_num)
-);
-
-CREATE INDEX report_delivery_selected_stores_store_id_num_idx
-  ON public.report_delivery_selected_stores (store_id_num);
-
-CREATE TABLE public.report_delivery_recipients (
-  id BIGSERIAL PRIMARY KEY,
-  config_id BIGINT NOT NULL
-    REFERENCES public.report_delivery_configs(id) ON DELETE CASCADE,
-  email TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE UNIQUE INDEX report_delivery_recipients_config_email_uniq
-  ON public.report_delivery_recipients (config_id, lower(email));
-
-CREATE INDEX report_delivery_recipients_config_id_idx
-  ON public.report_delivery_recipients (config_id);
-```

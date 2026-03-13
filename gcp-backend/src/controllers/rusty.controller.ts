@@ -28,6 +28,11 @@ import {
   RustyPlumSettingsValidationError,
   saveRustyPlumSettings,
 } from "../services/rusty/rustyPlumSettings.service";
+import {
+  RustyPlumManualSendError,
+  listRustyPlumReportRuns,
+  sendRustyPlumManualReportEmail,
+} from "../services/rusty/rustyPlumManualSend.service";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -83,6 +88,12 @@ function parseStoreIdsFromBody(raw: unknown): number[] | null | undefined {
   }
   return [...seen].sort((a, b) => a - b);
 }
+
+type AuthedRequest = Request & {
+  auth?: {
+    userId: number;
+  };
+};
 
 // ── handlers ────────────────────────────────────────────────────────────────
 
@@ -491,6 +502,91 @@ export async function putPlumSettings(req: Request, res: Response) {
       });
     }
     console.error("[rusty/plum/settings/put]", err);
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+/**
+ * POST /rusty/plum/manual-send
+ *
+ * Generates Plum-hybrid daily flash PDF and emails configured recipients.
+ */
+export async function sendPlumManualReport(req: Request, res: Response) {
+  const body = (req.body || {}) as { asOf?: unknown; storeIds?: unknown };
+  const rawAsOf = typeof body.asOf === "string" ? body.asOf.trim() : "";
+  if (!rawAsOf) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "asOf is required (YYYY-MM-DD)",
+    });
+  }
+
+  const asOf = /^\d{4}-\d{2}-\d{2}$/.test(rawAsOf)
+    ? rawAsOf
+    : /^\d{2}\/\d{2}\/\d{4}$/.test(rawAsOf)
+      ? `${rawAsOf.slice(6, 10)}-${rawAsOf.slice(0, 2)}-${rawAsOf.slice(3, 5)}`
+      : "";
+  if (!asOf || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "invalid asOf format (use YYYY-MM-DD)",
+    });
+  }
+
+  const storeIds = parseStoreIdsFromBody(body.storeIds);
+  if (storeIds === null) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds must be an array of positive integers",
+    });
+  }
+
+  const authed = req as AuthedRequest;
+  const requestedByUserId =
+    typeof authed.auth?.userId === "number" ? authed.auth.userId : null;
+
+  try {
+    const payload = await sendRustyPlumManualReportEmail({
+      asOf,
+      requestedByUserId,
+      storeIds,
+    });
+    return res.status(200).json(payload);
+  } catch (err) {
+    if (err instanceof RustyPlumManualSendError) {
+      return res.status(err.statusCode).json({
+        error: "manual_send_failed",
+        detail: err.message,
+      });
+    }
+    if (err instanceof PlumProxyError) {
+      return res.status(err.statusCode).json({
+        error: "plum_service_failed",
+        detail: err.detail ?? err.message,
+      });
+    }
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(502).json({ error: "manual_send_failed", detail });
+  }
+}
+
+/**
+ * GET /rusty/plum/runs
+ *
+ * Returns recent Rusty Plum delivery runs.
+ */
+export async function getPlumRuns(req: Request, res: Response) {
+  const rawLimit = req.query.limit;
+  const limit =
+    typeof rawLimit === "string" ? Number.parseInt(rawLimit, 10) : 10;
+  const safeLimit =
+    Number.isFinite(limit) && limit > 0 ? Math.min(limit, 100) : 10;
+
+  try {
+    const runs = await listRustyPlumReportRuns(safeLimit);
+    return res.status(200).json({ runs });
+  } catch (err) {
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(500).json({ error: "internal_error", detail });
   }
