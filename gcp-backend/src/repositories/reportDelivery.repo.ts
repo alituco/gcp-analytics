@@ -6,8 +6,10 @@ export type DbReportDeliveryConfig = {
   id: number;
   brand_key: string;
   report_key: string;
+  is_active: boolean;
   store_mode: string;
   schedule_enabled: boolean;
+  schedule_cron: string | null;
   schedule_frequency: string;
   schedule_day_of_week: number | null;
   schedule_day_of_month: number | null;
@@ -138,10 +140,16 @@ function buildConfigProjection(columns: Map<string, ColumnMeta>): string {
     "id",
     "brand_key",
     "report_key",
+    hasColumn(columns, "is_active")
+      ? "is_active"
+      : "true::boolean AS is_active",
     "store_mode",
     hasColumn(columns, "schedule_enabled")
       ? "schedule_enabled"
       : "false::boolean AS schedule_enabled",
+    hasColumn(columns, "schedule_cron")
+      ? "schedule_cron"
+      : "null::text AS schedule_cron",
     hasColumn(columns, "schedule_frequency")
       ? "schedule_frequency"
       : "'daily'::text AS schedule_frequency",
@@ -330,6 +338,7 @@ export type UpsertReportDeliveryConfigInput = {
   scheduleDayOfWeek: number | null;
   scheduleDayOfMonth: number | null;
   scheduleTimeLocal: string;
+  scheduleCron: string | null;
   scheduleTimezone: string;
   manualSendEnabled: boolean;
 };
@@ -378,6 +387,9 @@ export async function upsertReportDeliveryConfig(
     }
     if (hasColumn(configColumns, "schedule_time_local")) {
       addInsertParam("schedule_time_local", input.scheduleTimeLocal);
+    }
+    if (hasColumn(configColumns, "schedule_cron")) {
+      addInsertParam("schedule_cron", input.scheduleCron);
     }
     if (hasColumn(configColumns, "schedule_timezone")) {
       addInsertParam("schedule_timezone", input.scheduleTimezone);
@@ -499,4 +511,133 @@ export async function upsertReportDeliveryConfig(
       throw error;
     }
   });
+}
+
+export type ReportDeliveryRunStatus =
+  | "queued"
+  | "running"
+  | "succeeded"
+  | "failed";
+
+export type DbReportDeliveryRun = {
+  id: number;
+  trigger_type: "manual" | "scheduled";
+  as_of_date: string;
+  status: ReportDeliveryRunStatus;
+  error_text: string | null;
+  requested_by_email: string | null;
+  created_at: Date;
+  started_at: Date | null;
+  finished_at: Date | null;
+};
+
+export async function createReportDeliveryRun(input: {
+  configId: number;
+  triggerType: "manual" | "scheduled";
+  requestedByUserId: number | null;
+  asOfDate: string;
+}): Promise<number> {
+  const { rows } = await pool.query<{ id: number }>(
+    `
+      INSERT INTO report_delivery_runs (
+        config_id,
+        trigger_type,
+        requested_by_user_id,
+        as_of_date,
+        status
+      )
+      VALUES ($1, $2, $3, $4::date, 'queued')
+      RETURNING id
+    `,
+    [
+      input.configId,
+      input.triggerType,
+      input.requestedByUserId,
+      input.asOfDate,
+    ],
+  );
+  const runId = rows[0]?.id;
+  if (!runId) {
+    throw new Error("failed to create report delivery run");
+  }
+  return runId;
+}
+
+export async function updateReportDeliveryRunStatus(input: {
+  runId: number;
+  status: ReportDeliveryRunStatus;
+  errorText?: string | null;
+}): Promise<void> {
+  await pool.query(
+    `
+      UPDATE report_delivery_runs
+      SET
+        status = $2,
+        error_text = CASE
+          WHEN $2 = 'failed' THEN nullif($3, '')
+          ELSE NULL
+        END,
+        started_at = CASE
+          WHEN $2 = 'running' THEN COALESCE(started_at, now())
+          ELSE started_at
+        END,
+        finished_at = CASE
+          WHEN $2 IN ('succeeded', 'failed') THEN now()
+          ELSE finished_at
+        END
+      WHERE id = $1
+    `,
+    [input.runId, input.status, input.errorText ?? null],
+  );
+}
+
+export async function hasScheduledRunForDate(
+  configId: number,
+  asOfDate: string,
+): Promise<boolean> {
+  const { rows } = await pool.query<{ id: number }>(
+    `
+      SELECT id
+      FROM report_delivery_runs
+      WHERE config_id = $1
+        AND trigger_type = 'scheduled'
+        AND as_of_date = $2::date
+      LIMIT 1
+    `,
+    [configId, asOfDate],
+  );
+  return rows.length > 0;
+}
+
+export async function listReportDeliveryRuns(
+  brandKey: string,
+  reportKey: string,
+  limit: number,
+): Promise<DbReportDeliveryRun[]> {
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+  const { rows } = await pool.query<DbReportDeliveryRun>(
+    `
+      SELECT
+        r.id,
+        r.trigger_type,
+        r.as_of_date::text AS as_of_date,
+        r.status,
+        r.error_text,
+        u.email AS requested_by_email,
+        r.created_at,
+        r.started_at,
+        r.finished_at
+      FROM report_delivery_runs r
+      JOIN report_delivery_configs c
+        ON c.id = r.config_id
+      LEFT JOIN users u
+        ON u.id = r.requested_by_user_id
+      WHERE c.brand_key = $1
+        AND c.report_key = $2
+      ORDER BY r.created_at DESC
+      LIMIT $3
+    `,
+    [brandKey, reportKey, safeLimit],
+  );
+  return rows;
 }

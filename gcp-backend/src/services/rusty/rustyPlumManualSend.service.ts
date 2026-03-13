@@ -1,0 +1,477 @@
+import {
+  createReportDeliveryRun,
+  getReportDeliveryConfig,
+  hasScheduledRunForDate,
+  listReportDeliveryRuns,
+  updateReportDeliveryRunStatus,
+} from "../../repositories/reportDelivery.repo";
+import { generateDailyFlashPdf } from "../reports/dailyFlash.template";
+import { buildRustyPlumHybridDailyFlashData } from "../reports/rustyPlumDailyFlashHybrid.service";
+
+const BRAND_KEY = "rusty_taco";
+const REPORT_KEY = "plum_daily_sales";
+
+export class RustyPlumManualSendError extends Error {
+  statusCode: number;
+
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = "RustyPlumManualSendError";
+    this.statusCode = statusCode;
+  }
+}
+
+export type RustyPlumReportRun = {
+  id: number;
+  triggerType: "manual" | "scheduled";
+  asOfDate: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  errorText: string | null;
+  requestedByEmail: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+function assertYmd(value: string): void {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new RustyPlumManualSendError(
+      "invalid asOf format (use YYYY-MM-DD)",
+      400,
+    );
+  }
+}
+
+function normalizeStoreIds(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<number>();
+  for (const value of raw) {
+    const n = Number.parseInt(String(value), 10);
+    if (!Number.isFinite(n) || n <= 0) continue;
+    seen.add(n);
+  }
+  return [...seen].sort((a, b) => a - b);
+}
+
+function envRequired(name: string): string {
+  const value = String(process.env[name] ?? "").trim();
+  if (!value) {
+    throw new RustyPlumManualSendError(
+      `missing required env var: ${name}`,
+      500,
+    );
+  }
+  return value;
+}
+
+async function sendMailgunPdf(input: {
+  recipients: string[];
+  asOf: string;
+  pdfBuffer: Buffer;
+  filename: string;
+  storeCount: number;
+}): Promise<string | null> {
+  const apiKey = envRequired("MAILGUN_API_KEY");
+  const domain = envRequired("MAILGUN_DOMAIN");
+  const from = envRequired("MAILGUN_FROM");
+  const baseUrl =
+    String(process.env.MAILGUN_BASE_URL ?? "").trim() ||
+    "https://api.mailgun.net";
+  const timeoutMs = Number.parseInt(
+    String(process.env.MAILGUN_TIMEOUT_MS ?? "60000"),
+    10,
+  );
+
+  const url = `${baseUrl.replace(/\/+$/u, "")}/v3/${encodeURIComponent(
+    domain,
+  )}/messages`;
+  const form = new FormData();
+  form.append("from", from);
+  form.append("to", input.recipients.join(","));
+  form.append("subject", `Rusty Taco Daily Flash PDF (${input.asOf})`);
+  form.append(
+    "text",
+    `Attached is the Rusty Taco Daily Flash PDF for ${input.asOf}. Stores included: ${input.storeCount}.`,
+  );
+  form.append(
+    "attachment",
+    new Blob([new Uint8Array(input.pdfBuffer)], {
+      type: "application/pdf",
+    }),
+    input.filename,
+  );
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${Buffer.from(`api:${apiKey}`).toString("base64")}`,
+    },
+    body: form,
+    signal: AbortSignal.timeout(
+      Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 60_000,
+    ),
+  });
+
+  const bodyText = await response.text().catch(() => "");
+  if (!response.ok) {
+    throw new RustyPlumManualSendError(
+      `mailgun send failed: ${response.status} ${bodyText || response.statusText}`,
+      502,
+    );
+  }
+
+  try {
+    const parsed = JSON.parse(bodyText) as { id?: unknown };
+    return typeof parsed.id === "string" ? parsed.id : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function sendRustyPlumManualReportEmail(input: {
+  asOf: string;
+  requestedByUserId: number | null;
+  storeIds?: number[];
+}): Promise<{
+  ok: true;
+  runId: number;
+  recipients: string[];
+  storeIds: number[];
+  filename: string;
+  providerMessageId: string | null;
+}> {
+  return dispatchRustyPlumReportEmail({
+    asOf: input.asOf,
+    requestedByUserId: input.requestedByUserId,
+    storeIds: input.storeIds,
+    triggerType: "manual",
+    enforceManualEnabled: true,
+  });
+}
+
+export async function sendRustyPlumScheduledReportEmail(input: {
+  asOf: string;
+}): Promise<{
+  ok: true;
+  runId: number;
+  recipients: string[];
+  storeIds: number[];
+  filename: string;
+  providerMessageId: string | null;
+}> {
+  return dispatchRustyPlumReportEmail({
+    asOf: input.asOf,
+    requestedByUserId: null,
+    triggerType: "scheduled",
+    enforceManualEnabled: false,
+  });
+}
+
+async function dispatchRustyPlumReportEmail(input: {
+  asOf: string;
+  requestedByUserId: number | null;
+  storeIds?: number[];
+  triggerType: "manual" | "scheduled";
+  enforceManualEnabled: boolean;
+}): Promise<{
+  ok: true;
+  runId: number;
+  recipients: string[];
+  storeIds: number[];
+  filename: string;
+  providerMessageId: string | null;
+}> {
+  assertYmd(input.asOf);
+
+  const configured = await getReportDeliveryConfig(BRAND_KEY, REPORT_KEY);
+  if (!configured) {
+    throw new RustyPlumManualSendError(
+      "No Rusty Plum settings found. Save dashboard settings first.",
+      400,
+    );
+  }
+  if (input.enforceManualEnabled && !configured.config.manual_send_enabled) {
+    throw new RustyPlumManualSendError(
+      "Manual send is disabled for this dashboard configuration.",
+      400,
+    );
+  }
+
+  const recipients = [...new Set(configured.recipients.map((x) => x.trim()))]
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+  if (recipients.length === 0) {
+    throw new RustyPlumManualSendError(
+      "No recipients configured. Add at least one recipient in settings.",
+      400,
+    );
+  }
+
+  const explicitStoreIds = normalizeStoreIds(input.storeIds);
+  const effectiveStoreIds =
+    explicitStoreIds.length > 0
+      ? explicitStoreIds
+      : normalizeStoreIds(configured.selectedStoreIds);
+  if (effectiveStoreIds.length === 0) {
+    throw new RustyPlumManualSendError(
+      "Store filter resolves to zero stores. Select at least one store in settings.",
+      400,
+    );
+  }
+
+  const runId = await createReportDeliveryRun({
+    configId: configured.config.id,
+    triggerType: input.triggerType,
+    requestedByUserId: input.requestedByUserId,
+    asOfDate: input.asOf,
+  });
+
+  try {
+    await updateReportDeliveryRunStatus({ runId, status: "running" });
+
+    const data = await buildRustyPlumHybridDailyFlashData(
+      input.asOf,
+      effectiveStoreIds,
+    );
+    const pdfBuffer = await generateDailyFlashPdf(data);
+    const filename = `Rusty_Taco_Daily_Flash_Plumbased_${input.asOf}.pdf`;
+    const providerMessageId = await sendMailgunPdf({
+      recipients,
+      asOf: input.asOf,
+      pdfBuffer,
+      filename,
+      storeCount: effectiveStoreIds.length,
+    });
+
+    await updateReportDeliveryRunStatus({ runId, status: "succeeded" });
+    return {
+      ok: true,
+      runId,
+      recipients,
+      storeIds: effectiveStoreIds,
+      filename,
+      providerMessageId,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unknown error";
+    await updateReportDeliveryRunStatus({
+      runId,
+      status: "failed",
+      errorText: message.slice(0, 4000),
+    });
+    throw error;
+  }
+}
+
+export async function listRustyPlumReportRuns(
+  limit: number,
+): Promise<RustyPlumReportRun[]> {
+  const rows = await listReportDeliveryRuns(BRAND_KEY, REPORT_KEY, limit);
+  return rows.map((row) => ({
+    id: row.id,
+    triggerType: row.trigger_type,
+    asOfDate: row.as_of_date,
+    status: row.status,
+    errorText: row.error_text,
+    requestedByEmail: row.requested_by_email,
+    createdAt: row.created_at.toISOString(),
+    startedAt: row.started_at?.toISOString?.() ?? null,
+    finishedAt: row.finished_at?.toISOString?.() ?? null,
+  }));
+}
+
+function weekdayLabelToNumber(weekday: string): number | null {
+  const map: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+  return map[weekday] ?? null;
+}
+
+function getNowPartsInTimezone(
+  now: Date,
+  timezone: string,
+): {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  weekday: number;
+} {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    weekday: "short",
+  });
+  const parts = formatter.formatToParts(now);
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+
+  const weekday = weekdayLabelToNumber(pick("weekday"));
+  if (weekday == null) {
+    throw new Error(`unsupported weekday token for timezone ${timezone}`);
+  }
+
+  return {
+    year: Number.parseInt(pick("year"), 10),
+    month: Number.parseInt(pick("month"), 10),
+    day: Number.parseInt(pick("day"), 10),
+    hour: Number.parseInt(pick("hour"), 10),
+    minute: Number.parseInt(pick("minute"), 10),
+    weekday,
+  };
+}
+
+function parseCronToken(
+  token: string,
+  min: number,
+  max: number,
+): number | null {
+  if (token === "*") return null;
+  const n = Number.parseInt(token, 10);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return n;
+}
+
+function isCronDue(
+  cron: string,
+  nowParts: {
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+    weekday: number;
+  },
+): boolean {
+  const parts = cron.trim().split(/\s+/);
+  if (parts.length !== 5) return false;
+
+  const minute = parseCronToken(parts[0], 0, 59);
+  const hour = parseCronToken(parts[1], 0, 23);
+  const dom = parseCronToken(parts[2], 1, 31);
+  const month = parseCronToken(parts[3], 1, 12);
+  const dowRaw = parseCronToken(parts[4], 0, 7);
+  const dow = dowRaw === 7 ? 0 : dowRaw;
+
+  if (parts[0] !== "*" && minute == null) return false;
+  if (parts[1] !== "*" && hour == null) return false;
+  if (parts[2] !== "*" && dom == null) return false;
+  if (parts[3] !== "*" && month == null) return false;
+  if (parts[4] !== "*" && dow == null) return false;
+
+  if (minute != null && nowParts.minute !== minute) return false;
+  if (hour != null && nowParts.hour !== hour) return false;
+  if (month != null && nowParts.month !== month) return false;
+
+  const domWildcard = parts[2] === "*";
+  const dowWildcard = parts[4] === "*";
+  if (!domWildcard && !dowWildcard) {
+    return nowParts.day === dom || nowParts.weekday === dow;
+  }
+  if (!domWildcard) {
+    return nowParts.day === dom;
+  }
+  if (!dowWildcard) {
+    return nowParts.weekday === dow;
+  }
+  return true;
+}
+
+function formatYmd(parts: {
+  year: number;
+  month: number;
+  day: number;
+}): string {
+  return `${String(parts.year).padStart(4, "0")}-${String(parts.month).padStart(
+    2,
+    "0",
+  )}-${String(parts.day).padStart(2, "0")}`;
+}
+
+function previousDateYmd(ymd: string): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+export async function runRustyPlumSchedulerTick(
+  now = new Date(),
+): Promise<void> {
+  const cfg = await getReportDeliveryConfig(BRAND_KEY, REPORT_KEY);
+  if (!cfg) return;
+  if (!cfg.config.is_active) return;
+  if (!cfg.config.schedule_enabled) return;
+
+  const cron = String(cfg.config.schedule_cron ?? "").trim();
+  if (!cron) return;
+  const timezone = cfg.config.schedule_timezone || "America/Phoenix";
+
+  const nowParts = getNowPartsInTimezone(now, timezone);
+  if (!isCronDue(cron, nowParts)) return;
+
+  const localToday = formatYmd(nowParts);
+  const asOf = previousDateYmd(localToday);
+  const alreadyQueued = await hasScheduledRunForDate(cfg.config.id, asOf);
+  if (alreadyQueued) return;
+
+  await sendRustyPlumScheduledReportEmail({ asOf });
+}
+
+let schedulerTimer: NodeJS.Timeout | null = null;
+let schedulerRunning = false;
+
+export function startRustyPlumScheduler(): void {
+  if (schedulerTimer) return;
+  const enabledRaw = String(process.env.RUSTY_PLUM_SCHEDULER_ENABLED ?? "true")
+    .trim()
+    .toLowerCase();
+  const enabled = enabledRaw !== "false" && enabledRaw !== "0";
+  if (!enabled) {
+    console.log("[rusty/plum/scheduler] disabled by env");
+    return;
+  }
+
+  const intervalMsRaw = Number.parseInt(
+    String(process.env.RUSTY_PLUM_SCHEDULER_INTERVAL_MS ?? "30000"),
+    10,
+  );
+  const intervalMs =
+    Number.isFinite(intervalMsRaw) && intervalMsRaw >= 5000
+      ? intervalMsRaw
+      : 30000;
+
+  schedulerTimer = setInterval(async () => {
+    if (schedulerRunning) return;
+    schedulerRunning = true;
+    try {
+      await runRustyPlumSchedulerTick();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "unknown error";
+      console.error("[rusty/plum/scheduler] tick failed:", detail);
+    } finally {
+      schedulerRunning = false;
+    }
+  }, intervalMs);
+
+  console.log(
+    `[rusty/plum/scheduler] started (interval=${intervalMs}ms, enabled=${enabled})`,
+  );
+}
+
+export function stopRustyPlumScheduler(): void {
+  if (!schedulerTimer) return;
+  clearInterval(schedulerTimer);
+  schedulerTimer = null;
+  schedulerRunning = false;
+}
