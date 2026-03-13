@@ -129,6 +129,11 @@ export async function buildDailyFlashData(
   asOf: string,
   storeIds?: number[],
 ): Promise<DailyFlashReportData> {
+  const requestedStoreIds = [...new Set(storeIds ?? [])]
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .map((n) => Math.trunc(n))
+    .sort((a, b) => a - b);
+
   const fiscalBounds = await getDailyFlashFiscalBounds(
     RUSTY_TACO_BRAND_KEY,
     asOf,
@@ -259,13 +264,20 @@ export async function buildDailyFlashData(
   // ── Collect all store IDs from current daily data ───────────────────────
 
   const allStoreIds = new Set<number>();
-  // Collect from daily rows (has store_id info)
-  for (const r of curDailyRows) {
-    allStoreIds.add(num(r.store_id_num));
-  }
-  // Also include stores from period rows that may not have daily data this week
-  for (const r of curPtdRows) {
-    allStoreIds.add(num(r.store_id_num));
+  if (requestedStoreIds.length > 0) {
+    // When caller passes explicit storeIds (PDF filter), treat that list as authoritative.
+    for (const sid of requestedStoreIds) {
+      allStoreIds.add(sid);
+    }
+  } else {
+    // Default behavior: derive active stores from available data rows.
+    for (const r of curDailyRows) {
+      allStoreIds.add(num(r.store_id_num));
+    }
+    // Also include stores from period rows that may not have daily data this week.
+    for (const r of curPtdRows) {
+      allStoreIds.add(num(r.store_id_num));
+    }
   }
 
   // Build a store_id_num → store_id (zero-padded) lookup
@@ -286,6 +298,7 @@ export async function buildDailyFlashData(
       comp: boolean;
     }
   >();
+  const storeIdNumToStoreKey = new Map<number, string>();
   for (const s of brandStores) {
     const cleanName = sanitizeStoreDisplayName(s.display_name, s.store_key);
     const cleanFranchisee = s.franchisee_name?.trim() || undefined;
@@ -296,6 +309,21 @@ export async function buildDailyFlashData(
     };
     storeMetaByKey.set(s.store_key.trim(), meta);
     storeMetaByKey.set(normalizeStoreKey(s.store_key), meta);
+    const sidNum = Number.parseInt(normalizeStoreKey(s.store_key), 10);
+    if (Number.isFinite(sidNum) && sidNum > 0) {
+      storeIdNumToStoreKey.set(sidNum, s.store_key.trim());
+    }
+  }
+
+  // Ensure every selected store has a display key even if it has zero rows in Athena.
+  for (const sid of allStoreIds) {
+    if (storeIdLookup.has(sid)) continue;
+    const mappedStoreKey = storeIdNumToStoreKey.get(sid);
+    if (mappedStoreKey) {
+      storeIdLookup.set(sid, mappedStoreKey);
+      continue;
+    }
+    storeIdLookup.set(sid, String(sid));
   }
 
   // ── Helper: build DaySales for a store on a given day ───────────────────
