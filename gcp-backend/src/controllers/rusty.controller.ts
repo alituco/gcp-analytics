@@ -30,6 +30,7 @@ import {
 } from "../services/rusty/rustyPlumSettings.service";
 import {
   RustyPlumManualSendError,
+  listRustyPlumReportRuns,
   sendRustyPlumManualReportEmail,
 } from "../services/rusty/rustyPlumManualSend.service";
 
@@ -567,5 +568,26 @@ export async function sendPlumManualReport(req: Request, res: Response) {
     }
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(502).json({ error: "manual_send_failed", detail });
+  }
+}
+
+/**
+ * GET /rusty/plum/runs
+ *
+ * Returns recent Rusty Plum delivery runs.
+ */
+export async function getPlumRuns(req: Request, res: Response) {
+  const rawLimit = req.query.limit;
+  const limit =
+    typeof rawLimit === "string" ? Number.parseInt(rawLimit, 10) : 10;
+  const safeLimit =
+    Number.isFinite(limit) && limit > 0 ? Math.min(limit, 100) : 10;
+
+  try {
+    const runs = await listRustyPlumReportRuns(safeLimit);
+    return res.status(200).json({ runs });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
   }
 }

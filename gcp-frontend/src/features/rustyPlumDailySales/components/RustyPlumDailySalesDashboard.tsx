@@ -39,6 +39,22 @@ function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
+function formatTimestamp(value: string | null): string {
+  if (!value) return "-";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString();
+}
+
+function runStatusVariant(
+  status: string,
+): "success" | "warning" | "danger" | "secondary" {
+  if (status === "succeeded") return "success";
+  if (status === "running" || status === "queued") return "warning";
+  if (status === "failed") return "danger";
+  return "secondary";
+}
+
 function defaultSettings(): RustyPlumSettingsPutBody {
   return {
     storeMode: "include",
@@ -96,13 +112,16 @@ export default function RustyPlumDailySalesDashboard() {
     loading,
     pdfLoading,
     manualSendLoading,
+    runsLoading,
     error,
     result,
+    runs,
     busiDate,
     setBusiDate,
     runReport,
     downloadPdf,
     sendManual,
+    loadRuns,
     setError,
   } = useRustyPlumDailySales();
 
@@ -168,6 +187,10 @@ export default function RustyPlumDailySalesDashboard() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    void loadRuns(10);
+  }, [loadRuns]);
 
   useEffect(() => {
     let cancelled = false;
@@ -315,10 +338,11 @@ export default function RustyPlumDailySalesDashboard() {
           recipientCount === 1 ? "" : "s"
         }. Run ID: ${payload.runId}`,
       );
+      await loadRuns(10);
     } catch {
       // Error state is already handled in hook.
     }
-  }, [effectiveStoreIds, sendManual, setError]);
+  }, [effectiveStoreIds, loadRuns, sendManual, setError]);
 
   return (
     <Fragment>
@@ -358,6 +382,77 @@ export default function RustyPlumDailySalesDashboard() {
             </OverlayTrigger>
           </ButtonGroup>
         </Card.Header>
+      </Card>
+
+      <Card className="custom-card mt-3">
+        <Card.Header className="d-flex align-items-center justify-content-between">
+          <Card.Title className="mb-0">Last 10 Runs</Card.Title>
+          <Button
+            size="sm"
+            variant="outline-secondary"
+            onClick={() => void loadRuns(10)}
+            disabled={runsLoading}
+          >
+            {runsLoading ? (
+              <>
+                <Spinner animation="border" size="sm" className="me-2" />
+                Refreshing...
+              </>
+            ) : (
+              "Refresh"
+            )}
+          </Button>
+        </Card.Header>
+        <Card.Body>
+          <div className="table-responsive">
+            <Table bordered hover size="sm" className="mb-0">
+              <thead>
+                <tr>
+                  <th>Run ID</th>
+                  <th>Trigger</th>
+                  <th>As Of</th>
+                  <th>Status</th>
+                  <th>Requested By</th>
+                  <th>Created</th>
+                  <th>Started</th>
+                  <th>Finished</th>
+                  <th>Error</th>
+                </tr>
+              </thead>
+              <tbody>
+                {runs.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="text-center text-muted">
+                      {runsLoading ? "Loading runs..." : "No runs yet."}
+                    </td>
+                  </tr>
+                ) : (
+                  runs.map((run) => (
+                    <tr key={run.id}>
+                      <td>{run.id}</td>
+                      <td>{run.triggerType}</td>
+                      <td>{run.asOfDate}</td>
+                      <td>
+                        <Badge bg={runStatusVariant(run.status)}>
+                          {run.status}
+                        </Badge>
+                      </td>
+                      <td>{run.requestedByEmail ?? "-"}</td>
+                      <td>{formatTimestamp(run.createdAt)}</td>
+                      <td>{formatTimestamp(run.startedAt)}</td>
+                      <td>{formatTimestamp(run.finishedAt)}</td>
+                      <td>
+                        {run.errorText
+                          ? String(run.errorText).slice(0, 120)
+                          : "-"}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </Table>
+          </div>
+        </Card.Body>
       </Card>
 
       <Card className="custom-card mt-3">

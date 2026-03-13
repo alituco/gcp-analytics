@@ -6,6 +6,7 @@ export type DbReportDeliveryConfig = {
   id: number;
   brand_key: string;
   report_key: string;
+  is_active: boolean;
   store_mode: string;
   schedule_enabled: boolean;
   schedule_cron: string | null;
@@ -139,6 +140,9 @@ function buildConfigProjection(columns: Map<string, ColumnMeta>): string {
     "id",
     "brand_key",
     "report_key",
+    hasColumn(columns, "is_active")
+      ? "is_active"
+      : "true::boolean AS is_active",
     "store_mode",
     hasColumn(columns, "schedule_enabled")
       ? "schedule_enabled"
@@ -515,6 +519,18 @@ export type ReportDeliveryRunStatus =
   | "succeeded"
   | "failed";
 
+export type DbReportDeliveryRun = {
+  id: number;
+  trigger_type: "manual" | "scheduled";
+  as_of_date: string;
+  status: ReportDeliveryRunStatus;
+  error_text: string | null;
+  requested_by_email: string | null;
+  created_at: Date;
+  started_at: Date | null;
+  finished_at: Date | null;
+};
+
 export async function createReportDeliveryRun(input: {
   configId: number;
   triggerType: "manual" | "scheduled";
@@ -573,4 +589,55 @@ export async function updateReportDeliveryRunStatus(input: {
     `,
     [input.runId, input.status, input.errorText ?? null],
   );
+}
+
+export async function hasScheduledRunForDate(
+  configId: number,
+  asOfDate: string,
+): Promise<boolean> {
+  const { rows } = await pool.query<{ id: number }>(
+    `
+      SELECT id
+      FROM report_delivery_runs
+      WHERE config_id = $1
+        AND trigger_type = 'scheduled'
+        AND as_of_date = $2::date
+      LIMIT 1
+    `,
+    [configId, asOfDate],
+  );
+  return rows.length > 0;
+}
+
+export async function listReportDeliveryRuns(
+  brandKey: string,
+  reportKey: string,
+  limit: number,
+): Promise<DbReportDeliveryRun[]> {
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+  const { rows } = await pool.query<DbReportDeliveryRun>(
+    `
+      SELECT
+        r.id,
+        r.trigger_type,
+        r.as_of_date::text AS as_of_date,
+        r.status,
+        r.error_text,
+        u.email AS requested_by_email,
+        r.created_at,
+        r.started_at,
+        r.finished_at
+      FROM report_delivery_runs r
+      JOIN report_delivery_configs c
+        ON c.id = r.config_id
+      LEFT JOIN users u
+        ON u.id = r.requested_by_user_id
+      WHERE c.brand_key = $1
+        AND c.report_key = $2
+      ORDER BY r.created_at DESC
+      LIMIT $3
+    `,
+    [brandKey, reportKey, safeLimit],
+  );
+  return rows;
 }

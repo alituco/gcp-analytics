@@ -3,6 +3,8 @@ import { withBase } from "@/src/lib/api/client";
 import type {
   RustyPlumDailySalesReportResponse,
   RustyPlumManualSendResponse,
+  RustyPlumReportRun,
+  RustyPlumRunsResponse,
   RustyPlumSettings,
   RustyPlumSettingsPutBody,
 } from "./types";
@@ -123,4 +125,20 @@ export async function sendRustyPlumManualReport(opts: {
     asOf: opts.asOf,
     storeIds: opts.storeIds,
   });
+}
+
+export async function getRustyPlumRuns(
+  limit = 10,
+): Promise<RustyPlumReportRun[]> {
+  const path = `/api/rusty/plum/runs?limit=${encodeURIComponent(String(limit))}`;
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`GET ${path} → ${res.status}: ${text || res.statusText}`);
+  }
+  const payload = (await res.json()) as RustyPlumRunsResponse;
+  return Array.isArray(payload.runs) ? payload.runs : [];
 }
