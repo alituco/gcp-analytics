@@ -45,6 +45,13 @@ type NormalizedSettingsInput = {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TIME_LOCAL_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+type ParsedScheduleCron = {
+  frequency: ScheduleFrequency;
+  dayOfWeek: number | null;
+  dayOfMonth: number | null;
+  timeLocal: string;
+};
+
 function defaults(): RustyPlumSettings {
   return {
     brandKey: BRAND_KEY,
@@ -210,11 +217,98 @@ function normalizeInput(raw: unknown): NormalizedSettingsInput {
   };
 }
 
+function parseScheduleCron(
+  cron: string | null | undefined,
+): ParsedScheduleCron | null {
+  const text = String(cron ?? "").trim();
+  if (!text) return null;
+  const parts = text.split(/\s+/);
+  if (parts.length !== 5) return null;
+
+  const [minuteRaw, hourRaw, domRaw, monthRaw, dowRaw] = parts;
+  const minute = Number.parseInt(minuteRaw, 10);
+  const hour = Number.parseInt(hourRaw, 10);
+  if (!Number.isFinite(minute) || minute < 0 || minute > 59) return null;
+  if (!Number.isFinite(hour) || hour < 0 || hour > 23) return null;
+  if (monthRaw !== "*") return null;
+
+  const timeLocal = `${String(hour).padStart(2, "0")}:${String(minute).padStart(
+    2,
+    "0",
+  )}`;
+
+  if (domRaw === "*" && dowRaw === "*") {
+    return {
+      frequency: "daily",
+      dayOfWeek: null,
+      dayOfMonth: null,
+      timeLocal,
+    };
+  }
+
+  if (domRaw === "*") {
+    const dow = Number.parseInt(dowRaw, 10);
+    if (!Number.isFinite(dow) || dow < 0 || dow > 6) return null;
+    return {
+      frequency: "weekly",
+      dayOfWeek: dow,
+      dayOfMonth: null,
+      timeLocal,
+    };
+  }
+
+  if (dowRaw === "*") {
+    const dom = Number.parseInt(domRaw, 10);
+    if (!Number.isFinite(dom) || dom < 1 || dom > 31) return null;
+    return {
+      frequency: "monthly",
+      dayOfWeek: null,
+      dayOfMonth: dom,
+      timeLocal,
+    };
+  }
+
+  return null;
+}
+
+function buildScheduleCron(
+  schedule: RustyPlumSettings["schedule"],
+): string | null {
+  if (!schedule.enabled) return null;
+
+  const [hourStr, minuteStr] = schedule.timeLocal.split(":");
+  const hour = Number.parseInt(hourStr, 10);
+  const minute = Number.parseInt(minuteStr, 10);
+  if (
+    !Number.isFinite(hour) ||
+    hour < 0 ||
+    hour > 23 ||
+    !Number.isFinite(minute) ||
+    minute < 0 ||
+    minute > 59
+  ) {
+    return null;
+  }
+
+  if (schedule.frequency === "weekly") {
+    const dow = schedule.dayOfWeek ?? 1;
+    return `${minute} ${hour} * * ${dow}`;
+  }
+
+  if (schedule.frequency === "monthly") {
+    const dom = schedule.dayOfMonth ?? 1;
+    return `${minute} ${hour} ${dom} * *`;
+  }
+
+  return `${minute} ${hour} * * *`;
+}
+
 function toResponse(
   stored: {
     config: {
       store_mode: string;
       schedule_enabled: boolean;
+      schedule_cron: string | null;
       schedule_frequency: string;
       schedule_day_of_week: number | null;
       schedule_day_of_month: number | null;
@@ -241,6 +335,7 @@ function toResponse(
     cfg.schedule_frequency === "monthly"
       ? cfg.schedule_frequency
       : base.schedule.frequency;
+  const parsedCron = parseScheduleCron(cfg.schedule_cron);
 
   return {
     brandKey: BRAND_KEY,
@@ -250,10 +345,13 @@ function toResponse(
     recipients: stored.recipients,
     schedule: {
       enabled: cfg.schedule_enabled,
-      frequency,
-      dayOfWeek: cfg.schedule_day_of_week,
-      dayOfMonth: cfg.schedule_day_of_month,
-      timeLocal: cfg.schedule_time_local || base.schedule.timeLocal,
+      frequency: parsedCron?.frequency ?? frequency,
+      dayOfWeek: parsedCron?.dayOfWeek ?? cfg.schedule_day_of_week,
+      dayOfMonth: parsedCron?.dayOfMonth ?? cfg.schedule_day_of_month,
+      timeLocal:
+        parsedCron?.timeLocal ??
+        cfg.schedule_time_local ??
+        base.schedule.timeLocal,
       timezone: cfg.schedule_timezone || base.schedule.timezone,
       manualSendEnabled: cfg.manual_send_enabled,
     },
@@ -281,6 +379,7 @@ export async function saveRustyPlumSettings(
     scheduleDayOfWeek: normalized.schedule.dayOfWeek,
     scheduleDayOfMonth: normalized.schedule.dayOfMonth,
     scheduleTimeLocal: normalized.schedule.timeLocal,
+    scheduleCron: buildScheduleCron(normalized.schedule),
     scheduleTimezone: normalized.schedule.timezone,
     manualSendEnabled: normalized.schedule.manualSendEnabled,
   };

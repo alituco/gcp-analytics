@@ -2,6 +2,7 @@ import { withBase } from "@/src/lib/api/client";
 
 import type {
   RustyPlumDailySalesReportResponse,
+  RustyPlumManualSendResponse,
   RustyPlumSettings,
   RustyPlumSettingsPutBody,
 } from "./types";
@@ -112,4 +113,14 @@ export async function putRustyPlumSettings(
     throw new Error(`PUT ${path} → ${res.status}: ${text || res.statusText}`);
   }
   return (await res.json()) as RustyPlumSettings;
+}
+
+export async function sendRustyPlumManualReport(opts: {
+  asOf: string;
+  storeIds?: number[];
+}): Promise<RustyPlumManualSendResponse> {
+  return postJson<RustyPlumManualSendResponse>("/api/rusty/plum/manual-send", {
+    asOf: opts.asOf,
+    storeIds: opts.storeIds,
+  });
 }

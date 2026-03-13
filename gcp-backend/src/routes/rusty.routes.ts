@@ -12,6 +12,7 @@ import {
   listStores,
   getPlumSettings,
   putPlumSettings,
+  sendPlumManualReport,
   runPlumDailySalesReport,
   runPlumDailyFlashReport,
   runPlumDailyFlashPdf,
@@ -58,3 +59,4 @@ rustyRoutes.post(
   requireAuth,
   runPlumDailyFlashPdf,
 );
+rustyRoutes.post("/rusty/plum/manual-send", requireAuth, sendPlumManualReport);

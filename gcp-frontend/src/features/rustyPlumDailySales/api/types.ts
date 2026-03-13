@@ -57,3 +57,12 @@ export type RustyPlumSettingsPutBody = {
     manualSendEnabled: boolean;
   };
 };
+
+export type RustyPlumManualSendResponse = {
+  ok: true;
+  runId: number;
+  recipients: string[];
+  storeIds: number[];
+  filename: string;
+  providerMessageId: string | null;
+};

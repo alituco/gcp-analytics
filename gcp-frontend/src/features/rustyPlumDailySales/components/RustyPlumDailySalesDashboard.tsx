@@ -95,12 +95,14 @@ export default function RustyPlumDailySalesDashboard() {
   const {
     loading,
     pdfLoading,
+    manualSendLoading,
     error,
     result,
     busiDate,
     setBusiDate,
     runReport,
     downloadPdf,
+    sendManual,
     setError,
   } = useRustyPlumDailySales();
 
@@ -299,11 +301,24 @@ export default function RustyPlumDailySalesDashboard() {
     await downloadPdf(effectiveStoreIds);
   }, [downloadPdf, effectiveStoreIds, setError]);
 
-  const handleManualSend = useCallback(() => {
-    setManualSendMessage(
-      "Manual send is not wired yet. Add the send endpoint, then connect this button.",
-    );
-  }, []);
+  const handleManualSend = useCallback(async () => {
+    if (effectiveStoreIds.length === 0) {
+      setError("Store filter resolves to zero stores. Update your settings.");
+      return;
+    }
+    setManualSendMessage(null);
+    try {
+      const payload = await sendManual(effectiveStoreIds);
+      const recipientCount = payload.recipients.length;
+      setManualSendMessage(
+        `Email sent to ${recipientCount} recipient${
+          recipientCount === 1 ? "" : "s"
+        }. Run ID: ${payload.runId}`,
+      );
+    } catch {
+      // Error state is already handled in hook.
+    }
+  }, [effectiveStoreIds, sendManual, setError]);
 
   return (
     <Fragment>
@@ -636,7 +651,11 @@ export default function RustyPlumDailySalesDashboard() {
             <Button
               variant="primary"
               disabled={
-                loading || pdfLoading || storesLoading || settingsLoading
+                loading ||
+                pdfLoading ||
+                manualSendLoading ||
+                storesLoading ||
+                settingsLoading
               }
               onClick={runReportWithFilters}
             >
@@ -653,7 +672,11 @@ export default function RustyPlumDailySalesDashboard() {
             <Button
               variant="success"
               disabled={
-                loading || pdfLoading || storesLoading || settingsLoading
+                loading ||
+                pdfLoading ||
+                manualSendLoading ||
+                storesLoading ||
+                settingsLoading
               }
               onClick={runPdfWithFilters}
             >
@@ -670,11 +693,22 @@ export default function RustyPlumDailySalesDashboard() {
             <Button
               variant="outline-primary"
               disabled={
-                loading || pdfLoading || storesLoading || settingsLoading
+                loading ||
+                pdfLoading ||
+                manualSendLoading ||
+                storesLoading ||
+                settingsLoading
               }
               onClick={handleManualSend}
             >
-              Manual Send
+              {manualSendLoading ? (
+                <>
+                  <Spinner animation="border" size="sm" className="me-2" />
+                  Sending...
+                </>
+              ) : (
+                "Manual Send"
+              )}
             </Button>
           </div>
 
