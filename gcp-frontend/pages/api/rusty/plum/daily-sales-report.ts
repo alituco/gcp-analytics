@@ -31,8 +31,8 @@ export default async function handler(
         ...(cookieHeader ? { Cookie: cookieHeader } : {}),
       },
       body,
-      // Selenium helper can take >30s; keep API route timeout generous.
-      signal: AbortSignal.timeout(120_000),
+      // Session refresh + multi-store scrape can run long.
+      signal: AbortSignal.timeout(600_000),
     });
 
     const text = await upstream.text();

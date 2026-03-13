@@ -30,7 +30,7 @@ export default async function handler(
         ...(cookieHeader ? { Cookie: cookieHeader } : {}),
       },
       body,
-      signal: AbortSignal.timeout(300_000),
+      signal: AbortSignal.timeout(600_000),
     });
 
     const bytes = Buffer.from(await upstream.arrayBuffer());

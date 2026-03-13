@@ -32,12 +32,12 @@ HEADERS_FILE = SCRAPER_ROOT / "data" / "headers.json"
 
 HOST = os.getenv("PLUM_HOST_SERVICE_BIND", "127.0.0.1")
 PORT = int(os.getenv("PLUM_HOST_SERVICE_PORT", "8787"))
-TIMEOUT_SEC = int(os.getenv("PLUM_HOST_SERVICE_TIMEOUT_SEC", "180"))
-SALES_TIMEOUT_SEC = int(os.getenv("PLUM_HOST_SERVICE_SALES_TIMEOUT_SEC", "300"))
+TIMEOUT_SEC = int(os.getenv("PLUM_HOST_SERVICE_TIMEOUT_SEC", "600"))
+SALES_TIMEOUT_SEC = int(os.getenv("PLUM_HOST_SERVICE_SALES_TIMEOUT_SEC", "600"))
 ORG = os.getenv("PLUM_SESSION_ORG", "rusty")
 WINDOW_WIDTH = int(os.getenv("PLUM_SESSION_WINDOW_WIDTH", "1400"))
 WINDOW_HEIGHT = int(os.getenv("PLUM_SESSION_WINDOW_HEIGHT", "900"))
-SESSION_HEADFUL = os.getenv("PLUM_SESSION_HEADFUL", "0").strip().lower() not in {
+SESSION_HEADFUL = os.getenv("PLUM_SESSION_HEADFUL", "1").strip().lower() not in {
     "0",
     "false",
     "no",

@@ -128,6 +128,12 @@ function parseTimeoutEnv(name: string, fallbackMs: number): number {
   return Math.floor(n);
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 function parseStringRecord(value: unknown): Record<string, string> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
@@ -172,49 +178,79 @@ async function runRustyPlumReport(
   // Frontend API route now has its own longer timeout, so backend can wait longer too.
   const primaryTimeoutMs = parseTimeoutEnv(
     "PLUM_HOST_PRIMARY_TIMEOUT_MS",
-    120_000,
+    600_000,
   );
   // Fallback hosts should still fail relatively quickly.
   const fallbackTimeoutMs = parseTimeoutEnv(
     "PLUM_HOST_FALLBACK_TIMEOUT_MS",
     20_000,
   );
+  const busyRetryMs = parseTimeoutEnv("PLUM_HOST_BUSY_RETRY_MS", 2_000);
 
   const networkErrors: string[] = [];
+  const busyErrors: string[] = [];
   for (let i = 0; i < urls.length; i += 1) {
     const url = urls[i];
     const timeoutMs = i === 0 ? primaryTimeoutMs : fallbackTimeoutMs;
+    const startedAt = Date.now();
+    let lastBusyDetail = "";
 
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ busi_date: busiDate }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : "unknown error";
-      networkErrors.push(`${url}: ${detail}`);
-      continue;
+    while (Date.now() - startedAt < timeoutMs) {
+      const elapsedMs = Date.now() - startedAt;
+      const remainingMs = timeoutMs - elapsedMs;
+      const requestTimeoutMs = Math.max(1_000, remainingMs);
+
+      let response: Response;
+      try {
+        response = await fetch(url, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ busi_date: busiDate }),
+          signal: AbortSignal.timeout(requestTimeoutMs),
+        });
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : "unknown error";
+        networkErrors.push(`${url}: ${detail}`);
+        break;
+      }
+
+      if (response.status === 409) {
+        const text = await response.text().catch(() => "");
+        lastBusyDetail = `url=${url} status=409 body=${text || response.statusText}`;
+        if (remainingMs <= busyRetryMs) break;
+        await sleep(Math.min(busyRetryMs, remainingMs));
+        continue;
+      }
+
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        throw new PlumProxyError(
+          "plum host service request failed",
+          502,
+          `url=${url} status=${response.status} body=${text || response.statusText}`,
+        );
+      }
+
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new PlumProxyError("plum host service returned invalid JSON");
+      }
+      return parsePayload(payload);
     }
 
-    if (!response.ok) {
-      const text = await response.text().catch(() => "");
-      throw new PlumProxyError(
-        "plum host service request failed",
-        502,
-        `url=${url} status=${response.status} body=${text || response.statusText}`,
-      );
+    if (lastBusyDetail) {
+      busyErrors.push(lastBusyDetail);
     }
+  }
 
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      throw new PlumProxyError("plum host service returned invalid JSON");
-    }
-    return parsePayload(payload);
+  if (busyErrors.length > 0) {
+    throw new PlumProxyError(
+      "plum host service is busy",
+      409,
+      [...busyErrors, ...networkErrors].join(" | "),
+    );
   }
 
   throw new PlumProxyError(
