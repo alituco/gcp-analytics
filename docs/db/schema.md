@@ -1,9 +1,14 @@
+psql (17.0, server 17.8 (6108b59))
+SSL connection (protocol: TLSv1.3, cipher: TLS_AES_256_GCM_SHA384, compression: off, ALPN: postgresql)
+Type "help" for help.
+
 neondb=> \d
                      List of relations
  Schema |          Name           |   Type   |    Owner     
 --------+-------------------------+----------+--------------
  public | brands                  | table    | neondb_owner
  public | daily_store_metrics     | table    | neondb_owner
+ public | fiscal_periods          | table    | neondb_owner
  public | franchisee_store_access | table    | neondb_owner
  public | franchisees             | table    | neondb_owner
  public | franchisees_id_seq      | sequence | neondb_owner
@@ -12,7 +17,7 @@ neondb=> \d
  public | stores_id_seq           | sequence | neondb_owner
  public | users                   | table    | neondb_owner
  public | users_id_seq            | sequence | neondb_owner
-(10 rows)
+(11 rows)
 
 neondb=> \d brands
                           Table "public.brands"
@@ -26,7 +31,32 @@ neondb=> \d brands
 Indexes:
     "brands_pkey" PRIMARY KEY, btree (brand_key)
 Referenced by:
+    TABLE "fiscal_periods" CONSTRAINT "fiscal_periods_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
     TABLE "stores" CONSTRAINT "stores_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
+
+neondb=> \d fiscal_periods
+                        Table "public.fiscal_periods"
+     Column      |           Type           | Collation | Nullable | Default 
+-----------------+--------------------------+-----------+----------+---------
+ brand_key       | text                     |           | not null | 
+ fiscal_year     | integer                  |           | not null | 
+ period_number   | integer                  |           | not null | 
+ quarter_number  | integer                  |           | not null | 
+ weeks_in_period | integer                  |           | not null | 
+ start_date      | date                     |           | not null | 
+ end_date        | date                     |           | not null | 
+ created_at      | timestamp with time zone |           | not null | now()
+ updated_at      | timestamp with time zone |           | not null | now()
+Indexes:
+    "fiscal_periods_pkey" PRIMARY KEY, btree (brand_key, fiscal_year, period_number)
+    "fiscal_periods_brand_dates_idx" btree (brand_key, start_date, end_date)
+Check constraints:
+    "fiscal_periods_date_order_chk" CHECK (start_date <= end_date)
+    "fiscal_periods_period_number_check" CHECK (period_number >= 1 AND period_number <= 12)
+    "fiscal_periods_quarter_number_check" CHECK (quarter_number >= 1 AND quarter_number <= 4)
+    "fiscal_periods_weeks_in_period_check" CHECK (weeks_in_period > 0)
+Foreign-key constraints:
+    "fiscal_periods_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
 
 neondb=> \d franchisees
                                        Table "public.franchisees"
@@ -45,6 +75,45 @@ Referenced by:
     TABLE "stores" CONSTRAINT "stores_owner_franchisee_id_fkey" FOREIGN KEY (owner_franchisee_id) REFERENCES franchisees(id) ON DELETE RESTRICT
     TABLE "users" CONSTRAINT "users_franchisee_id_fkey" FOREIGN KEY (franchisee_id) REFERENCES franchisees(id) ON DELETE SET NULL
 
+neondb=> \d franchisee_store_access
+                        Table "public.franchisee_store_access"
+       Column       |           Type           | Collation | Nullable |    Default     
+--------------------+--------------------------+-----------+----------+----------------
+ franchisee_id      | bigint                   |           | not null | 
+ store_id           | bigint                   |           | not null | 
+ access_role        | text                     |           | not null | 'viewer'::text
+ created_by_user_id | bigint                   |           |          | 
+ created_at         | timestamp with time zone |           | not null | now()
+ expires_at         | timestamp with time zone |           |          | 
+Indexes:
+    "franchisee_store_access_pkey" PRIMARY KEY, btree (franchisee_id, store_id)
+    "franchisee_store_access_franchisee_idx" btree (franchisee_id)
+    "franchisee_store_access_store_idx" btree (store_id)
+Foreign-key constraints:
+    "franchisee_store_access_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    "franchisee_store_access_franchisee_id_fkey" FOREIGN KEY (franchisee_id) REFERENCES franchisees(id) ON DELETE CASCADE
+    "franchisee_store_access_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
+
+neondb=> \d hourly_store_metrics
+                     Table "public.hourly_store_metrics"
+      Column      |           Type           | Collation | Nullable | Default 
+------------------+--------------------------+-----------+----------+---------
+ brand            | text                     |           | not null | 
+ store_name       | text                     |           | not null | 
+ hour             | timestamp with time zone |           | not null | 
+ orders_count     | integer                  |           | not null | 0
+ items_sold_count | integer                  |           | not null | 0
+ net_sales        | numeric(14,2)            |           | not null | 0
+ taxes            | numeric(14,2)            |           | not null | 0
+ discounts        | numeric(14,2)            |           | not null | 0
+ gross_sales      | numeric(14,2)            |           | not null | 0
+ tips             | numeric(14,2)            |           | not null | 0
+ updated_at       | timestamp with time zone |           | not null | now()
+Indexes:
+    "hourly_store_metrics_pkey" PRIMARY KEY, btree (brand, store_name, hour)
+    "hourly_store_metrics_hour_idx" btree (brand, hour DESC)
+    "hourly_store_metrics_store_hour_idx" btree (brand, store_name, hour DESC)
+
 neondb=> \d stores
                                            Table "public.stores"
        Column        |           Type           | Collation | Nullable |              Default               
@@ -57,16 +126,23 @@ neondb=> \d stores
  created_at          | timestamp with time zone |           | not null | now()
  updated_at          | timestamp with time zone |           | not null | now()
  brand_key           | text                     |           | not null | 'rusty_taco'::text
+ comp                | boolean                  |           | not null | true
 Indexes:
     "stores_pkey" PRIMARY KEY, btree (id)
+    "idx_stores_brand_active_comp" btree (brand_key, is_active, comp)
     "stores_brand_idx" btree (brand_key)
     "stores_brand_store_key_uniq" UNIQUE, btree (brand_key, store_key)
     "stores_owner_franchisee_idx" btree (owner_franchisee_id)
+    "stores_rusty_norm_key_uniq" UNIQUE, btree (brand_key, COALESCE(NULLIF(ltrim(store_key, '0'::text), ''::text), '0'::text)) WHERE brand_key = 'rusty_taco'::text AND store_key ~ '^[0-9]+$'::text
 Foreign-key constraints:
     "stores_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
     "stores_owner_franchisee_id_fkey" FOREIGN KEY (owner_franchisee_id) REFERENCES franchisees(id) ON DELETE RESTRICT
 Referenced by:
+    TABLE "serving.fact_store_day_channel" CONSTRAINT "fact_store_day_channel_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id)
+    TABLE "serving.fact_store_day" CONSTRAINT "fact_store_day_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id)
+    TABLE "serving.fact_store_hour" CONSTRAINT "fact_store_hour_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id)
     TABLE "franchisee_store_access" CONSTRAINT "franchisee_store_access_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
+    TABLE "serving.store_comp_day" CONSTRAINT "store_comp_day_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id)
 
 neondb=> \d users
                                         Table "public.users"
@@ -89,24 +165,5 @@ Foreign-key constraints:
     "users_franchisee_id_fkey" FOREIGN KEY (franchisee_id) REFERENCES franchisees(id) ON DELETE SET NULL
 Referenced by:
     TABLE "franchisee_store_access" CONSTRAINT "franchisee_store_access_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
-
-neondb=> \d franchisee_store_access
-                        Table "public.franchisee_store_access"
-       Column       |           Type           | Collation | Nullable |    Default     
---------------------+--------------------------+-----------+----------+----------------
- franchisee_id      | bigint                   |           | not null | 
- store_id           | bigint                   |           | not null | 
- access_role        | text                     |           | not null | 'viewer'::text
- created_by_user_id | bigint                   |           |          | 
- created_at         | timestamp with time zone |           | not null | now()
- expires_at         | timestamp with time zone |           |          | 
-Indexes:
-    "franchisee_store_access_pkey" PRIMARY KEY, btree (franchisee_id, store_id)
-    "franchisee_store_access_franchisee_idx" btree (franchisee_id)
-    "franchisee_store_access_store_idx" btree (store_id)
-Foreign-key constraints:
-    "franchisee_store_access_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
-    "franchisee_store_access_franchisee_id_fkey" FOREIGN KEY (franchisee_id) REFERENCES franchisees(id) ON DELETE CASCADE
-    "franchisee_store_access_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
 
 neondb=> 

@@ -44,17 +44,21 @@ if [ ! -f "$ENV_DEST" ]; then
 PLUM_HOST_SERVICE_BIND=0.0.0.0
 PLUM_HOST_SERVICE_PORT=8787
 PLUM_SESSION_ORG=rusty
-# Set to 1 only if you maintain an active GUI session for opsgui.
-PLUM_SESSION_HEADFUL=0
+# Headful mode keeps Chrome visible in VNC for troubleshooting.
+PLUM_SESSION_HEADFUL=1
+DISPLAY=:1
+XAUTHORITY=/home/opsgui/.Xauthority
 PLUM_SESSION_WINDOW_WIDTH=1400
 PLUM_SESSION_WINDOW_HEIGHT=900
-PLUM_HOST_SERVICE_TIMEOUT_SEC=180
-PLUM_HOST_SERVICE_SALES_TIMEOUT_SEC=300
+PLUM_HOST_SERVICE_TIMEOUT_SEC=600
+PLUM_HOST_SERVICE_SALES_TIMEOUT_SEC=600
+PLUM_HOST_SERVICE_STREAM_CHILD_LOGS=1
 # Prefer scraper request first; fallback to dashboard request when needed.
 PLUM_SALES_REPORT_SOURCE=auto
 # Use full cookie jar by default; Plum auth can require companion cookies.
 PLUM_SALES_FULL_COOKIE_JAR=1
 PLUM_SALES_SEND_CSRF_HEADERS=0
+PLUM_SALES_DEBUG=1
 # Launch Selenium automatically when auth files are missing/invalid.
 PLUM_SALES_AUTO_LAUNCH_SESSION=1
 PLUM_SALES_REFRESH_ON_401=1

@@ -11,10 +11,13 @@ Environment=HOME=/home/opsgui
 Environment=PLUM_HOST_SERVICE_BIND=0.0.0.0
 Environment=PLUM_HOST_SERVICE_PORT=8787
 Environment=PLUM_SESSION_ORG=rusty
-Environment=PLUM_SESSION_HEADFUL=0
+Environment=PLUM_SESSION_HEADFUL=1
 Environment=PLUM_SESSION_WINDOW_WIDTH=1400
 Environment=PLUM_SESSION_WINDOW_HEIGHT=900
-Environment=PLUM_HOST_SERVICE_TIMEOUT_SEC=180
+Environment=PLUM_HOST_SERVICE_TIMEOUT_SEC=600
+Environment=PLUM_HOST_SERVICE_SALES_TIMEOUT_SEC=600
+Environment=PLUM_HOST_SERVICE_STREAM_CHILD_LOGS=1
+Environment=PLUM_SALES_DEBUG=1
 EnvironmentFile=-/etc/default/rusty-plum-host
 ExecStart=/opt/gcp-analytics/.venv-plum/bin/python /opt/gcp-analytics/plum_scraping/scripts/rusty_plum_host_service.py
 Restart=always
