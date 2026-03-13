@@ -757,6 +757,7 @@ def main() -> None:
         reached_session_context = False
         org_selection_done = False
         org_click_attempts = 0
+        next_org_click_at = 0.0
         latest_context: Dict[str, Any] = {}
         latest_blob: Optional[str] = None
         latest_host_from_context: Optional[str] = None
@@ -782,11 +783,19 @@ def main() -> None:
             if is_post_org_app_context(mid_cur):
                 org_selection_done = True
 
-            if not org_selection_done and org_click_attempts < 8:
+            if not org_selection_done and time.time() >= next_org_click_at:
                 if (ns.org or "").strip().lower() == "rusty":
                     maybe_click_rusty_org_card(drv, timeout=1)
                 maybe_pick_org(drv, ns.org, timeout=1)
                 org_click_attempts += 1
+                if org_click_attempts % 10 == 0:
+                    print(
+                        "[•] still waiting for org/app context; "
+                        f"org click retries={org_click_attempts}"
+                    )
+                # Keep retrying org selection while waiting for app context,
+                # but throttle attempts to avoid hammering dynamic UI.
+                next_org_click_at = time.time() + 1.0
 
             switch_to_latest_window(drv)
             cur = (drv.current_url or "").strip()

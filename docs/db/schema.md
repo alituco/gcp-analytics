@@ -167,3 +167,58 @@ Referenced by:
     TABLE "franchisee_store_access" CONSTRAINT "franchisee_store_access_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
 
 neondb=> 
+
+---
+
+## Report Delivery Tables (Rusty Plum Settings)
+
+These tables back the Rusty Plum Daily Sales settings page (global config by
+brand/report key, selected stores include/exclude list, and recipients).
+
+```sql
+CREATE TABLE public.report_delivery_configs (
+  id BIGSERIAL PRIMARY KEY,
+  brand_key TEXT NOT NULL,
+  report_key TEXT NOT NULL,
+  store_mode TEXT NOT NULL CHECK (store_mode IN ('include', 'exclude')),
+  schedule_enabled BOOLEAN NOT NULL DEFAULT false,
+  schedule_frequency TEXT NOT NULL DEFAULT 'daily'
+    CHECK (schedule_frequency IN ('daily', 'weekly', 'monthly')),
+  schedule_day_of_week INTEGER,
+  schedule_day_of_month INTEGER,
+  schedule_time_local TEXT NOT NULL DEFAULT '08:00',
+  schedule_timezone TEXT NOT NULL DEFAULT 'America/Phoenix',
+  manual_send_enabled BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (brand_key, report_key)
+);
+
+CREATE INDEX report_delivery_configs_brand_report_idx
+  ON public.report_delivery_configs (brand_key, report_key);
+
+CREATE TABLE public.report_delivery_selected_stores (
+  config_id BIGINT NOT NULL
+    REFERENCES public.report_delivery_configs(id) ON DELETE CASCADE,
+  store_id_num INTEGER NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (config_id, store_id_num)
+);
+
+CREATE INDEX report_delivery_selected_stores_store_id_num_idx
+  ON public.report_delivery_selected_stores (store_id_num);
+
+CREATE TABLE public.report_delivery_recipients (
+  id BIGSERIAL PRIMARY KEY,
+  config_id BIGINT NOT NULL
+    REFERENCES public.report_delivery_configs(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX report_delivery_recipients_config_email_uniq
+  ON public.report_delivery_recipients (config_id, lower(email));
+
+CREATE INDEX report_delivery_recipients_config_id_idx
+  ON public.report_delivery_recipients (config_id);
+```

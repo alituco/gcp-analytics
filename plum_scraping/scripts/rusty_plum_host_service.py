@@ -31,6 +31,7 @@ HELPER_SCRIPT = SCRIPT_DIR / "plumpos_get_session_chrome.py"
 SALES_SCRIPT = SCRIPT_DIR / "fetch_daily_sales.py"
 COOKIES_FILE = SCRAPER_ROOT / "data" / "cookies.json"
 HEADERS_FILE = SCRAPER_ROOT / "data" / "headers.json"
+STORE_MAPPING_FILE = SCRAPER_ROOT / "data" / "plum_store_mapping.json"
 
 HOST = os.getenv("PLUM_HOST_SERVICE_BIND", "127.0.0.1")
 PORT = int(os.getenv("PLUM_HOST_SERVICE_PORT", "8787"))
@@ -188,7 +189,83 @@ def _parse_busi_date(value: str) -> str:
     raise ValueError("busi_date must be MM/DD/YYYY or YYYY-MM-DD")
 
 
-def _run_daily_sales_fetch(busi_date: str, report_source: str | None = None) -> Dict[str, Any]:
+def _normalize_store_id(value: Any) -> int | None:
+    digits = "".join(ch for ch in str(value or "").strip() if ch.isdigit())
+    if not digits:
+        return None
+    try:
+        parsed = int(digits, 10)
+    except ValueError:
+        return None
+    return parsed if parsed > 0 else None
+
+
+def _parse_store_ids(value: Any) -> list[int] | None:
+    if value is None:
+        return None
+    if isinstance(value, list):
+        parts = value
+    elif isinstance(value, str):
+        parts = [s.strip() for s in value.split(",")]
+    else:
+        raise ValueError("store_ids must be an array of positive integers")
+
+    out: set[int] = set()
+    for part in parts:
+        normalized = _normalize_store_id(part)
+        if normalized is None:
+            raise ValueError("store_ids must be an array of positive integers")
+        out.add(normalized)
+    return sorted(out)
+
+
+def _store_id_to_sspk_map() -> Dict[int, int]:
+    try:
+        payload = _load_json(STORE_MAPPING_FILE)
+    except Exception as exc:
+        raise RuntimeError(f"failed to load store mapping: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise RuntimeError("invalid store mapping format")
+
+    out: Dict[int, int] = {}
+    for rows in payload.values():
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            store_id_num = _normalize_store_id(row.get("store_id"))
+            ss_pk_raw = row.get("ssPK")
+            try:
+                ss_pk = int(ss_pk_raw)
+            except Exception:
+                continue
+            if store_id_num is None or ss_pk <= 0:
+                continue
+            out[store_id_num] = ss_pk
+    return out
+
+
+def _resolve_sspk_from_store_ids(store_ids: list[int]) -> list[int]:
+    mapping = _store_id_to_sspk_map()
+    resolved: list[int] = []
+    missing: list[int] = []
+    for store_id in store_ids:
+        ss_pk = mapping.get(store_id)
+        if ss_pk is None:
+            missing.append(store_id)
+            continue
+        resolved.append(ss_pk)
+    if missing:
+        print(
+            f"[host-service] warning: {len(missing)} requested store_ids were not mapped: {missing}"
+        )
+    return resolved
+
+
+def _run_daily_sales_fetch(
+    busi_date: str, report_source: str | None = None, store_ids: list[int] | None = None
+) -> Dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="rusty-plum-") as tmp_dir:
         out_dir = Path(tmp_dir)
         auth_files_missing = (not COOKIES_FILE.exists()) or (not HEADERS_FILE.exists())
@@ -198,7 +275,6 @@ def _run_daily_sales_fetch(busi_date: str, report_source: str | None = None) -> 
             str(SALES_SCRIPT),
             "--busi-date",
             busi_date,
-            "--all-from-store-mapping",
             "--org",
             ORG,
             "--cookies-file",
@@ -208,6 +284,14 @@ def _run_daily_sales_fetch(busi_date: str, report_source: str | None = None) -> 
             "--out-dir",
             str(out_dir),
         ]
+        resolved_sspks: list[int] | None = None
+        if store_ids is None:
+            cmd.append("--all-from-store-mapping")
+        else:
+            resolved_sspks = _resolve_sspk_from_store_ids(store_ids)
+            if not resolved_sspks:
+                raise ValueError("store_ids resolved to empty mapped store set")
+            cmd.extend(["--stores", ",".join(str(v) for v in resolved_sspks)])
         selected_source = report_source or SALES_REPORT_SOURCE
         if selected_source in {"auto", "weekly", "dashboard"}:
             cmd.extend(["--report-source", selected_source])
@@ -231,6 +315,10 @@ def _run_daily_sales_fetch(busi_date: str, report_source: str | None = None) -> 
             cmd.append("--no-refresh-on-401")
         if SALES_DEBUG:
             cmd.append("--debug")
+        if store_ids is not None:
+            print(
+                f"[host-service] filtering requested_store_ids={store_ids} resolved_sspk={resolved_sspks}"
+            )
         _run_cmd(cmd, timeout_sec=SALES_TIMEOUT_SEC, label="daily sales fetch")
 
         csv_path = out_dir / busi_date.replace("/", "-") / "onefile.csv"
@@ -272,9 +360,14 @@ def _run_daily_sales_fetch(busi_date: str, report_source: str | None = None) -> 
         payload.update(_load_auth_debug_payload())
         return payload
 
-def _run_daily_flash_fetch(busi_date: str) -> Dict[str, Any]:
+
+def _run_daily_flash_fetch(
+    busi_date: str, store_ids: list[int] | None = None
+) -> Dict[str, Any]:
     # Daily Flash scraper path should prefer weekly endpoint semantics.
-    payload = _run_daily_sales_fetch(busi_date=busi_date, report_source="weekly")
+    payload = _run_daily_sales_fetch(
+        busi_date=busi_date, report_source="weekly", store_ids=store_ids
+    )
     payload["reportType"] = "daily_flash"
     return payload
 
@@ -321,20 +414,37 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             self._write_json(400, {"error": "bad_request", "detail": str(exc)})
             return
+        try:
+            store_ids = (
+                _parse_store_ids(body.get("store_ids"))
+                if isinstance(body, dict)
+                else None
+            )
+        except ValueError as exc:
+            self._write_json(400, {"error": "bad_request", "detail": str(exc)})
+            return
+        if isinstance(body, dict) and "store_ids" in body and store_ids == []:
+            self._write_json(
+                400,
+                {"error": "bad_request", "detail": "store_ids resolved to empty selection"},
+            )
+            return
 
         if not _run_lock.acquire(blocking=False):
             self._write_json(409, {"error": "busy", "detail": "helper is already running"})
             return
 
         start = time.monotonic()
-        print(f"[host-service] request start path={self.path} busi_date={busi_date}")
+        print(
+            f"[host-service] request start path={self.path} busi_date={busi_date} store_ids={store_ids}"
+        )
         try:
             if RUN_SESSION_HELPER:
                 _run_session_helper()
             if self.path == "/rusty_plum_daily_flash_report":
-                payload = _run_daily_flash_fetch(busi_date)
+                payload = _run_daily_flash_fetch(busi_date, store_ids=store_ids)
             else:
-                payload = _run_daily_sales_fetch(busi_date)
+                payload = _run_daily_sales_fetch(busi_date, store_ids=store_ids)
             self._write_json(200, payload)
             elapsed = round(time.monotonic() - start, 3)
             print(f"[host-service] request done path={self.path} busi_date={busi_date} elapsed_sec={elapsed}")

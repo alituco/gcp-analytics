@@ -187,7 +187,7 @@ export async function buildRustyPlumHybridDailyFlashData(
   const plumByDate = new Map<string, Map<number, number>>();
   let overlayCandidates = 0;
   for (const day of requestDays) {
-    const payload = await runRustyPlumDailyFlashReport(ymdToMdy(day));
+    const payload = await runRustyPlumDailyFlashReport(ymdToMdy(day), storeIds);
     const byStore = new Map<number, number>();
     for (const row of payload.stores) {
       const sid = normalizeStoreIdNum(row.store_id);
