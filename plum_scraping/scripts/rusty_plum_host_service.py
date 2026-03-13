@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import threading
 import csv
 import tempfile
+import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -60,6 +62,11 @@ SALES_SEND_CSRF_HEADERS = os.getenv("PLUM_SALES_SEND_CSRF_HEADERS", "0").strip()
     "no",
 }
 SALES_DEBUG = os.getenv("PLUM_SALES_DEBUG", "0").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+}
+STREAM_CHILD_LOGS = os.getenv("PLUM_HOST_SERVICE_STREAM_CHILD_LOGS", "1").strip().lower() not in {
     "0",
     "false",
     "no",
@@ -123,6 +130,27 @@ def _load_auth_debug_payload() -> Dict[str, Any]:
     }
 
 
+def _run_cmd(cmd: list[str], *, timeout_sec: int, label: str) -> None:
+    print(f"[host-service] {label}: {shlex.join(cmd)}")
+    if STREAM_CHILD_LOGS:
+        proc = subprocess.run(cmd, text=True, timeout=timeout_sec)
+        if proc.returncode != 0:
+            raise RuntimeError(f"{label} failed with exit code {proc.returncode}")
+        return
+
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        timeout=timeout_sec,
+    )
+    if proc.returncode != 0:
+        stderr = (proc.stderr or "").strip()
+        stdout = (proc.stdout or "").strip()
+        detail = stderr or stdout or f"{label} failed with non-zero status"
+        raise RuntimeError(detail[-1200:])
+
+
 def _run_session_helper() -> Dict[str, Any]:
     cmd = [
         sys.executable,
@@ -140,17 +168,7 @@ def _run_session_helper() -> Dict[str, Any]:
     ]
     if SESSION_HEADFUL:
         cmd.insert(2, "--headful")
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        timeout=TIMEOUT_SEC,
-    )
-    if proc.returncode != 0:
-        stderr = (proc.stderr or "").strip()
-        stdout = (proc.stdout or "").strip()
-        detail = stderr or stdout or "helper exited with non-zero status"
-        raise RuntimeError(detail[-1200:])
+    _run_cmd(cmd, timeout_sec=TIMEOUT_SEC, label="session helper")
 
     if not COOKIES_FILE.exists() or not HEADERS_FILE.exists():
         raise RuntimeError("cookies.json or headers.json not found after helper run")
@@ -213,17 +231,7 @@ def _run_daily_sales_fetch(busi_date: str, report_source: str | None = None) -> 
             cmd.append("--no-refresh-on-401")
         if SALES_DEBUG:
             cmd.append("--debug")
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=SALES_TIMEOUT_SEC,
-        )
-        if proc.returncode != 0:
-            stderr = (proc.stderr or "").strip()
-            stdout = (proc.stdout or "").strip()
-            detail = stderr or stdout or "daily sales fetch failed"
-            raise RuntimeError(detail[-1200:])
+        _run_cmd(cmd, timeout_sec=SALES_TIMEOUT_SEC, label="daily sales fetch")
 
         csv_path = out_dir / busi_date.replace("/", "-") / "onefile.csv"
         if not csv_path.exists():
@@ -318,6 +326,8 @@ class Handler(BaseHTTPRequestHandler):
             self._write_json(409, {"error": "busy", "detail": "helper is already running"})
             return
 
+        start = time.monotonic()
+        print(f"[host-service] request start path={self.path} busi_date={busi_date}")
         try:
             if RUN_SESSION_HELPER:
                 _run_session_helper()
@@ -326,7 +336,14 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 payload = _run_daily_sales_fetch(busi_date)
             self._write_json(200, payload)
+            elapsed = round(time.monotonic() - start, 3)
+            print(f"[host-service] request done path={self.path} busi_date={busi_date} elapsed_sec={elapsed}")
         except Exception as exc:
+            elapsed = round(time.monotonic() - start, 3)
+            print(
+                f"[host-service] request failed path={self.path} busi_date={busi_date} "
+                f"elapsed_sec={elapsed} error={exc}"
+            )
             self._write_json(500, {"error": "script_failed", "detail": str(exc)})
         finally:
             _run_lock.release()

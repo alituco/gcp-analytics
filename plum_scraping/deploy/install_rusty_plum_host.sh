@@ -52,11 +52,13 @@ PLUM_SESSION_WINDOW_WIDTH=1400
 PLUM_SESSION_WINDOW_HEIGHT=900
 PLUM_HOST_SERVICE_TIMEOUT_SEC=600
 PLUM_HOST_SERVICE_SALES_TIMEOUT_SEC=600
+PLUM_HOST_SERVICE_STREAM_CHILD_LOGS=1
 # Prefer scraper request first; fallback to dashboard request when needed.
 PLUM_SALES_REPORT_SOURCE=auto
 # Use full cookie jar by default; Plum auth can require companion cookies.
 PLUM_SALES_FULL_COOKIE_JAR=1
 PLUM_SALES_SEND_CSRF_HEADERS=0
+PLUM_SALES_DEBUG=1
 # Launch Selenium automatically when auth files are missing/invalid.
 PLUM_SALES_AUTO_LAUNCH_SESSION=1
 PLUM_SALES_REFRESH_ON_401=1
