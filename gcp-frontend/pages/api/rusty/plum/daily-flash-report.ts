@@ -31,8 +31,8 @@ export default async function handler(
         ...(cookieHeader ? { Cookie: cookieHeader } : {}),
       },
       body,
-      // Selenium + multi-store scrape can run longer.
-      signal: AbortSignal.timeout(180_000),
+      // Selenium + multi-store scrape can run long.
+      signal: AbortSignal.timeout(600_000),
     });
 
     const text = await upstream.text();
