@@ -730,6 +730,12 @@ def main() -> None:
         default=900,
         help="Chrome window height for headful mode (default: 900)",
     )
+    ap.add_argument(
+        "--freeze-refresh-seconds",
+        type=float,
+        default=30.0,
+        help="if browser state is unchanged for this many seconds, force refresh (default: 30)",
+    )
     ns = ap.parse_args()
 
     pinned_host = normalize_gcpu_host(ns.host)
@@ -761,6 +767,10 @@ def main() -> None:
         latest_context: Dict[str, Any] = {}
         latest_blob: Optional[str] = None
         latest_host_from_context: Optional[str] = None
+        freeze_refresh_seconds = max(float(ns.freeze_refresh_seconds), 5.0)
+        last_progress_at = time.time()
+        last_signature: Optional[Tuple[str, bool, bool]] = None
+        refresh_count = 0
 
         for _ in range(180):
             switch_to_latest_window(drv)
@@ -809,6 +819,29 @@ def main() -> None:
 
             jar = cookies_to_dict(drv)
             has_jsession = any(k.lower().startswith("jsessionid") for k in jar)
+            signature = (cur, has_jsession, bool(selected_obj))
+            if signature != last_signature:
+                last_signature = signature
+                last_progress_at = time.time()
+
+            stalled_for = time.time() - last_progress_at
+            if stalled_for >= freeze_refresh_seconds:
+                refresh_count += 1
+                print(
+                    "[WARN] browser appears stuck "
+                    f"(no progress for {int(stalled_for)}s); refreshing page "
+                    f"(count={refresh_count}, url={cur or '<empty>'})"
+                )
+                try:
+                    drv.refresh()
+                    time.sleep(1.0)
+                except Exception as exc:
+                    print(f"[WARN] refresh failed: {exc}")
+                # Give org/app click routines another chance immediately after refresh.
+                next_org_click_at = 0.0
+                last_progress_at = time.time()
+                continue
+
             if selected_obj and has_jsession and not is_login_url(cur):
                 reached_session_context = True
                 break
