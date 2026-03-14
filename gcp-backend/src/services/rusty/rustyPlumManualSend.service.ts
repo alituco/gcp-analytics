@@ -1,7 +1,6 @@
 import {
   createReportDeliveryRun,
   getReportDeliveryConfig,
-  hasScheduledRunForDate,
   listReportDeliveryRuns,
   updateReportDeliveryRunStatus,
 } from "../../repositories/reportDelivery.repo";
@@ -344,6 +343,75 @@ function parseCronToken(
   return n;
 }
 
+type ParsedCron = {
+  minute: number | null;
+  hour: number | null;
+  dom: number | null;
+  month: number | null;
+  dow: number | null;
+  domWildcard: boolean;
+  dowWildcard: boolean;
+  rawParts: [string, string, string, string, string];
+};
+
+function parseCron(cron: string): ParsedCron | null {
+  const parts = cron.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+
+  const [minuteRaw, hourRaw, domRaw, monthRaw, dowRaw] = parts as [
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+
+  const minute = parseCronToken(minuteRaw, 0, 59);
+  const hour = parseCronToken(hourRaw, 0, 23);
+  const dom = parseCronToken(domRaw, 1, 31);
+  const month = parseCronToken(monthRaw, 1, 12);
+  const dowRawParsed = parseCronToken(dowRaw, 0, 7);
+  const dow = dowRawParsed === 7 ? 0 : dowRawParsed;
+
+  if (minuteRaw !== "*" && minute == null) return null;
+  if (hourRaw !== "*" && hour == null) return null;
+  if (domRaw !== "*" && dom == null) return null;
+  if (monthRaw !== "*" && month == null) return null;
+  if (dowRaw !== "*" && dow == null) return null;
+
+  return {
+    minute,
+    hour,
+    dom,
+    month,
+    dow,
+    domWildcard: domRaw === "*",
+    dowWildcard: dowRaw === "*",
+    rawParts: [minuteRaw, hourRaw, domRaw, monthRaw, dowRaw],
+  };
+}
+
+function cronDateMatches(
+  cron: ParsedCron,
+  nowParts: {
+    month: number;
+    day: number;
+    weekday: number;
+  },
+): boolean {
+  if (cron.month != null && nowParts.month !== cron.month) return false;
+  if (!cron.domWildcard && !cron.dowWildcard) {
+    return nowParts.day === cron.dom || nowParts.weekday === cron.dow;
+  }
+  if (!cron.domWildcard) {
+    return nowParts.day === cron.dom;
+  }
+  if (!cron.dowWildcard) {
+    return nowParts.weekday === cron.dow;
+  }
+  return true;
+}
+
 function isCronDue(
   cron: string,
   nowParts: {
@@ -354,38 +422,68 @@ function isCronDue(
     weekday: number;
   },
 ): boolean {
-  const parts = cron.trim().split(/\s+/);
-  if (parts.length !== 5) return false;
+  const parsed = parseCron(cron);
+  if (!parsed) return false;
 
-  const minute = parseCronToken(parts[0], 0, 59);
-  const hour = parseCronToken(parts[1], 0, 23);
-  const dom = parseCronToken(parts[2], 1, 31);
-  const month = parseCronToken(parts[3], 1, 12);
-  const dowRaw = parseCronToken(parts[4], 0, 7);
-  const dow = dowRaw === 7 ? 0 : dowRaw;
+  if (parsed.minute != null && nowParts.minute !== parsed.minute) return false;
+  if (parsed.hour != null && nowParts.hour !== parsed.hour) return false;
+  return cronDateMatches(parsed, nowParts);
+}
 
-  if (parts[0] !== "*" && minute == null) return false;
-  if (parts[1] !== "*" && hour == null) return false;
-  if (parts[2] !== "*" && dom == null) return false;
-  if (parts[3] !== "*" && month == null) return false;
-  if (parts[4] !== "*" && dow == null) return false;
+function formatLocalTick(parts: {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  weekday: number;
+}): string {
+  return `${String(parts.year).padStart(4, "0")}-${String(parts.month).padStart(
+    2,
+    "0",
+  )}-${String(parts.day).padStart(2, "0")} ${String(parts.hour).padStart(
+    2,
+    "0",
+  )}:${String(parts.minute).padStart(2, "0")} (dow=${parts.weekday})`;
+}
 
-  if (minute != null && nowParts.minute !== minute) return false;
-  if (hour != null && nowParts.hour !== hour) return false;
-  if (month != null && nowParts.month !== month) return false;
+function minutesUntilNextCronRun(
+  cronText: string,
+  nowParts: {
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+    weekday: number;
+  },
+): number | null {
+  const parsed = parseCron(cronText);
+  if (!parsed) return null;
+  // We generate cron with fixed hour/minute; if wildcard appears, skip estimate.
+  if (parsed.minute == null || parsed.hour == null) return null;
 
-  const domWildcard = parts[2] === "*";
-  const dowWildcard = parts[4] === "*";
-  if (!domWildcard && !dowWildcard) {
-    return nowParts.day === dom || nowParts.weekday === dow;
+  const nowMinuteOfDay = nowParts.hour * 60 + nowParts.minute;
+  const targetMinuteOfDay = parsed.hour * 60 + parsed.minute;
+  const start = new Date(
+    Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day),
+  );
+
+  for (let dayOffset = 0; dayOffset <= 400; dayOffset += 1) {
+    const d = new Date(start);
+    d.setUTCDate(start.getUTCDate() + dayOffset);
+    const candidate = {
+      month: d.getUTCMonth() + 1,
+      day: d.getUTCDate(),
+      weekday: d.getUTCDay(),
+    };
+    if (!cronDateMatches(parsed, candidate)) continue;
+
+    const delta = dayOffset * 24 * 60 + (targetMinuteOfDay - nowMinuteOfDay);
+    if (delta < 0) continue;
+    return delta;
   }
-  if (!domWildcard) {
-    return nowParts.day === dom;
-  }
-  if (!dowWildcard) {
-    return nowParts.weekday === dow;
-  }
-  return true;
+  return null;
 }
 
 function formatYmd(parts: {
@@ -408,28 +506,75 @@ function previousDateYmd(ymd: string): string {
 export async function runRustyPlumSchedulerTick(
   now = new Date(),
 ): Promise<void> {
+  console.log(
+    `[rusty/plum/scheduler] tick start now_utc=${now.toISOString()} checking_db=true`,
+  );
   const cfg = await getReportDeliveryConfig(BRAND_KEY, REPORT_KEY);
-  if (!cfg) return;
-  if (!cfg.config.is_active) return;
-  if (!cfg.config.schedule_enabled) return;
+  if (!cfg) {
+    console.log("[rusty/plum/scheduler] tick skip reason=no_config");
+    return;
+  }
 
   const cron = String(cfg.config.schedule_cron ?? "").trim();
-  if (!cron) return;
   const timezone = cfg.config.schedule_timezone || "America/Phoenix";
 
+  console.log(
+    `[rusty/plum/scheduler] tick config config_id=${cfg.config.id} active=${cfg.config.is_active} schedule_enabled=${cfg.config.schedule_enabled} cron="${cron}" timezone="${timezone}"`,
+  );
+  if (!cfg.config.is_active) {
+    console.log("[rusty/plum/scheduler] tick skip reason=config_inactive");
+    return;
+  }
+  if (!cfg.config.schedule_enabled) {
+    console.log("[rusty/plum/scheduler] tick skip reason=schedule_disabled");
+    return;
+  }
+
+  if (!cron) {
+    console.log("[rusty/plum/scheduler] tick skip reason=missing_cron");
+    return;
+  }
+
   const nowParts = getNowPartsInTimezone(now, timezone);
-  if (!isCronDue(cron, nowParts)) return;
+  const dueNow = isCronDue(cron, nowParts);
+  const nextRunInMin = minutesUntilNextCronRun(cron, nowParts);
+  const nextRunText =
+    nextRunInMin == null ? "unknown" : `${nextRunInMin} minute(s)`;
+  console.log(
+    `[rusty/plum/scheduler] tick evaluate local_now="${formatLocalTick(nowParts)}" due_now=${dueNow} next_run_in=${nextRunText}`,
+  );
+  if (!dueNow) {
+    console.log("[rusty/plum/scheduler] tick skip reason=not_due");
+    return;
+  }
 
   const localToday = formatYmd(nowParts);
   const asOf = previousDateYmd(localToday);
-  const alreadyQueued = await hasScheduledRunForDate(cfg.config.id, asOf);
-  if (alreadyQueued) return;
-
-  await sendRustyPlumScheduledReportEmail({ asOf });
+  const minuteKey = `${cfg.config.id}:${localToday}:${String(
+    nowParts.hour,
+  ).padStart(2, "0")}:${String(nowParts.minute).padStart(2, "0")}`;
+  if (lastScheduledMinuteKey === minuteKey) {
+    console.log(
+      `[rusty/plum/scheduler] tick skip reason=already_triggered_this_minute minute_key=${minuteKey}`,
+    );
+    return;
+  }
+  lastScheduledMinuteKey = minuteKey;
+  console.log(
+    `[rusty/plum/scheduler] tick due local_today=${localToday} as_of=${asOf} minute_key=${minuteKey}`,
+  );
+  console.log(
+    `[rusty/plum/scheduler] run start trigger=scheduled config_id=${cfg.config.id} as_of=${asOf}`,
+  );
+  const result = await sendRustyPlumScheduledReportEmail({ asOf });
+  console.log(
+    `[rusty/plum/scheduler] run success run_id=${result.runId} as_of=${asOf} recipients=${result.recipients.length} stores=${result.storeIds.length}`,
+  );
 }
 
 let schedulerTimer: NodeJS.Timeout | null = null;
 let schedulerRunning = false;
+let lastScheduledMinuteKey: string | null = null;
 
 export function startRustyPlumScheduler(): void {
   if (schedulerTimer) return;
@@ -467,6 +612,19 @@ export function startRustyPlumScheduler(): void {
   console.log(
     `[rusty/plum/scheduler] started (interval=${intervalMs}ms, enabled=${enabled})`,
   );
+  // Run once immediately so boot-time config issues are visible right away.
+  void (async () => {
+    if (schedulerRunning) return;
+    schedulerRunning = true;
+    try {
+      await runRustyPlumSchedulerTick();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "unknown error";
+      console.error("[rusty/plum/scheduler] initial tick failed:", detail);
+    } finally {
+      schedulerRunning = false;
+    }
+  })();
 }
 
 export function stopRustyPlumScheduler(): void {
