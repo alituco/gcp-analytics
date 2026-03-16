@@ -54,6 +54,9 @@
   "NY Restaurants LLC": [
     { "store_id": "003852", "ssPK": 5801 }
   ],
+  "ODG, LLC": [
+    { "store_id": "003848", "ssPK": 5941 }
+  ],
   "RVA Taco LLC": [
     { "store_id": "003863", "ssPK": 5901 }
   ],
