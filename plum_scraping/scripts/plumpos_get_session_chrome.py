@@ -174,9 +174,9 @@ def xpath_literal(text: str) -> str:
     return f"concat({', '.join(tokens)})"
 
 
-def maybe_pick_org(driver: webdriver.Chrome, org_hint: str | None, timeout: int = 20) -> None:
+def maybe_pick_org(driver: webdriver.Chrome, org_hint: str | None, timeout: int = 20) -> bool:
     if not org_hint:
-        return
+        return False
     target = org_hint.lower()
     phrases = [target]
     if target == "rusty":
@@ -185,39 +185,66 @@ def maybe_pick_org(driver: webdriver.Chrome, org_hint: str | None, timeout: int 
             "rusty taco’s organization",
             "rusty tacos organization",
             "rusty taco organization",
+            "rusty taco's",
+            "rusty tacos",
+            "rusty taco",
             "rusty",
         ]
 
     def click_continue_js() -> bool:
-        try:
-            return bool(
-                driver.execute_script(
-                    """
-                    const words = ["continue", "next", "submit", "save", "go"];
-                    const roots = [document];
-                    const addShadowRoots = (root) => {
-                      for (const el of root.querySelectorAll('*')) {
-                        if (el.shadowRoot) roots.push(el.shadowRoot);
-                      }
-                    };
-                    addShadowRoots(document);
-                    for (const root of roots) {
-                      const nodes = Array.from(root.querySelectorAll('button,a,[role="button"],input[type="button"],input[type="submit"]'));
-                      for (const n of nodes) {
-                        const txt = ((n.textContent || n.value || "").trim().toLowerCase());
-                        if (!words.some(w => txt.includes(w))) continue;
-                        const r = n.getBoundingClientRect();
-                        if (r.width < 2 || r.height < 2) continue;
-                        n.click();
-                        return true;
-                      }
-                    }
-                    return false;
-                    """
+        frame_indices = [None] + list(range(len(driver.find_elements(By.TAG_NAME, "iframe"))))
+        for frame_idx in frame_indices:
+            try:
+                driver.switch_to.default_content()
+                if frame_idx is not None:
+                    frames = driver.find_elements(By.TAG_NAME, "iframe")
+                    if frame_idx < len(frames):
+                        driver.switch_to.frame(frames[frame_idx])
+            except Exception:
+                continue
+
+            try:
+                clicked = bool(
+                    driver.execute_script(
+                        """
+                        const words = ["continue", "next", "submit", "save", "go", "confirm", "ok"];
+                        const roots = [];
+                        const seen = new Set();
+                        const queue = [document];
+                        while (queue.length) {
+                          const root = queue.shift();
+                          if (!root || seen.has(root)) continue;
+                          seen.add(root);
+                          roots.push(root);
+                          const els = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                          for (const el of els) {
+                            if (el.shadowRoot) queue.push(el.shadowRoot);
+                          }
+                        }
+
+                        for (const root of roots) {
+                          const nodes = Array.from(root.querySelectorAll('button,a,[role="button"],input[type="button"],input[type="submit"]'));
+                          for (const n of nodes) {
+                            const txt = ((n.textContent || n.value || "").trim().toLowerCase());
+                            if (!words.some(w => txt.includes(w))) continue;
+                            const r = n.getBoundingClientRect();
+                            if (r.width < 2 || r.height < 2) continue;
+                            try { n.scrollIntoView({ block: "center" }); } catch (_) {}
+                            n.click();
+                            return true;
+                          }
+                        }
+                        return false;
+                        """
+                    )
                 )
-            )
-        except Exception:
-            return False
+                if clicked:
+                    driver.switch_to.default_content()
+                    return True
+            except Exception:
+                continue
+        driver.switch_to.default_content()
+        return False
 
     end = time.time() + timeout
     while time.time() < end:
@@ -256,46 +283,107 @@ def maybe_pick_org(driver: webdriver.Chrome, org_hint: str | None, timeout: int 
                             driver.switch_to.default_content()
                             print(f"[•] selected org/app option matching: {phrase!r}")
                             time.sleep(0.8)
-                            return
+                            return True
                         except Exception:
                             continue
-        try:
-            clicked = driver.execute_script(
-                """
-                const phrases = arguments[0];
-                const roots = [document];
-                const addShadowRoots = (root) => {
-                  for (const el of root.querySelectorAll('*')) {
-                    if (el.shadowRoot) roots.push(el.shadowRoot);
-                  }
-                };
-                addShadowRoots(document);
-                for (const root of roots) {
-                  const nodes = Array.from(root.querySelectorAll('button,a,[role="button"],div,span,label,input'));
-                  for (const n of nodes) {
-                    const t = (n.textContent || n.value || '').trim().toLowerCase();
-                    if (!phrases.some(p => t.includes(p))) continue;
-                    const r = n.getBoundingClientRect();
-                    if (r.width < 2 || r.height < 2) continue;
-                    const c = n.closest('button,a,[role="button"],label,li,div') || n;
-                    c.click();
-                    const inp = c.querySelector?.('input[type="radio"],input[type="checkbox"]');
-                    if (inp) inp.click();
-                    return true;
-                  }
-                }
-                return false;
-                """,
-                phrases,
-            )
-            if clicked:
-                click_continue_js()
-                print(f"[•] selected org/app option via JS fallback: {org_hint!r}")
-                time.sleep(0.8)
-                return
-        except Exception:
-            pass
+        frame_indices = [None] + list(range(len(driver.find_elements(By.TAG_NAME, "iframe"))))
+        for frame_idx in frame_indices:
+            try:
+                driver.switch_to.default_content()
+                if frame_idx is not None:
+                    frames = driver.find_elements(By.TAG_NAME, "iframe")
+                    if frame_idx < len(frames):
+                        driver.switch_to.frame(frames[frame_idx])
+            except Exception:
+                continue
+
+            try:
+                clicked = bool(
+                    driver.execute_script(
+                        """
+                        const phrases = (arguments[0] || []).map((x) => String(x || "").toLowerCase().trim()).filter(Boolean);
+                        if (!phrases.length) return false;
+
+                        const normalize = (s) =>
+                          (s || "")
+                            .toLowerCase()
+                            .replace(/[\\u2018\\u2019\\u201C\\u201D\\u0060\\u00B4]/g, "'")
+                            .replace(/\\s+/g, " ")
+                            .trim();
+
+                        const clickLikeUser = (el) => {
+                          if (!el) return false;
+                          const r = el.getBoundingClientRect();
+                          if (r.width < 2 || r.height < 2) return false;
+                          try { el.scrollIntoView({ block: "center" }); } catch (_) {}
+                          const base = { bubbles: true, cancelable: true, view: window };
+                          const P = window.PointerEvent || window.MouseEvent;
+                          try { el.dispatchEvent(new MouseEvent("mouseover", base)); } catch (_) {}
+                          try { el.dispatchEvent(new P("pointerdown", { ...base, pointerType: "mouse", button: 0, buttons: 1 })); } catch (_) {}
+                          try { el.dispatchEvent(new MouseEvent("mousedown", { ...base, button: 0, buttons: 1 })); } catch (_) {}
+                          try { if (typeof el.focus === "function") el.focus(); } catch (_) {}
+                          try { el.dispatchEvent(new P("pointerup", { ...base, pointerType: "mouse", button: 0, buttons: 0 })); } catch (_) {}
+                          try { el.dispatchEvent(new MouseEvent("mouseup", { ...base, button: 0, buttons: 0 })); } catch (_) {}
+                          try { el.dispatchEvent(new MouseEvent("click", { ...base, button: 0, buttons: 1 })); } catch (_) {}
+                          try { if (typeof el.click === "function") el.click(); } catch (_) {}
+                          return true;
+                        };
+
+                        const roots = [];
+                        const seen = new Set();
+                        const queue = [document];
+                        while (queue.length) {
+                          const root = queue.shift();
+                          if (!root || seen.has(root)) continue;
+                          seen.add(root);
+                          roots.push(root);
+                          const els = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                          for (const el of els) {
+                            if (el.shadowRoot) queue.push(el.shadowRoot);
+                          }
+                        }
+
+                        for (const root of roots) {
+                          const nodes = Array.from(root.querySelectorAll('button,a,[role="button"],div,span,label,input,li,h1,h2,h3,h4,h5,h6,p,[title],[aria-label]'));
+                          for (const n of nodes) {
+                            const txt = normalize(
+                              (n.textContent || n.value || n.getAttribute?.("title") || n.getAttribute?.("aria-label") || "")
+                            );
+                            if (!txt) continue;
+                            if (!phrases.some((p) => txt.includes(normalize(p)))) continue;
+                            const r = n.getBoundingClientRect();
+                            if (r.width < 2 || r.height < 2) continue;
+                            const c =
+                              n.closest('button,a,[role="button"],label,li,.org_wrap,.text-center.d-inline-block,[id^="app"],[class*="card"],[class*="org"]')
+                              || n;
+                            clickLikeUser(c);
+                            const inp =
+                              c.querySelector?.('input[type="radio"],input[type="checkbox"]') ||
+                              n.querySelector?.('input[type="radio"],input[type="checkbox"]');
+                            if (inp) {
+                              clickLikeUser(inp);
+                              inp.checked = true;
+                              inp.dispatchEvent(new Event("change", { bubbles: true }));
+                            }
+                            return true;
+                          }
+                        }
+                        return false;
+                        """,
+                        phrases,
+                    )
+                )
+                if clicked:
+                    click_continue_js()
+                    driver.switch_to.default_content()
+                    print(f"[•] selected org/app option via JS fallback: {org_hint!r}")
+                    time.sleep(0.8)
+                    return True
+            except Exception:
+                continue
         time.sleep(0.3)
+    driver.switch_to.default_content()
+    return False
 
 
 def maybe_pass_cust_lang_page(driver: webdriver.Chrome, timeout: int = 20) -> None:
@@ -358,44 +446,283 @@ def maybe_click_plumpos_login(driver: webdriver.Chrome, timeout: int = 8) -> boo
     return False
 
 
-def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> bool:
-    end = time.time() + timeout
-    while time.time() < end:
-        switch_to_latest_window(driver)
+def _click_continue_button(driver: webdriver.Chrome) -> bool:
+    """Click a visible Continue/Next/Submit button on the current page.
+
+    Used after selecting an org card on custLangPage to actually submit.
+    """
+    frame_indices = [None] + list(range(len(driver.find_elements(By.TAG_NAME, "iframe"))))
+    for frame_idx in frame_indices:
         try:
-            clicked = driver.execute_script(
+            driver.switch_to.default_content()
+            if frame_idx is not None:
+                frames = driver.find_elements(By.TAG_NAME, "iframe")
+                if frame_idx < len(frames):
+                    driver.switch_to.frame(frames[frame_idx])
+        except Exception:
+            continue
+
+        try:
+            clicked = bool(driver.execute_script(
                 """
-                const normalize = (s) => (s || '').toLowerCase().replace(/\\s+/g, ' ').trim();
-                const targets = [
-                  "rusty taco's organization",
-                  "rusty taco’s organization"
-                ];
-                const h4s = Array.from(document.querySelectorAll('h4'));
-                for (const h4 of h4s) {
-                  const t = normalize(h4.textContent);
-                  if (!targets.includes(t)) continue;
-                  let node = h4;
-                  for (let i = 0; i < 8 && node; i++, node = node.parentElement) {
-                    if (node.matches?.('button,a,[role=\"button\"],label,li,div,[class*=\"org\"],[class*=\"card\"]')) {
-                      node.click();
-                      return true;
-                    }
-                  }
-                  const wrap = h4.parentElement?.querySelector?.('.org_img_wrapper');
-                  if (wrap) { wrap.click(); return true; }
-                  h4.click();
+                const words = ["continue", "next", "submit", "save", "go", "confirm", "ok"];
+                const clickLikeUser = (el) => {
+                  if (!el) return false;
+                  const r = el.getBoundingClientRect();
+                  if (r.width < 2 || r.height < 2) return false;
+                  try { el.scrollIntoView({ block: "center" }); } catch (_) {}
+                  const base = { bubbles: true, cancelable: true, view: window };
+                  const P = window.PointerEvent || window.MouseEvent;
+                  try { el.dispatchEvent(new MouseEvent("mouseover", base)); } catch (_) {}
+                  try { el.dispatchEvent(new P("pointerdown", { ...base, pointerType: "mouse", button: 0, buttons: 1 })); } catch (_) {}
+                  try { el.dispatchEvent(new MouseEvent("mousedown", { ...base, button: 0, buttons: 1 })); } catch (_) {}
+                  try { if (typeof el.focus === "function") el.focus(); } catch (_) {}
+                  try { el.dispatchEvent(new P("pointerup", { ...base, pointerType: "mouse", button: 0, buttons: 0 })); } catch (_) {}
+                  try { el.dispatchEvent(new MouseEvent("mouseup", { ...base, button: 0, buttons: 0 })); } catch (_) {}
+                  try { el.dispatchEvent(new MouseEvent("click", { ...base, button: 0, buttons: 1 })); } catch (_) {}
+                  try { if (typeof el.click === "function") el.click(); } catch (_) {}
                   return true;
+                };
+                const roots = [];
+                const seen = new Set();
+                const queue = [document];
+                while (queue.length) {
+                  const root = queue.shift();
+                  if (!root || seen.has(root)) continue;
+                  seen.add(root);
+                  roots.push(root);
+                  const els = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                  for (const el of els) {
+                    if (el.shadowRoot) queue.push(el.shadowRoot);
+                  }
+                }
+                for (const root of roots) {
+                  const nodes = Array.from(root.querySelectorAll(
+                    'button,a,[role="button"],input[type="button"],input[type="submit"]'
+                  ));
+                  for (const n of nodes) {
+                    const txt = ((n.textContent || n.value || "").trim().toLowerCase());
+                    if (!words.some(w => txt.includes(w))) continue;
+                    const r = n.getBoundingClientRect();
+                    if (r.width < 2 || r.height < 2) continue;
+                    clickLikeUser(n);
+                    return true;
+                  }
                 }
                 return false;
                 """
-            )
+            ))
             if clicked:
-                print("[•] clicked org card: Rusty Taco's Organization")
-                time.sleep(0.8)
+                driver.switch_to.default_content()
                 return True
         except Exception:
-            pass
-        time.sleep(0.25)
+            continue
+
+    driver.switch_to.default_content()
+    return False
+
+
+def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> bool:
+    end = time.time() + timeout
+    targets = [
+        "rusty taco's organization",
+        "rusty taco’s organization",
+        "rusty tacos organization",
+        "rusty taco organization",
+        "rusty taco's",
+        "rusty tacos",
+        "rusty taco",
+        "rusty",
+    ]
+
+    while time.time() < end:
+        switch_to_latest_window(driver)
+        frame_indices = [None] + list(range(len(driver.find_elements(By.TAG_NAME, "iframe"))))
+        for frame_idx in frame_indices:
+            try:
+                driver.switch_to.default_content()
+                if frame_idx is not None:
+                    frames = driver.find_elements(By.TAG_NAME, "iframe")
+                    if frame_idx < len(frames):
+                        driver.switch_to.frame(frames[frame_idx])
+            except Exception:
+                continue
+
+            try:
+                clicked = driver.execute_script(
+                    r"""
+                    const rawTargets = arguments[0] || [];
+                    const normalize = (s) => (s || '')
+                      .toLowerCase()
+                      .replace(/[\u2018\u2019\u201C\u201D\u0060\u00B4]/g, "'")
+                      .replace(/\s+/g, ' ')
+                      .trim();
+                    const targets = rawTargets.map(normalize).filter(Boolean);
+                    if (!targets.length) return false;
+
+                    const clickLikeUser = (el) => {
+                      if (!el) return false;
+                      const r = el.getBoundingClientRect();
+                      if (r.width < 2 || r.height < 2) return false;
+                      try { el.scrollIntoView({ block: 'center' }); } catch (_) {}
+                      const base = { bubbles: true, cancelable: true, view: window };
+                      const P = window.PointerEvent || window.MouseEvent;
+                      try { el.dispatchEvent(new MouseEvent('mouseover', base)); } catch (_) {}
+                      try { el.dispatchEvent(new P('pointerdown', { ...base, pointerType: 'mouse', button: 0, buttons: 1 })); } catch (_) {}
+                      try { el.dispatchEvent(new MouseEvent('mousedown', { ...base, button: 0, buttons: 1 })); } catch (_) {}
+                      try { if (typeof el.focus === 'function') el.focus(); } catch (_) {}
+                      try { el.dispatchEvent(new P('pointerup', { ...base, pointerType: 'mouse', button: 0, buttons: 0 })); } catch (_) {}
+                      try { el.dispatchEvent(new MouseEvent('mouseup', { ...base, button: 0, buttons: 0 })); } catch (_) {}
+                      try { el.dispatchEvent(new MouseEvent('click', { ...base, button: 0, buttons: 1 })); } catch (_) {}
+                      try { if (typeof el.click === 'function') el.click(); } catch (_) {}
+                      return true;
+                    };
+
+                    const dedupe = (arr) => {
+                      const out = [];
+                      const seen = new Set();
+                      for (const item of arr) {
+                        if (!item) continue;
+                        if (seen.has(item)) continue;
+                        seen.add(item);
+                        out.push(item);
+                      }
+                      return out;
+                    };
+
+                    const roots = [];
+                    const seen = new Set();
+                    const queue = [document];
+                    while (queue.length) {
+                      const root = queue.shift();
+                      if (!root || seen.has(root)) continue;
+                      seen.add(root);
+                      roots.push(root);
+                      const els = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                      for (const el of els) {
+                        if (el.shadowRoot) queue.push(el.shadowRoot);
+                      }
+                    }
+
+                    // Strategy 1: exact Rusty h4/title match, then click the org card wrapper.
+                    for (const root of roots) {
+                      const h4s = Array.from(root.querySelectorAll('h4[title],h4'));
+                      for (const h4 of h4s) {
+                        const label = normalize(h4.getAttribute?.('title') || h4.textContent || '');
+                        if (!targets.some((t) => label.includes(t))) continue;
+                        const card =
+                          h4.closest('.org_wrap') ||
+                          h4.closest('.text-center.d-inline-block') ||
+                          h4.closest('[id^="app"]') ||
+                          h4.parentElement ||
+                          h4;
+                        const orgImg = card.querySelector?.('.org_img_wrapper');
+                        const clickTargets = dedupe([card, orgImg, h4]);
+                        for (const c of clickTargets) clickLikeUser(c);
+                        return "exact_h4:" + (card.className || card.tagName);
+                      }
+                    }
+
+                    const selectors = 'h1,h2,h3,h4,h5,h6,div,span,p,a,button,label,li,[title],[aria-label]';
+                    for (const root of roots) {
+                      const nodes = Array.from(root.querySelectorAll(selectors));
+                      for (const node of nodes) {
+                        const txt = normalize(
+                          node.textContent ||
+                          node.getAttribute?.('title') ||
+                          node.getAttribute?.('aria-label') ||
+                          ''
+                        );
+                        if (!txt) continue;
+                        if (!targets.some((t) => txt.includes(t))) continue;
+                        const r = node.getBoundingClientRect();
+                        if (r.width < 2 || r.height < 2) continue;
+
+                        const clickNode =
+                          node.closest(
+                            'button,a,[role="button"],label,li,.org_wrap,.text-center.d-inline-block,[id^="app"],.card,[class*="org"],[class*="card"],[class*="Card"]'
+                          ) || node;
+
+                        clickLikeUser(clickNode);
+
+                        const inp =
+                          clickNode.querySelector?.('input[type="radio"],input[type="checkbox"]') ||
+                          node.querySelector?.('input[type="radio"],input[type="checkbox"]');
+                        if (inp) {
+                          clickLikeUser(inp);
+                          inp.checked = true;
+                          inp.dispatchEvent(new Event('change', { bubbles: true }));
+                        }
+                        return clickNode.tagName + "." + (clickNode.className || "");
+                      }
+                    }
+                    return false;
+                    """,
+                    targets,
+                )
+                if clicked:
+                    driver.switch_to.default_content()
+                    print(f"[•] clicked org card: Rusty Taco's Organization (via {clicked})")
+                    time.sleep(1.0)
+                    # On custLangPage the org card click just selects/highlights;
+                    # we MUST also click Continue to actually submit the selection.
+                    url = (driver.current_url or "").lower()
+                    if "custlangpage" in url:
+                        time.sleep(0.5)
+                        if _click_continue_button(driver):
+                            print("[•] clicked Continue after org card selection on custLangPage")
+                        else:
+                            print("[WARN] org card selected on custLangPage but no Continue button found")
+                        time.sleep(1.0)
+                    return True
+            except Exception as exc:
+                print(f"[WARN] org card click JS error: {exc}")
+        time.sleep(0.4)
+    driver.switch_to.default_content()
+    return False
+
+
+def is_on_org_chooser_page(driver: webdriver.Chrome) -> bool:
+    """Detect if the current page looks like the SSO org-chooser screen.
+
+    Covers both the legacy growthsso.altametrics.com and the newer
+    sso.plumpos.com/hwsso/#/<blob>/custLangPage layout.
+    """
+    try:
+        url = (driver.current_url or "").lower()
+        # URL-based detection: custLangPage with isSSOMultipleOrgExists in the hash
+        if "custlangpage" in url and "sso" in url:
+            return True
+
+        return bool(driver.execute_script(
+            r"""
+            const body = (document.body?.innerText || '').toLowerCase();
+            // The org chooser page typically has "organization" text and h4 cards
+            if (body.includes('organization')) {
+              const h4s = document.querySelectorAll('h4');
+              if (h4s.length > 0) return true;
+            }
+            // Also detect card-like lists that contain org names (some SSO versions
+            // render cards without h4 — e.g. divs with org name text).
+            if (body.includes('rusty taco') && (body.includes('select') || body.includes('choose') || body.includes('organization'))) {
+              return true;
+            }
+            return false;
+            """
+        ))
+    except Exception:
+        return False
+
+
+def wait_for_org_chooser_page(driver: webdriver.Chrome, timeout: int = 15) -> bool:
+    """Wait up to `timeout` seconds for the org chooser page to render."""
+    end = time.time() + timeout
+    while time.time() < end:
+        switch_to_latest_window(driver)
+        if is_on_org_chooser_page(driver):
+            print("[•] org chooser page detected")
+            return True
+        time.sleep(0.5)
     return False
 
 
@@ -762,6 +1089,7 @@ def main() -> None:
 
         reached_session_context = False
         org_selection_done = False
+        org_card_clicked_once = False  # True after at least one successful org card click
         org_click_attempts = 0
         next_org_click_at = 0.0
         latest_context: Dict[str, Any] = {}
@@ -785,7 +1113,13 @@ def main() -> None:
                 pinned_host,
                 force_launch_redirect=not org_selection_done,
             )
-            maybe_pass_cust_lang_page(drv, timeout=1)
+            # Only try the custLangPage "Continue" button AFTER org is selected,
+            # because custLangPage often contains org cards + a Continue button,
+            # and clicking Continue before picking an org causes a reload loop.
+            # Exception: if we've already successfully clicked an org card, the
+            # Continue button is safe to press (card is selected/highlighted).
+            if org_selection_done or org_card_clicked_once:
+                maybe_pass_cust_lang_page(drv, timeout=1)
             maybe_accept_resolution_warning(drv, timeout=0.6)
 
             switch_to_latest_window(drv)
@@ -794,10 +1128,37 @@ def main() -> None:
                 org_selection_done = True
 
             if not org_selection_done and time.time() >= next_org_click_at:
+                # On first attempt, wait for org chooser page to render after login
+                if org_click_attempts == 0:
+                    if not is_login_url(mid_cur):
+                        print("[•] waiting for org chooser page to appear...")
+                        wait_for_org_chooser_page(drv, timeout=10)
+                        time.sleep(1.0)  # extra settle time for JS rendering
+
+                org_clicked = False
                 if (ns.org or "").strip().lower() == "rusty":
-                    maybe_click_rusty_org_card(drv, timeout=1)
-                maybe_pick_org(drv, ns.org, timeout=1)
+                    # Use longer timeout on early attempts since page may still be loading
+                    click_timeout = 5 if org_click_attempts < 3 else 2
+                    org_clicked = maybe_click_rusty_org_card(drv, timeout=click_timeout)
+                if not org_clicked:
+                    org_clicked = maybe_pick_org(drv, ns.org, timeout=2)
                 org_click_attempts += 1
+
+                if org_clicked:
+                    org_card_clicked_once = True
+                    # After clicking org card, wait for navigation to app context.
+                    # On custLangPage the card-click + Continue was already done
+                    # inside maybe_click_rusty_org_card, but give extra settle time.
+                    print("[•] org card clicked, waiting for app context navigation...")
+                    time.sleep(3.0)
+                    # If we're STILL on custLangPage after the card click + Continue,
+                    # try Continue one more time (some pages need a double-click).
+                    still_url = (drv.current_url or "").lower()
+                    if "custlangpage" in still_url:
+                        print("[•] still on custLangPage after org click; retrying Continue...")
+                        _click_continue_button(drv)
+                        time.sleep(2.0)
+
                 if org_click_attempts % 10 == 0:
                     print(
                         "[•] still waiting for org/app context; "
@@ -805,7 +1166,7 @@ def main() -> None:
                     )
                 # Keep retrying org selection while waiting for app context,
                 # but throttle attempts to avoid hammering dynamic UI.
-                next_org_click_at = time.time() + 1.0
+                next_org_click_at = time.time() + 1.5
 
             switch_to_latest_window(drv)
             cur = (drv.current_url or "").strip()

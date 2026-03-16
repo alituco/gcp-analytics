@@ -54,4 +54,11 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/rusty-plum-daily-sales-report",
     status: "ready",
   },
+  {
+    id: "plum-ingestion-settings",
+    title: "Plum Ingestion Settings",
+    description: "Configure ingestion schedule and review ingestion run status",
+    href: "/app/analytics/plum-ingestion-settings",
+    status: "ready",
+  },
 ];

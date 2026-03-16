@@ -124,3 +124,132 @@ After deploy, verify on VPS:
 systemctl status rusty-plum-host.service --no-pager
 journalctl -u rusty-plum-host.service -n 200 --no-pager
 ```
+
+## Historical Backfill (cshMain NDJSON)
+
+`backfill_daily_cshmain.py` fetches the full `cshMain` object for every mapped Rusty store for a range of dates and writes one NDJSON row per store-day attempt (successes **and** failures).
+
+### One-shot full backfill
+
+Covers 2025-01-01 → yesterday (America/Phoenix) for all stores in `plum_store_mapping.json`:
+
+```bash
+cd ~/gcp_analytics
+source .venv/bin/activate
+python plum_scraping/scripts/backfill_daily_cshmain.py
+```
+
+### Custom date range / subset of stores
+
+```bash
+python plum_scraping/scripts/backfill_daily_cshmain.py \
+    --start-date 2025-06-01 --end-date 2025-06-30 \
+    --stores 2621,5522
+```
+
+### Resume an interrupted run
+
+If the script is interrupted, re-run with `--resume` to pick up where it left off (uses the latest checkpoint file):
+
+```bash
+python plum_scraping/scripts/backfill_daily_cshmain.py --resume
+```
+
+### Smoke test (one store, a few days)
+
+```bash
+python plum_scraping/scripts/backfill_daily_cshmain.py \
+    --stores 2621 --start-date 2025-01-01 --end-date 2025-01-03 \
+    --max-rows 3 --debug
+```
+
+### Output files
+
+All output goes to `plum_scraping/data/backfill/`:
+
+| File | Purpose |
+|------|---------|
+| `<run_id>.ndjson` | One JSON line per store-day attempt |
+| `<run_id>.summary.json` | Run totals (success/fail counts, error breakdown) |
+| `<run_id>.checkpoint.json` | Completed keys for `--resume` |
+
+### Example NDJSON row (success)
+
+```json
+{
+  "run_id": "20260315T010000Z_a1b2c3d4",
+  "scraped_at_utc": "2026-03-15T01:00:05Z",
+  "busi_date": "2025-06-15",
+  "ssPK": 2621,
+  "store_id": "000536",
+  "org": "Corporate",
+  "host_used": "gcpu2.plumpos.com",
+  "url_used": "https://gcpu2.plumpos.com/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData",
+  "action_id": "EOSiteCSGroup_weeklyCashReportData",
+  "status_code": 200,
+  "cshMain": { "busiDate": "06/15/2025", "sales": 85432, "netSales": 79210, "grossSales": 85432, "taxes": 6222, "transCount": 312 },
+  "sales": 854.32,
+  "netSales": 792.10,
+  "grossSales": 854.32,
+  "taxes": 62.22,
+  "transCount": 312,
+  "error_type": null,
+  "error_detail": null
+}
+```
+
+### Example NDJSON row (failure)
+
+```json
+{
+  "run_id": "20260315T010000Z_a1b2c3d4",
+  "scraped_at_utc": "2026-03-15T01:05:12Z",
+  "busi_date": "2025-01-01",
+  "ssPK": 5631,
+  "store_id": "003855",
+  "org": "Dia De Los Tacos LLC",
+  "host_used": "gcpu2.plumpos.com",
+  "url_used": "https://gcpu2.plumpos.com/hwot007/rest/auth/ajax/EOSiteCSGroup_weeklyCashReportData",
+  "action_id": "EOSiteCSGroup_weeklyCashReportData",
+  "status_code": 200,
+  "cshMain": null,
+  "sales": null,
+  "netSales": null,
+  "grossSales": null,
+  "taxes": null,
+  "transCount": null,
+  "error_type": "no_matching_day",
+  "error_detail": "Response keys: ['responseResult']"
+}
+```
+
+### Expected runtime
+
+- ~0.5–1 s per store-day (sequential, polite delay).
+- 34 stores × 440 days ≈ ~15 000 requests → roughly **3–5 hours** for the full range.
+- Progress is logged every 50 rows with ETA.
+
+### Known failure modes
+
+| error_type | Meaning | Remedy |
+|------------|---------|--------|
+| `auth_401` | Session expired mid-run | Script auto-refreshes once; if it recurs, re-run session helper manually then `--resume` |
+| `no_matching_day` | Plum returned data but the requested date wasn't in it | Store may not have been open that day; row is kept for audit |
+| `no_cshMain_in_day` | Day object exists but has no `cshMain` key | Rare response shape; row kept for investigation |
+| `json_parse_error` | Response wasn't valid JSON | Transient server issue; `--resume` will retry |
+| `request_exception` | Network timeout / connection error | Retried automatically; persistent failures kept in output |
+
+### CLI flags reference
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--start-date` | `2025-01-01` | Start of date range (YYYY-MM-DD) |
+| `--end-date` | yesterday (Phoenix) | End of date range (YYYY-MM-DD) |
+| `--timezone` | `America/Phoenix` | Timezone for yesterday calculation |
+| `--all-from-store-mapping` | `true` | Use all stores from mapping |
+| `--stores` | all | Comma-separated ssPK subset |
+| `--store-mapping-file` | `data/plum_store_mapping.json` | Mapping file path |
+| `--out-file` | auto (`data/backfill/<run_id>.ndjson`) | Custom output path |
+| `--resume` | `false` | Continue from latest checkpoint |
+| `--max-rows` | unlimited | Cap total attempts (testing) |
+| `--debug` | `false` | Verbose per-row logging |
