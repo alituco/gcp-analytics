@@ -1,13 +1,24 @@
-import { getBrandStoreMetadata } from "../../repositories/stores.repo";
+import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
 import { getPlumDailySalesForDates } from "../../repositories/plumIngestion.repo";
+import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 import type {
   DailyFlashReportData,
-  SummaryFlashRow,
+  DaySales,
   StoreFlashRow,
+  SummaryFlashRow,
 } from "../../models/report.types";
-import { buildDailyFlashData } from "./dailyFlash.service";
 
 const RUSTY_TACO_BRAND_KEY = "rusty_taco";
+const CORPORATE_STORE_ID = 536;
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+// Preferred display order (corporate first, then franchise stores)
+const STORE_DISPLAY_ORDER = [
+  536, 3959, 3958, 3858, 3876, 3896, 3848, 3863, 3770, 3826, 3769, 3830, 3898,
+  3852, 3950, 3773, 3775, 3825, 3856, 3771, 3809, 3838, 3893, 3877,
+];
+
+type SalesByStoreByDate = Map<number, Map<string, number>>;
 
 function toYMD(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -21,6 +32,13 @@ function weekMonday(ymd: string): string {
   return toYMD(d);
 }
 
+/** Shift a YYYY-MM-DD by n weeks (e.g. -52 = 364 days back). */
+function shiftWeeks(ymd: string, n: number): string {
+  const d = new Date(ymd + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n * 7);
+  return toYMD(d);
+}
+
 function weekDaysYmd(asOf: string): string[] {
   const monday = weekMonday(asOf);
   const out: string[] = [];
@@ -30,6 +48,33 @@ function weekDaysYmd(asOf: string): string[] {
     out.push(toYMD(d));
   }
   return out;
+}
+
+function formatShortDate(ymd: string): string {
+  const [y, m, d] = ymd.split("-");
+  return `${parseInt(m)}/${parseInt(d)}/${y}`;
+}
+
+function round2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+function pctChange(cur: number, prev: number): number {
+  if (prev === 0) return cur === 0 ? 0 : 100;
+  return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
+}
+
+function parseStoreIds(raw: unknown): number[] | undefined {
+  if (!raw) return undefined;
+  const values = Array.isArray(raw) ? raw : String(raw).split(",");
+  const seen = new Set<number>();
+  for (const value of values) {
+    const n = Number.parseInt(String(value).trim(), 10);
+    if (!Number.isFinite(n) || n <= 0) continue;
+    seen.add(n);
+  }
+  const out = [...seen].sort((a, b) => a - b);
+  return out.length > 0 ? out : undefined;
 }
 
 function normalizeStoreIdNum(raw: string): number | null {
@@ -46,210 +91,421 @@ function parseNetSales(raw: string): number | null {
   if (!s) return null;
   const n = Number.parseFloat(s);
   if (!Number.isFinite(n)) return null;
-  return Math.round(n * 100) / 100;
+  return round2(n);
 }
 
-function parseStoreIds(raw: unknown): number[] | undefined {
-  if (!raw) return undefined;
-  if (Array.isArray(raw)) {
-    const ids = raw
-      .map((v) => Number.parseInt(String(v), 10))
-      .filter((n) => Number.isFinite(n) && n > 0);
-    return ids.length ? ids : undefined;
+function salesFor(
+  salesByStoreByDate: SalesByStoreByDate,
+  storeIdNum: number,
+  ymd: string,
+): number {
+  return salesByStoreByDate.get(storeIdNum)?.get(ymd) ?? 0;
+}
+
+function sumRangeForStore(
+  salesByStoreByDate: SalesByStoreByDate,
+  storeIdNum: number,
+  startDate: string,
+  endDate: string,
+): number {
+  const byDate = salesByStoreByDate.get(storeIdNum);
+  if (!byDate) return 0;
+  let sum = 0;
+  for (const [date, sales] of byDate.entries()) {
+    if (date < startDate || date > endDate) continue;
+    sum += sales;
   }
-  const str = String(raw);
-  const ids = str
-    .split(",")
-    .map((s) => Number.parseInt(s.trim(), 10))
-    .filter((n) => Number.isFinite(n) && n > 0);
-  return ids.length ? ids : undefined;
+  return round2(sum);
 }
 
-async function buildCompByStoreId(): Promise<Map<number, boolean>> {
-  const brandStores = await getBrandStoreMetadata(RUSTY_TACO_BRAND_KEY);
-  const out = new Map<number, boolean>();
-  for (const s of brandStores) {
-    const n = normalizeStoreIdNum(s.store_key);
-    if (n == null) continue;
-    out.set(n, s.comp ?? true);
+function minYmd(values: string[]): string {
+  let out = values[0] ?? "";
+  for (const value of values) {
+    if (value < out) out = value;
   }
   return out;
 }
 
-function recomputeSummarySalesOnly(
-  rows: StoreFlashRow[],
-  target: SummaryFlashRow[],
-  asOf: string,
-  days: string[],
-  corporateStoreId: number,
-): void {
-  const filters: Array<(sid: number) => boolean> = [
-    (sid) => sid === corporateStoreId, // Corporate
-    (sid) => sid !== corporateStoreId, // Franchise
-    () => true, // Total
-  ];
-
-  for (let i = 0; i < target.length && i < filters.length; i += 1) {
-    const filter = filters[i];
-    const row = target[i];
-    for (let dayIdx = 0; dayIdx < days.length; dayIdx += 1) {
-      const dayYmd = days[dayIdx];
-      if (dayYmd > asOf) continue;
-      let sum = 0;
-      for (const store of rows) {
-        if (!filter(store.storeIdNum)) continue;
-        const cell = store.days[dayIdx];
-        if (!cell) continue;
-        sum += cell.sales;
-      }
-      const existing = row.days[dayIdx];
-      if (existing) {
-        row.days[dayIdx] = {
-          ...existing,
-          sales: Math.round(sum * 100) / 100,
-        };
-      }
-    }
-
-    let wtdSum = 0;
-    for (const store of rows) {
-      if (!filter(store.storeIdNum)) continue;
-      wtdSum += store.wtd.sales;
-    }
-    row.wtd = {
-      ...row.wtd,
-      sales: Math.round(wtdSum * 100) / 100,
-    };
-  }
+function normalizeStoreKey(v: string): string {
+  const digits = v.replace(/\D/g, "");
+  if (!digits) return v.trim();
+  return String(parseInt(digits, 10));
 }
 
-function recomputeCompSummarySalesOnly(
-  rows: StoreFlashRow[],
-  target: SummaryFlashRow[],
-  asOf: string,
-  days: string[],
-  corporateStoreId: number,
-  compByStoreId: Map<number, boolean>,
-): void {
-  const filters: Array<(sid: number) => boolean> = [
-    (sid) => sid === corporateStoreId,
-    (sid) => sid !== corporateStoreId && (compByStoreId.get(sid) ?? true),
-    (sid) => sid === corporateStoreId || (compByStoreId.get(sid) ?? true),
-  ];
+function escapeRegex(v: string): string {
+  return v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
-  for (let i = 0; i < target.length && i < filters.length; i += 1) {
-    const filter = filters[i];
-    const row = target[i];
-    for (let dayIdx = 0; dayIdx < days.length; dayIdx += 1) {
-      const dayYmd = days[dayIdx];
-      if (dayYmd > asOf) continue;
-      let sum = 0;
-      for (const store of rows) {
-        if (!filter(store.storeIdNum)) continue;
-        const cell = store.days[dayIdx];
-        if (!cell) continue;
-        sum += cell.sales;
-      }
-      const existing = row.days[dayIdx];
-      if (existing) {
-        row.days[dayIdx] = {
-          ...existing,
-          sales: Math.round(sum * 100) / 100,
-        };
-      }
-    }
+function sanitizeStoreDisplayName(name: string, storeKey: string): string {
+  let out = name.trim();
 
-    let wtdSum = 0;
-    for (const store of rows) {
-      if (!filter(store.storeIdNum)) continue;
-      wtdSum += store.wtd.sales;
-    }
-    row.wtd = {
-      ...row.wtd,
-      sales: Math.round(wtdSum * 100) / 100,
-    };
+  // Strip leading ID decorations like "(3959) " or "3959 - ".
+  out = out.replace(/^\s*\(?\d+\)?\s*(?:[-:]\s*)?/u, "");
+
+  // Strip trailing self-ID decorations like "#3959", "(3959)", "- 3959".
+  const normalizedKey = normalizeStoreKey(storeKey);
+  if (normalizedKey) {
+    const key = escapeRegex(normalizedKey);
+    out = out.replace(
+      new RegExp(
+        `\\s*(?:#\\s*${key}|\\(${key}\\)|[-:]\\s*${key}|${key})\\s*$`,
+        "u",
+      ),
+      "",
+    );
   }
+
+  out = out.replace(/\s{2,}/g, " ").trim();
+  return out || name.trim();
+}
+
+function buildStoreDisplayLabel(
+  storeId: string,
+  franchiseeName?: string,
+  storeName?: string,
+): string {
+  const cleanFranchisee = franchiseeName?.trim();
+  const cleanStoreName = storeName?.trim();
+  if (cleanFranchisee && cleanStoreName) {
+    return `${storeId} | ${cleanFranchisee} | ${cleanStoreName}`;
+  }
+  if (cleanStoreName) {
+    return `${storeId} | ${cleanStoreName}`;
+  }
+  return storeId;
 }
 
 export async function buildRustyPlumHybridDailyFlashData(
   asOf: string,
   rawStoreIds?: unknown,
 ): Promise<DailyFlashReportData> {
-  const storeIds = parseStoreIds(rawStoreIds);
-  const base = await buildDailyFlashData(asOf, storeIds);
-  const weekDays = weekDaysYmd(asOf);
-  const requestDays = weekDays.filter((d) => d <= asOf);
-
-  const plumByDate = new Map<string, Map<number, number>>();
-  let overlayCandidates = 0;
-
-  // Fetch all needed days in one DB query from plum_daily_store_sales
-  const plumRows = await getPlumDailySalesForDates(
+  const requestedStoreIds = parseStoreIds(rawStoreIds);
+  const fiscalBounds = await getDailyFlashFiscalBounds(
     RUSTY_TACO_BRAND_KEY,
-    requestDays[0],
-    requestDays[requestDays.length - 1],
-    storeIds,
+    asOf,
   );
 
+  const monday = weekMonday(asOf);
+  const lyMonday = shiftWeeks(monday, -52);
+  const weekDays = weekDaysYmd(asOf);
+
+  // Pull one Plum range that covers all current + LY windows we need.
+  const fetchStart = minYmd([
+    fiscalBounds.ytd.startDate,
+    fiscalBounds.lyYtd.startDate,
+    monday,
+    lyMonday,
+  ]);
+
+  const [brandStores, plumRows] = await Promise.all([
+    getBrandStoreMetadata(RUSTY_TACO_BRAND_KEY),
+    getPlumDailySalesForDates(
+      RUSTY_TACO_BRAND_KEY,
+      fetchStart,
+      asOf,
+      requestedStoreIds,
+    ),
+  ]);
+
+  const storeMetaByKey = new Map<
+    string,
+    {
+      storeName: string;
+      franchiseeName?: string;
+      comp: boolean;
+    }
+  >();
+  const storeIdNumToStoreKey = new Map<number, string>();
+  for (const s of brandStores) {
+    const cleanName = sanitizeStoreDisplayName(s.display_name, s.store_key);
+    const cleanFranchisee = s.franchisee_name?.trim() || undefined;
+    const meta = {
+      storeName: cleanName,
+      franchiseeName: cleanFranchisee,
+      comp: s.comp ?? true,
+    };
+
+    storeMetaByKey.set(s.store_key.trim(), meta);
+    storeMetaByKey.set(normalizeStoreKey(s.store_key), meta);
+
+    const sidNum = Number.parseInt(normalizeStoreKey(s.store_key), 10);
+    if (Number.isFinite(sidNum) && sidNum > 0) {
+      storeIdNumToStoreKey.set(sidNum, s.store_key.trim());
+    }
+  }
+
+  const salesByStoreByDate: SalesByStoreByDate = new Map();
+  let currentWeekDataPoints = 0;
   for (const row of plumRows) {
     if (row.no_data) continue;
     const sid = normalizeStoreIdNum(row.store_key);
     const net = parseNetSales(row.net_sales);
     if (sid == null || net == null) continue;
-    let byStore = plumByDate.get(row.business_date);
-    if (!byStore) {
-      byStore = new Map<number, number>();
-      plumByDate.set(row.business_date, byStore);
+
+    let byDate = salesByStoreByDate.get(sid);
+    if (!byDate) {
+      byDate = new Map<string, number>();
+      salesByStoreByDate.set(sid, byDate);
     }
-    byStore.set(sid, net);
-    overlayCandidates += 1;
+    byDate.set(row.business_date, net);
+
+    if (!storeIdNumToStoreKey.has(sid)) {
+      storeIdNumToStoreKey.set(sid, row.store_key.trim());
+    }
+    if (row.business_date >= monday && row.business_date <= asOf) {
+      currentWeekDataPoints += 1;
+    }
   }
 
-  if (overlayCandidates === 0) {
+  if (currentWeekDataPoints === 0) {
     throw new Error(
-      "plum_daily_store_sales has no valid net sales for current week; cannot build hybrid PDF",
+      "plum_daily_store_sales has no valid net sales for current week; cannot build Plum-only PDF",
     );
   }
 
-  for (const store of base.stores) {
-    for (let i = 0; i < weekDays.length; i += 1) {
-      const day = weekDays[i];
-      if (day > asOf) continue;
-      const sales = plumByDate.get(day)?.get(store.storeIdNum);
-      if (sales == null) continue;
-      const existing = store.days[i];
-      if (existing) {
-        store.days[i] = { ...existing, sales };
+  const allStoreIds = new Set<number>();
+  if (requestedStoreIds && requestedStoreIds.length > 0) {
+    for (const sid of requestedStoreIds) allStoreIds.add(sid);
+  } else {
+    // Default to stores that actually have current-year Plum rows.
+    for (const [sid, byDate] of salesByStoreByDate.entries()) {
+      let hasCurrentYearData = false;
+      for (const date of byDate.keys()) {
+        if (date >= fiscalBounds.ytd.startDate && date <= asOf) {
+          hasCurrentYearData = true;
+          break;
+        }
+      }
+      if (hasCurrentYearData) allStoreIds.add(sid);
+    }
+
+    if (allStoreIds.size === 0) {
+      // Fallback: include anything returned from Plum in the fetch range.
+      for (const sid of salesByStoreByDate.keys()) allStoreIds.add(sid);
+    }
+    if (allStoreIds.size === 0) {
+      // Last fallback: include known active brand stores.
+      for (const sid of storeIdNumToStoreKey.keys()) allStoreIds.add(sid);
+    }
+  }
+
+  const storeIdLookup = new Map<number, string>();
+  for (const sid of allStoreIds) {
+    storeIdLookup.set(sid, storeIdNumToStoreKey.get(sid) ?? String(sid));
+  }
+
+  const dayCell = (storeIdNum: number, dayYmd: string): DaySales | null => {
+    if (dayYmd > asOf) return null;
+    const lyDay = shiftWeeks(dayYmd, -52);
+    const cur = salesFor(salesByStoreByDate, storeIdNum, dayYmd);
+    const ly = salesFor(salesByStoreByDate, storeIdNum, lyDay);
+    return { sales: round2(cur), vsLY: pctChange(cur, ly) };
+  };
+
+  const wtdCell = (storeIdNum: number): DaySales => {
+    let curTotal = 0;
+    let lyTotal = 0;
+    for (const dayYmd of weekDays) {
+      if (dayYmd > asOf) break;
+      const lyDay = shiftWeeks(dayYmd, -52);
+      curTotal += salesFor(salesByStoreByDate, storeIdNum, dayYmd);
+      lyTotal += salesFor(salesByStoreByDate, storeIdNum, lyDay);
+    }
+    return { sales: round2(curTotal), vsLY: pctChange(curTotal, lyTotal) };
+  };
+
+  const periodCell = (
+    storeIdNum: number,
+    curStart: string,
+    curEnd: string,
+    lyStart: string,
+    lyEnd: string,
+  ): DaySales => {
+    const cur = sumRangeForStore(
+      salesByStoreByDate,
+      storeIdNum,
+      curStart,
+      curEnd,
+    );
+    const ly = sumRangeForStore(salesByStoreByDate, storeIdNum, lyStart, lyEnd);
+    return { sales: round2(cur), vsLY: pctChange(cur, ly) };
+  };
+
+  const orderIndex = new Map(STORE_DISPLAY_ORDER.map((id, i) => [id, i]));
+  const sortedStoreIds = [...allStoreIds].sort((a, b) => {
+    const ia = orderIndex.get(a) ?? 9999;
+    const ib = orderIndex.get(b) ?? 9999;
+    if (ia !== ib) return ia - ib;
+    return a - b;
+  });
+
+  const storeRows: StoreFlashRow[] = sortedStoreIds.map((sid) => {
+    const isCorp = sid === CORPORATE_STORE_ID;
+    const storeId = storeIdLookup.get(sid) ?? String(sid);
+    const meta =
+      storeMetaByKey.get(storeId.trim()) ??
+      storeMetaByKey.get(normalizeStoreKey(storeId)) ??
+      storeMetaByKey.get(String(sid));
+
+    const isComp = meta?.comp ?? true;
+    const storeName = meta?.storeName;
+    const franchiseeName = meta?.franchiseeName;
+
+    return {
+      storeId,
+      storeIdNum: sid,
+      comp: isComp,
+      storeName,
+      franchiseeName,
+      storeDisplayLabel: buildStoreDisplayLabel(
+        storeId,
+        franchiseeName,
+        storeName,
+      ),
+      label: franchiseeName ?? (isCorp ? "Corporate" : "Franchise"),
+      days: weekDays.map((d) => dayCell(sid, d)),
+      wtd: wtdCell(sid),
+      ptd: periodCell(
+        sid,
+        fiscalBounds.ptd.startDate,
+        asOf,
+        fiscalBounds.lyPtd.startDate,
+        fiscalBounds.lyPtd.endDate,
+      ),
+      qtd: periodCell(
+        sid,
+        fiscalBounds.qtd.startDate,
+        asOf,
+        fiscalBounds.lyQtd.startDate,
+        fiscalBounds.lyQtd.endDate,
+      ),
+      ytd: periodCell(
+        sid,
+        fiscalBounds.ytd.startDate,
+        asOf,
+        fiscalBounds.lyYtd.startDate,
+        fiscalBounds.lyYtd.endDate,
+      ),
+    };
+  });
+
+  const isCompStore = (sid: number): boolean => {
+    const storeId = storeIdLookup.get(sid) ?? String(sid);
+    const meta =
+      storeMetaByKey.get(storeId.trim()) ??
+      storeMetaByKey.get(normalizeStoreKey(storeId)) ??
+      storeMetaByKey.get(String(sid));
+    return meta?.comp ?? true;
+  };
+
+  function aggregateRows(filter: (sid: number) => boolean): {
+    days: (DaySales | null)[];
+    wtd: DaySales;
+    ptd: DaySales;
+    qtd: DaySales;
+    ytd: DaySales;
+  } {
+    const matchingIds = sortedStoreIds.filter(filter);
+
+    const days = weekDays.map((dayYmd) => {
+      if (dayYmd > asOf) return null;
+      let curSum = 0;
+      let lySum = 0;
+      const lyDay = shiftWeeks(dayYmd, -52);
+      for (const sid of matchingIds) {
+        curSum += salesFor(salesByStoreByDate, sid, dayYmd);
+        lySum += salesFor(salesByStoreByDate, sid, lyDay);
+      }
+      return { sales: round2(curSum), vsLY: pctChange(curSum, lySum) };
+    });
+
+    let wtdCur = 0;
+    let wtdLy = 0;
+    for (const dayYmd of weekDays) {
+      if (dayYmd > asOf) break;
+      const lyDay = shiftWeeks(dayYmd, -52);
+      for (const sid of matchingIds) {
+        wtdCur += salesFor(salesByStoreByDate, sid, dayYmd);
+        wtdLy += salesFor(salesByStoreByDate, sid, lyDay);
       }
     }
 
-    let wtd = 0;
-    for (let i = 0; i < weekDays.length; i += 1) {
-      const day = weekDays[i];
-      if (day > asOf) break;
-      const cell = store.days[i];
-      if (!cell) continue;
-      wtd += cell.sales;
-    }
-    store.wtd = { ...store.wtd, sales: Math.round(wtd * 100) / 100 };
+    const sumPeriod = (
+      curStart: string,
+      curEnd: string,
+      lyStart: string,
+      lyEnd: string,
+    ): DaySales => {
+      let cur = 0;
+      let ly = 0;
+      for (const sid of matchingIds) {
+        cur += sumRangeForStore(salesByStoreByDate, sid, curStart, curEnd);
+        ly += sumRangeForStore(salesByStoreByDate, sid, lyStart, lyEnd);
+      }
+      return { sales: round2(cur), vsLY: pctChange(cur, ly) };
+    };
+
+    return {
+      days,
+      wtd: { sales: round2(wtdCur), vsLY: pctChange(wtdCur, wtdLy) },
+      ptd: sumPeriod(
+        fiscalBounds.ptd.startDate,
+        asOf,
+        fiscalBounds.lyPtd.startDate,
+        fiscalBounds.lyPtd.endDate,
+      ),
+      qtd: sumPeriod(
+        fiscalBounds.qtd.startDate,
+        asOf,
+        fiscalBounds.lyQtd.startDate,
+        fiscalBounds.lyQtd.endDate,
+      ),
+      ytd: sumPeriod(
+        fiscalBounds.ytd.startDate,
+        asOf,
+        fiscalBounds.lyYtd.startDate,
+        fiscalBounds.lyYtd.endDate,
+      ),
+    };
   }
 
-  const compByStoreId = await buildCompByStoreId();
-  recomputeSummarySalesOnly(
-    base.stores,
-    base.summary,
-    asOf,
-    weekDays,
-    base.corporateStoreId,
+  const corpAgg = aggregateRows((sid) => sid === CORPORATE_STORE_ID);
+  const franAgg = aggregateRows((sid) => sid !== CORPORATE_STORE_ID);
+  const totalAgg = aggregateRows(() => true);
+  const compFranAgg = aggregateRows(
+    (sid) => sid !== CORPORATE_STORE_ID && isCompStore(sid),
   );
-  recomputeCompSummarySalesOnly(
-    base.stores,
-    base.compSummary,
-    asOf,
-    weekDays,
-    base.corporateStoreId,
-    compByStoreId,
+  const compTotalAgg = aggregateRows(
+    (sid) => sid === CORPORATE_STORE_ID || isCompStore(sid),
   );
 
-  return base;
+  const summary: SummaryFlashRow[] = [
+    { label: "Corporate", ...corpAgg },
+    { label: "Franchise", ...franAgg },
+    { label: "Total", ...totalAgg },
+  ];
+
+  const compSummary: SummaryFlashRow[] = [
+    { label: "Corporate", ...corpAgg },
+    { label: "Franchise", ...compFranAgg },
+    { label: "Total", ...compTotalAgg },
+  ];
+
+  const dayHeaders = weekDays.map(
+    (ymd, i) =>
+      `${DAY_NAMES[i]} ${parseInt(ymd.slice(5, 7))}/${parseInt(ymd.slice(8, 10))}`,
+  );
+  const dayDates = weekDays.map(formatShortDate);
+  const mondayFormatted = formatShortDate(monday);
+
+  return {
+    weekLabel: `Week of ${mondayFormatted}`,
+    asOf,
+    dayHeaders,
+    dayDates,
+    summary,
+    compSummary,
+    stores: storeRows,
+    corporateStoreId: CORPORATE_STORE_ID,
+  };
 }
