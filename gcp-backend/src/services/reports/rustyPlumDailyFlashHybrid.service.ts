@@ -1,11 +1,11 @@
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
+import { getPlumDailySalesForDates } from "../../repositories/plumIngestion.repo";
 import type {
   DailyFlashReportData,
   SummaryFlashRow,
   StoreFlashRow,
 } from "../../models/report.types";
 import { buildDailyFlashData } from "./dailyFlash.service";
-import { runRustyPlumDailyFlashReport } from "../plum/rustyPlumProxy.service";
 
 const RUSTY_TACO_BRAND_KEY = "rusty_taco";
 
@@ -30,10 +30,6 @@ function weekDaysYmd(asOf: string): string[] {
     out.push(toYMD(d));
   }
   return out;
-}
-
-function ymdToMdy(ymd: string): string {
-  return `${ymd.slice(5, 7)}/${ymd.slice(8, 10)}/${ymd.slice(0, 4)}`;
 }
 
 function normalizeStoreIdNum(raw: string): number | null {
@@ -186,22 +182,32 @@ export async function buildRustyPlumHybridDailyFlashData(
 
   const plumByDate = new Map<string, Map<number, number>>();
   let overlayCandidates = 0;
-  for (const day of requestDays) {
-    const payload = await runRustyPlumDailyFlashReport(ymdToMdy(day), storeIds);
-    const byStore = new Map<number, number>();
-    for (const row of payload.stores) {
-      const sid = normalizeStoreIdNum(row.store_id);
-      const net = parseNetSales(row.net_sales);
-      if (sid == null || net == null) continue;
-      byStore.set(sid, net);
+
+  // Fetch all needed days in one DB query from plum_daily_store_sales
+  const plumRows = await getPlumDailySalesForDates(
+    RUSTY_TACO_BRAND_KEY,
+    requestDays[0],
+    requestDays[requestDays.length - 1],
+    storeIds,
+  );
+
+  for (const row of plumRows) {
+    if (row.no_data) continue;
+    const sid = normalizeStoreIdNum(row.store_key);
+    const net = parseNetSales(row.net_sales);
+    if (sid == null || net == null) continue;
+    let byStore = plumByDate.get(row.business_date);
+    if (!byStore) {
+      byStore = new Map<number, number>();
+      plumByDate.set(row.business_date, byStore);
     }
-    overlayCandidates += byStore.size;
-    plumByDate.set(day, byStore);
+    byStore.set(sid, net);
+    overlayCandidates += 1;
   }
 
   if (overlayCandidates === 0) {
     throw new Error(
-      "plum scraper returned no valid net sales for current week; cannot build hybrid PDF",
+      "plum_daily_store_sales has no valid net sales for current week; cannot build hybrid PDF",
     );
   }
 

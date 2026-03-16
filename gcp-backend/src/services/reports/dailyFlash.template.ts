@@ -135,23 +135,44 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
 
   y += 8;
 
-  // ── Section 2: Store Detail ─────────────────────────────────────────────
-  y = drawSectionLabel(doc, "STORE DETAIL", y);
-  y = drawStoreHeader(doc, data.dayHeaders, y);
+  // ── Section 2: Store Detail (split non-comp vs comp) ───────────────────
+  const nonCompStores = data.stores.filter((s) => !s.comp);
+  const compStores = data.stores.filter((s) => s.comp);
 
-  for (let i = 0; i < data.stores.length; i++) {
-    // Check if we need a new page
-    if (y + DATA_ROW_H > PAGE_H - MARGIN - 10) {
-      doc.addPage();
-      y = MARGIN;
-      y = drawSectionLabel(doc, "STORE DETAIL (continued)", y);
-      y = drawStoreHeader(doc, data.dayHeaders, y);
+  const drawStoreTable = (title: string, rows: StoreFlashRow[]) => {
+    y = drawSectionLabel(doc, title, y);
+    y = drawStoreHeader(doc, data.dayHeaders, y);
+
+    if (rows.length === 0) {
+      doc
+        .font("Helvetica-Oblique")
+        .fontSize(FONT_SIZE_DATA)
+        .fillColor("#666666")
+        .text("No stores in this section.", MARGIN + 2, y + 2, {
+          width: USABLE_W - 4,
+        });
+      y += DATA_ROW_H;
+      return;
     }
 
-    const store = data.stores[i];
-    const bg = i % 2 === 1 ? ALT_ROW_BG : undefined;
-    y = drawStoreRow(doc, store, y, bg);
-  }
+    for (let i = 0; i < rows.length; i += 1) {
+      // Check if we need a new page
+      if (y + DATA_ROW_H > PAGE_H - MARGIN - 10) {
+        doc.addPage();
+        y = MARGIN;
+        y = drawSectionLabel(doc, `${title} (continued)`, y);
+        y = drawStoreHeader(doc, data.dayHeaders, y);
+      }
+
+      const store = rows[i];
+      const bg = i % 2 === 1 ? ALT_ROW_BG : undefined;
+      y = drawStoreRow(doc, store, y, bg);
+    }
+  };
+
+  drawStoreTable("STORE DETAIL - COMP STORES", compStores);
+  y += 8;
+  drawStoreTable("STORE DETAIL - NON-COMP", nonCompStores);
 }
 
 // ── table header ────────────────────────────────────────────────────────────

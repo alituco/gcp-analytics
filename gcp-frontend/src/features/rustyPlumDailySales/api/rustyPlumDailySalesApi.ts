@@ -1,6 +1,8 @@
 import { withBase } from "@/src/lib/api/client";
 
 import type {
+  RustyPlumCompStoresPutBody,
+  RustyPlumCompStoresResponse,
   RustyPlumDailySalesReportResponse,
   RustyPlumManualSendResponse,
   RustyPlumReportRun,
@@ -141,4 +143,23 @@ export async function getRustyPlumRuns(
   }
   const payload = (await res.json()) as RustyPlumRunsResponse;
   return Array.isArray(payload.runs) ? payload.runs : [];
+}
+
+export async function putRustyPlumStoreComp(
+  body: RustyPlumCompStoresPutBody,
+): Promise<RustyPlumCompStoresResponse> {
+  const path = "/api/rusty/plum/store-comp";
+  const res = await fetch(withBase(path), {
+    method: "PUT",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`PUT ${path} → ${res.status}: ${text || res.statusText}`);
+  }
+  return (await res.json()) as RustyPlumCompStoresResponse;
 }

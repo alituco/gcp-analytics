@@ -1,0 +1,396 @@
+import React, { Fragment, useEffect, useMemo, useState } from "react";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Form,
+  ProgressBar,
+  Spinner,
+  Table,
+} from "react-bootstrap";
+
+import Seo from "@/shared/layouts-components/seo/seo";
+
+import type { PlumIngestionSettingsPutBody } from "../api/types";
+import { usePlumIngestionSettings } from "../hooks/usePlumIngestionSettings";
+
+const US_TIMEZONE_OPTIONS = [
+  { value: "America/New_York", label: "America/New_York" },
+  { value: "America/Chicago", label: "America/Chicago" },
+  { value: "America/Denver", label: "America/Denver" },
+  { value: "America/Phoenix", label: "America/Phoenix" },
+  { value: "America/Los_Angeles", label: "America/Los_Angeles" },
+  { value: "America/Anchorage", label: "America/Anchorage" },
+  { value: "Pacific/Honolulu", label: "Pacific/Honolulu" },
+] as const;
+
+function runStatusVariant(
+  status: string,
+): "success" | "warning" | "danger" | "secondary" {
+  if (status === "succeeded") return "success";
+  if (status === "running" || status === "pending") return "warning";
+  if (status === "failed") return "danger";
+  return "secondary";
+}
+
+function formatTimestamp(value: string | null): string {
+  if (!value) return "-";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString();
+}
+
+function getYesterdayYmd(): string {
+  const now = new Date();
+  now.setDate(now.getDate() - 1);
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export default function PlumIngestionSettingsDashboard() {
+  const {
+    settings,
+    runs,
+    settingsLoading,
+    runsLoading,
+    settingsSaving,
+    manualIngestionLoading,
+    error,
+    loadRuns,
+    saveSettings,
+    runManualIngestion,
+  } = usePlumIngestionSettings();
+
+  const [draftSettings, setDraftSettings] =
+    useState<PlumIngestionSettingsPutBody>({
+      enabled: false,
+      scheduleTimeLocal: "03:30",
+      scheduleTimezone: "America/Phoenix",
+    });
+  const [targetDate, setTargetDate] = useState<string>(getYesterdayYmd());
+  const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
+  const [manualMessage, setManualMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraftSettings({
+      enabled: settings.enabled,
+      scheduleTimeLocal: settings.scheduleTimeLocal,
+      scheduleTimezone: settings.scheduleTimezone,
+    });
+  }, [settings]);
+
+  const isTimezoneValid = useMemo(
+    () =>
+      US_TIMEZONE_OPTIONS.some(
+        (tz) => tz.value === draftSettings.scheduleTimezone,
+      ),
+    [draftSettings.scheduleTimezone],
+  );
+
+  async function onSaveSettings() {
+    setSettingsMessage(null);
+    setManualMessage(null);
+    try {
+      const payload = await saveSettings({
+        ...draftSettings,
+        scheduleTimezone: isTimezoneValid
+          ? draftSettings.scheduleTimezone
+          : "America/Phoenix",
+      });
+      setDraftSettings({
+        enabled: payload.enabled,
+        scheduleTimeLocal: payload.scheduleTimeLocal,
+        scheduleTimezone: payload.scheduleTimezone,
+      });
+      setSettingsMessage("Ingestion settings saved");
+    } catch {
+      // Hook already sets error.
+    }
+  }
+
+  async function onRunManualIngestion() {
+    setManualMessage(null);
+    setSettingsMessage(null);
+    try {
+      const payload = await runManualIngestion(targetDate);
+      setManualMessage(
+        `Manual ingestion queued. Run ID: ${payload.run.id}, target date: ${payload.run.targetBusiDate}`,
+      );
+    } catch {
+      // Hook already sets error.
+    }
+  }
+
+  return (
+    <Fragment>
+      <Seo title="Plum Ingestion Settings" />
+
+      <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
+        <div>
+          <h1 className="page-title fw-semibold fs-20 mb-1">
+            Plum Ingestion Settings
+          </h1>
+          <div className="text-muted fs-13">
+            Configure ingestion schedule, trigger manual ingestion, and track
+            run history.
+          </div>
+        </div>
+      </div>
+
+      {error ? (
+        <Alert variant="danger" className="mb-3">
+          {error}
+        </Alert>
+      ) : null}
+
+      {settingsMessage ? (
+        <Alert variant="success" className="mb-3">
+          {settingsMessage}
+        </Alert>
+      ) : null}
+
+      {manualMessage ? (
+        <Alert variant="info" className="mb-3">
+          {manualMessage}
+        </Alert>
+      ) : null}
+
+      <Card className="custom-card">
+        <Card.Header className="d-flex align-items-center justify-content-between">
+          <Card.Title className="mb-0">Last 10 Ingestion Runs</Card.Title>
+          <Button
+            size="sm"
+            variant="outline-secondary"
+            onClick={() => void loadRuns(10)}
+            disabled={runsLoading}
+          >
+            {runsLoading ? (
+              <>
+                <Spinner animation="border" size="sm" className="me-2" />
+                Refreshing...
+              </>
+            ) : (
+              "Refresh"
+            )}
+          </Button>
+        </Card.Header>
+        <Card.Body>
+          <div className="table-responsive">
+            <Table bordered hover size="sm" className="mb-0">
+              <thead>
+                <tr>
+                  <th>Run ID</th>
+                  <th>Trigger</th>
+                  <th>Target Date</th>
+                  <th>Status</th>
+                  <th>Rows Attempted</th>
+                  <th>Rows Upserted</th>
+                  <th>Rows Failed</th>
+                  <th>Started</th>
+                  <th>Finished</th>
+                  <th>Progress / Error</th>
+                </tr>
+              </thead>
+              <tbody>
+                {runs.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="text-center text-muted">
+                      {runsLoading ? "Loading runs..." : "No runs yet."}
+                    </td>
+                  </tr>
+                ) : (
+                  runs.map((run) => {
+                    const isActive =
+                      run.status === "pending" || run.status === "running";
+                    const progressPct =
+                      isActive && run.rowsAttempted > 0
+                        ? Math.round(
+                            ((run.rowsUpserted + run.rowsFailed) /
+                              run.rowsAttempted) *
+                              100,
+                          )
+                        : null;
+
+                    return (
+                      <tr key={run.id}>
+                        <td>{run.id}</td>
+                        <td>{run.triggerType}</td>
+                        <td>{run.targetBusiDate}</td>
+                        <td>
+                          <Badge bg={runStatusVariant(run.status)}>
+                            {isActive ? (
+                              <>
+                                <Spinner
+                                  animation="border"
+                                  size="sm"
+                                  className="me-1"
+                                />
+                                {run.status}
+                              </>
+                            ) : (
+                              run.status
+                            )}
+                          </Badge>
+                        </td>
+                        <td>{run.rowsAttempted}</td>
+                        <td>{run.rowsUpserted}</td>
+                        <td>{run.rowsFailed}</td>
+                        <td>{formatTimestamp(run.startedAt)}</td>
+                        <td>{formatTimestamp(run.finishedAt)}</td>
+                        <td>
+                          {isActive && progressPct !== null ? (
+                            <ProgressBar
+                              now={progressPct}
+                              label={`${progressPct}%`}
+                              animated
+                              striped
+                              variant="info"
+                              style={{ minWidth: 80 }}
+                            />
+                          ) : run.errorText ? (
+                            <span
+                              className="text-danger"
+                              title={String(run.errorText)}
+                            >
+                              {String(run.errorText).slice(0, 120)}
+                            </span>
+                          ) : isActive ? (
+                            <span className="text-muted fst-italic">
+                              Waiting…
+                            </span>
+                          ) : (
+                            "-"
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </Table>
+          </div>
+        </Card.Body>
+      </Card>
+
+      <Card className="custom-card mt-3">
+        <Card.Header className="d-flex align-items-center justify-content-between">
+          <Card.Title className="mb-0">Ingestion Settings</Card.Title>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => void onSaveSettings()}
+            disabled={settingsLoading || settingsSaving}
+          >
+            {settingsSaving ? (
+              <>
+                <Spinner animation="border" size="sm" className="me-2" />
+                Saving...
+              </>
+            ) : (
+              "Save Settings"
+            )}
+          </Button>
+        </Card.Header>
+        <Card.Body>
+          <div className="row g-3">
+            <div className="col-md-3">
+              <Form.Check
+                id="ingestion-enabled"
+                type="switch"
+                label="Ingestion Enabled"
+                checked={draftSettings.enabled}
+                onChange={(e) =>
+                  setDraftSettings((prev) => ({
+                    ...prev,
+                    enabled: e.target.checked,
+                  }))
+                }
+                disabled={settingsLoading}
+              />
+            </div>
+            <div className="col-md-3">
+              <Form.Group controlId="ingestion-time-local">
+                <Form.Label>Ingestion Time</Form.Label>
+                <Form.Control
+                  type="time"
+                  value={draftSettings.scheduleTimeLocal}
+                  onChange={(e) =>
+                    setDraftSettings((prev) => ({
+                      ...prev,
+                      scheduleTimeLocal: e.target.value,
+                    }))
+                  }
+                  disabled={settingsLoading}
+                />
+              </Form.Group>
+            </div>
+            <div className="col-md-6">
+              <Form.Group controlId="ingestion-timezone">
+                <Form.Label>Timezone</Form.Label>
+                <Form.Select
+                  value={draftSettings.scheduleTimezone}
+                  onChange={(e) =>
+                    setDraftSettings((prev) => ({
+                      ...prev,
+                      scheduleTimezone: e.target.value,
+                    }))
+                  }
+                  disabled={settingsLoading}
+                >
+                  {US_TIMEZONE_OPTIONS.map((tz) => (
+                    <option key={tz.value} value={tz.value}>
+                      {tz.label}
+                    </option>
+                  ))}
+                </Form.Select>
+              </Form.Group>
+            </div>
+          </div>
+        </Card.Body>
+      </Card>
+
+      <Card className="custom-card mt-3">
+        <Card.Header>
+          <Card.Title className="mb-0">Manual Ingestion</Card.Title>
+        </Card.Header>
+        <Card.Body>
+          <div className="row g-3 align-items-end">
+            <div className="col-md-4">
+              <Form.Group controlId="manual-ingestion-date">
+                <Form.Label>Target Business Date</Form.Label>
+                <Form.Control
+                  type="date"
+                  value={targetDate}
+                  onChange={(e) => setTargetDate(e.target.value)}
+                  disabled={manualIngestionLoading}
+                />
+              </Form.Group>
+            </div>
+            <div className="col-md-4">
+              <Button
+                variant="outline-primary"
+                onClick={() => void onRunManualIngestion()}
+                disabled={
+                  manualIngestionLoading ||
+                  !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)
+                }
+              >
+                {manualIngestionLoading ? (
+                  <>
+                    <Spinner animation="border" size="sm" className="me-2" />
+                    Queueing...
+                  </>
+                ) : (
+                  "Run Manual Ingestion"
+                )}
+              </Button>
+            </div>
+          </div>
+        </Card.Body>
+      </Card>
+    </Fragment>
+  );
+}

@@ -84,3 +84,23 @@ export type RustyPlumReportRun = {
 export type RustyPlumRunsResponse = {
   runs: RustyPlumReportRun[];
 };
+
+export type RustyPlumCompStore = {
+  storeIdNum: number;
+  storeKey: string;
+  displayName: string;
+  comp: boolean;
+};
+
+export type RustyPlumCompStoresPutBody = {
+  stores: Array<{
+    storeIdNum: number;
+    comp: boolean;
+  }>;
+};
+
+export type RustyPlumCompStoresResponse = {
+  ok: true;
+  updatedCount: number;
+  stores: RustyPlumCompStore[];
+};

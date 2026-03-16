@@ -12,7 +12,12 @@ import {
   listStores,
   getPlumSettings,
   putPlumSettings,
+  putPlumStoreComp,
   getPlumRuns,
+  getPlumIngestionSettings,
+  putPlumIngestionSettings,
+  getPlumIngestionRuns,
+  runPlumManualIngestion,
   sendPlumManualReport,
   runPlumDailySalesReport,
   runPlumDailyFlashReport,
@@ -43,7 +48,28 @@ rustyRoutes.get("/rusty/stores", listStores);
 // Rusty Plum dashboard settings
 rustyRoutes.get("/rusty/plum/settings", requireAuth, getPlumSettings);
 rustyRoutes.put("/rusty/plum/settings", requireAuth, putPlumSettings);
+rustyRoutes.put("/rusty/plum/store-comp", requireAuth, putPlumStoreComp);
 rustyRoutes.get("/rusty/plum/runs", requireAuth, getPlumRuns);
+rustyRoutes.get(
+  "/rusty/plum/ingestion-settings",
+  requireAuth,
+  getPlumIngestionSettings,
+);
+rustyRoutes.put(
+  "/rusty/plum/ingestion-settings",
+  requireAuth,
+  putPlumIngestionSettings,
+);
+rustyRoutes.get(
+  "/rusty/plum/ingestion-runs",
+  requireAuth,
+  getPlumIngestionRuns,
+);
+rustyRoutes.post(
+  "/rusty/plum/manual-ingestion",
+  requireAuth,
+  runPlumManualIngestion,
+);
 
 // Plum session helper proxy
 rustyRoutes.post(

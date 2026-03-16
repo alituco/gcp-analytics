@@ -1,0 +1,198 @@
+import {
+  createPlumIngestionRun,
+  getPlumIngestionConfig,
+  listPlumIngestionRuns,
+  upsertPlumIngestionConfig,
+  type DbPlumIngestionRun,
+} from "../../repositories/plumIngestion.repo";
+import { executePlumIngestion } from "./plumIngestionExecutor.service";
+
+const BRAND_KEY = "rusty_taco";
+const TIME_LOCAL_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MIN_TARGET_DATE = "2025-01-01";
+
+export class RustyPlumIngestionValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RustyPlumIngestionValidationError";
+  }
+}
+
+export type RustyPlumIngestionSettings = {
+  brandKey: string;
+  enabled: boolean;
+  scheduleTimeLocal: string;
+  scheduleTimezone: string;
+  updatedAt: string | null;
+};
+
+export type RustyPlumIngestionRun = {
+  id: number;
+  triggerType: "manual" | "scheduled";
+  targetBusiDate: string;
+  status: "pending" | "running" | "succeeded" | "failed";
+  rowsAttempted: number;
+  rowsUpserted: number;
+  rowsFailed: number;
+  errorText: string | null;
+  requestedByEmail: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+function defaultSettings(): RustyPlumIngestionSettings {
+  return {
+    brandKey: BRAND_KEY,
+    enabled: false,
+    scheduleTimeLocal: "03:30",
+    scheduleTimezone: "America/Phoenix",
+    updatedAt: null,
+  };
+}
+
+function normalizeSettingsInput(raw: unknown): {
+  enabled: boolean;
+  scheduleTimeLocal: string;
+  scheduleTimezone: string;
+} {
+  const body =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+
+  if (typeof body.enabled !== "boolean") {
+    throw new RustyPlumIngestionValidationError("enabled must be a boolean");
+  }
+
+  const scheduleTimeLocal =
+    typeof body.scheduleTimeLocal === "string"
+      ? body.scheduleTimeLocal.trim()
+      : "";
+  if (!TIME_LOCAL_RE.test(scheduleTimeLocal)) {
+    throw new RustyPlumIngestionValidationError(
+      "scheduleTimeLocal must be HH:mm (24-hour)",
+    );
+  }
+
+  const scheduleTimezone =
+    typeof body.scheduleTimezone === "string"
+      ? body.scheduleTimezone.trim()
+      : "";
+  if (!scheduleTimezone) {
+    throw new RustyPlumIngestionValidationError("scheduleTimezone is required");
+  }
+
+  return {
+    enabled: body.enabled,
+    scheduleTimeLocal,
+    scheduleTimezone,
+  };
+}
+
+function assertYmd(value: string): void {
+  if (!YMD_RE.test(value)) {
+    throw new RustyPlumIngestionValidationError(
+      "targetDate must be YYYY-MM-DD",
+    );
+  }
+
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new RustyPlumIngestionValidationError(
+      "targetDate must be YYYY-MM-DD",
+    );
+  }
+
+  if (value < MIN_TARGET_DATE) {
+    throw new RustyPlumIngestionValidationError(
+      `targetDate must be on or after ${MIN_TARGET_DATE}`,
+    );
+  }
+}
+
+function mapRun(row: DbPlumIngestionRun): RustyPlumIngestionRun {
+  return {
+    id: row.id,
+    triggerType: row.trigger_type,
+    targetBusiDate: row.target_busi_date,
+    status: row.status,
+    rowsAttempted: row.rows_attempted,
+    rowsUpserted: row.rows_upserted,
+    rowsFailed: row.rows_failed,
+    errorText: row.error_text,
+    requestedByEmail: row.requested_by_email,
+    createdAt: row.created_at.toISOString(),
+    startedAt: row.started_at?.toISOString?.() ?? null,
+    finishedAt: row.finished_at?.toISOString?.() ?? null,
+  };
+}
+
+export async function getRustyPlumIngestionSettings(): Promise<RustyPlumIngestionSettings> {
+  const config = await getPlumIngestionConfig(BRAND_KEY);
+  if (!config) return defaultSettings();
+
+  return {
+    brandKey: BRAND_KEY,
+    enabled: config.enabled,
+    scheduleTimeLocal: config.schedule_time_local,
+    scheduleTimezone: config.schedule_timezone,
+    updatedAt: config.updated_at?.toISOString?.() ?? null,
+  };
+}
+
+export async function saveRustyPlumIngestionSettings(input: {
+  rawBody: unknown;
+  updatedByUserId: number | null;
+}): Promise<RustyPlumIngestionSettings> {
+  const normalized = normalizeSettingsInput(input.rawBody);
+  const config = await upsertPlumIngestionConfig({
+    brandKey: BRAND_KEY,
+    enabled: normalized.enabled,
+    scheduleTimeLocal: normalized.scheduleTimeLocal,
+    scheduleTimezone: normalized.scheduleTimezone,
+    updatedByUserId: input.updatedByUserId,
+  });
+
+  return {
+    brandKey: BRAND_KEY,
+    enabled: config.enabled,
+    scheduleTimeLocal: config.schedule_time_local,
+    scheduleTimezone: config.schedule_timezone,
+    updatedAt: config.updated_at?.toISOString?.() ?? null,
+  };
+}
+
+export async function listRustyPlumIngestionRuns(
+  limit: number,
+): Promise<RustyPlumIngestionRun[]> {
+  const rows = await listPlumIngestionRuns(BRAND_KEY, limit);
+  return rows.map(mapRun);
+}
+
+export async function queueRustyPlumManualIngestion(input: {
+  targetDate: string;
+  requestedByUserId: number | null;
+}): Promise<RustyPlumIngestionRun> {
+  const targetDate = String(input.targetDate ?? "").trim();
+  assertYmd(targetDate);
+
+  const row = await createPlumIngestionRun({
+    brandKey: BRAND_KEY,
+    triggerType: "manual",
+    targetBusiDate: targetDate,
+    requestedByUserId: input.requestedByUserId,
+  });
+
+  // Fire-and-forget: kick off the actual scrape + insert in the background.
+  // The frontend polls /ingestion-runs to see progress.
+  executePlumIngestion(row.id, targetDate).catch((err) => {
+    console.error(
+      `[plum-ingestion] background execution failed for run=${row.id}:`,
+      err,
+    );
+  });
+
+  return mapRun(row);
+}
