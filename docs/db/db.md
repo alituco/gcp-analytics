@@ -201,3 +201,11 @@ where fsa.franchisee_id = $1
   - `Access-Control-Allow-Origin` must be the exact origin (not `*`)
 
 ---
+
+## Plum ingestion migration
+
+For Plum daily ingestion tables (config/runs/fact), run:
+
+- `docs/db/migrations/2026-03-16_plum_ingestion.sql`
+
+---

@@ -14,6 +14,7 @@ export interface DaySales {
 export interface StoreFlashRow {
   storeId: string;
   storeIdNum: number;
+  comp: boolean;
   storeName?: string;
   franchiseeName?: string;
   storeDisplayLabel?: string;

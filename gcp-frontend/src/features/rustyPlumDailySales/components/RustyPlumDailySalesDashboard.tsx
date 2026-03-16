@@ -23,6 +23,7 @@ import { fetchStores, type Store } from "@/src/lib/api/stores";
 
 import {
   getRustyPlumSettings,
+  putRustyPlumStoreComp,
   putRustyPlumSettings,
 } from "../api/rustyPlumDailySalesApi";
 import type { RustyPlumSettingsPutBody } from "../api/types";
@@ -125,15 +126,23 @@ export default function RustyPlumDailySalesDashboard() {
     setError,
   } = useRustyPlumDailySales();
 
-  const [stores, setStores] = useState<Array<{ idNum: number; label: string }>>(
-    [],
-  );
+  const [stores, setStores] = useState<
+    Array<{ idNum: number; label: string; comp: boolean }>
+  >([]);
+  const [storeCompDraftById, setStoreCompDraftById] = useState<
+    Record<number, boolean>
+  >({});
+  const [storeCompInitialById, setStoreCompInitialById] = useState<
+    Record<number, boolean>
+  >({});
   const [settings, setSettings] =
     useState<RustyPlumSettingsPutBody>(defaultSettings());
   const [storesLoading, setStoresLoading] = useState(false);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
+  const [storeCompSaving, setStoreCompSaving] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
+  const [storeCompMessage, setStoreCompMessage] = useState<string | null>(null);
   const [manualSendMessage, setManualSendMessage] = useState<string | null>(
     null,
   );
@@ -156,6 +165,16 @@ export default function RustyPlumDailySalesDashboard() {
     return allStoreIds.filter((id) => selectedSet.has(id));
   }, [allStoreIds, settings.selectedStoreIds]);
 
+  const hasStoreCompChanges = useMemo(
+    () =>
+      stores.some(
+        (store) =>
+          (storeCompDraftById[store.idNum] ?? store.comp) !==
+          (storeCompInitialById[store.idNum] ?? store.comp),
+      ),
+    [storeCompDraftById, storeCompInitialById, stores],
+  );
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -170,11 +189,21 @@ export default function RustyPlumDailySalesDashboard() {
             return {
               idNum,
               label: `${s.display_name} (${s.store_key})`,
+              comp: s.comp !== false,
             };
           })
-          .filter((x): x is { idNum: number; label: string } => x !== null)
+          .filter(
+            (x): x is { idNum: number; label: string; comp: boolean } =>
+              x !== null,
+          )
           .sort((a, b) => a.idNum - b.idNum);
         setStores(parsed);
+        const compMap: Record<number, boolean> = {};
+        for (const store of parsed) {
+          compMap[store.idNum] = store.comp;
+        }
+        setStoreCompDraftById(compMap);
+        setStoreCompInitialById(compMap);
       } catch (err) {
         if (cancelled) return;
         const detail = err instanceof Error ? err.message : "unknown error";
@@ -234,6 +263,28 @@ export default function RustyPlumDailySalesDashboard() {
     });
   }, [stores, allStoreIds]);
 
+  useEffect(() => {
+    if (stores.length === 0) return;
+    const allowed = new Set(allStoreIds);
+
+    setStoreCompDraftById((prev) => {
+      const next: Record<number, boolean> = {};
+      for (const store of stores) {
+        if (!allowed.has(store.idNum)) continue;
+        next[store.idNum] = prev[store.idNum] ?? store.comp;
+      }
+      return next;
+    });
+    setStoreCompInitialById((prev) => {
+      const next: Record<number, boolean> = {};
+      for (const store of stores) {
+        if (!allowed.has(store.idNum)) continue;
+        next[store.idNum] = prev[store.idNum] ?? store.comp;
+      }
+      return next;
+    });
+  }, [stores, allStoreIds]);
+
   const toggleStore = useCallback((storeId: number) => {
     setSettings((prev) => {
       const selected = new Set(prev.selectedStoreIds);
@@ -258,6 +309,50 @@ export default function RustyPlumDailySalesDashboard() {
           : [...allStoreIds],
     }));
   }, [allStoreIds]);
+
+  const toggleStoreComp = useCallback((storeId: number) => {
+    setStoreCompDraftById((prev) => ({
+      ...prev,
+      [storeId]: !(prev[storeId] ?? true),
+    }));
+  }, []);
+
+  const saveStoreComp = useCallback(async () => {
+    if (stores.length === 0) return;
+
+    try {
+      setStoreCompSaving(true);
+      setStoreCompMessage(null);
+      const payload = await putRustyPlumStoreComp({
+        stores: stores.map((store) => ({
+          storeIdNum: store.idNum,
+          comp: storeCompDraftById[store.idNum] ?? store.comp,
+        })),
+      });
+
+      const nextMap: Record<number, boolean> = {};
+      for (const store of stores) {
+        nextMap[store.idNum] = storeCompDraftById[store.idNum] ?? store.comp;
+      }
+
+      setStores((prev) =>
+        prev.map((store) => ({
+          ...store,
+          comp: nextMap[store.idNum] ?? store.comp,
+        })),
+      );
+      setStoreCompInitialById(nextMap);
+      setStoreCompDraftById(nextMap);
+      setStoreCompMessage(
+        `Comp flags saved (${payload.updatedCount} updated).`,
+      );
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "unknown error";
+      setStoreCompMessage(`Failed to save comp flags: ${detail}`);
+    } finally {
+      setStoreCompSaving(false);
+    }
+  }, [storeCompDraftById, stores]);
 
   const addRecipient = useCallback(() => {
     const normalized = recipientInput.trim().toLowerCase();
@@ -568,7 +663,22 @@ export default function RustyPlumDailySalesDashboard() {
                         key={store.idNum}
                         id={`store-${store.idNum}`}
                         type="checkbox"
-                        label={store.label}
+                        label={
+                          <span className="d-inline-flex align-items-center gap-2">
+                            <span>{store.label}</span>
+                            <Badge
+                              bg={
+                                (storeCompDraftById[store.idNum] ?? store.comp)
+                                  ? "primary"
+                                  : "secondary"
+                              }
+                            >
+                              {(storeCompDraftById[store.idNum] ?? store.comp)
+                                ? "Comp"
+                                : "Non-Comp"}
+                            </Badge>
+                          </span>
+                        }
                         checked={selectedStoreSet.has(store.idNum)}
                         onChange={() => toggleStore(store.idNum)}
                         disabled={settingsLoading}
@@ -581,6 +691,72 @@ export default function RustyPlumDailySalesDashboard() {
               <div className="text-muted fs-13 mt-2">
                 Effective run set: {effectiveStoreIds.length} store
                 {effectiveStoreIds.length === 1 ? "" : "s"}.
+              </div>
+            </div>
+
+            <div className="col-12">
+              <Form.Label>Comp Store Classification</Form.Label>
+              <div
+                className="border rounded p-2"
+                style={{ maxHeight: 240, overflowY: "auto" }}
+              >
+                {storesLoading || settingsLoading ? (
+                  <div className="text-muted fs-13">
+                    <Spinner animation="border" size="sm" className="me-2" />
+                    Loading stores...
+                  </div>
+                ) : stores.length === 0 ? (
+                  <div className="text-muted fs-13">
+                    No Rusty stores available.
+                  </div>
+                ) : (
+                  stores.map((store) => (
+                    <Form.Check
+                      key={`store-comp-${store.idNum}`}
+                      id={`store-comp-${store.idNum}`}
+                      type="switch"
+                      label={store.label}
+                      checked={storeCompDraftById[store.idNum] ?? store.comp}
+                      onChange={() => toggleStoreComp(store.idNum)}
+                      disabled={storeCompSaving}
+                      className="mb-1"
+                    />
+                  ))
+                )}
+              </div>
+              <div className="d-flex align-items-center gap-2 mt-2">
+                <Button
+                  size="sm"
+                  variant="outline-primary"
+                  disabled={
+                    storeCompSaving ||
+                    storesLoading ||
+                    settingsLoading ||
+                    stores.length === 0 ||
+                    !hasStoreCompChanges
+                  }
+                  onClick={() => void saveStoreComp()}
+                >
+                  {storeCompSaving ? (
+                    <>
+                      <Spinner animation="border" size="sm" className="me-2" />
+                      Saving Comp Flags...
+                    </>
+                  ) : (
+                    "Save Comp Flags"
+                  )}
+                </Button>
+                {storeCompMessage ? (
+                  <span
+                    className={
+                      storeCompMessage.toLowerCase().startsWith("failed")
+                        ? "text-danger fs-13"
+                        : "text-success fs-13"
+                    }
+                  >
+                    {storeCompMessage}
+                  </span>
+                ) : null}
               </div>
             </div>
 
@@ -829,71 +1005,47 @@ export default function RustyPlumDailySalesDashboard() {
             </Card.Header>
             <Card.Body>
               <div className="mb-2 text-muted fs-13">
-                busi_date: <strong>{result.busiDate || busiDate}</strong>
+                Business date: <strong>{result.busiDate || busiDate}</strong>
+                {result.reportType ? (
+                  <span className="ms-3">
+                    Source: <Badge bg="info">{result.reportType}</Badge>
+                  </span>
+                ) : null}
               </div>
               <div className="table-responsive">
                 <Table bordered hover size="sm" className="mb-0">
                   <thead>
                     <tr>
-                      <th>store_id</th>
-                      <th>ssPK</th>
-                      <th>net_sales</th>
-                      <th>gross_sales</th>
-                      <th>status_code</th>
-                      <th>host_used</th>
+                      <th>Store ID</th>
+                      <th>Net Sales</th>
+                      <th>Gross Sales</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
                   <tbody>
                     {result.stores.map((row) => (
                       <tr key={`${row.ssPK}-${row.store_id}`}>
                         <td>{displayValue(row.store_id)}</td>
-                        <td>{displayValue(row.ssPK)}</td>
                         <td>{displayValue(row.net_sales)}</td>
                         <td>{displayValue(row.gross_sales)}</td>
-                        <td>{displayValue(row.status_code)}</td>
-                        <td>{displayValue(row.host_used)}</td>
+                        <td>
+                          <Badge
+                            bg={
+                              String(row.status_code) === "200"
+                                ? "success"
+                                : String(row.status_code) === "no_data"
+                                  ? "secondary"
+                                  : "warning"
+                            }
+                          >
+                            {displayValue(row.status_code)}
+                          </Badge>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </Table>
               </div>
-            </Card.Body>
-          </Card>
-
-          <Card className="custom-card mt-3">
-            <Card.Header>
-              <Card.Title className="mb-0">Plum Session Cookies</Card.Title>
-            </Card.Header>
-            <Card.Body>
-              <Form.Group controlId="plumCookieRaw">
-                <Form.Label className="mb-1">Cookie Header</Form.Label>
-                <Form.Control
-                  as="textarea"
-                  rows={5}
-                  readOnly
-                  value={result.rawCookiesText || ""}
-                />
-              </Form.Group>
-
-              <Form.Group controlId="plumCookieJson" className="mt-3">
-                <Form.Label className="mb-1">cookies.json</Form.Label>
-                <Form.Control
-                  as="textarea"
-                  rows={8}
-                  readOnly
-                  value={JSON.stringify(result.cookies ?? {}, null, 2)}
-                />
-              </Form.Group>
-
-              <Form.Group controlId="plumHeaderJson" className="mt-3">
-                <Form.Label className="mb-1">headers.json</Form.Label>
-                <Form.Control
-                  as="textarea"
-                  rows={4}
-                  readOnly
-                  value={JSON.stringify(result.headers ?? {}, null, 2)}
-                />
-              </Form.Group>
             </Card.Body>
           </Card>
         </>

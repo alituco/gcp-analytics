@@ -389,6 +389,7 @@ export async function buildDailyFlashData(
       storeMetaByKey.get(storeId.trim()) ??
       storeMetaByKey.get(normalizeStoreKey(storeId)) ??
       storeMetaByKey.get(String(sid));
+    const isComp = meta?.comp ?? true;
     const storeName = meta?.storeName;
     const franchiseeName = meta?.franchiseeName;
     const storeDisplayLabel = buildStoreDisplayLabel(
@@ -400,6 +401,7 @@ export async function buildDailyFlashData(
     return {
       storeId,
       storeIdNum: sid,
+      comp: isComp,
       storeName,
       franchiseeName,
       storeDisplayLabel,

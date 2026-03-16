@@ -1,3 +1,34 @@
+neondb=> \d 
+                          List of relations
+ Schema |               Name                |   Type   |    Owner     
+--------+-----------------------------------+----------+--------------
+ public | brands                            | table    | neondb_owner
+ public | daily_store_metrics               | table    | neondb_owner
+ public | fiscal_periods                    | table    | neondb_owner
+ public | franchisee_store_access           | table    | neondb_owner
+ public | franchisees                       | table    | neondb_owner
+ public | franchisees_id_seq                | sequence | neondb_owner
+ public | hourly_store_metrics              | table    | neondb_owner
+ public | plum_daily_store_sales            | table    | neondb_owner
+ public | plum_daily_store_sales_id_seq     | sequence | neondb_owner
+ public | plum_ingestion_configs            | table    | neondb_owner
+ public | plum_ingestion_configs_id_seq     | sequence | neondb_owner
+ public | plum_ingestion_runs               | table    | neondb_owner
+ public | plum_ingestion_runs_id_seq        | sequence | neondb_owner
+ public | report_delivery_config_stores     | table    | neondb_owner
+ public | report_delivery_configs           | table    | neondb_owner
+ public | report_delivery_configs_id_seq    | sequence | neondb_owner
+ public | report_delivery_recipients        | table    | neondb_owner
+ public | report_delivery_recipients_id_seq | sequence | neondb_owner
+ public | report_delivery_runs              | table    | neondb_owner
+ public | report_delivery_runs_id_seq       | sequence | neondb_owner
+ public | report_delivery_selected_stores   | table    | neondb_owner
+ public | stores                            | table    | neondb_owner
+ public | stores_id_seq                     | sequence | neondb_owner
+ public | users                             | table    | neondb_owner
+ public | users_id_seq                      | sequence | neondb_owner
+(25 rows)
+
 neondb=> \d brands
                           Table "public.brands"
     Column    |           Type           | Collation | Nullable | Default 
@@ -11,6 +42,9 @@ Indexes:
     "brands_pkey" PRIMARY KEY, btree (brand_key)
 Referenced by:
     TABLE "fiscal_periods" CONSTRAINT "fiscal_periods_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
+    TABLE "plum_daily_store_sales" CONSTRAINT "plum_daily_store_sales_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
+    TABLE "plum_ingestion_configs" CONSTRAINT "plum_ingestion_configs_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
+    TABLE "plum_ingestion_runs" CONSTRAINT "plum_ingestion_runs_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
     TABLE "report_delivery_configs" CONSTRAINT "report_delivery_configs_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
     TABLE "stores" CONSTRAINT "stores_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
 
@@ -113,6 +147,96 @@ Indexes:
     "hourly_store_metrics_hour_idx" btree (brand, hour DESC)
     "hourly_store_metrics_store_hour_idx" btree (brand, store_name, hour DESC)
 
+neondb=> \d plum_
+plum_daily_store_sales                 plum_ingestion_configs                 plum_ingestion_runs_brand_created_idx 
+plum_daily_store_sales_brand_day_idx   plum_ingestion_configs_brand_idx       plum_ingestion_runs_brand_target_idx  
+plum_daily_store_sales_id_seq          plum_ingestion_configs_brand_key_key   plum_ingestion_runs_id_seq            
+plum_daily_store_sales_pkey            plum_ingestion_configs_id_seq          plum_ingestion_runs_pkey              
+plum_daily_store_sales_store_day_idx   plum_ingestion_configs_pkey            plum_ingestion_runs_status_created_idx
+plum_daily_store_sales_uq              plum_ingestion_runs                   
+neondb=> \d plum_daily_store_sales
+                                        Table "public.plum_daily_store_sales"
+    Column     |           Type           | Collation | Nullable |                      Default                       
+---------------+--------------------------+-----------+----------+----------------------------------------------------
+ id            | bigint                   |           | not null | nextval('plum_daily_store_sales_id_seq'::regclass)
+ brand_key     | text                     |           | not null | 
+ store_id      | bigint                   |           | not null | 
+ business_date | date                     |           | not null | 
+ trans_count   | integer                  |           | not null | 
+ net_sales     | numeric(14,2)            |           | not null | 
+ gross_sales   | numeric(14,2)            |           | not null | 
+ tax           | numeric(14,2)            |           | not null | 
+ scraped_at    | timestamp with time zone |           | not null | now()
+ created_at    | timestamp with time zone |           | not null | now()
+ updated_at    | timestamp with time zone |           | not null | now()
+Indexes:
+    "plum_daily_store_sales_pkey" PRIMARY KEY, btree (id)
+    "plum_daily_store_sales_brand_day_idx" btree (brand_key, business_date DESC)
+    "plum_daily_store_sales_store_day_idx" btree (store_id, business_date DESC)
+    "plum_daily_store_sales_uq" UNIQUE CONSTRAINT, btree (brand_key, store_id, business_date)
+Check constraints:
+    "plum_daily_store_sales_business_date_check" CHECK (business_date >= '2025-01-01'::date)
+    "plum_daily_store_sales_gross_sales_check" CHECK (gross_sales >= 0::numeric)
+    "plum_daily_store_sales_net_sales_check" CHECK (net_sales >= 0::numeric)
+    "plum_daily_store_sales_tax_check" CHECK (tax >= 0::numeric)
+    "plum_daily_store_sales_trans_count_check" CHECK (trans_count >= 0)
+Foreign-key constraints:
+    "plum_daily_store_sales_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
+    "plum_daily_store_sales_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE RESTRICT
+
+neondb=> \d plum_ingestion_configs
+                                           Table "public.plum_ingestion_configs"
+       Column        |           Type           | Collation | Nullable |                      Default                       
+---------------------+--------------------------+-----------+----------+----------------------------------------------------
+ id                  | bigint                   |           | not null | nextval('plum_ingestion_configs_id_seq'::regclass)
+ brand_key           | text                     |           | not null | 
+ enabled             | boolean                  |           | not null | false
+ schedule_time_local | text                     |           | not null | '03:30'::text
+ schedule_timezone   | text                     |           | not null | 'America/Phoenix'::text
+ created_by_user_id  | bigint                   |           |          | 
+ updated_by_user_id  | bigint                   |           |          | 
+ created_at          | timestamp with time zone |           | not null | now()
+ updated_at          | timestamp with time zone |           | not null | now()
+Indexes:
+    "plum_ingestion_configs_pkey" PRIMARY KEY, btree (id)
+    "plum_ingestion_configs_brand_idx" btree (brand_key)
+    "plum_ingestion_configs_brand_key_key" UNIQUE CONSTRAINT, btree (brand_key)
+Check constraints:
+    "plum_ingestion_configs_time_format_chk" CHECK (schedule_time_local ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text)
+Foreign-key constraints:
+    "plum_ingestion_configs_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
+    "plum_ingestion_configs_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    "plum_ingestion_configs_updated_by_user_id_fkey" FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+
+neondb=> \d plum_ingestion_runs
+                                            Table "public.plum_ingestion_runs"
+        Column        |           Type           | Collation | Nullable |                     Default                     
+----------------------+--------------------------+-----------+----------+-------------------------------------------------
+ id                   | bigint                   |           | not null | nextval('plum_ingestion_runs_id_seq'::regclass)
+ brand_key            | text                     |           | not null | 
+ trigger_type         | text                     |           | not null | 
+ target_busi_date     | date                     |           | not null | 
+ status               | text                     |           | not null | 'pending'::text
+ requested_by_user_id | bigint                   |           |          | 
+ started_at           | timestamp with time zone |           |          | 
+ finished_at          | timestamp with time zone |           |          | 
+ rows_attempted       | integer                  |           | not null | 0
+ rows_upserted        | integer                  |           | not null | 0
+ rows_failed          | integer                  |           | not null | 0
+ error_text           | text                     |           |          | 
+ created_at           | timestamp with time zone |           | not null | now()
+Indexes:
+    "plum_ingestion_runs_pkey" PRIMARY KEY, btree (id)
+    "plum_ingestion_runs_brand_created_idx" btree (brand_key, created_at DESC)
+    "plum_ingestion_runs_brand_target_idx" btree (brand_key, target_busi_date DESC)
+    "plum_ingestion_runs_status_created_idx" btree (status, created_at DESC)
+Check constraints:
+    "plum_ingestion_runs_status_check" CHECK (status = ANY (ARRAY['pending'::text, 'running'::text, 'succeeded'::text, 'failed'::text]))
+    "plum_ingestion_runs_trigger_type_check" CHECK (trigger_type = ANY (ARRAY['manual'::text, 'scheduled'::text]))
+Foreign-key constraints:
+    "plum_ingestion_runs_brand_key_fkey" FOREIGN KEY (brand_key) REFERENCES brands(brand_key) ON DELETE RESTRICT
+    "plum_ingestion_runs_requested_by_user_id_fkey" FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+
 neondb=> \d report_delivery_config_stores
               Table "public.report_delivery_config_stores"
    Column   |           Type           | Collation | Nullable | Default 
@@ -134,7 +258,7 @@ neondb=> \d report_delivery_configs
  id                  | bigint                   |           | not null | nextval('report_delivery_configs_id_seq'::regclass)
  brand_key           | text                     |           | not null | 
  report_key          | text                     |           | not null | 
- store_mode          | text                     |           | not null | 'exclude'::text
+ store_mode          | text                     |           | not null | 'include'::text
  schedule_enabled    | boolean                  |           | not null | false
  schedule_cron       | text                     |           |          | 
  schedule_timezone   | text                     |           | not null | 'America/Phoenix'::text
@@ -176,6 +300,10 @@ Indexes:
 Foreign-key constraints:
     "report_delivery_recipients_config_id_fkey" FOREIGN KEY (config_id) REFERENCES report_delivery_configs(id) ON DELETE CASCADE
 
+neondb=> \d report_delivery_r
+report_delivery_recipients              report_delivery_recipients_pkey         report_delivery_runs_id_seq            
+report_delivery_recipients_cfg_email_uq report_delivery_runs                    report_delivery_runs_pkey              
+report_delivery_recipients_id_seq       report_delivery_runs_cfg_created_idx    report_delivery_runs_status_created_idx
 neondb=> \d report_delivery_runs
                                             Table "public.report_delivery_runs"
         Column        |           Type           | Collation | Nullable |                     Default                      
@@ -242,6 +370,7 @@ Referenced by:
     TABLE "serving.fact_store_day" CONSTRAINT "fact_store_day_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id)
     TABLE "serving.fact_store_hour" CONSTRAINT "fact_store_hour_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id)
     TABLE "franchisee_store_access" CONSTRAINT "franchisee_store_access_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
+    TABLE "plum_daily_store_sales" CONSTRAINT "plum_daily_store_sales_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE RESTRICT
     TABLE "report_delivery_config_stores" CONSTRAINT "report_delivery_config_stores_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
     TABLE "serving.store_comp_day" CONSTRAINT "store_comp_day_store_id_fkey" FOREIGN KEY (store_id) REFERENCES stores(id)
 
@@ -266,6 +395,9 @@ Foreign-key constraints:
     "users_franchisee_id_fkey" FOREIGN KEY (franchisee_id) REFERENCES franchisees(id) ON DELETE SET NULL
 Referenced by:
     TABLE "franchisee_store_access" CONSTRAINT "franchisee_store_access_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    TABLE "plum_ingestion_configs" CONSTRAINT "plum_ingestion_configs_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    TABLE "plum_ingestion_configs" CONSTRAINT "plum_ingestion_configs_updated_by_user_id_fkey" FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    TABLE "plum_ingestion_runs" CONSTRAINT "plum_ingestion_runs_requested_by_user_id_fkey" FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE SET NULL
     TABLE "report_delivery_configs" CONSTRAINT "report_delivery_configs_created_by_user_id_fkey" FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
     TABLE "report_delivery_configs" CONSTRAINT "report_delivery_configs_updated_by_user_id_fkey" FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
     TABLE "report_delivery_runs" CONSTRAINT "report_delivery_runs_requested_by_user_id_fkey" FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE SET NULL

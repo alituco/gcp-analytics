@@ -7,6 +7,7 @@ export type DbStore = {
   display_name: string;
   owner_franchisee_id: number;
   is_active: boolean;
+  comp: boolean;
 };
 
 /**
@@ -19,7 +20,7 @@ export async function getUserAccessibleStores(
 ): Promise<DbStore[]> {
   const { rows } = await pool.query(
     `
-    SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, s.is_active
+    SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, s.is_active, s.comp
     FROM stores s
     WHERE s.owner_franchisee_id = $1 
       AND s.brand_key = $2 
@@ -27,7 +28,7 @@ export async function getUserAccessibleStores(
 
     UNION
 
-    SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, s.is_active
+    SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, s.is_active, s.comp
     FROM franchisee_store_access fsa
     JOIN stores s ON s.id = fsa.store_id
     WHERE fsa.franchisee_id = $1
@@ -40,6 +41,39 @@ export async function getUserAccessibleStores(
   );
 
   return rows;
+}
+
+export async function updateStoreCompFlags(input: {
+  brandKey: string;
+  updates: Array<{ storeId: number; comp: boolean }>;
+}): Promise<number> {
+  if (input.updates.length === 0) return 0;
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    let updatedCount = 0;
+    for (const update of input.updates) {
+      const result = await client.query(
+        `
+          UPDATE stores
+          SET comp = $3,
+              updated_at = now()
+          WHERE id = $1
+            AND brand_key = $2
+        `,
+        [update.storeId, input.brandKey, update.comp],
+      );
+      updatedCount += result.rowCount ?? 0;
+    }
+    await client.query("COMMIT");
+    return updatedCount;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export type DbBrandStoreDisplayName = {
