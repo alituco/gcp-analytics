@@ -1,10 +1,12 @@
 {
-  "logoutUrl": "https%3A%2F%2Fgrowthsso.altametrics.com%2Fhwsso%2F%23%2Flogin",
-  "chatGrpPK": "null",
-  "_clsk": "3jh579%5E1773659709347%5E1%5E1%5Ez.clarity.ms%2Fcollect",
-  "JSESSIONID": "281EF9401075CA5E6CBB78FED10EBBEA",
   "userAppLang": "%7B%22langCode%22%3A%22en%22%2C%22icon%22%3A%22i18n%2Fflag%2Fus.png%22%2C%22name%22%3A%22English%22%7D",
-  "_clck": "11rsuo1%5E2%5Eg4e%5E0%5E2263",
+  "isSplashPageEnabledOnLogin": "true",
+  "JSESSIONID": "72FA8BE9DE2D3FD5CDFE3ED2C2BE2C7A",
+  "loggingEnabled": "false",
   "cookiepal-consent": "consentid:fzKdFcQaHM9PpBJDsuLsO0oTRSqCvehf,consent:no,action:,necessary:yes,functional:no,analytics:no,performance:no,advertisement:no,other:no,excluded:no",
-  "selectedApp": "null"
+  "_clsk": "3jh579%5E1773659709347%5E1%5E1%5Ez.clarity.ms%2Fcollect",
+  "logoutUrl": "https%3A%2F%2Fplumpos.com%2F",
+  "chatGrpPK": "null",
+  "selectedApp": "null",
+  "_clck": "11rsuo1%5E2%5Eg4e%5E0%5E2263"
 }

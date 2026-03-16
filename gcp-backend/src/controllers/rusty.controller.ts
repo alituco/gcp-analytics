@@ -486,9 +486,8 @@ export async function runPlumDailyFlashReport(req: Request, res: Response) {
 /**
  * POST /rusty/plum/daily-flash-pdf
  *
- * Generates a hybrid Daily Flash PDF:
- * - current week days + WTD sales from plum_daily_store_sales DB table
- * - LY / PTD / QTD / YTD from serving-layer Daily Flash service
+ * Generates a Plum-only Daily Flash PDF (all metrics sourced from
+ * plum_daily_store_sales).
  */
 export async function runPlumDailyFlashPdf(req: Request, res: Response) {
   const body = (req.body || {}) as {
@@ -694,7 +693,7 @@ export async function putPlumStoreComp(req: Request, res: Response) {
 /**
  * POST /rusty/plum/manual-send
  *
- * Generates Plum-hybrid daily flash PDF and emails configured recipients.
+ * Generates Plum-only daily flash PDF and emails configured recipients.
  */
 export async function sendPlumManualReport(req: Request, res: Response) {
   const body = (req.body || {}) as { asOf?: unknown; storeIds?: unknown };
