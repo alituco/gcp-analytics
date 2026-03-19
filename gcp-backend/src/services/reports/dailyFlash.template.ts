@@ -103,10 +103,10 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
     });
   y += 14;
 
-  // ── Section 1: Summary ──────────────────────────────────────────────────
-  y = drawSectionLabel(doc, "SYSTEM SUMMARY", y);
+  // ── Section 1: Comp Summary ─────────────────────────────────────────────
+  y = drawSectionLabel(doc, "COMP SUMMARY", y);
   y = drawSummaryHeader(doc, data.dayHeaders, y);
-  for (const row of data.summary) {
+  for (const row of data.compSummary) {
     const bg =
       row.label === "Corporate"
         ? CORP_BG
@@ -119,10 +119,10 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
 
   y += 8;
 
-  // ── Section 1b: Comp Summary ────────────────────────────────────────────
-  y = drawSectionLabel(doc, "COMP SUMMARY", y);
+  // ── Section 1b: System Summary ──────────────────────────────────────────
+  y = drawSectionLabel(doc, "SYSTEM SUMMARY", y);
   y = drawSummaryHeader(doc, data.dayHeaders, y);
-  for (const row of data.compSummary) {
+  for (const row of data.summary) {
     const bg =
       row.label === "Corporate"
         ? CORP_BG
