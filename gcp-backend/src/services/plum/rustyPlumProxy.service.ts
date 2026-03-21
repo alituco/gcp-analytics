@@ -11,6 +11,9 @@ export type PlumStoreNetSales = {
   url_used: string;
   net_sales: string;
   gross_sales: string;
+  tax?: string;
+  trans_count?: string;
+  source?: "plum_pos" | "altametrics";
   net_sales_source_field: string;
 };
 
@@ -53,6 +56,13 @@ function ensureStoreRows(value: unknown): PlumStoreNetSales[] {
       url_used: String(rec.url_used ?? ""),
       net_sales: String(rec.net_sales ?? ""),
       gross_sales: String(rec.gross_sales ?? ""),
+      tax:
+        rec.tax === undefined || rec.tax === null ? undefined : String(rec.tax),
+      trans_count:
+        rec.trans_count === undefined || rec.trans_count === null
+          ? undefined
+          : String(rec.trans_count),
+      source: rec.source === "altametrics" ? "altametrics" : "plum_pos",
       net_sales_source_field: String(rec.net_sales_source_field ?? ""),
     };
   });

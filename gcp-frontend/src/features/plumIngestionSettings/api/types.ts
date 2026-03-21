@@ -25,6 +25,7 @@ export type PlumIngestionRun = {
   triggerType: PlumIngestionRunTrigger;
   targetBusiDate: string;
   status: PlumIngestionRunStatus;
+  sourceUsed: "plum_pos" | "altametrics";
   rowsAttempted: number;
   rowsUpserted: number;
   rowsFailed: number;

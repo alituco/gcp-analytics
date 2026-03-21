@@ -15,11 +15,14 @@ export type DbPlumIngestionRunStatus =
   | "succeeded"
   | "failed";
 
+export type DbPlumIngestionRunSource = "plum_pos" | "altametrics";
+
 export type DbPlumIngestionRun = {
   id: number;
   trigger_type: "manual" | "scheduled";
   target_busi_date: string;
   status: DbPlumIngestionRunStatus;
+  source_used: DbPlumIngestionRunSource;
   rows_attempted: number;
   rows_upserted: number;
   rows_failed: number;
@@ -126,6 +129,7 @@ export async function listPlumIngestionRuns(
         r.trigger_type,
         r.target_busi_date::text AS target_busi_date,
         r.status,
+        r.source_used,
         r.rows_attempted,
         r.rows_upserted,
         r.rows_failed,
@@ -161,14 +165,16 @@ export async function createPlumIngestionRun(input: {
           trigger_type,
           target_busi_date,
           status,
+          source_used,
           requested_by_user_id
         )
-        VALUES ($1, $2, $3::date, 'pending', $4)
+        VALUES ($1, $2, $3::date, 'pending', 'plum_pos', $4)
         RETURNING
           id,
           trigger_type,
           target_busi_date::text AS target_busi_date,
           status,
+          source_used,
           rows_attempted,
           rows_upserted,
           rows_failed,
@@ -183,6 +189,7 @@ export async function createPlumIngestionRun(input: {
         i.trigger_type,
         i.target_busi_date,
         i.status,
+        i.source_used,
         i.rows_attempted,
         i.rows_upserted,
         i.rows_failed,
@@ -254,18 +261,26 @@ export async function markPlumIngestionRunSucceeded(
     rowsUpserted: number;
     rowsFailed: number;
   },
+  sourceUsed?: DbPlumIngestionRunSource,
 ): Promise<void> {
   await pool.query(
     `
       UPDATE plum_ingestion_runs
       SET status         = 'succeeded',
+          source_used    = COALESCE($5, source_used),
           rows_attempted = $2,
           rows_upserted  = $3,
           rows_failed    = $4,
           finished_at    = now()
       WHERE id = $1
     `,
-    [runId, counts.rowsAttempted, counts.rowsUpserted, counts.rowsFailed],
+    [
+      runId,
+      counts.rowsAttempted,
+      counts.rowsUpserted,
+      counts.rowsFailed,
+      sourceUsed ?? null,
+    ],
   );
 }
 
@@ -361,6 +376,7 @@ export async function upsertPlumDailyStoreSales(
     tax: string;
     scrapedAt: Date;
     noData: boolean;
+    source: "plum_pos" | "altametrics";
   }>,
 ): Promise<number> {
   if (rows.length === 0) return 0;
@@ -372,7 +388,7 @@ export async function upsertPlumDailyStoreSales(
 
   for (const r of rows) {
     placeholders.push(
-      `($${idx}, $${idx + 1}, $${idx + 2}::date, $${idx + 3}, $${idx + 4}::numeric, $${idx + 5}::numeric, $${idx + 6}::numeric, $${idx + 7}::timestamptz, $${idx + 8})`,
+      `($${idx}, $${idx + 1}, $${idx + 2}::date, $${idx + 3}, $${idx + 4}::numeric, $${idx + 5}::numeric, $${idx + 6}::numeric, $${idx + 7}::timestamptz, $${idx + 8}, $${idx + 9})`,
     );
     values.push(
       r.brandKey,
@@ -384,14 +400,15 @@ export async function upsertPlumDailyStoreSales(
       r.tax,
       r.scrapedAt,
       r.noData,
+      r.source,
     );
-    idx += 9;
+    idx += 10;
   }
 
   const sql = `
     INSERT INTO plum_daily_store_sales
       (brand_key, store_id, business_date, trans_count,
-       net_sales, gross_sales, tax, scraped_at, no_data)
+       net_sales, gross_sales, tax, scraped_at, no_data, source)
     VALUES ${placeholders.join(",\n           ")}
     ON CONFLICT (brand_key, store_id, business_date)
     DO UPDATE SET
@@ -401,6 +418,7 @@ export async function upsertPlumDailyStoreSales(
       tax         = EXCLUDED.tax,
       scraped_at  = EXCLUDED.scraped_at,
       no_data     = EXCLUDED.no_data,
+      source      = EXCLUDED.source,
       updated_at  = now()
     WHERE plum_daily_store_sales.no_data = true
        OR EXCLUDED.no_data = false
@@ -422,6 +440,7 @@ export type DbPlumDailySalesRow = {
   tax: string;
   trans_count: number;
   no_data: boolean;
+  source: "plum_pos" | "altametrics";
   scraped_at: Date;
 };
 
@@ -462,6 +481,7 @@ export async function getPlumDailySalesForDates(
       p.tax::text           AS tax,
       p.trans_count,
       p.no_data,
+      p.source,
       p.scraped_at
     FROM plum_daily_store_sales p
     JOIN stores s ON s.id = p.store_id

@@ -23,6 +23,7 @@ import {
   runRustyPlumDailyFlashReport,
   type PlumSessionPayload,
 } from "../plum/rustyPlumProxy.service";
+import { runRustyPlumAltametricsDailyFlashReport } from "../plum/rustyPlumAltametricsIngestionTest.service";
 
 const BRAND_KEY = "rusty_taco";
 
@@ -36,6 +37,7 @@ type StoreUpsertRow = {
   tax: string;
   scrapedAt: Date;
   noData: boolean;
+  source: "plum_pos" | "altametrics";
 };
 
 /**
@@ -49,6 +51,82 @@ function parseMoney(raw: string | undefined | null): string {
   const n = Number(cleaned);
   if (!Number.isFinite(n) || n < 0) return "0.00";
   return n.toFixed(2);
+}
+
+function parseTransCount(raw: string | undefined | null): number {
+  if (!raw) return 0;
+  const cleaned = raw.replace(/[,$]/g, "").trim();
+  if (!cleaned) return 0;
+  const n = Number(cleaned);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.round(n);
+}
+
+type BuildRowsResult = {
+  rows: StoreUpsertRow[];
+  failedStores: string[];
+};
+
+async function buildUpsertRowsFromPayload(input: {
+  payload: PlumSessionPayload;
+  targetBusiDate: string;
+  scrapedAt: Date;
+  source: "plum_pos" | "altametrics";
+}): Promise<BuildRowsResult> {
+  const stores = input.payload.stores;
+  const storeKeys = [...new Set(stores.map((s) => s.store_id).filter(Boolean))];
+  const storeKeyToDbId = await lookupStoreIdsByKey(BRAND_KEY, storeKeys);
+
+  const rows: StoreUpsertRow[] = [];
+  const failedStores: string[] = [];
+
+  for (const store of stores) {
+    const statusCode = String(store.status_code || "").trim();
+    const storeKey = store.store_id;
+    const dbStoreId = storeKeyToDbId.get(storeKey);
+
+    if (!dbStoreId) {
+      failedStores.push(`${storeKey}:no_db_store`);
+      continue;
+    }
+
+    if (statusCode === "401") {
+      failedStores.push(`${storeKey}:auth_401`);
+      continue;
+    }
+
+    if (statusCode !== "200" && statusCode !== "no_data") {
+      failedStores.push(`${storeKey}:http_${statusCode || "unknown"}`);
+      continue;
+    }
+
+    const netSales = parseMoney(store.net_sales);
+    const grossSales = parseMoney(store.gross_sales);
+    const tax = parseMoney(store.tax);
+    const transCount = parseTransCount(store.trans_count);
+
+    const isNoData =
+      statusCode === "no_data" ||
+      (netSales === "0.00" &&
+        grossSales === "0.00" &&
+        tax === "0.00" &&
+        transCount === 0);
+
+    rows.push({
+      brandKey: BRAND_KEY,
+      storeId: dbStoreId,
+      businessDate: input.targetBusiDate,
+      transCount,
+      netSales,
+      grossSales,
+      tax,
+      scrapedAt: input.scrapedAt,
+      noData: isNoData,
+      source: input.source,
+    });
+  }
+
+  return { rows, failedStores };
 }
 
 /**
@@ -69,88 +147,83 @@ export async function executePlumIngestion(
       `[plum-ingestion] run=${runId} started for date=${targetBusiDate}`,
     );
 
-    // ── 2. Call the Python host-service (handles 401 retry + Selenium) ──
-    let payload: PlumSessionPayload;
+    // ── 2. Primary fetch: Plum weekly host-service ──
+    let payload: PlumSessionPayload | null = null;
+    let payloadSource: "plum_pos" | "altametrics" = "plum_pos";
+    let primaryDetail = "";
     try {
       payload = await runRustyPlumDailyFlashReport(targetBusiDate);
     } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
-      console.error(`[plum-ingestion] run=${runId} scrape failed: ${detail}`);
-      await markPlumIngestionRunFailed(runId, `Scrape failed: ${detail}`);
-      return;
+      primaryDetail = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[plum-ingestion] run=${runId} primary scrape failed: ${primaryDetail}`,
+      );
     }
 
-    const stores = payload.stores;
-    if (!stores || stores.length === 0) {
-      await markPlumIngestionRunFailed(runId, "Scrape returned 0 store rows", {
-        rowsAttempted: 0,
-        rowsUpserted: 0,
-        rowsFailed: 0,
+    let primaryRows: BuildRowsResult = { rows: [], failedStores: [] };
+    if (payload && payload.stores && payload.stores.length > 0) {
+      primaryRows = await buildUpsertRowsFromPayload({
+        payload,
+        targetBusiDate,
+        scrapedAt: now,
+        source: "plum_pos",
       });
+    } else if (!primaryDetail) {
+      primaryDetail = "primary scrape returned 0 store rows";
+    }
+
+    let activeRows = primaryRows;
+    if (activeRows.rows.length === 0) {
+      console.warn(
+        `[plum-ingestion] run=${runId} primary source had no usable rows; trying Altametrics fallback`,
+      );
+      try {
+        payload = await runRustyPlumAltametricsDailyFlashReport({
+          busiDate: targetBusiDate,
+        });
+        payloadSource = "altametrics";
+        activeRows = await buildUpsertRowsFromPayload({
+          payload,
+          targetBusiDate,
+          scrapedAt: now,
+          source: "altametrics",
+        });
+      } catch (err) {
+        const fallbackDetail = err instanceof Error ? err.message : String(err);
+        const combined = [
+          primaryDetail || "primary source failed",
+          `fallback failed: ${fallbackDetail}`,
+        ].join(" | ");
+        await markPlumIngestionRunFailed(
+          runId,
+          `Scrape failed: ${combined}`.slice(0, 2000),
+        );
+        return;
+      }
+    }
+
+    if (activeRows.rows.length === 0) {
+      const combined = [
+        primaryDetail || "primary source failed",
+        "fallback returned 0 usable rows",
+      ].join(" | ");
+      await markPlumIngestionRunFailed(
+        runId,
+        `Scrape failed: ${combined}`.slice(0, 2000),
+      );
       return;
     }
 
-    counts.rowsAttempted = stores.length;
+    const finalStoresCount = payload?.stores?.length ?? activeRows.rows.length;
+    counts.rowsAttempted = finalStoresCount;
+    counts.rowsFailed = activeRows.failedStores.length;
     console.log(
-      `[plum-ingestion] run=${runId} scraped ${stores.length} store rows`,
+      `[plum-ingestion] run=${runId} source=${payloadSource} scraped=${finalStoresCount} usable=${activeRows.rows.length}`,
     );
 
-    // ── 3. Look up store_key → stores.id ──
-    const storeKeys = [
-      ...new Set(stores.map((s) => s.store_id).filter(Boolean)),
-    ];
-    const storeKeyToDbId = await lookupStoreIdsByKey(BRAND_KEY, storeKeys);
-
-    // ── 4. Build upsert rows ──
-    const upsertRows: StoreUpsertRow[] = [];
-    const failedStores: string[] = [];
-
-    for (const store of stores) {
-      const statusCode = String(store.status_code || "").trim();
-      const storeKey = store.store_id;
-      const dbStoreId = storeKeyToDbId.get(storeKey);
-
-      if (!dbStoreId) {
-        // Store not in our DB — skip
-        failedStores.push(`${storeKey}:no_db_store`);
-        continue;
-      }
-
-      if (statusCode === "401") {
-        failedStores.push(`${storeKey}:auth_401`);
-        continue;
-      }
-
-      if (statusCode !== "200") {
-        failedStores.push(`${storeKey}:http_${statusCode}`);
-        continue;
-      }
-
-      const netSales = parseMoney(store.net_sales);
-      const grossSales = parseMoney(store.gross_sales);
-
-      // The host-service CSV doesn't include tax/transCount separately.
-      // They come as 0 — that's fine for now, the main value is net_sales/gross_sales.
-      const isNoData = netSales === "0.00" && grossSales === "0.00";
-
-      upsertRows.push({
-        brandKey: BRAND_KEY,
-        storeId: dbStoreId,
-        businessDate: targetBusiDate,
-        transCount: 0,
-        netSales,
-        grossSales,
-        tax: "0.00",
-        scrapedAt: now,
-        noData: isNoData,
-      });
-    }
-
-    counts.rowsFailed = failedStores.length;
-
-    if (failedStores.length > 0) {
+    if (activeRows.failedStores.length > 0) {
       console.log(
-        `[plum-ingestion] run=${runId} ${failedStores.length} stores skipped: ${failedStores.slice(0, 10).join(", ")}`,
+        `[plum-ingestion] run=${runId} ${activeRows.failedStores.length} stores skipped: ${activeRows.failedStores.slice(0, 10).join(", ")}`,
       );
     }
 
@@ -158,8 +231,8 @@ export async function executePlumIngestion(
     const BATCH_SIZE = 50;
     let totalUpserted = 0;
 
-    for (let i = 0; i < upsertRows.length; i += BATCH_SIZE) {
-      const batch = upsertRows.slice(i, i + BATCH_SIZE);
+    for (let i = 0; i < activeRows.rows.length; i += BATCH_SIZE) {
+      const batch = activeRows.rows.slice(i, i + BATCH_SIZE);
       const batchUpserted = await upsertPlumDailyStoreSales(batch);
       totalUpserted += batchUpserted;
 
@@ -171,7 +244,7 @@ export async function executePlumIngestion(
     counts.rowsUpserted = totalUpserted;
 
     // ── 6. Mark as succeeded ──
-    await markPlumIngestionRunSucceeded(runId, counts);
+    await markPlumIngestionRunSucceeded(runId, counts, payloadSource);
     console.log(
       `[plum-ingestion] run=${runId} DONE — attempted=${counts.rowsAttempted} upserted=${counts.rowsUpserted} failed=${counts.rowsFailed}`,
     );

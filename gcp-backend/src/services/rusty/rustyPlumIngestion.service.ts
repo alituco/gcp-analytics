@@ -32,6 +32,7 @@ export type RustyPlumIngestionRun = {
   triggerType: "manual" | "scheduled";
   targetBusiDate: string;
   status: "pending" | "running" | "succeeded" | "failed";
+  sourceUsed: "plum_pos" | "altametrics";
   rowsAttempted: number;
   rowsUpserted: number;
   rowsFailed: number;
@@ -118,6 +119,7 @@ function mapRun(row: DbPlumIngestionRun): RustyPlumIngestionRun {
     triggerType: row.trigger_type,
     targetBusiDate: row.target_busi_date,
     status: row.status,
+    sourceUsed: row.source_used,
     rowsAttempted: row.rows_attempted,
     rowsUpserted: row.rows_upserted,
     rowsFailed: row.rows_failed,

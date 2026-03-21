@@ -207,5 +207,7 @@ where fsa.franchisee_id = $1
 For Plum daily ingestion tables (config/runs/fact), run:
 
 - `docs/db/migrations/2026-03-16_plum_ingestion.sql`
+- `docs/db/migrations/2026-03-21_plum_daily_store_sales_source.sql`
+- `docs/db/migrations/2026-03-21_plum_ingestion_runs_source_used.sql`
 
 ---

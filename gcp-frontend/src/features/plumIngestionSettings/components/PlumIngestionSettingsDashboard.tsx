@@ -34,6 +34,12 @@ function runStatusVariant(
   return "secondary";
 }
 
+function sourceVariant(source: string): "primary" | "info" | "secondary" {
+  if (source === "altametrics") return "info";
+  if (source === "plum_pos") return "primary";
+  return "secondary";
+}
+
 function formatTimestamp(value: string | null): string {
   if (!value) return "-";
   const d = new Date(value);
@@ -186,6 +192,7 @@ export default function PlumIngestionSettingsDashboard() {
                   <th>Trigger</th>
                   <th>Target Date</th>
                   <th>Status</th>
+                  <th>Source</th>
                   <th>Rows Attempted</th>
                   <th>Rows Upserted</th>
                   <th>Rows Failed</th>
@@ -197,7 +204,7 @@ export default function PlumIngestionSettingsDashboard() {
               <tbody>
                 {runs.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="text-center text-muted">
+                    <td colSpan={11} className="text-center text-muted">
                       {runsLoading ? "Loading runs..." : "No runs yet."}
                     </td>
                   </tr>
@@ -233,6 +240,11 @@ export default function PlumIngestionSettingsDashboard() {
                             ) : (
                               run.status
                             )}
+                          </Badge>
+                        </td>
+                        <td>
+                          <Badge bg={sourceVariant(run.sourceUsed)}>
+                            {run.sourceUsed}
                           </Badge>
                         </td>
                         <td>{run.rowsAttempted}</td>
