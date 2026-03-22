@@ -17,6 +17,23 @@ export type DbPlumIngestionRunStatus =
 
 export type DbPlumIngestionRunSource = "plum_pos" | "altametrics";
 
+export type DbPlumIngestionRunFailedRow = {
+  storeKey: string;
+  reason: string;
+};
+
+export type DbPlumIngestionRunUpsertedRow = {
+  storeId: number;
+  storeKey: string;
+  businessDate: string;
+  transCount: number;
+  netSales: string;
+  grossSales: string;
+  tax: string;
+  noData: boolean;
+  source: DbPlumIngestionRunSource;
+};
+
 export type DbPlumIngestionRun = {
   id: number;
   trigger_type: "manual" | "scheduled";
@@ -26,12 +43,156 @@ export type DbPlumIngestionRun = {
   rows_attempted: number;
   rows_upserted: number;
   rows_failed: number;
+  failed_rows: DbPlumIngestionRunFailedRow[];
+  upserted_rows: DbPlumIngestionRunUpsertedRow[];
   error_text: string | null;
   requested_by_email: string | null;
   created_at: Date;
   started_at: Date | null;
   finished_at: Date | null;
 };
+
+type DbPlumIngestionRunQueryRow = Omit<
+  DbPlumIngestionRun,
+  "source_used" | "failed_rows" | "upserted_rows"
+> & {
+  source_used: string | null;
+  failed_rows: unknown;
+  upserted_rows: unknown;
+};
+
+type PlumIngestionRunsColumnPresence = {
+  sourceUsed: boolean;
+  failedRows: boolean;
+  upsertedRows: boolean;
+};
+
+let plumIngestionRunsColumnPresence: PlumIngestionRunsColumnPresence | null =
+  null;
+let plumIngestionRunsColumnPresenceLoadedAt = 0;
+
+function normalizeRunSource(value: unknown): DbPlumIngestionRunSource {
+  return value === "altametrics" ? "altametrics" : "plum_pos";
+}
+
+function normalizeRunFailedRows(value: unknown): DbPlumIngestionRunFailedRow[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((row) => {
+      if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+      const rec = row as Record<string, unknown>;
+      const rawStoreKey = rec.storeKey ?? rec.store_key;
+      const rawReason = rec.reason;
+      const storeKey =
+        typeof rawStoreKey === "string" ? rawStoreKey.trim() : "";
+      const reason = typeof rawReason === "string" ? rawReason.trim() : "";
+      if (!storeKey || !reason) return null;
+      return { storeKey, reason };
+    })
+    .filter((row): row is DbPlumIngestionRunFailedRow => row !== null);
+}
+
+function normalizeRunUpsertedRows(
+  value: unknown,
+): DbPlumIngestionRunUpsertedRow[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((row) => {
+      if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+      const rec = row as Record<string, unknown>;
+      const storeIdRaw = rec.storeId ?? rec.store_id;
+      const businessDateRaw = rec.businessDate ?? rec.business_date;
+      const transCountRaw = rec.transCount ?? rec.trans_count;
+      const netSalesRaw = rec.netSales ?? rec.net_sales;
+      const grossSalesRaw = rec.grossSales ?? rec.gross_sales;
+      const taxRaw = rec.tax;
+      const noDataRaw = rec.noData ?? rec.no_data;
+      const sourceRaw = rec.source;
+      const storeKeyRaw = rec.storeKey ?? rec.store_key;
+
+      const storeId =
+        typeof storeIdRaw === "number"
+          ? storeIdRaw
+          : typeof storeIdRaw === "string"
+            ? Number.parseInt(storeIdRaw, 10)
+            : NaN;
+      const transCount =
+        typeof transCountRaw === "number"
+          ? transCountRaw
+          : typeof transCountRaw === "string"
+            ? Number.parseInt(transCountRaw, 10)
+            : NaN;
+      const businessDate =
+        typeof businessDateRaw === "string" ? businessDateRaw.trim() : "";
+      const netSales = typeof netSalesRaw === "string" ? netSalesRaw : "0.00";
+      const grossSales =
+        typeof grossSalesRaw === "string" ? grossSalesRaw : "0.00";
+      const tax = typeof taxRaw === "string" ? taxRaw : "0.00";
+      const noData = noDataRaw === true;
+      const storeKey =
+        typeof storeKeyRaw === "string" ? storeKeyRaw.trim() : "";
+
+      if (!Number.isFinite(storeId) || storeId <= 0) return null;
+      if (!businessDate) return null;
+      if (!Number.isFinite(transCount) || transCount < 0) return null;
+      if (!storeKey) return null;
+
+      return {
+        storeId: Math.trunc(storeId),
+        storeKey,
+        businessDate,
+        transCount: Math.trunc(transCount),
+        netSales,
+        grossSales,
+        tax,
+        noData,
+        source: normalizeRunSource(sourceRaw),
+      };
+    })
+    .filter((row): row is DbPlumIngestionRunUpsertedRow => row !== null);
+}
+
+function mapIngestionRunRow(
+  row: DbPlumIngestionRunQueryRow,
+): DbPlumIngestionRun {
+  return {
+    ...row,
+    source_used: normalizeRunSource(row.source_used),
+    failed_rows: normalizeRunFailedRows(row.failed_rows),
+    upserted_rows: normalizeRunUpsertedRows(row.upserted_rows),
+  };
+}
+
+async function getPlumIngestionRunsColumnPresence(): Promise<PlumIngestionRunsColumnPresence> {
+  if (
+    plumIngestionRunsColumnPresence &&
+    Date.now() - plumIngestionRunsColumnPresenceLoadedAt < 60_000
+  ) {
+    return plumIngestionRunsColumnPresence;
+  }
+
+  const names = ["source_used", "failed_rows", "upserted_rows"];
+  const { rows } = await pool.query<{ column_name: string }>(
+    `
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'plum_ingestion_runs'
+        AND column_name = ANY($1::text[])
+    `,
+    [names],
+  );
+
+  const found = new Set(rows.map((r) => r.column_name));
+  plumIngestionRunsColumnPresence = {
+    sourceUsed: found.has("source_used"),
+    failedRows: found.has("failed_rows"),
+    upsertedRows: found.has("upserted_rows"),
+  };
+  plumIngestionRunsColumnPresenceLoadedAt = Date.now();
+
+  return plumIngestionRunsColumnPresence;
+}
 
 export async function getPlumIngestionConfig(
   brandKey: string,
@@ -121,18 +282,30 @@ export async function listPlumIngestionRuns(
   limit: number,
 ): Promise<DbPlumIngestionRun[]> {
   const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+  const columns = await getPlumIngestionRunsColumnPresence();
+  const sourceUsedSql = columns.sourceUsed
+    ? "r.source_used"
+    : "'plum_pos'::text AS source_used";
+  const failedRowsSql = columns.failedRows
+    ? "COALESCE(r.failed_rows, '[]'::jsonb) AS failed_rows"
+    : "'[]'::jsonb AS failed_rows";
+  const upsertedRowsSql = columns.upsertedRows
+    ? "COALESCE(r.upserted_rows, '[]'::jsonb) AS upserted_rows"
+    : "'[]'::jsonb AS upserted_rows";
 
-  const { rows } = await pool.query<DbPlumIngestionRun>(
+  const { rows } = await pool.query<DbPlumIngestionRunQueryRow>(
     `
       SELECT
         r.id,
         r.trigger_type,
         r.target_busi_date::text AS target_busi_date,
         r.status,
-        r.source_used,
+        ${sourceUsedSql},
         r.rows_attempted,
         r.rows_upserted,
         r.rows_failed,
+        ${failedRowsSql},
+        ${upsertedRowsSql},
         r.error_text,
         u.email AS requested_by_email,
         r.created_at,
@@ -148,7 +321,7 @@ export async function listPlumIngestionRuns(
     [brandKey, safeLimit],
   );
 
-  return rows;
+  return rows.map(mapIngestionRunRow);
 }
 
 export async function createPlumIngestionRun(input: {
@@ -157,27 +330,51 @@ export async function createPlumIngestionRun(input: {
   targetBusiDate: string;
   requestedByUserId: number | null;
 }): Promise<DbPlumIngestionRun> {
-  const { rows } = await pool.query<DbPlumIngestionRun>(
+  const columns = await getPlumIngestionRunsColumnPresence();
+  const insertColumns = [
+    "brand_key",
+    "trigger_type",
+    "target_busi_date",
+    "status",
+    ...(columns.sourceUsed ? ["source_used"] : []),
+    "requested_by_user_id",
+  ];
+  const insertValues = [
+    "$1",
+    "$2",
+    "$3::date",
+    "'pending'",
+    ...(columns.sourceUsed ? ["'plum_pos'"] : []),
+    "$4",
+  ];
+  const sourceUsedSql = columns.sourceUsed
+    ? "source_used"
+    : "'plum_pos'::text AS source_used";
+  const failedRowsSql = columns.failedRows
+    ? "COALESCE(failed_rows, '[]'::jsonb) AS failed_rows"
+    : "'[]'::jsonb AS failed_rows";
+  const upsertedRowsSql = columns.upsertedRows
+    ? "COALESCE(upserted_rows, '[]'::jsonb) AS upserted_rows"
+    : "'[]'::jsonb AS upserted_rows";
+
+  const { rows } = await pool.query<DbPlumIngestionRunQueryRow>(
     `
       WITH inserted AS (
         INSERT INTO plum_ingestion_runs (
-          brand_key,
-          trigger_type,
-          target_busi_date,
-          status,
-          source_used,
-          requested_by_user_id
+          ${insertColumns.join(",\n          ")}
         )
-        VALUES ($1, $2, $3::date, 'pending', 'plum_pos', $4)
+        VALUES (${insertValues.join(", ")})
         RETURNING
           id,
           trigger_type,
           target_busi_date::text AS target_busi_date,
           status,
-          source_used,
+          ${sourceUsedSql},
           rows_attempted,
           rows_upserted,
           rows_failed,
+          ${failedRowsSql},
+          ${upsertedRowsSql},
           error_text,
           requested_by_user_id,
           created_at,
@@ -193,6 +390,8 @@ export async function createPlumIngestionRun(input: {
         i.rows_attempted,
         i.rows_upserted,
         i.rows_failed,
+        i.failed_rows,
+        i.upserted_rows,
         i.error_text,
         u.email AS requested_by_email,
         i.created_at,
@@ -214,7 +413,7 @@ export async function createPlumIngestionRun(input: {
   if (!run) {
     throw new Error("failed to create plum ingestion run");
   }
-  return run;
+  return mapIngestionRunRow(run);
 }
 
 /** Mark a run as "running" with started_at = now(). */
@@ -262,25 +461,58 @@ export async function markPlumIngestionRunSucceeded(
     rowsFailed: number;
   },
   sourceUsed?: DbPlumIngestionRunSource,
+  details?: {
+    failedRows?: DbPlumIngestionRunFailedRow[];
+    upsertedRows?: DbPlumIngestionRunUpsertedRow[];
+  },
 ): Promise<void> {
+  const columns = await getPlumIngestionRunsColumnPresence();
+  const sets = [
+    "status         = 'succeeded'",
+    "rows_attempted = $2",
+    "rows_upserted  = $3",
+    "rows_failed    = $4",
+    "finished_at    = now()",
+  ];
+  const values: unknown[] = [
+    runId,
+    counts.rowsAttempted,
+    counts.rowsUpserted,
+    counts.rowsFailed,
+  ];
+
+  if (columns.sourceUsed) {
+    values.push(sourceUsed ?? null);
+    sets.splice(
+      1,
+      0,
+      `source_used    = COALESCE($${values.length}, source_used)`,
+    );
+  }
+  if (columns.failedRows) {
+    values.push(
+      details?.failedRows ? JSON.stringify(details.failedRows) : null,
+    );
+    sets.push(
+      `failed_rows    = COALESCE($${values.length}::jsonb, failed_rows)`,
+    );
+  }
+  if (columns.upsertedRows) {
+    values.push(
+      details?.upsertedRows ? JSON.stringify(details.upsertedRows) : null,
+    );
+    sets.push(
+      `upserted_rows  = COALESCE($${values.length}::jsonb, upserted_rows)`,
+    );
+  }
+
   await pool.query(
     `
       UPDATE plum_ingestion_runs
-      SET status         = 'succeeded',
-          source_used    = COALESCE($5, source_used),
-          rows_attempted = $2,
-          rows_upserted  = $3,
-          rows_failed    = $4,
-          finished_at    = now()
+      SET ${sets.join(",\n          ")}
       WHERE id = $1
     `,
-    [
-      runId,
-      counts.rowsAttempted,
-      counts.rowsUpserted,
-      counts.rowsFailed,
-      sourceUsed ?? null,
-    ],
+    values,
   );
 }
 
@@ -293,25 +525,52 @@ export async function markPlumIngestionRunFailed(
     rowsUpserted: number;
     rowsFailed: number;
   },
+  details?: {
+    failedRows?: DbPlumIngestionRunFailedRow[];
+    upsertedRows?: DbPlumIngestionRunUpsertedRow[];
+  },
 ): Promise<void> {
+  const columns = await getPlumIngestionRunsColumnPresence();
+  const sets = [
+    "status         = 'failed'",
+    "error_text     = $2",
+    "rows_attempted = COALESCE($3, rows_attempted)",
+    "rows_upserted  = COALESCE($4, rows_upserted)",
+    "rows_failed    = COALESCE($5, rows_failed)",
+    "finished_at    = now()",
+  ];
+  const values: unknown[] = [
+    runId,
+    errorText.slice(0, 2000),
+    counts?.rowsAttempted ?? null,
+    counts?.rowsUpserted ?? null,
+    counts?.rowsFailed ?? null,
+  ];
+
+  if (columns.failedRows) {
+    values.push(
+      details?.failedRows ? JSON.stringify(details.failedRows) : null,
+    );
+    sets.push(
+      `failed_rows    = COALESCE($${values.length}::jsonb, failed_rows)`,
+    );
+  }
+  if (columns.upsertedRows) {
+    values.push(
+      details?.upsertedRows ? JSON.stringify(details.upsertedRows) : null,
+    );
+    sets.push(
+      `upserted_rows  = COALESCE($${values.length}::jsonb, upserted_rows)`,
+    );
+  }
+
   await pool.query(
     `
       UPDATE plum_ingestion_runs
-      SET status         = 'failed',
-          error_text     = $2,
-          rows_attempted = COALESCE($3, rows_attempted),
-          rows_upserted  = COALESCE($4, rows_upserted),
-          rows_failed    = COALESCE($5, rows_failed),
-          finished_at    = now()
+      SET ${sets.join(",\n          ")}
       WHERE id = $1
     `,
-    [
-      runId,
-      errorText.slice(0, 2000),
-      counts?.rowsAttempted ?? null,
-      counts?.rowsUpserted ?? null,
-      counts?.rowsFailed ?? null,
-    ],
+    values,
   );
 }
 
@@ -363,8 +622,19 @@ export async function lookupStoreIdsByKey(
 
 /**
  * Upsert a batch of rows into plum_daily_store_sales.
- * Returns the number of rows actually inserted/updated.
+ * Returns the rows that were actually inserted/updated.
  */
+export type DbPlumDailySalesUpsertedRow = {
+  store_id: number;
+  business_date: string;
+  trans_count: number;
+  net_sales: string;
+  gross_sales: string;
+  tax: string;
+  no_data: boolean;
+  source: "plum_pos" | "altametrics";
+};
+
 export async function upsertPlumDailyStoreSales(
   rows: Array<{
     brandKey: string;
@@ -378,8 +648,8 @@ export async function upsertPlumDailyStoreSales(
     noData: boolean;
     source: "plum_pos" | "altametrics";
   }>,
-): Promise<number> {
-  if (rows.length === 0) return 0;
+): Promise<DbPlumDailySalesUpsertedRow[]> {
+  if (rows.length === 0) return [];
 
   // Build a VALUES clause for batch upsert
   const values: unknown[] = [];
@@ -422,10 +692,19 @@ export async function upsertPlumDailyStoreSales(
       updated_at  = now()
     WHERE plum_daily_store_sales.no_data = true
        OR EXCLUDED.no_data = false
+    RETURNING
+      store_id,
+      business_date::text AS business_date,
+      trans_count,
+      net_sales::text     AS net_sales,
+      gross_sales::text   AS gross_sales,
+      tax::text           AS tax,
+      no_data,
+      source
   `;
 
-  const result = await pool.query(sql, values);
-  return result.rowCount ?? 0;
+  const result = await pool.query<DbPlumDailySalesUpsertedRow>(sql, values);
+  return result.rows;
 }
 
 /**

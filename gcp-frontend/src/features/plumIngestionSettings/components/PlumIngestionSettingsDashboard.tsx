@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Form,
+  Modal,
   ProgressBar,
   Spinner,
   Table,
@@ -12,7 +13,10 @@ import {
 
 import Seo from "@/shared/layouts-components/seo/seo";
 
-import type { PlumIngestionSettingsPutBody } from "../api/types";
+import type {
+  PlumIngestionRun,
+  PlumIngestionSettingsPutBody,
+} from "../api/types";
 import { usePlumIngestionSettings } from "../hooks/usePlumIngestionSettings";
 
 const US_TIMEZONE_OPTIONS = [
@@ -47,6 +51,19 @@ function formatTimestamp(value: string | null): string {
   return d.toLocaleString();
 }
 
+function formatMoney(value: string): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return value;
+  return n.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatFailureReason(value: string): string {
+  return value.replace(/_/g, " ");
+}
+
 function getYesterdayYmd(): string {
   const now = new Date();
   now.setDate(now.getDate() - 1);
@@ -79,6 +96,7 @@ export default function PlumIngestionSettingsDashboard() {
   const [targetDate, setTargetDate] = useState<string>(getYesterdayYmd());
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [manualMessage, setManualMessage] = useState<string | null>(null);
+  const [selectedRun, setSelectedRun] = useState<PlumIngestionRun | null>(null);
 
   useEffect(() => {
     setDraftSettings({
@@ -94,6 +112,16 @@ export default function PlumIngestionSettingsDashboard() {
         (tz) => tz.value === draftSettings.scheduleTimezone,
       ),
     [draftSettings.scheduleTimezone],
+  );
+  const selectedFailedRows = useMemo(
+    () =>
+      Array.isArray(selectedRun?.failedRows) ? selectedRun.failedRows : [],
+    [selectedRun],
+  );
+  const selectedUpsertedRows = useMemo(
+    () =>
+      Array.isArray(selectedRun?.upsertedRows) ? selectedRun.upsertedRows : [],
+    [selectedRun],
   );
 
   async function onSaveSettings() {
@@ -199,12 +227,13 @@ export default function PlumIngestionSettingsDashboard() {
                   <th>Started</th>
                   <th>Finished</th>
                   <th>Progress / Error</th>
+                  <th>View</th>
                 </tr>
               </thead>
               <tbody>
                 {runs.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="text-center text-muted">
+                    <td colSpan={12} className="text-center text-muted">
                       {runsLoading ? "Loading runs..." : "No runs yet."}
                     </td>
                   </tr>
@@ -277,6 +306,15 @@ export default function PlumIngestionSettingsDashboard() {
                             "-"
                           )}
                         </td>
+                        <td className="text-nowrap">
+                          <Button
+                            size="sm"
+                            variant="outline-secondary"
+                            onClick={() => setSelectedRun(run)}
+                          >
+                            View more
+                          </Button>
+                        </td>
                       </tr>
                     );
                   })
@@ -286,6 +324,118 @@ export default function PlumIngestionSettingsDashboard() {
           </div>
         </Card.Body>
       </Card>
+
+      <Modal
+        show={selectedRun !== null}
+        onHide={() => setSelectedRun(null)}
+        size="xl"
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title>
+            Run Details
+            {selectedRun ? ` #${selectedRun.id}` : ""}
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {selectedRun ? (
+            <>
+              <div className="mb-3">
+                <div className="d-flex flex-wrap gap-2">
+                  <Badge bg={runStatusVariant(selectedRun.status)}>
+                    {selectedRun.status}
+                  </Badge>
+                  <Badge bg={sourceVariant(selectedRun.sourceUsed)}>
+                    {selectedRun.sourceUsed}
+                  </Badge>
+                  <Badge bg="secondary">
+                    target {selectedRun.targetBusiDate}
+                  </Badge>
+                  <Badge bg="dark">attempted {selectedRun.rowsAttempted}</Badge>
+                  <Badge bg="success">
+                    upserted {selectedRun.rowsUpserted}
+                  </Badge>
+                  <Badge bg="danger">failed {selectedRun.rowsFailed}</Badge>
+                </div>
+              </div>
+
+              <h6 className="mb-2">Failed Rows (Store IDs)</h6>
+              {selectedFailedRows.length === 0 ? (
+                <div className="text-muted mb-3">No failed rows.</div>
+              ) : (
+                <div className="table-responsive mb-3">
+                  <Table bordered hover size="sm" className="mb-0">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Store ID</th>
+                        <th>Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedFailedRows.map((row, idx) => (
+                        <tr key={`${row.storeKey}-${row.reason}-${idx}`}>
+                          <td>{idx + 1}</td>
+                          <td>{row.storeKey}</td>
+                          <td>{formatFailureReason(row.reason)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </div>
+              )}
+
+              <h6 className="mb-2">Upserted Rows</h6>
+              {selectedUpsertedRows.length === 0 ? (
+                <div className="text-muted">No rows were upserted.</div>
+              ) : (
+                <div className="table-responsive">
+                  <Table bordered hover size="sm" className="mb-0">
+                    <thead>
+                      <tr>
+                        <th>Store ID</th>
+                        <th>Store Key</th>
+                        <th>Business Date</th>
+                        <th>Transactions</th>
+                        <th>Net Sales</th>
+                        <th>Gross Sales</th>
+                        <th>Tax</th>
+                        <th>No Data</th>
+                        <th>Source</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedUpsertedRows.map((row, idx) => (
+                        <tr
+                          key={`${selectedRun.id}-${row.storeId}-${row.businessDate}-${idx}`}
+                        >
+                          <td>{row.storeId}</td>
+                          <td>{row.storeKey}</td>
+                          <td>{row.businessDate}</td>
+                          <td>{row.transCount}</td>
+                          <td>{formatMoney(row.netSales)}</td>
+                          <td>{formatMoney(row.grossSales)}</td>
+                          <td>{formatMoney(row.tax)}</td>
+                          <td>
+                            <Badge bg={row.noData ? "secondary" : "success"}>
+                              {row.noData ? "yes" : "no"}
+                            </Badge>
+                          </td>
+                          <td>
+                            <Badge bg={sourceVariant(row.source)}>
+                              {row.source}
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </div>
+              )}
+            </>
+          ) : null}
+        </Modal.Body>
+      </Modal>
 
       <Card className="custom-card mt-3">
         <Card.Header className="d-flex align-items-center justify-content-between">

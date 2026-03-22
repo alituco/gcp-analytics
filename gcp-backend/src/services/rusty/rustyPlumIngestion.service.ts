@@ -36,6 +36,21 @@ export type RustyPlumIngestionRun = {
   rowsAttempted: number;
   rowsUpserted: number;
   rowsFailed: number;
+  failedRows: Array<{
+    storeKey: string;
+    reason: string;
+  }>;
+  upsertedRows: Array<{
+    storeId: number;
+    storeKey: string;
+    businessDate: string;
+    transCount: number;
+    netSales: string;
+    grossSales: string;
+    tax: string;
+    noData: boolean;
+    source: "plum_pos" | "altametrics";
+  }>;
   errorText: string | null;
   requestedByEmail: string | null;
   createdAt: string;
@@ -123,6 +138,8 @@ function mapRun(row: DbPlumIngestionRun): RustyPlumIngestionRun {
     rowsAttempted: row.rows_attempted,
     rowsUpserted: row.rows_upserted,
     rowsFailed: row.rows_failed,
+    failedRows: row.failed_rows,
+    upsertedRows: row.upserted_rows,
     errorText: row.error_text,
     requestedByEmail: row.requested_by_email,
     createdAt: row.created_at.toISOString(),

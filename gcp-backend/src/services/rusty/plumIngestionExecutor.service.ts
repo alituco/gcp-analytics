@@ -12,6 +12,8 @@
  */
 
 import {
+  type DbPlumIngestionRunFailedRow,
+  type DbPlumIngestionRunUpsertedRow,
   lookupStoreIdsByKey,
   markPlumIngestionRunFailed,
   markPlumIngestionRunRunning,
@@ -29,6 +31,7 @@ const BRAND_KEY = "rusty_taco";
 
 type StoreUpsertRow = {
   brandKey: string;
+  storeKey: string;
   storeId: number;
   businessDate: string;
   transCount: number;
@@ -62,9 +65,17 @@ function parseTransCount(raw: string | undefined | null): number {
   return Math.round(n);
 }
 
+function normalizeStoreKey(raw: string | undefined | null): string {
+  const text = String(raw ?? "").trim();
+  if (!text) return "";
+  const digits = text.replace(/\D/g, "");
+  if (!digits) return text;
+  return String(Number.parseInt(digits, 10));
+}
+
 type BuildRowsResult = {
   rows: StoreUpsertRow[];
-  failedStores: string[];
+  failedStores: DbPlumIngestionRunFailedRow[];
 };
 
 async function buildUpsertRowsFromPayload(input: {
@@ -74,29 +85,40 @@ async function buildUpsertRowsFromPayload(input: {
   source: "plum_pos" | "altametrics";
 }): Promise<BuildRowsResult> {
   const stores = input.payload.stores;
-  const storeKeys = [...new Set(stores.map((s) => s.store_id).filter(Boolean))];
+  const storeKeys = [
+    ...new Set(
+      stores.map((s) => normalizeStoreKey(s.store_id)).filter(Boolean),
+    ),
+  ];
   const storeKeyToDbId = await lookupStoreIdsByKey(BRAND_KEY, storeKeys);
 
   const rows: StoreUpsertRow[] = [];
-  const failedStores: string[] = [];
+  const failedStores: DbPlumIngestionRunFailedRow[] = [];
 
   for (const store of stores) {
     const statusCode = String(store.status_code || "").trim();
-    const storeKey = store.store_id;
+    const storeKey = normalizeStoreKey(store.store_id);
+    if (!storeKey) {
+      failedStores.push({ storeKey: "unknown", reason: "missing_store_key" });
+      continue;
+    }
     const dbStoreId = storeKeyToDbId.get(storeKey);
 
     if (!dbStoreId) {
-      failedStores.push(`${storeKey}:no_db_store`);
+      failedStores.push({ storeKey, reason: "no_db_store" });
       continue;
     }
 
     if (statusCode === "401") {
-      failedStores.push(`${storeKey}:auth_401`);
+      failedStores.push({ storeKey, reason: "auth_401" });
       continue;
     }
 
     if (statusCode !== "200" && statusCode !== "no_data") {
-      failedStores.push(`${storeKey}:http_${statusCode || "unknown"}`);
+      failedStores.push({
+        storeKey,
+        reason: `http_${statusCode || "unknown"}`,
+      });
       continue;
     }
 
@@ -114,6 +136,7 @@ async function buildUpsertRowsFromPayload(input: {
 
     rows.push({
       brandKey: BRAND_KEY,
+      storeKey,
       storeId: dbStoreId,
       businessDate: input.targetBusiDate,
       transCount,
@@ -139,6 +162,8 @@ export async function executePlumIngestion(
 ): Promise<void> {
   const now = new Date();
   const counts = { rowsAttempted: 0, rowsUpserted: 0, rowsFailed: 0 };
+  let failedRowsForRun: DbPlumIngestionRunFailedRow[] = [];
+  const upsertedRowsForRun: DbPlumIngestionRunUpsertedRow[] = [];
 
   try {
     // ── 1. Mark as running ──
@@ -217,13 +242,17 @@ export async function executePlumIngestion(
     const finalStoresCount = payload?.stores?.length ?? activeRows.rows.length;
     counts.rowsAttempted = finalStoresCount;
     counts.rowsFailed = activeRows.failedStores.length;
+    failedRowsForRun = activeRows.failedStores;
     console.log(
       `[plum-ingestion] run=${runId} source=${payloadSource} scraped=${finalStoresCount} usable=${activeRows.rows.length}`,
     );
 
     if (activeRows.failedStores.length > 0) {
       console.log(
-        `[plum-ingestion] run=${runId} ${activeRows.failedStores.length} stores skipped: ${activeRows.failedStores.slice(0, 10).join(", ")}`,
+        `[plum-ingestion] run=${runId} ${activeRows.failedStores.length} stores skipped: ${activeRows.failedStores
+          .slice(0, 10)
+          .map((row) => `${row.storeKey}:${row.reason}`)
+          .join(", ")}`,
       );
     }
 
@@ -234,7 +263,26 @@ export async function executePlumIngestion(
     for (let i = 0; i < activeRows.rows.length; i += BATCH_SIZE) {
       const batch = activeRows.rows.slice(i, i + BATCH_SIZE);
       const batchUpserted = await upsertPlumDailyStoreSales(batch);
-      totalUpserted += batchUpserted;
+      totalUpserted += batchUpserted.length;
+      const inputByKey = new Map(
+        batch.map((row) => [`${row.storeId}|${row.businessDate}`, row]),
+      );
+
+      for (const row of batchUpserted) {
+        const inputKey = `${row.store_id}|${row.business_date}`;
+        const inputRow = inputByKey.get(inputKey);
+        upsertedRowsForRun.push({
+          storeId: row.store_id,
+          storeKey: inputRow?.storeKey ?? String(row.store_id),
+          businessDate: row.business_date,
+          transCount: row.trans_count,
+          netSales: row.net_sales,
+          grossSales: row.gross_sales,
+          tax: row.tax,
+          noData: row.no_data,
+          source: row.source,
+        });
+      }
 
       // Update progress in DB so the frontend can poll
       counts.rowsUpserted = totalUpserted;
@@ -244,18 +292,20 @@ export async function executePlumIngestion(
     counts.rowsUpserted = totalUpserted;
 
     // ── 6. Mark as succeeded ──
-    await markPlumIngestionRunSucceeded(runId, counts, payloadSource);
+    await markPlumIngestionRunSucceeded(runId, counts, payloadSource, {
+      failedRows: failedRowsForRun,
+      upsertedRows: upsertedRowsForRun,
+    });
     console.log(
       `[plum-ingestion] run=${runId} DONE — attempted=${counts.rowsAttempted} upserted=${counts.rowsUpserted} failed=${counts.rowsFailed}`,
     );
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     console.error(`[plum-ingestion] run=${runId} unexpected error: ${detail}`);
-    await markPlumIngestionRunFailed(
-      runId,
-      detail.slice(0, 2000),
-      counts,
-    ).catch((e) =>
+    await markPlumIngestionRunFailed(runId, detail.slice(0, 2000), counts, {
+      failedRows: failedRowsForRun,
+      upsertedRows: upsertedRowsForRun,
+    }).catch((e) =>
       console.error(`[plum-ingestion] run=${runId} failed to mark failed:`, e),
     );
   }
