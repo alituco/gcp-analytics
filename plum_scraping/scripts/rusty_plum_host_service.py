@@ -341,6 +341,8 @@ def _run_daily_sales_fetch(
                         "url_used": row.get("url_used", ""),
                         "net_sales": row.get("net_sales", ""),
                         "gross_sales": row.get("gross_sales", ""),
+                        "tax": row.get("tax", ""),
+                        "trans_count": row.get("trans_count", ""),
                         "net_sales_source_field": row.get(
                             "net_sales_source_field", ""
                         ),

@@ -25,9 +25,25 @@ export type PlumIngestionRun = {
   triggerType: PlumIngestionRunTrigger;
   targetBusiDate: string;
   status: PlumIngestionRunStatus;
+  sourceUsed: "plum_pos" | "altametrics";
   rowsAttempted: number;
   rowsUpserted: number;
   rowsFailed: number;
+  failedRows: Array<{
+    storeKey: string;
+    reason: string;
+  }>;
+  upsertedRows: Array<{
+    storeId: number;
+    storeKey: string;
+    businessDate: string;
+    transCount: number;
+    netSales: string;
+    grossSales: string;
+    tax: string;
+    noData: boolean;
+    source: "plum_pos" | "altametrics";
+  }>;
   errorText: string | null;
   requestedByEmail: string | null;
   createdAt: string;
