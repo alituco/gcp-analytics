@@ -152,6 +152,31 @@ def normalize_money(v: Any) -> Optional[float]:
     return None
 
 
+def normalize_count(v: Any) -> Optional[int]:
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return max(v, 0)
+    if isinstance(v, float):
+        if not (v == v):  # NaN check
+            return None
+        return max(int(round(v)), 0)
+    if isinstance(v, str):
+        s = v.strip().replace(",", "")
+        if not s:
+            return None
+        try:
+            n = float(s)
+        except ValueError:
+            return None
+        if not (n == n):  # NaN check
+            return None
+        return max(int(round(n)), 0)
+    return None
+
+
 def _iter_dict_nodes(node: Any) -> Iterator[Dict[str, Any]]:
     if isinstance(node, dict):
         yield node
@@ -283,6 +308,31 @@ def extract_net_sales(payload: Dict[str, Any], busi_date: str) -> Tuple[Optional
     return None, "no_net_field", normalize_money(row.get("grossSales"))
 
 
+def extract_tax_and_trans_count(
+    payload: Dict[str, Any],
+    busi_date: str,
+) -> Tuple[Optional[float], Optional[int]]:
+    row = extract_day_row(payload, busi_date)
+    if not row:
+        return None, None
+
+    tax_value: Optional[float] = None
+    for key in ("taxes", "tax", "revTax", "taxAmount", "totalTax"):
+        if key in row:
+            tax_value = normalize_money(row.get(key))
+            if tax_value is not None:
+                break
+
+    trans_count: Optional[int] = None
+    for key in ("transCount", "trans_count", "guestCount", "guest_count"):
+        if key in row:
+            trans_count = normalize_count(row.get(key))
+            if trans_count is not None:
+                break
+
+    return tax_value, trans_count
+
+
 def day_row_debug_fields(payload: Dict[str, Any], busi_date: str) -> Dict[str, Any]:
     row = extract_day_row(payload, busi_date)
     if not row:
@@ -301,6 +351,12 @@ def day_row_debug_fields(payload: Dict[str, Any], busi_date: str) -> Dict[str, A
         "gross_sales",
         "grossSale",
         "grossAmount",
+        "taxes",
+        "tax",
+        "revTax",
+        "transCount",
+        "trans_count",
+        "guestCount",
     )
     out: Dict[str, Any] = {}
     for key in keys:
@@ -862,6 +918,7 @@ def main() -> None:
                     parsed = {}
 
                 net_sales, net_source_field, gross_sales = extract_net_sales(parsed, ns.busi_date)
+                tax, trans_count = extract_tax_and_trans_count(parsed, ns.busi_date)
                 meta_row = sspk_meta.get(store_id, {})
                 row = {
                     "ssPK": store_id,
@@ -874,6 +931,8 @@ def main() -> None:
                     "url_used": url,
                     "net_sales": net_sales,
                     "gross_sales": gross_sales,
+                    "tax": tax,
+                    "trans_count": trans_count,
                     "net_sales_source_field": net_source_field,
                 }
                 best_row = row

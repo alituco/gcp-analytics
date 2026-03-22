@@ -32,9 +32,25 @@ export type RustyPlumIngestionRun = {
   triggerType: "manual" | "scheduled";
   targetBusiDate: string;
   status: "pending" | "running" | "succeeded" | "failed";
+  sourceUsed: "plum_pos" | "altametrics";
   rowsAttempted: number;
   rowsUpserted: number;
   rowsFailed: number;
+  failedRows: Array<{
+    storeKey: string;
+    reason: string;
+  }>;
+  upsertedRows: Array<{
+    storeId: number;
+    storeKey: string;
+    businessDate: string;
+    transCount: number;
+    netSales: string;
+    grossSales: string;
+    tax: string;
+    noData: boolean;
+    source: "plum_pos" | "altametrics";
+  }>;
   errorText: string | null;
   requestedByEmail: string | null;
   createdAt: string;
@@ -118,9 +134,12 @@ function mapRun(row: DbPlumIngestionRun): RustyPlumIngestionRun {
     triggerType: row.trigger_type,
     targetBusiDate: row.target_busi_date,
     status: row.status,
+    sourceUsed: row.source_used,
     rowsAttempted: row.rows_attempted,
     rowsUpserted: row.rows_upserted,
     rowsFailed: row.rows_failed,
+    failedRows: row.failed_rows,
+    upsertedRows: row.upserted_rows,
     errorText: row.error_text,
     requestedByEmail: row.requested_by_email,
     createdAt: row.created_at.toISOString(),

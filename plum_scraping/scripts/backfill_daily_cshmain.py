@@ -146,6 +146,31 @@ def normalize_money(v: Any) -> Optional[float]:
     return None
 
 
+def normalize_count(v: Any) -> Optional[int]:
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return max(v, 0)
+    if isinstance(v, float):
+        if not (v == v):  # NaN
+            return None
+        return max(int(round(v)), 0)
+    if isinstance(v, str):
+        s = v.strip().replace(",", "")
+        if not s:
+            return None
+        try:
+            n = float(s)
+        except ValueError:
+            return None
+        if not (n == n):  # NaN
+            return None
+        return max(int(round(n)), 0)
+    return None
+
+
 def _normalize_busi_date(value: Any) -> str:
     text = str(value or "").strip()
     if not text:
@@ -782,7 +807,11 @@ def run_backfill(args: argparse.Namespace) -> None:
                     row_base["netSales"] = normalize_money(csh_main.get("netSales"))
                     row_base["grossSales"] = normalize_money(csh_main.get("grossSales"))
                     row_base["taxes"] = normalize_money(csh_main.get("taxes"))
-                    row_base["transCount"] = csh_main.get("transCount")
+                    trans_count = normalize_count(csh_main.get("transCount"))
+                    if trans_count is None:
+                        # Some stores expose guestCount instead of transCount.
+                        trans_count = normalize_count(csh_main.get("guestCount"))
+                    row_base["transCount"] = trans_count
                     _write_row(ndjson_fh, row_base, args.debug)
                     success_count += 1
                 else:
