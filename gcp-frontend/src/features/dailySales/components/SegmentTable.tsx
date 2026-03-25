@@ -1,9 +1,11 @@
 import React from "react";
 import { Card, Table } from "react-bootstrap";
 import type { SegmentRow } from "../types";
+import { formatRevCenterLabel } from "../revCenters";
 
 interface SegmentTableProps {
   data: SegmentRow[];
+  title?: string;
 }
 
 const formatCurrency = (value: number): string => {
@@ -23,40 +25,55 @@ const formatNumber = (value: number): string => {
   return value.toLocaleString();
 };
 
-export default function SegmentTable({ data }: SegmentTableProps) {
+export default function SegmentTable({
+  data,
+  title = "Segment Breakdown",
+}: SegmentTableProps) {
+  const showRevCenter = data.some((row) => row.revCenterId);
+  const showCompSalesColumn = !showRevCenter;
+
   return (
     <Card className="custom-card">
       <Card.Header>
-        <Card.Title className="mb-0">Segment Breakdown</Card.Title>
+        <Card.Title className="mb-0">{title}</Card.Title>
       </Card.Header>
       <Card.Body className="p-0">
         <Table className="table mb-0 text-nowrap" responsive>
           <thead>
             <tr className="bg-light">
-              <th className="text-muted fw-medium">Segment</th>
+              <th className="text-muted fw-medium">
+                {showRevCenter ? "Rev Center" : "Segment"}
+              </th>
               <th className="text-muted fw-medium text-end">Sales</th>
               <th className="text-muted fw-medium text-end">Traffic</th>
               <th className="text-muted fw-medium text-end">Avg Check</th>
-              <th className="text-muted fw-medium text-end">Comp Sales %</th>
+              {showCompSalesColumn ? (
+                <th className="text-muted fw-medium text-end">Comp Sales %</th>
+              ) : null}
             </tr>
           </thead>
           <tbody>
             {data.map((row) => {
               const isPositive = row.compSales >= 0;
               const showComp = row.compSales !== null && !isNaN(row.compSales);
+              const label = showRevCenter
+                ? formatRevCenterLabel(row.revCenterId, row.segment)
+                : row.segment;
               return (
-                <tr key={row.segment}>
-                  <td className="fw-semibold">{row.segment}</td>
+                <tr key={`${row.segment}-${row.revCenterId ?? "unknown"}`}>
+                  <td className="fw-semibold">{label}</td>
                   <td className="text-end">{formatCurrency(row.sales)}</td>
                   <td className="text-end">{formatNumber(row.traffic)}</td>
                   <td className="text-end">${row.avgCheck.toFixed(2)}</td>
-                  <td
-                    className={`text-end fw-medium ${showComp ? (isPositive ? "text-success" : "text-danger") : "text-muted"}`}
-                  >
-                    {showComp
-                      ? `${isPositive ? "+" : ""}${row.compSales.toFixed(1)}%`
-                      : "N/A"}
-                  </td>
+                  {showCompSalesColumn ? (
+                    <td
+                      className={`text-end fw-medium ${showComp ? (isPositive ? "text-success" : "text-danger") : "text-muted"}`}
+                    >
+                      {showComp
+                        ? `${isPositive ? "+" : ""}${row.compSales.toFixed(1)}%`
+                        : "N/A"}
+                    </td>
+                  ) : null}
                 </tr>
               );
             })}

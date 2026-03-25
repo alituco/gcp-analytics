@@ -81,11 +81,13 @@ export interface SalesChannelResponse {
   channel: string;
   value: number; // percentage
   color: string;
+  revCenterId?: string;
 }
 
 /** Segment row (order-type breakdown) */
 export interface SegmentResponse {
   segment: string;
+  revCenterId?: string;
   sales: number;
   traffic: number;
   avgCheck: number;

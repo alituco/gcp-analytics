@@ -9,6 +9,7 @@ import type {
   DailyDataPoint,
   TimeHorizonData,
   StorePerformance,
+  SalesChannelDatum,
   SegmentRow,
 } from "../../features/dailySales/types";
 
@@ -43,7 +44,7 @@ interface DunnLeaderboardResponse {
 interface DunnSalesChannelsResponse {
   brand: "dunn_brothers";
   asOf: string;
-  salesChannels: { channel: string; value: number; color: string }[];
+  salesChannels: SalesChannelDatum[];
 }
 
 interface DunnQuartilesResponse {
