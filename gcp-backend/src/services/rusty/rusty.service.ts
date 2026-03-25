@@ -41,6 +41,18 @@ function pctChange(cur: number, prev: number): number {
   return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
 }
 
+function normalizedText(
+  v: string | number | null | undefined,
+  fallback = "Unknown",
+): string {
+  const s = String(v ?? "").trim();
+  return s === "" ? fallback : s;
+}
+
+function revCenterGroupKey(revCenterId: string): string {
+  return revCenterId;
+}
+
 function storeIdsParam(storeIds?: number[]): number[] | null {
   if (!storeIds || storeIds.length === 0) return null;
   return [...new Set(storeIds.filter((n) => Number.isFinite(n) && n > 0))];
@@ -183,7 +195,7 @@ ORDER BY net_sales_cents DESC
 function channelAggSql() {
   return `
 SELECT
-  COALESCE(NULLIF(d.order_type, ''), 'Unknown') AS order_type,
+  COALESCE(NULLIF(d.rev_center_id, ''), 'Unknown') AS rev_center_id,
   COALESCE(SUM(d.check_count), 0)               AS check_count,
   COALESCE(SUM(d.net_sales_cents), 0)           AS net_sales_cents,
   COALESCE(SUM(d.guest_count), 0)               AS guest_count,
@@ -199,7 +211,7 @@ WHERE d.brand_key = $1
       AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
     )
   )
-GROUP BY COALESCE(NULLIF(d.order_type, ''), 'Unknown')
+GROUP BY COALESCE(NULLIF(d.rev_center_id, ''), 'Unknown')
 ORDER BY net_sales_cents DESC
   `.trim();
 }
@@ -646,12 +658,14 @@ async function fetchSalesChannels(
   let colorIdx = 0;
 
   return rows.map((r) => {
-    const channel = (r.order_type as string | null) ?? "Unknown";
+    const revCenterId = normalizedText(r.rev_center_id as string | null);
+    const channel = revCenterId;
     const color =
       CHANNEL_COLORS[channel] ??
       fallbackColors[colorIdx++ % fallbackColors.length];
     return {
       channel,
+      revCenterId,
       value:
         Math.round(
           (num(r.net_sales_cents as string | number | null) / totalCents) *
@@ -678,26 +692,28 @@ async function fetchSegments(
     queryChannelAgg(lyStart, lyEnd, storeIds),
   ]);
 
-  // Build LY lookup by order_type
+  // Build LY lookup by rev center id
   const lyMap = new Map<string, number>();
   for (const r of lyRows) {
+    const revCenterId = normalizedText(r.rev_center_id as string | null);
     lyMap.set(
-      (r.order_type as string | null) ?? "Unknown",
+      revCenterGroupKey(revCenterId),
       num(r.net_sales_cents as string | number | null),
     );
   }
 
   return curRows.map((r) => {
-    const channel = (r.order_type as string | null) ?? "Unknown";
+    const revCenterId = normalizedText(r.rev_center_id as string | null);
     const salesCents = num(r.net_sales_cents as string | number | null);
     const checks = num(r.check_count as string | number | null);
     const sales = c2d(salesCents);
     const avgCheck = checks > 0 ? Math.round((sales / checks) * 100) / 100 : 0;
-    const lySalesCents = lyMap.get(channel) ?? 0;
+    const lySalesCents = lyMap.get(revCenterGroupKey(revCenterId)) ?? 0;
     const compSales = pctChange(salesCents, lySalesCents);
 
     return {
-      segment: channel,
+      segment: revCenterId,
+      revCenterId,
       sales,
       traffic: checks,
       avgCheck,

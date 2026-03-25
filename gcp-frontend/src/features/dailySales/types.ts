@@ -28,8 +28,16 @@ export interface TimeHorizonData {
   varianceToIndustry: number;
 }
 
+export interface SalesChannelDatum {
+  channel: string;
+  value: number;
+  color: string;
+  revCenterId?: string;
+}
+
 export interface SegmentRow {
   segment: string;
+  revCenterId?: string;
   sales: number;
   traffic: number;
   avgCheck: number;

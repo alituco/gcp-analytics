@@ -1,6 +1,8 @@
 import React, { useMemo } from "react";
 import dynamic from "next/dynamic";
 import { Card } from "react-bootstrap";
+import type { SalesChannelDatum } from "../types";
+import { formatRevCenterLabel } from "../revCenters";
 
 const SpkApexcharts = dynamic(
   () =>
@@ -8,25 +10,29 @@ const SpkApexcharts = dynamic(
   { ssr: false },
 );
 
-interface SalesChannelData {
-  channel: string;
-  value: number;
-  color: string;
-}
-
 interface SalesChannelChartProps {
-  data?: SalesChannelData[];
+  data?: SalesChannelDatum[];
+  title?: string;
 }
 
-const defaultData: SalesChannelData[] = [
+const defaultData: SalesChannelDatum[] = [
   { channel: "Dine-In", value: 55, color: "#10b981" },
   { channel: "Togo", value: 30, color: "#ef4444" },
   { channel: "Catering", value: 15, color: "#1e40af" },
 ];
 
+function buildChannelLabel(d: SalesChannelDatum): string {
+  return d.revCenterId
+    ? formatRevCenterLabel(d.revCenterId, d.channel)
+    : d.channel;
+}
+
 export default function SalesChannelChart({
   data = defaultData,
+  title = "Sales Channel",
 }: SalesChannelChartProps) {
+  const labels = useMemo(() => data.map(buildChannelLabel), [data]);
+
   const chartOptions = useMemo(
     () => ({
       chart: {
@@ -35,7 +41,7 @@ export default function SalesChannelChart({
         fontFamily: "Inter, sans-serif",
       },
       colors: data.map((d) => d.color),
-      labels: data.map((d) => d.channel),
+      labels,
       legend: {
         position: "bottom",
         labels: { colors: "#6e829f" },
@@ -84,7 +90,7 @@ export default function SalesChannelChart({
         theme: "dark",
       },
     }),
-    [data],
+    [data, labels],
   );
 
   const chartSeries = useMemo(() => data.map((d) => d.value), [data]);
@@ -92,7 +98,7 @@ export default function SalesChannelChart({
   return (
     <Card className="custom-card">
       <Card.Header>
-        <Card.Title className="mb-0">Sales Channel</Card.Title>
+        <Card.Title className="mb-0">{title}</Card.Title>
       </Card.Header>
       <Card.Body>
         <SpkApexcharts

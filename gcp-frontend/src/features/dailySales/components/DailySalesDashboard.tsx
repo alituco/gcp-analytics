@@ -17,6 +17,7 @@ import TimeHorizonGrid from "./TimeHorizonGrid";
 import SegmentTable from "./SegmentTable";
 import Leaderboard from "./Leaderboard";
 import QuartileTable from "./QuartileTable";
+import { getRevCenterGroupId, shouldDisplayRevCenter } from "../revCenters";
 
 import type {
   ViewFilter,
@@ -24,6 +25,7 @@ import type {
   KPIMetric,
   TimeHorizonData,
   StorePerformance,
+  SalesChannelDatum,
   SegmentRow,
 } from "../types";
 import { fetchStores, type Store } from "../../../lib/api/stores";
@@ -102,6 +104,76 @@ function defaultAsOfDate(): Date {
   return utcMidnight;
 }
 
+function aggregateRustySalesChannels(
+  rows: SalesChannelDatum[],
+): SalesChannelDatum[] {
+  const grouped = new Map<string, SalesChannelDatum>();
+
+  rows.forEach((row) => {
+    if (!shouldDisplayRevCenter(row.revCenterId)) {
+      return;
+    }
+
+    const groupId = getRevCenterGroupId(row.revCenterId);
+    if (!groupId) {
+      return;
+    }
+
+    const existing = grouped.get(groupId);
+    if (existing) {
+      existing.value += row.value;
+      return;
+    }
+
+    grouped.set(groupId, {
+      ...row,
+      revCenterId: groupId,
+    });
+  });
+
+  return Array.from(grouped.values()).sort((a, b) => b.value - a.value);
+}
+
+function aggregateRustySegments(rows: SegmentRow[]): SegmentRow[] {
+  const grouped = new Map<string, SegmentRow>();
+
+  rows.forEach((row) => {
+    if (!shouldDisplayRevCenter(row.revCenterId)) {
+      return;
+    }
+
+    const groupId = getRevCenterGroupId(row.revCenterId);
+    if (!groupId) {
+      return;
+    }
+
+    const existing = grouped.get(groupId);
+    if (existing) {
+      const previousSales = existing.sales;
+      const nextSales = previousSales + row.sales;
+
+      existing.sales = nextSales;
+      existing.traffic += row.traffic;
+      existing.avgCheck =
+        existing.traffic > 0 ? existing.sales / existing.traffic : 0;
+      existing.compSales =
+        nextSales > 0
+          ? (existing.compSales * previousSales + row.compSales * row.sales) /
+            nextSales
+          : 0;
+      return;
+    }
+
+    grouped.set(groupId, {
+      ...row,
+      segment: groupId,
+      revCenterId: groupId,
+    });
+  });
+
+  return Array.from(grouped.values()).sort((a, b) => b.sales - a.sales);
+}
+
 export default function DailySalesDashboard() {
   const [selectedDate, setSelectedDate] = useState<Date>(defaultAsOfDate);
   const [viewFilter, setViewFilter] = useState<ViewFilter>("system");
@@ -149,7 +221,7 @@ export default function DailySalesDashboard() {
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
   const [liveSalesChannels, setLiveSalesChannels] = useState<
-    { channel: string; value: number; color: string }[]
+    SalesChannelDatum[]
   >([]);
   const [loadingSalesChannels, setLoadingSalesChannels] = useState(false);
   const [salesChannelsError, setSalesChannelsError] = useState<string | null>(
@@ -426,7 +498,13 @@ export default function DailySalesDashboard() {
               asOf,
               storeIds: selectedStoreIds,
             });
-        if (!cancelled) setLiveSalesChannels(resp.salesChannels);
+        if (!cancelled) {
+          setLiveSalesChannels(
+            isDunn
+              ? resp.salesChannels
+              : aggregateRustySalesChannels(resp.salesChannels),
+          );
+        }
       } catch (err: any) {
         console.error("[SalesChannels fetch]", err);
         if (!cancelled)
@@ -492,7 +570,11 @@ export default function DailySalesDashboard() {
               range: kpiTimeRange,
               storeIds: selectedStoreIds,
             });
-        if (!cancelled) setLiveSegments(resp.segments);
+        if (!cancelled) {
+          setLiveSegments(
+            isDunn ? resp.segments : aggregateRustySegments(resp.segments),
+          );
+        }
       } catch (err: any) {
         console.error("[Segments fetch]", err);
         if (!cancelled)
@@ -782,7 +864,10 @@ export default function DailySalesDashboard() {
                   </Card.Body>
                 </Card>
               ) : (
-                <SegmentTable data={liveSegments} />
+                <SegmentTable
+                  data={liveSegments}
+                  title={isDunn ? "Segment Breakdown" : "Rev Center Breakdown"}
+                />
               )}
             </Col>
           </Row>
@@ -852,7 +937,10 @@ export default function DailySalesDashboard() {
                 </Card.Body>
               </Card>
             ) : (
-              <SalesChannelChart data={liveSalesChannels} />
+              <SalesChannelChart
+                data={liveSalesChannels}
+                title={isDunn ? "Sales Channel" : "Rev Center Sales Mix"}
+              />
             )}
           </div>
 
