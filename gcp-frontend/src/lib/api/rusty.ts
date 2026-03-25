@@ -10,6 +10,7 @@ import type {
   DailyDataPoint,
   TimeHorizonData,
   StorePerformance,
+  SalesChannelDatum,
   SegmentRow,
 } from "../../features/dailySales/types";
 
@@ -23,7 +24,7 @@ interface RustyDashboardResponse {
   timeHorizons: TimeHorizonData[];
   topPerformers: StorePerformance[];
   bottomPerformers: StorePerformance[];
-  salesChannels: { channel: string; value: number; color: string }[];
+  salesChannels: SalesChannelDatum[];
   quartiles: { quartile: string; auv: number; delta: number }[];
 }
 
@@ -58,7 +59,7 @@ interface RustyLeaderboardResponse {
 interface RustySalesChannelsResponse {
   brand: "rusty_taco";
   asOf: string;
-  salesChannels: { channel: string; value: number; color: string }[];
+  salesChannels: SalesChannelDatum[];
 }
 
 interface RustyStore {
