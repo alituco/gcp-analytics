@@ -7,8 +7,24 @@ import { ANALYTICS_REGISTRY } from "@/src/config/analyticsRegistry";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
 const AnalyticsHome = () => {
-  const { checking } = useRequireAuth();
+  const { checking, accessibleBrands, capabilities } = useRequireAuth();
   if (checking) return null;
+
+  const visibleAnalytics = ANALYTICS_REGISTRY.filter((entry) => {
+    if (
+      entry.requiredBrand &&
+      !accessibleBrands.includes(entry.requiredBrand)
+    ) {
+      return false;
+    }
+    if (
+      entry.requiredCapability &&
+      !capabilities.includes(entry.requiredCapability)
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   return (
     <Fragment>
@@ -22,7 +38,7 @@ const AnalyticsHome = () => {
       </div>
 
       <Row>
-        {ANALYTICS_REGISTRY.map((a) => (
+        {visibleAnalytics.map((a) => (
           <Col key={a.id} xl={4} lg={6} className="mb-3">
             <Card className="custom-card h-100">
               <Card.Body>
@@ -51,6 +67,17 @@ const AnalyticsHome = () => {
             </Card>
           </Col>
         ))}
+        {visibleAnalytics.length === 0 ? (
+          <Col xl={12}>
+            <Card className="custom-card">
+              <Card.Body>
+                <div className="text-muted fs-13">
+                  No analytics pages are available for your account.
+                </div>
+              </Card.Body>
+            </Card>
+          </Col>
+        ) : null}
       </Row>
     </Fragment>
   );

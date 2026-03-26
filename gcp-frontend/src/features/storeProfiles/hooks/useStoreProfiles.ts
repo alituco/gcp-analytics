@@ -1,0 +1,358 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { getBrandName, setSelectedBrand } from "@/src/lib/auth/brandSelection";
+
+import {
+  getAccessibleBrands,
+  getStoreSiteProfiles,
+  updateStoreSiteProfile,
+} from "../api/storeProfilesApi";
+import type {
+  StoreSiteProfile,
+  UpdateStoreSiteProfileBody,
+} from "../api/types";
+
+export type StoreProfileDraft = {
+  address: string;
+  areaSqft: string;
+  realEstateType: string;
+  serviceBarModel: string;
+  parkingSpotsCount: string;
+  parkingSpotsRaw: string;
+  hasPatio: "" | "true" | "false";
+  seatsInterior: string;
+  seatsPatio: string;
+  notes: string;
+};
+
+const EMPTY_DRAFT: StoreProfileDraft = {
+  address: "",
+  areaSqft: "",
+  realEstateType: "",
+  serviceBarModel: "",
+  parkingSpotsCount: "",
+  parkingSpotsRaw: "",
+  hasPatio: "",
+  seatsInterior: "",
+  seatsPatio: "",
+  notes: "",
+};
+
+const REAL_ESTATE_OPTIONS = [
+  "End Cap",
+  "Freestanding",
+  "In-Line",
+  "Interior Gas Station",
+  "Airport",
+  "Football Stadium",
+];
+
+const SERVICE_BAR_OPTIONS = [
+  "Counter Service",
+  "Full Bar",
+  "No Alcohol",
+  "Small Bar 6 Seats",
+];
+
+function profileToDraft(profile: StoreSiteProfile | null): StoreProfileDraft {
+  if (!profile) return { ...EMPTY_DRAFT };
+  return {
+    address: profile.address ?? "",
+    areaSqft: profile.areaSqft?.toString() ?? "",
+    realEstateType: profile.realEstateType ?? "",
+    serviceBarModel: profile.serviceBarModel ?? "",
+    parkingSpotsCount: profile.parkingSpotsCount?.toString() ?? "",
+    parkingSpotsRaw: profile.parkingSpotsRaw ?? "",
+    hasPatio:
+      profile.hasPatio === null ? "" : profile.hasPatio ? "true" : "false",
+    seatsInterior: profile.seatsInterior?.toString() ?? "",
+    seatsPatio: profile.seatsPatio?.toString() ?? "",
+    notes: profile.notes ?? "",
+  };
+}
+
+function normalizeInt(input: string): number | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+    return null;
+  }
+  return n;
+}
+
+function normalizeText(input: string): string | null {
+  const trimmed = input.trim();
+  return trimmed ? trimmed : null;
+}
+
+function normalizeBool(input: StoreProfileDraft["hasPatio"]): boolean | null {
+  if (input === "true") return true;
+  if (input === "false") return false;
+  return null;
+}
+
+function draftToBody(
+  draft: StoreProfileDraft,
+  brandKey: string,
+): UpdateStoreSiteProfileBody {
+  return {
+    brandKey,
+    address: normalizeText(draft.address),
+    areaSqft: normalizeInt(draft.areaSqft),
+    realEstateType: normalizeText(draft.realEstateType),
+    serviceBarModel: normalizeText(draft.serviceBarModel),
+    parkingSpotsCount: normalizeInt(draft.parkingSpotsCount),
+    parkingSpotsRaw: normalizeText(draft.parkingSpotsRaw),
+    hasPatio: normalizeBool(draft.hasPatio),
+    seatsInterior: normalizeInt(draft.seatsInterior),
+    seatsPatio: normalizeInt(draft.seatsPatio),
+    notes: normalizeText(draft.notes),
+  };
+}
+
+function sortedUniqueOptions(values: string[], current: string): string[] {
+  const merged = current ? [...values, current] : [...values];
+  return Array.from(new Set(merged)).sort((a, b) => a.localeCompare(b));
+}
+
+export function hasProfileData(profile: StoreSiteProfile): boolean {
+  return Boolean(
+    profile.address ||
+    profile.areaSqft !== null ||
+    profile.realEstateType ||
+    profile.serviceBarModel ||
+    profile.parkingSpotsCount !== null ||
+    profile.parkingSpotsRaw ||
+    profile.hasPatio !== null ||
+    profile.seatsInterior !== null ||
+    profile.seatsPatio !== null ||
+    profile.notes,
+  );
+}
+
+function sortProfiles(a: StoreSiteProfile, b: StoreSiteProfile): number {
+  const aNum = Number(a.storeKey);
+  const bNum = Number(b.storeKey);
+  const aNumeric = Number.isFinite(aNum);
+  const bNumeric = Number.isFinite(bNum);
+  if (aNumeric && bNumeric) return aNum - bNum;
+  if (aNumeric) return -1;
+  if (bNumeric) return 1;
+  return a.displayName.localeCompare(b.displayName);
+}
+
+export function useStoreProfiles() {
+  const [brands, setBrands] = useState<string[]>([]);
+  const [selectedBrandKey, setSelectedBrandKey] = useState<string>("");
+  const [loadingBrands, setLoadingBrands] = useState(true);
+  const [brandError, setBrandError] = useState<string | null>(null);
+
+  const [profiles, setProfiles] = useState<StoreSiteProfile[]>([]);
+  const [loadingProfiles, setLoadingProfiles] = useState(false);
+  const [profilesError, setProfilesError] = useState<string | null>(null);
+  const [canEdit, setCanEdit] = useState(false);
+
+  const [query, setQuery] = useState("");
+  const [selectedStoreId, setSelectedStoreId] = useState<number | null>(null);
+
+  const [draft, setDraft] = useState<StoreProfileDraft>(EMPTY_DRAFT);
+  const [saving, setSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const selectBrand = useCallback((nextBrandKey: string) => {
+    setSelectedBrandKey(nextBrandKey);
+    if (nextBrandKey) {
+      setSelectedBrand(nextBrandKey);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingBrands(true);
+        setBrandError(null);
+        const accessible = await getAccessibleBrands();
+        if (cancelled) return;
+
+        setBrands(accessible);
+        if (accessible.length === 0) {
+          setSelectedBrandKey("");
+          return;
+        }
+
+        const initial = accessible.includes("rusty_taco")
+          ? "rusty_taco"
+          : accessible[0];
+        selectBrand(initial);
+      } catch (error) {
+        if (cancelled) return;
+        const detail =
+          error instanceof Error ? error.message : "Failed to load brands";
+        setBrandError(detail);
+      } finally {
+        if (!cancelled) setLoadingBrands(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectBrand]);
+
+  useEffect(() => {
+    if (!selectedBrandKey) {
+      setProfiles([]);
+      setSelectedStoreId(null);
+      setCanEdit(false);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingProfiles(true);
+        setProfilesError(null);
+        setSaveMessage(null);
+        const payload = await getStoreSiteProfiles(selectedBrandKey);
+        if (cancelled) return;
+
+        const sorted = [...payload.profiles].sort(sortProfiles);
+        setProfiles(sorted);
+        setCanEdit(Boolean(payload.canEdit));
+        setSelectedStoreId((prev) => {
+          if (prev && sorted.some((p) => p.storeId === prev)) return prev;
+          return sorted[0]?.storeId ?? null;
+        });
+      } catch (error) {
+        if (cancelled) return;
+        const detail =
+          error instanceof Error ? error.message : "Failed to load store data";
+        setProfilesError(detail);
+      } finally {
+        if (!cancelled) setLoadingProfiles(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedBrandKey]);
+
+  const filteredProfiles = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return profiles;
+    return profiles.filter((p) =>
+      [p.displayName, p.storeKey, p.address ?? "", p.realEstateType ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [profiles, query]);
+
+  useEffect(() => {
+    if (filteredProfiles.length === 0) {
+      setSelectedStoreId(null);
+      return;
+    }
+    setSelectedStoreId((prev) => {
+      if (prev && filteredProfiles.some((p) => p.storeId === prev)) return prev;
+      return filteredProfiles[0].storeId;
+    });
+  }, [filteredProfiles]);
+
+  const selectedProfile = useMemo(
+    () => profiles.find((p) => p.storeId === selectedStoreId) ?? null,
+    [profiles, selectedStoreId],
+  );
+
+  useEffect(() => {
+    setDraft(profileToDraft(selectedProfile));
+    setSaveError(null);
+    setSaveMessage(null);
+  }, [selectedProfile]);
+
+  const dirty = useMemo(() => {
+    if (!selectedProfile) return false;
+    const initialBody = draftToBody(
+      profileToDraft(selectedProfile),
+      selectedBrandKey,
+    );
+    const currentBody = draftToBody(draft, selectedBrandKey);
+    return JSON.stringify(initialBody) !== JSON.stringify(currentBody);
+  }, [draft, selectedBrandKey, selectedProfile]);
+
+  const headerBrandLabel = selectedBrandKey
+    ? getBrandName(selectedBrandKey)
+    : "Store Profiles";
+
+  const estateOptions = sortedUniqueOptions(
+    REAL_ESTATE_OPTIONS,
+    draft.realEstateType,
+  );
+  const serviceOptions = sortedUniqueOptions(
+    SERVICE_BAR_OPTIONS,
+    draft.serviceBarModel,
+  );
+
+  const onSave = useCallback(async () => {
+    if (!selectedProfile || !selectedBrandKey) return;
+    try {
+      setSaving(true);
+      setSaveError(null);
+      setSaveMessage(null);
+      const response = await updateStoreSiteProfile(
+        selectedProfile.storeId,
+        draftToBody(draft, selectedBrandKey),
+      );
+      setProfiles((prev) =>
+        prev.map((p) =>
+          p.storeId === response.profile.storeId ? response.profile : p,
+        ),
+      );
+      setSaveMessage(`Saved ${response.profile.displayName}`);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "Save failed";
+      setSaveError(detail);
+    } finally {
+      setSaving(false);
+    }
+  }, [draft, selectedBrandKey, selectedProfile]);
+
+  const onReset = useCallback(() => {
+    setDraft(profileToDraft(selectedProfile));
+    setSaveError(null);
+    setSaveMessage(null);
+  }, [selectedProfile]);
+
+  return {
+    brands,
+    selectedBrandKey,
+    loadingBrands,
+    brandError,
+    profiles,
+    loadingProfiles,
+    profilesError,
+    canEdit,
+    query,
+    selectedStoreId,
+    draft,
+    saving,
+    saveMessage,
+    saveError,
+    filteredProfiles,
+    selectedProfile,
+    dirty,
+    headerBrandLabel,
+    estateOptions,
+    serviceOptions,
+    setQuery,
+    setSelectedStoreId,
+    setDraft,
+    selectBrand,
+    onSave,
+    onReset,
+  };
+}

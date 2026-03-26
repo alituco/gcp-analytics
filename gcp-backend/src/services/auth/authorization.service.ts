@@ -1,0 +1,278 @@
+import type { Request, Response } from "express";
+import type { DbUser } from "../../repositories/users.repo";
+import {
+  findUserById,
+  getUserAccessibleBrands,
+} from "../../repositories/users.repo";
+import { getUserAccessibleStores } from "../../repositories/stores.repo";
+
+export type AuthCapability =
+  | "analytics.read"
+  | "rusty.plum.admin"
+  | "store_profiles.edit";
+
+export type RequestAuthContext = {
+  user: DbUser;
+  role: string;
+  accessibleBrands: string[];
+  accessibleStoreIdsByBrand: Record<string, number[]>;
+  accessibleStoreIdNumsByBrand: Record<string, number[]>;
+  capabilities: AuthCapability[];
+  hasBrandAccess: (brandKey: string) => boolean;
+  hasCapability: (capability: AuthCapability) => boolean;
+};
+
+type AuthedRequest = Request & {
+  auth?: {
+    userId?: number;
+    email?: string;
+    role?: string;
+  };
+  authz?: RequestAuthContext;
+};
+
+type ScopedStoreIdsOk = {
+  ok: true;
+  storeIds: number[];
+};
+
+type ScopedStoreIdsErr = {
+  ok: false;
+  status: 400 | 403;
+  error: "bad_request" | "forbidden";
+  detail: string;
+};
+
+export type ScopedStoreIdsResult = ScopedStoreIdsOk | ScopedStoreIdsErr;
+
+const RUSTY_BRAND_KEY = "rusty_taco";
+
+function parseEnvLowerSet(
+  value: string | undefined,
+  fallback: string[],
+): Set<string> {
+  const items = String(value ?? "")
+    .split(",")
+    .map((v) => v.trim().toLowerCase())
+    .filter(Boolean);
+  return new Set(
+    items.length > 0 ? items : fallback.map((v) => v.toLowerCase()),
+  );
+}
+
+function parseEnvIntSet(
+  value: string | undefined,
+  fallback: number[],
+): Set<number> {
+  const parsed = String(value ?? "")
+    .split(",")
+    .map((v) => Number.parseInt(v.trim(), 10))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  return new Set(parsed.length > 0 ? parsed : fallback);
+}
+
+function normalizeRole(value: string | null | undefined): string {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase();
+}
+
+function toPositiveInt(value: unknown): number | null {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || !Number.isInteger(value) || value <= 0) {
+      return null;
+    }
+    return value;
+  }
+  if (typeof value === "string") {
+    const parsed = Number.parseInt(value.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed <= 0) return null;
+    return parsed;
+  }
+  return null;
+}
+
+function normalizeStoreIdNum(storeKey: string): number | null {
+  const raw = String(storeKey ?? "").trim();
+  if (!/^\d+$/.test(raw)) return null;
+  const normalized = raw.replace(/^0+/, "") || "0";
+  const parsed = Number.parseInt(normalized, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+function uniqueSortedInts(values: number[]): number[] {
+  return [...new Set(values)]
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .map((n) => Math.trunc(n))
+    .sort((a, b) => a - b);
+}
+
+const ADMIN_ROLES = parseEnvLowerSet(process.env.AUTH_ADMIN_ROLES, ["admin"]);
+const GCP_EDIT_FRANCHISEE_IDS = parseEnvIntSet(
+  process.env.AUTH_GCP_EDIT_FRANCHISEE_IDS,
+  [1],
+);
+
+export async function buildRequestAuthContext(
+  userId: number,
+): Promise<RequestAuthContext | null> {
+  const rawUser = await findUserById(userId);
+  if (!rawUser || !rawUser.is_active) return null;
+
+  const normalizedUserId = toPositiveInt(rawUser.id);
+  if (!normalizedUserId) return null;
+  const franchiseeId = toPositiveInt(rawUser.franchisee_id);
+  const user: DbUser = {
+    ...rawUser,
+    id: normalizedUserId,
+    franchisee_id: franchiseeId,
+  };
+
+  const role = normalizeRole(user.role);
+  const accessibleBrands = franchiseeId
+    ? await getUserAccessibleBrands(user.id)
+    : [];
+
+  const accessibleStoreIdsByBrand: Record<string, number[]> = {};
+  const accessibleStoreIdNumsByBrand: Record<string, number[]> = {};
+
+  if (franchiseeId && accessibleBrands.length > 0) {
+    const storesByBrand = await Promise.all(
+      accessibleBrands.map(async (brandKey) => {
+        const stores = await getUserAccessibleStores(franchiseeId, brandKey);
+        return { brandKey, stores };
+      }),
+    );
+
+    for (const { brandKey, stores } of storesByBrand) {
+      accessibleStoreIdsByBrand[brandKey] = uniqueSortedInts(
+        stores.map((s) => Number(s.id)),
+      );
+      accessibleStoreIdNumsByBrand[brandKey] = uniqueSortedInts(
+        stores
+          .map((s) => normalizeStoreIdNum(s.store_key))
+          .filter((n): n is number => n !== null),
+      );
+    }
+  }
+
+  const capabilitySet = new Set<AuthCapability>();
+  if (accessibleBrands.length > 0) {
+    capabilitySet.add("analytics.read");
+  }
+  if (ADMIN_ROLES.has(role) && accessibleBrands.includes(RUSTY_BRAND_KEY)) {
+    capabilitySet.add("rusty.plum.admin");
+  }
+  if (
+    ADMIN_ROLES.has(role) &&
+    franchiseeId !== null &&
+    GCP_EDIT_FRANCHISEE_IDS.has(franchiseeId)
+  ) {
+    capabilitySet.add("store_profiles.edit");
+  }
+
+  const brandSet = new Set(accessibleBrands);
+  const capabilities = [...capabilitySet].sort() as AuthCapability[];
+
+  return {
+    user,
+    role,
+    accessibleBrands,
+    accessibleStoreIdsByBrand,
+    accessibleStoreIdNumsByBrand,
+    capabilities,
+    hasBrandAccess: (brandKey: string) => brandSet.has(brandKey),
+    hasCapability: (capability: AuthCapability) =>
+      capabilitySet.has(capability),
+  };
+}
+
+export async function requireRequestAuthContext(
+  req: Request,
+  res: Response,
+): Promise<RequestAuthContext | null> {
+  const userId = Number((req as AuthedRequest).auth?.userId);
+  if (!Number.isFinite(userId) || userId <= 0) {
+    res.status(401).json({ error: "unauthorized" });
+    return null;
+  }
+
+  const authz = await buildRequestAuthContext(userId);
+  if (!authz) {
+    res.status(403).json({ error: "forbidden", detail: "user not active" });
+    return null;
+  }
+
+  (req as AuthedRequest).authz = authz;
+  return authz;
+}
+
+export function requireCapability(
+  authz: RequestAuthContext,
+  capability: AuthCapability,
+):
+  | { ok: true }
+  | { ok: false; status: 403; error: "forbidden"; detail: string } {
+  if (authz.hasCapability(capability)) {
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    status: 403,
+    error: "forbidden",
+    detail: `missing capability: ${capability}`,
+  };
+}
+
+export function resolveScopedStoreIdNums(
+  authz: RequestAuthContext,
+  brandKey: string,
+  requestedStoreIds?: number[],
+): ScopedStoreIdsResult {
+  if (!authz.hasBrandAccess(brandKey)) {
+    return {
+      ok: false,
+      status: 403,
+      error: "forbidden",
+      detail: `no access to brand: ${brandKey}`,
+    };
+  }
+
+  const allowedStoreIds = authz.accessibleStoreIdNumsByBrand[brandKey] ?? [];
+  if (allowedStoreIds.length === 0) {
+    return {
+      ok: false,
+      status: 403,
+      error: "forbidden",
+      detail: `no accessible stores for brand: ${brandKey}`,
+    };
+  }
+
+  if (!requestedStoreIds || requestedStoreIds.length === 0) {
+    return { ok: true, storeIds: allowedStoreIds };
+  }
+
+  const requested = uniqueSortedInts(requestedStoreIds);
+  if (requested.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: "bad_request",
+      detail: "storeIds resolved to empty selection",
+    };
+  }
+
+  const allowedSet = new Set(allowedStoreIds);
+  const unauthorizedStoreIds = requested.filter((id) => !allowedSet.has(id));
+  if (unauthorizedStoreIds.length > 0) {
+    return {
+      ok: false,
+      status: 403,
+      error: "forbidden",
+      detail: `unauthorized storeIds for brand ${brandKey}: ${unauthorizedStoreIds.join(", ")}`,
+    };
+  }
+
+  return { ok: true, storeIds: requested };
+}

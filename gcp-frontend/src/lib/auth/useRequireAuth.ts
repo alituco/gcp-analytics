@@ -10,13 +10,58 @@ const BYPASS_AUTH = false;
  * Client-side auth guard.
  * Redirects to `/` if session is invalid, or `/brand-select` if no brand selected.
  */
-export function useRequireAuth() {
+export type AuthUser = {
+  id: number;
+  email: string;
+  role: string;
+  franchisee_id: number | null;
+  accessibleBrands: string[];
+  capabilities: string[];
+};
+
+type UseRequireAuthOptions = {
+  redirectIfNoBrand?: boolean;
+  requiredCapability?: string;
+  requiredBrand?: string;
+  unauthorizedRedirect?: string;
+};
+
+function normalizeStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((v) => String(v ?? "").trim()).filter(Boolean);
+}
+
+export function useRequireAuth(options: UseRequireAuthOptions = {}) {
+  const {
+    redirectIfNoBrand = true,
+    requiredCapability,
+    requiredBrand,
+    unauthorizedRedirect = "/app/analytics",
+  } = options;
   const router = useRouter();
   const [checking, setChecking] = useState(true);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [accessibleBrands, setAccessibleBrands] = useState<string[]>([]);
+  const [capabilities, setCapabilities] = useState<string[]>([]);
 
   useEffect(() => {
     // Bypass auth for frontend development
     if (BYPASS_AUTH) {
+      const bypassUser: AuthUser = {
+        id: 0,
+        email: "",
+        role: "admin",
+        franchisee_id: null,
+        accessibleBrands: ["rusty_taco", "dunn_brothers"],
+        capabilities: [
+          "analytics.read",
+          "rusty.plum.admin",
+          "store_profiles.edit",
+        ],
+      };
+      setUser(bypassUser);
+      setAccessibleBrands(bypassUser.accessibleBrands);
+      setCapabilities(bypassUser.capabilities);
       setChecking(false);
       return;
     }
@@ -31,11 +76,51 @@ export function useRequireAuth() {
           return;
         }
 
-        // Check if brand is selected
-        const selectedBrand = localStorage.getItem("selectedBrand");
-        if (!selectedBrand) {
-          router.replace("/brand-select");
+        const payload = (await res.json()) as {
+          user?: Record<string, unknown>;
+        };
+        const rawUser = payload.user ?? {};
+
+        const nextAccessibleBrands = normalizeStringArray(
+          rawUser.accessibleBrands,
+        );
+        const nextCapabilities = normalizeStringArray(rawUser.capabilities);
+        const nextUser: AuthUser = {
+          id: Number(rawUser.id ?? 0),
+          email: String(rawUser.email ?? ""),
+          role: String(rawUser.role ?? ""),
+          franchisee_id:
+            rawUser.franchisee_id === null ||
+            rawUser.franchisee_id === undefined
+              ? null
+              : Number(rawUser.franchisee_id),
+          accessibleBrands: nextAccessibleBrands,
+          capabilities: nextCapabilities,
+        };
+
+        setUser(nextUser);
+        setAccessibleBrands(nextAccessibleBrands);
+        setCapabilities(nextCapabilities);
+
+        if (requiredBrand && !nextAccessibleBrands.includes(requiredBrand)) {
+          router.replace(unauthorizedRedirect);
           return;
+        }
+
+        if (
+          requiredCapability &&
+          !nextCapabilities.includes(requiredCapability)
+        ) {
+          router.replace(unauthorizedRedirect);
+          return;
+        }
+
+        if (redirectIfNoBrand) {
+          const selectedBrand = localStorage.getItem("selectedBrand");
+          if (!selectedBrand && nextAccessibleBrands.length > 0) {
+            router.replace("/brand-select");
+            return;
+          }
         }
       } catch {
         router.replace("/");
@@ -44,7 +129,20 @@ export function useRequireAuth() {
         setChecking(false);
       }
     })();
-  }, [router]);
+  }, [
+    redirectIfNoBrand,
+    requiredBrand,
+    requiredCapability,
+    router,
+    unauthorizedRedirect,
+  ]);
 
-  return { checking };
+  return {
+    checking,
+    user,
+    accessibleBrands,
+    capabilities,
+    hasBrandAccess: (brandKey: string) => accessibleBrands.includes(brandKey),
+    hasCapability: (capability: string) => capabilities.includes(capability),
+  };
 }

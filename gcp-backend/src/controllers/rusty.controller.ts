@@ -5,7 +5,6 @@
  * Query-param conventions follow the same pattern as dunn.controller.ts.
  */
 import type { Request, Response } from "express";
-import { findUserById } from "../repositories/users.repo";
 import {
   getUserAccessibleStores,
   updateStoreCompFlags,
@@ -41,6 +40,14 @@ import {
   RustyPlumIngestionValidationError,
   saveRustyPlumIngestionSettings,
 } from "../services/rusty/rustyPlumIngestion.service";
+import {
+  requireCapability,
+  requireRequestAuthContext,
+  resolveScopedStoreIdNums,
+  type RequestAuthContext,
+} from "../services/auth/authorization.service";
+
+const RUSTY_BRAND_KEY = "rusty_taco";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -97,12 +104,6 @@ function parseStoreIdsFromBody(raw: unknown): number[] | null | undefined {
   return [...seen].sort((a, b) => a - b);
 }
 
-type AuthedRequest = Request & {
-  auth?: {
-    userId: number;
-  };
-};
-
 function normalizeStoreIdNum(storeKey: string): number | null {
   const raw = String(storeKey ?? "").trim();
   if (!/^\d+$/.test(raw)) return null;
@@ -137,6 +138,50 @@ function parseStoreCompUpdates(
     .sort((a, b) => a.storeIdNum - b.storeIdNum);
 }
 
+async function resolveRustyScopedStoreIds(
+  req: Request,
+  res: Response,
+  requestedStoreIds?: number[],
+): Promise<{ authz: RequestAuthContext; storeIds: number[] } | null> {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return null;
+
+  const scoped = resolveScopedStoreIdNums(
+    authz,
+    RUSTY_BRAND_KEY,
+    requestedStoreIds,
+  );
+  if (!scoped.ok) {
+    res.status(scoped.status).json({
+      error: scoped.error,
+      detail: scoped.detail,
+    });
+    return null;
+  }
+
+  return { authz, storeIds: scoped.storeIds };
+}
+
+async function resolveRustyPlumAdminScope(
+  req: Request,
+  res: Response,
+  requestedStoreIds?: number[],
+): Promise<{ authz: RequestAuthContext; storeIds: number[] } | null> {
+  const scoped = await resolveRustyScopedStoreIds(req, res, requestedStoreIds);
+  if (!scoped) return null;
+
+  const cap = requireCapability(scoped.authz, "rusty.plum.admin");
+  if (!cap.ok) {
+    res.status(cap.status).json({
+      error: cap.error,
+      detail: cap.detail,
+    });
+    return null;
+  }
+
+  return scoped;
+}
+
 // ── handlers ────────────────────────────────────────────────────────────────
 
 /** GET /rusty/hello — lightweight smoke-test */
@@ -160,10 +205,16 @@ export async function getDashboard(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
 
     const data = await getRustyDashboard({
       asOf,
-      storeIds: parseStoreIds(req.query.storeIds),
+      storeIds: scoped.storeIds,
       kpiRange: String(req.query.kpiRange ?? "1D"),
       chartRange: String(req.query.chartRange ?? "1M"),
       leaderboardRange: String(req.query.leaderboardRange ?? "1M"),
@@ -186,9 +237,14 @@ export async function getKpis(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1D");
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
 
-    const kpis = await getRustyKpis(asOf, range, storeIds);
+    const kpis = await getRustyKpis(asOf, range, scoped.storeIds);
     return res.json({ brand: "rusty_taco", asOf, range, kpis });
   } catch (err) {
     console.error("[rusty/kpis]", err);
@@ -206,9 +262,14 @@ export async function getDailyTrend(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
 
-    const dailyTrend = await getRustyDailyTrend(asOf, range, storeIds);
+    const dailyTrend = await getRustyDailyTrend(asOf, range, scoped.storeIds);
     return res.json({ brand: "rusty_taco", asOf, range, dailyTrend });
   } catch (err) {
     console.error("[rusty/daily-trend]", err);
@@ -225,9 +286,14 @@ export async function getTimeHorizons(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
 
-    const timeHorizons = await getRustyTimeHorizons(asOf, storeIds);
+    const timeHorizons = await getRustyTimeHorizons(asOf, scoped.storeIds);
     return res.json({ brand: "rusty_taco", asOf, timeHorizons });
   } catch (err) {
     console.error("[rusty/time-horizons]", err);
@@ -245,9 +311,14 @@ export async function getLeaderboard(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
 
-    const data = await getRustyLeaderboard(asOf, range, storeIds);
+    const data = await getRustyLeaderboard(asOf, range, scoped.storeIds);
     return res.json({ brand: "rusty_taco", asOf, range, ...data });
   } catch (err) {
     console.error("[rusty/leaderboard]", err);
@@ -264,9 +335,14 @@ export async function getSalesChannels(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
 
-    const salesChannels = await getRustySalesChannels(asOf, storeIds);
+    const salesChannels = await getRustySalesChannels(asOf, scoped.storeIds);
     return res.json({ brand: "rusty_taco", asOf, salesChannels });
   } catch (err) {
     console.error("[rusty/sales-channels]", err);
@@ -284,9 +360,14 @@ export async function getQuartiles(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
 
-    const quartiles = await getRustyQuartiles(asOf, range, storeIds);
+    const quartiles = await getRustyQuartiles(asOf, range, scoped.storeIds);
     return res.json({ brand: "rusty_taco", asOf, range, quartiles });
   } catch (err) {
     console.error("[rusty/quartiles]", err);
@@ -304,9 +385,14 @@ export async function getSegments(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
 
-    const segments = await getRustySegments(asOf, range, storeIds);
+    const segments = await getRustySegments(asOf, range, scoped.storeIds);
     return res.json({ brand: "rusty_taco", asOf, range, segments });
   } catch (err) {
     console.error("[rusty/segments]", err);
@@ -324,9 +410,15 @@ export async function listStores(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+    const allowedStoreIdSet = new Set(scoped.storeIds);
 
     const stores = await getRustyStores(asOf);
-    return res.json({ brand: "rusty_taco", stores });
+    const filteredStores = stores.filter((store) =>
+      allowedStoreIdSet.has(Number(store.storeIdNum)),
+    );
+    return res.json({ brand: RUSTY_BRAND_KEY, stores: filteredStores });
   } catch (err) {
     console.error("[rusty/stores]", err);
     return res.status(500).json({ error: "internal error" });
@@ -373,13 +465,19 @@ export async function runPlumDailySalesReport(req: Request, res: Response) {
       detail: "storeIds resolved to empty selection",
     });
   }
+  const scoped = await resolveRustyPlumAdminScope(
+    req,
+    res,
+    storeIds ?? undefined,
+  );
+  if (!scoped) return;
 
   try {
     const rows = await getPlumDailySalesForDates(
-      "rusty_taco",
+      RUSTY_BRAND_KEY,
       busiDateIso,
       busiDateIso,
-      storeIds ?? undefined,
+      scoped.storeIds,
     );
 
     const stores = rows.map((r) => ({
@@ -448,13 +546,19 @@ export async function runPlumDailyFlashReport(req: Request, res: Response) {
       detail: "storeIds resolved to empty selection",
     });
   }
+  const scoped = await resolveRustyPlumAdminScope(
+    req,
+    res,
+    storeIds ?? undefined,
+  );
+  if (!scoped) return;
 
   try {
     const rows = await getPlumDailySalesForDates(
-      "rusty_taco",
+      RUSTY_BRAND_KEY,
       busiDateIso,
       busiDateIso,
-      storeIds ?? undefined,
+      scoped.storeIds,
     );
 
     const stores = rows.map((r) => ({
@@ -533,9 +637,18 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
       detail: "storeIds resolved to empty selection",
     });
   }
+  const scoped = await resolveRustyPlumAdminScope(
+    req,
+    res,
+    storeIds ?? undefined,
+  );
+  if (!scoped) return;
 
   try {
-    const data = await buildRustyPlumHybridDailyFlashData(asOf, storeIds);
+    const data = await buildRustyPlumHybridDailyFlashData(
+      asOf,
+      scoped.storeIds,
+    );
     const pdfBuffer = await generateDailyFlashPdf(data);
     const filename = `Rusty_Taco_Daily_Flash_Plumbased_${asOf}.pdf`;
     res.setHeader("Content-Type", "application/pdf");
@@ -553,7 +666,10 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
  *
  * Returns global settings for the Rusty Plum daily sales dashboard.
  */
-export async function getPlumSettings(_req: Request, res: Response) {
+export async function getPlumSettings(req: Request, res: Response) {
+  const scoped = await resolveRustyPlumAdminScope(req, res);
+  if (!scoped) return;
+
   try {
     const settings = await getRustyPlumSettings();
     return res.status(200).json(settings);
@@ -570,6 +686,9 @@ export async function getPlumSettings(_req: Request, res: Response) {
  * Upserts global settings for the Rusty Plum daily sales dashboard.
  */
 export async function putPlumSettings(req: Request, res: Response) {
+  const scoped = await resolveRustyPlumAdminScope(req, res);
+  if (!scoped) return;
+
   try {
     const settings = await saveRustyPlumSettings(req.body ?? {});
     return res.status(200).json(settings);
@@ -592,12 +711,8 @@ export async function putPlumSettings(req: Request, res: Response) {
  * Updates comp flags for Rusty stores accessible to the current user.
  */
 export async function putPlumStoreComp(req: Request, res: Response) {
-  const authed = req as AuthedRequest;
-  const userId =
-    typeof authed.auth?.userId === "number" ? authed.auth.userId : null;
-  if (!userId) {
-    return res.status(401).json({ error: "unauthorized" });
-  }
+  const scopedAdmin = await resolveRustyPlumAdminScope(req, res);
+  if (!scopedAdmin) return;
 
   const updates = parseStoreCompUpdates(req.body ?? {});
   if (!updates || updates.length === 0) {
@@ -608,14 +723,13 @@ export async function putPlumStoreComp(req: Request, res: Response) {
   }
 
   try {
-    const user = await findUserById(userId);
-    if (!user || !user.franchisee_id) {
+    if (!scopedAdmin.authz.user.franchisee_id) {
       return res.status(403).json({ error: "forbidden" });
     }
 
     const accessible = await getUserAccessibleStores(
-      user.franchisee_id,
-      "rusty_taco",
+      scopedAdmin.authz.user.franchisee_id,
+      RUSTY_BRAND_KEY,
     );
     const accessibleByIdNum = new Map<
       number,
@@ -636,8 +750,8 @@ export async function putPlumStoreComp(req: Request, res: Response) {
       .map((u) => u.storeIdNum)
       .filter((id) => !accessibleByIdNum.has(id));
     if (unknownIds.length > 0) {
-      return res.status(400).json({
-        error: "bad_request",
+      return res.status(403).json({
+        error: "forbidden",
         detail: `unknown or unauthorized storeIdNum values: ${unknownIds.join(", ")}`,
       });
     }
@@ -647,13 +761,13 @@ export async function putPlumStoreComp(req: Request, res: Response) {
       comp: u.comp,
     }));
     const updatedCount = await updateStoreCompFlags({
-      brandKey: "rusty_taco",
+      brandKey: RUSTY_BRAND_KEY,
       updates: dbUpdates,
     });
 
     const refreshed = await getUserAccessibleStores(
-      user.franchisee_id,
-      "rusty_taco",
+      scopedAdmin.authz.user.franchisee_id,
+      RUSTY_BRAND_KEY,
     );
     const stores = refreshed
       .map((store) => {
@@ -724,16 +838,19 @@ export async function sendPlumManualReport(req: Request, res: Response) {
       detail: "storeIds must be an array of positive integers",
     });
   }
-
-  const authed = req as AuthedRequest;
-  const requestedByUserId =
-    typeof authed.auth?.userId === "number" ? authed.auth.userId : null;
+  const scoped = await resolveRustyPlumAdminScope(
+    req,
+    res,
+    storeIds ?? undefined,
+  );
+  if (!scoped) return;
+  const requestedByUserId = scoped.authz.user.id;
 
   try {
     const payload = await sendRustyPlumManualReportEmail({
       asOf,
       requestedByUserId,
-      storeIds,
+      storeIds: scoped.storeIds,
     });
     return res.status(200).json(payload);
   } catch (err) {
@@ -754,6 +871,9 @@ export async function sendPlumManualReport(req: Request, res: Response) {
  * Returns recent Rusty Plum delivery runs.
  */
 export async function getPlumRuns(req: Request, res: Response) {
+  const scoped = await resolveRustyPlumAdminScope(req, res);
+  if (!scoped) return;
+
   const rawLimit = req.query.limit;
   const limit =
     typeof rawLimit === "string" ? Number.parseInt(rawLimit, 10) : 10;
@@ -774,7 +894,10 @@ export async function getPlumRuns(req: Request, res: Response) {
  *
  * Returns Rusty Plum ingestion scheduler settings.
  */
-export async function getPlumIngestionSettings(_req: Request, res: Response) {
+export async function getPlumIngestionSettings(req: Request, res: Response) {
+  const scoped = await resolveRustyPlumAdminScope(req, res);
+  if (!scoped) return;
+
   try {
     const settings = await getRustyPlumIngestionSettings();
     return res.status(200).json(settings);
@@ -791,9 +914,9 @@ export async function getPlumIngestionSettings(_req: Request, res: Response) {
  * Upserts Rusty Plum ingestion scheduler settings.
  */
 export async function putPlumIngestionSettings(req: Request, res: Response) {
-  const authed = req as AuthedRequest;
-  const updatedByUserId =
-    typeof authed.auth?.userId === "number" ? authed.auth.userId : null;
+  const scoped = await resolveRustyPlumAdminScope(req, res);
+  if (!scoped) return;
+  const updatedByUserId = scoped.authz.user.id;
 
   try {
     const settings = await saveRustyPlumIngestionSettings({
@@ -820,6 +943,9 @@ export async function putPlumIngestionSettings(req: Request, res: Response) {
  * Returns recent Rusty Plum ingestion runs.
  */
 export async function getPlumIngestionRuns(req: Request, res: Response) {
+  const scoped = await resolveRustyPlumAdminScope(req, res);
+  if (!scoped) return;
+
   const rawLimit = req.query.limit;
   const limit =
     typeof rawLimit === "string" ? Number.parseInt(rawLimit, 10) : 10;
@@ -842,9 +968,9 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
  * Creates a pending manual ingestion run for a specific business date.
  */
 export async function runPlumManualIngestion(req: Request, res: Response) {
-  const authed = req as AuthedRequest;
-  const requestedByUserId =
-    typeof authed.auth?.userId === "number" ? authed.auth.userId : null;
+  const scoped = await resolveRustyPlumAdminScope(req, res);
+  if (!scoped) return;
+  const requestedByUserId = scoped.authz.user.id;
   const body = (req.body || {}) as { targetDate?: unknown };
   const targetDate =
     typeof body.targetDate === "string" ? body.targetDate.trim() : "";
