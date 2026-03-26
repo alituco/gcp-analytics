@@ -2,7 +2,6 @@ import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import {
   findUserByEmail,
-  findUserById,
   getUserAccessibleBrands,
 } from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
