@@ -12,22 +12,23 @@ import {
   getQuartiles,
   getSegments,
 } from "../controllers/dunn.controller";
+import { requireAuth } from "../middleware/requireAuth";
 
 export const dunnRoutes = Router();
 
-dunnRoutes.get("/dunn/hello", hello);
+dunnRoutes.get("/dunn/hello", requireAuth, hello);
 
-dunnRoutes.get("/dunn/stores", listStores);
+dunnRoutes.get("/dunn/stores", requireAuth, listStores);
 
-dunnRoutes.get("/dunn/dashboard", getDashboard);
+dunnRoutes.get("/dunn/dashboard", requireAuth, getDashboard);
 
-dunnRoutes.get("/dunn/hourly-sales", getHourlySales);
+dunnRoutes.get("/dunn/hourly-sales", requireAuth, getHourlySales);
 
 // Daily Sales (Athena bronze)
-dunnRoutes.get("/dunn/kpis", getKpis);
-dunnRoutes.get("/dunn/daily-trend", getDailyTrend);
-dunnRoutes.get("/dunn/time-horizons", getTimeHorizons);
-dunnRoutes.get("/dunn/leaderboard", getLeaderboard);
-dunnRoutes.get("/dunn/sales-channels", getSalesChannels);
-dunnRoutes.get("/dunn/quartiles", getQuartiles);
-dunnRoutes.get("/dunn/segments", getSegments);
+dunnRoutes.get("/dunn/kpis", requireAuth, getKpis);
+dunnRoutes.get("/dunn/daily-trend", requireAuth, getDailyTrend);
+dunnRoutes.get("/dunn/time-horizons", requireAuth, getTimeHorizons);
+dunnRoutes.get("/dunn/leaderboard", requireAuth, getLeaderboard);
+dunnRoutes.get("/dunn/sales-channels", requireAuth, getSalesChannels);
+dunnRoutes.get("/dunn/quartiles", requireAuth, getQuartiles);
+dunnRoutes.get("/dunn/segments", requireAuth, getSegments);

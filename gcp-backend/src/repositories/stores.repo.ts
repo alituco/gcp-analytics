@@ -10,6 +10,35 @@ export type DbStore = {
   comp: boolean;
 };
 
+export type DbStoreSiteProfile = {
+  store_id: number;
+  address: string | null;
+  area_sqft: number | null;
+  real_estate_type: string | null;
+  service_bar_model: string | null;
+  parking_spots_count: number | null;
+  parking_spots_raw: string | null;
+  has_patio: boolean | null;
+  seats_interior: number | null;
+  seats_patio: number | null;
+  notes: string | null;
+  updated_at: string | null;
+};
+
+export type DbStoreWithSiteProfile = DbStore & {
+  address: string | null;
+  area_sqft: number | null;
+  real_estate_type: string | null;
+  service_bar_model: string | null;
+  parking_spots_count: number | null;
+  parking_spots_raw: string | null;
+  has_patio: boolean | null;
+  seats_interior: number | null;
+  seats_patio: number | null;
+  notes: string | null;
+  profile_updated_at: string | null;
+};
+
 /**
  * Get all stores accessible to a user's franchisee for a specific brand.
  * Includes both owned stores and stores granted via franchisee_store_access.
@@ -124,4 +153,133 @@ export async function getBrandStoreMetadata(
     [brandKey],
   );
   return rows;
+}
+
+export async function getUserAccessibleStoresWithSiteProfile(
+  franchiseeId: number,
+  brandKey: string,
+): Promise<DbStoreWithSiteProfile[]> {
+  const stores = await getUserAccessibleStores(franchiseeId, brandKey);
+  if (stores.length === 0) return [];
+
+  const storeIds = stores.map((s) => s.id);
+
+  const { rows } = await pool.query<DbStoreWithSiteProfile>(
+    `
+    SELECT
+      s.id,
+      s.store_key,
+      s.brand_key,
+      s.display_name,
+      s.owner_franchisee_id,
+      s.is_active,
+      s.comp,
+      p.address,
+      p.area_sqft,
+      p.real_estate_type,
+      p.service_bar_model,
+      p.parking_spots_count,
+      p.parking_spots_raw,
+      p.has_patio,
+      p.seats_interior,
+      p.seats_patio,
+      p.notes,
+      p.updated_at AS profile_updated_at
+    FROM stores s
+    LEFT JOIN public.store_site_profile p
+      ON p.store_id = s.id
+    WHERE s.id = ANY($1::bigint[])
+    ORDER BY
+      CASE
+        WHEN s.store_key ~ '^[0-9]+$'
+          THEN COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
+        ELSE 2147483647
+      END,
+      s.display_name
+    `,
+    [storeIds],
+  );
+
+  return rows;
+}
+
+export async function upsertStoreSiteProfile(input: {
+  storeId: number;
+  updatedByUserId: number;
+  address: string | null;
+  areaSqft: number | null;
+  realEstateType: string | null;
+  serviceBarModel: string | null;
+  parkingSpotsCount: number | null;
+  parkingSpotsRaw: string | null;
+  hasPatio: boolean | null;
+  seatsInterior: number | null;
+  seatsPatio: number | null;
+  notes: string | null;
+}): Promise<DbStoreSiteProfile> {
+  const { rows } = await pool.query<DbStoreSiteProfile>(
+    `
+    INSERT INTO public.store_site_profile (
+      store_id,
+      address,
+      area_sqft,
+      real_estate_type,
+      service_bar_model,
+      parking_spots_count,
+      parking_spots_raw,
+      has_patio,
+      seats_interior,
+      seats_patio,
+      notes,
+      updated_by_user_id,
+      updated_at
+    )
+    VALUES (
+      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now()
+    )
+    ON CONFLICT (store_id)
+    DO UPDATE SET
+      address = EXCLUDED.address,
+      area_sqft = EXCLUDED.area_sqft,
+      real_estate_type = EXCLUDED.real_estate_type,
+      service_bar_model = EXCLUDED.service_bar_model,
+      parking_spots_count = EXCLUDED.parking_spots_count,
+      parking_spots_raw = EXCLUDED.parking_spots_raw,
+      has_patio = EXCLUDED.has_patio,
+      seats_interior = EXCLUDED.seats_interior,
+      seats_patio = EXCLUDED.seats_patio,
+      notes = EXCLUDED.notes,
+      updated_by_user_id = EXCLUDED.updated_by_user_id,
+      updated_at = now()
+    RETURNING
+      store_id,
+      address,
+      area_sqft,
+      real_estate_type,
+      service_bar_model,
+      parking_spots_count,
+      parking_spots_raw,
+      has_patio,
+      seats_interior,
+      seats_patio,
+      notes,
+      updated_at
+    `,
+    [
+      input.storeId,
+      input.address,
+      input.areaSqft,
+      input.realEstateType,
+      input.serviceBarModel,
+      input.parkingSpotsCount,
+      input.parkingSpotsRaw,
+      input.hasPatio,
+      input.seatsInterior,
+      input.seatsPatio,
+      input.notes,
+      input.updatedByUserId,
+    ],
+  );
+
+  return rows[0];
 }

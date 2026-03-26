@@ -9,6 +9,11 @@ export type AnalyticsEntry = {
   description?: string;
   href: string;
   status?: "ready" | "wip";
+  requiredCapability?:
+    | "analytics.read"
+    | "rusty.plum.admin"
+    | "store_profiles.edit";
+  requiredBrand?: string;
 };
 
 export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
@@ -53,12 +58,23 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description: "Trigger Plum cookie refresh and show raw cookies JSON",
     href: "/app/analytics/rusty-plum-daily-sales-report",
     status: "ready",
+    requiredCapability: "rusty.plum.admin",
+    requiredBrand: "rusty_taco",
   },
   {
     id: "plum-ingestion-settings",
     title: "Plum Ingestion Settings",
     description: "Configure ingestion schedule and review ingestion run status",
     href: "/app/analytics/plum-ingestion-settings",
+    status: "ready",
+    requiredCapability: "rusty.plum.admin",
+    requiredBrand: "rusty_taco",
+  },
+  {
+    id: "store-profiles",
+    title: "Store Profiles",
+    description: "View and edit store site information",
+    href: "/app/analytics/store-profiles",
     status: "ready",
   },
 ];

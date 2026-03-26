@@ -4,6 +4,10 @@
 import type { Request, Response } from "express";
 import { buildDailyFlashData } from "../services/reports/dailyFlash.service";
 import { generateDailyFlashPdf } from "../services/reports/dailyFlash.template";
+import {
+  requireRequestAuthContext,
+  resolveScopedStoreIdNums,
+} from "../services/auth/authorization.service";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -40,6 +44,32 @@ function parseStoreIds(raw: unknown): number[] | undefined {
   return ids.length > 0 ? ids : undefined;
 }
 
+const RUSTY_BRAND_KEY = "rusty_taco";
+
+async function resolveRustyScopedStoreIds(
+  req: Request,
+  res: Response,
+  requestedStoreIds?: number[],
+): Promise<number[] | null> {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return null;
+
+  const scoped = resolveScopedStoreIdNums(
+    authz,
+    RUSTY_BRAND_KEY,
+    requestedStoreIds,
+  );
+  if (!scoped.ok) {
+    res.status(scoped.status).json({
+      error: scoped.error,
+      detail: scoped.detail,
+    });
+    return null;
+  }
+
+  return scoped.storeIds;
+}
+
 // ── handlers ────────────────────────────────────────────────────────────────
 
 /**
@@ -57,7 +87,12 @@ export async function getDailyFlashPdf(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const storeIds = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
 
     // 1. Fetch & shape data from Athena
     const data = await buildDailyFlashData(asOf, storeIds);
@@ -86,7 +121,12 @@ export async function getDailyFlashData(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const storeIds = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
 
     const data = await buildDailyFlashData(asOf, storeIds);
     return res.json(data);
