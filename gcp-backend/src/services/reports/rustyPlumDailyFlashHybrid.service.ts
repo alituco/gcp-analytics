@@ -118,6 +118,20 @@ function sumRangeForStore(
   return round2(sum);
 }
 
+function hasAnyDataInRange(
+  salesByStoreByDate: SalesByStoreByDate,
+  storeIdNum: number,
+  startDate: string,
+  endDate: string,
+): boolean {
+  const byDate = salesByStoreByDate.get(storeIdNum);
+  if (!byDate) return false;
+  for (const date of byDate.keys()) {
+    if (date >= startDate && date <= endDate) return true;
+  }
+  return false;
+}
+
 function minYmd(values: string[]): string {
   let out = values[0] ?? "";
   for (const value of values) {
@@ -203,7 +217,7 @@ export async function buildRustyPlumHybridDailyFlashData(
       RUSTY_TACO_BRAND_KEY,
       fetchStart,
       asOf,
-      requestedStoreIds,
+      undefined,
     ),
   ]);
 
@@ -263,9 +277,9 @@ export async function buildRustyPlumHybridDailyFlashData(
     );
   }
 
-  const allStoreIds = new Set<number>();
+  const scopedStoreIds = new Set<number>();
   if (requestedStoreIds && requestedStoreIds.length > 0) {
-    for (const sid of requestedStoreIds) allStoreIds.add(sid);
+    for (const sid of requestedStoreIds) scopedStoreIds.add(sid);
   } else {
     // Default to stores that actually have current-year Plum rows.
     for (const [sid, byDate] of salesByStoreByDate.entries()) {
@@ -276,21 +290,51 @@ export async function buildRustyPlumHybridDailyFlashData(
           break;
         }
       }
-      if (hasCurrentYearData) allStoreIds.add(sid);
+      if (hasCurrentYearData) scopedStoreIds.add(sid);
     }
 
-    if (allStoreIds.size === 0) {
+    if (scopedStoreIds.size === 0) {
       // Fallback: include anything returned from Plum in the fetch range.
-      for (const sid of salesByStoreByDate.keys()) allStoreIds.add(sid);
+      for (const sid of salesByStoreByDate.keys()) scopedStoreIds.add(sid);
     }
-    if (allStoreIds.size === 0) {
+    if (scopedStoreIds.size === 0) {
       // Last fallback: include known active brand stores.
-      for (const sid of storeIdNumToStoreKey.keys()) allStoreIds.add(sid);
+      for (const sid of storeIdNumToStoreKey.keys()) scopedStoreIds.add(sid);
+    }
+  }
+
+  // System Summary should include all stores that were open in either period
+  // being compared (current YTD window or LY YTD window).
+  const systemSummaryStoreIds = new Set<number>();
+  for (const sid of salesByStoreByDate.keys()) {
+    const hasCurrentWindowData = hasAnyDataInRange(
+      salesByStoreByDate,
+      sid,
+      fiscalBounds.ytd.startDate,
+      asOf,
+    );
+    const hasLyWindowData = hasAnyDataInRange(
+      salesByStoreByDate,
+      sid,
+      fiscalBounds.lyYtd.startDate,
+      fiscalBounds.lyYtd.endDate,
+    );
+    if (hasCurrentWindowData || hasLyWindowData) {
+      systemSummaryStoreIds.add(sid);
+    }
+  }
+  if (systemSummaryStoreIds.size === 0) {
+    for (const sid of scopedStoreIds) {
+      systemSummaryStoreIds.add(sid);
     }
   }
 
   const storeIdLookup = new Map<number, string>();
-  for (const sid of allStoreIds) {
+  const allReferencedStoreIds = new Set<number>([
+    ...scopedStoreIds,
+    ...systemSummaryStoreIds,
+  ]);
+  for (const sid of allReferencedStoreIds) {
     storeIdLookup.set(sid, storeIdNumToStoreKey.get(sid) ?? String(sid));
   }
 
@@ -332,14 +376,18 @@ export async function buildRustyPlumHybridDailyFlashData(
   };
 
   const orderIndex = new Map(STORE_DISPLAY_ORDER.map((id, i) => [id, i]));
-  const sortedStoreIds = [...allStoreIds].sort((a, b) => {
-    const ia = orderIndex.get(a) ?? 9999;
-    const ib = orderIndex.get(b) ?? 9999;
-    if (ia !== ib) return ia - ib;
-    return a - b;
-  });
+  const sortStoreIds = (ids: Set<number>): number[] =>
+    [...ids].sort((a, b) => {
+      const ia = orderIndex.get(a) ?? 9999;
+      const ib = orderIndex.get(b) ?? 9999;
+      if (ia !== ib) return ia - ib;
+      return a - b;
+    });
 
-  const storeRows: StoreFlashRow[] = sortedStoreIds.map((sid) => {
+  const sortedScopedStoreIds = sortStoreIds(scopedStoreIds);
+  const sortedSystemSummaryStoreIds = sortStoreIds(systemSummaryStoreIds);
+
+  const storeRows: StoreFlashRow[] = sortedScopedStoreIds.map((sid) => {
     const isCorp = sid === CORPORATE_STORE_ID;
     const storeId = storeIdLookup.get(sid) ?? String(sid);
     const meta =
@@ -405,7 +453,7 @@ export async function buildRustyPlumHybridDailyFlashData(
     qtd: DaySales;
     ytd: DaySales;
   } {
-    const matchingIds = sortedStoreIds.filter(filter);
+    const matchingIds = sortedScopedStoreIds.filter(filter);
 
     const days = weekDays.map((dayYmd) => {
       if (dayYmd > asOf) return null;
@@ -469,9 +517,93 @@ export async function buildRustyPlumHybridDailyFlashData(
     };
   }
 
-  const corpAgg = aggregateRows((sid) => sid === CORPORATE_STORE_ID);
-  const franAgg = aggregateRows((sid) => sid !== CORPORATE_STORE_ID);
-  const totalAgg = aggregateRows(() => true);
+  const aggregateSummaryRows = (
+    ids: number[],
+    filter: (sid: number) => boolean,
+  ): {
+    days: (DaySales | null)[];
+    wtd: DaySales;
+    ptd: DaySales;
+    qtd: DaySales;
+    ytd: DaySales;
+  } => {
+    const matchingIds = ids.filter(filter);
+
+    const days = weekDays.map((dayYmd) => {
+      if (dayYmd > asOf) return null;
+      let curSum = 0;
+      let lySum = 0;
+      const lyDay = shiftWeeks(dayYmd, -52);
+      for (const sid of matchingIds) {
+        curSum += salesFor(salesByStoreByDate, sid, dayYmd);
+        lySum += salesFor(salesByStoreByDate, sid, lyDay);
+      }
+      return { sales: round2(curSum), vsLY: pctChange(curSum, lySum) };
+    });
+
+    let wtdCur = 0;
+    let wtdLy = 0;
+    for (const dayYmd of weekDays) {
+      if (dayYmd > asOf) break;
+      const lyDay = shiftWeeks(dayYmd, -52);
+      for (const sid of matchingIds) {
+        wtdCur += salesFor(salesByStoreByDate, sid, dayYmd);
+        wtdLy += salesFor(salesByStoreByDate, sid, lyDay);
+      }
+    }
+
+    const sumPeriod = (
+      curStart: string,
+      curEnd: string,
+      lyStart: string,
+      lyEnd: string,
+    ): DaySales => {
+      let cur = 0;
+      let ly = 0;
+      for (const sid of matchingIds) {
+        cur += sumRangeForStore(salesByStoreByDate, sid, curStart, curEnd);
+        ly += sumRangeForStore(salesByStoreByDate, sid, lyStart, lyEnd);
+      }
+      return { sales: round2(cur), vsLY: pctChange(cur, ly) };
+    };
+
+    return {
+      days,
+      wtd: { sales: round2(wtdCur), vsLY: pctChange(wtdCur, wtdLy) },
+      ptd: sumPeriod(
+        fiscalBounds.ptd.startDate,
+        asOf,
+        fiscalBounds.lyPtd.startDate,
+        fiscalBounds.lyPtd.endDate,
+      ),
+      qtd: sumPeriod(
+        fiscalBounds.qtd.startDate,
+        asOf,
+        fiscalBounds.lyQtd.startDate,
+        fiscalBounds.lyQtd.endDate,
+      ),
+      ytd: sumPeriod(
+        fiscalBounds.ytd.startDate,
+        asOf,
+        fiscalBounds.lyYtd.startDate,
+        fiscalBounds.lyYtd.endDate,
+      ),
+    };
+  };
+
+  const corpAgg = aggregateSummaryRows(
+    sortedSystemSummaryStoreIds,
+    (sid) => sid === CORPORATE_STORE_ID,
+  );
+  const franAgg = aggregateSummaryRows(
+    sortedSystemSummaryStoreIds,
+    (sid) => sid !== CORPORATE_STORE_ID,
+  );
+  const totalAgg = aggregateSummaryRows(
+    sortedSystemSummaryStoreIds,
+    () => true,
+  );
+  const compCorpAgg = aggregateRows((sid) => sid === CORPORATE_STORE_ID);
   const compFranAgg = aggregateRows(
     (sid) => sid !== CORPORATE_STORE_ID && isCompStore(sid),
   );
@@ -486,7 +618,7 @@ export async function buildRustyPlumHybridDailyFlashData(
   ];
 
   const compSummary: SummaryFlashRow[] = [
-    { label: "Corporate", ...corpAgg },
+    { label: "Corporate", ...compCorpAgg },
     { label: "Franchise", ...compFranAgg },
     { label: "Total", ...compTotalAgg },
   ];
