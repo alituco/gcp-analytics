@@ -28,22 +28,22 @@ import { requireAuth } from "../middleware/requireAuth";
 export const rustyRoutes = Router();
 
 // Smoke test
-rustyRoutes.get("/rusty/hello", hello);
+rustyRoutes.get("/rusty/hello", requireAuth, hello);
 
 // Full dashboard (single request – used by the main page)
-rustyRoutes.get("/rusty/dashboard", getDashboard);
+rustyRoutes.get("/rusty/dashboard", requireAuth, getDashboard);
 
 // Granular endpoints (for partial refreshes when a filter changes)
-rustyRoutes.get("/rusty/kpis", getKpis);
-rustyRoutes.get("/rusty/daily-trend", getDailyTrend);
-rustyRoutes.get("/rusty/time-horizons", getTimeHorizons);
-rustyRoutes.get("/rusty/leaderboard", getLeaderboard);
-rustyRoutes.get("/rusty/sales-channels", getSalesChannels);
-rustyRoutes.get("/rusty/quartiles", getQuartiles);
-rustyRoutes.get("/rusty/segments", getSegments);
+rustyRoutes.get("/rusty/kpis", requireAuth, getKpis);
+rustyRoutes.get("/rusty/daily-trend", requireAuth, getDailyTrend);
+rustyRoutes.get("/rusty/time-horizons", requireAuth, getTimeHorizons);
+rustyRoutes.get("/rusty/leaderboard", requireAuth, getLeaderboard);
+rustyRoutes.get("/rusty/sales-channels", requireAuth, getSalesChannels);
+rustyRoutes.get("/rusty/quartiles", requireAuth, getQuartiles);
+rustyRoutes.get("/rusty/segments", requireAuth, getSegments);
 
 // Store list from serving-layer data
-rustyRoutes.get("/rusty/stores", listStores);
+rustyRoutes.get("/rusty/stores", requireAuth, listStores);
 
 // Rusty Plum dashboard settings
 rustyRoutes.get("/rusty/plum/settings", requireAuth, getPlumSettings);

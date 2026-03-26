@@ -9,6 +9,12 @@ import {
   getDunnSegments,
   getDunnTimeHorizons,
 } from "../services/dunn/dunnDailySales.service";
+import {
+  requireRequestAuthContext,
+  resolveScopedStoreIdNums,
+} from "../services/auth/authorization.service";
+
+const DUNN_BRAND_KEY = "dunn_brothers";
 
 export function hello(_req: Request, res: Response) {
   res.status(200).send("hello from dunn backend!");
@@ -45,6 +51,40 @@ function parseStoreIds(raw: unknown): number[] | undefined {
     .map((s) => parseInt(s.trim(), 10))
     .filter((n) => !isNaN(n) && n > 0);
   return ids.length > 0 ? ids : undefined;
+}
+
+function parseLeadingStoreIdNum(value: string): number | null {
+  const match = String(value)
+    .trim()
+    .match(/^0*([0-9]+)/);
+  if (!match?.[1]) return null;
+  const parsed = Number.parseInt(match[1], 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+async function resolveDunnScopedStoreIds(
+  req: Request,
+  res: Response,
+  requestedStoreIds?: number[],
+): Promise<number[] | null> {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return null;
+
+  const scoped = resolveScopedStoreIdNums(
+    authz,
+    DUNN_BRAND_KEY,
+    requestedStoreIds,
+  );
+  if (!scoped.ok) {
+    res.status(scoped.status).json({
+      error: scoped.error,
+      detail: scoped.detail,
+    });
+    return null;
+  }
+
+  return scoped.storeIds;
 }
 
 function toUtcDate(ymd: string): Date {
@@ -96,9 +136,10 @@ async function queryHourly(params: {
   store: string;
   start: string;
   end: string;
+  allowedStoreIds: number[];
 }): Promise<{ rows: HourlyRow[]; totals: HourlyTotals }> {
-  const { brand, store, start, end } = params;
-  const storeFilterSql = store === "ALL" ? "" : " AND store_name = $4 ";
+  const { brand, store, start, end, allowedStoreIds } = params;
+  const storeFilterSql = store === "ALL" ? "" : " AND store_name = $5 ";
 
   // hour column is timestamptz; filter by timestamp range for the selected days.
   const sql = `
@@ -110,12 +151,17 @@ async function queryHourly(params: {
     WHERE brand = $1
       AND hour >= ($2::date)::timestamptz
       AND hour < (($3::date + 1)::timestamptz)
+      AND CASE
+            WHEN split_part(store_name, ' ', 1) ~ '^[0-9]+$'
+              THEN COALESCE(NULLIF(ltrim(split_part(store_name, ' ', 1), '0'), ''), '0')::int
+            ELSE NULL
+          END = ANY($4::int[])
       ${storeFilterSql}
     GROUP BY 1
     ORDER BY 1 ASC
   `;
 
-  const qParams: unknown[] = [brand, start, end];
+  const qParams: unknown[] = [brand, start, end, allowedStoreIds];
   if (store !== "ALL") qParams.push(store);
 
   const result = await pool.query(sql, qParams);
@@ -132,17 +178,25 @@ async function queryHourly(params: {
   return { rows: result.rows as HourlyRow[], totals };
 }
 
-export async function listStores(_req: Request, res: Response) {
-  const brand = "dunn_brothers";
+export async function listStores(req: Request, res: Response) {
+  const allowedStoreIds = await resolveDunnScopedStoreIds(req, res);
+  if (!allowedStoreIds) return;
+
+  const brand = DUNN_BRAND_KEY;
   const { rows } = await pool.query(
     `
     SELECT DISTINCT store_name
     FROM daily_store_metrics
     WHERE brand = $1
       AND store_name IS NOT NULL
+      AND CASE
+            WHEN split_part(store_name, ' ', 1) ~ '^[0-9]+$'
+              THEN COALESCE(NULLIF(ltrim(split_part(store_name, ' ', 1), '0'), ''), '0')::int
+            ELSE NULL
+          END = ANY($2::int[])
     ORDER BY store_name ASC
     `,
-    [brand],
+    [brand, allowedStoreIds],
   );
 
   res.json({
@@ -159,7 +213,12 @@ export async function getKpis(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1D");
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const storeIds = await resolveDunnScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
 
     const kpis = await getDunnKpis(asOf, range, storeIds);
     return res.json({ brand: "dunn_brothers", asOf, range, kpis });
@@ -175,7 +234,12 @@ export async function getDailyTrend(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const storeIds = await resolveDunnScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
 
     const dailyTrend = await getDunnDailyTrend(asOf, range, storeIds);
     return res.json({ brand: "dunn_brothers", asOf, range, dailyTrend });
@@ -190,7 +254,12 @@ export async function getTimeHorizons(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const storeIds = await resolveDunnScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
 
     const timeHorizons = await getDunnTimeHorizons(asOf, storeIds);
     return res.json({ brand: "dunn_brothers", asOf, timeHorizons });
@@ -206,7 +275,12 @@ export async function getLeaderboard(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const storeIds = await resolveDunnScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
 
     const data = await getDunnLeaderboard(asOf, range, storeIds);
     return res.json({ brand: "dunn_brothers", asOf, range, ...data });
@@ -221,7 +295,12 @@ export async function getSalesChannels(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const storeIds = await resolveDunnScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
 
     const salesChannels = await getDunnSalesChannels(asOf, storeIds);
     return res.json({ brand: "dunn_brothers", asOf, salesChannels });
@@ -237,7 +316,12 @@ export async function getQuartiles(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const storeIds = await resolveDunnScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
 
     const quartiles = await getDunnQuartiles(asOf, range, storeIds);
     return res.json({ brand: "dunn_brothers", asOf, range, quartiles });
@@ -253,7 +337,12 @@ export async function getSegments(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const storeIds = parseStoreIds(req.query.storeIds);
+    const storeIds = await resolveDunnScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
 
     const segments = await getDunnSegments(asOf, range, storeIds);
     return res.json({ brand: "dunn_brothers", asOf, range, segments });
@@ -264,8 +353,21 @@ export async function getSegments(req: Request, res: Response) {
 }
 
 export async function getDashboard(req: Request, res: Response) {
-  const brand = "dunn_brothers";
+  const allowedStoreIds = await resolveDunnScopedStoreIds(req, res);
+  if (!allowedStoreIds) return;
+
+  const brand = DUNN_BRAND_KEY;
   const store = String(req.query.store ?? "ALL");
+  if (store !== "ALL") {
+    const selectedStoreId = parseLeadingStoreIdNum(store);
+    if (!selectedStoreId || !allowedStoreIds.includes(selectedStoreId)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: `unauthorized store selection: ${store}`,
+      });
+    }
+  }
+
   const days = Math.max(
     1,
     Math.min(60, parseInt(String(req.query.days ?? "7"), 10) || 7),
@@ -284,10 +386,17 @@ export async function getDashboard(req: Request, res: Response) {
   const endLY = toYMD(addYearsUTC(endDateUTC, -1));
   const startLY = toYMD(addYearsUTC(startDateUTC, -1));
 
-  const storeFilterSql = store === "ALL" ? "" : " AND store_name = $4 ";
+  const storeFilterSql = store === "ALL" ? "" : " AND store_name = $5 ";
+  const allowedStoreFilterSql = `
+      AND CASE
+            WHEN split_part(store_name, ' ', 1) ~ '^[0-9]+$'
+              THEN COALESCE(NULLIF(ltrim(split_part(store_name, ' ', 1), '0'), ''), '0')::int
+            ELSE NULL
+          END = ANY($4::int[])
+  `;
 
   // current daily
-  const curDailyParams: unknown[] = [brand, start, end];
+  const curDailyParams: unknown[] = [brand, start, end, allowedStoreIds];
   if (store !== "ALL") curDailyParams.push(store);
 
   const curDailySql = `
@@ -302,12 +411,13 @@ export async function getDashboard(req: Request, res: Response) {
     FROM daily_store_metrics
     WHERE brand = $1
       AND day BETWEEN $2::date AND $3::date
+      ${allowedStoreFilterSql}
       ${storeFilterSql}
     GROUP BY day
     ORDER BY day ASC
   `;
 
-  const lyDailyParams: unknown[] = [brand, startLY, endLY];
+  const lyDailyParams: unknown[] = [brand, startLY, endLY, allowedStoreIds];
   if (store !== "ALL") lyDailyParams.push(store);
 
   const lyDailySql = `
@@ -322,6 +432,7 @@ export async function getDashboard(req: Request, res: Response) {
     FROM daily_store_metrics
     WHERE brand = $1
       AND day BETWEEN $2::date AND $3::date
+      ${allowedStoreFilterSql}
       ${storeFilterSql}
     GROUP BY day
     ORDER BY day ASC
@@ -377,8 +488,20 @@ export async function getDashboard(req: Request, res: Response) {
 }
 
 export async function getHourlySales(req: Request, res: Response) {
-  const brand = "dunn_brothers";
+  const allowedStoreIds = await resolveDunnScopedStoreIds(req, res);
+  if (!allowedStoreIds) return;
+
+  const brand = DUNN_BRAND_KEY;
   const store = String(req.query.store ?? "ALL");
+  if (store !== "ALL") {
+    const selectedStoreId = parseLeadingStoreIdNum(store);
+    if (!selectedStoreId || !allowedStoreIds.includes(selectedStoreId)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: `unauthorized store selection: ${store}`,
+      });
+    }
+  }
   const daysRaw = parseInt(String(req.query.days ?? "7"), 10) || 7;
   const days = Math.max(1, daysRaw);
 
@@ -394,8 +517,14 @@ export async function getHourlySales(req: Request, res: Response) {
   const startLY = toYMD(addYearsUTC(startDateUTC, -1));
 
   const [cur, ly] = await Promise.all([
-    queryHourly({ brand, store, start, end }),
-    queryHourly({ brand, store, start: startLY, end: endLY }),
+    queryHourly({ brand, store, start, end, allowedStoreIds }),
+    queryHourly({
+      brand,
+      store,
+      start: startLY,
+      end: endLY,
+      allowedStoreIds,
+    }),
   ]);
 
   res.json({

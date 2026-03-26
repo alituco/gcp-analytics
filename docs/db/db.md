@@ -202,12 +202,21 @@ where fsa.franchisee_id = $1
 
 ---
 
-## Plum ingestion migration
+## Next SaaS Step (Deferred)
 
-For Plum daily ingestion tables (config/runs/fact), run:
+Current policy is intentionally lightweight and env-driven:
+- admin roles via `AUTH_ADMIN_ROLES`
+- GCP edit eligibility via `AUTH_GCP_EDIT_FRANCHISEE_IDS`
 
-- `docs/db/migrations/2026-03-16_plum_ingestion.sql`
-- `docs/db/migrations/2026-03-21_plum_daily_store_sales_source.sql`
-- `docs/db/migrations/2026-03-21_plum_ingestion_runs_source_used.sql`
+When onboarding multiple parent companies (multiple GCP-like entities), migrate to
+table-backed organization policy:
+- add `organizations`
+- add organization membership/link tables
+- map franchisees to organizations
+
+Keep current controller/service authorization contracts stable so this migration
+can replace env allowlists without changing endpoint behavior.
 
 ---
+
+

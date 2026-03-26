@@ -2,10 +2,10 @@ import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import {
   findUserByEmail,
-  findUserById,
   getUserAccessibleBrands,
 } from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
+import { buildRequestAuthContext } from "../services/auth/authorization.service";
 
 const COOKIE_NAME = process.env.COOKIE_NAME || "gcp_auth";
 const JWT_SECRET = process.env.JWT_SECRET || "dev_secret_change_me";
@@ -72,8 +72,9 @@ export async function me(req: Request, res: Response) {
   const userId = (req as AuthedRequest).auth?.userId;
   if (!userId) return res.status(401).json({ error: "unauthorized" });
 
-  const user = await findUserById(userId);
-  if (!user) return res.status(404).json({ error: "user not found" });
+  const authz = await buildRequestAuthContext(userId);
+  if (!authz) return res.status(404).json({ error: "user not found" });
+  const { user } = authz;
 
   return res.json({
     user: {
@@ -81,6 +82,8 @@ export async function me(req: Request, res: Response) {
       email: user.email,
       role: user.role,
       franchisee_id: user.franchisee_id,
+      accessibleBrands: authz.accessibleBrands,
+      capabilities: authz.capabilities,
     },
   });
 }
