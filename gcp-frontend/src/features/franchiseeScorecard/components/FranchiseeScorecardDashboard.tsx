@@ -1,0 +1,288 @@
+import React, { Fragment } from "react";
+import {
+  Alert,
+  Badge,
+  Button,
+  ButtonGroup,
+  Card,
+  Col,
+  Form,
+  Row,
+  Spinner,
+  Table,
+} from "react-bootstrap";
+
+import Seo from "@/shared/layouts-components/seo/seo";
+
+import { useFranchiseeScorecard } from "../hooks/useFranchiseeScorecard";
+import type { ScorecardStatus } from "../api/types";
+
+function toYMDUtc(d: Date): string {
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function defaultAsOfDateYMD(): string {
+  const now = new Date();
+  const utcMidnight = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+  utcMidnight.setUTCDate(utcMidnight.getUTCDate() - 1);
+  return toYMDUtc(utcMidnight);
+}
+
+function ymdToUtcDate(ymd: string): Date {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function formatPct(value: number | null): string {
+  if (value === null) return "N/A";
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value.toFixed(1)}%`;
+}
+
+function formatDelta(value: number | null): string {
+  if (value === null) return "N/A";
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value.toFixed(1)} pp`;
+}
+
+function statusBadge(status: ScorecardStatus) {
+  if (status === "above_average") {
+    return <Badge bg="success">Above Average</Badge>;
+  }
+  if (status === "average") {
+    return <Badge bg="info">Average</Badge>;
+  }
+  if (status === "below_average") {
+    return <Badge bg="danger">Below Average</Badge>;
+  }
+  if (status === "no_ly_baseline") {
+    return <Badge bg="warning">No LY Baseline</Badge>;
+  }
+  return <Badge bg="secondary">Not Comp / No Data</Badge>;
+}
+
+export default function FranchiseeScorecardDashboard() {
+  const {
+    selectedDate,
+    selectedPeriod,
+    storeOptions,
+    selectedStoreId,
+    scorecard,
+    loadingStores,
+    loadingScorecard,
+    error,
+    periodOptions,
+    setSelectedDate,
+    setSelectedPeriod,
+    setSelectedStoreId,
+  } = useFranchiseeScorecard();
+
+  const formattedDate = selectedDate.toLocaleDateString("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+
+  return (
+    <Fragment>
+      <Seo title="Franchisee Score Card" />
+
+      <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
+        <div>
+          <h1 className="page-title fw-semibold fs-20 mb-1">
+            Franchisee Score Card
+          </h1>
+          <div className="text-muted fs-13">
+            Performance vs brand-wide comp peers
+          </div>
+        </div>
+      </div>
+
+      <Card className="custom-card mb-4">
+        <Card.Body className="d-flex flex-wrap align-items-end gap-3">
+          <div>
+            <Form.Label className="text-muted mb-1">As Of</Form.Label>
+            <Form.Control
+              type="date"
+              value={toYMDUtc(selectedDate)}
+              max={defaultAsOfDateYMD()}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) return;
+                const maxDate = defaultAsOfDateYMD();
+                const safeYmd = val > maxDate ? maxDate : val;
+                setSelectedDate(ymdToUtcDate(safeYmd));
+              }}
+            />
+          </div>
+
+          <div style={{ minWidth: "340px" }}>
+            <Form.Label className="text-muted mb-1">Store</Form.Label>
+            <Form.Select
+              value={selectedStoreId ?? ""}
+              onChange={(e) => {
+                const next = Number.parseInt(e.target.value, 10);
+                if (!Number.isFinite(next) || next <= 0) return;
+                setSelectedStoreId(next);
+              }}
+              disabled={loadingStores || storeOptions.length === 0}
+            >
+              {storeOptions.map((store) => (
+                <option key={store.storeIdNum} value={store.storeIdNum}>
+                  {store.label}
+                </option>
+              ))}
+            </Form.Select>
+          </div>
+
+          <div className="flex-grow-1">
+            <Form.Label className="text-muted mb-1">Period</Form.Label>
+            <div>
+              <ButtonGroup>
+                {periodOptions.map((period) => (
+                  <Button
+                    key={period}
+                    variant={selectedPeriod === period ? "primary" : "light"}
+                    onClick={() => setSelectedPeriod(period)}
+                  >
+                    {period}
+                  </Button>
+                ))}
+              </ButtonGroup>
+            </div>
+          </div>
+
+          <div className="text-muted fs-12 ms-auto">{formattedDate}</div>
+        </Card.Body>
+      </Card>
+
+      {error ? <Alert variant="danger">{error}</Alert> : null}
+
+      {loadingStores || loadingScorecard ? (
+        <Card className="custom-card">
+          <Card.Body className="py-5 text-center">
+            <Spinner animation="border" />
+            <div className="text-muted mt-2">Loading score card...</div>
+          </Card.Body>
+        </Card>
+      ) : null}
+
+      {!loadingStores && storeOptions.length === 0 ? (
+        <Card className="custom-card">
+          <Card.Body>
+            <Alert className="mb-0" variant="warning">
+              No accessible Rusty stores found for this account.
+            </Alert>
+          </Card.Body>
+        </Card>
+      ) : null}
+
+      {!loadingStores && !loadingScorecard && scorecard ? (
+        <Fragment>
+          <Row className="mb-4">
+            <Col xl={3} md={6} className="mb-3">
+              <Card className="custom-card h-100">
+                <Card.Body>
+                  <div className="text-muted fs-12">Store Comp %</div>
+                  <div className="fw-semibold fs-20">
+                    {formatPct(scorecard.overview.storeCompPct)}
+                  </div>
+                </Card.Body>
+              </Card>
+            </Col>
+            <Col xl={3} md={6} className="mb-3">
+              <Card className="custom-card h-100">
+                <Card.Body>
+                  <div className="text-muted fs-12">Peer Avg Comp %</div>
+                  <div className="fw-semibold fs-20">
+                    {formatPct(scorecard.overview.peerAvgCompPct)}
+                  </div>
+                </Card.Body>
+              </Card>
+            </Col>
+            <Col xl={3} md={6} className="mb-3">
+              <Card className="custom-card h-100">
+                <Card.Body>
+                  <div className="text-muted fs-12">Delta vs Peer</div>
+                  <div className="fw-semibold fs-20">
+                    {formatDelta(scorecard.overview.deltaPctPoints)}
+                  </div>
+                </Card.Body>
+              </Card>
+            </Col>
+            <Col xl={3} md={6} className="mb-3">
+              <Card className="custom-card h-100">
+                <Card.Body>
+                  <div className="text-muted fs-12">Percentile</div>
+                  <div className="fw-semibold fs-20">
+                    {scorecard.overview.percentile === null
+                      ? "N/A"
+                      : `${scorecard.overview.percentile}%`}
+                  </div>
+                </Card.Body>
+              </Card>
+            </Col>
+          </Row>
+
+          <Card className="custom-card">
+            <Card.Header className="d-flex flex-wrap align-items-center justify-content-between gap-2">
+              <div>
+                <Card.Title className="mb-0">
+                  {scorecard.store.storeName} (#{scorecard.store.storeIdNum})
+                </Card.Title>
+                <div className="text-muted fs-12">
+                  Selected period: {scorecard.selectedPeriod}
+                </div>
+              </div>
+              <div className="d-flex align-items-center gap-2">
+                {statusBadge(scorecard.overview.status)}
+              </div>
+            </Card.Header>
+            <Card.Body className="p-0">
+              <Table responsive hover className="mb-0 align-middle">
+                <thead>
+                  <tr>
+                    <th>Period</th>
+                    <th>Store Comp %</th>
+                    <th>Peer Avg Comp %</th>
+                    <th>Delta</th>
+                    <th>Percentile</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {scorecard.byPeriod.map((row) => {
+                    const active = row.period === scorecard.selectedPeriod;
+                    return (
+                      <tr
+                        key={row.period}
+                        className={active ? "table-primary" : ""}
+                      >
+                        <td className="fw-semibold">{row.period}</td>
+                        <td>{formatPct(row.storeCompPct)}</td>
+                        <td>{formatPct(row.peerAvgCompPct)}</td>
+                        <td>{formatDelta(row.deltaPctPoints)}</td>
+                        <td>
+                          {row.percentile === null
+                            ? "N/A"
+                            : `${row.percentile}%`}
+                        </td>
+                        <td>{statusBadge(row.status)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </Table>
+            </Card.Body>
+          </Card>
+        </Fragment>
+      ) : null}
+    </Fragment>
+  );
+}

@@ -77,4 +77,12 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/store-profiles",
     status: "ready",
   },
+  {
+    id: "franchisee-score-card",
+    title: "Franchisee Score Card",
+    description: "Store performance vs brand-wide comp peers",
+    href: "/app/analytics/franchisee-score-card",
+    status: "ready",
+    requiredBrand: "rusty_taco",
+  },
 ];

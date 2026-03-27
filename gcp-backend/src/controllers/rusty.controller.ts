@@ -20,6 +20,10 @@ import {
   getRustySegments,
   getRustyStores,
 } from "../services/rusty/rusty.service";
+import {
+  getRustyFranchiseeScorecard,
+  type ScorecardPeriod,
+} from "../services/rusty/rustyFranchiseeScorecard.service";
 import { generateDailyFlashPdf } from "../services/reports/dailyFlash.template";
 import { buildRustyPlumHybridDailyFlashData } from "../services/reports/rustyPlumDailyFlashHybrid.service";
 import { getPlumDailySalesForDates } from "../repositories/plumIngestion.repo";
@@ -74,6 +78,32 @@ function requireAsOf(req: Request, res: Response): string | null {
   return asOf;
 }
 
+function yesterdayYmdUtc(): string {
+  const d = new Date();
+  d.setUTCHours(0, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function requireAsOfNotAfterYesterday(
+  req: Request,
+  res: Response,
+): string | null {
+  const asOf = requireAsOf(req, res);
+  if (!asOf) return null;
+
+  const maxAsOf = yesterdayYmdUtc();
+  if (asOf > maxAsOf) {
+    res.status(400).json({
+      error: "bad_request",
+      detail: `asOf cannot be later than yesterday (${maxAsOf})`,
+    });
+    return null;
+  }
+
+  return asOf;
+}
+
 function parseStoreIds(raw: unknown): number[] | undefined {
   if (!raw) return undefined;
   const str = Array.isArray(raw) ? raw.join(",") : String(raw);
@@ -82,6 +112,29 @@ function parseStoreIds(raw: unknown): number[] | undefined {
     .map((s) => parseInt(s.trim(), 10))
     .filter((n) => !isNaN(n) && n > 0);
   return ids.length > 0 ? ids : undefined;
+}
+
+function parseSingleStoreId(raw: unknown): number | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const n = Number.parseInt(String(value ?? "").trim(), 10);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
+
+function parseScorecardPeriod(raw: unknown): ScorecardPeriod | null {
+  const value = String(Array.isArray(raw) ? raw[0] : (raw ?? "PTD"))
+    .trim()
+    .toUpperCase();
+  if (
+    value === "1W" ||
+    value === "4W" ||
+    value === "PTD" ||
+    value === "QTD" ||
+    value === "YTD"
+  ) {
+    return value;
+  }
+  return null;
 }
 
 function parseStoreIdsFromBody(raw: unknown): number[] | null | undefined {
@@ -396,6 +449,54 @@ export async function getSegments(req: Request, res: Response) {
     return res.json({ brand: "rusty_taco", asOf, range, segments });
   } catch (err) {
     console.error("[rusty/segments]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/franchisee-scorecard
+ *
+ * Query params: asOf (YYYY-MM-DD), storeId (store_id_num), period (1W|4W|PTD|QTD|YTD)
+ */
+export async function getFranchiseeScorecard(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOfNotAfterYesterday(req, res);
+    if (!asOf) return;
+
+    const storeId = parseSingleStoreId(req.query.storeId);
+    if (!storeId) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "storeId is required and must be a positive integer",
+      });
+    }
+
+    const period = parseScorecardPeriod(req.query.period);
+    if (!period) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "period must be one of: 1W, 4W, PTD, QTD, YTD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res, [storeId]);
+    if (!scoped) return;
+
+    const payload = await getRustyFranchiseeScorecard({
+      asOf,
+      selectedStoreIdNum: storeId,
+      selectedPeriod: period,
+    });
+    if (!payload) {
+      return res.status(404).json({
+        error: "not_found",
+        detail: `store not found for storeId=${storeId}`,
+      });
+    }
+
+    return res.json(payload);
+  } catch (err) {
+    console.error("[rusty/franchisee-scorecard]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }
