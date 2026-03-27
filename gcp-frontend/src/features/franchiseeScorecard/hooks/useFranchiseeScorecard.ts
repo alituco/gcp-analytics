@@ -10,22 +10,28 @@ import type {
   StoreOption,
 } from "../api/types";
 
-const PERIOD_OPTIONS: ScorecardPeriod[] = ["PTD", "1W", "4W", "QTD", "YTD"];
+const PERIOD_OPTIONS: ScorecardPeriod[] = ["WTD", "PTD", "QTD", "YTD"];
 
-function toYMDUtc(d: Date): string {
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(d.getUTCDate()).padStart(2, "0");
+function toYMDLocal(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
 function defaultAsOfDate(): Date {
   const now = new Date();
-  const utcMidnight = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  const localMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    0,
+    0,
+    0,
+    0,
   );
-  utcMidnight.setUTCDate(utcMidnight.getUTCDate() - 1);
-  return utcMidnight;
+  localMidnight.setDate(localMidnight.getDate() - 1);
+  return localMidnight;
 }
 
 export function useFranchiseeScorecard() {
@@ -40,7 +46,7 @@ export function useFranchiseeScorecard() {
   const [loadingScorecard, setLoadingScorecard] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const asOf = useMemo(() => toYMDUtc(selectedDate), [selectedDate]);
+  const asOf = useMemo(() => toYMDLocal(selectedDate), [selectedDate]);
 
   useEffect(() => {
     let cancelled = false;

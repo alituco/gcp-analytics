@@ -3,7 +3,7 @@ import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo
 
 const BRAND_KEY = "rusty_taco";
 
-export type ScorecardPeriod = "1W" | "4W" | "PTD" | "QTD" | "YTD";
+export type ScorecardPeriod = "WTD" | "PTD" | "QTD" | "YTD";
 export type ScorecardStatus =
   | "above_average"
   | "average"
@@ -62,22 +62,24 @@ export type RustyFranchiseeScorecardResponse = {
   byPeriod: FranchiseeScorecardPeriodMetric[];
 };
 
-const PERIODS: ScorecardPeriod[] = ["1W", "4W", "PTD", "QTD", "YTD"];
+const PERIODS: ScorecardPeriod[] = ["WTD", "PTD", "QTD", "YTD"];
 const AVERAGE_BAND_PCT_POINTS = 1;
 
 function toYMD(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-function addDays(ymd: string, n: number): string {
-  const d = new Date(`${ymd}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return toYMD(d);
-}
-
 function shiftWeeks(ymd: string, n: number): string {
   const d = new Date(`${ymd}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n * 7);
+  return toYMD(d);
+}
+
+function startOfWeekMonday(ymd: string): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  const day = d.getUTCDay(); // 0=Sun..6=Sat
+  const daysSinceMonday = (day + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - daysSinceMonday);
   return toYMD(d);
 }
 
@@ -215,19 +217,13 @@ FULL OUTER JOIN ly
 
 async function resolvePeriodWindows(asOf: string): Promise<PeriodWindow[]> {
   const fiscal = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
+  const wtdStart = startOfWeekMonday(asOf);
   return [
     {
-      period: "1W",
-      startDate: addDays(asOf, -6),
+      period: "WTD",
+      startDate: wtdStart,
       endDate: asOf,
-      lyStartDate: shiftWeeks(addDays(asOf, -6), -52),
-      lyEndDate: shiftWeeks(asOf, -52),
-    },
-    {
-      period: "4W",
-      startDate: addDays(asOf, -27),
-      endDate: asOf,
-      lyStartDate: shiftWeeks(addDays(asOf, -27), -52),
+      lyStartDate: shiftWeeks(wtdStart, -52),
       lyEndDate: shiftWeeks(asOf, -52),
     },
     {

@@ -52,6 +52,8 @@ import {
 } from "../services/auth/authorization.service";
 
 const RUSTY_BRAND_KEY = "rusty_taco";
+const SCORECARD_AS_OF_TIMEZONE =
+  process.env.SCORECARD_AS_OF_TIMEZONE || "America/Phoenix";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -78,11 +80,34 @@ function requireAsOf(req: Request, res: Response): string | null {
   return asOf;
 }
 
-function yesterdayYmdUtc(): string {
-  const d = new Date();
-  d.setUTCHours(0, 0, 0, 0);
-  d.setUTCDate(d.getUTCDate() - 1);
+function ymdInTimezone(timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const year = parts.find((p) => p.type === "year")?.value;
+  const month = parts.find((p) => p.type === "month")?.value;
+  const day = parts.find((p) => p.type === "day")?.value;
+
+  if (!year || !month || !day) {
+    throw new Error(`failed to resolve date parts for timezone ${timeZone}`);
+  }
+  return `${year}-${month}-${day}`;
+}
+
+function shiftYmdDays(ymd: string, deltaDays: number): string {
+  const [year, month, day] = ymd.split("-").map((v) => Number.parseInt(v, 10));
+  const d = new Date(Date.UTC(year, month - 1, day));
+  d.setUTCDate(d.getUTCDate() + deltaDays);
   return d.toISOString().slice(0, 10);
+}
+
+function yesterdayYmdForScorecard(): string {
+  const todayYmd = ymdInTimezone(SCORECARD_AS_OF_TIMEZONE);
+  return shiftYmdDays(todayYmd, -1);
 }
 
 function requireAsOfNotAfterYesterday(
@@ -92,11 +117,11 @@ function requireAsOfNotAfterYesterday(
   const asOf = requireAsOf(req, res);
   if (!asOf) return null;
 
-  const maxAsOf = yesterdayYmdUtc();
+  const maxAsOf = yesterdayYmdForScorecard();
   if (asOf > maxAsOf) {
     res.status(400).json({
       error: "bad_request",
-      detail: `asOf cannot be later than yesterday (${maxAsOf})`,
+      detail: `asOf cannot be later than yesterday (${maxAsOf}, ${SCORECARD_AS_OF_TIMEZONE})`,
     });
     return null;
   }
@@ -126,8 +151,7 @@ function parseScorecardPeriod(raw: unknown): ScorecardPeriod | null {
     .trim()
     .toUpperCase();
   if (
-    value === "1W" ||
-    value === "4W" ||
+    value === "WTD" ||
     value === "PTD" ||
     value === "QTD" ||
     value === "YTD"
@@ -456,7 +480,7 @@ export async function getSegments(req: Request, res: Response) {
 /**
  * GET /rusty/franchisee-scorecard
  *
- * Query params: asOf (YYYY-MM-DD), storeId (store_id_num), period (1W|4W|PTD|QTD|YTD)
+ * Query params: asOf (YYYY-MM-DD), storeId (store_id_num), period (WTD|PTD|QTD|YTD)
  */
 export async function getFranchiseeScorecard(req: Request, res: Response) {
   try {
@@ -475,7 +499,7 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
     if (!period) {
       return res.status(400).json({
         error: "bad_request",
-        detail: "period must be one of: 1W, 4W, PTD, QTD, YTD",
+        detail: "period must be one of: WTD, PTD, QTD, YTD",
       });
     }
 

@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import {
   findUserByEmail,
+  getFranchiseeNameById,
   getUserAccessibleBrands,
 } from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
@@ -17,6 +18,46 @@ type AuthedRequest = Request & {
     role?: string;
   };
 };
+
+function toTitleCaseWord(value: string): string {
+  if (!value) return value;
+  return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
+}
+
+function emailLocalToDisplayName(email: string): string | null {
+  const local = String(email ?? "").split("@")[0] ?? "";
+  const cleaned = local.replace(/[^a-zA-Z0-9._-]/g, "");
+  if (!cleaned) return null;
+
+  const parts = cleaned
+    .split(/[._-]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return null;
+
+  return parts.map(toTitleCaseWord).join(" ");
+}
+
+function buildUserDisplayName(user: {
+  email: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  full_name?: string | null;
+  name?: string | null;
+}): string | null {
+  const fullName = String(user.full_name ?? "").trim();
+  if (fullName) return fullName;
+
+  const legacyName = String(user.name ?? "").trim();
+  if (legacyName) return legacyName;
+
+  const firstName = String(user.first_name ?? "").trim();
+  const lastName = String(user.last_name ?? "").trim();
+  const fromParts = [firstName, lastName].filter(Boolean).join(" ").trim();
+  if (fromParts) return fromParts;
+
+  return emailLocalToDisplayName(user.email);
+}
 
 function cookieOpts() {
   const secure = process.env.COOKIE_SECURE === "true"; // opt-in when behind HTTPS
@@ -48,6 +89,11 @@ export async function login(req: Request, res: Response) {
     return res.status(401).json({ error: "invalid credentials" });
   }
 
+  const organization = user.franchisee_id
+    ? await getFranchiseeNameById(user.franchisee_id)
+    : null;
+  const displayName = buildUserDisplayName(user);
+
   const token = jwt.sign(
     { sub: user.id, email: user.email, role: user.role },
     JWT_SECRET,
@@ -63,6 +109,8 @@ export async function login(req: Request, res: Response) {
       email: user.email,
       role: user.role,
       franchisee_id: user.franchisee_id,
+      organization,
+      display_name: displayName,
     },
   });
 }
@@ -75,6 +123,10 @@ export async function me(req: Request, res: Response) {
   const authz = await buildRequestAuthContext(userId);
   if (!authz) return res.status(404).json({ error: "user not found" });
   const { user } = authz;
+  const organization = user.franchisee_id
+    ? await getFranchiseeNameById(user.franchisee_id)
+    : null;
+  const displayName = buildUserDisplayName(user);
 
   return res.json({
     user: {
@@ -82,6 +134,8 @@ export async function me(req: Request, res: Response) {
       email: user.email,
       role: user.role,
       franchisee_id: user.franchisee_id,
+      organization,
+      display_name: displayName,
       accessibleBrands: authz.accessibleBrands,
       capabilities: authz.capabilities,
     },

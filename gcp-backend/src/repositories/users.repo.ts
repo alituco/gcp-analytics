@@ -7,11 +7,15 @@ export type DbUser = {
   role: string;
   franchisee_id: number | null;
   is_active: boolean;
+  first_name?: string | null;
+  last_name?: string | null;
+  full_name?: string | null;
+  name?: string | null;
 };
 
 export async function findUserByEmail(email: string): Promise<DbUser | null> {
   const { rows } = await pool.query(
-    `SELECT id, email, password_hash, role, franchisee_id, is_active
+    `SELECT *
      FROM users
      WHERE email = $1
      LIMIT 1`,
@@ -22,7 +26,7 @@ export async function findUserByEmail(email: string): Promise<DbUser | null> {
 
 export async function findUserById(id: number): Promise<DbUser | null> {
   const { rows } = await pool.query(
-    `SELECT id, email, password_hash, role, franchisee_id, is_active
+    `SELECT *
      FROM users
      WHERE id = $1
      LIMIT 1`,
@@ -75,4 +79,23 @@ export async function getUserAccessibleBrands(
   );
 
   return rows.map((r: { brand_key: string }) => r.brand_key);
+}
+
+export async function getFranchiseeNameById(
+  franchiseeId: number,
+): Promise<string | null> {
+  const { rows } = await pool.query(
+    `
+    SELECT name
+    FROM franchisees
+    WHERE id = $1
+    LIMIT 1
+    `,
+    [franchiseeId],
+  );
+
+  const name = rows[0]?.name;
+  if (typeof name !== "string") return null;
+  const trimmed = name.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }

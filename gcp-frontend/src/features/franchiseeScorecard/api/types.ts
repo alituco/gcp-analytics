@@ -1,4 +1,4 @@
-export type ScorecardPeriod = "1W" | "4W" | "PTD" | "QTD" | "YTD";
+export type ScorecardPeriod = "WTD" | "PTD" | "QTD" | "YTD";
 export type ScorecardStatus =
   | "above_average"
   | "average"

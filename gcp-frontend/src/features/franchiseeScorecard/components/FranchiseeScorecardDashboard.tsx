@@ -17,25 +17,31 @@ import Seo from "@/shared/layouts-components/seo/seo";
 import { useFranchiseeScorecard } from "../hooks/useFranchiseeScorecard";
 import type { ScorecardStatus } from "../api/types";
 
-function toYMDUtc(d: Date): string {
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(d.getUTCDate()).padStart(2, "0");
+function toYMDLocal(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
 function defaultAsOfDateYMD(): string {
   const now = new Date();
-  const utcMidnight = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  const localMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    0,
+    0,
+    0,
+    0,
   );
-  utcMidnight.setUTCDate(utcMidnight.getUTCDate() - 1);
-  return toYMDUtc(utcMidnight);
+  localMidnight.setDate(localMidnight.getDate() - 1);
+  return toYMDLocal(localMidnight);
 }
 
-function ymdToUtcDate(ymd: string): Date {
+function ymdToLocalDate(ymd: string): Date {
   const [y, m, d] = ymd.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d));
+  return new Date(y, m - 1, d, 0, 0, 0, 0);
 }
 
 function formatPct(value: number | null): string {
@@ -110,14 +116,14 @@ export default function FranchiseeScorecardDashboard() {
             <Form.Label className="text-muted mb-1">As Of</Form.Label>
             <Form.Control
               type="date"
-              value={toYMDUtc(selectedDate)}
+              value={toYMDLocal(selectedDate)}
               max={defaultAsOfDateYMD()}
               onChange={(e) => {
                 const val = e.target.value;
                 if (!val) return;
                 const maxDate = defaultAsOfDateYMD();
                 const safeYmd = val > maxDate ? maxDate : val;
-                setSelectedDate(ymdToUtcDate(safeYmd));
+                setSelectedDate(ymdToLocalDate(safeYmd));
               }}
             />
           </div>

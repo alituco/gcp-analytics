@@ -9,6 +9,7 @@ export type AnalyticsEntry = {
   description?: string;
   href: string;
   status?: "ready" | "wip";
+  category?: "analytics" | "plum_admin";
   requiredCapability?:
     | "analytics.read"
     | "rusty.plum.admin"
@@ -23,20 +24,23 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description: "System-wide daily performance metrics",
     href: "/app/analytics/daily-sales",
     status: "ready",
+    category: "analytics",
   },
   {
     id: "weekly-sales",
     title: "Weekly Sales Tracker",
     description: "Multi-unit franchise performance tracking",
     href: "/app/analytics/weekly-sales",
-    status: "ready",
+    status: "wip",
+    category: "analytics",
   },
   {
     id: "net-sales",
     title: "Net Sales",
     description: "This week vs same week last year",
     href: "/app/analytics/net-sales",
-    status: "ready",
+    status: "wip",
+    category: "analytics",
   },
   {
     id: "hourly-sales",
@@ -44,6 +48,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description: "Sales by hour",
     href: "/app/analytics/hourly-sales",
     status: "wip",
+    category: "analytics",
   },
   {
     id: "annual-sales",
@@ -51,6 +56,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description: "Sales by year",
     href: "/app/analytics/annual-sales",
     status: "wip",
+    category: "analytics",
   },
   {
     id: "rusty-plum-daily-sales-report",
@@ -58,6 +64,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description: "Trigger Plum cookie refresh and show raw cookies JSON",
     href: "/app/analytics/rusty-plum-daily-sales-report",
     status: "ready",
+    category: "plum_admin",
     requiredCapability: "rusty.plum.admin",
     requiredBrand: "rusty_taco",
   },
@@ -67,6 +74,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description: "Configure ingestion schedule and review ingestion run status",
     href: "/app/analytics/plum-ingestion-settings",
     status: "ready",
+    category: "plum_admin",
     requiredCapability: "rusty.plum.admin",
     requiredBrand: "rusty_taco",
   },
@@ -76,6 +84,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description: "View and edit store site information",
     href: "/app/analytics/store-profiles",
     status: "ready",
+    category: "analytics",
   },
   {
     id: "franchisee-score-card",
@@ -83,6 +92,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description: "Store performance vs brand-wide comp peers",
     href: "/app/analytics/franchisee-score-card",
     status: "ready",
+    category: "analytics",
     requiredBrand: "rusty_taco",
   },
 ];

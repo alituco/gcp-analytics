@@ -30,7 +30,7 @@ export async function fetchRustyStoreOptions(): Promise<StoreOption[]> {
 export async function fetchRustyFranchiseeScorecard(input: {
   asOf: string;
   storeId: number;
-  period: "1W" | "4W" | "PTD" | "QTD" | "YTD";
+  period: "WTD" | "PTD" | "QTD" | "YTD";
 }): Promise<RustyFranchiseeScorecardResponse> {
   const qs = new URLSearchParams({
     asOf: input.asOf,
