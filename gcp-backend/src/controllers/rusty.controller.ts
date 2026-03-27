@@ -20,6 +20,10 @@ import {
   getRustySegments,
   getRustyStores,
 } from "../services/rusty/rusty.service";
+import {
+  getRustyFranchiseeScorecard,
+  type ScorecardPeriod,
+} from "../services/rusty/rustyFranchiseeScorecard.service";
 import { generateDailyFlashPdf } from "../services/reports/dailyFlash.template";
 import { buildRustyPlumHybridDailyFlashData } from "../services/reports/rustyPlumDailyFlashHybrid.service";
 import { getPlumDailySalesForDates } from "../repositories/plumIngestion.repo";
@@ -48,6 +52,8 @@ import {
 } from "../services/auth/authorization.service";
 
 const RUSTY_BRAND_KEY = "rusty_taco";
+const SCORECARD_AS_OF_TIMEZONE =
+  process.env.SCORECARD_AS_OF_TIMEZONE || "America/Phoenix";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -74,6 +80,55 @@ function requireAsOf(req: Request, res: Response): string | null {
   return asOf;
 }
 
+function ymdInTimezone(timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const year = parts.find((p) => p.type === "year")?.value;
+  const month = parts.find((p) => p.type === "month")?.value;
+  const day = parts.find((p) => p.type === "day")?.value;
+
+  if (!year || !month || !day) {
+    throw new Error(`failed to resolve date parts for timezone ${timeZone}`);
+  }
+  return `${year}-${month}-${day}`;
+}
+
+function shiftYmdDays(ymd: string, deltaDays: number): string {
+  const [year, month, day] = ymd.split("-").map((v) => Number.parseInt(v, 10));
+  const d = new Date(Date.UTC(year, month - 1, day));
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function yesterdayYmdForScorecard(): string {
+  const todayYmd = ymdInTimezone(SCORECARD_AS_OF_TIMEZONE);
+  return shiftYmdDays(todayYmd, -1);
+}
+
+function requireAsOfNotAfterYesterday(
+  req: Request,
+  res: Response,
+): string | null {
+  const asOf = requireAsOf(req, res);
+  if (!asOf) return null;
+
+  const maxAsOf = yesterdayYmdForScorecard();
+  if (asOf > maxAsOf) {
+    res.status(400).json({
+      error: "bad_request",
+      detail: `asOf cannot be later than yesterday (${maxAsOf}, ${SCORECARD_AS_OF_TIMEZONE})`,
+    });
+    return null;
+  }
+
+  return asOf;
+}
+
 function parseStoreIds(raw: unknown): number[] | undefined {
   if (!raw) return undefined;
   const str = Array.isArray(raw) ? raw.join(",") : String(raw);
@@ -82,6 +137,28 @@ function parseStoreIds(raw: unknown): number[] | undefined {
     .map((s) => parseInt(s.trim(), 10))
     .filter((n) => !isNaN(n) && n > 0);
   return ids.length > 0 ? ids : undefined;
+}
+
+function parseSingleStoreId(raw: unknown): number | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const n = Number.parseInt(String(value ?? "").trim(), 10);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
+
+function parseScorecardPeriod(raw: unknown): ScorecardPeriod | null {
+  const value = String(Array.isArray(raw) ? raw[0] : (raw ?? "PTD"))
+    .trim()
+    .toUpperCase();
+  if (
+    value === "WTD" ||
+    value === "PTD" ||
+    value === "QTD" ||
+    value === "YTD"
+  ) {
+    return value;
+  }
+  return null;
 }
 
 function parseStoreIdsFromBody(raw: unknown): number[] | null | undefined {
@@ -396,6 +473,54 @@ export async function getSegments(req: Request, res: Response) {
     return res.json({ brand: "rusty_taco", asOf, range, segments });
   } catch (err) {
     console.error("[rusty/segments]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/franchisee-scorecard
+ *
+ * Query params: asOf (YYYY-MM-DD), storeId (store_id_num), period (WTD|PTD|QTD|YTD)
+ */
+export async function getFranchiseeScorecard(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOfNotAfterYesterday(req, res);
+    if (!asOf) return;
+
+    const storeId = parseSingleStoreId(req.query.storeId);
+    if (!storeId) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "storeId is required and must be a positive integer",
+      });
+    }
+
+    const period = parseScorecardPeriod(req.query.period);
+    if (!period) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "period must be one of: WTD, PTD, QTD, YTD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res, [storeId]);
+    if (!scoped) return;
+
+    const payload = await getRustyFranchiseeScorecard({
+      asOf,
+      selectedStoreIdNum: storeId,
+      selectedPeriod: period,
+    });
+    if (!payload) {
+      return res.status(404).json({
+        error: "not_found",
+        detail: `store not found for storeId=${storeId}`,
+      });
+    }
+
+    return res.json(payload);
+  } catch (err) {
+    console.error("[rusty/franchisee-scorecard]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }
