@@ -9,6 +9,7 @@ import {
   getSalesChannels,
   getQuartiles,
   getSegments,
+  getFranchiseeScorecard,
   listStores,
   getPlumSettings,
   putPlumSettings,
@@ -41,6 +42,11 @@ rustyRoutes.get("/rusty/leaderboard", requireAuth, getLeaderboard);
 rustyRoutes.get("/rusty/sales-channels", requireAuth, getSalesChannels);
 rustyRoutes.get("/rusty/quartiles", requireAuth, getQuartiles);
 rustyRoutes.get("/rusty/segments", requireAuth, getSegments);
+rustyRoutes.get(
+  "/rusty/franchisee-scorecard",
+  requireAuth,
+  getFranchiseeScorecard,
+);
 
 // Store list from serving-layer data
 rustyRoutes.get("/rusty/stores", requireAuth, listStores);

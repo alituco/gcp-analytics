@@ -12,22 +12,72 @@ import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk
 import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
 import SpkListgroup from "@/shared/@spk-reusable-components/reusable-uielements/spk-listgroup";
 import { useRouter } from "next/router";
-import {
-  getSelectedBrand,
-  getBrandName,
-  clearSelectedBrand,
-} from "@/src/lib/auth/brandSelection";
+import { clearSelectedBrand } from "@/src/lib/auth/brandSelection";
 import { withBase } from "@/src/lib/api/client";
 
 const EMPTY_ARRAY: any[] = [];
 
+type AuthMeHeaderResponse = {
+  user?: {
+    email?: string;
+    role?: string;
+    display_name?: string | null;
+    organization?: string | null;
+  };
+};
+
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
   const router = useRouter();
-  const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
+  const [organizationName, setOrganizationName] = useState<string | null>(null);
+  const [userDisplayName, setUserDisplayName] = useState<string>("User");
+  const [userRole, setUserRole] = useState<string>("member");
 
-  // Load selected brand on mount
+  // Load user organization on mount
   useEffect(() => {
-    setSelectedBrand(getSelectedBrand());
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(withBase("/api/auth/me"), {
+          credentials: "include",
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as AuthMeHeaderResponse;
+        const rawDisplayName = data?.user?.display_name;
+        const rawEmail = data?.user?.email;
+        const rawRole = data?.user?.role;
+        const rawOrg = data?.user?.organization;
+
+        const normalizedDisplayName =
+          typeof rawDisplayName === "string" && rawDisplayName.trim().length > 0
+            ? rawDisplayName.trim()
+            : typeof rawEmail === "string" && rawEmail.trim().length > 0
+              ? rawEmail.trim()
+              : "User";
+        const normalizedRole =
+          typeof rawRole === "string" && rawRole.trim().length > 0
+            ? rawRole.trim()
+            : "member";
+        const normalizedOrg =
+          typeof rawOrg === "string" && rawOrg.trim().length > 0
+            ? rawOrg.trim()
+            : null;
+        if (!cancelled) {
+          setUserDisplayName(normalizedDisplayName);
+          setUserRole(normalizedRole);
+          setOrganizationName(normalizedOrg);
+        }
+      } catch (_err) {
+        if (!cancelled) {
+          setUserDisplayName("User");
+          setUserRole("member");
+          setOrganizationName(null);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Handle brand switch
@@ -875,19 +925,17 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
             >
               <Dropdown.Item className="text-center border-bottom">
                 <div>
-                  <span>FirstName LastName</span>
-                  <span className="d-block fs-12 text-muted">title</span>
+                  <span>{userDisplayName}</span>
+                  <span className="d-block fs-12 text-muted">{userRole}</span>
                 </div>
               </Dropdown.Item>
-              {selectedBrand && (
+              {organizationName && (
                 <Dropdown.Item className="text-center border-bottom">
                   <div>
                     <span className="d-block fs-11 text-muted mb-1">
-                      Current Brand
+                      Organization
                     </span>
-                    <span className="badge bg-primary">
-                      {getBrandName(selectedBrand)}
-                    </span>
+                    <span className="badge bg-primary">{organizationName}</span>
                   </div>
                 </Dropdown.Item>
               )}
