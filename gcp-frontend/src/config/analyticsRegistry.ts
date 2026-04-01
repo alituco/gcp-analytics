@@ -95,4 +95,12 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     category: "analytics",
     requiredBrand: "rusty_taco",
   },
+  {
+    id: "cogs-model",
+    title: "COGS Model",
+    description: "Unmapped queue, item costs, and daily food cost metrics",
+    href: "/app/analytics/cogs-model",
+    status: "ready",
+    category: "analytics",
+  },
 ];
