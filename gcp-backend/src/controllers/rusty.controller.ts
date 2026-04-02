@@ -23,6 +23,7 @@ import {
 } from "../services/rusty/rusty.service";
 import {
   getRustyFranchiseeScorecard,
+  type ScorecardPeerType,
   type ScorecardPeriod,
 } from "../services/rusty/rustyFranchiseeScorecard.service";
 import { generateDailyFlashPdf } from "../services/reports/dailyFlash.template";
@@ -160,6 +161,24 @@ function parseScorecardPeriod(raw: unknown): ScorecardPeriod | null {
     value === "PTD" ||
     value === "QTD" ||
     value === "YTD"
+  ) {
+    return value;
+  }
+  return null;
+}
+
+function parseScorecardPeerType(raw: unknown): ScorecardPeerType | null {
+  if (raw === undefined || raw === null || raw === "") {
+    return "all_comp";
+  }
+  const value = String(Array.isArray(raw) ? raw[0] : raw)
+    .trim()
+    .toLowerCase();
+  if (
+    value === "all_comp" ||
+    value === "similar_sqft" ||
+    value === "net_sales_quartile" ||
+    value === "labor_hours_quartile"
   ) {
     return value;
   }
@@ -526,7 +545,11 @@ export async function getSegments(req: Request, res: Response) {
 /**
  * GET /rusty/franchisee-scorecard
  *
- * Query params: asOf (YYYY-MM-DD), storeId (store_id_num), period (WTD|PTD|QTD|YTD)
+ * Query params:
+ *   asOf (YYYY-MM-DD)
+ *   storeId (store_id_num)
+ *   period (WTD|PTD|QTD|YTD)
+ *   peerType (all_comp|similar_sqft|net_sales_quartile|labor_hours_quartile)
  */
 export async function getFranchiseeScorecard(req: Request, res: Response) {
   try {
@@ -546,6 +569,15 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
       return res.status(400).json({
         error: "bad_request",
         detail: "period must be one of: WTD, PTD, QTD, YTD",
+      });
+    }
+
+    const peerType = parseScorecardPeerType(req.query.peerType);
+    if (!peerType) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail:
+          "peerType must be one of: all_comp, similar_sqft, net_sales_quartile, labor_hours_quartile",
       });
     }
 
@@ -584,6 +616,7 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
       selectedStoreIdNum: storeId,
       selectedPeriod: period,
       peerScopeStoreIdNums: checklistStoreIds,
+      peerType,
     });
     if (!payload) {
       return res.status(404).json({
