@@ -14,6 +14,7 @@
     "format:check": "prettier -c .",
     "ci": "npm run format:check && npm run lint && npm run typecheck",
     "backfill:dunn": "tsx src/scripts/backfill_dunn_daily.ts",
+    "backfill:plum": "tsx src/scripts/backfill_plum_ingestion.ts",
     "user:create": "tsx src/scripts/create_user.ts",
     "lint-staged": "lint-staged"
   },

@@ -726,6 +726,175 @@ def wait_for_org_chooser_page(driver: webdriver.Chrome, timeout: int = 15) -> bo
     return False
 
 
+def maybe_accept_browser_alert(driver: webdriver.Chrome) -> bool:
+    """Accept native browser alert/confirm popups when present."""
+    try:
+        alert = driver.switch_to.alert
+        text = (alert.text or "").strip()
+        alert.accept()
+        if text:
+            print(f"[•] accepted browser alert popup: {text[:120]}")
+        else:
+            print("[•] accepted browser alert popup")
+        time.sleep(0.2)
+        return True
+    except Exception:
+        return False
+
+
+def maybe_dismiss_interstitial_popup(driver: webdriver.Chrome, timeout: float = 0.8) -> bool:
+    """
+    Dismiss transient UI overlays (maintenance/info popups) by clicking
+    OK/Next-like buttons inside dialog/modal containers.
+    """
+    end = time.time() + max(timeout, 0.2)
+    while time.time() < end:
+        switch_to_latest_window(driver)
+
+        # Native browser alert()/confirm() popups.
+        if maybe_accept_browser_alert(driver):
+            return True
+
+        try:
+            clicked = bool(
+                driver.execute_script(
+                    """
+                    const words = ['ok', 'okay', 'next', 'continue', 'proceed', 'got it', 'close', 'dismiss', 'confirm'];
+                    const normalize = (s) => (s || '').toLowerCase().replace(/\\s+/g, ' ').trim();
+
+                    const isVisible = (el) => {
+                      if (!el) return false;
+                      const r = el.getBoundingClientRect();
+                      if (r.width < 2 || r.height < 2) return false;
+                      const st = window.getComputedStyle(el);
+                      if (!st) return true;
+                      return st.visibility !== 'hidden' && st.display !== 'none' && st.opacity !== '0';
+                    };
+
+                    const clickLikeUser = (el) => {
+                      if (!isVisible(el)) return false;
+                      try { el.scrollIntoView({ block: 'center' }); } catch (_) {}
+                      const base = { bubbles: true, cancelable: true, view: window };
+                      const P = window.PointerEvent || window.MouseEvent;
+                      try { el.dispatchEvent(new MouseEvent('mouseover', base)); } catch (_) {}
+                      try { el.dispatchEvent(new P('pointerdown', { ...base, pointerType: 'mouse', button: 0, buttons: 1 })); } catch (_) {}
+                      try { el.dispatchEvent(new MouseEvent('mousedown', { ...base, button: 0, buttons: 1 })); } catch (_) {}
+                      try { if (typeof el.focus === 'function') el.focus(); } catch (_) {}
+                      try { el.dispatchEvent(new P('pointerup', { ...base, pointerType: 'mouse', button: 0, buttons: 0 })); } catch (_) {}
+                      try { el.dispatchEvent(new MouseEvent('mouseup', { ...base, button: 0, buttons: 0 })); } catch (_) {}
+                      try { el.dispatchEvent(new MouseEvent('click', { ...base, button: 0, buttons: 1 })); } catch (_) {}
+                      try { if (typeof el.click === 'function') el.click(); } catch (_) {}
+                      return true;
+                    };
+
+                    const roots = [];
+                    const seenRoots = new Set();
+                    const queue = [document];
+                    while (queue.length) {
+                      const root = queue.shift();
+                      if (!root || seenRoots.has(root)) continue;
+                      seenRoots.add(root);
+                      roots.push(root);
+                      const els = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                      for (const el of els) {
+                        if (el.shadowRoot) queue.push(el.shadowRoot);
+                      }
+                    }
+
+                    const dialogSelectors = [
+                      '[role="dialog"]',
+                      '[role="alertdialog"]',
+                      '[aria-modal="true"]',
+                      '.modal',
+                      '.modal-dialog',
+                      '.dialog',
+                      '.popup',
+                      '.swal2-popup',
+                      '.ant-modal',
+                      '.mat-dialog-container',
+                      '.ui-dialog',
+                      '[class*="modal"]',
+                      '[class*="dialog"]',
+                      '[class*="popup"]',
+                      '[class*="alert"]',
+                      '[id*="modal"]',
+                      '[id*="dialog"]',
+                      '[id*="popup"]',
+                      '[id*="alert"]',
+                    ];
+
+                    const dialogSet = new Set();
+                    for (const root of roots) {
+                      for (const sel of dialogSelectors) {
+                        const nodes = root.querySelectorAll ? root.querySelectorAll(sel) : [];
+                        for (const n of nodes) {
+                          if (isVisible(n)) dialogSet.add(n);
+                        }
+                      }
+                    }
+
+                    const isDialogLike = (el) => {
+                      if (!el) return false;
+                      const role = normalize(el.getAttribute?.('role'));
+                      if (role === 'dialog' || role === 'alertdialog') return true;
+                      const ariaModal = normalize(el.getAttribute?.('aria-modal'));
+                      if (ariaModal === 'true') return true;
+                      const cls = normalize(el.className);
+                      const id = normalize(el.id);
+                      const tag = normalize(el.tagName);
+                      const blob = `${cls} ${id} ${tag}`;
+                      return (
+                        blob.includes('modal') ||
+                        blob.includes('dialog') ||
+                        blob.includes('popup') ||
+                        blob.includes('alert') ||
+                        blob.includes('swal') ||
+                        blob.includes('notify') ||
+                        blob.includes('maintenance')
+                      );
+                    };
+
+                    for (const root of roots) {
+                      const buttons = Array.from(
+                        root.querySelectorAll(
+                          'button,a,[role="button"],input[type="button"],input[type="submit"]'
+                        )
+                      );
+                      for (const btn of buttons) {
+                        const txt = normalize(btn.textContent || btn.value || btn.getAttribute?.('aria-label') || btn.getAttribute?.('title') || '');
+                        if (!txt) continue;
+                        if (!words.some((w) => txt === w || txt.includes(w))) continue;
+                        if (!isVisible(btn)) continue;
+
+                        let cur = btn;
+                        let isInDialog = false;
+                        for (let i = 0; i < 10 && cur; i += 1) {
+                          if (dialogSet.has(cur) || isDialogLike(cur)) {
+                            isInDialog = true;
+                            break;
+                          }
+                          cur = cur.parentElement;
+                        }
+
+                        if (!isInDialog) continue;
+                        if (clickLikeUser(btn)) return true;
+                      }
+                    }
+                    return false;
+                    """
+                )
+            )
+            if clicked:
+                print("[•] dismissed interstitial dialog popup (OK/Next)")
+                time.sleep(0.25)
+                return True
+        except Exception:
+            pass
+        time.sleep(0.15)
+
+    return False
+
+
 def maybe_accept_resolution_warning(driver: webdriver.Chrome, timeout: float = 5) -> bool:
     end = time.time() + timeout
     while time.time() < end:
@@ -1113,6 +1282,7 @@ def main() -> None:
                 pinned_host,
                 force_launch_redirect=not org_selection_done,
             )
+            maybe_dismiss_interstitial_popup(drv, timeout=0.5)
             # Only try the custLangPage "Continue" button AFTER org is selected,
             # because custLangPage often contains org cards + a Continue button,
             # and clicking Continue before picking an org causes a reload loop.

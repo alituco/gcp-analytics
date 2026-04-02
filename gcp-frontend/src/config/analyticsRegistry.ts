@@ -69,6 +69,15 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     requiredBrand: "rusty_taco",
   },
   {
+    id: "rusty-plum-labor-report",
+    title: "Rusty Plum Labor Report",
+    description: "Daily labor by accessible Rusty stores",
+    href: "/app/analytics/rusty-plum-labor-report",
+    status: "ready",
+    category: "analytics",
+    requiredBrand: "rusty_taco",
+  },
+  {
     id: "plum-ingestion-settings",
     title: "Plum Ingestion Settings",
     description: "Configure ingestion schedule and review ingestion run status",

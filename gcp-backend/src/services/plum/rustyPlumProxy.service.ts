@@ -13,6 +13,14 @@ export type PlumStoreNetSales = {
   gross_sales: string;
   tax?: string;
   trans_count?: string;
+  labor_hours?: string;
+  labor_cost?: string;
+  labor_pct_net_sales?: string;
+  guest_per_labor_hour?: string;
+  orders_per_labor_hour?: string;
+  labor_source_field?: string;
+  no_data?: boolean;
+  raw_plum_dsr?: string;
   source?: "plum_pos" | "altametrics";
   net_sales_source_field: string;
 };
@@ -62,6 +70,42 @@ function ensureStoreRows(value: unknown): PlumStoreNetSales[] {
         rec.trans_count === undefined || rec.trans_count === null
           ? undefined
           : String(rec.trans_count),
+      labor_hours:
+        rec.labor_hours === undefined || rec.labor_hours === null
+          ? undefined
+          : String(rec.labor_hours),
+      labor_cost:
+        rec.labor_cost === undefined || rec.labor_cost === null
+          ? undefined
+          : String(rec.labor_cost),
+      labor_pct_net_sales:
+        rec.labor_pct_net_sales === undefined ||
+        rec.labor_pct_net_sales === null
+          ? undefined
+          : String(rec.labor_pct_net_sales),
+      guest_per_labor_hour:
+        rec.guest_per_labor_hour === undefined ||
+        rec.guest_per_labor_hour === null
+          ? undefined
+          : String(rec.guest_per_labor_hour),
+      orders_per_labor_hour:
+        rec.orders_per_labor_hour === undefined ||
+        rec.orders_per_labor_hour === null
+          ? undefined
+          : String(rec.orders_per_labor_hour),
+      labor_source_field:
+        rec.labor_source_field === undefined || rec.labor_source_field === null
+          ? undefined
+          : String(rec.labor_source_field),
+      no_data:
+        rec.no_data === true ||
+        rec.no_data === "true" ||
+        rec.no_data === 1 ||
+        rec.no_data === "1",
+      raw_plum_dsr:
+        rec.raw_plum_dsr === undefined || rec.raw_plum_dsr === null
+          ? undefined
+          : String(rec.raw_plum_dsr),
       source: rec.source === "altametrics" ? "altametrics" : "plum_pos",
       net_sales_source_field: String(rec.net_sales_source_field ?? ""),
     };
@@ -178,7 +222,8 @@ function parsePayload(payload: unknown): PlumSessionPayload {
 async function runRustyPlumReport(
   endpointPath:
     | "/rusty_plum_daily_sales_report"
-    | "/rusty_plum_daily_flash_report",
+    | "/rusty_plum_daily_flash_report"
+    | "/rusty_plum_daily_labor_report",
   busiDate: string,
   storeIds?: number[],
 ): Promise<PlumSessionPayload> {
@@ -292,6 +337,17 @@ export async function runRustyPlumDailyFlashReport(
 ): Promise<PlumSessionPayload> {
   return runRustyPlumReport(
     "/rusty_plum_daily_flash_report",
+    busiDate,
+    storeIds,
+  );
+}
+
+export async function runRustyPlumDailyLaborReport(
+  busiDate: string,
+  storeIds?: number[],
+): Promise<PlumSessionPayload> {
+  return runRustyPlumReport(
+    "/rusty_plum_daily_labor_report",
     busiDate,
     storeIds,
   );

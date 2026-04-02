@@ -21,6 +21,8 @@ import {
   runPlumManualIngestion,
   sendPlumManualReport,
   runPlumDailySalesReport,
+  runPlumDailyLaborReport,
+  getPlumLaborTrend,
   runPlumDailyFlashReport,
   runPlumDailyFlashPdf,
 } from "../controllers/rusty.controller";
@@ -83,6 +85,12 @@ rustyRoutes.post(
   requireAuth,
   runPlumDailySalesReport,
 );
+rustyRoutes.post(
+  "/rusty/plum/daily-labor-report",
+  requireAuth,
+  runPlumDailyLaborReport,
+);
+rustyRoutes.get("/rusty/plum/labor-trend", requireAuth, getPlumLaborTrend);
 rustyRoutes.post(
   "/rusty/plum/daily-flash-report",
   requireAuth,

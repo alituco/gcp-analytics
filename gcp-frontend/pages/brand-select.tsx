@@ -21,6 +21,15 @@ const BrandData: Record<string, { name: string; logo: string; color: string }> =
     },
   };
 
+const ENABLED_BRANDS = new Set(["rusty_taco"]);
+
+const formatBrandName = (brandKey: string) =>
+  brandKey
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+
 const BrandSelectPage = () => {
   const router = useRouter();
   const [brands, setBrands] = useState<string[]>([]);
@@ -60,12 +69,22 @@ const BrandSelectPage = () => {
           return;
         }
 
-        // If only one brand, auto-select and redirect
-        if (accessibleBrands.length === 1) {
-          console.log("✅ Auto-selecting single brand:", accessibleBrands[0]);
-          localStorage.setItem("selectedBrand", accessibleBrands[0]);
+        const enabledBrands = accessibleBrands.filter((brandKey: string) =>
+          ENABLED_BRANDS.has(brandKey),
+        );
+
+        // If only one enabled brand, auto-select and redirect
+        if (enabledBrands.length === 1 && accessibleBrands.length === 1) {
+          console.log("✅ Auto-selecting single brand:", enabledBrands[0]);
+          localStorage.setItem("selectedBrand", enabledBrands[0]);
           router.replace("/app/analytics");
           return;
+        }
+
+        if (enabledBrands.length === 0) {
+          setError(
+            "Your available brands are not enabled yet. Check back soon.",
+          );
         }
 
         console.log("✅ Showing brand selection UI for:", accessibleBrands);
@@ -144,17 +163,31 @@ const BrandSelectPage = () => {
 
                 <div className="row g-4">
                   {brands.map((brandKey) => {
-                    const brand = BrandData[brandKey];
-                    if (!brand) return null;
+                    const knownBrand = BrandData[brandKey];
+                    const brand = knownBrand || {
+                      name: formatBrandName(brandKey),
+                      logo: "",
+                      color: "#6c757d",
+                    };
+                    const isEnabled = ENABLED_BRANDS.has(brandKey);
+                    const tooltipText = `${brand.name} is visible but not selectable yet`;
 
                     return (
                       <Col key={brandKey} md={6}>
                         <Card
-                          className="custom-card border h-100 cursor-pointer hover-card"
-                          onClick={() => selectBrand(brandKey)}
+                          className={`custom-card border h-100 ${
+                            isEnabled
+                              ? "cursor-pointer hover-card"
+                              : "disabled-card"
+                          }`}
+                          onClick={
+                            isEnabled ? () => selectBrand(brandKey) : undefined
+                          }
+                          title={isEnabled ? undefined : tooltipText}
                           style={{
-                            cursor: "pointer",
+                            cursor: isEnabled ? "pointer" : "not-allowed",
                             transition: "all 0.3s ease",
+                            opacity: isEnabled ? 1 : 0.72,
                           }}
                         >
                           <Card.Body className="text-center p-4">
@@ -165,13 +198,25 @@ const BrandSelectPage = () => {
                               <h3 className="mb-0">{brand.name}</h3>
                             </div>
                             <button
-                              className="btn btn-primary w-100"
+                              className={`btn w-100 ${
+                                isEnabled
+                                  ? "btn-primary"
+                                  : "btn-outline-secondary"
+                              }`}
+                              disabled={!isEnabled}
+                              title={isEnabled ? undefined : tooltipText}
                               style={{
-                                backgroundColor: brand.color,
-                                borderColor: brand.color,
+                                backgroundColor: isEnabled
+                                  ? brand.color
+                                  : undefined,
+                                borderColor: isEnabled
+                                  ? brand.color
+                                  : undefined,
                               }}
                             >
-                              Select {brand.name}
+                              {isEnabled
+                                ? `Select ${brand.name}`
+                                : `${brand.name} (Coming Soon)`}
                             </button>
                           </Card.Body>
                         </Card>
@@ -189,6 +234,10 @@ const BrandSelectPage = () => {
         .hover-card:hover {
           transform: translateY(-4px);
           box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+        }
+
+        .disabled-card:hover {
+          box-shadow: none;
         }
       `}</style>
     </Fragment>

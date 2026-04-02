@@ -8,7 +8,8 @@
  *   3. Parse the response: extract cshMain per store
  *   4. Look up store_key → stores.id
  *   5. Upsert rows into plum_daily_store_sales
- *   6. Mark run as "succeeded" (or "failed")
+ *   6. Fetch + upsert labor into plum_daily_store_labor
+ *   7. Mark run as "succeeded" (or "failed")
  */
 
 import {
@@ -19,10 +20,12 @@ import {
   markPlumIngestionRunRunning,
   markPlumIngestionRunSucceeded,
   updatePlumIngestionRunProgress,
+  upsertPlumDailyStoreLabor,
   upsertPlumDailyStoreSales,
 } from "../../repositories/plumIngestion.repo";
 import {
   runRustyPlumDailyFlashReport,
+  runRustyPlumDailyLaborReport,
   type PlumSessionPayload,
 } from "../plum/rustyPlumProxy.service";
 import { runRustyPlumAltametricsDailyFlashReport } from "../plum/rustyPlumAltametricsIngestionTest.service";
@@ -41,6 +44,22 @@ type StoreUpsertRow = {
   scrapedAt: Date;
   noData: boolean;
   source: "plum_pos" | "altametrics";
+};
+
+type StoreLaborUpsertRow = {
+  brandKey: string;
+  storeKey: string;
+  storeId: number;
+  businessDate: string;
+  laborHours: string;
+  laborCost: string;
+  laborPctNetSales: string | null;
+  guestPerLaborHour: string | null;
+  ordersPerLaborHour: string | null;
+  scrapedAt: Date;
+  noData: boolean;
+  source: "plum_pos" | "altametrics";
+  rawPayload: string | null;
 };
 
 /**
@@ -65,6 +84,37 @@ function parseTransCount(raw: string | undefined | null): number {
   return Math.round(n);
 }
 
+function parseNullableNumber(
+  raw: string | undefined | null,
+  decimals: number,
+): string | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/[,$]/g, "").trim();
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n.toFixed(decimals);
+}
+
+function parseBool(raw: unknown): boolean {
+  if (raw === true || raw === 1 || raw === "1") return true;
+  if (typeof raw !== "string") return false;
+  const text = raw.trim().toLowerCase();
+  return text === "true" || text === "yes";
+}
+
+function parseRawPayload(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const text = raw.trim();
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text);
+    return JSON.stringify(parsed);
+  } catch {
+    return null;
+  }
+}
+
 function normalizeStoreKey(raw: string | undefined | null): string {
   const text = String(raw ?? "").trim();
   if (!text) return "";
@@ -75,6 +125,11 @@ function normalizeStoreKey(raw: string | undefined | null): string {
 
 type BuildRowsResult = {
   rows: StoreUpsertRow[];
+  failedStores: DbPlumIngestionRunFailedRow[];
+};
+
+type BuildLaborRowsResult = {
+  rows: StoreLaborUpsertRow[];
   failedStores: DbPlumIngestionRunFailedRow[];
 };
 
@@ -146,6 +201,89 @@ async function buildUpsertRowsFromPayload(input: {
       scrapedAt: input.scrapedAt,
       noData: isNoData,
       source: input.source,
+    });
+  }
+
+  return { rows, failedStores };
+}
+
+async function buildLaborUpsertRowsFromPayload(input: {
+  payload: PlumSessionPayload;
+  targetBusiDate: string;
+  scrapedAt: Date;
+  source: "plum_pos" | "altametrics";
+}): Promise<BuildLaborRowsResult> {
+  const stores = input.payload.stores;
+  const storeKeys = [
+    ...new Set(
+      stores.map((s) => normalizeStoreKey(s.store_id)).filter(Boolean),
+    ),
+  ];
+  const storeKeyToDbId = await lookupStoreIdsByKey(BRAND_KEY, storeKeys);
+
+  const rows: StoreLaborUpsertRow[] = [];
+  const failedStores: DbPlumIngestionRunFailedRow[] = [];
+
+  for (const store of stores) {
+    const statusCode = String(store.status_code || "").trim();
+    const storeKey = normalizeStoreKey(store.store_id);
+    if (!storeKey) {
+      failedStores.push({ storeKey: "unknown", reason: "missing_store_key" });
+      continue;
+    }
+    const dbStoreId = storeKeyToDbId.get(storeKey);
+    if (!dbStoreId) {
+      failedStores.push({ storeKey, reason: "no_db_store" });
+      continue;
+    }
+    if (statusCode === "401") {
+      failedStores.push({ storeKey, reason: "auth_401" });
+      continue;
+    }
+    if (statusCode !== "200" && statusCode !== "no_data") {
+      failedStores.push({
+        storeKey,
+        reason: `http_${statusCode || "unknown"}`,
+      });
+      continue;
+    }
+
+    const laborHours = parseNullableNumber(store.labor_hours, 4);
+    const laborCost = parseNullableNumber(store.labor_cost, 2);
+    const laborPctNetSales = parseNullableNumber(store.labor_pct_net_sales, 4);
+    const guestPerLaborHour = parseNullableNumber(
+      store.guest_per_labor_hour,
+      4,
+    );
+    const ordersPerLaborHour = parseNullableNumber(
+      store.orders_per_labor_hour,
+      4,
+    );
+    const noDataHint = parseBool(store.no_data);
+
+    const isNoData =
+      statusCode === "no_data" ||
+      noDataHint ||
+      (laborHours === null &&
+        laborCost === null &&
+        laborPctNetSales === null &&
+        guestPerLaborHour === null &&
+        ordersPerLaborHour === null);
+
+    rows.push({
+      brandKey: BRAND_KEY,
+      storeKey,
+      storeId: dbStoreId,
+      businessDate: input.targetBusiDate,
+      laborHours: laborHours ?? "0.0000",
+      laborCost: laborCost ?? "0.00",
+      laborPctNetSales,
+      guestPerLaborHour,
+      ordersPerLaborHour,
+      scrapedAt: input.scrapedAt,
+      noData: isNoData,
+      source: input.source,
+      rawPayload: parseRawPayload(store.raw_plum_dsr),
     });
   }
 
@@ -291,7 +429,39 @@ export async function executePlumIngestion(
 
     counts.rowsUpserted = totalUpserted;
 
-    // ── 6. Mark as succeeded ──
+    // ── 6. Fetch + upsert labor metrics (same store/date set) ──
+    const laborPayload = await runRustyPlumDailyLaborReport(targetBusiDate);
+    const laborRows = await buildLaborUpsertRowsFromPayload({
+      payload: laborPayload,
+      targetBusiDate,
+      scrapedAt: now,
+      source: "plum_pos",
+    });
+    if (laborRows.rows.length === 0) {
+      throw new Error("labor scrape returned 0 usable rows");
+    }
+
+    if (laborRows.failedStores.length > 0) {
+      failedRowsForRun.push(
+        ...laborRows.failedStores.map((row) => ({
+          storeKey: row.storeKey,
+          reason: `labor_${row.reason}`,
+        })),
+      );
+      counts.rowsFailed = failedRowsForRun.length;
+    }
+
+    let laborUpserted = 0;
+    for (let i = 0; i < laborRows.rows.length; i += BATCH_SIZE) {
+      const batch = laborRows.rows.slice(i, i + BATCH_SIZE);
+      const batchUpserted = await upsertPlumDailyStoreLabor(batch);
+      laborUpserted += batchUpserted.length;
+    }
+    console.log(
+      `[plum-ingestion] run=${runId} labor upserted=${laborUpserted} attempted=${laborRows.rows.length} failed=${laborRows.failedStores.length}`,
+    );
+
+    // ── 7. Mark as succeeded ──
     await markPlumIngestionRunSucceeded(runId, counts, payloadSource, {
       failedRows: failedRowsForRun,
       upsertedRows: upsertedRowsForRun,
