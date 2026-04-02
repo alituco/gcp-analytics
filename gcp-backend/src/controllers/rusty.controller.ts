@@ -6,6 +6,7 @@
  */
 import type { Request, Response } from "express";
 import {
+  getBrandStoreMetadata,
   getUserAccessibleStores,
   updateStoreCompFlags,
 } from "../repositories/stores.repo";
@@ -192,6 +193,30 @@ function normalizeStoreIdNum(storeKey: string): number | null {
   const parsed = Number.parseInt(normalized, 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
   return parsed;
+}
+
+function resolveEffectiveChecklistStoreIds(input: {
+  availableStoreIds: number[];
+  storeMode: "include" | "exclude";
+  selectedStoreIds: number[];
+}): number[] {
+  const available = [...new Set(input.availableStoreIds)]
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .map((n) => Math.trunc(n))
+    .sort((a, b) => a - b);
+  const availableSet = new Set(available);
+  const selected = [...new Set(input.selectedStoreIds)]
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .map((n) => Math.trunc(n))
+    .filter((n) => availableSet.has(n))
+    .sort((a, b) => a - b);
+
+  if (input.storeMode === "exclude") {
+    const excluded = new Set(selected);
+    return available.filter((id) => !excluded.has(id));
+  }
+
+  return selected;
 }
 
 function parseFiniteNumber(value: unknown): number | null {
@@ -524,13 +549,41 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(req, res, [storeId]);
+    const scoped = await resolveRustyScopedStoreIds(req, res);
     if (!scoped) return;
+
+    if (!scoped.storeIds.includes(storeId)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: "requested storeId is outside your store scope",
+      });
+    }
+
+    const settings = await getRustyPlumSettings();
+    const checklistStoreIds = resolveEffectiveChecklistStoreIds({
+      availableStoreIds: scoped.storeIds,
+      storeMode: settings.storeMode,
+      selectedStoreIds: settings.selectedStoreIds,
+    });
+    if (checklistStoreIds.length === 0) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail:
+          "store checklist resolves to zero stores for your scope; update Plum daily sales settings",
+      });
+    }
+    if (!checklistStoreIds.includes(storeId)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: "requested storeId is not included in the Plum store checklist",
+      });
+    }
 
     const payload = await getRustyFranchiseeScorecard({
       asOf,
       selectedStoreIdNum: storeId,
       selectedPeriod: period,
+      peerScopeStoreIdNums: checklistStoreIds,
     });
     if (!payload) {
       return res.status(404).json({
@@ -542,6 +595,57 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
     return res.json(payload);
   } catch (err) {
     console.error("[rusty/franchisee-scorecard]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/franchisee-scorecard/stores
+ *
+ * Returns only stores selectable in Franchisee Score Card:
+ * user-accessible Rusty stores intersected with the Plum checklist.
+ */
+export async function listFranchiseeScorecardStores(
+  req: Request,
+  res: Response,
+) {
+  try {
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    const settings = await getRustyPlumSettings();
+    const checklistStoreIds = resolveEffectiveChecklistStoreIds({
+      availableStoreIds: scoped.storeIds,
+      storeMode: settings.storeMode,
+      selectedStoreIds: settings.selectedStoreIds,
+    });
+    if (checklistStoreIds.length === 0) {
+      return res.json({ brand: RUSTY_BRAND_KEY, stores: [] });
+    }
+
+    const checklistSet = new Set(checklistStoreIds);
+    const brandStores = await getBrandStoreMetadata(RUSTY_BRAND_KEY);
+    const seen = new Set<number>();
+    const stores = brandStores
+      .map((store) => {
+        const storeIdNum = normalizeStoreIdNum(store.store_key);
+        if (storeIdNum === null) return null;
+        if (!checklistSet.has(storeIdNum)) return null;
+        if (seen.has(storeIdNum)) return null;
+        seen.add(storeIdNum);
+        return {
+          storeIdNum,
+          label: `${store.display_name} (#${storeIdNum})`,
+        };
+      })
+      .filter(
+        (row): row is { storeIdNum: number; label: string } => row !== null,
+      )
+      .sort((a, b) => a.storeIdNum - b.storeIdNum);
+
+    return res.json({ brand: RUSTY_BRAND_KEY, stores });
+  } catch (err) {
+    console.error("[rusty/franchisee-scorecard/stores]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }

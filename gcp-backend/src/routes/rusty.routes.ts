@@ -10,6 +10,7 @@ import {
   getQuartiles,
   getSegments,
   getFranchiseeScorecard,
+  listFranchiseeScorecardStores,
   listStores,
   getPlumSettings,
   putPlumSettings,
@@ -48,6 +49,11 @@ rustyRoutes.get(
   "/rusty/franchisee-scorecard",
   requireAuth,
   getFranchiseeScorecard,
+);
+rustyRoutes.get(
+  "/rusty/franchisee-scorecard/stores",
+  requireAuth,
+  listFranchiseeScorecardStores,
 );
 
 // Store list from serving-layer data
