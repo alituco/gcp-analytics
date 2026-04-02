@@ -708,6 +708,101 @@ export async function upsertPlumDailyStoreSales(
 }
 
 /**
+ * Upsert a batch of rows into plum_daily_store_labor.
+ * Returns the rows that were actually inserted/updated.
+ */
+export type DbPlumDailyLaborUpsertedRow = {
+  store_id: number;
+  business_date: string;
+  labor_hours: string;
+  labor_cost: string;
+  labor_pct_net_sales: string | null;
+  guest_per_labor_hour: string | null;
+  orders_per_labor_hour: string | null;
+  no_data: boolean;
+  source: "plum_pos" | "altametrics";
+};
+
+export async function upsertPlumDailyStoreLabor(
+  rows: Array<{
+    brandKey: string;
+    storeId: number;
+    businessDate: string;
+    laborHours: string;
+    laborCost: string;
+    laborPctNetSales: string | null;
+    guestPerLaborHour: string | null;
+    ordersPerLaborHour: string | null;
+    scrapedAt: Date;
+    noData: boolean;
+    source: "plum_pos" | "altametrics";
+    rawPayload: string | null;
+  }>,
+): Promise<DbPlumDailyLaborUpsertedRow[]> {
+  if (rows.length === 0) return [];
+
+  const values: unknown[] = [];
+  const placeholders: string[] = [];
+  let idx = 1;
+
+  for (const r of rows) {
+    placeholders.push(
+      `($${idx}, $${idx + 1}, $${idx + 2}::date, $${idx + 3}::numeric, $${idx + 4}::numeric, $${idx + 5}::numeric, $${idx + 6}::numeric, $${idx + 7}::numeric, $${idx + 8}::timestamptz, $${idx + 9}, $${idx + 10}, $${idx + 11}::jsonb)`,
+    );
+    values.push(
+      r.brandKey,
+      r.storeId,
+      r.businessDate,
+      r.laborHours,
+      r.laborCost,
+      r.laborPctNetSales,
+      r.guestPerLaborHour,
+      r.ordersPerLaborHour,
+      r.scrapedAt,
+      r.noData,
+      r.source,
+      r.rawPayload,
+    );
+    idx += 12;
+  }
+
+  const sql = `
+    INSERT INTO plum_daily_store_labor
+      (brand_key, store_id, business_date, labor_hours, labor_cost,
+       labor_pct_net_sales, guest_per_labor_hour, orders_per_labor_hour,
+       scraped_at, no_data, source, raw_payload)
+    VALUES ${placeholders.join(",\n           ")}
+    ON CONFLICT (brand_key, store_id, business_date)
+    DO UPDATE SET
+      labor_hours           = EXCLUDED.labor_hours,
+      labor_cost            = EXCLUDED.labor_cost,
+      labor_pct_net_sales   = EXCLUDED.labor_pct_net_sales,
+      guest_per_labor_hour  = EXCLUDED.guest_per_labor_hour,
+      orders_per_labor_hour = EXCLUDED.orders_per_labor_hour,
+      scraped_at            = EXCLUDED.scraped_at,
+      no_data               = EXCLUDED.no_data,
+      source                = EXCLUDED.source,
+      raw_payload           = COALESCE(EXCLUDED.raw_payload, plum_daily_store_labor.raw_payload),
+      updated_at            = now()
+    WHERE plum_daily_store_labor.no_data = true
+       OR EXCLUDED.no_data = false
+    RETURNING
+      store_id,
+      business_date::text          AS business_date,
+      labor_hours::text            AS labor_hours,
+      labor_cost::text             AS labor_cost,
+      labor_pct_net_sales::text    AS labor_pct_net_sales,
+      guest_per_labor_hour::text   AS guest_per_labor_hour,
+      orders_per_labor_hour::text  AS orders_per_labor_hour,
+      no_data,
+      source
+  `;
+
+  const result = await pool.query<DbPlumDailyLaborUpsertedRow>(sql, values);
+  return result.rows;
+}
+
+/**
  * Row shape returned by getPlumDailySalesForDates.
  */
 export type DbPlumDailySalesRow = {
@@ -718,6 +813,24 @@ export type DbPlumDailySalesRow = {
   gross_sales: string;
   tax: string;
   trans_count: number;
+  no_data: boolean;
+  source: "plum_pos" | "altametrics";
+  scraped_at: Date;
+};
+
+/**
+ * Row shape returned by getPlumDailyLaborForDates.
+ */
+export type DbPlumDailyLaborRow = {
+  store_id: number;
+  store_key: string;
+  store_name: string;
+  business_date: string;
+  labor_hours: string;
+  labor_cost: string;
+  labor_pct_net_sales: string | null;
+  guest_per_labor_hour: string | null;
+  orders_per_labor_hour: string | null;
   no_data: boolean;
   source: "plum_pos" | "altametrics";
   scraped_at: Date;
@@ -772,5 +885,55 @@ export async function getPlumDailySalesForDates(
   `;
 
   const { rows } = await pool.query<DbPlumDailySalesRow>(sql, params);
+  return rows;
+}
+
+/**
+ * Fetch plum_daily_store_labor rows for a brand, date range, and optional
+ * set of store_key numeric IDs (e.g. [536, 3959, …]).
+ */
+export async function getPlumDailyLaborForDates(
+  brandKey: string,
+  startDate: string,
+  endDate: string,
+  storeIdNums?: number[],
+): Promise<DbPlumDailyLaborRow[]> {
+  const params: unknown[] = [brandKey, startDate, endDate];
+  let storeFilter = "";
+
+  if (storeIdNums && storeIdNums.length > 0) {
+    params.push(storeIdNums.map(String));
+    storeFilter = `
+      AND (
+        s.store_key = ANY($4)
+        OR COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') = ANY($4)
+      )
+    `;
+  }
+
+  const sql = `
+    SELECT
+      p.store_id,
+      s.store_key,
+      COALESCE(NULLIF(s.display_name, ''), s.store_key) AS store_name,
+      p.business_date::text             AS business_date,
+      p.labor_hours::text               AS labor_hours,
+      p.labor_cost::text                AS labor_cost,
+      p.labor_pct_net_sales::text       AS labor_pct_net_sales,
+      p.guest_per_labor_hour::text      AS guest_per_labor_hour,
+      p.orders_per_labor_hour::text     AS orders_per_labor_hour,
+      p.no_data,
+      p.source,
+      p.scraped_at
+    FROM plum_daily_store_labor p
+    JOIN stores s ON s.id = p.store_id
+    WHERE p.brand_key = $1
+      AND p.business_date >= $2::date
+      AND p.business_date <= $3::date
+      ${storeFilter}
+    ORDER BY p.business_date, s.store_key
+  `;
+
+  const { rows } = await pool.query<DbPlumDailyLaborRow>(sql, params);
   return rows;
 }

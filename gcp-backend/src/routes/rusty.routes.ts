@@ -10,6 +10,7 @@ import {
   getQuartiles,
   getSegments,
   getFranchiseeScorecard,
+  listFranchiseeScorecardStores,
   listStores,
   getPlumSettings,
   putPlumSettings,
@@ -21,6 +22,8 @@ import {
   runPlumManualIngestion,
   sendPlumManualReport,
   runPlumDailySalesReport,
+  runPlumDailyLaborReport,
+  getPlumLaborTrend,
   runPlumDailyFlashReport,
   runPlumDailyFlashPdf,
 } from "../controllers/rusty.controller";
@@ -46,6 +49,11 @@ rustyRoutes.get(
   "/rusty/franchisee-scorecard",
   requireAuth,
   getFranchiseeScorecard,
+);
+rustyRoutes.get(
+  "/rusty/franchisee-scorecard/stores",
+  requireAuth,
+  listFranchiseeScorecardStores,
 );
 
 // Store list from serving-layer data
@@ -83,6 +91,12 @@ rustyRoutes.post(
   requireAuth,
   runPlumDailySalesReport,
 );
+rustyRoutes.post(
+  "/rusty/plum/daily-labor-report",
+  requireAuth,
+  runPlumDailyLaborReport,
+);
+rustyRoutes.get("/rusty/plum/labor-trend", requireAuth, getPlumLaborTrend);
 rustyRoutes.post(
   "/rusty/plum/daily-flash-report",
   requireAuth,

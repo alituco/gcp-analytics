@@ -156,6 +156,30 @@ LIMIT 1
   };
 }
 
+async function getStorePkSetForStoreIdNums(
+  storeIdNums: number[],
+): Promise<Set<number>> {
+  const normalized = [...new Set(storeIdNums)]
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .map((n) => Math.trunc(n));
+  if (normalized.length === 0) return new Set();
+
+  const { rows } = await pool.query<{ store_pk: number }>(
+    `
+SELECT
+  s.id AS store_pk
+FROM public.stores s
+WHERE s.brand_key = $1
+  AND s.is_active = true
+  AND s.store_key ~ '^[0-9]+$'
+  AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($2::int[])
+    `,
+    [BRAND_KEY, normalized],
+  );
+
+  return new Set(rows.map((row) => Number(row.store_pk)));
+}
+
 async function getPeriodRows(window: PeriodWindow): Promise<PeriodRow[]> {
   const { rows } = await pool.query<PeriodRow>(
     `
@@ -254,13 +278,24 @@ function buildPeriodMetric(
   window: PeriodWindow,
   rows: PeriodRow[],
   selectedStorePk: number,
+  peerScopeStorePkSet?: Set<number>,
 ): FranchiseeScorecardPeriodMetric {
   const peerCompPcts: number[] = [];
   let selectedRow: PeriodRow | null = null;
 
   for (const row of rows) {
+    if (peerScopeStorePkSet && !peerScopeStorePkSet.has(row.store_id)) {
+      continue;
+    }
+
     if (row.store_id === selectedStorePk) {
       selectedRow = row;
+    }
+
+    // Show selected store metrics separately, but keep peer calculations as
+    // "other stores" by excluding the selected store from the peer pool.
+    if (row.store_id === selectedStorePk) {
+      continue;
     }
 
     if (!row.has_cur) continue;
@@ -311,19 +346,31 @@ export async function getRustyFranchiseeScorecard(input: {
   asOf: string;
   selectedStoreIdNum: number;
   selectedPeriod: ScorecardPeriod;
+  peerScopeStoreIdNums?: number[];
 }): Promise<RustyFranchiseeScorecardResponse | null> {
-  const [storeMeta, windows] = await Promise.all([
+  const [storeMeta, windows, peerScopeStorePkSet] = await Promise.all([
     getStoreMeta(input.selectedStoreIdNum),
     resolvePeriodWindows(input.asOf),
+    input.peerScopeStoreIdNums && input.peerScopeStoreIdNums.length > 0
+      ? getStorePkSetForStoreIdNums(input.peerScopeStoreIdNums)
+      : Promise.resolve<Set<number> | undefined>(undefined),
   ]);
   if (!storeMeta) return null;
+  if (peerScopeStorePkSet && !peerScopeStorePkSet.has(storeMeta.storePk)) {
+    return null;
+  }
 
   const rowsByPeriod = await Promise.all(
     windows.map((window) => getPeriodRows(window)),
   );
 
   const byPeriod = windows.map((window, idx) =>
-    buildPeriodMetric(window, rowsByPeriod[idx] ?? [], storeMeta.storePk),
+    buildPeriodMetric(
+      window,
+      rowsByPeriod[idx] ?? [],
+      storeMeta.storePk,
+      peerScopeStorePkSet,
+    ),
   );
 
   const overview =

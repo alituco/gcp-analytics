@@ -183,7 +183,7 @@ export default function FranchiseeScorecardDashboard() {
         <Card className="custom-card">
           <Card.Body>
             <Alert className="mb-0" variant="warning">
-              No accessible Rusty stores found for this account.
+              No selectable Rusty stores found in your Plum checklist.
             </Alert>
           </Card.Body>
         </Card>

@@ -5,6 +5,7 @@ Minimal host-side service for Rusty Plum daily sales.
 Endpoints:
   POST /rusty_plum_daily_sales_report
   POST /rusty_plum_daily_flash_report
+  POST /rusty_plum_daily_labor_report
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ SCRAPER_ROOT = SCRIPT_DIR.parent
 
 HELPER_SCRIPT = SCRIPT_DIR / "plumpos_get_session_chrome.py"
 SALES_SCRIPT = SCRIPT_DIR / "fetch_daily_sales.py"
+LABOR_SCRIPT = SCRIPT_DIR / "fetch_daily_labor.py"
 COOKIES_FILE = SCRAPER_ROOT / "data" / "cookies.json"
 HEADERS_FILE = SCRAPER_ROOT / "data" / "headers.json"
 STORE_MAPPING_FILE = SCRAPER_ROOT / "data" / "plum_store_mapping.json"
@@ -374,6 +376,103 @@ def _run_daily_flash_fetch(
     return payload
 
 
+def _run_daily_labor_fetch(
+    busi_date: str, store_ids: list[int] | None = None
+) -> Dict[str, Any]:
+    with tempfile.TemporaryDirectory(prefix="rusty-plum-labor-") as tmp_dir:
+        out_dir = Path(tmp_dir)
+        auth_files_missing = (not COOKIES_FILE.exists()) or (not HEADERS_FILE.exists())
+        auto_launch_session = SALES_AUTO_LAUNCH_SESSION or auth_files_missing
+        cmd = [
+            sys.executable,
+            str(LABOR_SCRIPT),
+            "--busi-date",
+            busi_date,
+            "--org",
+            ORG,
+            "--cookies-file",
+            str(COOKIES_FILE),
+            "--headers-file",
+            str(HEADERS_FILE),
+            "--out-dir",
+            str(out_dir),
+        ]
+        resolved_sspks: list[int] | None = None
+        if store_ids is None:
+            cmd.append("--all-from-store-mapping")
+        else:
+            resolved_sspks = _resolve_sspk_from_store_ids(store_ids)
+            if not resolved_sspks:
+                raise ValueError("store_ids resolved to empty mapped store set")
+            cmd.extend(["--stores", ",".join(str(v) for v in resolved_sspks)])
+        if SALES_HOST:
+            cmd.extend(["--host", SALES_HOST])
+        if SALES_FULL_COOKIE_JAR:
+            cmd.append("--full-cookie-jar")
+        if auto_launch_session:
+            cmd.append("--auto-launch-session")
+        else:
+            cmd.append("--no-auto-launch-session")
+        if SESSION_HEADFUL:
+            cmd.append("--session-headful")
+        else:
+            cmd.append("--no-session-headful")
+        if SALES_REFRESH_ON_401:
+            cmd.append("--refresh-on-401")
+        else:
+            cmd.append("--no-refresh-on-401")
+        if SALES_DEBUG:
+            cmd.append("--debug")
+        if store_ids is not None:
+            print(
+                f"[host-service] labor filter requested_store_ids={store_ids} resolved_sspk={resolved_sspks}"
+            )
+        _run_cmd(cmd, timeout_sec=SALES_TIMEOUT_SEC, label="daily labor fetch")
+
+        csv_path = out_dir / busi_date.replace("/", "-") / "onefile.csv"
+        if not csv_path.exists():
+            raise RuntimeError(f"summary CSV not found: {csv_path}")
+
+        rows: list[Dict[str, Any]] = []
+        with csv_path.open("r", encoding="utf-8", newline="") as fh:
+            reader = csv.DictReader(fh)
+            for row in reader:
+                rows.append(
+                    {
+                        "ssPK": row.get("ssPK", ""),
+                        "store_id": row.get("store_id", ""),
+                        "org": row.get("org", ""),
+                        "busiDate": row.get("busiDate", busi_date),
+                        "status_code": row.get("status_code", ""),
+                        "host_used": row.get("host_used", ""),
+                        "action_used": row.get("action_used", ""),
+                        "url_used": row.get("url_used", ""),
+                        "labor_hours": row.get("labor_hours", ""),
+                        "labor_cost": row.get("labor_cost", ""),
+                        "labor_pct_net_sales": row.get("labor_pct_net_sales", ""),
+                        "guest_per_labor_hour": row.get("guest_per_labor_hour", ""),
+                        "orders_per_labor_hour": row.get("orders_per_labor_hour", ""),
+                        "labor_source_field": row.get("labor_source_field", ""),
+                        "no_data": row.get("no_data", ""),
+                        "raw_plum_dsr": row.get("raw_plum_dsr", ""),
+                    }
+                )
+
+        if SALES_FAIL_ON_ALL_401 and rows and all(str(r.get("status_code", "")) == "401" for r in rows):
+            raise RuntimeError(
+                "all labor store requests returned 401; session/cookies are not accepted for the labor endpoint"
+            )
+
+        payload = {
+            "busiDate": busi_date,
+            "stores": rows,
+            "generatedAt": _utc_now_iso(),
+            "reportType": "daily_labor",
+        }
+        payload.update(_load_auth_debug_payload())
+        return payload
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "RustyPlumHostService/1.0"
 
@@ -396,7 +495,11 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def do_POST(self) -> None:
-        if self.path not in {"/rusty_plum_daily_sales_report", "/rusty_plum_daily_flash_report"}:
+        if self.path not in {
+            "/rusty_plum_daily_sales_report",
+            "/rusty_plum_daily_flash_report",
+            "/rusty_plum_daily_labor_report",
+        }:
             self._write_json(404, {"error": "not_found"})
             return
 
@@ -445,6 +548,8 @@ class Handler(BaseHTTPRequestHandler):
                 _run_session_helper()
             if self.path == "/rusty_plum_daily_flash_report":
                 payload = _run_daily_flash_fetch(busi_date, store_ids=store_ids)
+            elif self.path == "/rusty_plum_daily_labor_report":
+                payload = _run_daily_labor_fetch(busi_date, store_ids=store_ids)
             else:
                 payload = _run_daily_sales_fetch(busi_date, store_ids=store_ids)
             self._write_json(200, payload)
@@ -464,6 +569,10 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     if not HELPER_SCRIPT.exists():
         raise SystemExit(f"Missing helper script: {HELPER_SCRIPT}")
+    if not SALES_SCRIPT.exists():
+        raise SystemExit(f"Missing sales script: {SALES_SCRIPT}")
+    if not LABOR_SCRIPT.exists():
+        raise SystemExit(f"Missing labor script: {LABOR_SCRIPT}")
 
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"[host-service] listening on http://{HOST}:{PORT}")

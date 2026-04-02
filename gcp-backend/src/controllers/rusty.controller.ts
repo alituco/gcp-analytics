@@ -6,6 +6,7 @@
  */
 import type { Request, Response } from "express";
 import {
+  getBrandStoreMetadata,
   getUserAccessibleStores,
   updateStoreCompFlags,
 } from "../repositories/stores.repo";
@@ -26,7 +27,10 @@ import {
 } from "../services/rusty/rustyFranchiseeScorecard.service";
 import { generateDailyFlashPdf } from "../services/reports/dailyFlash.template";
 import { buildRustyPlumHybridDailyFlashData } from "../services/reports/rustyPlumDailyFlashHybrid.service";
-import { getPlumDailySalesForDates } from "../repositories/plumIngestion.repo";
+import {
+  getPlumDailyLaborForDates,
+  getPlumDailySalesForDates,
+} from "../repositories/plumIngestion.repo";
 import {
   getRustyPlumSettings,
   RustyPlumSettingsValidationError,
@@ -54,6 +58,7 @@ import {
 const RUSTY_BRAND_KEY = "rusty_taco";
 const SCORECARD_AS_OF_TIMEZONE =
   process.env.SCORECARD_AS_OF_TIMEZONE || "America/Phoenix";
+const DOW_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -188,6 +193,47 @@ function normalizeStoreIdNum(storeKey: string): number | null {
   const parsed = Number.parseInt(normalized, 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
   return parsed;
+}
+
+function resolveEffectiveChecklistStoreIds(input: {
+  availableStoreIds: number[];
+  storeMode: "include" | "exclude";
+  selectedStoreIds: number[];
+}): number[] {
+  const available = [...new Set(input.availableStoreIds)]
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .map((n) => Math.trunc(n))
+    .sort((a, b) => a - b);
+  const availableSet = new Set(available);
+  const selected = [...new Set(input.selectedStoreIds)]
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .map((n) => Math.trunc(n))
+    .filter((n) => availableSet.has(n))
+    .sort((a, b) => a - b);
+
+  if (input.storeMode === "exclude") {
+    const excluded = new Set(selected);
+    return available.filter((id) => !excluded.has(id));
+  }
+
+  return selected;
+}
+
+function parseFiniteNumber(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "string") {
+    const parsed = Number(value.replace(/,/g, "").trim());
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function dayOfWeekFromYmd(ymd: string): number {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return 0;
+  return d.getUTCDay();
 }
 
 function parseStoreCompUpdates(
@@ -503,13 +549,41 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(req, res, [storeId]);
+    const scoped = await resolveRustyScopedStoreIds(req, res);
     if (!scoped) return;
+
+    if (!scoped.storeIds.includes(storeId)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: "requested storeId is outside your store scope",
+      });
+    }
+
+    const settings = await getRustyPlumSettings();
+    const checklistStoreIds = resolveEffectiveChecklistStoreIds({
+      availableStoreIds: scoped.storeIds,
+      storeMode: settings.storeMode,
+      selectedStoreIds: settings.selectedStoreIds,
+    });
+    if (checklistStoreIds.length === 0) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail:
+          "store checklist resolves to zero stores for your scope; update Plum daily sales settings",
+      });
+    }
+    if (!checklistStoreIds.includes(storeId)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: "requested storeId is not included in the Plum store checklist",
+      });
+    }
 
     const payload = await getRustyFranchiseeScorecard({
       asOf,
       selectedStoreIdNum: storeId,
       selectedPeriod: period,
+      peerScopeStoreIdNums: checklistStoreIds,
     });
     if (!payload) {
       return res.status(404).json({
@@ -521,6 +595,57 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
     return res.json(payload);
   } catch (err) {
     console.error("[rusty/franchisee-scorecard]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/franchisee-scorecard/stores
+ *
+ * Returns only stores selectable in Franchisee Score Card:
+ * user-accessible Rusty stores intersected with the Plum checklist.
+ */
+export async function listFranchiseeScorecardStores(
+  req: Request,
+  res: Response,
+) {
+  try {
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    const settings = await getRustyPlumSettings();
+    const checklistStoreIds = resolveEffectiveChecklistStoreIds({
+      availableStoreIds: scoped.storeIds,
+      storeMode: settings.storeMode,
+      selectedStoreIds: settings.selectedStoreIds,
+    });
+    if (checklistStoreIds.length === 0) {
+      return res.json({ brand: RUSTY_BRAND_KEY, stores: [] });
+    }
+
+    const checklistSet = new Set(checklistStoreIds);
+    const brandStores = await getBrandStoreMetadata(RUSTY_BRAND_KEY);
+    const seen = new Set<number>();
+    const stores = brandStores
+      .map((store) => {
+        const storeIdNum = normalizeStoreIdNum(store.store_key);
+        if (storeIdNum === null) return null;
+        if (!checklistSet.has(storeIdNum)) return null;
+        if (seen.has(storeIdNum)) return null;
+        seen.add(storeIdNum);
+        return {
+          storeIdNum,
+          label: `${store.display_name} (#${storeIdNum})`,
+        };
+      })
+      .filter(
+        (row): row is { storeIdNum: number; label: string } => row !== null,
+      )
+      .sort((a, b) => a.storeIdNum - b.storeIdNum);
+
+    return res.json({ brand: RUSTY_BRAND_KEY, stores });
+  } catch (err) {
+    console.error("[rusty/franchisee-scorecard/stores]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }
@@ -705,6 +830,273 @@ export async function runPlumDailyFlashReport(req: Request, res: Response) {
       stores,
       generatedAt: new Date().toISOString(),
       reportType: "plum_daily_store_sales",
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+/**
+ * POST /rusty/plum/daily-labor-report
+ *
+ * Returns Plum daily store labor from the plum_daily_store_labor DB table.
+ */
+export async function runPlumDailyLaborReport(req: Request, res: Response) {
+  const body = (req.body || {}) as { busi_date?: unknown; storeIds?: unknown };
+  const raw = typeof body.busi_date === "string" ? body.busi_date.trim() : "";
+  if (!raw) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "busi_date is required (MM/DD/YYYY or YYYY-MM-DD)",
+    });
+  }
+
+  let busiDateIso: string;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    busiDateIso = raw;
+  } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(raw)) {
+    busiDateIso = `${raw.slice(6, 10)}-${raw.slice(0, 2)}-${raw.slice(3, 5)}`;
+  } else {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "invalid busi_date format (use MM/DD/YYYY or YYYY-MM-DD)",
+    });
+  }
+
+  const storeIds = parseStoreIdsFromBody(body.storeIds);
+  if (storeIds === null) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds must be an array of positive integers",
+    });
+  }
+  if (body.storeIds !== undefined && storeIds && storeIds.length === 0) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds resolved to empty selection",
+    });
+  }
+
+  const scoped = await resolveRustyScopedStoreIds(
+    req,
+    res,
+    storeIds ?? undefined,
+  );
+  if (!scoped) return;
+
+  try {
+    const [rows, salesRows] = await Promise.all([
+      getPlumDailyLaborForDates(
+        RUSTY_BRAND_KEY,
+        busiDateIso,
+        busiDateIso,
+        scoped.storeIds,
+      ),
+      getPlumDailySalesForDates(
+        RUSTY_BRAND_KEY,
+        busiDateIso,
+        busiDateIso,
+        scoped.storeIds,
+      ),
+    ]);
+
+    const salesByStoreId = new Map(salesRows.map((r) => [r.store_id, r]));
+    const filteredRows = rows.filter((row) => {
+      const sales = salesByStoreId.get(row.store_id);
+      if (!sales) return false; // sales missing
+      if (sales.no_data) return false; // sales marked no_data
+      const netSales = parseFiniteNumber(sales.net_sales);
+      if (netSales === null) return false;
+      if (netSales <= 0) return false; // sales is zero/negative
+      return true;
+    });
+
+    const stores = filteredRows.map((r) => ({
+      ssPK: r.store_id,
+      store_id: r.store_key,
+      store_name: r.store_name,
+      org: "",
+      busiDate: r.business_date,
+      status_code: r.no_data ? "no_data" : "200",
+      host_used: "neondb",
+      action_used: "",
+      url_used: "",
+      labor_hours: r.labor_hours,
+      labor_cost: r.labor_cost,
+      labor_pct_net_sales: r.labor_pct_net_sales,
+      guest_per_labor_hour: r.guest_per_labor_hour,
+      orders_per_labor_hour: r.orders_per_labor_hour,
+      labor_source_field: "plum_daily_store_labor",
+      no_data: r.no_data,
+      source: r.source,
+    }));
+
+    return res.status(200).json({
+      busiDate: busiDateIso,
+      stores,
+      generatedAt: new Date().toISOString(),
+      reportType: "plum_daily_store_labor",
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+/**
+ * GET /rusty/plum/labor-trend
+ *
+ * Returns historical daily labor trend + weekday aggregates for one store,
+ * filtered to days where sales exists and is > 0.
+ */
+export async function getPlumLaborTrend(req: Request, res: Response) {
+  const rawAsOf = Array.isArray(req.query.asOf)
+    ? req.query.asOf[0]
+    : req.query.asOf;
+  const asOf = typeof rawAsOf === "string" ? rawAsOf.trim() : "";
+  if (!asOf || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "asOf is required (YYYY-MM-DD)",
+    });
+  }
+
+  const storeId = parseSingleStoreId(req.query.storeId);
+  if (!storeId) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeId is required (positive integer)",
+    });
+  }
+
+  const rawWindowDays = Array.isArray(req.query.windowDays)
+    ? req.query.windowDays[0]
+    : req.query.windowDays;
+  const parsedWindowDays =
+    rawWindowDays === undefined
+      ? 180
+      : Number.parseInt(String(rawWindowDays).trim(), 10);
+  const windowDays =
+    Number.isFinite(parsedWindowDays) &&
+    parsedWindowDays >= 7 &&
+    parsedWindowDays <= 730
+      ? parsedWindowDays
+      : null;
+  if (!windowDays) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "windowDays must be an integer between 7 and 730",
+    });
+  }
+
+  const scoped = await resolveRustyScopedStoreIds(req, res, [storeId]);
+  if (!scoped) return;
+
+  const startDate = shiftYmdDays(asOf, -(windowDays - 1));
+
+  try {
+    const [laborRows, salesRows] = await Promise.all([
+      getPlumDailyLaborForDates(
+        RUSTY_BRAND_KEY,
+        startDate,
+        asOf,
+        scoped.storeIds,
+      ),
+      getPlumDailySalesForDates(
+        RUSTY_BRAND_KEY,
+        startDate,
+        asOf,
+        scoped.storeIds,
+      ),
+    ]);
+
+    const salesByDate = new Map(salesRows.map((r) => [r.business_date, r]));
+
+    const daily = laborRows
+      .map((row) => {
+        const sales = salesByDate.get(row.business_date);
+        if (!sales) return null;
+        if (sales.no_data) return null;
+        const netSales = parseFiniteNumber(sales.net_sales);
+        if (netSales === null || netSales <= 0) return null;
+        if (row.no_data) return null;
+
+        const laborPct = parseFiniteNumber(row.labor_pct_net_sales);
+        const ordersPerLaborHour = parseFiniteNumber(row.orders_per_labor_hour);
+        if (laborPct === null && ordersPerLaborHour === null) return null;
+
+        const dayOfWeek = dayOfWeekFromYmd(row.business_date);
+        return {
+          business_date: row.business_date,
+          day_of_week: dayOfWeek,
+          day_label: DOW_LABELS[dayOfWeek] ?? "Sun",
+          labor_pct_net_sales: laborPct,
+          orders_per_labor_hour: ordersPerLaborHour,
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== null);
+
+    type DowAgg = {
+      sampleCount: number;
+      laborSum: number;
+      laborCount: number;
+      orderSum: number;
+      orderCount: number;
+    };
+
+    const aggByDow = new Map<number, DowAgg>();
+    for (let dow = 0; dow <= 6; dow += 1) {
+      aggByDow.set(dow, {
+        sampleCount: 0,
+        laborSum: 0,
+        laborCount: 0,
+        orderSum: 0,
+        orderCount: 0,
+      });
+    }
+
+    for (const point of daily) {
+      const agg = aggByDow.get(point.day_of_week);
+      if (!agg) continue;
+      agg.sampleCount += 1;
+      if (point.labor_pct_net_sales !== null) {
+        agg.laborSum += point.labor_pct_net_sales;
+        agg.laborCount += 1;
+      }
+      if (point.orders_per_labor_hour !== null) {
+        agg.orderSum += point.orders_per_labor_hour;
+        agg.orderCount += 1;
+      }
+    }
+
+    const byDayOfWeek = Array.from({ length: 7 }, (_, dow) => {
+      const agg = aggByDow.get(dow)!;
+      return {
+        day_of_week: dow,
+        day_label: DOW_LABELS[dow] ?? "Sun",
+        sample_count: agg.sampleCount,
+        avg_labor_pct_net_sales:
+          agg.laborCount > 0 ? agg.laborSum / agg.laborCount : null,
+        avg_orders_per_labor_hour:
+          agg.orderCount > 0 ? agg.orderSum / agg.orderCount : null,
+      };
+    });
+
+    const weekly = daily.slice(-7);
+    const firstRow = laborRows[0];
+
+    return res.status(200).json({
+      storeId,
+      storeKey: firstRow?.store_key ?? String(storeId),
+      storeName: firstRow?.store_name ?? `Store ${storeId}`,
+      asOf,
+      startDate,
+      windowDays,
+      daily,
+      weekly,
+      byDayOfWeek,
+      generatedAt: new Date().toISOString(),
     });
   } catch (err) {
     const detail = err instanceof Error ? err.message : "unknown error";
