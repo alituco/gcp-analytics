@@ -56,6 +56,42 @@ function formatDelta(value: number | null): string {
   return `${sign}${value.toFixed(1)} pp`;
 }
 
+function formatCurrency(value: number | null): string {
+  if (value === null) return "N/A";
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+function formatSqft(value: number | null): string {
+  if (value === null) return "N/A";
+  return `${Math.round(value).toLocaleString("en-US")} sq ft`;
+}
+
+function formatLaborHours(value: number | null): string {
+  if (value === null) return "N/A";
+  return `${value.toFixed(2)} hrs`;
+}
+
+function comparisonBadge(
+  storeValue: number | null,
+  peerValue: number | null,
+): React.ReactNode {
+  if (storeValue === null || peerValue === null || peerValue === 0) {
+    return <Badge bg="secondary">N/A</Badge>;
+  }
+  const pctDelta = ((storeValue - peerValue) / Math.abs(peerValue)) * 100;
+  if (pctDelta > 1) {
+    return <Badge bg="success">Above Average</Badge>;
+  }
+  if (pctDelta < -1) {
+    return <Badge bg="danger">Below Average</Badge>;
+  }
+  return <Badge bg="info">Average</Badge>;
+}
+
 function statusBadge(status: ScorecardStatus) {
   if (status === "above_average") {
     return <Badge bg="success">Above Average</Badge>;
@@ -76,6 +112,8 @@ export default function FranchiseeScorecardDashboard() {
   const {
     selectedDate,
     selectedPeriod,
+    selectedPeerType,
+    peerTypeOptions,
     storeOptions,
     selectedStoreId,
     scorecard,
@@ -85,8 +123,15 @@ export default function FranchiseeScorecardDashboard() {
     periodOptions,
     setSelectedDate,
     setSelectedPeriod,
+    setSelectedPeerType,
     setSelectedStoreId,
   } = useFranchiseeScorecard();
+
+  const showSqftColumns = selectedPeerType === "similar_sqft";
+  const showLaborColumns =
+    selectedPeerType === "labor_hours_quartile" ||
+    selectedPeerType === "net_sales_quartile";
+  const showActualsTable = selectedPeerType !== "all_comp";
 
   const formattedDate = selectedDate.toLocaleDateString("en-US", {
     weekday: "long",
@@ -147,6 +192,25 @@ export default function FranchiseeScorecardDashboard() {
             </Form.Select>
           </div>
 
+          <div style={{ minWidth: "280px" }}>
+            <Form.Label className="text-muted mb-1">Peer Type</Form.Label>
+            <Form.Select
+              value={selectedPeerType}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (!next) return;
+                setSelectedPeerType(next as typeof selectedPeerType);
+              }}
+              disabled={loadingStores || storeOptions.length === 0}
+            >
+              {peerTypeOptions.map((peerType) => (
+                <option key={peerType.value} value={peerType.value}>
+                  {peerType.label}
+                </option>
+              ))}
+            </Form.Select>
+          </div>
+
           <div className="flex-grow-1">
             <Form.Label className="text-muted mb-1">Period</Form.Label>
             <div>
@@ -195,7 +259,9 @@ export default function FranchiseeScorecardDashboard() {
             <Col xl={3} md={6} className="mb-3">
               <Card className="custom-card h-100">
                 <Card.Body>
-                  <div className="text-muted fs-12">Store Comp %</div>
+                  <div className="text-muted fs-12">
+                    Your Comp % (vs Your LY)
+                  </div>
                   <div className="fw-semibold fs-20">
                     {formatPct(scorecard.overview.storeCompPct)}
                   </div>
@@ -205,7 +271,9 @@ export default function FranchiseeScorecardDashboard() {
             <Col xl={3} md={6} className="mb-3">
               <Card className="custom-card h-100">
                 <Card.Body>
-                  <div className="text-muted fs-12">Peer Avg Comp %</div>
+                  <div className="text-muted fs-12">
+                    Peer Avg Comp % (Each Peer vs Its LY)
+                  </div>
                   <div className="fw-semibold fs-20">
                     {formatPct(scorecard.overview.peerAvgCompPct)}
                   </div>
@@ -251,13 +319,24 @@ export default function FranchiseeScorecardDashboard() {
               </div>
             </Card.Header>
             <Card.Body className="p-0">
+              <div className="px-3 pt-3 pb-2 border-bottom bg-light">
+                <div className="fw-semibold fs-14">
+                  Performance Comparison (Like-for-Like)
+                </div>
+                <div className="text-muted fs-12">
+                  This top table compares growth rates, not raw dollars. Your
+                  Comp % is your store vs its own last-year baseline. Peer Avg
+                  Comp % is each peer store vs that peer store's own last-year
+                  baseline, then averaged.
+                </div>
+              </div>
               <Table responsive hover className="mb-0 align-middle">
                 <thead>
                   <tr>
                     <th>Period</th>
-                    <th>Store Comp %</th>
-                    <th>Peer Avg Comp %</th>
-                    <th>Delta</th>
+                    <th>Your Comp % (vs Your LY)</th>
+                    <th>Peer Avg Comp % (Peers vs Their LY)</th>
+                    <th>Delta (You vs Peer Avg)</th>
                     <th>Percentile</th>
                     <th>Status</th>
                   </tr>
@@ -285,6 +364,77 @@ export default function FranchiseeScorecardDashboard() {
                   })}
                 </tbody>
               </Table>
+
+              {showActualsTable ? (
+                <div className="border-top">
+                  <div className="px-3 pt-3 pb-2">
+                    <div className="fw-semibold fs-14">
+                      Actuals vs Peer Average
+                    </div>
+                    <div className="text-muted fs-12">
+                      Net sales and square footage compared with selected peer
+                      cohort.
+                    </div>
+                  </div>
+                  <Table responsive hover className="mb-0 align-middle">
+                    <thead>
+                      <tr>
+                        <th>Period</th>
+                        <th>Store Net Sales</th>
+                        <th>Peer Avg Net Sales</th>
+                        <th>Net Sales Status</th>
+                        {showSqftColumns ? (
+                          <React.Fragment>
+                            <th>Store Sq Ft</th>
+                            <th>Peer Avg Sq Ft</th>
+                          </React.Fragment>
+                        ) : null}
+                        {showLaborColumns ? (
+                          <React.Fragment>
+                            <th>Store Labor Hours</th>
+                            <th>Peer Avg Labor Hours</th>
+                          </React.Fragment>
+                        ) : null}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {scorecard.byPeriod.map((row) => {
+                        const active = row.period === scorecard.selectedPeriod;
+                        return (
+                          <tr
+                            key={`${row.period}_actuals`}
+                            className={active ? "table-primary" : ""}
+                          >
+                            <td className="fw-semibold">{row.period}</td>
+                            <td>{formatCurrency(row.storeNetSales)}</td>
+                            <td>{formatCurrency(row.peerAvgNetSales)}</td>
+                            <td>
+                              {comparisonBadge(
+                                row.storeNetSales,
+                                row.peerAvgNetSales,
+                              )}
+                            </td>
+                            {showSqftColumns ? (
+                              <React.Fragment>
+                                <td>{formatSqft(row.storeSqft)}</td>
+                                <td>{formatSqft(row.peerAvgSqft)}</td>
+                              </React.Fragment>
+                            ) : null}
+                            {showLaborColumns ? (
+                              <React.Fragment>
+                                <td>{formatLaborHours(row.storeLaborHours)}</td>
+                                <td>
+                                  {formatLaborHours(row.peerAvgLaborHours)}
+                                </td>
+                              </React.Fragment>
+                            ) : null}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </Table>
+                </div>
+              ) : null}
             </Card.Body>
           </Card>
         </Fragment>

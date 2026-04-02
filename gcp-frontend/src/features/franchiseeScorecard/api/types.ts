@@ -1,4 +1,9 @@
 export type ScorecardPeriod = "WTD" | "PTD" | "QTD" | "YTD";
+export type ScorecardPeerType =
+  | "all_comp"
+  | "similar_sqft"
+  | "net_sales_quartile"
+  | "labor_hours_quartile";
 export type ScorecardStatus =
   | "above_average"
   | "average"
@@ -17,6 +22,12 @@ export type FranchiseeScorecardPeriodMetric = {
   deltaPctPoints: number | null;
   percentile: number | null;
   peerStoreCount: number;
+  storeNetSales: number | null;
+  peerAvgNetSales: number | null;
+  storeSqft: number | null;
+  peerAvgSqft: number | null;
+  storeLaborHours: number | null;
+  peerAvgLaborHours: number | null;
   status: ScorecardStatus;
 };
 

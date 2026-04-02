@@ -1,6 +1,10 @@
 import { withBase } from "@/src/lib/api/client";
 
-import type { RustyFranchiseeScorecardResponse, StoreOption } from "./types";
+import type {
+  RustyFranchiseeScorecardResponse,
+  ScorecardPeerType,
+  StoreOption,
+} from "./types";
 
 export async function fetchRustyStoreOptions(): Promise<StoreOption[]> {
   const path = "/api/rusty/franchisee-scorecard/stores";
@@ -42,11 +46,13 @@ export async function fetchRustyFranchiseeScorecard(input: {
   asOf: string;
   storeId: number;
   period: "WTD" | "PTD" | "QTD" | "YTD";
+  peerType: ScorecardPeerType;
 }): Promise<RustyFranchiseeScorecardResponse> {
   const qs = new URLSearchParams({
     asOf: input.asOf,
     storeId: String(input.storeId),
     period: input.period,
+    peerType: input.peerType,
   });
   const path = `/api/rusty/franchisee-scorecard?${qs.toString()}`;
   const res = await fetch(withBase(path), {
