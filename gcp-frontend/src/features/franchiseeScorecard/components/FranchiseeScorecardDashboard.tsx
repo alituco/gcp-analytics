@@ -326,8 +326,8 @@ export default function FranchiseeScorecardDashboard() {
                 <div className="text-muted fs-12">
                   This top table compares growth rates, not raw dollars. Your
                   Comp % is your store vs its own last-year baseline. Peer Avg
-                  Comp % is each peer store vs that peer store's own last-year
-                  baseline, then averaged.
+                  Comp % is each peer store vs that peer store&apos;s own
+                  last-year baseline, then averaged.
                 </div>
               </div>
               <Table responsive hover className="mb-0 align-middle">
