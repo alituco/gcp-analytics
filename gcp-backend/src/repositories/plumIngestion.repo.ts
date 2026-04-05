@@ -52,10 +52,68 @@ export type DbPlumIngestionRun = {
   finished_at: Date | null;
 };
 
+export type DbPlumInvoiceIngestionRunStatus =
+  | "pending"
+  | "running"
+  | "succeeded"
+  | "failed";
+
+export type DbPlumInvoiceIngestionRunTrigger =
+  | "manual"
+  | "scheduled"
+  | "backfill";
+
+export type DbPlumInvoiceIngestionRunFailedRow = {
+  ssPK: number | null;
+  storeKey: string;
+  reason: string;
+  statusCode: number | null;
+  hostUsed: string | null;
+  detail: string | null;
+};
+
+export type DbPlumInvoiceIngestionRunUpsertedRow = {
+  ssPK: number;
+  storeKey: string;
+  invoices: number;
+  items: number;
+  suppliers: number;
+  hostUsed: string | null;
+};
+
+export type DbPlumInvoiceIngestionRun = {
+  id: number;
+  trigger_type: DbPlumInvoiceIngestionRunTrigger;
+  target_start_date: string;
+  target_end_date: string;
+  status: DbPlumInvoiceIngestionRunStatus;
+  source_used: DbPlumIngestionRunSource;
+  rows_attempted: number;
+  rows_upserted: number;
+  rows_failed: number;
+  failed_rows: DbPlumInvoiceIngestionRunFailedRow[];
+  upserted_rows: DbPlumInvoiceIngestionRunUpsertedRow[];
+  error_text: string | null;
+  created_at: Date;
+  started_at: Date | null;
+  finished_at: Date | null;
+};
+
 type DbPlumIngestionRunQueryRow = Omit<
   DbPlumIngestionRun,
   "source_used" | "failed_rows" | "upserted_rows"
 > & {
+  source_used: string | null;
+  failed_rows: unknown;
+  upserted_rows: unknown;
+};
+
+type DbPlumInvoiceIngestionRunQueryRow = Omit<
+  DbPlumInvoiceIngestionRun,
+  "trigger_type" | "status" | "source_used" | "failed_rows" | "upserted_rows"
+> & {
+  trigger_type: string | null;
+  status: string | null;
   source_used: string | null;
   failed_rows: unknown;
   upserted_rows: unknown;
@@ -70,9 +128,22 @@ type PlumIngestionRunsColumnPresence = {
 let plumIngestionRunsColumnPresence: PlumIngestionRunsColumnPresence | null =
   null;
 let plumIngestionRunsColumnPresenceLoadedAt = 0;
+let plumInvoiceIngestionRunsTableExists: boolean | null = null;
+let plumInvoiceIngestionRunsTableExistsLoadedAt = 0;
 
 function normalizeRunSource(value: unknown): DbPlumIngestionRunSource {
   return value === "altametrics" ? "altametrics" : "plum_pos";
+}
+
+function toNullableInteger(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.trunc(value);
+  }
+  if (typeof value === "string") {
+    const parsed = Number.parseInt(value, 10);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
 }
 
 function normalizeRunFailedRows(value: unknown): DbPlumIngestionRunFailedRow[] {
@@ -163,6 +234,136 @@ function mapIngestionRunRow(
   };
 }
 
+function normalizeInvoiceRunStatus(
+  value: unknown,
+): DbPlumInvoiceIngestionRunStatus {
+  if (
+    value === "pending" ||
+    value === "running" ||
+    value === "succeeded" ||
+    value === "failed"
+  ) {
+    return value;
+  }
+  return "failed";
+}
+
+function normalizeInvoiceRunTrigger(
+  value: unknown,
+): DbPlumInvoiceIngestionRunTrigger {
+  if (value === "manual" || value === "scheduled" || value === "backfill") {
+    return value;
+  }
+  return "manual";
+}
+
+function normalizeInvoiceRunFailedRows(
+  value: unknown,
+): DbPlumInvoiceIngestionRunFailedRow[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((row) => {
+      if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+      const rec = row as Record<string, unknown>;
+      const storeKeyRaw = rec.storeKey ?? rec.store_key;
+      const reasonRaw = rec.reason;
+      const storeKey =
+        typeof storeKeyRaw === "string" ? storeKeyRaw.trim() : "";
+      const reason = typeof reasonRaw === "string" ? reasonRaw.trim() : "";
+      if (!storeKey || !reason) return null;
+
+      const ssPK = toNullableInteger(rec.ssPK ?? rec.ss_pk);
+      const statusCode = toNullableInteger(rec.statusCode ?? rec.status_code);
+      const hostUsedRaw = rec.hostUsed ?? rec.host_used;
+      const detailRaw = rec.detail;
+      const hostUsed =
+        typeof hostUsedRaw === "string" && hostUsedRaw.trim()
+          ? hostUsedRaw.trim()
+          : null;
+      const detail =
+        typeof detailRaw === "string" && detailRaw.trim()
+          ? detailRaw.trim()
+          : null;
+
+      return {
+        ssPK,
+        storeKey,
+        reason,
+        statusCode,
+        hostUsed,
+        detail,
+      };
+    })
+    .filter((row): row is DbPlumInvoiceIngestionRunFailedRow => row !== null);
+}
+
+function normalizeInvoiceRunUpsertedRows(
+  value: unknown,
+): DbPlumInvoiceIngestionRunUpsertedRow[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((row) => {
+      if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+      const rec = row as Record<string, unknown>;
+      const ssPK = toNullableInteger(rec.ssPK ?? rec.ss_pk);
+      const invoices = toNullableInteger(rec.invoices);
+      const items = toNullableInteger(rec.items);
+      const suppliers = toNullableInteger(rec.suppliers);
+      const storeKeyRaw = rec.storeKey ?? rec.store_key;
+      const hostUsedRaw = rec.hostUsed ?? rec.host_used;
+      const storeKey =
+        typeof storeKeyRaw === "string" ? storeKeyRaw.trim() : "";
+      if (
+        ssPK === null ||
+        ssPK <= 0 ||
+        invoices === null ||
+        invoices < 0 ||
+        items === null ||
+        items < 0 ||
+        suppliers === null ||
+        suppliers < 0 ||
+        !storeKey
+      ) {
+        return null;
+      }
+      const hostUsed =
+        typeof hostUsedRaw === "string" && hostUsedRaw.trim()
+          ? hostUsedRaw.trim()
+          : null;
+      return {
+        ssPK,
+        storeKey,
+        invoices,
+        items,
+        suppliers,
+        hostUsed,
+      };
+    })
+    .filter((row): row is DbPlumInvoiceIngestionRunUpsertedRow => row !== null);
+}
+
+function mapInvoiceIngestionRunRow(
+  row: DbPlumInvoiceIngestionRunQueryRow,
+): DbPlumInvoiceIngestionRun {
+  return {
+    id: row.id,
+    trigger_type: normalizeInvoiceRunTrigger(row.trigger_type),
+    target_start_date: row.target_start_date,
+    target_end_date: row.target_end_date,
+    status: normalizeInvoiceRunStatus(row.status),
+    source_used: normalizeRunSource(row.source_used),
+    rows_attempted: row.rows_attempted,
+    rows_upserted: row.rows_upserted,
+    rows_failed: row.rows_failed,
+    failed_rows: normalizeInvoiceRunFailedRows(row.failed_rows),
+    upserted_rows: normalizeInvoiceRunUpsertedRows(row.upserted_rows),
+    error_text: row.error_text,
+    created_at: row.created_at,
+    started_at: row.started_at,
+    finished_at: row.finished_at,
+  };
+}
+
 async function getPlumIngestionRunsColumnPresence(): Promise<PlumIngestionRunsColumnPresence> {
   if (
     plumIngestionRunsColumnPresence &&
@@ -192,6 +393,22 @@ async function getPlumIngestionRunsColumnPresence(): Promise<PlumIngestionRunsCo
   plumIngestionRunsColumnPresenceLoadedAt = Date.now();
 
   return plumIngestionRunsColumnPresence;
+}
+
+async function hasPlumInvoiceIngestionRunsTable(): Promise<boolean> {
+  if (
+    plumInvoiceIngestionRunsTableExists !== null &&
+    Date.now() - plumInvoiceIngestionRunsTableExistsLoadedAt < 60_000
+  ) {
+    return plumInvoiceIngestionRunsTableExists;
+  }
+
+  const { rows } = await pool.query<{ rel: string | null }>(
+    `SELECT to_regclass('public.plum_invoice_ingestion_runs')::text AS rel`,
+  );
+  plumInvoiceIngestionRunsTableExists = Boolean(rows[0]?.rel);
+  plumInvoiceIngestionRunsTableExistsLoadedAt = Date.now();
+  return plumInvoiceIngestionRunsTableExists;
 }
 
 export async function getPlumIngestionConfig(
@@ -322,6 +539,43 @@ export async function listPlumIngestionRuns(
   );
 
   return rows.map(mapIngestionRunRow);
+}
+
+export async function listPlumInvoiceIngestionRuns(
+  brandKey: string,
+  limit: number,
+): Promise<DbPlumInvoiceIngestionRun[]> {
+  const tableExists = await hasPlumInvoiceIngestionRunsTable();
+  if (!tableExists) return [];
+
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+  const { rows } = await pool.query<DbPlumInvoiceIngestionRunQueryRow>(
+    `
+      SELECT
+        r.id,
+        r.trigger_type,
+        r.target_start_date::text AS target_start_date,
+        r.target_end_date::text AS target_end_date,
+        r.status,
+        COALESCE(r.source_used, 'plum_pos') AS source_used,
+        r.rows_attempted,
+        r.rows_upserted,
+        r.rows_failed,
+        COALESCE(r.failed_rows, '[]'::jsonb) AS failed_rows,
+        COALESCE(r.upserted_rows, '[]'::jsonb) AS upserted_rows,
+        r.error_text,
+        r.created_at,
+        r.started_at,
+        r.finished_at
+      FROM public.plum_invoice_ingestion_runs r
+      WHERE r.brand_key = $1
+      ORDER BY r.created_at DESC
+      LIMIT $2
+    `,
+    [brandKey, safeLimit],
+  );
+
+  return rows.map(mapInvoiceIngestionRunRow);
 }
 
 export async function createPlumIngestionRun(input: {
