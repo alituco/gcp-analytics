@@ -4,6 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type { PoolClient } from "pg";
 import { pool } from "../config/db";
+import {
+  runRustyPlumDailyFlashReport,
+  type PlumSessionPayload,
+} from "../services/plum/rustyPlumProxy.service";
 
 const BRAND_KEY_DEFAULT = "rusty_taco";
 const DEFAULT_START_DATE = "2025-01-01";
@@ -54,6 +58,8 @@ type CliOptions = {
   sessionPython: string;
   sessionOrg: string;
   sessionHeadful: boolean;
+  bootstrapFromHost: boolean;
+  hostSnapshotBusiDate: string;
 };
 
 type JsonObj = Record<string, unknown>;
@@ -1033,8 +1039,7 @@ function loadJsonFile(filePath: string): JsonObj {
   return rec;
 }
 
-function loadStoreMapping(filePath: string): MappingStore[] {
-  const payload = loadJsonFile(filePath);
+function parseStoreMappingPayload(payload: JsonObj): MappingStore[] {
   const rows: MappingStore[] = [];
 
   for (const [org, listValue] of Object.entries(payload)) {
@@ -1056,12 +1061,57 @@ function loadStoreMapping(filePath: string): MappingStore[] {
   return deduped;
 }
 
+function loadStoreMapping(filePath: string): MappingStore[] {
+  const payload = loadJsonFile(filePath);
+  return parseStoreMappingPayload(payload);
+}
+
+function mappingFromSessionPayload(
+  payload: PlumSessionPayload,
+): MappingStore[] {
+  const rows: MappingStore[] = [];
+  for (const store of payload.stores || []) {
+    const ssPK = toPositiveInt(store.ssPK);
+    const storeKey = normalizeStoreKey(store.store_id);
+    const org = asString(store.org) || "rusty";
+    if (!ssPK || !storeKey) continue;
+    rows.push({ ssPK, storeKey, org });
+  }
+  const deduped = dedupeByKey(rows, (r) => `${r.ssPK}|${r.storeKey}`);
+  deduped.sort((a, b) => a.storeKey.localeCompare(b.storeKey));
+  return deduped;
+}
+
 function loadAuthArtifacts(
   cookiesFile: string,
   headersFile: string,
 ): AuthArtifacts {
   const cookies = loadJsonFile(cookiesFile);
   const headers = loadJsonFile(headersFile);
+
+  const selectedMeta = parseSelectedApp(cookies.selectedApp);
+  const csrf =
+    asString(headers.csrf) || asString(cookies.csrf) || asString(headers.CSRF);
+  const headerHost = asString(headers.host).toLowerCase() || null;
+  const inferredHost = inferHostFromCookies(cookies);
+
+  return { cookies, headers, selectedMeta, csrf, headerHost, inferredHost };
+}
+
+function toJsonObjRecord(value: Record<string, string> | undefined): JsonObj {
+  const out: JsonObj = {};
+  if (!value) return out;
+  for (const [key, val] of Object.entries(value)) {
+    out[key] = val;
+  }
+  return out;
+}
+
+function loadAuthArtifactsFromSessionPayload(
+  payload: PlumSessionPayload,
+): AuthArtifacts {
+  const cookies = toJsonObjRecord(payload.cookies);
+  const headers = toJsonObjRecord(payload.headers);
 
   const selectedMeta = parseSelectedApp(cookies.selectedApp);
   const csrf =
@@ -1765,6 +1815,8 @@ Options:
   --session-python <path>       default: ../.venv-plum/bin/python or python3
   --session-org <value>         default: rusty
   --session-headful             launch visible browser for session refresh (default: on)
+  --bootstrap-from-host         derive cookies + mapping from Plum host-service daily-flash response
+  --host-snapshot-date <date>   date used for host bootstrap (default: start-date)
   --timeout-ms <n>              default: 120000
   --sleep-ms <n>                default: 0
   --limit-stores <n>            optional first N stores (testing)
@@ -1786,9 +1838,12 @@ Options:
   const limitStores = parseNullablePositiveInt(
     parseArgValue(args, "--limit-stores"),
   );
+  const hostSnapshotBusiDate =
+    parseArgValue(args, "--host-snapshot-date") || startDate;
 
   assertYmd(startDate, "start-date");
   assertYmd(endDate, "end-date");
+  assertYmd(hostSnapshotBusiDate, "host-snapshot-date");
   if (startDate > endDate) {
     throw new Error("start-date must be <= end-date");
   }
@@ -1821,16 +1876,56 @@ Options:
       parseArgValue(args, "--session-python") || resolveDefaultSessionPython(),
     sessionOrg: parseArgValue(args, "--session-org") || "rusty",
     sessionHeadful: !hasFlag(args, "--no-session-headful"),
+    bootstrapFromHost: hasFlag(args, "--bootstrap-from-host"),
+    hostSnapshotBusiDate,
   };
 }
 
 async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
   await ensureInvoiceTablesExist();
 
-  const mappingRows = loadStoreMapping(opts.storeMappingFile);
+  const progress: RunProgress = {
+    rowsAttempted: 0,
+    rowsUpserted: 0,
+    rowsFailed: 0,
+    failedRows: [],
+    upsertedRows: [],
+  };
+
+  let runId: number | null = null;
+  if (!opts.dryRun) {
+    runId = await createRun({
+      brandKey: opts.brandKey,
+      startDate: opts.startDate,
+      endDate: opts.endDate,
+      triggerType: opts.triggerType,
+    });
+    await markRunRunning(runId);
+    console.log(`[backfill:plum:invoices] run_id=${runId} started`);
+  }
+
+  let mappingRows: MappingStore[] = [];
+  let currentAuth: AuthArtifacts;
+
+  if (opts.bootstrapFromHost) {
+    const bootstrapPayload = await runRustyPlumDailyFlashReport(
+      opts.hostSnapshotBusiDate,
+    );
+    mappingRows = mappingFromSessionPayload(bootstrapPayload);
+    if (mappingRows.length === 0) {
+      throw new Error(
+        `host bootstrap returned zero store mappings for ${opts.hostSnapshotBusiDate}`,
+      );
+    }
+    currentAuth = loadAuthArtifactsFromSessionPayload(bootstrapPayload);
+  } else {
+    mappingRows = loadStoreMapping(opts.storeMappingFile);
+    currentAuth = loadAuthArtifacts(opts.cookiesFile, opts.headersFile);
+  }
+
   if (mappingRows.length === 0) {
     throw new Error(
-      `No valid ssPK rows found in mapping file: ${opts.storeMappingFile}`,
+      "No valid ssPK store mappings resolved for invoice ingestion",
     );
   }
 
@@ -1863,9 +1958,13 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
       ? storeJobs.slice(0, opts.limitStores)
       : storeJobs;
 
-  let currentAuth = loadAuthArtifacts(opts.cookiesFile, opts.headersFile);
   let cookieHeader = buildCookieHeader(currentAuth.cookies);
   if (!cookieHeader) {
+    if (opts.bootstrapFromHost) {
+      throw new Error(
+        "host bootstrap returned empty cookies; cannot build Cookie header",
+      );
+    }
     throw new Error("cookies file produced an empty Cookie header");
   }
 
@@ -1878,7 +1977,11 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
   let secondaryHost = fallbackHost(primaryHost);
 
   let canRefreshOn401 = opts.refreshOn401;
-  if (canRefreshOn401 && !fs.existsSync(opts.sessionHelperPath)) {
+  if (
+    canRefreshOn401 &&
+    !opts.bootstrapFromHost &&
+    !fs.existsSync(opts.sessionHelperPath)
+  ) {
     canRefreshOn401 = false;
     console.warn(
       `[backfill:plum:invoices] warning session helper not found at ${opts.sessionHelperPath}; disabling --refresh-on-401`,
@@ -1894,32 +1997,17 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
   console.log(
     `[backfill:plum:invoices] host_primary=${primaryHost} host_secondary=${secondaryHost ?? "none"} cookies=${opts.cookiesFile} refresh_on_401=${canRefreshOn401}`,
   );
+  if (opts.bootstrapFromHost) {
+    console.log(
+      `[backfill:plum:invoices] bootstrap_from_host=true host_snapshot_date=${opts.hostSnapshotBusiDate}`,
+    );
+  }
 
   if (unresolvedMappings.length > 0) {
     console.warn(
       `[backfill:plum:invoices] warning unresolved_mappings=${unresolvedMappings.length} (not in stores table for ${opts.brandKey})`,
     );
   }
-
-  let runId: number | null = null;
-  if (!opts.dryRun) {
-    runId = await createRun({
-      brandKey: opts.brandKey,
-      startDate: opts.startDate,
-      endDate: opts.endDate,
-      triggerType: opts.triggerType,
-    });
-    await markRunRunning(runId);
-    console.log(`[backfill:plum:invoices] run_id=${runId} started`);
-  }
-
-  const progress: RunProgress = {
-    rowsAttempted: 0,
-    rowsUpserted: 0,
-    rowsFailed: 0,
-    failedRows: [],
-    upsertedRows: [],
-  };
 
   try {
     for (let idx = 0; idx < jobs.length; idx += 1) {
@@ -1969,33 +2057,60 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
       ) {
         sessionRefreshAttempted = true;
         console.warn(
-          `[backfill:plum:invoices] ${progressLabel} ssPK=${job.ssPK} store=${job.storeKey} received 401; refreshing Plum session via helper...`,
+          `[backfill:plum:invoices] ${progressLabel} ssPK=${job.ssPK} store=${job.storeKey} received 401; refreshing Plum session...`,
         );
 
         const refreshHost = httpResult.hostUsed || primaryHost;
-        const refreshed = runSessionHelper({
-          sessionPython: opts.sessionPython,
-          sessionHelperPath: opts.sessionHelperPath,
-          host: refreshHost,
-          org: opts.sessionOrg,
-          headful: opts.sessionHeadful,
-          cookiesFile: opts.cookiesFile,
-          headersFile: opts.headersFile,
-        });
+        let refreshedOk = false;
+        let refreshedDetail = "";
 
-        if (!refreshed.ok) {
+        if (opts.bootstrapFromHost) {
+          try {
+            const bootstrapPayload = await runRustyPlumDailyFlashReport(
+              opts.hostSnapshotBusiDate,
+            );
+            currentAuth = loadAuthArtifactsFromSessionPayload(bootstrapPayload);
+            cookieHeader = buildCookieHeader(currentAuth.cookies);
+            if (!cookieHeader) {
+              throw new Error(
+                "host bootstrap refresh returned an empty Cookie header",
+              );
+            }
+            refreshedOk = true;
+            refreshedDetail = "host_bootstrap_ok";
+          } catch (err) {
+            refreshedOk = false;
+            refreshedDetail = err instanceof Error ? err.message : String(err);
+          }
+        } else {
+          const refreshed = runSessionHelper({
+            sessionPython: opts.sessionPython,
+            sessionHelperPath: opts.sessionHelperPath,
+            host: refreshHost,
+            org: opts.sessionOrg,
+            headful: opts.sessionHeadful,
+            cookiesFile: opts.cookiesFile,
+            headersFile: opts.headersFile,
+          });
+          refreshedOk = refreshed.ok;
+          refreshedDetail = refreshed.detail;
+          if (refreshedOk) {
+            currentAuth = loadAuthArtifacts(opts.cookiesFile, opts.headersFile);
+            cookieHeader = buildCookieHeader(currentAuth.cookies);
+            if (!cookieHeader) {
+              throw new Error(
+                "session helper finished but cookies file produced an empty Cookie header",
+              );
+            }
+          }
+        }
+
+        if (!refreshedOk) {
           console.error(
-            `[backfill:plum:invoices] session refresh failed detail=${refreshed.detail}`,
+            `[backfill:plum:invoices] session refresh failed detail=${refreshedDetail}`,
           );
         } else {
           sessionRefreshed = true;
-          currentAuth = loadAuthArtifacts(opts.cookiesFile, opts.headersFile);
-          cookieHeader = buildCookieHeader(currentAuth.cookies);
-          if (!cookieHeader) {
-            throw new Error(
-              "session helper finished but cookies file produced an empty Cookie header",
-            );
-          }
 
           if (!opts.host) {
             const nextPrimary = (
@@ -2263,6 +2378,8 @@ async function runPlumInvoiceIngestionForDate(
     sessionPython: resolveDefaultSessionPython(),
     sessionOrg: "rusty",
     sessionHeadful: true,
+    bootstrapFromHost: true,
+    hostSnapshotBusiDate: targetDate,
   };
 
   await runBackfillWithOptions(opts);
