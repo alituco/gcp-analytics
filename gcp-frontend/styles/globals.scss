@@ -178,3 +178,1027 @@
 .shepherd-element {
   padding: 0;
 }
+
+[data-theme-variant="robinhood"] {
+  --primary-rgb: 0, 220, 90;
+  --success-rgb: 0, 220, 90;
+  --info-rgb: 90, 200, 250;
+  --danger-rgb: 255, 82, 82;
+  --body-bg-rgb: 10, 14, 18;
+  --body-bg-rgb2: 18, 25, 32;
+  --menu-bg: #121920;
+  --menu-border-color: rgba(255, 255, 255, 0.06);
+  --menu-prime-color: #8da0b5;
+  --header-bg: #0a0e12;
+  --header-prime-color: #8da0b5;
+  --header-border-color: rgba(255, 255, 255, 0.06);
+  --custom-white: #121920;
+  --custom-black: #f5f9ff;
+  --default-border: rgba(255, 255, 255, 0.06);
+  --default-text-color: #e9eff7;
+  --default-background: #0a0e12;
+  --default-body-bg-color: #0a0e12;
+  --bootstrap-card-border: rgba(255, 255, 255, 0.06);
+  --list-hover-focus-bg: rgba(255, 255, 255, 0.06);
+  --text-muted: #6b7b8d;
+  --input-border: rgba(255, 255, 255, 0.12);
+  --form-control-bg: #1a2230;
+  --light-rgb: 26, 34, 48;
+  --dark-rgb: 236, 245, 255;
+}
+
+[data-theme-variant="robinhood"] body {
+  background:
+    radial-gradient(
+      circle at top right,
+      rgba(0, 220, 90, 0.08),
+      transparent 42%
+    ),
+    #0a0e12;
+  color: var(--default-text-color);
+}
+
+[data-theme-variant="robinhood"] .app-content {
+  background-color: transparent;
+}
+
+[data-theme-variant="robinhood"] .card.custom-card {
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+[data-theme-variant="robinhood"] .card.custom-card .card-header {
+  background-color: transparent;
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+
+[data-theme-variant="robinhood"] .form-control,
+[data-theme-variant="robinhood"] .form-select {
+  background-color: #1a2230;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f1f6ff;
+}
+
+[data-theme-variant="robinhood"] .form-control:focus,
+[data-theme-variant="robinhood"] .form-select:focus {
+  border-color: rgba(0, 220, 90, 0.45);
+  box-shadow: 0 0 0 0.2rem rgba(0, 220, 90, 0.14);
+}
+
+[data-theme-variant="robinhood"]
+  .form-control::-webkit-calendar-picker-indicator {
+  filter: invert(0.9);
+}
+
+[data-theme-variant="robinhood"] .btn-light {
+  background-color: #1a2230;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f1f6ff;
+}
+
+[data-theme-variant="robinhood"] .btn-light:hover,
+[data-theme-variant="robinhood"] .btn-light:focus {
+  background-color: #232d3d;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+[data-theme-variant="robinhood"] .btn-primary {
+  background-color: #00dc5a;
+  border-color: #00dc5a;
+  color: #05140d;
+}
+
+[data-theme-variant="robinhood"] .btn-primary:hover,
+[data-theme-variant="robinhood"] .btn-primary:focus {
+  background-color: #00f36a;
+  border-color: #00f36a;
+  color: #031208;
+}
+
+[data-theme-variant="robinhood"] .table {
+  --bs-table-bg: transparent;
+  --bs-table-color: #edf3fb;
+  --bs-table-border-color: rgba(255, 255, 255, 0.06);
+}
+
+[data-theme-variant="robinhood"] .table > :not(caption) > * > * {
+  background-color: transparent;
+}
+
+[data-theme-variant="robinhood"] .text-muted {
+  color: #6b7b8d !important;
+}
+
+.app-sidebar .main-sidebar-header {
+  justify-content: center !important;
+}
+
+.app-sidebar .main-sidebar-header .header-logo {
+  align-items: center;
+  display: flex !important;
+  height: 100%;
+  justify-content: center;
+  margin-inline: auto !important;
+  max-width: calc(100% - 0.5rem);
+  min-height: 1.8rem;
+  padding-inline: 0 !important;
+  text-decoration: none;
+  text-align: center !important;
+  width: max-content !important;
+}
+
+.app-sidebar .main-sidebar-header .header-logo .gcp-wordmark {
+  align-items: center;
+  font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif;
+  font-style: normal;
+  font-weight: 600;
+  justify-content: center;
+  line-height: 1;
+  margin-inline: auto;
+  text-align: center;
+  text-decoration: none;
+}
+
+.app-sidebar .main-sidebar-header .header-logo .gcp-sidebar-wordmark {
+  color: var(--default-text-color);
+  display: inline-flex !important;
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  margin-inline: auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-sidebar .main-sidebar-header .header-logo .gcp-wordmark--full {
+  color: var(--default-text-color);
+  display: inline-block;
+  font-size: 0.88rem;
+  letter-spacing: 0.015em;
+  max-width: 100%;
+  margin-inline: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-sidebar .main-sidebar-header .header-logo .gcp-wordmark--compact {
+  background-color: rgba(var(--primary-rgb), 0.16);
+  border-radius: 0.5rem;
+  color: rgb(var(--primary-rgb));
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 0.38rem 0.44rem;
+  text-transform: uppercase;
+}
+
+.gcp-auth-wordmark {
+  color: var(--default-text-color);
+  display: inline-flex;
+  font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif;
+  font-size: 1.2rem;
+  font-weight: 650;
+  justify-content: center;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  width: 100%;
+}
+
+.franchisee-scorecard {
+  position: relative;
+}
+
+.franchisee-scorecard__title {
+  letter-spacing: -0.01em;
+}
+
+.franchisee-scorecard__context {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.franchisee-scorecard__period-switch {
+  background-color: var(--form-control-bg);
+  border: 1px solid var(--default-border);
+  border-radius: 999px;
+  gap: 0.125rem;
+  padding: 0.125rem;
+}
+
+.franchisee-scorecard__period-btn.btn {
+  background-color: transparent;
+  border-color: transparent;
+  border-radius: 999px;
+  color: var(--default-text-color);
+  font-weight: 500;
+  min-width: 3.6rem;
+}
+
+.franchisee-scorecard__period-btn.btn:hover,
+.franchisee-scorecard__period-btn.btn:focus {
+  background-color: rgba(var(--primary-rgb), 0.12);
+  border-color: transparent;
+  color: var(--default-text-color);
+}
+
+.franchisee-scorecard__period-btn.is-active.btn {
+  background-color: rgb(var(--primary-rgb));
+  border-color: rgb(var(--primary-rgb));
+  color: #04150b;
+}
+
+.franchisee-scorecard__section-card {
+  overflow: hidden;
+}
+
+.franchisee-scorecard__card-header {
+  border-bottom: 1px solid var(--default-border);
+}
+
+.franchisee-scorecard__details-block {
+  border-color: var(--default-border) !important;
+}
+
+.franchisee-scorecard__table thead th {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: none;
+}
+
+.franchisee-scorecard__table tbody tr {
+  border-color: var(--default-border);
+}
+
+.franchisee-scorecard__table tbody td,
+.franchisee-scorecard__table tbody th {
+  padding-block: 0.7rem;
+}
+
+.franchisee-scorecard__period-row--active {
+  background-color: rgba(var(--primary-rgb), 0.06);
+}
+
+.franchisee-scorecard__value {
+  font-weight: 600;
+}
+
+.franchisee-scorecard__value--positive {
+  color: rgb(var(--success-rgb));
+}
+
+.franchisee-scorecard__value--negative {
+  color: rgb(var(--danger-rgb));
+}
+
+.franchisee-scorecard__value--neutral {
+  color: var(--default-text-color);
+}
+
+.franchisee-scorecard__status-badge {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  padding: 0.32rem 0.58rem;
+  white-space: nowrap;
+}
+
+.franchisee-scorecard__status-badge--success {
+  background-color: rgba(0, 220, 90, 0.15);
+  border-color: rgba(0, 220, 90, 0.24);
+  color: #00dc5a;
+}
+
+.franchisee-scorecard__status-badge--info {
+  background-color: rgba(90, 200, 250, 0.15);
+  border-color: rgba(90, 200, 250, 0.24);
+  color: #5ac8fa;
+}
+
+.franchisee-scorecard__status-badge--danger {
+  background-color: rgba(255, 82, 82, 0.15);
+  border-color: rgba(255, 82, 82, 0.24);
+  color: #ff5252;
+}
+
+.franchisee-scorecard__status-badge--warning {
+  background-color: rgba(255, 198, 88, 0.2);
+  border-color: rgba(255, 198, 88, 0.3);
+  color: #ffc658;
+}
+
+.franchisee-scorecard__status-badge--muted {
+  background-color: rgba(107, 123, 141, 0.2);
+  border-color: rgba(107, 123, 141, 0.32);
+  color: #a8b5c4;
+}
+
+.franchisee-scorecard-v2 {
+  --sc-bg: #0a0e12;
+  --sc-surface: #121920;
+  --sc-surface-2: #1a2230;
+  --sc-border: rgba(255, 255, 255, 0.06);
+  --sc-text: #edf3fb;
+  --sc-muted: #6b7b8d;
+  --sc-positive: #00dc5a;
+  --sc-negative: #ff5252;
+  --sc-neutral: #5ac8fa;
+  color: var(--sc-text);
+  margin: 0 auto;
+  max-width: 976px;
+  padding: 1rem 0 2rem;
+}
+
+[data-theme-variant="robinhood"] .franchisee-scorecard-v2 {
+  --sc-bg: #0a0e12;
+  --sc-surface: #121920;
+  --sc-surface-2: #1a2230;
+  --sc-border: rgba(255, 255, 255, 0.06);
+  --sc-text: #edf3fb;
+  --sc-muted: #6b7b8d;
+  --sc-positive: #00dc5a;
+  --sc-negative: #ff5252;
+  --sc-neutral: #5ac8fa;
+}
+
+.franchisee-scorecard-v2__loading {
+  padding: 0;
+  text-align: left;
+}
+
+@keyframes franchisee-scorecard-v2-skeleton-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.franchisee-scorecard-v2__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.franchisee-scorecard-v2__skeleton-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.franchisee-scorecard-v2__skeleton-el {
+  animation: franchisee-scorecard-v2-skeleton-shimmer 1.5s linear infinite;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.06) 20%,
+    rgba(255, 255, 255, 0.14) 48%,
+    rgba(255, 255, 255, 0.06) 75%
+  );
+  background-size: 220% 100%;
+  border-radius: 14px;
+}
+
+.franchisee-scorecard-v2__skeleton-el--store {
+  height: 48px;
+  width: 320px;
+}
+
+.franchisee-scorecard-v2__skeleton-el--subtext {
+  height: 16px;
+  width: 280px;
+}
+
+.franchisee-scorecard-v2__skeleton-el--hero {
+  border-radius: 12px;
+  height: 58px;
+  margin-top: 0.35rem;
+  width: 180px;
+}
+
+.franchisee-scorecard-v2__skeleton-el--hero-caption {
+  height: 18px;
+  width: 390px;
+}
+
+.franchisee-scorecard-v2__skeleton-controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.35rem;
+  margin-top: 1.2rem;
+}
+
+.franchisee-scorecard-v2__skeleton-el--tabs {
+  height: 44px;
+  width: 290px;
+}
+
+.franchisee-scorecard-v2__skeleton-el--peer {
+  height: 48px;
+  width: 280px;
+}
+
+.franchisee-scorecard-v2__skeleton-el--banner {
+  height: 64px;
+  margin-top: 0.2rem;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__skeleton-metric-strip {
+  border-bottom: 1px solid var(--sc-border);
+  border-top: 1px solid var(--sc-border);
+  column-gap: 1.35rem;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 0.85rem;
+  padding: 1.45rem 0;
+  row-gap: 1.25rem;
+}
+
+.franchisee-scorecard-v2__skeleton-el--metric {
+  height: 116px;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__skeleton-el--table {
+  height: 292px;
+  margin-top: 0.55rem;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__skeleton-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.franchisee-scorecard-v2__skeleton-el--panel {
+  height: 332px;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.franchisee-scorecard-v2__select-toggle {
+  --bs-btn-border-color: transparent !important;
+  --bs-btn-hover-border-color: transparent !important;
+  --bs-btn-active-border-color: transparent !important;
+  --bs-btn-border-width: 0;
+  --bs-btn-focus-shadow-rgb: 0, 0, 0;
+  -webkit-appearance: none;
+  align-items: center;
+  appearance: none;
+  background: linear-gradient(180deg, #1a2b43 0%, #152338 100%);
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 12px;
+  box-shadow: none !important;
+  color: #f0f6ff;
+  display: inline-flex;
+  gap: 0.62rem;
+  justify-content: flex-start;
+  min-height: 48px;
+  outline: none !important;
+  padding: 0.4rem 0.9rem 0.4rem 0.56rem;
+  text-align: left;
+}
+
+.franchisee-scorecard-v2__select-toggle:hover,
+.franchisee-scorecard-v2__select-toggle:focus,
+.franchisee-scorecard-v2__select-toggle:focus-visible,
+.franchisee-scorecard-v2__select-toggle:active,
+.show > .franchisee-scorecard-v2__select-toggle.dropdown-toggle,
+.franchisee-scorecard-v2__select-toggle:focus,
+.franchisee-scorecard-v2__select-toggle:focus-visible,
+.franchisee-scorecard-v2__select-toggle:active {
+  background: linear-gradient(180deg, #1d2f4a 0%, #18283f 100%);
+  border: 0 !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: #f6fbff;
+  outline: none !important;
+}
+
+.franchisee-scorecard-v2__select-toggle.dropdown-toggle::after {
+  display: none !important;
+}
+
+.franchisee-scorecard-v2__store-toggle {
+  max-width: min(460px, 100%);
+  min-width: 260px;
+}
+
+.franchisee-scorecard-v2__peer-toggle {
+  max-width: min(360px, 100%);
+  min-width: 250px;
+}
+
+.franchisee-scorecard-v2__select-leading {
+  align-items: center;
+  background-color: rgba(5, 11, 22, 0.42);
+  border-radius: 9px;
+  color: #d8e6fb;
+  display: inline-flex;
+  flex: 0 0 28px;
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+
+.franchisee-scorecard-v2__select-leading i {
+  font-size: 0.84rem;
+  line-height: 1;
+}
+
+.franchisee-scorecard-v2__select-label {
+  color: #f0f6ff;
+  flex: 1 1 auto;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.franchisee-scorecard-v2__select-chevron {
+  color: #89a0bb;
+  flex: 0 0 auto;
+  font-size: 1.1rem;
+  line-height: 1;
+  margin-left: 0.08rem;
+}
+
+.franchisee-scorecard-v2__store-menu.dropdown-menu {
+  background-color: var(--sc-surface);
+  border: 1px solid var(--sc-border);
+  min-width: 260px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.franchisee-scorecard-v2__store-menu .dropdown-item {
+  color: var(--sc-text);
+}
+
+.franchisee-scorecard-v2__store-menu .dropdown-item.active,
+.franchisee-scorecard-v2__store-menu .dropdown-item:active {
+  background-color: rgba(0, 220, 90, 0.18);
+  color: var(--sc-positive);
+}
+
+.franchisee-scorecard-v2__store-menu .dropdown-item:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--sc-text);
+}
+
+.franchisee-scorecard-v2__subtext {
+  color: var(--sc-muted);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.franchisee-scorecard-v2__hero {
+  margin-top: 0.9rem;
+}
+
+.franchisee-scorecard-v2__hero > div:first-child {
+  font-size: clamp(2.5rem, 6vw, 4rem);
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.franchisee-scorecard-v2__hero-caption {
+  color: var(--sc-muted);
+  font-size: 1rem;
+  margin-top: 0.6rem;
+}
+
+.franchisee-scorecard-v2__hero-arrow {
+  color: var(--sc-positive);
+}
+
+.franchisee-scorecard-v2__controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.35rem;
+  margin-top: 1.65rem;
+}
+
+.franchisee-scorecard-v2__period-tabs {
+  background-color: var(--sc-surface-2);
+  border-radius: 16px;
+  display: inline-flex;
+  padding: 3px;
+}
+
+.franchisee-scorecard-v2__period-btn.btn {
+  background-color: transparent;
+  border: 0;
+  border-radius: 14px;
+  color: var(--sc-text);
+  font-size: 0.9rem;
+  font-weight: 500;
+  min-width: 70px;
+  padding: 0.33rem 0.85rem;
+}
+
+.franchisee-scorecard-v2__period-btn.btn:hover,
+.franchisee-scorecard-v2__period-btn.btn:focus {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--sc-text);
+}
+
+.franchisee-scorecard-v2__period-btn.is-active.btn,
+.franchisee-scorecard-v2__period-btn.is-active.btn:hover,
+.franchisee-scorecard-v2__period-btn.is-active.btn:focus {
+  background-color: var(--sc-positive);
+  color: #04120a;
+}
+
+.franchisee-scorecard-v2__peer-menu.dropdown-menu {
+  background-color: var(--sc-surface);
+  border: 1px solid var(--sc-border);
+  min-width: 250px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.franchisee-scorecard-v2__peer-menu .dropdown-item {
+  color: var(--sc-text);
+}
+
+.franchisee-scorecard-v2__peer-menu .dropdown-item.active,
+.franchisee-scorecard-v2__peer-menu .dropdown-item:active {
+  background-color: rgba(0, 220, 90, 0.18);
+  color: var(--sc-positive);
+}
+
+.franchisee-scorecard-v2__peer-menu .dropdown-item:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--sc-text);
+}
+
+.franchisee-scorecard-v2__peer-banner {
+  align-items: center;
+  background-color: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--sc-border);
+  border-radius: 14px;
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding: 0.75rem 0.9rem;
+}
+
+.franchisee-scorecard-v2__peer-banner-icon-wrap {
+  align-items: center;
+  background-color: rgba(0, 220, 90, 0.12);
+  border: 1px solid rgba(0, 220, 90, 0.24);
+  border-radius: 10px;
+  color: var(--sc-positive);
+  display: inline-flex;
+  flex: 0 0 32px;
+  height: 32px;
+  justify-content: center;
+  width: 32px;
+}
+
+.franchisee-scorecard-v2__peer-banner-text {
+  min-width: 0;
+}
+
+.franchisee-scorecard-v2__peer-banner-title {
+  color: var(--sc-text);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.franchisee-scorecard-v2__peer-banner-detail {
+  color: var(--sc-muted);
+  font-size: 0.88rem;
+  line-height: 1.35;
+  margin-top: 0.15rem;
+}
+
+.franchisee-scorecard-v2__metric-strip {
+  border-bottom: 1px solid var(--sc-border);
+  border-top: 1px solid var(--sc-border);
+  column-gap: 1.35rem;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 1.75rem;
+  padding: 1.45rem 0;
+  row-gap: 1.25rem;
+}
+
+.franchisee-scorecard-v2__metric-cell {
+  min-width: 0;
+}
+
+.franchisee-scorecard-v2__metric-label {
+  color: var(--sc-muted);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.franchisee-scorecard-v2__metric-value {
+  color: var(--sc-text);
+  font-size: clamp(1.9rem, 2.4vw, 2.8rem);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin-top: 0.2rem;
+}
+
+.franchisee-scorecard-v2__metric-sub {
+  color: var(--sc-muted);
+  font-size: 0.95rem;
+  line-height: 1.45;
+  margin-top: 0.2rem;
+}
+
+.franchisee-scorecard-v2__all-periods {
+  margin-top: 2rem;
+}
+
+.franchisee-scorecard-v2__all-periods h3 {
+  color: var(--sc-text);
+  font-size: 1.7rem;
+  font-weight: 500;
+  margin-bottom: 1rem;
+}
+
+.franchisee-scorecard-v2__table-shell {
+  border: 1px solid var(--sc-border);
+  border-radius: 16px;
+  overflow-x: auto;
+}
+
+.franchisee-scorecard-v2__table {
+  border-collapse: collapse;
+  min-width: 820px;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__table th,
+.franchisee-scorecard-v2__table td {
+  border-bottom: 1px solid var(--sc-border);
+  padding: 0.7rem 0.65rem;
+}
+
+.franchisee-scorecard-v2__table th {
+  color: var(--sc-muted);
+  font-size: 0.88rem;
+  font-weight: 500;
+  text-align: right;
+}
+
+.franchisee-scorecard-v2__table th:first-child,
+.franchisee-scorecard-v2__table td:first-child {
+  text-align: left;
+}
+
+.franchisee-scorecard-v2__table td {
+  color: var(--sc-text);
+  font-size: 0.98rem;
+  text-align: right;
+}
+
+.franchisee-scorecard-v2__table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.franchisee-scorecard-v2__table-row--active {
+  background-color: rgba(0, 220, 90, 0.06);
+}
+
+.franchisee-scorecard-v2__table-row--active td:first-child {
+  color: var(--sc-positive);
+}
+
+.franchisee-scorecard-v2__status-pill {
+  border-radius: 999px;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 0.18rem 0.62rem;
+  text-align: center;
+}
+
+.franchisee-scorecard-v2__status-icon {
+  font-size: 0.82rem;
+  line-height: 1;
+}
+
+.franchisee-scorecard-v2__status-pill--positive {
+  background-color: rgba(0, 220, 90, 0.15);
+  border-color: rgba(0, 220, 90, 0.2);
+  color: var(--sc-positive);
+}
+
+.franchisee-scorecard-v2__status-pill--neutral {
+  background-color: rgba(90, 200, 250, 0.15);
+  border-color: rgba(90, 200, 250, 0.2);
+  color: var(--sc-neutral);
+}
+
+.franchisee-scorecard-v2__status-pill--negative {
+  background-color: rgba(255, 82, 82, 0.15);
+  border-color: rgba(255, 82, 82, 0.2);
+  color: var(--sc-negative);
+}
+
+.franchisee-scorecard-v2__status-pill--muted {
+  background-color: rgba(107, 123, 141, 0.2);
+  border-color: rgba(107, 123, 141, 0.24);
+  color: #a6b4c3;
+}
+
+.franchisee-scorecard-v2__bottom-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 1.4rem;
+}
+
+.franchisee-scorecard-v2__panel {
+  background-color: var(--sc-surface);
+  border: 1px solid var(--sc-border);
+  border-radius: 16px;
+  min-height: 330px;
+  padding: 1.35rem 1.35rem 1rem;
+}
+
+.franchisee-scorecard-v2__panel h4 {
+  color: var(--sc-text);
+  font-size: 1.5rem;
+  font-weight: 500;
+  margin-bottom: 0.3rem;
+}
+
+.franchisee-scorecard-v2__panel-subtitle {
+  color: var(--sc-muted);
+  font-size: 0.94rem;
+  margin-bottom: 0.2rem;
+}
+
+.franchisee-scorecard-v2__compare-row {
+  align-items: center;
+  border-bottom: 1px solid var(--sc-border);
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.85rem;
+  padding: 0.85rem 0;
+}
+
+.franchisee-scorecard-v2__panel
+  .franchisee-scorecard-v2__compare-row:last-child {
+  border-bottom: 0;
+}
+
+.franchisee-scorecard-v2__compare-label {
+  color: var(--sc-muted);
+  font-size: 0.96rem;
+}
+
+.franchisee-scorecard-v2__compare-store-value {
+  color: var(--sc-text);
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.franchisee-scorecard-v2__compare-right {
+  text-align: right;
+}
+
+.franchisee-scorecard-v2__compare-peer-label {
+  color: var(--sc-muted);
+  font-size: 0.96rem;
+}
+
+.franchisee-scorecard-v2__compare-right > div:last-child {
+  font-size: 2rem;
+  line-height: 1.1;
+}
+
+.franchisee-scorecard-v2__tone--positive {
+  color: var(--sc-positive);
+}
+
+.franchisee-scorecard-v2__tone--negative {
+  color: var(--sc-negative);
+}
+
+.franchisee-scorecard-v2__tone--neutral {
+  color: var(--sc-neutral);
+}
+
+.franchisee-scorecard-v2__tone--muted {
+  color: var(--sc-muted);
+}
+
+@media (max-width: 991.98px) {
+  .franchisee-scorecard-v2__skeleton-metric-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .franchisee-scorecard-v2__skeleton-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .franchisee-scorecard-v2__metric-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .franchisee-scorecard-v2__bottom-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .franchisee-scorecard-v2 {
+    padding-top: 0.35rem;
+  }
+
+  .franchisee-scorecard-v2__skeleton-el--store,
+  .franchisee-scorecard-v2__skeleton-el--subtext,
+  .franchisee-scorecard-v2__skeleton-el--hero,
+  .franchisee-scorecard-v2__skeleton-el--hero-caption,
+  .franchisee-scorecard-v2__skeleton-el--tabs,
+  .franchisee-scorecard-v2__skeleton-el--peer {
+    width: 100%;
+  }
+
+  .franchisee-scorecard-v2__skeleton-controls {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+
+  .franchisee-scorecard-v2__skeleton-metric-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .franchisee-scorecard-v2__controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .franchisee-scorecard-v2__period-tabs {
+    width: 100%;
+  }
+
+  .franchisee-scorecard-v2__period-btn.btn {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .franchisee-scorecard-v2__peer-toggle {
+    max-width: 100%;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .franchisee-scorecard-v2__store-toggle {
+    max-width: 100%;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .franchisee-scorecard-v2__metric-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .franchisee-scorecard-v2__metric-value {
+    font-size: 2.15rem;
+  }
+
+  .franchisee-scorecard-v2__compare-store-value,
+  .franchisee-scorecard-v2__compare-right > div:last-child {
+    font-size: 1.6rem;
+  }
+}

@@ -19,6 +19,7 @@ export function Dark(actionfunction: any, clicked?: any) {
   localStorage.setItem("xintradarktheme", "dark");
   localStorage.setItem("xintraMenu", "dark");
   localStorage.removeItem("xintralighttheme");
+  localStorage.removeItem("xintrarobinhoodtheme");
   if (clicked) {
     localStorage.removeItem("bodyBg");
     localStorage.removeItem("bodyBg2");
@@ -43,6 +44,7 @@ export function Light(actionfunction: any, clicked?: any) {
   });
   localStorage.setItem("xintralighttheme", "light");
   localStorage.removeItem("xintradarktheme");
+  localStorage.removeItem("xintrarobinhoodtheme");
   if (clicked) {
     localStorage.removeItem("bodyBg");
     localStorage.removeItem("bodyBg2");
@@ -52,6 +54,37 @@ export function Light(actionfunction: any, clicked?: any) {
     localStorage.removeItem("gray");
     localStorage.removeItem("xintraMenu");
     localStorage.removeItem("xintraHeader");
+  }
+}
+
+export function Robinhood(actionfunction: any, clicked?: any) {
+  const theme = store.getState();
+  actionfunction({
+    ...theme,
+    dataThemeMode: "robinhood",
+    dataHeaderStyles: "dark",
+    dataMenuStyles: "dark",
+    bodyBg: "",
+    bgImg: "",
+    bodyBg2: "",
+    inputBorder: "",
+    lightRgb: "",
+    formControlBg: "",
+    gray: "",
+  });
+  localStorage.setItem("xintrarobinhoodtheme", "robinhood");
+  localStorage.setItem("xintraMenu", "dark");
+  localStorage.setItem("xintraHeader", "dark");
+  localStorage.removeItem("xintralighttheme");
+  localStorage.removeItem("xintradarktheme");
+  if (clicked) {
+    localStorage.removeItem("bodyBg");
+    localStorage.removeItem("bodyBg2");
+    localStorage.removeItem("bgImg");
+    localStorage.removeItem("inputBorder");
+    localStorage.removeItem("lightRgb");
+    localStorage.removeItem("formControlBg");
+    localStorage.removeItem("gray");
   }
 }
 
@@ -885,8 +918,13 @@ export const Reset1 = (actionfunction: any) => {
 };
 
 export const LocalStorageBackup = (actionfunction: any) => {
-  localStorage.xintradarktheme ? Dark(actionfunction) : "";
-  localStorage.xintralighttheme ? Light(actionfunction) : "";
+  if (localStorage.xintrarobinhoodtheme) {
+    Robinhood(actionfunction);
+  } else if (localStorage.xintradarktheme) {
+    Dark(actionfunction);
+  } else if (localStorage.xintralighttheme) {
+    Light(actionfunction);
+  }
   localStorage.xintrartl ? Rtl(actionfunction) : "";
   localStorage.xintraregular ? Regular(actionfunction) : "";
   localStorage.xintraclassic ? Classic(actionfunction) : "";

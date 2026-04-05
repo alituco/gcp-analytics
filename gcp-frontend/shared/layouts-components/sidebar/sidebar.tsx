@@ -747,36 +747,9 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
       >
         <div className="main-sidebar-header">
           <Link href="/app/analytics" className="header-logo">
-            <img
-              src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/gcp_logo.png`}
-              alt="logo"
-              className="desktop-logo"
-            />
-            <img
-              src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/gcp_logo.png`}
-              alt="logo"
-              className="toggle-dark"
-            />
-            <img
-              src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/gcp_logo.png`}
-              alt="logo"
-              className="desktop-dark"
-            />
-            <img
-              src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/gcp_logo.png`}
-              alt="logo"
-              className="toggle-logo"
-            />
-            <img
-              src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/gcp_logo.png`}
-              alt="logo"
-              className="toggle-white"
-            />
-            <img
-              src={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/brand-logos/gcp_logo.png`}
-              alt="logo"
-              className="desktop-white"
-            />
+            <span className="gcp-wordmark gcp-sidebar-wordmark">
+              Gala Capital Partners
+            </span>
           </Link>
         </div>
         <SimpleBar className="main-sidebar" id="sidebar-scroll">
