@@ -369,12 +369,6 @@ function toNumericString(value: unknown, fallback = "0"): string {
   return n === null ? fallback : String(n);
 }
 
-function toNonNegativeNumericString(value: unknown, fallback = "0"): string {
-  const n = toFiniteNumber(value);
-  if (n === null) return fallback;
-  return String(Math.max(0, n));
-}
-
 function toPositiveInt(value: unknown): number | null {
   const n = toFiniteNumber(value);
   if (n === null) return null;
