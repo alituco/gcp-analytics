@@ -1,11 +1,14 @@
 import {
   createPlumIngestionRun,
   getPlumIngestionConfig,
+  listPlumInvoiceIngestionRuns,
   listPlumIngestionRuns,
   upsertPlumIngestionConfig,
+  type DbPlumInvoiceIngestionRun,
   type DbPlumIngestionRun,
 } from "../../repositories/plumIngestion.repo";
 import { executePlumIngestion } from "./plumIngestionExecutor.service";
+import { runManualPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
 
 const BRAND_KEY = "rusty_taco";
 const TIME_LOCAL_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -53,6 +56,38 @@ export type RustyPlumIngestionRun = {
   }>;
   errorText: string | null;
   requestedByEmail: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+export type RustyPlumInvoiceIngestionRun = {
+  id: number;
+  triggerType: "manual" | "scheduled" | "backfill";
+  targetStartDate: string;
+  targetEndDate: string;
+  status: "pending" | "running" | "succeeded" | "failed";
+  sourceUsed: "plum_pos" | "altametrics";
+  rowsAttempted: number;
+  rowsUpserted: number;
+  rowsFailed: number;
+  failedRows: Array<{
+    ssPK: number | null;
+    storeKey: string;
+    reason: string;
+    statusCode: number | null;
+    hostUsed: string | null;
+    detail: string | null;
+  }>;
+  upsertedRows: Array<{
+    ssPK: number;
+    storeKey: string;
+    invoices: number;
+    items: number;
+    suppliers: number;
+    hostUsed: string | null;
+  }>;
+  errorText: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -148,6 +183,28 @@ function mapRun(row: DbPlumIngestionRun): RustyPlumIngestionRun {
   };
 }
 
+function mapInvoiceRun(
+  row: DbPlumInvoiceIngestionRun,
+): RustyPlumInvoiceIngestionRun {
+  return {
+    id: row.id,
+    triggerType: row.trigger_type,
+    targetStartDate: row.target_start_date,
+    targetEndDate: row.target_end_date,
+    status: row.status,
+    sourceUsed: row.source_used,
+    rowsAttempted: row.rows_attempted,
+    rowsUpserted: row.rows_upserted,
+    rowsFailed: row.rows_failed,
+    failedRows: row.failed_rows,
+    upsertedRows: row.upserted_rows,
+    errorText: row.error_text,
+    createdAt: row.created_at.toISOString(),
+    startedAt: row.started_at?.toISOString?.() ?? null,
+    finishedAt: row.finished_at?.toISOString?.() ?? null,
+  };
+}
+
 export async function getRustyPlumIngestionSettings(): Promise<RustyPlumIngestionSettings> {
   const config = await getPlumIngestionConfig(BRAND_KEY);
   if (!config) return defaultSettings();
@@ -190,6 +247,13 @@ export async function listRustyPlumIngestionRuns(
   return rows.map(mapRun);
 }
 
+export async function listRustyPlumInvoiceIngestionRuns(
+  limit: number,
+): Promise<RustyPlumInvoiceIngestionRun[]> {
+  const rows = await listPlumInvoiceIngestionRuns(BRAND_KEY, limit);
+  return rows.map(mapInvoiceRun);
+}
+
 export async function queueRustyPlumManualIngestion(input: {
   targetDate: string;
   requestedByUserId: number | null;
@@ -204,14 +268,27 @@ export async function queueRustyPlumManualIngestion(input: {
     requestedByUserId: input.requestedByUserId,
   });
 
-  // Fire-and-forget: kick off the actual scrape + insert in the background.
+  // Fire-and-forget: kick off sales/labor first, then invoices for same date.
   // The frontend polls /ingestion-runs to see progress.
-  executePlumIngestion(row.id, targetDate).catch((err) => {
-    console.error(
-      `[plum-ingestion] background execution failed for run=${row.id}:`,
-      err,
-    );
-  });
+  void (async () => {
+    try {
+      await executePlumIngestion(row.id, targetDate);
+    } catch (err) {
+      console.error(
+        `[plum-ingestion] background sales/labor execution failed for run=${row.id}:`,
+        err,
+      );
+    }
+
+    try {
+      await runManualPlumInvoiceIngestion(targetDate);
+    } catch (err) {
+      console.error(
+        `[plum-ingestion] background invoice execution failed for target_date=${targetDate}:`,
+        err,
+      );
+    }
+  })();
 
   return mapRun(row);
 }

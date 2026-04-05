@@ -14,6 +14,7 @@ import {
 import Seo from "@/shared/layouts-components/seo/seo";
 
 import type {
+  PlumInvoiceIngestionRun,
   PlumIngestionRun,
   PlumIngestionSettingsPutBody,
 } from "../api/types";
@@ -28,6 +29,7 @@ const US_TIMEZONE_OPTIONS = [
   { value: "America/Anchorage", label: "America/Anchorage" },
   { value: "Pacific/Honolulu", label: "Pacific/Honolulu" },
 ] as const;
+const NO_INVOICES_LABEL = "NO INVOICES FOR THE STORE";
 
 function runStatusVariant(
   status: string,
@@ -77,6 +79,7 @@ export default function PlumIngestionSettingsDashboard() {
   const {
     settings,
     runs,
+    invoiceRuns,
     settingsLoading,
     runsLoading,
     settingsSaving,
@@ -97,6 +100,8 @@ export default function PlumIngestionSettingsDashboard() {
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [manualMessage, setManualMessage] = useState<string | null>(null);
   const [selectedRun, setSelectedRun] = useState<PlumIngestionRun | null>(null);
+  const [selectedInvoiceRun, setSelectedInvoiceRun] =
+    useState<PlumInvoiceIngestionRun | null>(null);
 
   useEffect(() => {
     setDraftSettings({
@@ -122,6 +127,20 @@ export default function PlumIngestionSettingsDashboard() {
     () =>
       Array.isArray(selectedRun?.upsertedRows) ? selectedRun.upsertedRows : [],
     [selectedRun],
+  );
+  const selectedInvoiceFailedRows = useMemo(
+    () =>
+      Array.isArray(selectedInvoiceRun?.failedRows)
+        ? selectedInvoiceRun.failedRows
+        : [],
+    [selectedInvoiceRun],
+  );
+  const selectedInvoiceUpsertedRows = useMemo(
+    () =>
+      Array.isArray(selectedInvoiceRun?.upsertedRows)
+        ? selectedInvoiceRun.upsertedRows
+        : [],
+    [selectedInvoiceRun],
   );
 
   async function onSaveSettings() {
@@ -194,7 +213,7 @@ export default function PlumIngestionSettingsDashboard() {
 
       <Card className="custom-card">
         <Card.Header className="d-flex align-items-center justify-content-between">
-          <Card.Title className="mb-0">Last 10 Ingestion Runs</Card.Title>
+          <Card.Title className="mb-0">Last 10 Sales/Labor Runs</Card.Title>
           <Button
             size="sm"
             variant="outline-secondary"
@@ -428,6 +447,272 @@ export default function PlumIngestionSettingsDashboard() {
                           </td>
                         </tr>
                       ))}
+                    </tbody>
+                  </Table>
+                </div>
+              )}
+            </>
+          ) : null}
+        </Modal.Body>
+      </Modal>
+
+      <Card className="custom-card mt-3">
+        <Card.Header className="d-flex align-items-center justify-content-between">
+          <Card.Title className="mb-0">Last 10 Invoice Runs</Card.Title>
+          <Button
+            size="sm"
+            variant="outline-secondary"
+            onClick={() => void loadRuns(10)}
+            disabled={runsLoading}
+          >
+            {runsLoading ? (
+              <>
+                <Spinner animation="border" size="sm" className="me-2" />
+                Refreshing...
+              </>
+            ) : (
+              "Refresh"
+            )}
+          </Button>
+        </Card.Header>
+        <Card.Body>
+          <div className="table-responsive">
+            <Table bordered hover size="sm" className="mb-0">
+              <thead>
+                <tr>
+                  <th>Run ID</th>
+                  <th>Trigger</th>
+                  <th>Date Range</th>
+                  <th>Status</th>
+                  <th>Source</th>
+                  <th>Stores Attempted</th>
+                  <th>Total Rows Upserted</th>
+                  <th>Stores Failed</th>
+                  <th>No-Invoice Stores</th>
+                  <th>Started</th>
+                  <th>Finished</th>
+                  <th>Progress / Error</th>
+                  <th>View</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoiceRuns.length === 0 ? (
+                  <tr>
+                    <td colSpan={13} className="text-center text-muted">
+                      {runsLoading ? "Loading runs..." : "No invoice runs yet."}
+                    </td>
+                  </tr>
+                ) : (
+                  invoiceRuns.map((run) => {
+                    const isActive =
+                      run.status === "pending" || run.status === "running";
+                    const noInvoiceStoreCount = run.upsertedRows.filter(
+                      (row) => row.invoices === 0,
+                    ).length;
+                    const progressPct =
+                      isActive && run.rowsAttempted > 0
+                        ? Math.round(
+                            ((run.rowsUpserted + run.rowsFailed) /
+                              run.rowsAttempted) *
+                              100,
+                          )
+                        : null;
+
+                    return (
+                      <tr key={`invoice-${run.id}`}>
+                        <td>{run.id}</td>
+                        <td>{run.triggerType}</td>
+                        <td>
+                          {run.targetStartDate} → {run.targetEndDate}
+                        </td>
+                        <td>
+                          <Badge bg={runStatusVariant(run.status)}>
+                            {isActive ? (
+                              <>
+                                <Spinner
+                                  animation="border"
+                                  size="sm"
+                                  className="me-1"
+                                />
+                                {run.status}
+                              </>
+                            ) : (
+                              run.status
+                            )}
+                          </Badge>
+                        </td>
+                        <td>
+                          <Badge bg={sourceVariant(run.sourceUsed)}>
+                            {run.sourceUsed}
+                          </Badge>
+                        </td>
+                        <td>{run.rowsAttempted}</td>
+                        <td>{run.rowsUpserted}</td>
+                        <td>{run.rowsFailed}</td>
+                        <td>{noInvoiceStoreCount}</td>
+                        <td>{formatTimestamp(run.startedAt)}</td>
+                        <td>{formatTimestamp(run.finishedAt)}</td>
+                        <td>
+                          {isActive && progressPct !== null ? (
+                            <ProgressBar
+                              now={progressPct}
+                              label={`${progressPct}%`}
+                              animated
+                              striped
+                              variant="info"
+                              style={{ minWidth: 80 }}
+                            />
+                          ) : run.errorText ? (
+                            <span
+                              className="text-danger"
+                              title={String(run.errorText)}
+                            >
+                              {String(run.errorText).slice(0, 120)}
+                            </span>
+                          ) : isActive ? (
+                            <span className="text-muted fst-italic">
+                              Waiting…
+                            </span>
+                          ) : (
+                            "-"
+                          )}
+                        </td>
+                        <td className="text-nowrap">
+                          <Button
+                            size="sm"
+                            variant="outline-secondary"
+                            onClick={() => setSelectedInvoiceRun(run)}
+                          >
+                            View more
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </Table>
+          </div>
+        </Card.Body>
+      </Card>
+
+      <Modal
+        show={selectedInvoiceRun !== null}
+        onHide={() => setSelectedInvoiceRun(null)}
+        size="xl"
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title>
+            Invoice Run Details
+            {selectedInvoiceRun ? ` #${selectedInvoiceRun.id}` : ""}
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {selectedInvoiceRun ? (
+            <>
+              <div className="mb-3">
+                <div className="d-flex flex-wrap gap-2">
+                  <Badge bg={runStatusVariant(selectedInvoiceRun.status)}>
+                    {selectedInvoiceRun.status}
+                  </Badge>
+                  <Badge bg={sourceVariant(selectedInvoiceRun.sourceUsed)}>
+                    {selectedInvoiceRun.sourceUsed}
+                  </Badge>
+                  <Badge bg="secondary">
+                    target {selectedInvoiceRun.targetStartDate} →{" "}
+                    {selectedInvoiceRun.targetEndDate}
+                  </Badge>
+                  <Badge bg="dark">
+                    attempted {selectedInvoiceRun.rowsAttempted}
+                  </Badge>
+                  <Badge bg="success">
+                    upserted {selectedInvoiceRun.rowsUpserted}
+                  </Badge>
+                  <Badge bg="danger">
+                    failed {selectedInvoiceRun.rowsFailed}
+                  </Badge>
+                </div>
+              </div>
+
+              <h6 className="mb-2">Failed Stores</h6>
+              {selectedInvoiceFailedRows.length === 0 ? (
+                <div className="text-muted mb-3">No failed stores.</div>
+              ) : (
+                <div className="table-responsive mb-3">
+                  <Table bordered hover size="sm" className="mb-0">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Store ID</th>
+                        <th>ssPK</th>
+                        <th>Reason</th>
+                        <th>HTTP</th>
+                        <th>Host</th>
+                        <th>Detail</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedInvoiceFailedRows.map((row, idx) => (
+                        <tr key={`${row.storeKey}-${row.reason}-${idx}`}>
+                          <td>{idx + 1}</td>
+                          <td>{row.storeKey}</td>
+                          <td>{row.ssPK ?? "-"}</td>
+                          <td>{formatFailureReason(row.reason)}</td>
+                          <td>{row.statusCode ?? "-"}</td>
+                          <td>{row.hostUsed ?? "-"}</td>
+                          <td title={row.detail ?? ""}>
+                            {row.detail ? row.detail.slice(0, 120) : "-"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </div>
+              )}
+
+              <h6 className="mb-2">Store Results</h6>
+              {selectedInvoiceUpsertedRows.length === 0 ? (
+                <div className="text-muted">No successful store results.</div>
+              ) : (
+                <div className="table-responsive">
+                  <Table bordered hover size="sm" className="mb-0">
+                    <thead>
+                      <tr>
+                        <th>Store ID</th>
+                        <th>ssPK</th>
+                        <th>Invoice Rows</th>
+                        <th>Item Rows</th>
+                        <th>Supplier Rows</th>
+                        <th>Host</th>
+                        <th>Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedInvoiceUpsertedRows.map((row, idx) => {
+                        const hasNoInvoices = row.invoices === 0;
+                        return (
+                          <tr
+                            key={`${selectedInvoiceRun.id}-${row.storeKey}-${row.ssPK}-${idx}`}
+                          >
+                            <td>{row.storeKey}</td>
+                            <td>{row.ssPK}</td>
+                            <td>{row.invoices}</td>
+                            <td>{row.items}</td>
+                            <td>{row.suppliers}</td>
+                            <td>{row.hostUsed ?? "-"}</td>
+                            <td>
+                              {hasNoInvoices ? (
+                                <Badge bg="secondary">
+                                  {NO_INVOICES_LABEL}
+                                </Badge>
+                              ) : (
+                                <Badge bg="success">HAS INVOICES</Badge>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </Table>
                 </div>

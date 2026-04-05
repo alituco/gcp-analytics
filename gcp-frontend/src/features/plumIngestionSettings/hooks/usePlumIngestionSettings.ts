@@ -7,6 +7,7 @@ import {
   triggerManualIngestion,
 } from "../api/plumIngestionSettingsApi";
 import type {
+  PlumInvoiceIngestionRun,
   PlumIngestionRun,
   PlumIngestionSettings,
   PlumIngestionSettingsPutBody,
@@ -23,14 +24,25 @@ const DEFAULT_SETTINGS: PlumIngestionSettings = {
 
 const POLL_INTERVAL_MS = 3_000;
 
-function hasActiveRun(runs: PlumIngestionRun[]): boolean {
-  return runs.some((r) => r.status === "pending" || r.status === "running");
+function isActiveStatus(status: string): boolean {
+  return status === "pending" || status === "running";
+}
+
+function hasAnyActiveRuns(
+  runs: PlumIngestionRun[],
+  invoiceRuns: PlumInvoiceIngestionRun[],
+): boolean {
+  return (
+    runs.some((r) => isActiveStatus(r.status)) ||
+    invoiceRuns.some((r) => isActiveStatus(r.status))
+  );
 }
 
 export function usePlumIngestionSettings() {
   const [settings, setSettings] =
     useState<PlumIngestionSettings>(DEFAULT_SETTINGS);
   const [runs, setRuns] = useState<PlumIngestionRun[]>([]);
+  const [invoiceRuns, setInvoiceRuns] = useState<PlumInvoiceIngestionRun[]>([]);
 
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [runsLoading, setRunsLoading] = useState(false);
@@ -60,7 +72,11 @@ export function usePlumIngestionSettings() {
       setError(null);
       const payload = await getPlumIngestionRuns(limit);
       const newRuns = Array.isArray(payload.runs) ? payload.runs : [];
+      const newInvoiceRuns = Array.isArray(payload.invoiceRuns)
+        ? payload.invoiceRuns
+        : [];
       setRuns(newRuns);
+      setInvoiceRuns(newInvoiceRuns);
       return newRuns;
     } catch (err) {
       const detail = err instanceof Error ? err.message : "unknown error";
@@ -78,8 +94,12 @@ export function usePlumIngestionSettings() {
       try {
         const payload = await getPlumIngestionRuns(10);
         const newRuns = Array.isArray(payload.runs) ? payload.runs : [];
+        const newInvoiceRuns = Array.isArray(payload.invoiceRuns)
+          ? payload.invoiceRuns
+          : [];
         setRuns(newRuns);
-        if (!hasActiveRun(newRuns)) {
+        setInvoiceRuns(newInvoiceRuns);
+        if (!hasAnyActiveRuns(newRuns, newInvoiceRuns)) {
           // All runs are terminal — stop polling
           if (pollRef.current) {
             clearInterval(pollRef.current);
@@ -106,10 +126,10 @@ export function usePlumIngestionSettings() {
 
   // After initial load or any refresh, start polling if there's an active run
   useEffect(() => {
-    if (hasActiveRun(runs)) {
+    if (hasAnyActiveRuns(runs, invoiceRuns)) {
       startPolling();
     }
-  }, [runs, startPolling]);
+  }, [runs, invoiceRuns, startPolling]);
 
   const saveSettings = useCallback(
     async (
@@ -161,6 +181,7 @@ export function usePlumIngestionSettings() {
   return {
     settings,
     runs,
+    invoiceRuns,
     settingsLoading,
     runsLoading,
     settingsSaving,

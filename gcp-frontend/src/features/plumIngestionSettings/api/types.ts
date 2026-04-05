@@ -51,8 +51,41 @@ export type PlumIngestionRun = {
   finishedAt: string | null;
 };
 
+export type PlumInvoiceIngestionRun = {
+  id: number;
+  triggerType: "manual" | "scheduled" | "backfill";
+  targetStartDate: string;
+  targetEndDate: string;
+  status: PlumIngestionRunStatus;
+  sourceUsed: "plum_pos" | "altametrics";
+  rowsAttempted: number;
+  rowsUpserted: number;
+  rowsFailed: number;
+  failedRows: Array<{
+    ssPK: number | null;
+    storeKey: string;
+    reason: string;
+    statusCode: number | null;
+    hostUsed: string | null;
+    detail: string | null;
+  }>;
+  upsertedRows: Array<{
+    ssPK: number;
+    storeKey: string;
+    invoices: number;
+    items: number;
+    suppliers: number;
+    hostUsed: string | null;
+  }>;
+  errorText: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
 export type PlumIngestionRunsResponse = {
   runs: PlumIngestionRun[];
+  invoiceRuns?: PlumInvoiceIngestionRun[];
 };
 
 export type PlumManualIngestionBody = {
