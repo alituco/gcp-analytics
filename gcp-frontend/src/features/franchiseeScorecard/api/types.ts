@@ -24,12 +24,14 @@ export type FranchiseeScorecardPeriodMetric = {
   percentile: number | null;
   peerStoreCount: number;
   storeNetSales: number | null;
+  storeLyNetSales: number | null;
   peerAvgNetSales: number | null;
   storeSqft: number | null;
   peerAvgSqft: number | null;
   storeLaborHours: number | null;
   peerAvgLaborHours: number | null;
   storeInvoiceSpend: number | null;
+  storeLyInvoiceSpend: number | null;
   peerAvgInvoiceSpend: number | null;
   status: ScorecardStatus;
 };

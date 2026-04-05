@@ -14,8 +14,12 @@ import {
 
 import Seo from "@/shared/layouts-components/seo/seo";
 
+import type {
+  RustyFranchiseeScorecardResponse,
+  ScorecardPeriod,
+  ScorecardStatus,
+} from "../api/types";
 import { useFranchiseeScorecard } from "../hooks/useFranchiseeScorecard";
-import type { ScorecardStatus } from "../api/types";
 
 function toYMDLocal(d: Date): string {
   const y = d.getFullYear();
@@ -50,10 +54,10 @@ function formatPct(value: number | null): string {
   return `${sign}${value.toFixed(1)}%`;
 }
 
-function formatDelta(value: number | null): string {
+function formatPctPoints(value: number | null): string {
   if (value === null) return "N/A";
   const sign = value > 0 ? "+" : "";
-  return `${sign}${value.toFixed(1)} pp`;
+  return `${sign}${value.toFixed(1)} pts`;
 }
 
 function formatCurrency(value: number | null): string {
@@ -65,14 +69,22 @@ function formatCurrency(value: number | null): string {
   }).format(value);
 }
 
+function formatCurrencyDelta(
+  currentValue: number | null,
+  priorValue: number | null,
+): string {
+  if (currentValue === null || priorValue === null) return "N/A";
+  return formatCurrency(currentValue - priorValue);
+}
+
 function formatSqft(value: number | null): string {
   if (value === null) return "N/A";
   return `${Math.round(value).toLocaleString("en-US")} sq ft`;
 }
 
-function formatLaborHours(value: number | null): string {
+function formatHours(value: number | null): string {
   if (value === null) return "N/A";
-  return `${value.toFixed(2)} hrs`;
+  return `${value.toFixed(1)} hrs`;
 }
 
 function comparisonBadge(
@@ -83,29 +95,245 @@ function comparisonBadge(
     return <Badge bg="secondary">N/A</Badge>;
   }
   const pctDelta = ((storeValue - peerValue) / Math.abs(peerValue)) * 100;
-  if (pctDelta > 1) {
-    return <Badge bg="success">Above Average</Badge>;
-  }
-  if (pctDelta < -1) {
-    return <Badge bg="danger">Below Average</Badge>;
-  }
-  return <Badge bg="info">Average</Badge>;
+  if (pctDelta > 1) return <Badge bg="success">Above</Badge>;
+  if (pctDelta < -1) return <Badge bg="danger">Below</Badge>;
+  return <Badge bg="info">In Line</Badge>;
 }
 
 function statusBadge(status: ScorecardStatus) {
-  if (status === "above_average") {
-    return <Badge bg="success">Above Average</Badge>;
+  if (status === "above_average") return <Badge bg="success">Above</Badge>;
+  if (status === "average") return <Badge bg="info">In Line</Badge>;
+  if (status === "below_average") return <Badge bg="danger">Below</Badge>;
+  if (status === "no_ly_baseline") return <Badge bg="warning">No LY</Badge>;
+  return <Badge bg="secondary">No Data</Badge>;
+}
+
+type SimpleRow = {
+  label: string;
+  value: string;
+};
+
+type OwnLastYearRow = {
+  metric: string;
+  current: string;
+  lastYear: string;
+  difference: string;
+};
+
+type PeerPerformanceRow = {
+  metric: string;
+  store: string;
+  peerAvg: string;
+  difference: string;
+  status: React.ReactNode;
+};
+
+function buildOwnLastYearRows(
+  scorecard: RustyFranchiseeScorecardResponse,
+): OwnLastYearRow[] {
+  const overview = scorecard.overview;
+  return [
+    {
+      metric: "Net Sales",
+      current: formatCurrency(overview.storeNetSales),
+      lastYear: formatCurrency(overview.storeLyNetSales),
+      difference: formatCurrencyDelta(
+        overview.storeNetSales,
+        overview.storeLyNetSales,
+      ),
+    },
+    {
+      metric: "Invoice Spend",
+      current: formatCurrency(overview.storeInvoiceSpend),
+      lastYear: formatCurrency(overview.storeLyInvoiceSpend),
+      difference: formatCurrencyDelta(
+        overview.storeInvoiceSpend,
+        overview.storeLyInvoiceSpend,
+      ),
+    },
+    {
+      metric: "Comp %",
+      current: "Current vs own LY",
+      lastYear: "Own last-year baseline",
+      difference: formatPct(overview.storeCompPct),
+    },
+  ];
+}
+
+function buildPeerGroupDetailRows(
+  scorecard: RustyFranchiseeScorecardResponse,
+  peerType: string,
+  peerTypeLabel: string,
+): { intro: string; rows: SimpleRow[] } {
+  const overview = scorecard.overview;
+  const peerCount =
+    overview.peerStoreCount > 0
+      ? `${overview.peerStoreCount} store${overview.peerStoreCount === 1 ? "" : "s"}`
+      : "N/A";
+
+  if (peerType === "similar_sqft") {
+    return {
+      intro: "This explains why these stores were selected as peers.",
+      rows: [
+        { label: "Peer Type", value: peerTypeLabel },
+        { label: "Peer Basis", value: "Stores with similar square footage" },
+        { label: "Store Sq Ft", value: formatSqft(overview.storeSqft) },
+        { label: "Peer Avg Sq Ft", value: formatSqft(overview.peerAvgSqft) },
+        { label: "Peer Count", value: peerCount },
+      ],
+    };
   }
-  if (status === "average") {
-    return <Badge bg="info">Average</Badge>;
+
+  if (peerType === "net_sales_quartile") {
+    return {
+      intro: "This explains why these stores were selected as peers.",
+      rows: [
+        { label: "Peer Type", value: peerTypeLabel },
+        {
+          label: "Peer Basis",
+          value: "Stores in the same net sales quartile",
+        },
+        {
+          label: "Store Net Sales",
+          value: formatCurrency(overview.storeNetSales),
+        },
+        {
+          label: "Peer Avg Net Sales",
+          value: formatCurrency(overview.peerAvgNetSales),
+        },
+        { label: "Peer Count", value: peerCount },
+      ],
+    };
   }
-  if (status === "below_average") {
-    return <Badge bg="danger">Below Average</Badge>;
+
+  if (peerType === "labor_hours_quartile") {
+    return {
+      intro: "This explains why these stores were selected as peers.",
+      rows: [
+        { label: "Peer Type", value: peerTypeLabel },
+        {
+          label: "Peer Basis",
+          value: "Stores in the same labor hours quartile",
+        },
+        {
+          label: "Store Labor Hours",
+          value: formatHours(overview.storeLaborHours),
+        },
+        {
+          label: "Peer Avg Labor Hours",
+          value: formatHours(overview.peerAvgLaborHours),
+        },
+        { label: "Peer Count", value: peerCount },
+      ],
+    };
   }
-  if (status === "no_ly_baseline") {
-    return <Badge bg="warning">No LY Baseline</Badge>;
+
+  if (peerType === "invoice_quartile") {
+    return {
+      intro: "This explains why these stores were selected as peers.",
+      rows: [
+        { label: "Peer Type", value: peerTypeLabel },
+        { label: "Peer Basis", value: "Stores with similar invoice spend" },
+        {
+          label: "Store Invoice Spend",
+          value: formatCurrency(overview.storeInvoiceSpend),
+        },
+        {
+          label: "Peer Avg Invoice Spend",
+          value: formatCurrency(overview.peerAvgInvoiceSpend),
+        },
+        { label: "Peer Count", value: peerCount },
+      ],
+    };
   }
-  return <Badge bg="secondary">Not Comp / No Data</Badge>;
+
+  return {
+    intro: "This explains why these stores were selected as peers.",
+    rows: [
+      { label: "Peer Type", value: peerTypeLabel },
+      { label: "Peer Basis", value: "All open comparable stores" },
+      { label: "Peer Count", value: peerCount },
+      {
+        label: "Benchmark Type",
+        value: "Broad benchmark across all open comp stores",
+      },
+    ],
+  };
+}
+
+function buildPeerPerformanceRows(
+  scorecard: RustyFranchiseeScorecardResponse,
+): PeerPerformanceRow[] {
+  const overview = scorecard.overview;
+  return [
+    {
+      metric: "Comp %",
+      store: formatPct(overview.storeCompPct),
+      peerAvg: formatPct(overview.peerAvgCompPct),
+      difference: formatPctPoints(overview.deltaPctPoints),
+      status: statusBadge(overview.status),
+    },
+    {
+      metric: "Net Sales",
+      store: formatCurrency(overview.storeNetSales),
+      peerAvg: formatCurrency(overview.peerAvgNetSales),
+      difference: formatCurrencyDelta(
+        overview.storeNetSales,
+        overview.peerAvgNetSales,
+      ),
+      status: comparisonBadge(overview.storeNetSales, overview.peerAvgNetSales),
+    },
+    {
+      metric: "Invoice Spend",
+      store: formatCurrency(overview.storeInvoiceSpend),
+      peerAvg: formatCurrency(overview.peerAvgInvoiceSpend),
+      difference: formatCurrencyDelta(
+        overview.storeInvoiceSpend,
+        overview.peerAvgInvoiceSpend,
+      ),
+      status: comparisonBadge(
+        overview.storeInvoiceSpend,
+        overview.peerAvgInvoiceSpend,
+      ),
+    },
+  ];
+}
+
+function renderPeriodComparisonTable(
+  rows: RustyFranchiseeScorecardResponse["byPeriod"],
+  selectedPeriod: ScorecardPeriod,
+) {
+  return (
+    <Table responsive hover size="sm" className="mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Period</th>
+          <th>Comp %</th>
+          <th>Peer Avg Comp %</th>
+          <th>Net Sales</th>
+          <th>Peer Avg Net Sales</th>
+          <th>Invoice Spend</th>
+          <th>Peer Avg Invoice Spend</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => {
+          const active = row.period === selectedPeriod;
+          return (
+            <tr key={row.period} className={active ? "table-primary" : ""}>
+              <td className="fw-semibold">{row.period}</td>
+              <td>{formatPct(row.storeCompPct)}</td>
+              <td>{formatPct(row.peerAvgCompPct)}</td>
+              <td>{formatCurrency(row.storeNetSales)}</td>
+              <td>{formatCurrency(row.peerAvgNetSales)}</td>
+              <td>{formatCurrency(row.storeInvoiceSpend)}</td>
+              <td>{formatCurrency(row.peerAvgInvoiceSpend)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </Table>
+  );
 }
 
 export default function FranchiseeScorecardDashboard() {
@@ -127,109 +355,117 @@ export default function FranchiseeScorecardDashboard() {
     setSelectedStoreId,
   } = useFranchiseeScorecard();
 
-  const showSqftColumns = selectedPeerType === "similar_sqft";
-  const showLaborColumns =
-    selectedPeerType === "labor_hours_quartile" ||
-    selectedPeerType === "net_sales_quartile";
-  const showInvoiceColumns = selectedPeerType === "invoice_quartile";
-  const showActualsTable = selectedPeerType !== "all_comp";
+  const selectedPeerTypeLabel =
+    peerTypeOptions.find((peer) => peer.value === selectedPeerType)?.label ??
+    "Selected Peer Type";
 
-  const formattedDate = selectedDate.toLocaleDateString("en-US", {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+  const ownLastYearRows = scorecard ? buildOwnLastYearRows(scorecard) : [];
+  const peerDetailBlock = scorecard
+    ? buildPeerGroupDetailRows(
+        scorecard,
+        selectedPeerType,
+        selectedPeerTypeLabel,
+      )
+    : null;
+  const peerPerformanceRows = scorecard
+    ? buildPeerPerformanceRows(scorecard)
+    : [];
 
   return (
     <Fragment>
-      <Seo title="Franchisee Score Card" />
+      <Seo title="Franchisee Scorecard" />
 
-      <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
+      <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-3">
         <div>
           <h1 className="page-title fw-semibold fs-20 mb-1">
-            Franchisee Score Card
+            Franchisee Scorecard
           </h1>
           <div className="text-muted fs-13">
-            Performance vs brand-wide comp peers
+            Compare a selected store to its own last year and to a selected peer
+            group.
           </div>
         </div>
       </div>
 
       <Card className="custom-card mb-4">
-        <Card.Body className="d-flex flex-wrap align-items-end gap-3">
-          <div>
-            <Form.Label className="text-muted mb-1">As Of</Form.Label>
-            <Form.Control
-              type="date"
-              value={toYMDLocal(selectedDate)}
-              max={defaultAsOfDateYMD()}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (!val) return;
-                const maxDate = defaultAsOfDateYMD();
-                const safeYmd = val > maxDate ? maxDate : val;
-                setSelectedDate(ymdToLocalDate(safeYmd));
-              }}
-            />
-          </div>
-
-          <div style={{ minWidth: "340px" }}>
-            <Form.Label className="text-muted mb-1">Store</Form.Label>
-            <Form.Select
-              value={selectedStoreId ?? ""}
-              onChange={(e) => {
-                const next = Number.parseInt(e.target.value, 10);
-                if (!Number.isFinite(next) || next <= 0) return;
-                setSelectedStoreId(next);
-              }}
-              disabled={loadingStores || storeOptions.length === 0}
-            >
-              {storeOptions.map((store) => (
-                <option key={store.storeIdNum} value={store.storeIdNum}>
-                  {store.label}
-                </option>
-              ))}
-            </Form.Select>
-          </div>
-
-          <div style={{ minWidth: "280px" }}>
-            <Form.Label className="text-muted mb-1">Peer Type</Form.Label>
-            <Form.Select
-              value={selectedPeerType}
-              onChange={(e) => {
-                const next = e.target.value;
-                if (!next) return;
-                setSelectedPeerType(next as typeof selectedPeerType);
-              }}
-              disabled={loadingStores || storeOptions.length === 0}
-            >
-              {peerTypeOptions.map((peerType) => (
-                <option key={peerType.value} value={peerType.value}>
-                  {peerType.label}
-                </option>
-              ))}
-            </Form.Select>
-          </div>
-
-          <div className="flex-grow-1">
-            <Form.Label className="text-muted mb-1">Period</Form.Label>
-            <div>
-              <ButtonGroup>
-                {periodOptions.map((period) => (
-                  <Button
-                    key={period}
-                    variant={selectedPeriod === period ? "primary" : "light"}
-                    onClick={() => setSelectedPeriod(period)}
-                  >
-                    {period}
-                  </Button>
+        <Card.Body>
+          <Row className="g-3 align-items-end">
+            <Col xl={3} lg={6}>
+              <Form.Label className="text-muted mb-1">Store</Form.Label>
+              <Form.Select
+                value={selectedStoreId ?? ""}
+                onChange={(e) => {
+                  const next = Number.parseInt(e.target.value, 10);
+                  if (!Number.isFinite(next) || next <= 0) return;
+                  setSelectedStoreId(next);
+                }}
+                disabled={loadingStores || storeOptions.length === 0}
+              >
+                {storeOptions.map((store) => (
+                  <option key={store.storeIdNum} value={store.storeIdNum}>
+                    {store.label}
+                  </option>
                 ))}
-              </ButtonGroup>
-            </div>
-          </div>
+              </Form.Select>
+            </Col>
 
-          <div className="text-muted fs-12 ms-auto">{formattedDate}</div>
+            <Col xl={3} lg={6}>
+              <Form.Label
+                className="text-muted mb-1"
+                title="Peer Type determines which stores the selected store is compared against."
+              >
+                Peer Type
+              </Form.Label>
+              <Form.Select
+                value={selectedPeerType}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (!next) return;
+                  setSelectedPeerType(next as typeof selectedPeerType);
+                }}
+                disabled={loadingStores || storeOptions.length === 0}
+              >
+                {peerTypeOptions.map((peerType) => (
+                  <option key={peerType.value} value={peerType.value}>
+                    {peerType.label}
+                  </option>
+                ))}
+              </Form.Select>
+            </Col>
+
+            <Col xl={2} lg={6}>
+              <Form.Label className="text-muted mb-1">As Of</Form.Label>
+              <Form.Control
+                type="date"
+                value={toYMDLocal(selectedDate)}
+                max={defaultAsOfDateYMD()}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) return;
+                  const maxDate = defaultAsOfDateYMD();
+                  const safeYmd = val > maxDate ? maxDate : val;
+                  setSelectedDate(ymdToLocalDate(safeYmd));
+                }}
+              />
+            </Col>
+
+            <Col xl={4} lg={6}>
+              <Form.Label className="text-muted mb-1">Period</Form.Label>
+              <div>
+                <ButtonGroup>
+                  {periodOptions.map((period) => (
+                    <Button
+                      key={period}
+                      variant={selectedPeriod === period ? "primary" : "light"}
+                      onClick={() => setSelectedPeriod(period)}
+                    >
+                      {period}
+                    </Button>
+                  ))}
+                </ButtonGroup>
+              </div>
+            </Col>
+          </Row>
         </Card.Body>
       </Card>
 
@@ -239,7 +475,7 @@ export default function FranchiseeScorecardDashboard() {
         <Card className="custom-card">
           <Card.Body className="py-5 text-center">
             <Spinner animation="border" />
-            <div className="text-muted mt-2">Loading score card...</div>
+            <div className="text-muted mt-2">Loading scorecard...</div>
           </Card.Body>
         </Card>
       ) : null}
@@ -254,205 +490,114 @@ export default function FranchiseeScorecardDashboard() {
         </Card>
       ) : null}
 
-      {!loadingStores && !loadingScorecard && scorecard ? (
+      {!loadingStores && !loadingScorecard && scorecard && peerDetailBlock ? (
         <Fragment>
-          <Row className="mb-4">
-            <Col xl={3} md={6} className="mb-3">
-              <Card className="custom-card h-100">
-                <Card.Body>
-                  <div className="text-muted fs-12">
-                    Your Comp % (vs Your LY)
-                  </div>
-                  <div className="fw-semibold fs-20">
-                    {formatPct(scorecard.overview.storeCompPct)}
-                  </div>
-                </Card.Body>
-              </Card>
-            </Col>
-            <Col xl={3} md={6} className="mb-3">
-              <Card className="custom-card h-100">
-                <Card.Body>
-                  <div className="text-muted fs-12">
-                    Peer Avg Comp % (Each Peer vs Its LY)
-                  </div>
-                  <div className="fw-semibold fs-20">
-                    {formatPct(scorecard.overview.peerAvgCompPct)}
-                  </div>
-                </Card.Body>
-              </Card>
-            </Col>
-            <Col xl={3} md={6} className="mb-3">
-              <Card className="custom-card h-100">
-                <Card.Body>
-                  <div className="text-muted fs-12">Delta vs Peer</div>
-                  <div className="fw-semibold fs-20">
-                    {formatDelta(scorecard.overview.deltaPctPoints)}
-                  </div>
-                </Card.Body>
-              </Card>
-            </Col>
-            <Col xl={3} md={6} className="mb-3">
-              <Card className="custom-card h-100">
-                <Card.Body>
-                  <div className="text-muted fs-12">Percentile</div>
-                  <div className="fw-semibold fs-20">
-                    {scorecard.overview.percentile === null
-                      ? "N/A"
-                      : `${scorecard.overview.percentile}%`}
-                  </div>
-                </Card.Body>
-              </Card>
-            </Col>
-          </Row>
-
-          <Card className="custom-card">
-            <Card.Header className="d-flex flex-wrap align-items-center justify-content-between gap-2">
-              <div>
-                <Card.Title className="mb-0">
-                  {scorecard.store.storeName} (#{scorecard.store.storeIdNum})
-                </Card.Title>
-                <div className="text-muted fs-12">
-                  Selected period: {scorecard.selectedPeriod}
-                </div>
-              </div>
-              <div className="d-flex align-items-center gap-2">
-                {statusBadge(scorecard.overview.status)}
+          <Card className="custom-card mb-4">
+            <Card.Header>
+              <Card.Title className="mb-1">Store vs Own Last Year</Card.Title>
+              <div className="text-muted fs-12">
+                Shows how the selected store performed against its own last-year
+                baseline for the selected period.
               </div>
             </Card.Header>
-            <Card.Body className="p-0">
-              <div className="px-3 pt-3 pb-2 border-bottom bg-light">
-                <div className="fw-semibold fs-14">
-                  Performance Comparison (Like-for-Like)
-                </div>
-                <div className="text-muted fs-12">
-                  This top table compares growth rates, not raw dollars. Your
-                  Comp % is your store vs its own last-year baseline. Peer Avg
-                  Comp % is each peer store vs that peer store&apos;s own
-                  last-year baseline, then averaged.
-                </div>
-              </div>
-              <Table responsive hover className="mb-0 align-middle">
+            <Card.Body>
+              <Table responsive className="mb-0 align-middle">
                 <thead>
                   <tr>
-                    <th>Period</th>
-                    <th>Your Comp % (vs Your LY)</th>
-                    <th>Peer Avg Comp % (Peers vs Their LY)</th>
-                    <th>Delta (You vs Peer Avg)</th>
-                    <th>Percentile</th>
-                    <th>Status</th>
+                    <th>Metric</th>
+                    <th>Current</th>
+                    <th>Last Year</th>
+                    <th>Difference</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {scorecard.byPeriod.map((row) => {
-                    const active = row.period === scorecard.selectedPeriod;
-                    return (
-                      <tr
-                        key={row.period}
-                        className={active ? "table-primary" : ""}
-                      >
-                        <td className="fw-semibold">{row.period}</td>
-                        <td>{formatPct(row.storeCompPct)}</td>
-                        <td>{formatPct(row.peerAvgCompPct)}</td>
-                        <td>{formatDelta(row.deltaPctPoints)}</td>
-                        <td>
-                          {row.percentile === null
-                            ? "N/A"
-                            : `${row.percentile}%`}
-                        </td>
-                        <td>{statusBadge(row.status)}</td>
-                      </tr>
-                    );
-                  })}
+                  {ownLastYearRows.map((row) => (
+                    <tr key={row.metric}>
+                      <td className="fw-semibold">{row.metric}</td>
+                      <td>{row.current}</td>
+                      <td>{row.lastYear}</td>
+                      <td>{row.difference}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </Table>
+            </Card.Body>
+          </Card>
 
-              {showActualsTable ? (
-                <div className="border-top">
-                  <div className="px-3 pt-3 pb-2">
-                    <div className="fw-semibold fs-14">
-                      Actuals vs Peer Average
-                    </div>
-                    <div className="text-muted fs-12">
-                      Net sales and square footage compared with selected peer
-                      cohort.
-                      {showInvoiceColumns
-                        ? " Stores with fewer than 4 invoices per month are excluded from invoice quartile calculations."
-                        : ""}
-                    </div>
-                  </div>
-                  <Table responsive hover className="mb-0 align-middle">
-                    <thead>
-                      <tr>
-                        <th>Period</th>
-                        <th>Store Net Sales</th>
-                        <th>Peer Avg Net Sales</th>
-                        <th>Net Sales Status</th>
-                        {showSqftColumns ? (
-                          <React.Fragment>
-                            <th>Store Sq Ft</th>
-                            <th>Peer Avg Sq Ft</th>
-                          </React.Fragment>
-                        ) : null}
-                        {showLaborColumns ? (
-                          <React.Fragment>
-                            <th>Store Labor Hours</th>
-                            <th>Peer Avg Labor Hours</th>
-                          </React.Fragment>
-                        ) : null}
-                        {showInvoiceColumns ? (
-                          <React.Fragment>
-                            <th>Store Invoice Spend</th>
-                            <th>Peer Avg Invoice Spend</th>
-                          </React.Fragment>
-                        ) : null}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {scorecard.byPeriod.map((row) => {
-                        const active = row.period === scorecard.selectedPeriod;
-                        return (
-                          <tr
-                            key={`${row.period}_actuals`}
-                            className={active ? "table-primary" : ""}
-                          >
-                            <td className="fw-semibold">{row.period}</td>
-                            <td>{formatCurrency(row.storeNetSales)}</td>
-                            <td>{formatCurrency(row.peerAvgNetSales)}</td>
-                            <td>
-                              {comparisonBadge(
-                                row.storeNetSales,
-                                row.peerAvgNetSales,
-                              )}
-                            </td>
-                            {showSqftColumns ? (
-                              <React.Fragment>
-                                <td>{formatSqft(row.storeSqft)}</td>
-                                <td>{formatSqft(row.peerAvgSqft)}</td>
-                              </React.Fragment>
-                            ) : null}
-                            {showLaborColumns ? (
-                              <React.Fragment>
-                                <td>{formatLaborHours(row.storeLaborHours)}</td>
-                                <td>
-                                  {formatLaborHours(row.peerAvgLaborHours)}
-                                </td>
-                              </React.Fragment>
-                            ) : null}
-                            {showInvoiceColumns ? (
-                              <React.Fragment>
-                                <td>{formatCurrency(row.storeInvoiceSpend)}</td>
-                                <td>
-                                  {formatCurrency(row.peerAvgInvoiceSpend)}
-                                </td>
-                              </React.Fragment>
-                            ) : null}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </Table>
+          <Card className="custom-card mb-4">
+            <Card.Header>
+              <Card.Title className="mb-1">Store vs Peer Group</Card.Title>
+              <div className="text-muted fs-12">
+                See who the peers are for the selected peer type, then compare
+                the selected store against them.
+              </div>
+            </Card.Header>
+            <Card.Body>
+              <div className="mb-4">
+                <div className="fw-semibold fs-14 mb-1">Peer Group Details</div>
+                <div className="text-muted fs-12 mb-2">
+                  {peerDetailBlock.intro}
                 </div>
-              ) : null}
+                <Table responsive size="sm" className="mb-0 align-middle">
+                  <tbody>
+                    {peerDetailBlock.rows.map((row) => (
+                      <tr key={row.label}>
+                        <th
+                          className="text-muted fw-medium"
+                          style={{ width: "34%" }}
+                        >
+                          {row.label}
+                        </th>
+                        <td className="fw-semibold">{row.value}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </div>
+
+              <div className="border-top pt-4">
+                <div className="fw-semibold fs-14 mb-1">
+                  Performance vs Peers
+                </div>
+                <div className="text-muted fs-12 mb-3">
+                  Compares the selected store&apos;s performance to the selected
+                  peer group for the current period.
+                </div>
+                <Table responsive className="mb-0 align-middle">
+                  <thead>
+                    <tr>
+                      <th>Metric</th>
+                      <th>Store</th>
+                      <th>Peer Avg</th>
+                      <th>Difference</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {peerPerformanceRows.map((row) => (
+                      <tr key={row.metric}>
+                        <td className="fw-semibold">{row.metric}</td>
+                        <td>{row.store}</td>
+                        <td>{row.peerAvg}</td>
+                        <td>{row.difference}</td>
+                        <td>{row.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </div>
+            </Card.Body>
+          </Card>
+
+          <Card className="custom-card">
+            <Card.Header>
+              <Card.Title className="mb-1">Period Comparison</Card.Title>
+              <div className="text-muted fs-12">
+                Secondary view across WTD, PTD, QTD, and YTD.
+              </div>
+            </Card.Header>
+            <Card.Body>
+              {renderPeriodComparisonTable(scorecard.byPeriod, selectedPeriod)}
             </Card.Body>
           </Card>
         </Fragment>
