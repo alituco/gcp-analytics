@@ -3,7 +3,8 @@ export type ScorecardPeerType =
   | "all_comp"
   | "similar_sqft"
   | "net_sales_quartile"
-  | "labor_hours_quartile";
+  | "labor_hours_quartile"
+  | "invoice_quartile";
 export type ScorecardStatus =
   | "above_average"
   | "average"
@@ -28,6 +29,8 @@ export type FranchiseeScorecardPeriodMetric = {
   peerAvgSqft: number | null;
   storeLaborHours: number | null;
   peerAvgLaborHours: number | null;
+  storeInvoiceSpend: number | null;
+  peerAvgInvoiceSpend: number | null;
   status: ScorecardStatus;
 };
 

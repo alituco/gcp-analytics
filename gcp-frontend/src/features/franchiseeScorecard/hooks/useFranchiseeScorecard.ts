@@ -20,6 +20,7 @@ const PEER_TYPE_OPTIONS: Array<{
   { value: "similar_sqft", label: "Similar Square Feet" },
   { value: "net_sales_quartile", label: "Net Sales Quartile" },
   { value: "labor_hours_quartile", label: "Labor Hours Quartile" },
+  { value: "invoice_quartile", label: "Invoice" },
 ];
 
 function toYMDLocal(d: Date): string {

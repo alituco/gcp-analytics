@@ -131,6 +131,7 @@ export default function FranchiseeScorecardDashboard() {
   const showLaborColumns =
     selectedPeerType === "labor_hours_quartile" ||
     selectedPeerType === "net_sales_quartile";
+  const showInvoiceColumns = selectedPeerType === "invoice_quartile";
   const showActualsTable = selectedPeerType !== "all_comp";
 
   const formattedDate = selectedDate.toLocaleDateString("en-US", {
@@ -374,6 +375,9 @@ export default function FranchiseeScorecardDashboard() {
                     <div className="text-muted fs-12">
                       Net sales and square footage compared with selected peer
                       cohort.
+                      {showInvoiceColumns
+                        ? " Stores with fewer than 4 invoices per month are excluded from invoice quartile calculations."
+                        : ""}
                     </div>
                   </div>
                   <Table responsive hover className="mb-0 align-middle">
@@ -393,6 +397,12 @@ export default function FranchiseeScorecardDashboard() {
                           <React.Fragment>
                             <th>Store Labor Hours</th>
                             <th>Peer Avg Labor Hours</th>
+                          </React.Fragment>
+                        ) : null}
+                        {showInvoiceColumns ? (
+                          <React.Fragment>
+                            <th>Store Invoice Spend</th>
+                            <th>Peer Avg Invoice Spend</th>
                           </React.Fragment>
                         ) : null}
                       </tr>
@@ -425,6 +435,14 @@ export default function FranchiseeScorecardDashboard() {
                                 <td>{formatLaborHours(row.storeLaborHours)}</td>
                                 <td>
                                   {formatLaborHours(row.peerAvgLaborHours)}
+                                </td>
+                              </React.Fragment>
+                            ) : null}
+                            {showInvoiceColumns ? (
+                              <React.Fragment>
+                                <td>{formatCurrency(row.storeInvoiceSpend)}</td>
+                                <td>
+                                  {formatCurrency(row.peerAvgInvoiceSpend)}
                                 </td>
                               </React.Fragment>
                             ) : null}
