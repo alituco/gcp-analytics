@@ -179,7 +179,8 @@ function parseScorecardPeerType(raw: unknown): ScorecardPeerType | null {
     value === "all_comp" ||
     value === "similar_sqft" ||
     value === "net_sales_quartile" ||
-    value === "labor_hours_quartile"
+    value === "labor_hours_quartile" ||
+    value === "invoice_quartile"
   ) {
     return value;
   }
@@ -550,7 +551,7 @@ export async function getSegments(req: Request, res: Response) {
  *   asOf (YYYY-MM-DD)
  *   storeId (store_id_num)
  *   period (WTD|PTD|QTD|YTD)
- *   peerType (all_comp|similar_sqft|net_sales_quartile|labor_hours_quartile)
+ *   peerType (all_comp|similar_sqft|net_sales_quartile|labor_hours_quartile|invoice_quartile)
  */
 export async function getFranchiseeScorecard(req: Request, res: Response) {
   try {
@@ -578,7 +579,7 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
       return res.status(400).json({
         error: "bad_request",
         detail:
-          "peerType must be one of: all_comp, similar_sqft, net_sales_quartile, labor_hours_quartile",
+          "peerType must be one of: all_comp, similar_sqft, net_sales_quartile, labor_hours_quartile, invoice_quartile",
       });
     }
 
