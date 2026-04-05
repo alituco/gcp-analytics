@@ -44,6 +44,7 @@ import {
 } from "../services/rusty/rustyPlumManualSend.service";
 import {
   getRustyPlumIngestionSettings,
+  listRustyPlumInvoiceIngestionRuns,
   listRustyPlumIngestionRuns,
   queueRustyPlumManualIngestion,
   RustyPlumIngestionValidationError,
@@ -1503,8 +1504,11 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
     Number.isFinite(limit) && limit > 0 ? Math.min(limit, 100) : 10;
 
   try {
-    const runs = await listRustyPlumIngestionRuns(safeLimit);
-    return res.status(200).json({ runs });
+    const [runs, invoiceRuns] = await Promise.all([
+      listRustyPlumIngestionRuns(safeLimit),
+      listRustyPlumInvoiceIngestionRuns(safeLimit),
+    ]);
+    return res.status(200).json({ runs, invoiceRuns });
   } catch (err) {
     console.error("[rusty/plum/ingestion-runs/get]", err);
     const detail = err instanceof Error ? err.message : "unknown error";

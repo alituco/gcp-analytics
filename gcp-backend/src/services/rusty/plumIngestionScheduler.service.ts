@@ -18,6 +18,7 @@ import {
   getPlumIngestionConfig,
 } from "../../repositories/plumIngestion.repo";
 import { executePlumIngestion } from "./plumIngestionExecutor.service";
+import { runScheduledPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
 
 const BRAND_KEY = "rusty_taco";
 const LOG_PREFIX = "[plum-ingestion-scheduler]";
@@ -169,12 +170,31 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
     requestedByUserId: null,
   });
 
-  executePlumIngestion(row.id, targetDate).catch((err) => {
-    console.error(
-      `${LOG_PREFIX} background execution failed for run=${row.id}:`,
-      err,
+  void (async () => {
+    try {
+      await executePlumIngestion(row.id, targetDate);
+    } catch (err) {
+      console.error(
+        `${LOG_PREFIX} background sales/labor execution failed for run=${row.id}:`,
+        err,
+      );
+    }
+
+    console.log(
+      `${LOG_PREFIX} firing scheduled invoice ingestion for target_date=${targetDate}`,
     );
-  });
+    try {
+      await runScheduledPlumInvoiceIngestion(targetDate);
+      console.log(
+        `${LOG_PREFIX} scheduled invoice ingestion completed for target_date=${targetDate}`,
+      );
+    } catch (err) {
+      console.error(
+        `${LOG_PREFIX} background invoice execution failed for target_date=${targetDate}:`,
+        err,
+      );
+    }
+  })();
 }
 
 // ── public start / stop ─────────────────────────────────────────────────────
