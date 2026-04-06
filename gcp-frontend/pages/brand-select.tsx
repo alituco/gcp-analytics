@@ -1,7 +1,5 @@
-import { basePath } from "@/next.config";
 import Seo from "@/shared/layouts-components/seo/seo";
 import Link from "next/link";
-import Image from "next/image";
 import { useRouter } from "next/router";
 import React, { Fragment, useEffect, useState } from "react";
 import { Card, Col } from "react-bootstrap";
@@ -77,7 +75,7 @@ const BrandSelectPage = () => {
         if (enabledBrands.length === 1 && accessibleBrands.length === 1) {
           console.log("✅ Auto-selecting single brand:", enabledBrands[0]);
           localStorage.setItem("selectedBrand", enabledBrands[0]);
-          router.replace("/app/analytics");
+          router.replace("/app/analytics/daily-sales");
           return;
         }
 
@@ -100,7 +98,7 @@ const BrandSelectPage = () => {
 
   const selectBrand = (brandKey: string) => {
     localStorage.setItem("selectedBrand", brandKey);
-    router.push("/app/analytics");
+    router.push("/app/analytics/daily-sales");
   };
 
   useEffect(() => {
@@ -135,16 +133,16 @@ const BrandSelectPage = () => {
         <div className="row justify-content-center align-items-center authentication authentication-basic h-100 pt-3">
           <Col xxl={8} xl={9} lg={10} md={12}>
             <div className="mb-4 text-center">
-              <Link href="#!">
-                <Image
-                  src={`${
-                    process.env.NODE_ENV === "production" ? basePath : ""
-                  }/assets/images/brand-logos/desktop-white.png`}
-                  alt="logo"
-                  className="desktop-logo"
-                  width={150}
-                  height={40}
-                />
+              <Link
+                href="#!"
+                className="d-inline-flex justify-content-center w-100"
+              >
+                <span
+                  className="gcp-auth-wordmark"
+                  aria-label="Gala Capital Partners"
+                >
+                  Gala Capital Partners
+                </span>
               </Link>
             </div>
 

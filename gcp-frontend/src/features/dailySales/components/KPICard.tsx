@@ -26,13 +26,13 @@ const formatValue = (value: number, format: KPIMetric["format"]): string => {
 
 export default function KPICard({ metric }: KPICardProps) {
   const isPositive = metric.changePercent >= 0;
-  const changeColor = isPositive ? "text-success" : "text-danger";
+  const changeToneClass = isPositive ? "is-positive" : "is-negative";
   const changeIcon = isPositive ? "ri-arrow-up-line" : "ri-arrow-down-line";
 
   const hasIndustryComparison = metric.changePercentIndustry !== undefined;
   const isIndustryPositive =
     hasIndustryComparison && metric.changePercentIndustry! >= 0;
-  const industryColor = isIndustryPositive ? "text-success" : "text-danger";
+  const industryToneClass = isIndustryPositive ? "is-positive" : "is-negative";
   const industryIcon = isIndustryPositive
     ? "ri-arrow-up-line"
     : "ri-arrow-down-line";
@@ -41,48 +41,46 @@ export default function KPICard({ metric }: KPICardProps) {
 
   return (
     <Card className="custom-card kpi-card">
-      <Card.Body className="p-4">
-        <div className="d-flex justify-content-between">
+      <Card.Body className="kpi-card__body">
+        <div className="kpi-card__layout">
           {/* Left side - Main content */}
-          <div className="d-flex flex-column flex-grow-1">
-            <span className="text-muted fs-12 text-uppercase fw-medium mb-2">
-              {metric.label}
-            </span>
-            <h3 className="mb-0 fw-semibold kpi-value">
+          <div className="kpi-card__content">
+            <span className="kpi-card__label">{metric.label}</span>
+            <h3 className="kpi-card__value">
               {formatValue(metric.value, metric.format)}
             </h3>
 
             {/* vs. LY */}
-            <div className="d-flex align-items-center mt-2">
-              <div className={`d-flex align-items-center ${changeColor}`}>
-                <i className={`${changeIcon} fs-14 me-1`}></i>
-                <span className="fw-medium fs-12">
-                  {isPositive ? "+" : ""}
-                  {metric.changePercent.toFixed(1)}%
-                </span>
-              </div>
-              <span className="text-muted fs-11 ms-2">vs. LY</span>
+            <div
+              className={`kpi-card__trend-row kpi-card__trend-row--primary ${changeToneClass}`}
+            >
+              <i className={`${changeIcon} kpi-card__trend-icon`}></i>
+              <span className="kpi-card__trend-value">
+                {isPositive ? "+" : ""}
+                {metric.changePercent.toFixed(1)}%
+              </span>
+              <span className="kpi-card__trend-meta">vs LY</span>
             </div>
 
             {/* vs. Industry */}
             {hasIndustryComparison && (
-              <div className="d-flex align-items-center mt-1">
-                <div className={`d-flex align-items-center ${industryColor}`}>
-                  <i className={`${industryIcon} fs-14 me-1`}></i>
-                  <span className="fw-medium fs-12">
-                    {isIndustryPositive ? "+" : ""}
-                    {metric.changePercentIndustry!.toFixed(1)}%
-                  </span>
-                </div>
-                <span className="text-muted fs-11 ms-2">vs. Industry</span>
+              <div
+                className={`kpi-card__trend-row kpi-card__trend-row--secondary ${industryToneClass}`}
+              >
+                <i className={`${industryIcon} kpi-card__trend-icon`}></i>
+                <span className="kpi-card__trend-value">
+                  {isIndustryPositive ? "+" : ""}
+                  {metric.changePercentIndustry!.toFixed(1)}%
+                </span>
+                <span className="kpi-card__trend-meta">vs Industry</span>
               </div>
             )}
           </div>
 
           {/* Right side - Circular Progress (only for Sales and Traffic) */}
           {hasBudget && (
-            <div className="d-flex align-items-center ms-3">
-              <CircularProgress percent={metric.budgetPercent!} />
+            <div className="kpi-card__budget">
+              <CircularProgress percent={metric.budgetPercent!} size={54} />
             </div>
           )}
         </div>

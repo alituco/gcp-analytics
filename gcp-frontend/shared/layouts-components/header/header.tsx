@@ -14,6 +14,7 @@ import SpkListgroup from "@/shared/@spk-reusable-components/reusable-uielements/
 import { useRouter } from "next/router";
 import { clearSelectedBrand } from "@/src/lib/auth/brandSelection";
 import { withBase } from "@/src/lib/api/client";
+import * as switcherdata from "../../data/switcherdata/switcherdata";
 
 const EMPTY_ARRAY: any[] = [];
 
@@ -309,49 +310,29 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
     }
   }
 
-  //Dark Model
+  const currentThemeMode: "light" | "dark" | "robinhood" =
+    local_varaiable.dataThemeMode === "robinhood"
+      ? "robinhood"
+      : local_varaiable.dataThemeMode === "dark"
+        ? "dark"
+        : "light";
+  const currentThemeLabel =
+    currentThemeMode === "robinhood"
+      ? "Robinhood"
+      : currentThemeMode === "dark"
+        ? "Dark"
+        : "Light";
 
-  const toggledark = () => {
-    ThemeChanger({
-      ...local_varaiable,
-      dataThemeMode: local_varaiable.dataThemeMode == "dark" ? "light" : "dark",
-      dataHeaderStyles:
-        local_varaiable.dataThemeMode == "dark" ? "light" : "dark",
-      dataMenuStyles:
-        local_varaiable.dataNavLayout == "horizontal"
-          ? local_varaiable.dataThemeMode == "dark"
-            ? "light"
-            : "dark"
-          : "dark",
-    });
-    const theme = store.getState();
-
-    if (theme.dataThemeMode != "dark") {
-      ThemeChanger({
-        ...theme,
-        bodyBg: "",
-        lightRgb: "",
-        bodyBg2: "",
-        inputBorder: "",
-        formControlBg: "",
-        gray: "",
-      });
-      localStorage.setItem("xintralighttheme", "light");
-      localStorage.removeItem("xintradarktheme");
-      localStorage.removeItem("xintraMenu");
-      localStorage.removeItem("xintraHeader");
-      localStorage.removeItem("bodyBg");
-      localStorage.removeItem("bodyBg2");
-      localStorage.removeItem("inputBorder");
-      localStorage.removeItem("lightRgb");
-      localStorage.removeItem("formControlBg");
-      localStorage.removeItem("gray");
-    } else {
-      localStorage.setItem("xintradarktheme", "dark");
-      localStorage.removeItem("xintralighttheme");
-      localStorage.removeItem("xintraMenu");
-      localStorage.removeItem("xintraHeader");
+  const setThemeMode = (mode: "light" | "dark" | "robinhood") => {
+    if (mode === "light") {
+      switcherdata.Light(ThemeChanger, "clicked");
+      return;
     }
+    if (mode === "dark") {
+      switcherdata.Dark(ThemeChanger, "clicked");
+      return;
+    }
+    switcherdata.Robinhood(ThemeChanger, "clicked");
   };
 
   //Switcher-Icon
@@ -818,15 +799,14 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
             </li>
 
             {/* <!-- Start::header-element --> */}
-            <li className="header-element header-theme-mode">
-              {/* <!-- Start::header-link|layout-setting --> */}
-              <Link
+            <Dropdown as="li" className="header-element header-theme-mode">
+              <Dropdown.Toggle
+                as="a"
                 href="#!"
-                className="header-link layout-setting"
-                onClick={() => toggledark()}
+                id="header-theme-mode-dropdown"
+                className="header-link layout-setting no-caret"
               >
                 <span className="light-layout">
-                  {/* <!-- Start::header-link-icon --> */}
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     className="w-6 h-6 header-link-icon"
@@ -841,11 +821,9 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
                       d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z"
                     />
                   </svg>
-                  {/* <!-- End::header-link-icon --> */}
                 </span>
 
                 <span className="dark-layout">
-                  {/* <!-- Start::header-link-icon --> */}
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     className="w-6 h-6 header-link-icon"
@@ -860,11 +838,39 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
                       d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"
                     />
                   </svg>
-                  {/* <!-- End::header-link-icon --> */}
                 </span>
-              </Link>
-              {/* <!-- End::header-link|layout-setting --> */}
-            </li>
+                <span className="d-none d-xl-inline-block ms-2">
+                  {currentThemeLabel}
+                </span>
+                <i className="ri-arrow-down-s-line ms-1 d-inline-block"></i>
+              </Dropdown.Toggle>
+              <Dropdown.Menu
+                className="main-header-dropdown dropdown-menu-end"
+                aria-labelledby="header-theme-mode-dropdown"
+              >
+                <Dropdown.Item
+                  as="button"
+                  className={currentThemeMode === "light" ? "active" : ""}
+                  onClick={() => setThemeMode("light")}
+                >
+                  Light
+                </Dropdown.Item>
+                <Dropdown.Item
+                  as="button"
+                  className={currentThemeMode === "dark" ? "active" : ""}
+                  onClick={() => setThemeMode("dark")}
+                >
+                  Dark
+                </Dropdown.Item>
+                <Dropdown.Item
+                  as="button"
+                  className={currentThemeMode === "robinhood" ? "active" : ""}
+                  onClick={() => setThemeMode("robinhood")}
+                >
+                  Robinhood
+                </Dropdown.Item>
+              </Dropdown.Menu>
+            </Dropdown>
 
             {/* <!-- Start::header-element --> */}
             <li className="header-element header-fullscreen">
@@ -917,9 +923,8 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
               Navigate="#!"
               Customtoggleclass="header-link no-caret"
               Id="mainHeaderProfile"
-              Imagetag={true}
-              Imageclass="d-flex align-items-center avatar avatar-sm"
-              Imagesrc={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/faces/15.jpg`}
+              Icon={true}
+              IconClass="ri-user-3-line header-link-icon"
               Menuclass="main-header-dropdown pt-0 overflow-hidden header-profile-dropdown dropdown-menu-end"
               Menulabel="mainHeaderProfile"
             >
