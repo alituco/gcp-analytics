@@ -593,23 +593,24 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
       });
     }
 
-    const settings = await getRustyPlumSettings();
-    const checklistStoreIds = resolveEffectiveChecklistStoreIds({
-      availableStoreIds: scoped.storeIds,
-      storeMode: settings.storeMode,
-      selectedStoreIds: settings.selectedStoreIds,
-    });
-    if (checklistStoreIds.length === 0) {
+    const brandStores = await getBrandStoreMetadata(RUSTY_BRAND_KEY);
+    const brandStoreIds = [
+      ...new Set(
+        brandStores
+          .map((store) => normalizeStoreIdNum(store.store_key))
+          .filter((storeIdNum): storeIdNum is number => storeIdNum !== null),
+      ),
+    ].sort((a, b) => a - b);
+    if (brandStoreIds.length === 0) {
       return res.status(400).json({
         error: "bad_request",
-        detail:
-          "store checklist resolves to zero stores for your scope; update Plum daily sales settings",
+        detail: "no active brand stores found for franchisee scorecard peers",
       });
     }
-    if (!checklistStoreIds.includes(storeId)) {
+    if (!brandStoreIds.includes(storeId)) {
       return res.status(403).json({
         error: "forbidden",
-        detail: "requested storeId is not included in the Plum store checklist",
+        detail: "requested storeId is not an active Rusty Taco store",
       });
     }
 
@@ -617,7 +618,7 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
       asOf,
       selectedStoreIdNum: storeId,
       selectedPeriod: period,
-      peerScopeStoreIdNums: checklistStoreIds,
+      peerScopeStoreIdNums: brandStoreIds,
       peerType,
     });
     if (!payload) {
