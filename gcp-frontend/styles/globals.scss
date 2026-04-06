@@ -213,6 +213,7 @@ body {
   --form-control-bg: #1a2230;
   --light-rgb: 26, 34, 48;
   --dark-rgb: 236, 245, 255;
+  color-scheme: dark;
 }
 
 [data-theme-variant="robinhood"] body {
@@ -1647,22 +1648,24 @@ html[data-theme-variant="robinhood"] .page {
 }
 
 @media (max-width: 991.98px) {
-  html[data-theme-variant="robinhood"],
-  html[data-theme-variant="robinhood"] body {
+  html,
+  body {
     height: 100%;
+    background-color: var(--default-body-bg-color, #0a0e12);
     overflow: hidden;
   }
 
-  html[data-theme-variant="robinhood"] #__next,
-  html[data-theme-variant="robinhood"] .page {
+  #__next,
+  .page {
     height: 100%;
     min-height: 100vh;
+    background-color: var(--default-body-bg-color, #0a0e12);
     overflow: hidden;
   }
 
   @supports (height: 100dvh) {
-    html[data-theme-variant="robinhood"] #__next,
-    html[data-theme-variant="robinhood"] .page {
+    #__next,
+    .page {
       min-height: 100dvh;
     }
   }
