@@ -19,6 +19,13 @@
 @import "@simonwep/pickr/dist/themes/nano.min.css";
 @import "flatpickr/dist/flatpickr.css";
 
+html,
+body {
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-font-smoothing: antialiased;
+  font-synthesis: none;
+}
+
 .react-dual-listbox .rdl-icon.rdl-icon-move-to-selected:before,
 .rdl-icon-move-to-available:before,
 .rdl-icon-move-all-to-available:before {
@@ -481,7 +488,7 @@ html[data-theme-variant="robinhood"] .page {
   display: inline-flex;
   font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif;
   font-size: 1.2rem;
-  font-weight: 650;
+  font-weight: 500;
   justify-content: center;
   letter-spacing: 0.02em;
   line-height: 1.2;
@@ -1640,6 +1647,26 @@ html[data-theme-variant="robinhood"] .page {
 }
 
 @media (max-width: 991.98px) {
+  html[data-theme-variant="robinhood"],
+  html[data-theme-variant="robinhood"] body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  html[data-theme-variant="robinhood"] #__next,
+  html[data-theme-variant="robinhood"] .page {
+    height: 100%;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+
+  @supports (height: 100dvh) {
+    html[data-theme-variant="robinhood"] #__next,
+    html[data-theme-variant="robinhood"] .page {
+      min-height: 100dvh;
+    }
+  }
+
   .app-header {
     display: none !important;
   }
@@ -1658,8 +1685,12 @@ html[data-theme-variant="robinhood"] .page {
 
   .main-content.app-content {
     margin-inline-start: 0 !important;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
     padding-block-start: 0.5rem !important;
     padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+    -webkit-overflow-scrolling: touch;
   }
 
   @supports (-webkit-touch-callout: none) {
