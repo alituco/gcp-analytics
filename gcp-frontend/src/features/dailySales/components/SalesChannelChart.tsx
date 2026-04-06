@@ -16,9 +16,9 @@ interface SalesChannelChartProps {
 }
 
 const defaultData: SalesChannelDatum[] = [
-  { channel: "Dine-In", value: 55, color: "#10b981" },
+  { channel: "Dine-In", value: 55, color: "#00dc5a" },
   { channel: "Togo", value: 30, color: "#ef4444" },
-  { channel: "Catering", value: 15, color: "#1e40af" },
+  { channel: "Catering", value: 15, color: "#5ac8fa" },
 ];
 
 function buildChannelLabel(d: SalesChannelDatum): string {

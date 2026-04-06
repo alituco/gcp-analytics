@@ -7,7 +7,9 @@ const MobileBottomNav = () => {
   const pathname = (router.asPath || "").split("?")[0];
 
   const isDailySales = pathname.startsWith("/app/analytics/daily-sales");
-  const isAccount = pathname.startsWith("/app/analytics/store-profiles");
+  const isAccount =
+    pathname.startsWith("/app/account") ||
+    pathname.startsWith("/app/analytics/store-profiles");
   const isHome =
     pathname.startsWith("/app/analytics") && !isDailySales && !isAccount;
 
@@ -38,7 +40,7 @@ const MobileBottomNav = () => {
       </Link>
 
       <Link
-        href="/app/analytics/store-profiles"
+        href="/app/account"
         className={`mobile-app-nav__item ${isAccount ? "is-active" : ""}`}
       >
         <span className="mobile-app-nav__icon-shell">

@@ -21,7 +21,7 @@ export default function CircularProgress({
 
   // Color based on performance
   const getColor = () => {
-    if (percent >= 100) return "#10b981"; // Green - at or above budget
+    if (percent >= 100) return "#00dc5a"; // Green - at or above budget
     if (percent >= 95) return "#fbbf24"; // Amber - close to budget
     return "#ef4444"; // Red - below budget
   };

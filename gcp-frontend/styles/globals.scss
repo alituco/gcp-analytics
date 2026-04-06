@@ -1,4 +1,5 @@
 @forward "../public/assets/css/styles.css";
+@import "../public/assets/scss/pages/daily-sales";
 
 //*** ICONS IMPORTS ***//
 
@@ -233,15 +234,13 @@
   border-bottom-color: rgba(255, 255, 255, 0.06);
 }
 
-[data-theme-variant="robinhood"] .form-control,
-[data-theme-variant="robinhood"] .form-select {
+[data-theme-variant="robinhood"] .form-control {
   background-color: #1a2230;
   border-color: rgba(255, 255, 255, 0.12);
   color: #f1f6ff;
 }
 
-[data-theme-variant="robinhood"] .form-control:focus,
-[data-theme-variant="robinhood"] .form-select:focus {
+[data-theme-variant="robinhood"] .form-control:focus {
   border-color: rgba(0, 220, 90, 0.45);
   box-shadow: 0 0 0 0.2rem rgba(0, 220, 90, 0.14);
 }
@@ -289,6 +288,102 @@
 
 [data-theme-variant="robinhood"] .text-muted {
   color: #6b7b8d !important;
+}
+
+:root {
+  --gcp-pill-select-bg-start: #eef3fb;
+  --gcp-pill-select-bg-end: #e3ebf8;
+  --gcp-pill-select-bg-start-hover: #e6effd;
+  --gcp-pill-select-bg-end-hover: #dce8f8;
+  --gcp-pill-select-text: #203049;
+  --gcp-pill-select-text-muted: #5d728f;
+}
+
+[data-theme-mode="dark"],
+[data-theme-variant="robinhood"] {
+  --gcp-pill-select-bg-start: #1a2b43;
+  --gcp-pill-select-bg-end: #152338;
+  --gcp-pill-select-bg-start-hover: #1d2f4a;
+  --gcp-pill-select-bg-end-hover: #18283f;
+  --gcp-pill-select-text: #f0f6ff;
+  --gcp-pill-select-text-muted: #8ca2bd;
+}
+
+.app-content .form-select,
+.app-content select.form-select,
+.modal .form-select,
+.offcanvas .form-select {
+  --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%2389a0bb' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+  --bs-form-select-focus-border-color: transparent;
+  --bs-form-select-focus-width: 0;
+  --bs-form-select-focus-box-shadow: none;
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: transparent;
+  background-image:
+    var(--bs-form-select-bg-img),
+    linear-gradient(
+      180deg,
+      var(--gcp-pill-select-bg-start) 0%,
+      var(--gcp-pill-select-bg-end) 100%
+    );
+  background-position:
+    right 0.78rem center,
+    center;
+  background-repeat: no-repeat, repeat;
+  background-size:
+    0.9rem 0.7rem,
+    100% 100%;
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 12px;
+  box-shadow: none !important;
+  color: var(--gcp-pill-select-text);
+  font-weight: 400;
+  min-height: 42px;
+  outline: none !important;
+  padding: 0.42rem 2.2rem 0.42rem 0.88rem;
+}
+
+.app-content .form-select.form-select-sm,
+.app-content select.form-select.form-select-sm,
+.modal .form-select.form-select-sm,
+.offcanvas .form-select.form-select-sm {
+  border-radius: 10px;
+  font-size: 0.86rem;
+  min-height: 34px;
+  padding: 0.28rem 2rem 0.28rem 0.76rem;
+}
+
+.app-content .form-select:hover,
+.app-content .form-select:focus,
+.app-content select.form-select:hover,
+.app-content select.form-select:focus,
+.modal .form-select:hover,
+.modal .form-select:focus,
+.offcanvas .form-select:hover,
+.offcanvas .form-select:focus {
+  background-image:
+    var(--bs-form-select-bg-img),
+    linear-gradient(
+      180deg,
+      var(--gcp-pill-select-bg-start-hover) 0%,
+      var(--gcp-pill-select-bg-end-hover) 100%
+    );
+  border: 0 !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--gcp-pill-select-text);
+  outline: none !important;
+}
+
+.app-content .form-select:disabled,
+.app-content select.form-select:disabled,
+.modal .form-select:disabled,
+.offcanvas .form-select:disabled {
+  color: var(--gcp-pill-select-text-muted);
+  cursor: not-allowed;
+  opacity: 0.75;
 }
 
 .app-sidebar .main-sidebar-header {
@@ -372,6 +467,111 @@
 }
 
 .mobile-app-nav {
+  display: none;
+}
+
+.mobile-account-page {
+  margin: 0 auto;
+  max-width: 560px;
+  padding: 0.5rem 0 1rem;
+}
+
+.mobile-account-page__card .card-body {
+  display: grid;
+  gap: 0.95rem;
+}
+
+.mobile-account-page__header {
+  align-items: center;
+  display: flex;
+  gap: 0.78rem;
+}
+
+.mobile-account-page__avatar {
+  align-items: center;
+  background: rgba(var(--primary-rgb), 0.12);
+  border: 1px solid rgba(var(--primary-rgb), 0.25);
+  border-radius: 999px;
+  color: rgb(var(--primary-rgb));
+  display: inline-flex;
+  flex: 0 0 40px;
+  font-size: 1.1rem;
+  height: 40px;
+  justify-content: center;
+  width: 40px;
+}
+
+.mobile-account-page__title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.mobile-account-page__subtitle {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.mobile-account-page__loading {
+  align-items: center;
+  color: var(--text-muted);
+  display: inline-flex;
+  font-size: 0.86rem;
+  gap: 0.55rem;
+}
+
+.mobile-account-page__theme-group {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.mobile-account-page__theme-label {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.mobile-account-page__details {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.mobile-account-page__detail-row {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--default-border);
+  border-radius: 12px;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.52rem 0.68rem;
+}
+
+.mobile-account-page__label {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.mobile-account-page__value {
+  color: var(--default-text-color);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-align: right;
+}
+
+.mobile-account-page__actions {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.mobile-account-page__action-btn {
+  border-radius: 12px;
+  font-weight: 600;
+  min-height: 40px;
+}
+
+.mobile-global-brand-header {
   display: none;
 }
 
@@ -1164,7 +1364,9 @@
   }
 
   .franchisee-scorecard-v2__skeleton-metric-strip {
-    grid-template-columns: 1fr;
+    column-gap: 0.8rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 0.8rem;
   }
 
   .franchisee-scorecard-v2__controls {
@@ -1194,11 +1396,22 @@
   }
 
   .franchisee-scorecard-v2__metric-strip {
-    grid-template-columns: 1fr;
+    column-gap: 0.8rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 1.05rem 0;
+    row-gap: 0.9rem;
+  }
+
+  .franchisee-scorecard-v2__metric-label {
+    font-size: 0.82rem;
   }
 
   .franchisee-scorecard-v2__metric-value {
-    font-size: 2.15rem;
+    font-size: 1.45rem;
+  }
+
+  .franchisee-scorecard-v2__metric-sub {
+    font-size: 0.8rem;
   }
 
   .franchisee-scorecard-v2__compare-store-value,
@@ -1208,6 +1421,10 @@
 }
 
 @media (max-width: 991.98px) {
+  .app-header {
+    display: none !important;
+  }
+
   .app-sidebar {
     display: none !important;
   }
@@ -1218,7 +1435,40 @@
 
   .main-content.app-content {
     margin-inline-start: 0 !important;
+    padding-block-start: 0.5rem !important;
     padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .mobile-global-brand-header {
+    align-items: center;
+    display: inline-flex;
+    gap: 0.56rem;
+    margin: 1.62rem 0 0.8rem 0;
+    padding: 0;
+  }
+
+  .mobile-global-brand-header__badge {
+    align-items: center;
+    background: #00dc5a;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    color: #1a2230;
+    display: inline-flex;
+    font-size: 0.9rem;
+    font-weight: 600;
+    height: 32px;
+    justify-content: center;
+    width: 32px;
+  }
+
+  .mobile-global-brand-header__wordmark {
+    color: #f3f8ff;
+    font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif;
+    font-size: 1.1rem;
+    font-weight: 500;
+    letter-spacing: 0.012em;
+    line-height: 1.1;
+    white-space: nowrap;
   }
 
   .mobile-app-nav {
@@ -1314,5 +1564,18 @@
   .mobile-app-nav__item:hover .mobile-app-nav__label,
   .mobile-app-nav__item:focus-visible .mobile-app-nav__label {
     color: var(--default-text-color);
+  }
+
+  .mobile-account-page {
+    max-width: none;
+    padding-top: 0.2rem;
+  }
+
+  .mobile-account-page__title {
+    font-size: 1rem;
+  }
+
+  .mobile-account-page__detail-row {
+    border-radius: 10px;
   }
 }

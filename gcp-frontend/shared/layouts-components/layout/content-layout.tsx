@@ -27,7 +27,15 @@ const ContentLayout = ({ children }: any) => {
           <Header />
           <Sidebar />
           <div className="main-content app-content">
-            <div className="container-fluid">{children}</div>
+            <div className="container-fluid">
+              <div className="mobile-global-brand-header" aria-hidden="true">
+                <span className="mobile-global-brand-header__badge">G</span>
+                <span className="mobile-global-brand-header__wordmark">
+                  Gala Capital Partners
+                </span>
+              </div>
+              {children}
+            </div>
           </div>
           <Footer />
           <MobileBottomNav />
