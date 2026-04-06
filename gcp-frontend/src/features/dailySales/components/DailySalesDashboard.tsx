@@ -82,14 +82,16 @@ function toYMDUtc(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-/** Default "as of" date = today minus 1 day (UTC) */
+/** Default "as of" date = today minus 1 day (local time) */
 function defaultAsOfDate(): Date {
   const now = new Date();
-  const utcMidnight = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  const localMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
   );
-  utcMidnight.setUTCDate(utcMidnight.getUTCDate() - 1);
-  return utcMidnight;
+  localMidnight.setDate(localMidnight.getDate() - 1);
+  return localMidnight;
 }
 
 function aggregateRustySalesChannels(
@@ -910,6 +912,7 @@ export default function DailySalesDashboard() {
               <SalesChannelChart
                 data={liveSalesChannels}
                 title={isDunn ? "Sales Channel" : "Rev Center Sales Mix"}
+                hidePercentagesOnMobileUntilTap={!isDunn}
               />
             )}
           </div>

@@ -75,7 +75,7 @@ const BrandSelectPage = () => {
         if (enabledBrands.length === 1 && accessibleBrands.length === 1) {
           console.log("✅ Auto-selecting single brand:", enabledBrands[0]);
           localStorage.setItem("selectedBrand", enabledBrands[0]);
-          router.replace("/app/analytics");
+          router.replace("/app/analytics/daily-sales");
           return;
         }
 
@@ -98,7 +98,7 @@ const BrandSelectPage = () => {
 
   const selectBrand = (brandKey: string) => {
     localStorage.setItem("selectedBrand", brandKey);
-    router.push("/app/analytics");
+    router.push("/app/analytics/daily-sales");
   };
 
   useEffect(() => {

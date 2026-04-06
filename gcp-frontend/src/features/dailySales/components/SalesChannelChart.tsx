@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Card } from "react-bootstrap";
 import type { SalesChannelDatum } from "../types";
@@ -13,6 +13,7 @@ const SpkApexcharts = dynamic(
 interface SalesChannelChartProps {
   data?: SalesChannelDatum[];
   title?: string;
+  hidePercentagesOnMobileUntilTap?: boolean;
 }
 
 const defaultData: SalesChannelDatum[] = [
@@ -30,7 +31,28 @@ function buildChannelLabel(d: SalesChannelDatum): string {
 export default function SalesChannelChart({
   data = defaultData,
   title = "Sales Channel",
+  hidePercentagesOnMobileUntilTap = false,
 }: SalesChannelChartProps) {
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const query = window.matchMedia("(max-width: 767.98px)");
+    const update = () => setIsMobile(query.matches);
+
+    update();
+
+    if (typeof query.addEventListener === "function") {
+      query.addEventListener("change", update);
+      return () => query.removeEventListener("change", update);
+    }
+
+    query.addListener(update);
+    return () => query.removeListener(update);
+  }, []);
+
+  const hidePercentages = hidePercentagesOnMobileUntilTap && isMobile;
   const labels = useMemo(() => data.map(buildChannelLabel), [data]);
 
   const chartOptions = useMemo(
@@ -44,10 +66,25 @@ export default function SalesChannelChart({
       labels,
       legend: {
         position: "bottom",
-        labels: { colors: "#6e829f" },
+        horizontalAlign: "center",
+        fontSize: "12px",
+        fontWeight: 500,
+        labels: { colors: "#cbd8e6" },
+        itemMargin: {
+          horizontal: 14,
+          vertical: 8,
+        },
+        markers: {
+          width: 10,
+          height: 10,
+          radius: 12,
+          offsetX: -2,
+          offsetY: 1,
+        },
+        offsetY: 4,
       },
       dataLabels: {
-        enabled: true,
+        enabled: !hidePercentages,
         style: {
           fontSize: "12px",
           fontWeight: 500,
@@ -67,12 +104,12 @@ export default function SalesChannelChart({
                 color: "#6e829f",
               },
               value: {
-                show: true,
+                show: !hidePercentages,
                 color: "#fff",
                 formatter: (val: number) => `${val}%`,
               },
               total: {
-                show: true,
+                show: !hidePercentages,
                 label: "Total",
                 color: "#6e829f",
                 formatter: () => "100%",
@@ -88,12 +125,30 @@ export default function SalesChannelChart({
       },
       tooltip: {
         theme: "dark",
+        y: {
+          formatter: (_val: number, ctx: any) => {
+            const totals = ctx?.w?.globals?.seriesTotals ?? [];
+            const current = totals?.[ctx?.seriesIndex] ?? 0;
+            const total = totals.reduce(
+              (sum: number, n: number) => sum + (Number.isFinite(n) ? n : 0),
+              0,
+            );
+            const pct = total > 0 ? (current / total) * 100 : 0;
+            return `${pct.toFixed(1)}%`;
+          },
+        },
       },
     }),
-    [data, labels],
+    [data, hidePercentages, labels],
   );
 
   const chartSeries = useMemo(() => data.map((d) => d.value), [data]);
+  const chartHeight = useMemo(() => {
+    if (!isMobile) return 280;
+    const estimatedRows = Math.ceil(labels.length / 2);
+    const extraRows = Math.max(0, estimatedRows - 4);
+    return 280 + extraRows * 18;
+  }, [isMobile, labels.length]);
 
   return (
     <Card className="custom-card">
@@ -106,7 +161,7 @@ export default function SalesChannelChart({
           chartSeries={chartSeries}
           type="donut"
           width="100%"
-          height={280}
+          height={chartHeight}
         />
       </Card.Body>
     </Card>

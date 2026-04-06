@@ -33,7 +33,7 @@ const MobileBottomNav = () => {
       >
         <span className="mobile-app-nav__icon-shell">
           <span className="mobile-app-nav__icon-wrap">
-            <i className="ri-money-dollar-line" />
+            <i className="ri-line-chart-line" />
           </span>
         </span>
         <span className="mobile-app-nav__label">Daily Sales</span>

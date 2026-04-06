@@ -9,7 +9,7 @@ export default function AppHome() {
 
   useEffect(() => {
     if (checking) return;
-    router.replace("/app/analytics");
+    router.replace("/app/analytics/daily-sales");
   }, [checking, router]);
 
   return null;
