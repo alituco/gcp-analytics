@@ -217,6 +217,30 @@
     ),
     #0a0e12;
   color: var(--default-text-color);
+  overscroll-behavior-y: none;
+}
+
+html[data-theme-variant="robinhood"],
+html[data-theme-variant="robinhood"] body,
+html[data-theme-variant="robinhood"] #__next,
+html[data-theme-variant="robinhood"] .page {
+  background-color: #0a0e12;
+  min-height: 100vh;
+}
+
+@supports (height: 100dvh) {
+  html[data-theme-variant="robinhood"] body,
+  html[data-theme-variant="robinhood"] #__next,
+  html[data-theme-variant="robinhood"] .page {
+    min-height: 100dvh;
+  }
+}
+
+@supports (padding-top: env(safe-area-inset-top)) {
+  html[data-theme-variant="robinhood"],
+  html[data-theme-variant="robinhood"] body {
+    background-color: #0a0e12;
+  }
 }
 
 [data-theme-variant="robinhood"] .app-content {
@@ -1620,6 +1644,10 @@
     display: none !important;
   }
 
+  .footer {
+    display: none !important;
+  }
+
   .app-sidebar {
     display: none !important;
   }
@@ -1632,6 +1660,21 @@
     margin-inline-start: 0 !important;
     padding-block-start: 0.5rem !important;
     padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    input,
+    select,
+    textarea,
+    .form-control,
+    .form-select,
+    .app-content .form-select,
+    .app-content select.form-select,
+    .app-content .form-select.form-select-sm,
+    .app-content select.form-select.form-select-sm,
+    .stdropdown-input input {
+      font-size: 16px !important;
+    }
   }
 
   .mobile-global-brand-header {
