@@ -188,7 +188,10 @@
   color: rgba(211, 225, 241, 0.7);
 }
 
-[data-theme-mode="dark"] .kpi-card .kpi-card__trend-row--secondary .kpi-card__trend-meta,
+[data-theme-mode="dark"]
+  .kpi-card
+  .kpi-card__trend-row--secondary
+  .kpi-card__trend-meta,
 [data-theme-variant="robinhood"]
   .kpi-card
   .kpi-card__trend-row--secondary
