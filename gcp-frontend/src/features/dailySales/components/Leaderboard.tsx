@@ -47,7 +47,7 @@ function RankChange({ change }: RankChangeProps) {
   }
 
   const isUp = change > 0;
-  const color = isUp ? "#10b981" : "#ef4444";
+  const color = isUp ? "#00dc5a" : "#ef4444";
 
   return (
     <span
@@ -103,7 +103,7 @@ function CustomerServiceRating({
       <i
         className="ri-star-fill"
         style={{
-          color: "#fbbf24",
+          color: "#ff9500",
           fontSize: "0.75rem",
           display: "flex",
           alignItems: "center",
@@ -218,14 +218,13 @@ export default function Leaderboard({
       {/* Shared time range selector */}
       <div className="d-flex justify-content-between align-items-center mb-3">
         <span className="fw-semibold fs-14">Store Performance</span>
-        <ButtonGroup size="sm">
+        <ButtonGroup size="sm" className="daily-sales-period-group">
           {TIME_RANGES.map((range) => (
             <Button
               key={range}
               variant={timeRange === range ? "primary" : "outline-secondary"}
               onClick={() => onTimeRangeChange(range)}
-              className="px-2 py-1"
-              style={{ fontSize: "10px" }}
+              className="daily-sales-period-btn"
             >
               {range}
             </Button>

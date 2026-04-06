@@ -1,4 +1,4 @@
-import React, { Fragment, useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import {
   Card,
@@ -20,7 +20,6 @@ import QuartileTable from "./QuartileTable";
 import { getRevCenterGroupId, shouldDisplayRevCenter } from "../revCenters";
 
 import type {
-  ViewFilter,
   DailyDataPoint,
   KPIMetric,
   TimeHorizonData,
@@ -55,11 +54,9 @@ const SalesTrendChart = dynamic(() => import("./SalesTrendChart"), {
   ssr: false,
   loading: () => (
     <Card className="custom-card">
-      <Card.Body
-        className="d-flex justify-content-center align-items-center"
-        style={{ height: 400 }}
-      >
-        <span className="text-muted">Loading chart...</span>
+      <Card.Body style={{ height: 400 }}>
+        <div className="daily-sales-skeleton daily-sales-skeleton--title mb-3" />
+        <div className="daily-sales-skeleton daily-sales-skeleton--chart" />
       </Card.Body>
     </Card>
   ),
@@ -69,22 +66,13 @@ const SalesChannelChart = dynamic(() => import("./SalesChannelChart"), {
   ssr: false,
   loading: () => (
     <Card className="custom-card">
-      <Card.Body
-        className="d-flex justify-content-center align-items-center"
-        style={{ height: 280 }}
-      >
-        <span className="text-muted">Loading chart...</span>
+      <Card.Body style={{ height: 280 }}>
+        <div className="daily-sales-skeleton daily-sales-skeleton--title mb-3" />
+        <div className="daily-sales-skeleton daily-sales-skeleton--chart-sm" />
       </Card.Body>
     </Card>
   ),
 });
-
-const VIEW_FILTERS: { value: ViewFilter; label: string }[] = [
-  { value: "system", label: "System-Wide" },
-  { value: "corporate", label: "Corporate-Only" },
-  { value: "franchise", label: "Franchise-Only" },
-  { value: "comp", label: "Comp-Only" },
-];
 
 /** Convert a Date to UTC YYYY-MM-DD */
 function toYMDUtc(d: Date): string {
@@ -94,14 +82,16 @@ function toYMDUtc(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-/** Default "as of" date = today minus 1 day (UTC) */
+/** Default "as of" date = today minus 1 day (local time) */
 function defaultAsOfDate(): Date {
   const now = new Date();
-  const utcMidnight = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  const localMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
   );
-  utcMidnight.setUTCDate(utcMidnight.getUTCDate() - 1);
-  return utcMidnight;
+  localMidnight.setDate(localMidnight.getDate() - 1);
+  return localMidnight;
 }
 
 function aggregateRustySalesChannels(
@@ -176,7 +166,6 @@ function aggregateRustySegments(rows: SegmentRow[]): SegmentRow[] {
 
 export default function DailySalesDashboard() {
   const [selectedDate, setSelectedDate] = useState<Date>(defaultAsOfDate);
-  const [viewFilter, setViewFilter] = useState<ViewFilter>("system");
   const [kpiTimeRange, setKpiTimeRange] = useState("1D");
   const [chartTimeRange, setChartTimeRange] = useState("1W");
   const [leaderboardTimeRange, setLeaderboardTimeRange] = useState("1W");
@@ -240,17 +229,7 @@ export default function DailySalesDashboard() {
 
   // PDF download state
   const [downloadingPdf, setDownloadingPdf] = useState(false);
-
-  const isLoadingAny =
-    loadingBrands ||
-    loadingStores ||
-    loadingKpis ||
-    loadingTrend ||
-    loadingTimeHorizons ||
-    loadingLeaderboard ||
-    loadingSalesChannels ||
-    loadingQuartiles ||
-    loadingSegments;
+  const mobileDateInputRef = useRef<HTMLInputElement | null>(null);
 
   // Derive storeIds for the Athena queries.
   // When a specific store is selected → filter to just that store.
@@ -413,6 +392,12 @@ export default function DailySalesDashboard() {
     month: "long",
     day: "numeric",
   });
+
+  const handleDateInput = (value: string) => {
+    if (!value) return;
+    const [y, m, d] = value.split("-").map(Number);
+    setSelectedDate(new Date(y, m - 1, d));
+  };
 
   // ── Fetch time horizons (PTD/QTD/YTD) from backend ─────────────────────
   useEffect(() => {
@@ -591,107 +576,118 @@ export default function DailySalesDashboard() {
   const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
 
   return (
-    <Fragment>
+    <div className="daily-sales-dashboard">
       <Seo title="Main Dashboard" />
 
       {/* Header Section */}
-      <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
-        <div>
+      <div className="daily-sales-header d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
+        <div className="daily-sales-header__title-block">
           <h1 className="page-title fw-semibold fs-20 mb-1">Main Dashboard</h1>
-          <div className="d-flex align-items-center gap-2 mt-1">
-            <span className="text-muted fs-13">{formattedDate}</span>
+          <div className="daily-sales-header__date-row d-flex align-items-center gap-2 mt-1">
+            <span className="daily-sales-header__date-label text-muted fs-13">
+              {formattedDate}
+            </span>
             <Form.Control
               type="date"
               size="sm"
               value={toYMDUtc(selectedDate)}
               max={toYMDUtc(defaultAsOfDate())}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (!val) return;
-                const [y, m, d] = val.split("-").map(Number);
-                setSelectedDate(new Date(y, m - 1, d));
-              }}
+              onChange={(e) => handleDateInput(e.target.value)}
               style={{ width: "150px" }}
-              className="border-opacity-50"
+              className="daily-sales-header__date-input border-opacity-50"
+            />
+            <button
+              type="button"
+              className="daily-sales-header__date-icon-btn"
+              aria-label="Select date"
+              onClick={() => {
+                const input = mobileDateInputRef.current;
+                if (!input) return;
+                const withPicker = input as HTMLInputElement & {
+                  showPicker?: () => void;
+                };
+                if (typeof withPicker.showPicker === "function") {
+                  withPicker.showPicker();
+                  return;
+                }
+                input.click();
+              }}
+            >
+              <i className="ri-calendar-line" />
+            </button>
+            <Form.Control
+              type="date"
+              ref={mobileDateInputRef}
+              value={toYMDUtc(selectedDate)}
+              max={toYMDUtc(defaultAsOfDate())}
+              onChange={(e) => handleDateInput(e.target.value)}
+              className="daily-sales-header__date-input-mobile"
+              aria-hidden="true"
+              tabIndex={-1}
             />
           </div>
         </div>
 
-        <div className="d-flex align-items-center gap-3 flex-wrap">
-          {isLoadingAny ? (
-            <div className="d-flex align-items-center text-muted fs-12">
-              <Spinner animation="border" size="sm" className="me-2" />
-              Updating…
-            </div>
-          ) : null}
-          {/* View Filter Dropdown */}
-          <Form.Select
-            size="sm"
-            value={viewFilter}
-            onChange={(e) => setViewFilter(e.target.value as ViewFilter)}
-            style={{ width: "160px" }}
-          >
-            {VIEW_FILTERS.map((filter) => (
-              <option key={filter.value} value={filter.value}>
-                {filter.label}
-              </option>
-            ))}
-          </Form.Select>
+        <div className="daily-sales-header__controls d-flex align-items-center gap-3 flex-wrap">
+          <div className="daily-sales-header__selectors">
+            {/* Restaurant (Brand) Dropdown - show only if user has >1 accessible brand */}
+            {loadingBrands ? null : accessibleBrands.length > 1 ? (
+              <Form.Select
+                size="sm"
+                value={selectedBrandFilter}
+                onChange={(e) =>
+                  setSelectedBrandFilter(
+                    e.target.value as "rusty_taco" | "dunn_brothers",
+                  )
+                }
+                style={{ width: "200px" }}
+                className="daily-sales-header__brand-select"
+              >
+                {accessibleBrands.includes("rusty_taco") && (
+                  <option value="rusty_taco">Rusty Taco</option>
+                )}
+                {accessibleBrands.includes("dunn_brothers") && (
+                  <option value="dunn_brothers">Dunn Brothers</option>
+                )}
+              </Form.Select>
+            ) : null}
 
-          {/* Restaurant (Brand) Dropdown - show only if user has >1 accessible brand */}
-          {loadingBrands ? null : accessibleBrands.length > 1 ? (
+            {/* Store Dropdown */}
             <Form.Select
               size="sm"
-              value={selectedBrandFilter}
-              onChange={(e) =>
-                setSelectedBrandFilter(
-                  e.target.value as "rusty_taco" | "dunn_brothers",
-                )
-              }
-              style={{ width: "200px" }}
+              value={selectedStores.length === 1 ? selectedStores[0] : ""}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (value === "") {
+                  setSelectedStores([]);
+                } else {
+                  setSelectedStores([value]);
+                }
+              }}
+              style={{ width: "280px" }}
+              className="daily-sales-header__store-select"
+              disabled={loadingStores || stores.length === 0}
             >
-              {accessibleBrands.includes("rusty_taco") && (
-                <option value="rusty_taco">Rusty Taco</option>
-              )}
-              {accessibleBrands.includes("dunn_brothers") && (
-                <option value="dunn_brothers">Dunn Brothers</option>
-              )}
-            </Form.Select>
-          ) : null}
-
-          {/* Store Dropdown */}
-          <Form.Select
-            size="sm"
-            value={selectedStores.length === 1 ? selectedStores[0] : ""}
-            onChange={(e) => {
-              const value = e.target.value;
-              if (value === "") {
-                setSelectedStores([]);
-              } else {
-                setSelectedStores([value]);
-              }
-            }}
-            style={{ width: "280px" }}
-            disabled={loadingStores || stores.length === 0}
-          >
-            <option value="">
-              {loadingStores ? "Loading..." : "All Stores"}
-            </option>
-            {stores.map((store) => (
-              <option
-                key={`${store.brand_key}:${store.id}`}
-                value={store.store_key}
-              >
-                {store.display_name} ({store.store_key})
+              <option value="">
+                {loadingStores ? "Loading..." : "All Stores"}
               </option>
-            ))}
-          </Form.Select>
+              {stores.map((store) => (
+                <option
+                  key={`${store.brand_key}:${store.id}`}
+                  value={store.store_key}
+                >
+                  {store.display_name} ({store.store_key})
+                </option>
+              ))}
+            </Form.Select>
+          </div>
 
           {/* Download Daily Flash PDF */}
           {!isDunn ? (
             <Button
               size="sm"
               variant="outline-primary"
+              className="daily-sales-header__pdf-btn"
               disabled={downloadingPdf}
               onClick={async () => {
                 try {
@@ -730,14 +726,13 @@ export default function DailySalesDashboard() {
       {/* KPI Cards Row */}
       <div className="d-flex justify-content-between align-items-center mb-3">
         <span className="fw-semibold fs-14">Key Metrics</span>
-        <ButtonGroup size="sm">
+        <ButtonGroup size="sm" className="daily-sales-period-group">
           {KPI_TIME_RANGES.map((range) => (
             <Button
               key={range}
               variant={kpiTimeRange === range ? "primary" : "outline-secondary"}
               onClick={() => setKpiTimeRange(range)}
-              className="px-2 py-1"
-              style={{ fontSize: "10px" }}
+              className="daily-sales-period-btn"
             >
               {range}
             </Button>
@@ -754,17 +749,12 @@ export default function DailySalesDashboard() {
       ) : loadingKpis ? (
         <Row className="mb-4">
           {[0, 1, 2, 3].map((i) => (
-            <Col key={i} xl={3} lg={6} className="mb-3 mb-xl-0">
+            <Col key={i} xs={6} lg={6} xl={3} className="mb-3 mb-xl-0">
               <Card className="custom-card kpi-card">
-                <Card.Body
-                  className="p-4 d-flex justify-content-center align-items-center"
-                  style={{ minHeight: 120 }}
-                >
-                  <Spinner
-                    animation="border"
-                    size="sm"
-                    className="text-muted"
-                  />
+                <Card.Body className="p-4" style={{ minHeight: 120 }}>
+                  <div className="daily-sales-skeleton daily-sales-skeleton--kpi-label mb-3" />
+                  <div className="daily-sales-skeleton daily-sales-skeleton--kpi-value mb-3" />
+                  <div className="daily-sales-skeleton daily-sales-skeleton--kpi-sub" />
                 </Card.Body>
               </Card>
             </Col>
@@ -773,7 +763,7 @@ export default function DailySalesDashboard() {
       ) : (
         <Row className="mb-4">
           {liveKpis.map((metric, idx) => (
-            <Col key={idx} xl={3} lg={6} className="mb-3 mb-xl-0">
+            <Col key={idx} xs={6} lg={6} xl={3} className="mb-3 mb-xl-0">
               <KPICard metric={metric} />
             </Col>
           ))}
@@ -801,11 +791,8 @@ export default function DailySalesDashboard() {
                   <Card.Header className="d-flex justify-content-between align-items-center">
                     <Card.Title className="mb-0">Purchase Activity</Card.Title>
                   </Card.Header>
-                  <Card.Body
-                    className="d-flex justify-content-center align-items-center"
-                    style={{ height: 350 }}
-                  >
-                    <Spinner animation="border" className="text-muted" />
+                  <Card.Body style={{ height: 350 }}>
+                    <div className="daily-sales-skeleton daily-sales-skeleton--chart" />
                   </Card.Body>
                 </Card>
               ) : (
@@ -828,11 +815,10 @@ export default function DailySalesDashboard() {
                 </div>
               ) : loadingLeaderboard ? (
                 <Card className="custom-card">
-                  <Card.Body
-                    className="d-flex justify-content-center align-items-center"
-                    style={{ height: 200 }}
-                  >
-                    <Spinner animation="border" className="text-muted" />
+                  <Card.Body style={{ height: 200 }}>
+                    <div className="daily-sales-skeleton daily-sales-skeleton--leaderboard-row mb-2" />
+                    <div className="daily-sales-skeleton daily-sales-skeleton--leaderboard-row mb-2" />
+                    <div className="daily-sales-skeleton daily-sales-skeleton--leaderboard-row" />
                   </Card.Body>
                 </Card>
               ) : (
@@ -856,11 +842,10 @@ export default function DailySalesDashboard() {
                 </div>
               ) : loadingSegments ? (
                 <Card className="custom-card">
-                  <Card.Body
-                    className="d-flex justify-content-center align-items-center"
-                    style={{ height: 150 }}
-                  >
-                    <Spinner animation="border" className="text-muted" />
+                  <Card.Body style={{ height: 150 }}>
+                    <div className="daily-sales-skeleton daily-sales-skeleton--table-row mb-2" />
+                    <div className="daily-sales-skeleton daily-sales-skeleton--table-row mb-2" />
+                    <div className="daily-sales-skeleton daily-sales-skeleton--table-row" />
                   </Card.Body>
                 </Card>
               ) : (
@@ -893,15 +878,9 @@ export default function DailySalesDashboard() {
                     Time Horizon Comparison
                   </Card.Title>
                 </Card.Header>
-                <Card.Body
-                  className="d-flex justify-content-center align-items-center"
-                  style={{ height: 120 }}
-                >
-                  <Spinner
-                    animation="border"
-                    size="sm"
-                    className="text-muted"
-                  />
+                <Card.Body style={{ height: 120 }}>
+                  <div className="daily-sales-skeleton daily-sales-skeleton--table-row mb-2" />
+                  <div className="daily-sales-skeleton daily-sales-skeleton--table-row" />
                 </Card.Body>
               </Card>
             ) : (
@@ -925,21 +904,15 @@ export default function DailySalesDashboard() {
                 <Card.Header>
                   <Card.Title className="mb-0">Sales Channel</Card.Title>
                 </Card.Header>
-                <Card.Body
-                  className="d-flex justify-content-center align-items-center"
-                  style={{ height: 280 }}
-                >
-                  <Spinner
-                    animation="border"
-                    size="sm"
-                    className="text-muted"
-                  />
+                <Card.Body style={{ height: 280 }}>
+                  <div className="daily-sales-skeleton daily-sales-skeleton--chart-sm" />
                 </Card.Body>
               </Card>
             ) : (
               <SalesChannelChart
                 data={liveSalesChannels}
                 title={isDunn ? "Sales Channel" : "Rev Center Sales Mix"}
+                hidePercentagesOnMobileUntilTap={!isDunn}
               />
             )}
           </div>
@@ -960,15 +933,9 @@ export default function DailySalesDashboard() {
                 <Card.Header>
                   <Card.Title className="mb-0">AUV by Quartile</Card.Title>
                 </Card.Header>
-                <Card.Body
-                  className="d-flex justify-content-center align-items-center"
-                  style={{ height: 120 }}
-                >
-                  <Spinner
-                    animation="border"
-                    size="sm"
-                    className="text-muted"
-                  />
+                <Card.Body style={{ height: 120 }}>
+                  <div className="daily-sales-skeleton daily-sales-skeleton--table-row mb-2" />
+                  <div className="daily-sales-skeleton daily-sales-skeleton--table-row" />
                 </Card.Body>
               </Card>
             ) : (
@@ -977,6 +944,6 @@ export default function DailySalesDashboard() {
           </div>
         </Col>
       </Row>
-    </Fragment>
+    </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Card } from "react-bootstrap";
 import type { SalesChannelDatum } from "../types";
@@ -13,12 +13,13 @@ const SpkApexcharts = dynamic(
 interface SalesChannelChartProps {
   data?: SalesChannelDatum[];
   title?: string;
+  hidePercentagesOnMobileUntilTap?: boolean;
 }
 
 const defaultData: SalesChannelDatum[] = [
-  { channel: "Dine-In", value: 55, color: "#10b981" },
+  { channel: "Dine-In", value: 55, color: "#00dc5a" },
   { channel: "Togo", value: 30, color: "#ef4444" },
-  { channel: "Catering", value: 15, color: "#1e40af" },
+  { channel: "Catering", value: 15, color: "#5ac8fa" },
 ];
 
 function buildChannelLabel(d: SalesChannelDatum): string {
@@ -30,8 +31,42 @@ function buildChannelLabel(d: SalesChannelDatum): string {
 export default function SalesChannelChart({
   data = defaultData,
   title = "Sales Channel",
+  hidePercentagesOnMobileUntilTap = false,
 }: SalesChannelChartProps) {
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const query = window.matchMedia("(max-width: 767.98px)");
+    const update = () => setIsMobile(query.matches);
+
+    update();
+
+    if (typeof query.addEventListener === "function") {
+      query.addEventListener("change", update);
+      return () => query.removeEventListener("change", update);
+    }
+
+    query.addListener(update);
+    return () => query.removeListener(update);
+  }, []);
+
+  const hidePercentages = hidePercentagesOnMobileUntilTap && isMobile;
   const labels = useMemo(() => data.map(buildChannelLabel), [data]);
+  const totalValue = useMemo(
+    () => data.reduce((sum, item) => sum + item.value, 0),
+    [data],
+  );
+  const legendItems = useMemo(
+    () =>
+      data.map((item, idx) => ({
+        color: item.color,
+        label: labels[idx],
+        percent: totalValue > 0 ? (item.value / totalValue) * 100 : 0,
+      })),
+    [data, labels, totalValue],
+  );
 
   const chartOptions = useMemo(
     () => ({
@@ -43,11 +78,10 @@ export default function SalesChannelChart({
       colors: data.map((d) => d.color),
       labels,
       legend: {
-        position: "bottom",
-        labels: { colors: "#6e829f" },
+        show: false,
       },
       dataLabels: {
-        enabled: true,
+        enabled: !hidePercentages,
         style: {
           fontSize: "12px",
           fontWeight: 500,
@@ -67,12 +101,12 @@ export default function SalesChannelChart({
                 color: "#6e829f",
               },
               value: {
-                show: true,
+                show: !hidePercentages,
                 color: "#fff",
                 formatter: (val: number) => `${val}%`,
               },
               total: {
-                show: true,
+                show: !hidePercentages,
                 label: "Total",
                 color: "#6e829f",
                 formatter: () => "100%",
@@ -88,12 +122,28 @@ export default function SalesChannelChart({
       },
       tooltip: {
         theme: "dark",
+        y: {
+          formatter: (_val: number, ctx: any) => {
+            const totals = ctx?.w?.globals?.seriesTotals ?? [];
+            const current = totals?.[ctx?.seriesIndex] ?? 0;
+            const total = totals.reduce(
+              (sum: number, n: number) => sum + (Number.isFinite(n) ? n : 0),
+              0,
+            );
+            const pct = total > 0 ? (current / total) * 100 : 0;
+            return `${pct.toFixed(1)}%`;
+          },
+        },
       },
     }),
-    [data, labels],
+    [data, hidePercentages, labels],
   );
 
   const chartSeries = useMemo(() => data.map((d) => d.value), [data]);
+  const chartHeight = useMemo(() => {
+    if (!isMobile) return 250;
+    return 220;
+  }, [isMobile]);
 
   return (
     <Card className="custom-card">
@@ -106,9 +156,90 @@ export default function SalesChannelChart({
           chartSeries={chartSeries}
           type="donut"
           width="100%"
-          height={280}
+          height={chartHeight}
         />
+
+        <div
+          className="sales-channel-legend"
+          role="list"
+          aria-label={`${title} legend`}
+        >
+          {legendItems.map((item) => (
+            <div
+              key={item.label}
+              className="sales-channel-legend__item"
+              role="listitem"
+              title={item.label}
+            >
+              <span
+                className="sales-channel-legend__dot"
+                style={{ backgroundColor: item.color }}
+                aria-hidden="true"
+              />
+              <span className="sales-channel-legend__text">{item.label}</span>
+              {!isMobile ? (
+                <span className="sales-channel-legend__pct">
+                  {item.percent.toFixed(0)}%
+                </span>
+              ) : null}
+            </div>
+          ))}
+        </div>
       </Card.Body>
+
+      <style jsx>{`
+        .sales-channel-legend {
+          display: grid;
+          gap: 0.7rem 1rem;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          margin-top: 0.45rem;
+        }
+
+        .sales-channel-legend__item {
+          align-items: center;
+          display: flex;
+          gap: 0.5rem;
+          min-width: 0;
+        }
+
+        .sales-channel-legend__dot {
+          border-radius: 999px;
+          flex: 0 0 12px;
+          height: 12px;
+          width: 12px;
+        }
+
+        .sales-channel-legend__text {
+          color: #e9eff7;
+          font-size: 0.8rem;
+          font-weight: 600;
+          letter-spacing: 0;
+          line-height: 1.1rem;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .sales-channel-legend__pct {
+          color: #8ca2bd;
+          flex: 0 0 auto;
+          font-size: 0.75rem;
+          font-weight: 500;
+          margin-left: auto;
+        }
+
+        @media (max-width: 575.98px) {
+          .sales-channel-legend {
+            gap: 0.62rem 0.9rem;
+            margin-top: 0.35rem;
+          }
+
+          .sales-channel-legend__text {
+            font-size: 0.78rem;
+            line-height: 1.06rem;
+          }
+        }
+      `}</style>
     </Card>
   );
 }

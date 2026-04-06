@@ -8,7 +8,71 @@ import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
 const AnalyticsHome = () => {
   const { checking, accessibleBrands, capabilities } = useRequireAuth();
-  if (checking) return null;
+
+  const renderLoadingSkeleton = () => (
+    <Fragment>
+      <div className="mb-4">
+        <div className="mb-3 placeholder-glow">
+          <span className="placeholder col-3 mb-2 d-block" />
+          <span className="placeholder col-5 d-block" />
+        </div>
+        <Row>
+          {Array.from({ length: 6 }).map((_, index) => (
+            <Col
+              key={`analytics-skeleton-${index}`}
+              xl={4}
+              lg={6}
+              className="mb-3"
+            >
+              <Card className="custom-card h-100">
+                <Card.Body>
+                  <div className="placeholder-glow mb-3">
+                    <span className="placeholder col-8 d-block mb-2" />
+                    <span className="placeholder col-10 d-block mb-2" />
+                    <span className="placeholder col-6 d-block" />
+                  </div>
+                  <div className="placeholder-glow mt-3">
+                    <span
+                      className="placeholder col-4 d-inline-block"
+                      style={{ minHeight: "32px", borderRadius: "0.5rem" }}
+                    />
+                  </div>
+                </Card.Body>
+              </Card>
+            </Col>
+          ))}
+        </Row>
+      </div>
+
+      <div className="mb-4">
+        <div className="mb-3 placeholder-glow">
+          <span className="placeholder col-2 mb-2 d-block" />
+          <span className="placeholder col-4 d-block" />
+        </div>
+        <Row>
+          {Array.from({ length: 2 }).map((_, index) => (
+            <Col key={`plum-skeleton-${index}`} xl={4} lg={6} className="mb-3">
+              <Card className="custom-card h-100">
+                <Card.Body>
+                  <div className="placeholder-glow mb-3">
+                    <span className="placeholder col-7 d-block mb-2" />
+                    <span className="placeholder col-10 d-block mb-2" />
+                    <span className="placeholder col-5 d-block" />
+                  </div>
+                  <div className="placeholder-glow mt-3">
+                    <span
+                      className="placeholder col-4 d-inline-block"
+                      style={{ minHeight: "32px", borderRadius: "0.5rem" }}
+                    />
+                  </div>
+                </Card.Body>
+              </Card>
+            </Col>
+          ))}
+        </Row>
+      </div>
+    </Fragment>
+  );
 
   const visibleAnalytics = ANALYTICS_REGISTRY.filter((entry) => {
     if (
@@ -88,18 +152,24 @@ const AnalyticsHome = () => {
         <div></div>
       </div>
 
-      {renderSection(
-        "Analytics",
-        "Dashboards and KPI reporting.",
-        analyticsItems,
-      )}
-      {renderSection(
-        "Plum Admin Tools",
-        "Rusty Plum reporting and ingestion controls.",
-        plumAdminItems,
-      )}
+      {checking ? renderLoadingSkeleton() : null}
 
-      {visibleAnalytics.length === 0 ? (
+      {!checking
+        ? renderSection(
+            "Analytics",
+            "Dashboards and KPI reporting.",
+            analyticsItems,
+          )
+        : null}
+      {!checking
+        ? renderSection(
+            "Plum Admin Tools",
+            "Rusty Plum reporting and ingestion controls.",
+            plumAdminItems,
+          )
+        : null}
+
+      {!checking && visibleAnalytics.length === 0 ? (
         <Row>
           <Col xl={12}>
             <Card className="custom-card">
