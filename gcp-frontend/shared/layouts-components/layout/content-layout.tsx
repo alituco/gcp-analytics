@@ -1,5 +1,6 @@
 import Footer from "@/shared/layouts-components/footer/footer";
 import Header from "@/shared/layouts-components/header/header";
+import MobileBottomNav from "@/shared/layouts-components/mobile-bottom-nav/mobile-bottom-nav";
 import Sidebar from "@/shared/layouts-components/sidebar/sidebar";
 import dynamic from "next/dynamic";
 import React from "react";
@@ -29,6 +30,7 @@ const ContentLayout = ({ children }: any) => {
             <div className="container-fluid">{children}</div>
           </div>
           <Footer />
+          <MobileBottomNav />
         </div>
         <Backtotop />
       </Provider>

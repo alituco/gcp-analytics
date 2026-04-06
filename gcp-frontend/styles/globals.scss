@@ -371,6 +371,10 @@
   width: 100%;
 }
 
+.mobile-app-nav {
+  display: none;
+}
+
 .franchisee-scorecard {
   position: relative;
 }
@@ -1200,5 +1204,115 @@
   .franchisee-scorecard-v2__compare-store-value,
   .franchisee-scorecard-v2__compare-right > div:last-child {
     font-size: 1.6rem;
+  }
+}
+
+@media (max-width: 991.98px) {
+  .app-sidebar {
+    display: none !important;
+  }
+
+  .sidemenu-toggle {
+    display: none !important;
+  }
+
+  .main-content.app-content {
+    margin-inline-start: 0 !important;
+    padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .mobile-app-nav {
+    align-items: center;
+    background-color: var(--header-bg);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    bottom: 0;
+    display: flex;
+    inset-inline: 0;
+    justify-content: space-between;
+    min-height: 64px;
+    padding: 0 8px env(safe-area-inset-bottom, 0px);
+    position: fixed;
+    z-index: 108;
+  }
+
+  .mobile-app-nav__item {
+    align-items: center;
+    border-radius: 10px;
+    color: var(--menu-prime-color);
+    display: inline-flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 0.2rem;
+    justify-content: center;
+    min-height: 56px;
+    padding: 0.25rem 0.2rem;
+    text-decoration: none;
+    transition: color 0.2s ease;
+  }
+
+  .mobile-app-nav__icon-shell {
+    align-items: center;
+    display: inline-flex;
+    height: 28px;
+    justify-content: center;
+    width: 40px;
+  }
+
+  .mobile-app-nav__icon-wrap {
+    align-items: center;
+    border-radius: 999px;
+    color: #7f8fa3;
+    display: inline-flex;
+    font-size: 1.15rem;
+    height: 20px;
+    justify-content: center;
+    line-height: 1;
+    width: 20px;
+  }
+
+  .mobile-app-nav__icon-wrap i {
+    line-height: 1;
+  }
+
+  .mobile-app-nav__label {
+    color: #7f8fa3;
+    font-size: 0.69rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    line-height: 1.1;
+    text-align: center;
+  }
+
+  .mobile-app-nav__item.is-active {
+    color: rgb(var(--primary-rgb));
+  }
+
+  .mobile-app-nav__item.is-active .mobile-app-nav__icon-wrap {
+    background-color: rgba(var(--primary-rgb), 0.18);
+    color: rgb(var(--primary-rgb));
+    height: 28px;
+    width: 28px;
+  }
+
+  .mobile-app-nav__item.is-active .mobile-app-nav__label {
+    color: rgb(var(--primary-rgb));
+    font-weight: 600;
+  }
+
+  .mobile-app-nav__item:hover,
+  .mobile-app-nav__item:focus-visible {
+    color: var(--default-text-color);
+    outline: none;
+  }
+
+  .mobile-app-nav__item:hover .mobile-app-nav__icon-wrap,
+  .mobile-app-nav__item:focus-visible .mobile-app-nav__icon-wrap {
+    color: var(--default-text-color);
+  }
+
+  .mobile-app-nav__item:hover .mobile-app-nav__label,
+  .mobile-app-nav__item:focus-visible .mobile-app-nav__label {
+    color: var(--default-text-color);
   }
 }

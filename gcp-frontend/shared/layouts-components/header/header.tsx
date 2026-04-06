@@ -923,9 +923,8 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
               Navigate="#!"
               Customtoggleclass="header-link no-caret"
               Id="mainHeaderProfile"
-              Imagetag={true}
-              Imageclass="d-flex align-items-center avatar avatar-sm"
-              Imagesrc={`${process.env.NODE_ENV === "production" ? basePath : ""}/assets/images/faces/15.jpg`}
+              Icon={true}
+              IconClass="ri-user-3-line header-link-icon"
               Menuclass="main-header-dropdown pt-0 overflow-hidden header-profile-dropdown dropdown-menu-end"
               Menulabel="mainHeaderProfile"
             >
