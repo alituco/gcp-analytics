@@ -856,10 +856,10 @@ export const Reset = (actionfunction: any) => {
     ...theme,
     lang: "en",
     dir: "ltr",
-    dataThemeMode: "light",
+    dataThemeMode: "robinhood",
     dataMenuStyles: "dark",
     dataNavLayout: "vertical",
-    dataHeaderStyles: "light",
+    dataHeaderStyles: "dark",
     dataVerticalStyle: "overlay",
     toggled: "",
     dataNavStyle: "",
@@ -898,9 +898,9 @@ export const Reset1 = (actionfunction: any) => {
     ...theme,
     lang: "en",
     dir: "ltr",
-    dataThemeMode: "light",
+    dataThemeMode: "robinhood",
     dataNavLayout: "horizontal",
-    dataHeaderStyles: "light",
+    dataHeaderStyles: "dark",
     dataVerticalStyle: "overlay",
     toggled: "",
     colorPrimaryRgb: "",
@@ -918,13 +918,12 @@ export const Reset1 = (actionfunction: any) => {
 };
 
 export const LocalStorageBackup = (actionfunction: any) => {
-  if (localStorage.xintrarobinhoodtheme) {
-    Robinhood(actionfunction);
-  } else if (localStorage.xintradarktheme) {
-    Dark(actionfunction);
-  } else if (localStorage.xintralighttheme) {
-    Light(actionfunction);
-  }
+  // Always default to Robinhood on app startup.
+  // This intentionally overrides previously stored light/dark theme keys.
+  localStorage.setItem("xintrarobinhoodtheme", "robinhood");
+  localStorage.removeItem("xintralighttheme");
+  localStorage.removeItem("xintradarktheme");
+  Robinhood(actionfunction);
   localStorage.xintrartl ? Rtl(actionfunction) : "";
   localStorage.xintraregular ? Regular(actionfunction) : "";
   localStorage.xintraclassic ? Classic(actionfunction) : "";

@@ -129,7 +129,7 @@ export default function AccountPage() {
   const selectedBrandLabel = selectedBrand ? getBrandName(selectedBrand) : null;
 
   const selectedTheme =
-    themeMode === "robinhood" || themeMode === "dark" ? themeMode : "light";
+    themeMode === "robinhood" || themeMode === "dark" ? themeMode : "robinhood";
 
   const handleSwitchBrand = async () => {
     setLoadingSwitchBrand(true);

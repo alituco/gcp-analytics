@@ -3,6 +3,7 @@ import Header from "@/shared/layouts-components/header/header";
 import MobileBottomNav from "@/shared/layouts-components/mobile-bottom-nav/mobile-bottom-nav";
 import Sidebar from "@/shared/layouts-components/sidebar/sidebar";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import React from "react";
 import Backtotop from "@/shared/layouts-components/backtotop/backtotop";
 import Loader from "@/shared/layouts-components/loader/loader";
@@ -28,12 +29,16 @@ const ContentLayout = ({ children }: any) => {
           <Sidebar />
           <div className="main-content app-content">
             <div className="container-fluid">
-              <div className="mobile-global-brand-header" aria-hidden="true">
+              <Link
+                href="/app/analytics"
+                className="mobile-global-brand-header"
+                aria-label="Go to Analytics Home"
+              >
                 <span className="mobile-global-brand-header__badge">G</span>
                 <span className="mobile-global-brand-header__wordmark">
                   Gala Capital Partners
                 </span>
-              </div>
+              </Link>
               {children}
             </div>
           </div>

@@ -20,10 +20,12 @@ const Switcher = ({ local_varaiable, ThemeChanger }: any) => {
   useEffect(() => {
     ThemeChanger({
       ...local_varaiable,
+      dataThemeMode: "robinhood",
       dir: "ltr",
       dataNavLayout: "vertical",
       dataMenuStyles: "dark",
-      dataHeaderStyle: "light",
+      dataHeaderStyles: "dark",
+      dataHeaderStyle: "dark",
       dataToggled: "",
     });
   }, []);

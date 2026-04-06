@@ -572,7 +572,15 @@
 }
 
 .mobile-global-brand-header {
+  color: inherit;
   display: none;
+  text-decoration: none;
+}
+
+.mobile-global-brand-header:hover,
+.mobile-global-brand-header:focus-visible {
+  color: inherit;
+  text-decoration: none;
 }
 
 .franchisee-scorecard {
@@ -1141,6 +1149,161 @@
   margin-top: 0.2rem;
 }
 
+.franchisee-scorecard-v2__insights-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 1rem;
+}
+
+.franchisee-scorecard-v2__insight-card {
+  background-color: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 16px;
+  padding: 21px 21px 16px;
+}
+
+.franchisee-scorecard-v2__insight-title {
+  align-items: center;
+  color: #6b7b8d;
+  display: inline-flex;
+  font-size: 14px;
+  font-weight: 400;
+  gap: 8px;
+  line-height: 20px;
+}
+
+.franchisee-scorecard-v2__insight-dot {
+  background-color: #5ac8fa;
+  border-radius: 999px;
+  display: inline-block;
+  flex: 0 0 auto;
+  height: 6px;
+  width: 6px;
+}
+
+.franchisee-scorecard-v2__insight-card--comp .franchisee-scorecard-v2__insight-dot {
+  background-color: var(--sc-positive);
+}
+
+.franchisee-scorecard-v2__insight-top {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 12px;
+  min-height: 34px;
+}
+
+.franchisee-scorecard-v2__insight-top > div:first-child {
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: 400;
+  letter-spacing: -0.6px;
+  line-height: 32px;
+}
+
+.franchisee-scorecard-v2__insight-badge {
+  background-color: rgba(0, 220, 90, 0.1);
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.franchisee-scorecard-v2__insight-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.franchisee-scorecard-v2__insight-row {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 48px minmax(0, 1fr);
+}
+
+.franchisee-scorecard-v2__insight-row-label {
+  color: #9cb0cb;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.franchisee-scorecard-v2__insight-track {
+  background-color: rgba(79, 96, 120, 0.28);
+  border-radius: 4px;
+  height: 24px;
+  overflow: hidden;
+  position: relative;
+}
+
+.franchisee-scorecard-v2__insight-fill {
+  border-radius: 4px;
+  height: 100%;
+  left: 0;
+  min-width: 0;
+  position: absolute;
+  top: 0;
+  transition: width 180ms ease-in-out;
+  z-index: 1;
+}
+
+.franchisee-scorecard-v2__insight-fill--you.franchisee-scorecard-v2__tone--positive {
+  background-color: rgba(0, 220, 90, 0.7);
+}
+
+.franchisee-scorecard-v2__insight-fill--you.franchisee-scorecard-v2__tone--negative {
+  background-color: rgba(255, 82, 82, 0.95);
+}
+
+.franchisee-scorecard-v2__insight-fill--you.franchisee-scorecard-v2__tone--neutral {
+  background-color: rgba(90, 200, 250, 0.7);
+}
+
+.franchisee-scorecard-v2__insight-fill--you.franchisee-scorecard-v2__tone--muted {
+  background-color: #5f7188;
+}
+
+.franchisee-scorecard-v2__insight-fill--sales-you {
+  background-color: rgba(90, 200, 250, 0.7);
+}
+
+.franchisee-scorecard-v2__insight-fill--peer {
+  background-color: rgba(139, 154, 175, 0.45);
+}
+
+.franchisee-scorecard-v2__insight-row-value {
+  color: #ffffff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  line-height: 16px;
+  position: absolute;
+  right: 8px;
+  text-align: right;
+  top: 4px;
+  z-index: 2;
+}
+
+.franchisee-scorecard-v2__insight-row-value--peer {
+  color: #6b7b8d;
+}
+
+.franchisee-scorecard-v2__insight-badge.franchisee-scorecard-v2__tone--negative {
+  background-color: rgba(255, 82, 82, 0.1);
+}
+
+.franchisee-scorecard-v2__insight-badge.franchisee-scorecard-v2__tone--neutral,
+.franchisee-scorecard-v2__insight-badge.franchisee-scorecard-v2__tone--muted {
+  background-color: rgba(90, 200, 250, 0.1);
+}
+
 .franchisee-scorecard-v2__all-periods {
   margin-top: 2rem;
 }
@@ -1338,6 +1501,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .franchisee-scorecard-v2__insights-grid {
+    grid-template-columns: 1fr;
+  }
+
   .franchisee-scorecard-v2__bottom-grid {
     grid-template-columns: 1fr;
   }
@@ -1400,6 +1567,33 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     padding: 1.05rem 0;
     row-gap: 0.9rem;
+  }
+
+  .franchisee-scorecard-v2__insight-card {
+    padding: 0.88rem 0.85rem 0.82rem;
+  }
+
+  .franchisee-scorecard-v2__insight-title {
+    font-size: 0.84rem;
+  }
+
+  .franchisee-scorecard-v2__insight-top > div:first-child {
+    font-size: 1.6rem;
+  }
+
+  .franchisee-scorecard-v2__insight-badge {
+    font-size: 0.72rem;
+    padding: 3px 9px;
+  }
+
+  .franchisee-scorecard-v2__insight-row {
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 0.48rem;
+  }
+
+  .franchisee-scorecard-v2__insight-row-label,
+  .franchisee-scorecard-v2__insight-row-value {
+    font-size: 0.7rem;
   }
 
   .franchisee-scorecard-v2__metric-label {

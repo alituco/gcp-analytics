@@ -180,7 +180,6 @@ type LaborDisplayRow = {
   storeKey: string;
   storeName: string;
   noData: boolean;
-  source: string;
   laborHours: number | null;
   laborCost: number | null;
   laborPctNetSales: number | null;
@@ -278,7 +277,7 @@ export default function RustyPlumLaborDashboard() {
             byAccessibleKey.get(storeKey) ||
             `Store ${storeKey}`,
           noData,
-          source: row.source ?? "plum_pos",
+
           laborHours: parseNum(row.labor_hours),
           laborCost: parseNum(row.labor_cost),
           laborPctNetSales: parseNum(row.labor_pct_net_sales),
@@ -830,7 +829,6 @@ export default function RustyPlumLaborDashboard() {
                     <th>Labor % Net Sales</th>
                     <th>Guest / Labor Hr</th>
                     <th>Orders / Labor Hr</th>
-                    <th>Source</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -847,7 +845,6 @@ export default function RustyPlumLaborDashboard() {
                       <td>{formatNum(row.laborPctNetSales, 2)}%</td>
                       <td>{formatNum(row.guestPerLaborHour, 2)}</td>
                       <td>{formatNum(row.ordersPerLaborHour, 2)}</td>
-                      <td>{row.source}</td>
                     </tr>
                   ))}
                   {filteredRows.length === 0 ? (

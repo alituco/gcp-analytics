@@ -55,6 +55,12 @@ function formatPctPoints(value: number | null): string {
   return `${sign}${value.toFixed(1)} pts`;
 }
 
+function formatSignedPct(value: number | null): string {
+  if (value === null) return "N/A";
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value.toFixed(1)}%`;
+}
+
 function formatCurrency(value: number | null): string {
   if (value === null) return "N/A";
   return new Intl.NumberFormat("en-US", {
@@ -103,6 +109,60 @@ function toneFromCurrencyDelta(
 
 function toneClass(tone: Tone): string {
   return `franchisee-scorecard-v2__tone--${tone}`;
+}
+
+function relativeBarWidths(
+  first: number | null,
+  second: number | null,
+): { first: number; second: number } {
+  const firstAbs = Math.abs(first ?? 0);
+  const secondAbs = Math.abs(second ?? 0);
+  const maxAbs = Math.max(firstAbs, secondAbs);
+  if (maxAbs <= 0) return { first: 0, second: 0 };
+
+  const widthFor = (value: number | null): number => {
+    if (value === null) return 0;
+    return Math.max(0, Math.min(100, (Math.abs(value) / maxAbs) * 100));
+  };
+
+  return {
+    first: widthFor(first),
+    second: widthFor(second),
+  };
+}
+
+function compDeltaBadgeText(deltaPctPoints: number | null): string {
+  if (deltaPctPoints === null) return "No peer delta";
+  if (deltaPctPoints === 0) return "0.0 pts in line";
+  const sign = deltaPctPoints > 0 ? "+" : "-";
+  const direction = deltaPctPoints > 0 ? "ahead" : "behind";
+  return `${sign}${Math.abs(deltaPctPoints).toFixed(1)} pts ${direction}`;
+}
+
+function netSalesDeltaPctVsPeers(
+  storeNetSales: number | null,
+  peerAvgNetSales: number | null,
+): number | null {
+  if (
+    storeNetSales === null ||
+    peerAvgNetSales === null ||
+    peerAvgNetSales === 0
+  ) {
+    return null;
+  }
+  const pct =
+    ((storeNetSales - peerAvgNetSales) / Math.abs(peerAvgNetSales)) * 100;
+  return Math.round(pct * 10) / 10;
+}
+
+function netSalesDeltaBadgeText(
+  storeNetSales: number | null,
+  peerAvgNetSales: number | null,
+): string {
+  const pct = netSalesDeltaPctVsPeers(storeNetSales, peerAvgNetSales);
+  if (pct === null) return "No peer delta";
+  const sign = pct > 0 ? "+" : "";
+  return `${sign}${pct.toFixed(1)}% vs peers`;
 }
 
 function statusMeta(status: ScorecardStatus): {
@@ -385,6 +445,27 @@ export default function FranchiseeScorecardDashboard() {
   const peerContext = scorecard
     ? buildPeerContext(scorecard, selectedPeerType)
     : { title: "", detail: "" };
+  const compDeltaTone = toneFromNumber(overview?.deltaPctPoints ?? null);
+  const compDeltaText = compDeltaBadgeText(overview?.deltaPctPoints ?? null);
+  const compDeltaArrow =
+    compDeltaTone === "positive"
+      ? "↗"
+      : compDeltaTone === "negative"
+        ? "↘"
+        : "—";
+
+  const compBars = relativeBarWidths(
+    overview?.storeCompPct ?? null,
+    overview?.peerAvgCompPct ?? null,
+  );
+  const netSalesBars = relativeBarWidths(
+    overview?.storeNetSales ?? null,
+    overview?.peerAvgNetSales ?? null,
+  );
+  const netSalesPeerDeltaPct = netSalesDeltaPctVsPeers(
+    overview?.storeNetSales ?? null,
+    overview?.peerAvgNetSales ?? null,
+  );
 
   return (
     <Fragment>
@@ -449,9 +530,15 @@ export default function FranchiseeScorecardDashboard() {
                 {formatPct(overview.storeCompPct)}
               </div>
               <div className="franchisee-scorecard-v2__hero-caption">
-                <span className="franchisee-scorecard-v2__hero-arrow">↗</span>{" "}
-                {formatPctPoints(overview.deltaPctPoints)} vs peer avg of{" "}
-                {formatPct(overview.peerAvgCompPct)}
+                <span
+                  className={`franchisee-scorecard-v2__hero-arrow ${toneClass(compDeltaTone)}`}
+                >
+                  {compDeltaArrow}
+                </span>{" "}
+                <span className={toneClass(compDeltaTone)}>
+                  {formatPctPoints(overview.deltaPctPoints)}
+                </span>{" "}
+                vs peer avg of {formatPct(overview.peerAvgCompPct)}
               </div>
             </div>
 
@@ -587,6 +674,117 @@ export default function FranchiseeScorecardDashboard() {
                   {formatCurrency(overview.peerAvgInvoiceSpend)}
                 </div>
               </div>
+            </div>
+
+            <div className="franchisee-scorecard-v2__insights-grid">
+              <section className="franchisee-scorecard-v2__insight-card franchisee-scorecard-v2__insight-card--comp">
+                <div className="franchisee-scorecard-v2__insight-title">
+                  <span className="franchisee-scorecard-v2__insight-dot"></span>
+                  Comp Growth vs Peers
+                </div>
+
+                <div className="franchisee-scorecard-v2__insight-top">
+                  <div
+                    className={toneClass(toneFromNumber(overview.storeCompPct))}
+                  >
+                    {formatPct(overview.storeCompPct)}
+                  </div>
+                  <span
+                    className={`franchisee-scorecard-v2__insight-badge ${toneClass(
+                      toneFromNumber(overview.deltaPctPoints),
+                    )}`}
+                  >
+                    {compDeltaText}
+                  </span>
+                </div>
+
+                <div className="franchisee-scorecard-v2__insight-bars">
+                  <div className="franchisee-scorecard-v2__insight-row franchisee-scorecard-v2__insight-row--pct">
+                    <span className="franchisee-scorecard-v2__insight-row-label">
+                      You
+                    </span>
+                    <div className="franchisee-scorecard-v2__insight-track">
+                      <div
+                        className={`franchisee-scorecard-v2__insight-fill franchisee-scorecard-v2__insight-fill--you ${toneClass(
+                          toneFromNumber(overview.storeCompPct),
+                        )}`}
+                        style={{ width: `${compBars.first}%` }}
+                      />
+                      <span className="franchisee-scorecard-v2__insight-row-value">
+                        {formatSignedPct(overview.storeCompPct)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="franchisee-scorecard-v2__insight-row franchisee-scorecard-v2__insight-row--pct">
+                    <span className="franchisee-scorecard-v2__insight-row-label">
+                      Peers
+                    </span>
+                    <div className="franchisee-scorecard-v2__insight-track">
+                      <div
+                        className="franchisee-scorecard-v2__insight-fill franchisee-scorecard-v2__insight-fill--peer"
+                        style={{ width: `${compBars.second}%` }}
+                      />
+                      <span className="franchisee-scorecard-v2__insight-row-value franchisee-scorecard-v2__insight-row-value--peer">
+                        {formatSignedPct(overview.peerAvgCompPct)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section className="franchisee-scorecard-v2__insight-card franchisee-scorecard-v2__insight-card--sales">
+                <div className="franchisee-scorecard-v2__insight-title">
+                  <span className="franchisee-scorecard-v2__insight-dot"></span>
+                  Net Sales vs Peers
+                </div>
+
+                <div className="franchisee-scorecard-v2__insight-top">
+                  <div>{formatCurrency(overview.storeNetSales)}</div>
+                  <span
+                    className={`franchisee-scorecard-v2__insight-badge ${toneClass(
+                      toneFromNumber(netSalesPeerDeltaPct),
+                    )}`}
+                  >
+                    {netSalesDeltaBadgeText(
+                      overview.storeNetSales,
+                      overview.peerAvgNetSales,
+                    )}
+                  </span>
+                </div>
+
+                <div className="franchisee-scorecard-v2__insight-bars">
+                  <div className="franchisee-scorecard-v2__insight-row franchisee-scorecard-v2__insight-row--currency">
+                    <span className="franchisee-scorecard-v2__insight-row-label">
+                      You
+                    </span>
+                    <div className="franchisee-scorecard-v2__insight-track">
+                      <div
+                        className="franchisee-scorecard-v2__insight-fill franchisee-scorecard-v2__insight-fill--sales-you"
+                        style={{ width: `${netSalesBars.first}%` }}
+                      />
+                      <span className="franchisee-scorecard-v2__insight-row-value franchisee-scorecard-v2__insight-row-value--currency">
+                        {formatCurrency(overview.storeNetSales)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="franchisee-scorecard-v2__insight-row franchisee-scorecard-v2__insight-row--currency">
+                    <span className="franchisee-scorecard-v2__insight-row-label">
+                      Peers
+                    </span>
+                    <div className="franchisee-scorecard-v2__insight-track">
+                      <div
+                        className="franchisee-scorecard-v2__insight-fill franchisee-scorecard-v2__insight-fill--peer"
+                        style={{ width: `${netSalesBars.second}%` }}
+                      />
+                      <span className="franchisee-scorecard-v2__insight-row-value franchisee-scorecard-v2__insight-row-value--currency franchisee-scorecard-v2__insight-row-value--peer">
+                        {formatCurrency(overview.peerAvgNetSales)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </section>
             </div>
 
             <section className="franchisee-scorecard-v2__all-periods">
