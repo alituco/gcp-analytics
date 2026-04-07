@@ -456,7 +456,19 @@ function fmtDollar(v: number): string {
 function fmtPct(v: number): string {
   if (v === 0) return "—";
   const sign = v > 0 ? "+" : "";
-  return `${sign}${v.toFixed(1)}%`;
+  const abs = Math.abs(v);
+
+  // Default to 1 decimal, but for very small non-zero values use enough
+  // decimals to surface at least one non-zero digit.
+  let decimals = 1;
+  if (abs < 0.1) {
+    decimals = 2;
+    while (decimals < 4 && Number(v.toFixed(decimals)) === 0) {
+      decimals += 1;
+    }
+  }
+
+  return `${sign}${v.toFixed(decimals)}%`;
 }
 
 function formatDate(ymd: string): string {
