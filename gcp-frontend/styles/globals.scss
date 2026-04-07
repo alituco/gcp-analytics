@@ -19,6 +19,13 @@
 @import "@simonwep/pickr/dist/themes/nano.min.css";
 @import "flatpickr/dist/flatpickr.css";
 
+html,
+body {
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-font-smoothing: antialiased;
+  font-synthesis: none;
+}
+
 .react-dual-listbox .rdl-icon.rdl-icon-move-to-selected:before,
 .rdl-icon-move-to-available:before,
 .rdl-icon-move-all-to-available:before {
@@ -206,6 +213,7 @@
   --form-control-bg: #1a2230;
   --light-rgb: 26, 34, 48;
   --dark-rgb: 236, 245, 255;
+  color-scheme: dark;
 }
 
 [data-theme-variant="robinhood"] body {
@@ -481,7 +489,7 @@ html[data-theme-variant="robinhood"] .page {
   display: inline-flex;
   font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif;
   font-size: 1.2rem;
-  font-weight: 650;
+  font-weight: 500;
   justify-content: center;
   letter-spacing: 0.02em;
   line-height: 1.2;

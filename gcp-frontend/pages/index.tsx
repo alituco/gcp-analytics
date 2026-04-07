@@ -99,6 +99,16 @@ const Page = () => {
     };
   }, [DAILY_SALES_ROUTE, router]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    document.documentElement.classList.add("gcp-login-html");
+    document.body.classList.add("gcp-login-body");
+    return () => {
+      document.documentElement.classList.remove("gcp-login-html");
+      document.body.classList.remove("gcp-login-body");
+    };
+  }, []);
+
   async function loginWithBackend(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
@@ -283,6 +293,17 @@ const Page = () => {
       </main>
 
       <style jsx>{`
+        :global(html.gcp-login-html),
+        :global(body.gcp-login-body),
+        :global(body.gcp-login-body #__next) {
+          background-color: #0a0e12;
+          min-height: 100%;
+        }
+
+        :global(body.gcp-login-body) {
+          overscroll-behavior-y: none;
+        }
+
         .gcp-login-page {
           align-items: center;
           background:
@@ -299,6 +320,18 @@ const Page = () => {
           overflow-x: hidden;
           padding: clamp(1rem, 2.5vw, 1.7rem);
           width: 100%;
+        }
+
+        @supports (height: 100dvh) {
+          .gcp-login-page {
+            min-height: 100dvh;
+          }
+        }
+
+        @supports (-webkit-touch-callout: none) {
+          .gcp-login-page {
+            min-height: -webkit-fill-available;
+          }
         }
 
         .gcp-login-canvas {

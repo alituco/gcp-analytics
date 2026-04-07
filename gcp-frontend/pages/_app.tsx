@@ -2,6 +2,14 @@ import "../styles/globals.scss";
 import ContentLayout from "@/shared/layouts-components/layout/content-layout";
 import Authenticationlayout from "@/shared/layouts-components/layout/authentication-layout";
 import Head from "next/head";
+import { Poppins } from "next/font/google";
+
+const appFont = Poppins({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700"],
+  display: "swap",
+  fallback: ["Segoe UI", "Helvetica Neue", "Arial", "sans-serif"],
+});
 
 const layouts: any = {
   ContentLayout: ContentLayout,
@@ -20,9 +28,11 @@ function MyApp({ Component, pageProps }: any) {
           content="width=device-width, initial-scale=1, viewport-fit=cover"
         />
       </Head>
-      <Layout>
-        <Component {...pageProps} />
-      </Layout>
+      <div className={appFont.className}>
+        <Layout>
+          <Component {...pageProps} />
+        </Layout>
+      </div>
     </>
   );
 }
