@@ -2,12 +2,17 @@ import { Router } from "express";
 
 import {
   getCogsItemsList,
+  getCogsMappingNotesList,
+  getCogsMappingReceiptExamples,
   getCogsMappingsList,
+  getCogsItemSummaryMetrics,
+  getCogsReceiptDetails,
   getCogsReviewCandidateQueue,
   getCogsStoreItemMetrics,
   getCogsStoreDayMetrics,
   getCogsUnmappedQueue,
   postCogsMappingsReset,
+  postCogsMappingNote,
   postCogsCost,
   postCogsMapping,
 } from "../controllers/cogs.controller";
@@ -27,7 +32,23 @@ cogsRoutes.get(
   getCogsReviewCandidateQueue,
 );
 cogsRoutes.get("/:brand/cogs/mappings", requireAuth, getCogsMappingsList);
+cogsRoutes.get(
+  "/:brand/cogs/mapping-notes",
+  requireAuth,
+  getCogsMappingNotesList,
+);
+cogsRoutes.get(
+  "/:brand/cogs/mapping-receipts",
+  requireAuth,
+  getCogsMappingReceiptExamples,
+);
+cogsRoutes.get(
+  "/:brand/cogs/receipt-details",
+  requireAuth,
+  getCogsReceiptDetails,
+);
 cogsRoutes.post("/:brand/cogs/mappings", requireAuth, postCogsMapping);
+cogsRoutes.post("/:brand/cogs/mapping-notes", requireAuth, postCogsMappingNote);
 cogsRoutes.post(
   "/:brand/cogs/mappings/reset",
   requireAuth,
@@ -39,4 +60,9 @@ cogsRoutes.get(
   "/:brand/cogs/store-items",
   requireAuth,
   getCogsStoreItemMetrics,
+);
+cogsRoutes.get(
+  "/:brand/cogs/item-summary",
+  requireAuth,
+  getCogsItemSummaryMetrics,
 );

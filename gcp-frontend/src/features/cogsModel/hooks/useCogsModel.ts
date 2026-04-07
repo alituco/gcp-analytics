@@ -6,6 +6,7 @@ import {
   createCogsCost,
   createCogsMapping,
   fetchAccessibleBrands,
+  fetchCogsItemSummary,
   fetchCogsItems,
   fetchCogsMappings,
   fetchCogsReviewCandidates,
@@ -16,6 +17,7 @@ import {
   type StoreOption,
 } from "../api/cogsModelApi";
 import type {
+  CogsItemSummary,
   CogsItemOption,
   CogsMappedReviewRow,
   CogsReviewCandidate,
@@ -46,18 +48,8 @@ function toYmdLocal(d: Date): string {
 }
 
 function defaultEndDateYmd(): string {
-  const now = new Date();
-  const local = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-    0,
-    0,
-    0,
-    0,
-  );
-  local.setDate(local.getDate() - 1);
-  return toYmdLocal(local);
+  const year = new Date().getFullYear();
+  return `${year}-02-28`;
 }
 
 function addDaysLocalYmd(ymd: string, deltaDays: number): string {
@@ -92,7 +84,7 @@ export function useCogsModel() {
   );
   const [startDate, setStartDate] = useState<string>(() => {
     const end = defaultEndDateYmd();
-    return addDaysLocalYmd(end, -29);
+    return addDaysLocalYmd(end, -27);
   });
   const [endDate, setEndDate] = useState<string>(() => defaultEndDateYmd());
   const [sourceSystem, setSourceSystem] = useState(DEFAULT_SOURCE_SYSTEM);
@@ -118,6 +110,13 @@ export function useCogsModel() {
   >([]);
   const [mappedRows, setMappedRows] = useState<CogsMappedReviewRow[]>([]);
   const [loadingMappedRows, setLoadingMappedRows] = useState(false);
+  const [selectedItemSummary, setSelectedItemSummary] =
+    useState<CogsItemSummary | null>(null);
+  const [loadingSelectedItemSummary, setLoadingSelectedItemSummary] =
+    useState(false);
+  const [selectedItemSummaryError, setSelectedItemSummaryError] = useState<
+    string | null
+  >(null);
 
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -384,6 +383,47 @@ export function useCogsModel() {
     void refreshMappedRows();
   }, [refreshMappedRows]);
 
+  const refreshSelectedItemSummary = useCallback(async () => {
+    if (!selectedBrandKey || !selectedCogsItemId) {
+      setSelectedItemSummary(null);
+      setSelectedItemSummaryError(null);
+      return;
+    }
+
+    try {
+      setLoadingSelectedItemSummary(true);
+      setSelectedItemSummaryError(null);
+      const payload = await fetchCogsItemSummary({
+        brandKey: selectedBrandKey,
+        startDate,
+        endDate,
+        sourceSystem,
+        cogsItemId: selectedCogsItemId,
+        storeIdNum: selectedStoreIdNum,
+      });
+      setSelectedItemSummary(payload.summary);
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Failed to load selected item summary";
+      setSelectedItemSummaryError(detail);
+    } finally {
+      setLoadingSelectedItemSummary(false);
+    }
+  }, [
+    selectedBrandKey,
+    selectedCogsItemId,
+    startDate,
+    endDate,
+    sourceSystem,
+    selectedStoreIdNum,
+  ]);
+
+  useEffect(() => {
+    void refreshSelectedItemSummary();
+  }, [refreshSelectedItemSummary]);
+
   const selectedStoreLabel = useMemo(() => {
     if (!selectedStoreIdNum) return "All accessible stores";
     return (
@@ -490,12 +530,13 @@ export function useCogsModel() {
             sourceSystem,
             itemId: row.itemId ?? undefined,
             buttonName: row.buttonName,
-            status: "rejected",
+            // Disapprove should move this back to the candidate queue.
+            status: "unmapped",
           },
         });
 
         setActionMessage(
-          `Disapproved ${row.buttonNameNorm} (${row.itemId ?? "no item id"}).`,
+          `Removed ${row.buttonNameNorm} (${row.itemId ?? "no item id"}) from current mappings.`,
         );
         await Promise.all([refreshData(), refreshMappedRows()]);
       } catch (error) {
@@ -621,6 +662,9 @@ export function useCogsModel() {
     reviewCandidates,
     mappedRows,
     loadingMappedRows,
+    selectedItemSummary,
+    loadingSelectedItemSummary,
+    selectedItemSummaryError,
     loadingData,
     dataError,
     costDraft,
@@ -640,6 +684,7 @@ export function useCogsModel() {
     onSelectBrand,
     refreshData,
     refreshMappedRows,
+    refreshSelectedItemSummary,
     onSelectStoreForItems,
     onApproveCandidate,
     onRejectCandidate,

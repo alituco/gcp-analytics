@@ -2,13 +2,18 @@ import type { Request, Response } from "express";
 
 import {
   getCogsItems,
+  getCogsMappingNotes,
+  getCogsMappingReceiptExamples as getCogsMappingReceiptExamplesService,
   getCogsMappingsForReview,
+  getCogsItemSummary,
+  getCogsReceiptDetail as getCogsReceiptDetailService,
   getCogsReviewCandidates,
   getCogsStoreItems,
   getCogsStoreDay,
   getCogsUnmappedItems,
   resetCogsMappings,
   saveCogsCostVersion,
+  saveCogsMappingNote,
   saveCogsMapping,
   CogsValidationError,
 } from "../services/cogs/cogs.service";
@@ -122,12 +127,14 @@ export async function getCogsUnmappedQueue(req: Request, res: Response) {
     if (!scoped) return;
 
     const limitRaw = parseOptionalNumber(req.query.limit);
+    const minNetSalesCentsRaw = parseOptionalNumber(req.query.minNetSalesCents);
     const result = await getCogsUnmappedItems({
       brandKey: scoped.brandKey,
       storeIdNums: scoped.storeIdNums,
       startDate: parseOptionalString(req.query.startDate),
       endDate: parseOptionalString(req.query.endDate),
       sourceSystem: parseOptionalString(req.query.sourceSystem),
+      minNetSalesCents: minNetSalesCentsRaw,
       limit: limitRaw,
     });
 
@@ -251,6 +258,173 @@ export async function getCogsMappingsList(req: Request, res: Response) {
       });
     }
     console.error("[cogs/mappings:list]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function getCogsMappingNotesList(req: Request, res: Response) {
+  try {
+    const scoped = await resolveBrandAndStoreScope(req, res);
+    if (!scoped) return;
+
+    const limitRaw = parseOptionalNumber(req.query.limit);
+    const result = await getCogsMappingNotes({
+      brandKey: scoped.brandKey,
+      sourceSystem: parseOptionalString(req.query.sourceSystem),
+      limit: limitRaw,
+    });
+
+    return res.status(200).json({
+      brand: result.brandKey,
+      sourceSystem: result.sourceSystem,
+      rows: result.rows,
+    });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/mapping-notes:list]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function postCogsMappingNote(req: Request, res: Response) {
+  try {
+    const scoped = await resolveBrandAndStoreScope(req, res);
+    if (!scoped) return;
+
+    const body = parseBody(req);
+    const saved = await saveCogsMappingNote({
+      brandKey: scoped.brandKey,
+      sourceSystem: parseOptionalString(body.sourceSystem),
+      itemId: parseOptionalString(body.itemId),
+      buttonName: String(body.buttonName ?? "").trim(),
+      note:
+        body.note === null || body.note === undefined ? "" : String(body.note),
+      updatedByUserId: scoped.authz.user.id,
+    });
+
+    return res.status(200).json({ ok: true, note: saved });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/mapping-notes:save]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function getCogsMappingReceiptExamples(
+  req: Request,
+  res: Response,
+) {
+  try {
+    const requestedStoreIds = parseStoreIds(req.query.storeIds);
+    const scoped = await resolveBrandAndStoreScope(req, res, requestedStoreIds);
+    if (!scoped) return;
+
+    const buttonName = parseOptionalString(req.query.buttonName);
+    if (!buttonName) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "buttonName query parameter is required",
+      });
+    }
+
+    const itemId = parseOptionalString(req.query.itemId);
+    const limitRaw = parseOptionalNumber(req.query.limit);
+    const offsetRaw = parseOptionalNumber(req.query.offset);
+    const result = await getCogsMappingReceiptExamplesService({
+      brandKey: scoped.brandKey,
+      storeIdNums: scoped.storeIdNums,
+      sourceSystem: parseOptionalString(req.query.sourceSystem),
+      startDate: parseRequiredYmd(req.query.startDate, "startDate"),
+      endDate: parseRequiredYmd(req.query.endDate, "endDate"),
+      itemId,
+      buttonName,
+      limit: limitRaw,
+      offset: offsetRaw,
+    });
+
+    return res.status(200).json({
+      brand: result.brandKey,
+      sourceSystem: result.sourceSystem,
+      startDate: result.startDate,
+      endDate: result.endDate,
+      itemId: result.itemId,
+      buttonNameNorm: result.buttonNameNorm,
+      storeIds: scoped.storeIdNums,
+      rows: result.rows,
+    });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/mapping-receipts]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function getCogsReceiptDetails(req: Request, res: Response) {
+  try {
+    const storeIdNum = parsePositiveInt(req.query.storeId);
+    if (!storeIdNum) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail:
+          "storeId query parameter is required and must be a positive integer",
+      });
+    }
+
+    const scoped = await resolveBrandAndStoreScope(req, res, [storeIdNum]);
+    if (!scoped) return;
+
+    const receiptKey = parseOptionalString(req.query.receiptKey);
+    if (!receiptKey) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "receiptKey query parameter is required",
+      });
+    }
+
+    const businessDate = parseRequiredYmd(
+      req.query.businessDate,
+      "businessDate",
+    );
+    const result = await getCogsReceiptDetailService({
+      brandKey: scoped.brandKey,
+      storeIdNums: scoped.storeIdNums,
+      sourceSystem: parseOptionalString(req.query.sourceSystem),
+      businessDate,
+      storeIdNum,
+      receiptKey,
+    });
+
+    return res.status(200).json({
+      brand: result.brandKey,
+      sourceSystem: result.sourceSystem,
+      businessDate: result.businessDate,
+      storeId: result.storeIdNum,
+      receiptKey: result.receiptKey,
+      receipt: result.receipt,
+    });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/receipt-details]", error);
     return res.status(500).json({ error: "internal_error" });
   }
 }
@@ -459,6 +633,51 @@ export async function getCogsStoreItemMetrics(req: Request, res: Response) {
       });
     }
     console.error("[cogs/store-items]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function getCogsItemSummaryMetrics(req: Request, res: Response) {
+  try {
+    const requestedStoreIds = parseStoreIds(req.query.storeIds);
+    const scoped = await resolveBrandAndStoreScope(req, res, requestedStoreIds);
+    if (!scoped) return;
+
+    const cogsItemId = parsePositiveInt(req.query.cogsItemId);
+    if (!cogsItemId) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail:
+          "cogsItemId query parameter is required and must be a positive integer",
+      });
+    }
+
+    const result = await getCogsItemSummary({
+      brandKey: scoped.brandKey,
+      sourceSystem: parseOptionalString(req.query.sourceSystem),
+      startDate: parseRequiredYmd(req.query.startDate, "startDate"),
+      endDate: parseRequiredYmd(req.query.endDate, "endDate"),
+      storeIdNums: scoped.storeIdNums,
+      cogsItemId,
+    });
+
+    return res.status(200).json({
+      brand: result.brandKey,
+      sourceSystem: result.sourceSystem,
+      startDate: result.startDate,
+      endDate: result.endDate,
+      cogsItemId: result.cogsItemId,
+      storeIds: scoped.storeIdNums,
+      summary: result.summary,
+    });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/item-summary]", error);
     return res.status(500).json({ error: "internal_error" });
   }
 }

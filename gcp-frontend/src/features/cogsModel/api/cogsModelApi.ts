@@ -4,11 +4,17 @@ import { fetchStores } from "@/src/lib/api/stores";
 import type {
   CogsCostPayload,
   CogsCostResponse,
+  CogsItemSummaryResponse,
   CogsItemsResponse,
+  CogsMappingNotePayload,
+  CogsMappingNoteResponse,
+  CogsMappingNotesResponse,
+  CogsMappingReceiptExamplesResponse,
   CogsMappingPayload,
   CogsMappingResponse,
   CogsMappingsListResponse,
   CogsMappingsResetResponse,
+  CogsReceiptDetailsResponse,
   CogsReviewCandidatesResponse,
   CogsStoreItemsResponse,
   CogsStoreDayResponse,
@@ -140,12 +146,44 @@ export async function fetchCogsStoreItems(input: {
   return (await res.json()) as CogsStoreItemsResponse;
 }
 
+export async function fetchCogsItemSummary(input: {
+  brandKey: string;
+  startDate: string;
+  endDate: string;
+  sourceSystem: string;
+  cogsItemId: number;
+  storeIdNum?: number | null;
+}): Promise<CogsItemSummaryResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/item-summary${queryString(
+    {
+      startDate: input.startDate,
+      endDate: input.endDate,
+      sourceSystem: input.sourceSystem,
+      cogsItemId: String(input.cogsItemId),
+      storeIds:
+        input.storeIdNum && input.storeIdNum > 0
+          ? String(input.storeIdNum)
+          : undefined,
+    },
+  )}`;
+
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    await readError(res, "GET", path);
+  }
+  return (await res.json()) as CogsItemSummaryResponse;
+}
+
 export async function fetchCogsUnmappedItems(input: {
   brandKey: string;
   startDate: string;
   endDate: string;
   sourceSystem: string;
   limit: number;
+  minNetSalesCents?: number;
   storeIdNum?: number | null;
 }): Promise<CogsUnmappedItemsResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/unmapped-items${queryString(
@@ -154,6 +192,12 @@ export async function fetchCogsUnmappedItems(input: {
       endDate: input.endDate,
       sourceSystem: input.sourceSystem,
       limit: String(input.limit),
+      minNetSalesCents:
+        input.minNetSalesCents !== null &&
+        input.minNetSalesCents !== undefined &&
+        Number.isFinite(input.minNetSalesCents)
+          ? String(Math.max(0, Math.trunc(input.minNetSalesCents)))
+          : undefined,
       storeIds:
         input.storeIdNum && input.storeIdNum > 0
           ? String(input.storeIdNum)
@@ -265,6 +309,100 @@ export async function fetchCogsMappings(input: {
   return (await res.json()) as CogsMappingsListResponse;
 }
 
+export async function fetchCogsMappingNotes(input: {
+  brandKey: string;
+  sourceSystem: string;
+  limit?: number;
+}): Promise<CogsMappingNotesResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/mapping-notes${queryString(
+    {
+      sourceSystem: input.sourceSystem,
+      limit:
+        input.limit && input.limit > 0
+          ? String(Math.trunc(input.limit))
+          : undefined,
+    },
+  )}`;
+
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    await readError(res, "GET", path);
+  }
+  return (await res.json()) as CogsMappingNotesResponse;
+}
+
+export async function fetchCogsMappingReceiptExamples(input: {
+  brandKey: string;
+  startDate: string;
+  endDate: string;
+  sourceSystem: string;
+  buttonName: string;
+  itemId?: string;
+  limit?: number;
+  offset?: number;
+  storeIdNum?: number | null;
+}): Promise<CogsMappingReceiptExamplesResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/mapping-receipts${queryString(
+    {
+      startDate: input.startDate,
+      endDate: input.endDate,
+      sourceSystem: input.sourceSystem,
+      buttonName: input.buttonName,
+      itemId: input.itemId?.trim() || undefined,
+      limit:
+        input.limit && input.limit > 0
+          ? String(Math.trunc(input.limit))
+          : undefined,
+      offset:
+        input.offset && input.offset > 0
+          ? String(Math.trunc(input.offset))
+          : undefined,
+      storeIds:
+        input.storeIdNum && input.storeIdNum > 0
+          ? String(input.storeIdNum)
+          : undefined,
+    },
+  )}`;
+
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    await readError(res, "GET", path);
+  }
+  return (await res.json()) as CogsMappingReceiptExamplesResponse;
+}
+
+export async function fetchCogsReceiptDetails(input: {
+  brandKey: string;
+  businessDate: string;
+  storeIdNum: number;
+  receiptKey: string;
+  sourceSystem: string;
+}): Promise<CogsReceiptDetailsResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/receipt-details${queryString(
+    {
+      businessDate: input.businessDate,
+      storeId: String(input.storeIdNum),
+      receiptKey: input.receiptKey,
+      sourceSystem: input.sourceSystem,
+    },
+  )}`;
+
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    await readError(res, "GET", path);
+  }
+  return (await res.json()) as CogsReceiptDetailsResponse;
+}
+
 export async function createCogsMapping(input: {
   brandKey: string;
   payload: CogsMappingPayload;
@@ -284,6 +422,25 @@ export async function createCogsMapping(input: {
   }
 
   return (await res.json()) as CogsMappingResponse;
+}
+
+export async function saveCogsMappingNote(input: {
+  brandKey: string;
+  payload: CogsMappingNotePayload;
+}): Promise<CogsMappingNoteResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/mapping-notes`;
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input.payload),
+  });
+  if (!res.ok) {
+    await readError(res, "POST", path);
+  }
+  return (await res.json()) as CogsMappingNoteResponse;
 }
 
 export async function resetCogsMappings(input: {

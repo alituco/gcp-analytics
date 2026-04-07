@@ -81,6 +81,7 @@ SELECT
 FROM ${ATHENA_ITEMS_TABLE}
 WHERE restaurant = '${BRAND_KEY}'
   AND busi_date BETWEEN DATE '${startDate}' AND DATE '${endDate}'
+  AND COALESCE(TRY_CAST(amount AS bigint), 0) >= 0
 GROUP BY
   TRY_CAST(COALESCE(NULLIF(REGEXP_REPLACE(site_id, '^0+', ''), ''), '0') AS integer),
   CAST(busi_date AS date),

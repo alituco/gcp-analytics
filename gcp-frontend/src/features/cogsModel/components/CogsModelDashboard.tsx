@@ -1,4 +1,4 @@
-import React, { Fragment, useMemo, useState } from "react";
+import React, { Fragment, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Badge,
@@ -6,6 +6,7 @@ import {
   Card,
   Col,
   Form,
+  Modal,
   Row,
   Spinner,
   Table,
@@ -14,7 +15,17 @@ import {
 import Seo from "@/shared/layouts-components/seo/seo";
 import { getBrandName } from "@/src/lib/auth/brandSelection";
 
-import type { CogsStoreItemRow } from "../api/types";
+import {
+  fetchCogsMappingNotes,
+  fetchCogsMappingReceiptExamples,
+  fetchCogsReceiptDetails,
+  saveCogsMappingNote,
+} from "../api/cogsModelApi";
+import type {
+  CogsMappingReceiptExample,
+  CogsReceiptDetail,
+  CogsStoreItemRow,
+} from "../api/types";
 import { useCogsModel } from "../hooks/useCogsModel";
 
 function formatCurrencyCents(value: number): string {
@@ -41,6 +52,14 @@ function formatCurrencyFromCentsDecimal(value: number | null): string {
   });
 }
 
+function formatAveragePrice(
+  totalNetSalesCents: number,
+  totalQty: number,
+): string {
+  if (!Number.isFinite(totalQty) || totalQty <= 0) return "N/A";
+  return formatCurrencyCents(totalNetSalesCents / totalQty);
+}
+
 type ItemSortKey =
   | "cogsItemName"
   | "cogsItemCategory"
@@ -65,6 +84,7 @@ const ITEM_SORT_DEFAULT_DIRECTION: Record<ItemSortKey, "asc" | "desc"> = {
   grossMarginCents: "desc",
   grossMarginPct: "desc",
 };
+const RECEIPT_PAGE_SIZE = 3;
 
 function compareNullableNumber(a: number | null, b: number | null): number {
   if (a === null && b === null) return 0;
@@ -80,6 +100,19 @@ function sortIndicator(
 ): string {
   if (activeKey !== key) return "";
   return activeDirection === "asc" ? " ↑" : " ↓";
+}
+
+type ReceiptTarget = {
+  key: string;
+  itemId: string | null;
+  buttonNameNorm: string;
+};
+
+function mappingPairKey(
+  itemId: string | null | undefined,
+  buttonNameNorm: string,
+): string {
+  return `${String(itemId ?? "").trim()}::${buttonNameNorm.trim().toLowerCase()}`;
 }
 
 export default function CogsModelDashboard() {
@@ -111,18 +144,18 @@ export default function CogsModelDashboard() {
     reviewCandidates,
     mappedRows,
     loadingMappedRows,
+    selectedItemSummary,
+    loadingSelectedItemSummary,
+    selectedItemSummaryError,
     loadingData,
     dataError,
     costDraft,
     savingMappingDecision,
     savingCost,
-    resettingMappings,
     actionMessage,
     actionError,
-    resetConfirmText,
     setStartDate,
     setEndDate,
-    setSourceSystem,
     setSelectedStoreIdNum,
     setCostDraft,
     setItemSearch,
@@ -133,7 +166,6 @@ export default function CogsModelDashboard() {
     onApproveCandidate,
     onRejectCandidate,
     onDisapproveMapping,
-    onResetMappings,
     onSaveCost,
   } = useCogsModel();
 
@@ -142,7 +174,42 @@ export default function CogsModelDashboard() {
     "desc",
   );
   const [reviewTab, setReviewTab] = useState<"revenue" | "zero">("revenue");
-  const [resetInput, setResetInput] = useState("");
+  const [candidateSearch, setCandidateSearch] = useState("");
+  const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [receiptTargetRow, setReceiptTargetRow] =
+    useState<ReceiptTarget | null>(null);
+  const [receiptExamples, setReceiptExamples] = useState<
+    CogsMappingReceiptExample[]
+  >([]);
+  const [loadingReceiptExamples, setLoadingReceiptExamples] = useState(false);
+  const [receiptExamplesError, setReceiptExamplesError] = useState<
+    string | null
+  >(null);
+  const [receiptExamplesHasMore, setReceiptExamplesHasMore] = useState(false);
+  const [loadingMoreReceiptExamples, setLoadingMoreReceiptExamples] =
+    useState(false);
+  const [selectedReceiptExample, setSelectedReceiptExample] =
+    useState<CogsMappingReceiptExample | null>(null);
+  const [receiptDetail, setReceiptDetail] = useState<CogsReceiptDetail | null>(
+    null,
+  );
+  const [loadingReceiptDetail, setLoadingReceiptDetail] = useState(false);
+  const [receiptDetailError, setReceiptDetailError] = useState<string | null>(
+    null,
+  );
+  const [mappingNotesByPair, setMappingNotesByPair] = useState<
+    Record<string, string>
+  >({});
+  const [mappingNoteDraftsByPair, setMappingNoteDraftsByPair] = useState<
+    Record<string, string>
+  >({});
+  const [loadingMappingNotes, setLoadingMappingNotes] = useState(false);
+  const [savingNotePairKey, setSavingNotePairKey] = useState<string | null>(
+    null,
+  );
+  const [mappingNotesError, setMappingNotesError] = useState<string | null>(
+    null,
+  );
 
   const sortedStoreItemRows = useMemo(() => {
     const rows = [...(storeItems?.rows ?? [])];
@@ -206,6 +273,328 @@ export default function CogsModelDashboard() {
   const activeReviewRows =
     reviewTab === "revenue" ? reviewBuckets.revenue : reviewBuckets.zero;
 
+  const prioritizedActiveReviewRows = useMemo(() => {
+    if (activeReviewRows.length <= 1 || mappedRows.length === 0) {
+      return activeReviewRows;
+    }
+
+    const mappedPairKeys = new Set<string>();
+    const mappedButtonOnlyKeys = new Set<string>();
+
+    for (const row of mappedRows) {
+      mappedButtonOnlyKeys.add(row.buttonNameNorm);
+      if (row.itemId) {
+        mappedPairKeys.add(`${row.itemId}::${row.buttonNameNorm}`);
+      }
+    }
+
+    return activeReviewRows
+      .map((row, index) => {
+        const isCurrentMapping =
+          mappedPairKeys.has(`${row.itemId}::${row.buttonNameNorm}`) ||
+          mappedButtonOnlyKeys.has(row.buttonNameNorm);
+
+        return { row, index, isCurrentMapping };
+      })
+      .sort((a, b) => {
+        if (a.isCurrentMapping !== b.isCurrentMapping) {
+          return a.isCurrentMapping ? -1 : 1;
+        }
+        return a.index - b.index;
+      })
+      .map((entry) => entry.row);
+  }, [activeReviewRows, mappedRows]);
+
+  const searchedActiveReviewRows = useMemo(() => {
+    const q = candidateSearch.trim().toLowerCase();
+    if (!q) return prioritizedActiveReviewRows;
+
+    return prioritizedActiveReviewRows.filter((row) => {
+      return (
+        row.buttonNameNorm.toLowerCase().includes(q) ||
+        row.itemId.toLowerCase().includes(q)
+      );
+    });
+  }, [candidateSearch, prioritizedActiveReviewRows]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!selectedBrandKey) {
+      setMappingNotesByPair({});
+      setMappingNoteDraftsByPair({});
+      setMappingNotesError(null);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    (async () => {
+      try {
+        setLoadingMappingNotes(true);
+        setMappingNotesError(null);
+        const payload = await fetchCogsMappingNotes({
+          brandKey: selectedBrandKey,
+          sourceSystem,
+          limit: 5000,
+        });
+        if (cancelled) return;
+
+        const notesByPair: Record<string, string> = {};
+        for (const row of payload.rows) {
+          const key = mappingPairKey(row.itemId, row.buttonNameNorm);
+          notesByPair[key] = row.note;
+        }
+        setMappingNotesByPair(notesByPair);
+        setMappingNoteDraftsByPair(notesByPair);
+      } catch (error) {
+        if (cancelled) return;
+        const detail =
+          error instanceof Error
+            ? error.message
+            : "Failed to load mapping notes";
+        setMappingNotesError(detail);
+      } finally {
+        if (!cancelled) {
+          setLoadingMappingNotes(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedBrandKey, sourceSystem]);
+
+  const getNoteDraftValue = (itemId: string | null, buttonNameNorm: string) => {
+    const pairKey = mappingPairKey(itemId, buttonNameNorm);
+    return (
+      mappingNoteDraftsByPair[pairKey] ?? mappingNotesByPair[pairKey] ?? ""
+    );
+  };
+
+  const getSavedNoteValue = (itemId: string | null, buttonNameNorm: string) => {
+    const pairKey = mappingPairKey(itemId, buttonNameNorm);
+    return mappingNotesByPair[pairKey] ?? "";
+  };
+
+  const onSaveNoteForPair = async (
+    itemId: string | null,
+    buttonName: string,
+  ) => {
+    if (!selectedBrandKey) return;
+
+    const pairKey = mappingPairKey(itemId, buttonName);
+    const noteValue = getNoteDraftValue(itemId, buttonName).trim();
+
+    try {
+      setSavingNotePairKey(pairKey);
+      setMappingNotesError(null);
+
+      const payload = await saveCogsMappingNote({
+        brandKey: selectedBrandKey,
+        payload: {
+          sourceSystem,
+          itemId: itemId ?? undefined,
+          buttonName,
+          note: noteValue,
+        },
+      });
+
+      setMappingNotesByPair((prev) => {
+        const next = { ...prev };
+        if (payload.note) {
+          next[pairKey] = payload.note.note;
+        } else {
+          delete next[pairKey];
+        }
+        return next;
+      });
+      setMappingNoteDraftsByPair((prev) => ({
+        ...prev,
+        [pairKey]: payload.note?.note ?? "",
+      }));
+    } catch (error) {
+      const detail =
+        error instanceof Error ? error.message : "Failed to save mapping note";
+      setMappingNotesError(detail);
+    } finally {
+      setSavingNotePairKey(null);
+    }
+  };
+
+  const mappedSalesTotals = useMemo(() => {
+    return mappedRows.reduce(
+      (acc, row) => ({
+        qty: acc.qty + row.totalQtySold,
+        sales: acc.sales + row.totalNetSalesCents,
+      }),
+      { qty: 0, sales: 0 },
+    );
+  }, [mappedRows]);
+
+  const salesAvgPriceCents = useMemo(() => {
+    if (!Number.isFinite(mappedSalesTotals.qty) || mappedSalesTotals.qty <= 0) {
+      return null;
+    }
+    return mappedSalesTotals.sales / mappedSalesTotals.qty;
+  }, [mappedSalesTotals.qty, mappedSalesTotals.sales]);
+
+  const usfoodsAvgSellingPriceCents =
+    selectedItemSummary?.dbSellingPriceCents ?? null;
+  const usfoodsCostPerUnitCents = selectedItemSummary?.dbCostCents ?? null;
+
+  const usfoodsDbFoodCostPct = useMemo(() => {
+    if (usfoodsCostPerUnitCents === null) return null;
+    if (
+      !Number.isFinite(usfoodsCostPerUnitCents) ||
+      usfoodsCostPerUnitCents < 0
+    ) {
+      return null;
+    }
+    if (usfoodsAvgSellingPriceCents === null) return null;
+    if (
+      !Number.isFinite(usfoodsAvgSellingPriceCents) ||
+      usfoodsAvgSellingPriceCents <= 0
+    ) {
+      return null;
+    }
+    return (usfoodsCostPerUnitCents / usfoodsAvgSellingPriceCents) * 100;
+  }, [usfoodsCostPerUnitCents, usfoodsAvgSellingPriceCents]);
+
+  const salesBasedFoodCostPct = useMemo(() => {
+    if (usfoodsCostPerUnitCents === null) return null;
+    if (
+      !Number.isFinite(usfoodsCostPerUnitCents) ||
+      usfoodsCostPerUnitCents < 0
+    ) {
+      return null;
+    }
+    if (salesAvgPriceCents === null) return null;
+    if (!Number.isFinite(salesAvgPriceCents) || salesAvgPriceCents <= 0) {
+      return null;
+    }
+    return (usfoodsCostPerUnitCents / salesAvgPriceCents) * 100;
+  }, [usfoodsCostPerUnitCents, salesAvgPriceCents]);
+
+  const onOpenReceipts = async (target: ReceiptTarget) => {
+    if (!selectedBrandKey) return;
+
+    setReceiptTargetRow(target);
+    setShowReceiptModal(true);
+    setReceiptExamples([]);
+    setReceiptExamplesError(null);
+    setReceiptExamplesHasMore(false);
+    setLoadingMoreReceiptExamples(false);
+    setSelectedReceiptExample(null);
+    setReceiptDetail(null);
+    setReceiptDetailError(null);
+
+    try {
+      setLoadingReceiptExamples(true);
+      const payload = await fetchCogsMappingReceiptExamples({
+        brandKey: selectedBrandKey,
+        startDate,
+        endDate,
+        sourceSystem,
+        buttonName: target.buttonNameNorm,
+        itemId: target.itemId ?? undefined,
+        limit: RECEIPT_PAGE_SIZE,
+        offset: 0,
+        storeIdNum: selectedStoreIdNum,
+      });
+      setReceiptExamples(payload.rows);
+      setReceiptExamplesHasMore(payload.rows.length === RECEIPT_PAGE_SIZE);
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Failed to load example receipts";
+      setReceiptExamplesError(detail);
+      setReceiptExamplesHasMore(false);
+    } finally {
+      setLoadingReceiptExamples(false);
+    }
+  };
+
+  const onLoadMoreReceipts = async () => {
+    if (!selectedBrandKey || !receiptTargetRow) return;
+    if (loadingReceiptExamples || loadingMoreReceiptExamples) return;
+    if (!receiptExamplesHasMore) return;
+
+    try {
+      setLoadingMoreReceiptExamples(true);
+      setReceiptExamplesError(null);
+
+      const payload = await fetchCogsMappingReceiptExamples({
+        brandKey: selectedBrandKey,
+        startDate,
+        endDate,
+        sourceSystem,
+        buttonName: receiptTargetRow.buttonNameNorm,
+        itemId: receiptTargetRow.itemId ?? undefined,
+        limit: RECEIPT_PAGE_SIZE,
+        offset: receiptExamples.length,
+        storeIdNum: selectedStoreIdNum,
+      });
+
+      setReceiptExamples((prev) => [...prev, ...payload.rows]);
+      setReceiptExamplesHasMore(payload.rows.length === RECEIPT_PAGE_SIZE);
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Failed to load more example receipts";
+      setReceiptExamplesError(detail);
+    } finally {
+      setLoadingMoreReceiptExamples(false);
+    }
+  };
+
+  const onCloseReceipts = () => {
+    setShowReceiptModal(false);
+    setReceiptTargetRow(null);
+    setReceiptExamples([]);
+    setReceiptExamplesError(null);
+    setReceiptExamplesHasMore(false);
+    setSelectedReceiptExample(null);
+    setReceiptDetail(null);
+    setReceiptDetailError(null);
+    setLoadingReceiptExamples(false);
+    setLoadingMoreReceiptExamples(false);
+    setLoadingReceiptDetail(false);
+  };
+
+  const onViewReceiptDetail = async (example: CogsMappingReceiptExample) => {
+    if (!selectedBrandKey) return;
+    setSelectedReceiptExample(example);
+    setReceiptDetail(null);
+    setReceiptDetailError(null);
+
+    try {
+      setLoadingReceiptDetail(true);
+      const payload = await fetchCogsReceiptDetails({
+        brandKey: selectedBrandKey,
+        businessDate: example.businessDate,
+        storeIdNum: example.storeIdNum,
+        receiptKey: example.receiptKey,
+        sourceSystem,
+      });
+      setReceiptDetail(payload.receipt);
+      if (!payload.receipt) {
+        setReceiptDetailError("No receipt details found for this check.");
+      }
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Failed to load receipt detail";
+      setReceiptDetailError(detail);
+    } finally {
+      setLoadingReceiptDetail(false);
+    }
+  };
+
   const onSortItems = (key: ItemSortKey) => {
     if (itemSortKey === key) {
       setItemSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
@@ -232,9 +621,6 @@ export default function CogsModelDashboard() {
       {sortIndicator(itemSortKey, itemSortDirection, key)}
     </button>
   );
-
-  const canRunReset =
-    resetInput.trim().toUpperCase() === resetConfirmText.toUpperCase();
 
   return (
     <Fragment>
@@ -316,15 +702,6 @@ export default function CogsModelDashboard() {
             </Form.Select>
           </div>
 
-          <div style={{ minWidth: 220 }}>
-            <Form.Label className="text-muted mb-1">Source System</Form.Label>
-            <Form.Control
-              value={sourceSystem}
-              onChange={(e) => setSourceSystem(e.target.value)}
-              placeholder="plum_items_latest"
-            />
-          </div>
-
           <div className="ms-auto d-flex align-items-center gap-2">
             <Badge bg="light" text="dark">
               {selectedStoreLabel}
@@ -347,6 +724,9 @@ export default function CogsModelDashboard() {
       {storeItemsError ? (
         <Alert variant="danger">{storeItemsError}</Alert>
       ) : null}
+      {mappingNotesError ? (
+        <Alert variant="danger">{mappingNotesError}</Alert>
+      ) : null}
       {actionError ? <Alert variant="danger">{actionError}</Alert> : null}
       {actionMessage ? <Alert variant="success">{actionMessage}</Alert> : null}
 
@@ -358,42 +738,6 @@ export default function CogsModelDashboard() {
           </Card.Body>
         </Card>
       ) : null}
-
-      <Card className="custom-card mb-4">
-        <Card.Header>
-          <Card.Title className="mb-0">Admin Reset</Card.Title>
-        </Card.Header>
-        <Card.Body>
-          <div className="text-muted mb-2">
-            Removes all existing mappings and purges mapped COGS fact rows for
-            the current brand/source. Requires <code>rusty.plum.admin</code>{" "}
-            capability.
-          </div>
-          <Row className="g-2 align-items-end">
-            <Col md={6} lg={4}>
-              <Form.Label className="mb-1">
-                Type {resetConfirmText} to enable
-              </Form.Label>
-              <Form.Control
-                value={resetInput}
-                onChange={(e) => setResetInput(e.target.value)}
-                placeholder={resetConfirmText}
-              />
-            </Col>
-            <Col md="auto">
-              <Button
-                variant="danger"
-                onClick={() => void onResetMappings()}
-                disabled={!canRunReset || resettingMappings}
-              >
-                {resettingMappings
-                  ? "Resetting..."
-                  : "Reset Mappings + COGS Facts"}
-              </Button>
-            </Col>
-          </Row>
-        </Card.Body>
-      </Card>
 
       <Card className="custom-card mb-4">
         <Card.Header>
@@ -440,18 +784,244 @@ export default function CogsModelDashboard() {
           </Row>
 
           {selectedCogsItem ? (
-            <div className="mb-3 text-muted">
-              Mapping target: <strong>{selectedCogsItem.canonicalName}</strong>{" "}
-              <span className="text-muted">#{selectedCogsItem.id}</span>
-              {selectedCogsItem.category
-                ? ` · menuItemCategoryID: ${selectedCogsItem.category}`
-                : ""}
+            <div className="mb-3">
+              <div className="text-muted">
+                Mapping target:{" "}
+                <strong>{selectedCogsItem.canonicalName}</strong>{" "}
+                <span className="text-muted">#{selectedCogsItem.id}</span>
+                {selectedCogsItem.category
+                  ? ` · menuItemCategoryID: ${selectedCogsItem.category}`
+                  : ""}
+              </div>
+              <div className="d-flex flex-wrap gap-3 mt-2">
+                <div className="border rounded px-3 py-2 bg-light">
+                  <div className="text-muted fs-12">
+                    Avg Selling Price (Sales)
+                  </div>
+                  <div className="fw-semibold fs-6">
+                    {formatCurrencyFromCentsDecimal(salesAvgPriceCents)}
+                  </div>
+                  <div className="text-muted fs-11">
+                    Net sales divided by quantity
+                  </div>
+                </div>
+                <div className="border rounded px-3 py-2 bg-light">
+                  <div className="text-muted fs-12">
+                    Avg Selling Price (USFoods DB)
+                  </div>
+                  <div className="fw-semibold fs-6">
+                    {formatCurrencyFromCentsDecimal(
+                      usfoodsAvgSellingPriceCents,
+                    )}
+                  </div>
+                  <div className="text-muted fs-11">
+                    Hardcoded selling price from our DB
+                  </div>
+                </div>
+                <div className="border rounded px-3 py-2 bg-light">
+                  <div className="text-muted fs-12">
+                    Cost / Unit (USFoods DB)
+                  </div>
+                  <div className="fw-semibold fs-6">
+                    {formatCurrencyFromCentsDecimal(usfoodsCostPerUnitCents)}
+                  </div>
+                  <div className="text-muted fs-11">
+                    Hardcoded cost per unit from our DB
+                  </div>
+                </div>
+                <div className="border rounded px-3 py-2 bg-light">
+                  <div className="text-muted fs-12">
+                    Food Cost % (USFoods DB Price Basis)
+                  </div>
+                  <div className="fw-semibold fs-6">
+                    {formatPercent(usfoodsDbFoodCostPct)}
+                  </div>
+                  <div className="text-muted fs-11">
+                    DB cost per unit divided by DB hardcoded selling price
+                  </div>
+                </div>
+                <div className="border rounded px-3 py-2 bg-light">
+                  <div className="text-muted fs-12">
+                    Food Cost % (Using Actual Sales)
+                  </div>
+                  <div className="fw-semibold fs-6">
+                    {formatPercent(salesBasedFoodCostPct)}
+                  </div>
+                  <div className="text-muted fs-11">
+                    DB cost per unit divided by sales-based avg selling price
+                  </div>
+                </div>
+              </div>
+              <div className="text-muted fs-12 mt-2">
+                Sales-based numbers use current mapped rows for the selected
+                date and store filters.
+              </div>
+              {loadingSelectedItemSummary ? (
+                <div className="text-muted fs-12 mt-2">
+                  Loading selected item price/cost summary...
+                </div>
+              ) : null}
+              {selectedItemSummaryError ? (
+                <Alert variant="warning" className="mt-2 mb-0">
+                  {selectedItemSummaryError}
+                </Alert>
+              ) : null}
             </div>
           ) : (
             <Alert variant="warning" className="mb-3">
               Select a recipe menu item before approving candidates.
             </Alert>
           )}
+
+          <div className="mb-4">
+            <div className="fw-semibold mb-2">
+              Current Mappings For Selected Recipe
+            </div>
+            {loadingMappedRows ? (
+              <div className="text-center py-4">
+                <Spinner animation="border" size="sm" />
+                <div className="text-muted mt-2">Loading mapped rows...</div>
+              </div>
+            ) : (
+              <Table responsive hover className="mb-0">
+                <thead>
+                  <tr>
+                    <th>Item ID</th>
+                    <th>Button Name</th>
+                    <th className="text-end">Qty</th>
+                    <th className="text-end">Net Sales</th>
+                    <th className="text-end">Avg Price</th>
+                    <th>Notes</th>
+                    <th>Updated</th>
+                    <th className="text-end">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mappedRows.map((row) => {
+                    const pairKey = mappingPairKey(
+                      row.itemId,
+                      row.buttonNameNorm,
+                    );
+                    const savedNote = getSavedNoteValue(
+                      row.itemId,
+                      row.buttonNameNorm,
+                    );
+                    const draftNote = getNoteDraftValue(
+                      row.itemId,
+                      row.buttonNameNorm,
+                    );
+                    const isDirty = draftNote.trim() !== savedNote.trim();
+
+                    return (
+                      <tr key={row.id}>
+                        <td>{row.itemId ?? "-"}</td>
+                        <td>{row.buttonNameNorm}</td>
+                        <td className="text-end">
+                          {row.totalQtySold.toLocaleString("en-US")}
+                        </td>
+                        <td className="text-end">
+                          {formatCurrencyCents(row.totalNetSalesCents)}
+                        </td>
+                        <td className="text-end">
+                          {formatAveragePrice(
+                            row.totalNetSalesCents,
+                            row.totalQtySold,
+                          )}
+                        </td>
+                        <td style={{ minWidth: 320 }}>
+                          <div className="d-flex gap-2 mb-1">
+                            <Form.Control
+                              size="sm"
+                              value={draftNote}
+                              onChange={(e) => {
+                                setMappingNoteDraftsByPair((prev) => ({
+                                  ...prev,
+                                  [pairKey]: e.target.value,
+                                }));
+                              }}
+                              placeholder={
+                                loadingMappingNotes
+                                  ? "Loading notes..."
+                                  : "Add mapping note"
+                              }
+                            />
+                            <Button
+                              size="sm"
+                              variant="outline-secondary"
+                              onClick={() =>
+                                void onSaveNoteForPair(
+                                  row.itemId,
+                                  row.buttonNameNorm,
+                                )
+                              }
+                              disabled={savingNotePairKey === pairKey}
+                            >
+                              {savingNotePairKey === pairKey
+                                ? "Saving..."
+                                : isDirty
+                                  ? "Save"
+                                  : "Saved"}
+                            </Button>
+                          </div>
+                          {savedNote ? (
+                            <div className="text-muted fs-11">
+                              Saved note: {savedNote}
+                            </div>
+                          ) : (
+                            <div className="text-muted fs-11">
+                              No saved note
+                            </div>
+                          )}
+                        </td>
+                        <td>{row.updatedAt}</td>
+                        <td className="text-end">
+                          <div className="d-inline-flex gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline-primary"
+                              onClick={() =>
+                                void onOpenReceipts({
+                                  key: `mapped:${row.id}`,
+                                  itemId: row.itemId ?? null,
+                                  buttonNameNorm: row.buttonNameNorm,
+                                })
+                              }
+                              disabled={
+                                loadingReceiptExamples &&
+                                receiptTargetRow?.key === `mapped:${row.id}`
+                              }
+                            >
+                              {loadingReceiptExamples &&
+                              receiptTargetRow?.key === `mapped:${row.id}`
+                                ? "Loading..."
+                                : "Receipts"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline-danger"
+                              onClick={() => void onDisapproveMapping(row)}
+                              disabled={savingMappingDecision}
+                            >
+                              Disapprove
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {mappedRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="text-center text-muted py-3">
+                        {selectedCogsItemId
+                          ? "No approved mappings for selected recipe item."
+                          : "Select a recipe item to view current mappings."}
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </Table>
+            )}
+          </div>
 
           <div className="d-flex gap-2 mb-3 flex-wrap">
             <Button
@@ -468,6 +1038,23 @@ export default function CogsModelDashboard() {
             </Button>
           </div>
 
+          <Row className="g-2 align-items-end mb-3">
+            <Col md={6} lg={4}>
+              <Form.Label className="mb-1">Candidate Search</Form.Label>
+              <Form.Control
+                value={candidateSearch}
+                onChange={(e) => setCandidateSearch(e.target.value)}
+                placeholder="Search button name or item ID"
+              />
+            </Col>
+            <Col>
+              <div className="text-muted fs-12">
+                Showing {searchedActiveReviewRows.length} of{" "}
+                {prioritizedActiveReviewRows.length} candidates in this tab.
+              </div>
+            </Col>
+          </Row>
+
           <Table responsive hover className="mb-0">
             <thead>
               <tr>
@@ -475,60 +1062,150 @@ export default function CogsModelDashboard() {
                 <th>Button Name</th>
                 <th className="text-end">Qty</th>
                 <th className="text-end">Net Sales</th>
+                <th className="text-end">Avg Price</th>
                 <th>Seen Window</th>
                 <th>ID Reuse Risk</th>
+                <th>Notes</th>
                 <th className="text-end">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {activeReviewRows.map((row) => (
-                <tr key={`${row.itemId}-${row.buttonNameNorm}`}>
-                  <td>{row.itemId}</td>
-                  <td>{row.buttonNameNorm}</td>
-                  <td className="text-end">
-                    {row.totalQtySold.toLocaleString("en-US")}
-                  </td>
-                  <td className="text-end">
-                    {formatCurrencyCents(row.totalNetSalesCents)}
-                  </td>
-                  <td>
-                    {row.firstSeenDate} to {row.lastSeenDate}
-                  </td>
-                  <td>
-                    {row.distinctButtonCountForItemId > 1 ? (
-                      <Badge bg="warning" text="dark">
-                        {row.distinctButtonCountForItemId} buttons for same
-                        item_id
-                      </Badge>
-                    ) : (
-                      <Badge bg="success">single button</Badge>
-                    )}
-                  </td>
-                  <td className="text-end">
-                    <div className="d-inline-flex gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() => void onApproveCandidate(row)}
-                        disabled={savingMappingDecision || !selectedCogsItemId}
-                      >
-                        Approve
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline-danger"
-                        onClick={() => void onRejectCandidate(row)}
-                        disabled={savingMappingDecision}
-                      >
-                        Reject
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {activeReviewRows.length === 0 ? (
+              {searchedActiveReviewRows.map((row) => {
+                const pairKey = mappingPairKey(row.itemId, row.buttonNameNorm);
+                const savedNote = getSavedNoteValue(
+                  row.itemId,
+                  row.buttonNameNorm,
+                );
+                const draftNote = getNoteDraftValue(
+                  row.itemId,
+                  row.buttonNameNorm,
+                );
+                const isDirty = draftNote.trim() !== savedNote.trim();
+
+                return (
+                  <tr key={`${row.itemId}-${row.buttonNameNorm}`}>
+                    <td>{row.itemId}</td>
+                    <td>{row.buttonNameNorm}</td>
+                    <td className="text-end">
+                      {row.totalQtySold.toLocaleString("en-US")}
+                    </td>
+                    <td className="text-end">
+                      {formatCurrencyCents(row.totalNetSalesCents)}
+                    </td>
+                    <td className="text-end">
+                      {formatAveragePrice(
+                        row.totalNetSalesCents,
+                        row.totalQtySold,
+                      )}
+                    </td>
+                    <td>
+                      {row.firstSeenDate} to {row.lastSeenDate}
+                    </td>
+                    <td>
+                      {row.distinctButtonCountForItemId > 1 ? (
+                        <Badge bg="warning" text="dark">
+                          {row.distinctButtonCountForItemId} buttons for same
+                          item_id
+                        </Badge>
+                      ) : (
+                        <Badge bg="success">single button</Badge>
+                      )}
+                    </td>
+                    <td style={{ minWidth: 320 }}>
+                      <div className="d-flex gap-2 mb-1">
+                        <Form.Control
+                          size="sm"
+                          value={draftNote}
+                          onChange={(e) => {
+                            setMappingNoteDraftsByPair((prev) => ({
+                              ...prev,
+                              [pairKey]: e.target.value,
+                            }));
+                          }}
+                          placeholder={
+                            loadingMappingNotes
+                              ? "Loading notes..."
+                              : "Add mapping note"
+                          }
+                        />
+                        <Button
+                          size="sm"
+                          variant="outline-secondary"
+                          onClick={() =>
+                            void onSaveNoteForPair(
+                              row.itemId,
+                              row.buttonNameNorm,
+                            )
+                          }
+                          disabled={savingNotePairKey === pairKey}
+                        >
+                          {savingNotePairKey === pairKey
+                            ? "Saving..."
+                            : isDirty
+                              ? "Save"
+                              : "Saved"}
+                        </Button>
+                      </div>
+                      {savedNote ? (
+                        <div className="text-muted fs-11">
+                          Saved note: {savedNote}
+                        </div>
+                      ) : (
+                        <div className="text-muted fs-11">No saved note</div>
+                      )}
+                    </td>
+                    <td className="text-end">
+                      <div className="d-inline-flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline-primary"
+                          onClick={() =>
+                            void onOpenReceipts({
+                              key: `candidate:${row.itemId}:${row.buttonNameNorm}`,
+                              itemId: row.itemId,
+                              buttonNameNorm: row.buttonNameNorm,
+                            })
+                          }
+                          disabled={
+                            loadingReceiptExamples &&
+                            receiptTargetRow?.key ===
+                              `candidate:${row.itemId}:${row.buttonNameNorm}`
+                          }
+                        >
+                          {loadingReceiptExamples &&
+                          receiptTargetRow?.key ===
+                            `candidate:${row.itemId}:${row.buttonNameNorm}`
+                            ? "Loading..."
+                            : "Receipts"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => void onApproveCandidate(row)}
+                          disabled={
+                            savingMappingDecision || !selectedCogsItemId
+                          }
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline-danger"
+                          onClick={() => void onRejectCandidate(row)}
+                          disabled={savingMappingDecision}
+                        >
+                          Reject
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {searchedActiveReviewRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center text-muted py-3">
-                    No candidates in this tab for current filters.
+                  <td colSpan={9} className="text-center text-muted py-3">
+                    {candidateSearch.trim()
+                      ? "No candidates match your search in this tab."
+                      : "No candidates in this tab for current filters."}
                   </td>
                 </tr>
               ) : null}
@@ -537,68 +1214,231 @@ export default function CogsModelDashboard() {
         </Card.Body>
       </Card>
 
-      <Card className="custom-card mb-4">
-        <Card.Header>
-          <Card.Title className="mb-0">
-            Current Mappings For Selected Recipe
-          </Card.Title>
-        </Card.Header>
-        <Card.Body className="p-0">
-          {loadingMappedRows ? (
+      <Modal
+        show={showReceiptModal}
+        onHide={onCloseReceipts}
+        size="xl"
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title>
+            Receipt Examples
+            {receiptTargetRow ? (
+              <span className="text-muted fs-13">
+                {" "}
+                · {receiptTargetRow.buttonNameNorm}
+                {receiptTargetRow.itemId ? ` (${receiptTargetRow.itemId})` : ""}
+              </span>
+            ) : null}
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {loadingReceiptExamples ? (
             <div className="text-center py-4">
               <Spinner animation="border" size="sm" />
-              <div className="text-muted mt-2">Loading mapped rows...</div>
+              <div className="text-muted mt-2">Loading example receipts...</div>
             </div>
-          ) : (
-            <Table responsive hover className="mb-0">
-              <thead>
-                <tr>
-                  <th>Item ID</th>
-                  <th>Button Name</th>
-                  <th className="text-end">Qty</th>
-                  <th className="text-end">Net Sales</th>
-                  <th>Updated</th>
-                  <th className="text-end">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {mappedRows.map((row) => (
-                  <tr key={row.id}>
-                    <td>{row.itemId ?? "-"}</td>
-                    <td>{row.buttonNameNorm}</td>
-                    <td className="text-end">
-                      {row.totalQtySold.toLocaleString("en-US")}
-                    </td>
-                    <td className="text-end">
-                      {formatCurrencyCents(row.totalNetSalesCents)}
-                    </td>
-                    <td>{row.updatedAt}</td>
-                    <td className="text-end">
-                      <Button
-                        size="sm"
-                        variant="outline-danger"
-                        onClick={() => void onDisapproveMapping(row)}
-                        disabled={savingMappingDecision}
-                      >
-                        Disapprove
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-                {mappedRows.length === 0 ? (
+          ) : null}
+
+          {receiptExamplesError ? (
+            <Alert variant="danger">{receiptExamplesError}</Alert>
+          ) : null}
+
+          {!loadingReceiptExamples ? (
+            <>
+              <div className="fw-semibold mb-2">Example Receipts JSON</div>
+              <pre
+                className="bg-light border rounded p-3 mb-3"
+                style={{ maxHeight: 220, overflow: "auto" }}
+              >
+                {JSON.stringify(receiptExamples, null, 2)}
+              </pre>
+
+              <Table responsive hover className="mb-3">
+                <thead>
                   <tr>
-                    <td colSpan={6} className="text-center text-muted py-3">
-                      {selectedCogsItemId
-                        ? "No approved mappings for selected recipe item."
-                        : "Select a recipe item to view current mappings."}
-                    </td>
+                    <th>Date</th>
+                    <th>Store</th>
+                    <th>Receipt Key</th>
+                    <th className="text-end">Qty</th>
+                    <th className="text-end">Net Sales</th>
+                    <th className="text-end">Avg Price</th>
+                    <th className="text-end">Actions</th>
                   </tr>
-                ) : null}
-              </tbody>
-            </Table>
-          )}
-        </Card.Body>
-      </Card>
+                </thead>
+                <tbody>
+                  {receiptExamples.map((example) => (
+                    <tr
+                      key={`${example.storeIdNum}-${example.businessDate}-${example.receiptKey}`}
+                    >
+                      <td>{example.businessDate}</td>
+                      <td>
+                        {example.storeName
+                          ? `${example.storeName} (#${example.storeIdNum})`
+                          : `Store #${example.storeIdNum}`}
+                      </td>
+                      <td>{example.receiptKey}</td>
+                      <td className="text-end">
+                        {example.matchedQty.toLocaleString("en-US")}
+                      </td>
+                      <td className="text-end">
+                        {formatCurrencyCents(example.matchedNetSalesCents)}
+                      </td>
+                      <td className="text-end">
+                        {formatAveragePrice(
+                          example.matchedNetSalesCents,
+                          example.matchedQty,
+                        )}
+                      </td>
+                      <td className="text-end">
+                        <Button
+                          size="sm"
+                          variant="outline-primary"
+                          onClick={() => void onViewReceiptDetail(example)}
+                          disabled={
+                            loadingReceiptDetail &&
+                            selectedReceiptExample?.receiptKey ===
+                              example.receiptKey &&
+                            selectedReceiptExample?.businessDate ===
+                              example.businessDate &&
+                            selectedReceiptExample?.storeIdNum ===
+                              example.storeIdNum
+                          }
+                        >
+                          {loadingReceiptDetail &&
+                          selectedReceiptExample?.receiptKey ===
+                            example.receiptKey
+                            ? "Loading..."
+                            : "View Full Receipt"}
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                  {receiptExamples.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="text-center text-muted py-3">
+                        No receipt examples found for this mapping in the
+                        selected date/store filters.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </Table>
+
+              {receiptExamples.length > 0 ? (
+                <div className="d-flex justify-content-end align-items-center gap-2 mb-3">
+                  {loadingMoreReceiptExamples ? (
+                    <span className="text-muted fs-13 d-inline-flex align-items-center gap-2">
+                      <Spinner animation="border" size="sm" />
+                      Loading more...
+                    </span>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="outline-secondary"
+                    onClick={() => void onLoadMoreReceipts()}
+                    disabled={
+                      loadingMoreReceiptExamples ||
+                      loadingReceiptExamples ||
+                      !receiptExamplesHasMore
+                    }
+                  >
+                    {receiptExamplesHasMore
+                      ? "Load 3 More Receipts"
+                      : "No More Receipts"}
+                  </Button>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
+          {receiptDetailError ? (
+            <Alert variant="danger">{receiptDetailError}</Alert>
+          ) : null}
+
+          {receiptDetail ? (
+            <div>
+              <div className="fw-semibold mb-2">Full Raw Athena Check JSON</div>
+              <pre
+                className="bg-light border rounded p-3 mb-3"
+                style={{ maxHeight: 260, overflow: "auto" }}
+              >
+                {JSON.stringify(receiptDetail.rawRows, null, 2)}
+              </pre>
+
+              <div className="fw-semibold mb-2">Receipt Breakdown</div>
+              <div className="text-muted mb-2">
+                {receiptDetail.storeName
+                  ? `${receiptDetail.storeName} (#${receiptDetail.storeIdNum})`
+                  : `Store #${receiptDetail.storeIdNum}`}{" "}
+                · {receiptDetail.businessDate} · {receiptDetail.receiptKey}
+                {receiptDetail.orderType ? ` · ${receiptDetail.orderType}` : ""}
+              </div>
+
+              <Table responsive hover>
+                <thead>
+                  <tr>
+                    <th>Item ID</th>
+                    <th>Button Name</th>
+                    <th className="text-end">Qty</th>
+                    <th className="text-end">Net Sales</th>
+                    <th className="text-end">Avg Price</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {receiptDetail.lines.map((line, index) => (
+                    <tr
+                      key={`${line.itemId}-${line.buttonNameNorm}-${index}`}
+                      className={
+                        receiptTargetRow &&
+                        line.buttonNameNorm === receiptTargetRow.buttonNameNorm
+                          ? "table-primary"
+                          : ""
+                      }
+                    >
+                      <td>{line.itemId || "-"}</td>
+                      <td>{line.buttonName || line.buttonNameNorm}</td>
+                      <td className="text-end">
+                        {line.qty.toLocaleString("en-US")}
+                      </td>
+                      <td className="text-end">
+                        {formatCurrencyCents(line.netSalesCents)}
+                      </td>
+                      <td className="text-end">
+                        {formatAveragePrice(line.netSalesCents, line.qty)}
+                      </td>
+                    </tr>
+                  ))}
+                  {receiptDetail.lines.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="text-center text-muted py-3">
+                        No line items found for this receipt.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th colSpan={2}>Total</th>
+                    <th className="text-end">
+                      {receiptDetail.totalQty.toLocaleString("en-US")}
+                    </th>
+                    <th className="text-end">
+                      {formatCurrencyCents(receiptDetail.totalNetSalesCents)}
+                    </th>
+                    <th className="text-end">
+                      {formatAveragePrice(
+                        receiptDetail.totalNetSalesCents,
+                        receiptDetail.totalQty,
+                      )}
+                    </th>
+                  </tr>
+                </tfoot>
+              </Table>
+            </div>
+          ) : null}
+        </Modal.Body>
+      </Modal>
 
       {storeDay ? (
         <Row className="mb-4">
