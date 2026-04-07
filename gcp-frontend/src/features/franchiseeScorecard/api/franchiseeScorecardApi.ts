@@ -1,29 +1,44 @@
 import { withBase } from "@/src/lib/api/client";
-import { fetchStores } from "@/src/lib/api/stores";
 
-import type { RustyFranchiseeScorecardResponse, StoreOption } from "./types";
-
-function normalizedStoreIdNum(storeKey: string): number | null {
-  const raw = String(storeKey ?? "").trim();
-  if (!/^\d+$/.test(raw)) return null;
-  const normalized = raw.replace(/^0+/, "") || "0";
-  const parsed = Number.parseInt(normalized, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) return null;
-  return parsed;
-}
+import type {
+  RustyFranchiseeScorecardResponse,
+  ScorecardPeerType,
+  StoreOption,
+} from "./types";
 
 export async function fetchRustyStoreOptions(): Promise<StoreOption[]> {
-  const stores = await fetchStores("rusty_taco");
-  return stores
-    .map((store) => {
-      const storeIdNum = normalizedStoreIdNum(store.store_key);
-      if (storeIdNum === null) return null;
+  const path = "/api/rusty/franchisee-scorecard/stores";
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`GET ${path} -> ${res.status}: ${text || res.statusText}`);
+  }
+
+  const payload = (await res.json()) as {
+    stores?: Array<{ storeIdNum?: unknown; label?: unknown }>;
+  };
+  const rows = Array.isArray(payload.stores) ? payload.stores : [];
+
+  return rows
+    .map((row) => {
+      const storeIdNum =
+        typeof row.storeIdNum === "number"
+          ? row.storeIdNum
+          : Number.parseInt(String(row.storeIdNum ?? ""), 10);
+      const label = String(row.label ?? "").trim();
+      if (!Number.isFinite(storeIdNum) || storeIdNum <= 0 || !label) {
+        return null;
+      }
       return {
-        storeIdNum,
-        label: `${store.display_name} (#${storeIdNum})`,
+        storeIdNum: Math.trunc(storeIdNum),
+        label,
       };
     })
-    .filter((store): store is StoreOption => store !== null)
+    .filter((row): row is StoreOption => row !== null)
     .sort((a, b) => a.storeIdNum - b.storeIdNum);
 }
 
@@ -31,11 +46,13 @@ export async function fetchRustyFranchiseeScorecard(input: {
   asOf: string;
   storeId: number;
   period: "WTD" | "PTD" | "QTD" | "YTD";
+  peerType: ScorecardPeerType;
 }): Promise<RustyFranchiseeScorecardResponse> {
   const qs = new URLSearchParams({
     asOf: input.asOf,
     storeId: String(input.storeId),
     period: input.period,
+    peerType: input.peerType,
   });
   const path = `/api/rusty/franchisee-scorecard?${qs.toString()}`;
   const res = await fetch(withBase(path), {

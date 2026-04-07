@@ -4,10 +4,10 @@ export const initialState = {
   lang: "en",
   dir: "ltr",
 
-  dataThemeMode: "light",
+  dataThemeMode: "robinhood",
   dataMenuStyles: "dark",
   dataNavLayout: "vertical",
-  dataHeaderStyles: "light",
+  dataHeaderStyles: "dark",
   dataVerticalStyle: "overlay",
   toggled: "",
   dataNavStyle: "",

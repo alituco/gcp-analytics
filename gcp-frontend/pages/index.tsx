@@ -1,33 +1,59 @@
-import { basePath } from "@/next.config";
-import SpkAlert from "@/shared/@spk-reusable-components/reusable-uielements/spk-alert";
-import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
 import Seo from "@/shared/layouts-components/seo/seo";
-import Link from "next/link";
-import Image from "next/image";
-import { useRouter } from "next/router";
-import React, { Fragment, useEffect, useState } from "react";
-import { Card, Col, Form, Nav, Tab } from "react-bootstrap";
 import { withBase } from "@/src/lib/api/client";
+import Link from "next/link";
+import { useRouter } from "next/router";
+import React, { useEffect, useState } from "react";
+import { Form } from "react-bootstrap";
 
 const Page = () => {
-  const [passwordshow1, setpasswordshow1] = useState(false);
+  const DAILY_SALES_ROUTE = "/app/analytics/daily-sales";
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [err, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
 
   const [data, setData] = useState({
-    email: "admin@dunn.com",
-    password: "supersecret",
+    email: "",
+    password: "",
   });
 
   const { email, password } = data;
-
   const router = useRouter();
-  const RouteChange = () => {
-    router.push("/brand-select");
+
+  const ensureSelectedBrand = async () => {
+    if (typeof window === "undefined") return;
+    const existing = localStorage.getItem("selectedBrand");
+    if (existing) return;
+
+    try {
+      const meRes = await fetch(withBase("/api/auth/me"), {
+        method: "GET",
+        credentials: "include",
+      });
+      if (!meRes.ok) return;
+
+      const payload = (await meRes.json().catch(() => ({}))) as {
+        user?: { accessibleBrands?: unknown };
+      };
+      const brands = Array.isArray(payload?.user?.accessibleBrands)
+        ? payload.user.accessibleBrands
+            .map((b) => String(b ?? "").trim())
+            .filter(Boolean)
+        : [];
+      if (brands.length > 0) {
+        localStorage.setItem("selectedBrand", brands[0]);
+      }
+    } catch {
+      // ignore
+    }
   };
 
-  const changeHandler = (e: any) => {
+  const routeToDailySales = async () => {
+    await ensureSelectedBrand();
+    router.push(DAILY_SALES_ROUTE);
+  };
+
+  const changeHandler = (e: React.ChangeEvent<HTMLInputElement>) => {
     setData({ ...data, [e.target.name]: e.target.value });
     setError("");
   };
@@ -42,15 +68,23 @@ const Page = () => {
           method: "GET",
           credentials: "include",
         });
+        const payload = (await res.json().catch(() => ({}))) as {
+          user?: { accessibleBrands?: unknown };
+        };
 
         if (!cancelled && res.ok) {
-          // Check if brand is already selected
           const selectedBrand = localStorage.getItem("selectedBrand");
-          if (selectedBrand) {
-            router.replace("/app/analytics");
-          } else {
-            router.replace("/brand-select");
+          if (!selectedBrand) {
+            const brands = Array.isArray(payload?.user?.accessibleBrands)
+              ? payload.user.accessibleBrands
+                  .map((b) => String(b ?? "").trim())
+                  .filter(Boolean)
+              : [];
+            if (brands.length > 0) {
+              localStorage.setItem("selectedBrand", brands[0]);
+            }
           }
+          router.replace(DAILY_SALES_ROUTE);
           return;
         }
       } catch {
@@ -63,10 +97,20 @@ const Page = () => {
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [DAILY_SALES_ROUTE, router]);
 
-  async function loginWithBackend(e?: { preventDefault: () => void }) {
-    e?.preventDefault();
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    document.documentElement.classList.add("gcp-login-html");
+    document.body.classList.add("gcp-login-body");
+    return () => {
+      document.documentElement.classList.remove("gcp-login-html");
+      document.body.classList.remove("gcp-login-body");
+    };
+  }, []);
+
+  async function loginWithBackend(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
     setError("");
     setLoading(true);
 
@@ -74,7 +118,7 @@ const Page = () => {
       const res = await fetch(withBase("/api/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        credentials: "include", // IMPORTANT: receive cookie
+        credentials: "include",
         body: JSON.stringify({
           email: data.email.trim().toLowerCase(),
           password: data.password,
@@ -88,8 +132,7 @@ const Page = () => {
         return;
       }
 
-      // success -> backend set cookie
-      RouteChange();
+      await routeToDailySales();
     } catch (e: any) {
       setError(e?.message || "Network error");
     } finally {
@@ -97,175 +140,610 @@ const Page = () => {
     }
   }
 
-  useEffect(() => {
-    document.querySelector("body")?.classList.add("authentication-background");
-    return () => {
-      document
-        .querySelector("body")
-        ?.classList.remove("authentication-background");
-    };
-  }, []);
-
-  // Prevent login form flicker while we verify session
   if (checkingSession) return null;
 
   return (
-    <Fragment>
+    <>
       <Seo title="Login" />
-      <div className="container">
-        <div className="row justify-content-center align-items-center authentication authentication-basic h-100 pt-3">
-          <Col xxl={4} xl={5} lg={5} md={6} sm={8} className="col-12">
-            <div className="mb-3 d-flex justify-content-center">
-              <Link href="#!">
-                <Image
-                  src={`${
-                    process.env.NODE_ENV === "production" ? basePath : ""
-                  }/assets/images/brand-logos/desktop-white.png`}
-                  alt="logo"
-                  className="desktop-logo"
-                  width={150}
-                  height={40}
-                />
-              </Link>
+      <main className="gcp-login-page">
+        <div className="gcp-login-canvas">
+          <section className="gcp-login-brand-area">
+            <div className="gcp-login-brand-lockup">
+              <span className="gcp-login-brand-badge">G</span>
+              <span className="gcp-login-brand-wordmark">
+                Gala Capital Partners
+              </span>
             </div>
 
-            <Card className="custom-card my-4">
-              <Tab.Container id="left-tabs-example" defaultActiveKey="basic">
-                <Nav
-                  variant="pills"
-                  className="justify-content-center authentication-tabs"
-                >
-                  <Nav.Item>
-                    <Nav.Link eventKey="basic">
-                      <Image
-                        src={`${
-                          process.env.NODE_ENV === "production" ? basePath : ""
-                        }/assets/images/brand-logos/nextjs.png`}
-                        alt="logo"
-                        className="avatar avatar-sm"
-                        width={30}
-                        height={30}
+            <h1 className="gcp-login-heading">
+              Analytics,
+              <br />
+              in one place.
+            </h1>
+            <p className="gcp-login-subheading">
+              Access daily sales, labor metrics, and operational tools.
+            </p>
+          </section>
+
+          <section className="gcp-login-form-stage">
+            <div className="gcp-login-card-glow" aria-hidden="true" />
+            <div className="gcp-login-card">
+              <div className="gcp-login-card-inner">
+                <div className="gcp-login-status-pill">
+                  <span className="gcp-login-status-dot" />
+                  Sign in to continue
+                </div>
+
+                <div className="gcp-login-card-head">
+                  <h2>Welcome back</h2>
+                  <p>Enter your credentials to access your account</p>
+                </div>
+
+                {err ? (
+                  <div className="alert alert-danger py-2 mb-3" role="alert">
+                    {err}
+                  </div>
+                ) : null}
+
+                <Form onSubmit={loginWithBackend} className="gcp-login-form">
+                  <Form.Group controlId="signin-email" className="mb-3">
+                    <Form.Label
+                      className="gcp-login-field-label"
+                      style={{ color: "#E9EFF7", opacity: 1 }}
+                    >
+                      <span style={{ color: "#E9EFF7", opacity: 1 }}>
+                        Email address
+                      </span>
+                    </Form.Label>
+                    <input
+                      id="signin-email"
+                      className="gcp-login-input"
+                      type="email"
+                      name="email"
+                      placeholder="you@company.com"
+                      value={email}
+                      onChange={changeHandler}
+                      autoComplete="email"
+                    />
+                  </Form.Group>
+
+                  <Form.Group controlId="signin-password" className="mb-3">
+                    <Form.Label
+                      className="gcp-login-field-label d-flex justify-content-between align-items-center"
+                      style={{ color: "#E9EFF7", opacity: 1 }}
+                    >
+                      <span style={{ color: "#E9EFF7", opacity: 1 }}>
+                        Password
+                      </span>
+                      <Link
+                        href="#!"
+                        className="gcp-login-inline-link"
+                        style={{ color: "#8CA2BD" }}
+                      >
+                        Forgot?
+                      </Link>
+                    </Form.Label>
+
+                    <div className="position-relative">
+                      <input
+                        id="signin-password"
+                        className="gcp-login-input gcp-login-input--password"
+                        name="password"
+                        type={passwordVisible ? "text" : "password"}
+                        value={password}
+                        onChange={changeHandler}
+                        placeholder="Enter your password"
+                        autoComplete="current-password"
                       />
-                    </Nav.Link>
-                  </Nav.Item>
-                </Nav>
+                      <button
+                        type="button"
+                        className="gcp-login-visibility-btn"
+                        aria-label={
+                          passwordVisible ? "Hide password" : "Show password"
+                        }
+                        onClick={() => setPasswordVisible((prev) => !prev)}
+                      >
+                        <i
+                          className={
+                            passwordVisible
+                              ? "ri-eye-line align-middle"
+                              : "ri-eye-off-line align-middle"
+                          }
+                        ></i>
+                      </button>
+                    </div>
+                  </Form.Group>
 
-                <Tab.Content className="">
-                  <Tab.Pane eventKey="basic" className="border-0">
-                    <Card.Body className="">
-                      <p className="h5 mb-2 text-center">Sign In</p>
-                      <div className="text-center my-3 authentication-barrier"></div>
+                  <div className="gcp-login-remember mb-4">
+                    <input
+                      className="form-check-input"
+                      type="checkbox"
+                      value=""
+                      id="remember-login"
+                    />
+                    <label htmlFor="remember-login">
+                      Remember me for 30 days
+                    </label>
+                  </div>
 
-                      <Form onSubmit={loginWithBackend}>
-                        <div className="row gy-3">
-                          {err && <SpkAlert variant="danger">{err}</SpkAlert>}
+                  <button
+                    type="submit"
+                    className="btn gcp-login-submit w-100"
+                    disabled={loading}
+                  >
+                    <span>{loading ? "Signing in..." : "Sign In"}</span>
+                    <i className="ri-arrow-right-line" />
+                  </button>
+                </Form>
 
-                          <Col xl={12}>
-                            <Form.Label
-                              htmlFor="signin-username"
-                              className="text-default"
-                            >
-                              Email
-                            </Form.Label>
-                            <Form.Control
-                              type="email"
-                              name="email"
-                              id="email"
-                              placeholder="you@company.com"
-                              value={email}
-                              onChange={changeHandler}
-                              autoComplete="email"
-                            />
-                          </Col>
-
-                          <div className="col-xl-12 mb-2">
-                            <Form.Label
-                              htmlFor="signin-password"
-                              className="text-default d-block"
-                            >
-                              Password
-                              <Link href="#!" className="float-end text-danger">
-                                Forget password ?
-                              </Link>
-                            </Form.Label>
-
-                            <div className="position-relative">
-                              <Form.Control
-                                name="password"
-                                type={passwordshow1 ? "text" : "password"}
-                                value={password}
-                                onChange={changeHandler}
-                                className="create-password-input"
-                                id="signin-password"
-                                placeholder="password"
-                                autoComplete="current-password"
-                              />
-                              <Link
-                                href="#!"
-                                className="show-password-button text-muted"
-                                id="button-addon2"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  setpasswordshow1(!passwordshow1);
-                                }}
-                              >
-                                <i
-                                  className={`${
-                                    passwordshow1
-                                      ? "ri-eye-line"
-                                      : "ri-eye-off-line"
-                                  } align-middle`}
-                                ></i>
-                              </Link>
-                            </div>
-
-                            <div className="mt-2">
-                              <div className="form-check">
-                                <input
-                                  className="form-check-input"
-                                  type="checkbox"
-                                  value=""
-                                  id="defaultCheck1"
-                                />
-                                <label
-                                  className="form-check-label text-muted fw-normal"
-                                  htmlFor="defaultCheck1"
-                                >
-                                  Remember password ?
-                                </label>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="d-grid mt-4">
-                          <SpkButton
-                            Buttonvariant="primary"
-                            Buttontype="submit"
-                            Customclass="btn btn-primary"
-                          >
-                            {loading ? "Signing in..." : "Sign In"}
-                          </SpkButton>
-                        </div>
-                      </Form>
-
-                      <div className="text-center">
-                        <p className="text-muted mt-3 mb-0">
-                          Dont have an account?{" "}
-                          <Link href="/" className="text-primary">
-                            Sign Up
-                          </Link>
-                        </p>
-                      </div>
-                    </Card.Body>
-                  </Tab.Pane>
-                </Tab.Content>
-              </Tab.Container>
-            </Card>
-          </Col>
+                <p className="gcp-login-help-text">
+                  Need help? Contact{" "}
+                  <Link
+                    href="#!"
+                    className="gcp-login-support-link"
+                    style={{ color: "#8CA2BD" }}
+                  >
+                    support
+                  </Link>
+                </p>
+              </div>
+            </div>
+          </section>
         </div>
-      </div>
-    </Fragment>
+      </main>
+
+      <style jsx>{`
+        :global(html.gcp-login-html),
+        :global(body.gcp-login-body),
+        :global(body.gcp-login-body #__next) {
+          background-color: #0a0e12;
+          min-height: 100%;
+        }
+
+        :global(body.gcp-login-body) {
+          overscroll-behavior-y: none;
+        }
+
+        .gcp-login-page {
+          align-items: center;
+          background:
+            radial-gradient(
+              520px 180px at 50% 0%,
+              rgba(0, 220, 90, 0.08),
+              rgba(0, 220, 90, 0) 58%
+            ),
+            #0a0e12;
+          display: flex;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          justify-content: center;
+          min-height: 100vh;
+          overflow-x: hidden;
+          padding: clamp(1rem, 2.5vw, 1.7rem);
+          width: 100%;
+        }
+
+        @supports (height: 100dvh) {
+          .gcp-login-page {
+            min-height: 100dvh;
+          }
+        }
+
+        @supports (-webkit-touch-callout: none) {
+          .gcp-login-page {
+            min-height: -webkit-fill-available;
+          }
+        }
+
+        .gcp-login-canvas {
+          min-height: min(924px, calc(100vh - 3.4rem));
+          max-width: 1280px;
+          position: relative;
+          width: 100%;
+        }
+
+        .gcp-login-brand-area {
+          left: clamp(0.6rem, 2.4vw, 2rem);
+          max-width: 520px;
+          position: absolute;
+          top: clamp(0.6rem, 2.4vw, 2rem);
+        }
+
+        .gcp-login-brand-lockup {
+          align-items: center;
+          display: inline-flex;
+          gap: 0.7rem;
+          margin-bottom: 2.1rem;
+        }
+
+        .gcp-login-brand-badge {
+          align-items: center;
+          background: #00dc5a;
+          border-radius: 10px;
+          box-shadow: 0 8px 24px rgba(0, 220, 90, 0.2);
+          color: #05210f;
+          display: inline-flex;
+          font-size: 1rem;
+          font-weight: 700;
+          height: 32px;
+          justify-content: center;
+          width: 32px;
+        }
+
+        .gcp-login-brand-wordmark {
+          color: #e9eff7;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: 20px;
+          font-weight: 400;
+          letter-spacing: -0.02em;
+          line-height: 28px;
+        }
+
+        .gcp-login-heading {
+          color: #f2f8ff;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: clamp(2.25rem, 3vw, 3rem);
+          font-weight: 500;
+          letter-spacing: 0.02em;
+          line-height: 1.04;
+          margin: 0;
+        }
+
+        .gcp-login-subheading {
+          color: #8ca2bd;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: 0.98rem;
+          font-weight: 300;
+          letter-spacing: -0.01em;
+          line-height: 1.62;
+          margin: 0.8rem 0 0;
+          max-width: 36ch;
+        }
+
+        .gcp-login-form-stage {
+          bottom: 0;
+          position: absolute;
+          right: 0;
+          width: min(448px, 100%);
+        }
+
+        .gcp-login-card-glow {
+          background: radial-gradient(
+            circle at 50% 50%,
+            rgba(0, 220, 90, 0.3),
+            rgba(0, 220, 90, 0) 68%
+          );
+          inset: -84px -86px;
+          pointer-events: none;
+          position: absolute;
+          z-index: 0;
+        }
+
+        .gcp-login-card {
+          background: #121920;
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          border-radius: 24px;
+          box-shadow:
+            0 24px 80px rgba(0, 0, 0, 0.6),
+            0 0 120px rgba(0, 220, 90, 0.2);
+          position: relative;
+          z-index: 1;
+        }
+
+        .gcp-login-card-inner {
+          display: flex;
+          flex-direction: column;
+          gap: 1.25rem;
+          padding: clamp(2rem, 3.2vw, 3.1rem);
+        }
+
+        .gcp-login-status-pill {
+          align-items: center;
+          align-self: center;
+          background: rgba(0, 220, 90, 0.1);
+          border: 1px solid rgba(0, 220, 90, 0.22);
+          border-radius: 999px;
+          color: #00dc5a;
+          display: inline-flex;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: 0.75rem;
+          font-weight: 500;
+          gap: 0.45rem;
+          line-height: 1;
+          padding: 0.46rem 0.8rem;
+        }
+
+        .gcp-login-status-dot {
+          background: rgba(0, 220, 90, 0.52);
+          border-radius: 999px;
+          box-shadow: 0 0 8px #00dc5a;
+          height: 6px;
+          width: 6px;
+        }
+
+        .gcp-login-card-head h2 {
+          color: #f2f8ff;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: clamp(2rem, 2.2vw, 2.25rem);
+          font-weight: 600;
+          letter-spacing: 0;
+          line-height: 1.12;
+          margin: 0;
+          text-align: center;
+        }
+
+        .gcp-login-card-head p {
+          color: #8ca2bd;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: 0.86rem;
+          letter-spacing: -0.01em;
+          line-height: 1.35;
+          margin: 0.48rem 0 0;
+          text-align: center;
+        }
+
+        .gcp-login-field-label {
+          color: #e9eff7 !important;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: 0.86rem;
+          font-weight: 400;
+          line-height: 1.25rem;
+          margin-bottom: 0.5rem;
+          opacity: 1 !important;
+        }
+
+        .gcp-login-input {
+          -webkit-appearance: none;
+          appearance: none;
+          background: #1a2230 !important;
+          background-color: #1a2230 !important;
+          background-image: none !important;
+          border: 1px solid rgba(255, 255, 255, 0.1) !important;
+          border-radius: 14px;
+          color: #e9eff7 !important;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: 0.86rem;
+          line-height: 1.2;
+          min-height: 50px;
+          outline: none;
+          padding: 0.82rem 1rem;
+          width: 100%;
+        }
+
+        .gcp-login-input--password {
+          padding-right: 2.9rem;
+        }
+
+        .gcp-login-input::placeholder {
+          color: rgba(233, 239, 247, 0.5);
+        }
+
+        .gcp-login-input:-webkit-autofill,
+        .gcp-login-input:-webkit-autofill:hover,
+        .gcp-login-input:-webkit-autofill:focus,
+        .gcp-login-input:-webkit-autofill:active {
+          -webkit-box-shadow: 0 0 0 1000px #1a2230 inset !important;
+          -webkit-text-fill-color: #e9eff7 !important;
+          caret-color: #e9eff7 !important;
+          transition: background-color 9999s ease-in-out 0s;
+        }
+
+        .gcp-login-input:focus {
+          background: #1a2230 !important;
+          background-color: #1a2230 !important;
+          border-color: rgba(0, 220, 90, 0.45);
+          box-shadow: 0 0 0 0.2rem rgba(0, 220, 90, 0.14);
+          color: #e9eff7 !important;
+        }
+
+        .gcp-login-inline-link,
+        .gcp-login-inline-link:visited,
+        .gcp-login-inline-link:active,
+        .gcp-login-inline-link:focus {
+          color: #8ca2bd;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: 0.72rem;
+          font-weight: 400;
+          line-height: 1rem;
+          text-decoration: none;
+          opacity: 1 !important;
+        }
+
+        .gcp-login-inline-link:hover {
+          color: #a5b8cc !important;
+        }
+
+        .gcp-login-visibility-btn {
+          align-items: center;
+          background: transparent;
+          border: 0;
+          color: #8ca2bd;
+          display: inline-flex;
+          height: 100%;
+          inset-inline-end: 0.25rem;
+          justify-content: center;
+          padding: 0 0.55rem;
+          position: absolute;
+          top: 0;
+        }
+
+        .gcp-login-visibility-btn:hover {
+          color: #a5b8cc;
+        }
+
+        .gcp-login-remember {
+          align-items: center;
+          display: flex;
+          gap: 0.5rem;
+        }
+
+        .gcp-login-remember :global(.form-check-input) {
+          background: #1a2230;
+          border: 1px solid rgba(255, 255, 255, 0.28);
+          border-radius: 4px;
+          box-shadow: none;
+          cursor: pointer;
+          flex: 0 0 auto;
+          height: 16px;
+          margin: 0;
+          width: 16px;
+        }
+
+        .gcp-login-remember :global(.form-check-input:checked) {
+          background-color: #00dc5a;
+          border-color: #00dc5a;
+        }
+
+        .gcp-login-remember label {
+          color: #8ca2bd;
+          cursor: pointer;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: 0.84rem;
+          font-weight: 500;
+          line-height: 1.25rem;
+          margin: 0;
+        }
+
+        .gcp-login-submit {
+          align-items: center;
+          background: #00dc5a;
+          border: 1px solid #00dc5a;
+          border-radius: 14px;
+          box-shadow: 0 8px 24px rgba(0, 220, 90, 0.2);
+          color: #04120a !important;
+          display: inline-flex;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: 1rem;
+          font-weight: 700;
+          gap: 0.5rem;
+          justify-content: center;
+          min-height: 58px;
+        }
+
+        .gcp-login-submit i {
+          font-size: 1rem;
+          line-height: 1;
+        }
+
+        .gcp-login-submit:hover,
+        .gcp-login-submit:focus {
+          background: #00c851;
+          border-color: #00c851;
+          color: #04120a !important;
+        }
+
+        .gcp-login-submit:disabled {
+          background: rgba(0, 220, 90, 0.55);
+          border-color: rgba(0, 220, 90, 0.55);
+          color: #04120a !important;
+        }
+
+        .gcp-login-help-text {
+          color: #6b7b8d;
+          font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          font-size: 0.75rem;
+          line-height: 1rem;
+          margin: 0;
+          text-align: center;
+        }
+
+        .gcp-login-support-link,
+        .gcp-login-support-link:visited,
+        .gcp-login-support-link:active,
+        .gcp-login-support-link:focus {
+          color: #8ca2bd !important;
+          text-decoration: none;
+          opacity: 1 !important;
+        }
+
+        .gcp-login-support-link:hover {
+          color: #a5b8cc !important;
+        }
+
+        @media (max-width: 1199.98px) {
+          .gcp-login-page {
+            align-items: flex-start;
+            min-height: 100svh;
+          }
+
+          .gcp-login-canvas {
+            display: flex;
+            flex-direction: column;
+            gap: 1.75rem;
+            min-height: unset;
+            padding-top: 0.15rem;
+          }
+
+          .gcp-login-brand-area,
+          .gcp-login-form-stage {
+            max-width: 100%;
+            position: static;
+            width: 100%;
+          }
+
+          .gcp-login-brand-lockup {
+            margin-bottom: 1.4rem;
+          }
+
+          .gcp-login-heading {
+            font-size: clamp(2rem, 5vw, 2.45rem);
+          }
+
+          .gcp-login-form-stage {
+            margin: 0 auto;
+            max-width: 448px;
+          }
+
+          .gcp-login-card-glow {
+            inset: -58px -46px;
+          }
+        }
+
+        @media (max-width: 575.98px) {
+          .gcp-login-page {
+            padding: 0.85rem 0.85rem 1.2rem;
+          }
+
+          .gcp-login-brand-wordmark {
+            font-size: 18px;
+          }
+
+          .gcp-login-heading {
+            font-size: clamp(1.85rem, 10vw, 2.2rem);
+            line-height: 1.08;
+          }
+
+          .gcp-login-subheading {
+            font-size: 0.88rem;
+            line-height: 1.5;
+          }
+
+          .gcp-login-card-glow {
+            inset: -42px -28px;
+          }
+
+          .gcp-login-card {
+            border-radius: 18px;
+          }
+
+          .gcp-login-card-inner {
+            gap: 1.05rem;
+            padding: 1.35rem;
+          }
+
+          .gcp-login-card-head h2 {
+            font-size: 1.95rem;
+          }
+
+          .gcp-login-input {
+            min-height: 46px;
+          }
+
+          .gcp-login-submit {
+            min-height: 52px;
+          }
+        }
+      `}</style>
+    </>
   );
 };
 

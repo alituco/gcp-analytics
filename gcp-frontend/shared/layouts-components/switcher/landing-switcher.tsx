@@ -19,6 +19,10 @@ const Landingswitcher = ({ local_varaiable, ThemeChanger }: any) => {
     }
   };
   const customStyles: any = ` ${local_varaiable.colorPrimaryRgb != "" ? `--primary-rgb:${local_varaiable.colorPrimaryRgb}` : ""}`;
+  const resolvedThemeMode =
+    local_varaiable.dataThemeMode === "robinhood"
+      ? "dark"
+      : local_varaiable.dataThemeMode;
   useEffect(() => {
     const theme = store.getState();
     ThemeChanger({
@@ -40,7 +44,8 @@ const Landingswitcher = ({ local_varaiable, ThemeChanger }: any) => {
         <Helmet>
           <html
             dir={local_varaiable.dir}
-            data-theme-mode={local_varaiable.dataThemeMode}
+            data-theme-mode={resolvedThemeMode}
+            data-theme-variant={local_varaiable.dataThemeMode}
             data-menu-position={local_varaiable.dataMenuPosition}
             data-nav-layout={local_varaiable.dataNavLayout}
             data-nav-style={local_varaiable.dataNavStyle}
@@ -93,7 +98,7 @@ const Landingswitcher = ({ local_varaiable, ThemeChanger }: any) => {
                       type="radio"
                       name="theme-style"
                       id="switcher-light-theme"
-                      checked={local_varaiable.dataThemeMode !== "dark"}
+                      checked={local_varaiable.dataThemeMode === "light"}
                       onClick={() => switcherdata.Light(ThemeChanger)}
                     />
                   </div>
@@ -115,6 +120,28 @@ const Landingswitcher = ({ local_varaiable, ThemeChanger }: any) => {
                       checked={local_varaiable.dataThemeMode == "dark"}
                       onChange={(_e) => {}}
                       onClick={() => switcherdata.Dark(ThemeChanger, "clicked")}
+                    />
+                  </div>
+                </div>
+                <div className="col-4">
+                  <div className="form-check switch-select">
+                    <label
+                      className="form-check-label"
+                      htmlFor="switcher-robinhood-theme"
+                    >
+                      Robinhood
+                    </label>
+                    <input
+                      readOnly
+                      className="form-check-input"
+                      type="radio"
+                      name="theme-style"
+                      id="switcher-robinhood-theme"
+                      checked={local_varaiable.dataThemeMode == "robinhood"}
+                      onChange={(_e) => {}}
+                      onClick={() =>
+                        switcherdata.Robinhood(ThemeChanger, "clicked")
+                      }
                     />
                   </div>
                 </div>

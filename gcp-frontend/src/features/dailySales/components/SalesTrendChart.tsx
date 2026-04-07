@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Card, ButtonGroup, Button } from "react-bootstrap";
 import type { DailyDataPoint } from "../types";
@@ -15,13 +15,31 @@ interface SalesTrendChartProps {
   onTimeRangeChange: (range: string) => void;
 }
 
-const TIME_RANGES = ["1D", "1W", "1M", "3M", "YTD", "1Y"];
+const DESKTOP_TIME_RANGES = ["1D", "1W", "1M", "3M", "YTD", "1Y"];
+const MOBILE_TIME_RANGES = ["1W", "1M", "YTD"];
 
 export default function SalesTrendChart({
   data,
   timeRange,
   onTimeRangeChange,
 }: SalesTrendChartProps) {
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const syncViewport = () => setIsMobile(window.innerWidth <= 767);
+    syncViewport();
+    window.addEventListener("resize", syncViewport);
+    return () => window.removeEventListener("resize", syncViewport);
+  }, []);
+
+  useEffect(() => {
+    if (isMobile && !MOBILE_TIME_RANGES.includes(timeRange)) {
+      onTimeRangeChange("1W");
+    }
+  }, [isMobile, onTimeRangeChange, timeRange]);
+
+  const visibleTimeRanges = isMobile ? MOBILE_TIME_RANGES : DESKTOP_TIME_RANGES;
+
   const chartOptions = useMemo(() => {
     const categories = data.map((d) => {
       // Parse as local date to avoid timezone-shift (YYYY-MM-DD → UTC → wrong local day)
@@ -46,7 +64,7 @@ export default function SalesTrendChart({
           borderRadius: 2,
         },
       },
-      colors: ["#10b981", "#1e40af"],
+      colors: ["#00dc5a", "#5ac8fa"],
       stroke: {
         width: [0, 3],
         curve: "smooth",
@@ -87,6 +105,7 @@ export default function SalesTrendChart({
         },
       ],
       legend: {
+        show: false,
         position: "top",
         horizontalAlign: "left",
         labels: { colors: "#6e829f" },
@@ -133,29 +152,31 @@ export default function SalesTrendChart({
 
   return (
     <Card className="custom-card">
-      <Card.Header className="d-flex justify-content-between align-items-center">
+      <Card.Header className="daily-sales-trend-header">
         <Card.Title className="mb-0">Purchase Activity</Card.Title>
-        <div className="d-flex align-items-center gap-3">
-          <div className="d-flex align-items-center gap-2">
+        <div className="daily-sales-trend-header__controls">
+          <div className="daily-sales-trend-header__legend">
             <span
               className="d-inline-block rounded-circle"
-              style={{ width: 8, height: 8, backgroundColor: "#10b981" }}
+              style={{ width: 8, height: 8, backgroundColor: "#00dc5a" }}
             ></span>
             <span className="text-muted fs-12">Sales</span>
             <span
               className="d-inline-block rounded-circle ms-2"
-              style={{ width: 8, height: 8, backgroundColor: "#1e40af" }}
+              style={{ width: 8, height: 8, backgroundColor: "#5ac8fa" }}
             ></span>
             <span className="text-muted fs-12">Checks</span>
           </div>
-          <ButtonGroup size="sm">
-            {TIME_RANGES.map((range) => (
+          <ButtonGroup
+            size="sm"
+            className="daily-sales-trend-header__period-group daily-sales-period-group daily-sales-period-group--compact"
+          >
+            {visibleTimeRanges.map((range) => (
               <Button
                 key={range}
                 variant={timeRange === range ? "primary" : "outline-secondary"}
                 onClick={() => onTimeRangeChange(range)}
-                className="px-2 py-1"
-                style={{ fontSize: "11px" }}
+                className="daily-sales-period-btn"
               >
                 {range}
               </Button>

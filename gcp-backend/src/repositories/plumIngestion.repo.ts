@@ -52,10 +52,68 @@ export type DbPlumIngestionRun = {
   finished_at: Date | null;
 };
 
+export type DbPlumInvoiceIngestionRunStatus =
+  | "pending"
+  | "running"
+  | "succeeded"
+  | "failed";
+
+export type DbPlumInvoiceIngestionRunTrigger =
+  | "manual"
+  | "scheduled"
+  | "backfill";
+
+export type DbPlumInvoiceIngestionRunFailedRow = {
+  ssPK: number | null;
+  storeKey: string;
+  reason: string;
+  statusCode: number | null;
+  hostUsed: string | null;
+  detail: string | null;
+};
+
+export type DbPlumInvoiceIngestionRunUpsertedRow = {
+  ssPK: number;
+  storeKey: string;
+  invoices: number;
+  items: number;
+  suppliers: number;
+  hostUsed: string | null;
+};
+
+export type DbPlumInvoiceIngestionRun = {
+  id: number;
+  trigger_type: DbPlumInvoiceIngestionRunTrigger;
+  target_start_date: string;
+  target_end_date: string;
+  status: DbPlumInvoiceIngestionRunStatus;
+  source_used: DbPlumIngestionRunSource;
+  rows_attempted: number;
+  rows_upserted: number;
+  rows_failed: number;
+  failed_rows: DbPlumInvoiceIngestionRunFailedRow[];
+  upserted_rows: DbPlumInvoiceIngestionRunUpsertedRow[];
+  error_text: string | null;
+  created_at: Date;
+  started_at: Date | null;
+  finished_at: Date | null;
+};
+
 type DbPlumIngestionRunQueryRow = Omit<
   DbPlumIngestionRun,
   "source_used" | "failed_rows" | "upserted_rows"
 > & {
+  source_used: string | null;
+  failed_rows: unknown;
+  upserted_rows: unknown;
+};
+
+type DbPlumInvoiceIngestionRunQueryRow = Omit<
+  DbPlumInvoiceIngestionRun,
+  "trigger_type" | "status" | "source_used" | "failed_rows" | "upserted_rows"
+> & {
+  trigger_type: string | null;
+  status: string | null;
   source_used: string | null;
   failed_rows: unknown;
   upserted_rows: unknown;
@@ -70,9 +128,22 @@ type PlumIngestionRunsColumnPresence = {
 let plumIngestionRunsColumnPresence: PlumIngestionRunsColumnPresence | null =
   null;
 let plumIngestionRunsColumnPresenceLoadedAt = 0;
+let plumInvoiceIngestionRunsTableExists: boolean | null = null;
+let plumInvoiceIngestionRunsTableExistsLoadedAt = 0;
 
 function normalizeRunSource(value: unknown): DbPlumIngestionRunSource {
   return value === "altametrics" ? "altametrics" : "plum_pos";
+}
+
+function toNullableInteger(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.trunc(value);
+  }
+  if (typeof value === "string") {
+    const parsed = Number.parseInt(value, 10);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
 }
 
 function normalizeRunFailedRows(value: unknown): DbPlumIngestionRunFailedRow[] {
@@ -163,6 +234,136 @@ function mapIngestionRunRow(
   };
 }
 
+function normalizeInvoiceRunStatus(
+  value: unknown,
+): DbPlumInvoiceIngestionRunStatus {
+  if (
+    value === "pending" ||
+    value === "running" ||
+    value === "succeeded" ||
+    value === "failed"
+  ) {
+    return value;
+  }
+  return "failed";
+}
+
+function normalizeInvoiceRunTrigger(
+  value: unknown,
+): DbPlumInvoiceIngestionRunTrigger {
+  if (value === "manual" || value === "scheduled" || value === "backfill") {
+    return value;
+  }
+  return "manual";
+}
+
+function normalizeInvoiceRunFailedRows(
+  value: unknown,
+): DbPlumInvoiceIngestionRunFailedRow[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((row) => {
+      if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+      const rec = row as Record<string, unknown>;
+      const storeKeyRaw = rec.storeKey ?? rec.store_key;
+      const reasonRaw = rec.reason;
+      const storeKey =
+        typeof storeKeyRaw === "string" ? storeKeyRaw.trim() : "";
+      const reason = typeof reasonRaw === "string" ? reasonRaw.trim() : "";
+      if (!storeKey || !reason) return null;
+
+      const ssPK = toNullableInteger(rec.ssPK ?? rec.ss_pk);
+      const statusCode = toNullableInteger(rec.statusCode ?? rec.status_code);
+      const hostUsedRaw = rec.hostUsed ?? rec.host_used;
+      const detailRaw = rec.detail;
+      const hostUsed =
+        typeof hostUsedRaw === "string" && hostUsedRaw.trim()
+          ? hostUsedRaw.trim()
+          : null;
+      const detail =
+        typeof detailRaw === "string" && detailRaw.trim()
+          ? detailRaw.trim()
+          : null;
+
+      return {
+        ssPK,
+        storeKey,
+        reason,
+        statusCode,
+        hostUsed,
+        detail,
+      };
+    })
+    .filter((row): row is DbPlumInvoiceIngestionRunFailedRow => row !== null);
+}
+
+function normalizeInvoiceRunUpsertedRows(
+  value: unknown,
+): DbPlumInvoiceIngestionRunUpsertedRow[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((row) => {
+      if (!row || typeof row !== "object" || Array.isArray(row)) return null;
+      const rec = row as Record<string, unknown>;
+      const ssPK = toNullableInteger(rec.ssPK ?? rec.ss_pk);
+      const invoices = toNullableInteger(rec.invoices);
+      const items = toNullableInteger(rec.items);
+      const suppliers = toNullableInteger(rec.suppliers);
+      const storeKeyRaw = rec.storeKey ?? rec.store_key;
+      const hostUsedRaw = rec.hostUsed ?? rec.host_used;
+      const storeKey =
+        typeof storeKeyRaw === "string" ? storeKeyRaw.trim() : "";
+      if (
+        ssPK === null ||
+        ssPK <= 0 ||
+        invoices === null ||
+        invoices < 0 ||
+        items === null ||
+        items < 0 ||
+        suppliers === null ||
+        suppliers < 0 ||
+        !storeKey
+      ) {
+        return null;
+      }
+      const hostUsed =
+        typeof hostUsedRaw === "string" && hostUsedRaw.trim()
+          ? hostUsedRaw.trim()
+          : null;
+      return {
+        ssPK,
+        storeKey,
+        invoices,
+        items,
+        suppliers,
+        hostUsed,
+      };
+    })
+    .filter((row): row is DbPlumInvoiceIngestionRunUpsertedRow => row !== null);
+}
+
+function mapInvoiceIngestionRunRow(
+  row: DbPlumInvoiceIngestionRunQueryRow,
+): DbPlumInvoiceIngestionRun {
+  return {
+    id: row.id,
+    trigger_type: normalizeInvoiceRunTrigger(row.trigger_type),
+    target_start_date: row.target_start_date,
+    target_end_date: row.target_end_date,
+    status: normalizeInvoiceRunStatus(row.status),
+    source_used: normalizeRunSource(row.source_used),
+    rows_attempted: row.rows_attempted,
+    rows_upserted: row.rows_upserted,
+    rows_failed: row.rows_failed,
+    failed_rows: normalizeInvoiceRunFailedRows(row.failed_rows),
+    upserted_rows: normalizeInvoiceRunUpsertedRows(row.upserted_rows),
+    error_text: row.error_text,
+    created_at: row.created_at,
+    started_at: row.started_at,
+    finished_at: row.finished_at,
+  };
+}
+
 async function getPlumIngestionRunsColumnPresence(): Promise<PlumIngestionRunsColumnPresence> {
   if (
     plumIngestionRunsColumnPresence &&
@@ -192,6 +393,22 @@ async function getPlumIngestionRunsColumnPresence(): Promise<PlumIngestionRunsCo
   plumIngestionRunsColumnPresenceLoadedAt = Date.now();
 
   return plumIngestionRunsColumnPresence;
+}
+
+async function hasPlumInvoiceIngestionRunsTable(): Promise<boolean> {
+  if (
+    plumInvoiceIngestionRunsTableExists !== null &&
+    Date.now() - plumInvoiceIngestionRunsTableExistsLoadedAt < 60_000
+  ) {
+    return plumInvoiceIngestionRunsTableExists;
+  }
+
+  const { rows } = await pool.query<{ rel: string | null }>(
+    `SELECT to_regclass('public.plum_invoice_ingestion_runs')::text AS rel`,
+  );
+  plumInvoiceIngestionRunsTableExists = Boolean(rows[0]?.rel);
+  plumInvoiceIngestionRunsTableExistsLoadedAt = Date.now();
+  return plumInvoiceIngestionRunsTableExists;
 }
 
 export async function getPlumIngestionConfig(
@@ -322,6 +539,43 @@ export async function listPlumIngestionRuns(
   );
 
   return rows.map(mapIngestionRunRow);
+}
+
+export async function listPlumInvoiceIngestionRuns(
+  brandKey: string,
+  limit: number,
+): Promise<DbPlumInvoiceIngestionRun[]> {
+  const tableExists = await hasPlumInvoiceIngestionRunsTable();
+  if (!tableExists) return [];
+
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+  const { rows } = await pool.query<DbPlumInvoiceIngestionRunQueryRow>(
+    `
+      SELECT
+        r.id,
+        r.trigger_type,
+        r.target_start_date::text AS target_start_date,
+        r.target_end_date::text AS target_end_date,
+        r.status,
+        COALESCE(r.source_used, 'plum_pos') AS source_used,
+        r.rows_attempted,
+        r.rows_upserted,
+        r.rows_failed,
+        COALESCE(r.failed_rows, '[]'::jsonb) AS failed_rows,
+        COALESCE(r.upserted_rows, '[]'::jsonb) AS upserted_rows,
+        r.error_text,
+        r.created_at,
+        r.started_at,
+        r.finished_at
+      FROM public.plum_invoice_ingestion_runs r
+      WHERE r.brand_key = $1
+      ORDER BY r.created_at DESC
+      LIMIT $2
+    `,
+    [brandKey, safeLimit],
+  );
+
+  return rows.map(mapInvoiceIngestionRunRow);
 }
 
 export async function createPlumIngestionRun(input: {
@@ -708,6 +962,101 @@ export async function upsertPlumDailyStoreSales(
 }
 
 /**
+ * Upsert a batch of rows into plum_daily_store_labor.
+ * Returns the rows that were actually inserted/updated.
+ */
+export type DbPlumDailyLaborUpsertedRow = {
+  store_id: number;
+  business_date: string;
+  labor_hours: string;
+  labor_cost: string;
+  labor_pct_net_sales: string | null;
+  guest_per_labor_hour: string | null;
+  orders_per_labor_hour: string | null;
+  no_data: boolean;
+  source: "plum_pos" | "altametrics";
+};
+
+export async function upsertPlumDailyStoreLabor(
+  rows: Array<{
+    brandKey: string;
+    storeId: number;
+    businessDate: string;
+    laborHours: string;
+    laborCost: string;
+    laborPctNetSales: string | null;
+    guestPerLaborHour: string | null;
+    ordersPerLaborHour: string | null;
+    scrapedAt: Date;
+    noData: boolean;
+    source: "plum_pos" | "altametrics";
+    rawPayload: string | null;
+  }>,
+): Promise<DbPlumDailyLaborUpsertedRow[]> {
+  if (rows.length === 0) return [];
+
+  const values: unknown[] = [];
+  const placeholders: string[] = [];
+  let idx = 1;
+
+  for (const r of rows) {
+    placeholders.push(
+      `($${idx}, $${idx + 1}, $${idx + 2}::date, $${idx + 3}::numeric, $${idx + 4}::numeric, $${idx + 5}::numeric, $${idx + 6}::numeric, $${idx + 7}::numeric, $${idx + 8}::timestamptz, $${idx + 9}, $${idx + 10}, $${idx + 11}::jsonb)`,
+    );
+    values.push(
+      r.brandKey,
+      r.storeId,
+      r.businessDate,
+      r.laborHours,
+      r.laborCost,
+      r.laborPctNetSales,
+      r.guestPerLaborHour,
+      r.ordersPerLaborHour,
+      r.scrapedAt,
+      r.noData,
+      r.source,
+      r.rawPayload,
+    );
+    idx += 12;
+  }
+
+  const sql = `
+    INSERT INTO plum_daily_store_labor
+      (brand_key, store_id, business_date, labor_hours, labor_cost,
+       labor_pct_net_sales, guest_per_labor_hour, orders_per_labor_hour,
+       scraped_at, no_data, source, raw_payload)
+    VALUES ${placeholders.join(",\n           ")}
+    ON CONFLICT (brand_key, store_id, business_date)
+    DO UPDATE SET
+      labor_hours           = EXCLUDED.labor_hours,
+      labor_cost            = EXCLUDED.labor_cost,
+      labor_pct_net_sales   = EXCLUDED.labor_pct_net_sales,
+      guest_per_labor_hour  = EXCLUDED.guest_per_labor_hour,
+      orders_per_labor_hour = EXCLUDED.orders_per_labor_hour,
+      scraped_at            = EXCLUDED.scraped_at,
+      no_data               = EXCLUDED.no_data,
+      source                = EXCLUDED.source,
+      raw_payload           = COALESCE(EXCLUDED.raw_payload, plum_daily_store_labor.raw_payload),
+      updated_at            = now()
+    WHERE plum_daily_store_labor.no_data = true
+       OR EXCLUDED.no_data = false
+    RETURNING
+      store_id,
+      business_date::text          AS business_date,
+      labor_hours::text            AS labor_hours,
+      labor_cost::text             AS labor_cost,
+      labor_pct_net_sales::text    AS labor_pct_net_sales,
+      guest_per_labor_hour::text   AS guest_per_labor_hour,
+      orders_per_labor_hour::text  AS orders_per_labor_hour,
+      no_data,
+      source
+  `;
+
+  const result = await pool.query<DbPlumDailyLaborUpsertedRow>(sql, values);
+  return result.rows;
+}
+
+/**
  * Row shape returned by getPlumDailySalesForDates.
  */
 export type DbPlumDailySalesRow = {
@@ -718,6 +1067,24 @@ export type DbPlumDailySalesRow = {
   gross_sales: string;
   tax: string;
   trans_count: number;
+  no_data: boolean;
+  source: "plum_pos" | "altametrics";
+  scraped_at: Date;
+};
+
+/**
+ * Row shape returned by getPlumDailyLaborForDates.
+ */
+export type DbPlumDailyLaborRow = {
+  store_id: number;
+  store_key: string;
+  store_name: string;
+  business_date: string;
+  labor_hours: string;
+  labor_cost: string;
+  labor_pct_net_sales: string | null;
+  guest_per_labor_hour: string | null;
+  orders_per_labor_hour: string | null;
   no_data: boolean;
   source: "plum_pos" | "altametrics";
   scraped_at: Date;
@@ -772,5 +1139,55 @@ export async function getPlumDailySalesForDates(
   `;
 
   const { rows } = await pool.query<DbPlumDailySalesRow>(sql, params);
+  return rows;
+}
+
+/**
+ * Fetch plum_daily_store_labor rows for a brand, date range, and optional
+ * set of store_key numeric IDs (e.g. [536, 3959, …]).
+ */
+export async function getPlumDailyLaborForDates(
+  brandKey: string,
+  startDate: string,
+  endDate: string,
+  storeIdNums?: number[],
+): Promise<DbPlumDailyLaborRow[]> {
+  const params: unknown[] = [brandKey, startDate, endDate];
+  let storeFilter = "";
+
+  if (storeIdNums && storeIdNums.length > 0) {
+    params.push(storeIdNums.map(String));
+    storeFilter = `
+      AND (
+        s.store_key = ANY($4)
+        OR COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') = ANY($4)
+      )
+    `;
+  }
+
+  const sql = `
+    SELECT
+      p.store_id,
+      s.store_key,
+      COALESCE(NULLIF(s.display_name, ''), s.store_key) AS store_name,
+      p.business_date::text             AS business_date,
+      p.labor_hours::text               AS labor_hours,
+      p.labor_cost::text                AS labor_cost,
+      p.labor_pct_net_sales::text       AS labor_pct_net_sales,
+      p.guest_per_labor_hour::text      AS guest_per_labor_hour,
+      p.orders_per_labor_hour::text     AS orders_per_labor_hour,
+      p.no_data,
+      p.source,
+      p.scraped_at
+    FROM plum_daily_store_labor p
+    JOIN stores s ON s.id = p.store_id
+    WHERE p.brand_key = $1
+      AND p.business_date >= $2::date
+      AND p.business_date <= $3::date
+      ${storeFilter}
+    ORDER BY p.business_date, s.store_key
+  `;
+
+  const { rows } = await pool.query<DbPlumDailyLaborRow>(sql, params);
   return rows;
 }

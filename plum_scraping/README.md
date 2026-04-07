@@ -49,6 +49,12 @@ Run daily fetch:
 python plum_scraping/scripts/fetch_daily_sales.py --busi-date 03/01/2026 --all-from-store-mapping
 ```
 
+Run daily labor fetch:
+
+```bash
+python plum_scraping/scripts/fetch_daily_labor.py --busi-date 03/01/2026 --all-from-store-mapping
+```
+
 Expected output:
 
 - `plum_scraping/data/<MM-DD-YYYY>/onefile.csv`
@@ -109,6 +115,8 @@ python plum_scraping/scripts/rusty_plum_host_service.py
 Endpoint:
 
 - `POST /rusty_plum_daily_sales_report`
+- `POST /rusty_plum_daily_flash_report`
+- `POST /rusty_plum_daily_labor_report`
 - Returns `cookies`, `headers`, and `rawCookiesText` for debugging
 
 ## CI/CD Hosting
@@ -253,3 +261,21 @@ All output goes to `plum_scraping/data/backfill/`:
 | `--resume` | `false` | Continue from latest checkpoint |
 | `--max-rows` | unlimited | Cap total attempts (testing) |
 | `--debug` | `false` | Verbose per-row logging |
+
+## Backend Plum Backfill (Sales + Labor)
+
+After deploying the updated backend + host-service, you can backfill all dates
+using one command from `gcp-backend`. This uses the same ingestion executor as
+the UI manual-ingestion button and now ingests both `plum_daily_store_sales`
+and `plum_daily_store_labor`.
+
+```bash
+cd gcp-backend
+npm run backfill:plum -- --start-date 2025-01-01 --end-date 2026-04-01
+```
+
+Notes:
+
+- By default, dates with an already-`succeeded` run are skipped.
+- Use `--force` to re-run dates.
+- Use `--dry-run` to preview actions.
