@@ -59,7 +59,16 @@ import {
 
 const RUSTY_BRAND_KEY = "rusty_taco";
 const SCORECARD_AS_OF_TIMEZONE =
-  process.env.SCORECARD_AS_OF_TIMEZONE || "America/Phoenix";
+  process.env.SCORECARD_AS_OF_TIMEZONE || "America/Los_Angeles";
+const SCORECARD_AS_OF_UNLOCK_HOUR = (() => {
+  const parsed = Number.parseInt(
+    process.env.SCORECARD_AS_OF_UNLOCK_HOUR || "9",
+    10,
+  );
+  if (!Number.isFinite(parsed)) return 9;
+  if (parsed < 0 || parsed > 23) return 9;
+  return parsed;
+})();
 const DOW_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -87,22 +96,29 @@ function requireAsOf(req: Request, res: Response): string | null {
   return asOf;
 }
 
-function ymdInTimezone(timeZone: string): string {
+function ymdAndHourInTimezone(timeZone: string): { ymd: string; hour: number } {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
+    hour: "2-digit",
+    hour12: false,
   }).formatToParts(new Date());
 
   const year = parts.find((p) => p.type === "year")?.value;
   const month = parts.find((p) => p.type === "month")?.value;
   const day = parts.find((p) => p.type === "day")?.value;
+  const hourRaw = parts.find((p) => p.type === "hour")?.value;
+  const hour = Number.parseInt(hourRaw ?? "", 10);
 
-  if (!year || !month || !day) {
-    throw new Error(`failed to resolve date parts for timezone ${timeZone}`);
+  if (!year || !month || !day || !Number.isFinite(hour)) {
+    throw new Error(
+      `failed to resolve datetime parts for timezone ${timeZone}`,
+    );
   }
-  return `${year}-${month}-${day}`;
+
+  return { ymd: `${year}-${month}-${day}`, hour };
 }
 
 function shiftYmdDays(ymd: string, deltaDays: number): string {
@@ -112,9 +128,10 @@ function shiftYmdDays(ymd: string, deltaDays: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function yesterdayYmdForScorecard(): string {
-  const todayYmd = ymdInTimezone(SCORECARD_AS_OF_TIMEZONE);
-  return shiftYmdDays(todayYmd, -1);
+function maxUnlockedAsOfYmdForScorecard(): string {
+  const nowLocal = ymdAndHourInTimezone(SCORECARD_AS_OF_TIMEZONE);
+  const shiftDays = nowLocal.hour >= SCORECARD_AS_OF_UNLOCK_HOUR ? -1 : -2;
+  return shiftYmdDays(nowLocal.ymd, shiftDays);
 }
 
 function requireAsOfNotAfterYesterday(
@@ -124,11 +141,13 @@ function requireAsOfNotAfterYesterday(
   const asOf = requireAsOf(req, res);
   if (!asOf) return null;
 
-  const maxAsOf = yesterdayYmdForScorecard();
+  const maxAsOf = maxUnlockedAsOfYmdForScorecard();
   if (asOf > maxAsOf) {
     res.status(400).json({
       error: "bad_request",
-      detail: `asOf cannot be later than yesterday (${maxAsOf}, ${SCORECARD_AS_OF_TIMEZONE})`,
+      detail: `asOf cannot be later than ${maxAsOf} (unlocks at ${String(
+        SCORECARD_AS_OF_UNLOCK_HOUR,
+      ).padStart(2, "0")}:00 ${SCORECARD_AS_OF_TIMEZONE})`,
     });
     return null;
   }

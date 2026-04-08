@@ -140,7 +140,11 @@ export async function buildRequestAuthContext(
   if (franchiseeId && accessibleBrands.length > 0) {
     const storesByBrand = await Promise.all(
       accessibleBrands.map(async (brandKey) => {
-        const stores = await getUserAccessibleStores(franchiseeId, brandKey);
+        const stores = await getUserAccessibleStores(
+          franchiseeId,
+          brandKey,
+          true,
+        );
         return { brandKey, stores };
       }),
     );

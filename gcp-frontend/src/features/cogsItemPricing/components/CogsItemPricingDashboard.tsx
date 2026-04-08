@@ -189,6 +189,8 @@ function mergeStoreItemRows(rows: CogsStoreItemRow[]): CogsStoreItemRow[] {
 
 type SortKey =
   | "item"
+  | "qtySold"
+  | "totalNetSales"
   | "avgSales"
   | "dbSelling"
   | "dbCost"
@@ -403,6 +405,12 @@ export default function CogsItemPricingDashboard() {
             a.cogsItemName.localeCompare(b.cogsItemName) ||
             a.cogsItemId - b.cogsItemId;
           break;
+        case "qtySold":
+          comparison = a.qtySold - b.qtySold;
+          break;
+        case "totalNetSales":
+          comparison = a.salesCents - b.salesCents;
+          break;
         case "avgSales":
           comparison = compareNullableNumber(a.avgSalesCents, b.avgSalesCents);
           break;
@@ -604,6 +612,16 @@ export default function CogsItemPricingDashboard() {
                 <tr>
                   <th>{renderSortHeader("Item", "item")}</th>
                   <th className="text-end">
+                    {renderSortHeader("Qty Sold (Sales)", "qtySold", "end")}
+                  </th>
+                  <th className="text-end">
+                    {renderSortHeader(
+                      "Total Net Sales (Sales)",
+                      "totalNetSales",
+                      "end",
+                    )}
+                  </th>
+                  <th className="text-end">
                     {renderSortHeader(
                       "Avg Selling Price (Sales)",
                       "avgSales",
@@ -658,6 +676,14 @@ export default function CogsItemPricingDashboard() {
                         <span className="text-muted">#{row.cogsItemId}</span>
                       </td>
                       <td className="text-end">
+                        {Number.isFinite(row.qtySold)
+                          ? row.qtySold.toLocaleString("en-US")
+                          : "N/A"}
+                      </td>
+                      <td className="text-end">
+                        {formatCurrencyFromCents(row.salesCents)}
+                      </td>
+                      <td className="text-end">
                         {formatCurrencyFromCents(row.avgSalesCents)}
                       </td>
                       <td className="text-end">
@@ -677,7 +703,7 @@ export default function CogsItemPricingDashboard() {
                 })}
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="text-center text-muted py-3">
+                    <td colSpan={8} className="text-center text-muted py-3">
                       {selectedStoreIdNum
                         ? "No rows for the selected filters."
                         : "No rows for the selected filters across all accessible stores."}
