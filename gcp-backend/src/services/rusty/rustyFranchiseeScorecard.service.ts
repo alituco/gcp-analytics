@@ -17,6 +17,13 @@ export type ScorecardStatus =
   | "not_comp_or_no_data"
   | "no_ly_baseline";
 
+export type ScorecardMetricRank = {
+  totalRank: number | null;
+  totalCount: number;
+  cohortRank: number | null;
+  cohortCount: number;
+};
+
 type PeriodWindow = {
   period: ScorecardPeriod;
   startDate: string;
@@ -57,6 +64,11 @@ export type FranchiseeScorecardPeriodMetric = {
   peerAvgSqft: number | null;
   storeLaborHours: number | null;
   peerAvgLaborHours: number | null;
+  storeLaborPct: number | null;
+  peerAvgLaborPct: number | null;
+  compRank: ScorecardMetricRank;
+  netSalesRank: ScorecardMetricRank;
+  invoiceSpendRank: ScorecardMetricRank;
   storeInvoiceSpend: number | null;
   storeLyInvoiceSpend: number | null;
   peerAvgInvoiceSpend: number | null;
@@ -91,6 +103,12 @@ function toYMD(d: Date): string {
 function shiftWeeks(ymd: string, n: number): string {
   const d = new Date(`${ymd}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n * 7);
+  return toYMD(d);
+}
+
+function shiftDays(ymd: string, n: number): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
   return toYMD(d);
 }
 
@@ -140,6 +158,51 @@ function avgOrNullRaw(values: number[]): number | null {
   if (values.length === 0) return null;
   const sum = values.reduce((acc, value) => acc + value, 0);
   return sum / values.length;
+}
+
+function rankDescOrNull(input: {
+  selectedStorePk: number;
+  valuesByStorePk: Map<number, number>;
+}): { rank: number | null; count: number } {
+  const ranked = [...input.valuesByStorePk.entries()]
+    .filter(([storePk, value]) => {
+      return Number.isFinite(storePk) && storePk > 0 && Number.isFinite(value);
+    })
+    .map(([storePk, value]) => ({ storePk, value }))
+    .sort((a, b) => {
+      if (b.value !== a.value) return b.value - a.value;
+      return a.storePk - b.storePk;
+    });
+
+  const count = ranked.length;
+  if (count === 0) return { rank: null, count: 0 };
+
+  const idx = ranked.findIndex((row) => row.storePk === input.selectedStorePk);
+  if (idx < 0) return { rank: null, count };
+
+  return { rank: idx + 1, count };
+}
+
+function buildMetricRank(input: {
+  selectedStorePk: number;
+  totalValuesByStorePk: Map<number, number>;
+  cohortValuesByStorePk: Map<number, number>;
+}): ScorecardMetricRank {
+  const total = rankDescOrNull({
+    selectedStorePk: input.selectedStorePk,
+    valuesByStorePk: input.totalValuesByStorePk,
+  });
+  const cohort = rankDescOrNull({
+    selectedStorePk: input.selectedStorePk,
+    valuesByStorePk: input.cohortValuesByStorePk,
+  });
+
+  return {
+    totalRank: total.rank,
+    totalCount: total.count,
+    cohortRank: cohort.rank,
+    cohortCount: cohort.count,
+  };
 }
 
 function centsToDollars(cents: number): number {
@@ -319,6 +382,39 @@ GROUP BY p.store_id
   return out;
 }
 
+async function getLaborCostByStorePks(input: {
+  startDate: string;
+  endDate: string;
+  storePks: number[];
+}): Promise<Map<number, number>> {
+  const ids = uniquePositiveInts(input.storePks);
+  if (ids.length === 0) return new Map();
+
+  const { rows } = await pool.query<{ store_id: number; labor_cost: string }>(
+    `
+SELECT
+  p.store_id,
+  COALESCE(SUM(p.labor_cost), 0)::text AS labor_cost
+FROM public.plum_daily_store_labor p
+WHERE p.brand_key = $1
+  AND p.business_date BETWEEN $2::date AND $3::date
+  AND p.store_id = ANY($4::bigint[])
+GROUP BY p.store_id
+    `,
+    [BRAND_KEY, input.startDate, input.endDate, ids],
+  );
+
+  const out = new Map<number, number>();
+  for (const row of rows) {
+    const storePk = Number(row.store_id);
+    const laborCost = Number(row.labor_cost);
+    if (!Number.isFinite(storePk) || storePk <= 0) continue;
+    if (!Number.isFinite(laborCost)) continue;
+    out.set(storePk, laborCost);
+  }
+  return out;
+}
+
 async function getInvoiceSpendByStorePks(input: {
   startDate: string;
   endDate: string;
@@ -461,14 +557,16 @@ FULL OUTER JOIN ly
 
 async function resolvePeriodWindows(asOf: string): Promise<PeriodWindow[]> {
   const fiscal = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
-  const wtdStart = startOfWeekMonday(asOf);
+  const currentWeekStart = startOfWeekMonday(asOf);
+  const previousWeekStart = shiftWeeks(currentWeekStart, -1);
+  const previousWeekEnd = shiftDays(currentWeekStart, -1);
   return [
     {
       period: "WTD",
-      startDate: wtdStart,
-      endDate: asOf,
-      lyStartDate: shiftWeeks(wtdStart, -52),
-      lyEndDate: shiftWeeks(asOf, -52),
+      startDate: previousWeekStart,
+      endDate: previousWeekEnd,
+      lyStartDate: shiftWeeks(previousWeekStart, -52),
+      lyEndDate: shiftWeeks(previousWeekEnd, -52),
     },
     {
       period: "PTD",
@@ -579,15 +677,19 @@ function buildPeriodMetric(
   storeSqft: number | null,
   sqftByStorePk: Map<number, number>,
   laborHoursByStorePk: Map<number, number>,
-  invoiceSpendByStorePk: Map<number, number>,
+  laborCostByStorePk: Map<number, number>,
+  invoiceSpendByStorePkCohortScope: Map<number, number>,
+  invoiceSpendByStorePkTotalScope: Map<number, number>,
   selectedStoreInvoiceSpend: number | null,
   selectedStoreLyInvoiceSpend: number | null,
-  peerScopeStorePkSet?: Set<number>,
+  cohortScopeStorePkSet?: Set<number>,
+  totalScopeStorePkSet?: Set<number>,
 ): FranchiseeScorecardPeriodMetric {
   const peerCompPcts: number[] = [];
   const peerNetSalesCurCents: number[] = [];
   const peerSqftValues: number[] = [];
   const peerLaborHoursValues: number[] = [];
+  const peerLaborPctValues: number[] = [];
   const peerInvoiceSpendValues: number[] = [];
   let selectedRow: PeriodRow | null = null;
 
@@ -596,7 +698,7 @@ function buildPeriodMetric(
       selectedRow = row;
     }
 
-    if (peerScopeStorePkSet && !peerScopeStorePkSet.has(row.store_id)) {
+    if (cohortScopeStorePkSet && !cohortScopeStorePkSet.has(row.store_id)) {
       continue;
     }
 
@@ -624,7 +726,20 @@ function buildPeriodMetric(
     ) {
       peerLaborHoursValues.push(Number(peerLaborHours));
     }
-    const peerInvoiceSpend = invoiceSpendByStorePk.get(row.store_id);
+    const peerLaborCost = laborCostByStorePk.get(row.store_id);
+    if (
+      peerLaborCost !== undefined &&
+      Number.isFinite(peerLaborCost) &&
+      Number(peerLaborCost) >= 0 &&
+      row.cur_sales > 0
+    ) {
+      const peerLaborPct =
+        (Number(peerLaborCost) / centsToDollars(row.cur_sales)) * 100;
+      if (Number.isFinite(peerLaborPct)) {
+        peerLaborPctValues.push(peerLaborPct);
+      }
+    }
+    const peerInvoiceSpend = invoiceSpendByStorePkCohortScope.get(row.store_id);
     if (
       peerInvoiceSpend !== undefined &&
       Number.isFinite(peerInvoiceSpend) &&
@@ -661,6 +776,7 @@ function buildPeriodMetric(
   const peerAvgLaborHoursRaw = avgOrNullRaw(peerLaborHoursValues);
   const peerAvgLaborHours =
     peerAvgLaborHoursRaw === null ? null : round2(peerAvgLaborHoursRaw);
+  const peerAvgLaborPct = avgOrNull(peerLaborPctValues);
   const peerAvgInvoiceSpendRaw = avgOrNullRaw(peerInvoiceSpendValues);
   const peerAvgInvoiceSpend =
     peerAvgInvoiceSpendRaw === null ? null : round2(peerAvgInvoiceSpendRaw);
@@ -679,6 +795,19 @@ function buildPeriodMetric(
     Number(storeLaborHoursRaw) >= 0
       ? round2(Number(storeLaborHoursRaw))
       : null;
+  const storeLaborCostRaw = laborCostByStorePk.get(selectedStorePk);
+  const storeLaborPct =
+    selectedRow &&
+    selectedRow.has_cur &&
+    selectedRow.cur_sales > 0 &&
+    storeLaborCostRaw !== undefined &&
+    Number.isFinite(storeLaborCostRaw) &&
+    Number(storeLaborCostRaw) >= 0
+      ? round1(
+          (Number(storeLaborCostRaw) / centsToDollars(selectedRow.cur_sales)) *
+            100,
+        )
+      : null;
   const storeInvoiceSpend =
     selectedStoreInvoiceSpend !== null &&
     Number.isFinite(selectedStoreInvoiceSpend) &&
@@ -695,6 +824,48 @@ function buildPeriodMetric(
     storeCompPct !== null && peerAvgCompPct !== null
       ? round1(storeCompPct - peerAvgCompPct)
       : null;
+
+  const totalScopedRows = rowsInScope(rows, totalScopeStorePkSet);
+  const cohortScopedRows = rowsInScope(rows, cohortScopeStorePkSet);
+
+  const compPctByStorePkTotalScope = new Map<number, number>();
+  const compPctByStorePkCohortScope = new Map<number, number>();
+  const netSalesByStorePkTotalScope = new Map<number, number>();
+  const netSalesByStorePkCohortScope = new Map<number, number>();
+
+  for (const row of totalScopedRows) {
+    if (!row.has_cur) continue;
+    netSalesByStorePkTotalScope.set(row.store_id, row.cur_sales);
+    const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+    if (compPct !== null) {
+      compPctByStorePkTotalScope.set(row.store_id, compPct);
+    }
+  }
+
+  for (const row of cohortScopedRows) {
+    if (!row.has_cur) continue;
+    netSalesByStorePkCohortScope.set(row.store_id, row.cur_sales);
+    const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+    if (compPct !== null) {
+      compPctByStorePkCohortScope.set(row.store_id, compPct);
+    }
+  }
+
+  const compRank = buildMetricRank({
+    selectedStorePk,
+    totalValuesByStorePk: compPctByStorePkTotalScope,
+    cohortValuesByStorePk: compPctByStorePkCohortScope,
+  });
+  const netSalesRank = buildMetricRank({
+    selectedStorePk,
+    totalValuesByStorePk: netSalesByStorePkTotalScope,
+    cohortValuesByStorePk: netSalesByStorePkCohortScope,
+  });
+  const invoiceSpendRank = buildMetricRank({
+    selectedStorePk,
+    totalValuesByStorePk: invoiceSpendByStorePkTotalScope,
+    cohortValuesByStorePk: invoiceSpendByStorePkCohortScope,
+  });
 
   if (storeCompPct !== null) {
     status = classifyPerformance(deltaPctPoints);
@@ -718,6 +889,11 @@ function buildPeriodMetric(
     peerAvgSqft,
     storeLaborHours,
     peerAvgLaborHours,
+    storeLaborPct,
+    peerAvgLaborPct,
+    compRank,
+    netSalesRank,
+    invoiceSpendRank,
     storeInvoiceSpend,
     storeLyInvoiceSpend,
     peerAvgInvoiceSpend,
@@ -840,6 +1016,25 @@ export async function getRustyFranchiseeScorecard(input: {
     }),
   );
 
+  const laborCostByPeriod = await Promise.all(
+    windows.map((window, idx) => {
+      const rows = rowsByPeriod[idx] ?? [];
+      const scopedStorePks = rowsInScope(
+        rows,
+        effectivePeerScopeStorePkSet,
+      ).map((row) => row.store_id);
+      const storePks = uniquePositiveInts([
+        storeMeta.storePk,
+        ...scopedStorePks,
+      ]);
+      return getLaborCostByStorePks({
+        startDate: window.startDate,
+        endDate: window.endDate,
+        storePks,
+      });
+    }),
+  );
+
   const invoiceSpendByPeriod = await Promise.all(
     windows.map((window, idx) => {
       const rows = rowsByPeriod[idx] ?? [];
@@ -847,6 +1042,25 @@ export async function getRustyFranchiseeScorecard(input: {
         rows,
         effectivePeerScopeStorePkSet,
       ).map((row) => row.store_id);
+      const storePks = uniquePositiveInts([
+        storeMeta.storePk,
+        ...scopedStorePks,
+      ]);
+      return getInvoiceSpendByStorePks({
+        startDate: window.startDate,
+        endDate: window.endDate,
+        storePks,
+        minInvoiceCount: minInvoiceCountForWindow(window),
+      });
+    }),
+  );
+
+  const invoiceSpendByPeriodTotalScope = await Promise.all(
+    windows.map((window, idx) => {
+      const rows = rowsByPeriod[idx] ?? [];
+      const scopedStorePks = rowsInScope(rows, peerScopeStorePkSet).map(
+        (row) => row.store_id,
+      );
       const storePks = uniquePositiveInts([
         storeMeta.storePk,
         ...scopedStorePks,
@@ -888,10 +1102,13 @@ export async function getRustyFranchiseeScorecard(input: {
       storeSqft,
       sqftByStorePk,
       laborHoursByPeriod[idx] ?? new Map(),
+      laborCostByPeriod[idx] ?? new Map(),
       invoiceSpendByPeriod[idx] ?? new Map(),
+      invoiceSpendByPeriodTotalScope[idx] ?? new Map(),
       selectedStoreInvoiceSpendByPeriod[idx]?.get(storeMeta.storePk) ?? null,
       selectedStoreLyInvoiceSpendByPeriod[idx]?.get(storeMeta.storePk) ?? null,
       effectivePeerScopeStorePkSet,
+      peerScopeStorePkSet,
     ),
   );
 

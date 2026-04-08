@@ -74,6 +74,9 @@ const SalesChannelChart = dynamic(() => import("./SalesChannelChart"), {
   ),
 });
 
+const AS_OF_LOCK_TIMEZONE = "America/Los_Angeles";
+const AS_OF_UNLOCK_HOUR = 9;
+
 /** Convert a Date to UTC YYYY-MM-DD */
 function toYMDUtc(d: Date): string {
   const y = d.getUTCFullYear();
@@ -82,16 +85,49 @@ function toYMDUtc(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-/** Default "as of" date = today minus 1 day (local time) */
+function shiftYmdDays(ymd: string, deltaDays: number): string {
+  const [year, month, day] = ymd.split("-").map((v) => Number.parseInt(v, 10));
+  const d = new Date(Date.UTC(year, month - 1, day));
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function ymdToLocalDate(ymd: string): Date {
+  const [year, month, day] = ymd.split("-").map((v) => Number.parseInt(v, 10));
+  return new Date(year, month - 1, day, 0, 0, 0, 0);
+}
+
+function ymdAndHourInTimezone(
+  timeZone: string,
+  now: Date = new Date(),
+): { ymd: string; hour: number } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+
+  const year = parts.find((p) => p.type === "year")?.value;
+  const month = parts.find((p) => p.type === "month")?.value;
+  const day = parts.find((p) => p.type === "day")?.value;
+  const hourRaw = parts.find((p) => p.type === "hour")?.value;
+  const hour = Number.parseInt(hourRaw ?? "", 10);
+
+  if (!year || !month || !day || !Number.isFinite(hour)) {
+    throw new Error(`Failed to derive current date in timezone ${timeZone}`);
+  }
+
+  return { ymd: `${year}-${month}-${day}`, hour };
+}
+
+/** Max selectable "as of" date; yesterday unlocks at 9:00 AM America/Los_Angeles. */
 function defaultAsOfDate(): Date {
-  const now = new Date();
-  const localMidnight = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-  );
-  localMidnight.setDate(localMidnight.getDate() - 1);
-  return localMidnight;
+  const nowLa = ymdAndHourInTimezone(AS_OF_LOCK_TIMEZONE);
+  const shiftDays = nowLa.hour >= AS_OF_UNLOCK_HOUR ? -1 : -2;
+  return ymdToLocalDate(shiftYmdDays(nowLa.ymd, shiftDays));
 }
 
 function aggregateRustySalesChannels(
@@ -231,10 +267,9 @@ export default function DailySalesDashboard() {
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const mobileDateInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Derive storeIds for the Athena queries.
-  // When a specific store is selected → filter to just that store.
-  // When "All Stores" is selected → filter to ALL of the user's accessible
-  // stores so we never query data the user shouldn't see.
+  // Derive storeIds for the API queries.
+  // When a specific store is selected -> filter to just that store.
+  // When "All Stores" is selected -> omit storeIds so backend auth scope is used.
   const selectedStoreIds: number[] | undefined = useMemo(() => {
     if (selectedStores.length > 0) {
       // User picked a specific store from the dropdown
@@ -244,17 +279,9 @@ export default function DailySalesDashboard() {
       return ids.length > 0 ? ids : undefined;
     }
 
-    // "All Stores" — scope to every store the user has access to
-    if (stores.length > 0) {
-      const ids = stores
-        .filter((s) => s.brand_key === selectedBrandFilter)
-        .map((s) => parseInt(s.store_key, 10))
-        .filter((n) => !isNaN(n) && n > 0);
-      return ids.length > 0 ? ids : undefined;
-    }
-
-    return undefined; // stores haven't loaded yet
-  }, [selectedStores, stores, selectedBrandFilter]);
+    // "All Stores"
+    return undefined;
+  }, [selectedStores]);
 
   const asOf = useMemo(() => toYMDUtc(selectedDate), [selectedDate]);
   const isDunn = selectedBrandFilter === "dunn_brothers";
@@ -323,7 +350,7 @@ export default function DailySalesDashboard() {
   // ── Fetch KPIs from backend ─────────────────────────────────────────────
   useEffect(() => {
     // Wait until we know the user's accessible stores before querying
-    if (loadingStores || !selectedStoreIds) return;
+    if (loadingStores) return;
     let cancelled = false;
     (async () => {
       try {
@@ -356,7 +383,7 @@ export default function DailySalesDashboard() {
   // ── Fetch daily trend from backend ──────────────────────────────────────
   useEffect(() => {
     // Wait until we know the user's accessible stores before querying
-    if (loadingStores || !selectedStoreIds) return;
+    if (loadingStores) return;
     let cancelled = false;
     (async () => {
       try {
@@ -392,16 +419,19 @@ export default function DailySalesDashboard() {
     month: "long",
     day: "numeric",
   });
+  const maxSelectableDateYmd = toYMDUtc(defaultAsOfDate());
 
   const handleDateInput = (value: string) => {
     if (!value) return;
     const [y, m, d] = value.split("-").map(Number);
-    setSelectedDate(new Date(y, m - 1, d));
+    const next = new Date(y, m - 1, d);
+    const max = defaultAsOfDate();
+    setSelectedDate(next > max ? max : next);
   };
 
   // ── Fetch time horizons (PTD/QTD/YTD) from backend ─────────────────────
   useEffect(() => {
-    if (loadingStores || !selectedStoreIds) return;
+    if (loadingStores) return;
     let cancelled = false;
     (async () => {
       try {
@@ -432,7 +462,7 @@ export default function DailySalesDashboard() {
 
   // ── Fetch leaderboard from backend ──────────────────────────────────────
   useEffect(() => {
-    if (loadingStores || !selectedStoreIds) return;
+    if (loadingStores) return;
     let cancelled = false;
     (async () => {
       try {
@@ -468,7 +498,7 @@ export default function DailySalesDashboard() {
 
   // ── Fetch sales channels from backend ───────────────────────────────────
   useEffect(() => {
-    if (loadingStores || !selectedStoreIds) return;
+    if (loadingStores) return;
     let cancelled = false;
     (async () => {
       try {
@@ -505,7 +535,7 @@ export default function DailySalesDashboard() {
 
   // ── Fetch quartiles from backend ────────────────────────────────────────
   useEffect(() => {
-    if (loadingStores || !selectedStoreIds) return;
+    if (loadingStores) return;
     let cancelled = false;
     (async () => {
       try {
@@ -538,7 +568,7 @@ export default function DailySalesDashboard() {
 
   // ── Fetch segments from backend ─────────────────────────────────────────
   useEffect(() => {
-    if (loadingStores || !selectedStoreIds) return;
+    if (loadingStores) return;
     let cancelled = false;
     (async () => {
       try {
@@ -591,7 +621,7 @@ export default function DailySalesDashboard() {
               type="date"
               size="sm"
               value={toYMDUtc(selectedDate)}
-              max={toYMDUtc(defaultAsOfDate())}
+              max={maxSelectableDateYmd}
               onChange={(e) => handleDateInput(e.target.value)}
               style={{ width: "150px" }}
               className="daily-sales-header__date-input border-opacity-50"
@@ -619,7 +649,7 @@ export default function DailySalesDashboard() {
               type="date"
               ref={mobileDateInputRef}
               value={toYMDUtc(selectedDate)}
-              max={toYMDUtc(defaultAsOfDate())}
+              max={maxSelectableDateYmd}
               onChange={(e) => handleDateInput(e.target.value)}
               className="daily-sales-header__date-input-mobile"
               aria-hidden="true"

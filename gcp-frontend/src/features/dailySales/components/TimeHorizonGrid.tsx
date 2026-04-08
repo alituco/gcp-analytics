@@ -36,13 +36,12 @@ export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
               <th className="text-muted fw-medium">Period</th>
               <th className="text-muted fw-medium text-end">Sales $</th>
               <th className="text-muted fw-medium text-end">Traffic</th>
-              <th className="text-muted fw-medium text-end">Variance</th>
+              <th className="text-muted fw-medium text-end">Variance vs LY</th>
             </tr>
           </thead>
           <tbody>
             {data.map((row) => {
               const isLYPositive = row.varianceToLY >= 0;
-              const isIndustryPositive = row.varianceToIndustry >= 0;
               return (
                 <tr key={row.horizon}>
                   <td className="fw-semibold">{row.horizon}</td>
@@ -61,18 +60,6 @@ export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
                           {row.varianceToLY.toFixed(1)}%
                         </span>
                         <span className="text-muted fs-10 ms-1">LY</span>
-                      </div>
-                      <div
-                        className={`d-flex align-items-center mt-1 ${isIndustryPositive ? "text-success" : "text-danger"}`}
-                      >
-                        <i
-                          className={`ri-arrow-${isIndustryPositive ? "up" : "down"}-line fs-12 me-1`}
-                        ></i>
-                        <span className="fw-medium fs-12">
-                          {isIndustryPositive ? "+" : ""}
-                          {row.varianceToIndustry.toFixed(1)}%
-                        </span>
-                        <span className="text-muted fs-10 ms-1">Ind</span>
                       </div>
                     </div>
                   </td>

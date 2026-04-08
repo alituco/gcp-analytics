@@ -12,6 +12,13 @@ export type ScorecardStatus =
   | "not_comp_or_no_data"
   | "no_ly_baseline";
 
+export type ScorecardMetricRank = {
+  totalRank: number | null;
+  totalCount: number;
+  cohortRank: number | null;
+  cohortCount: number;
+};
+
 export type FranchiseeScorecardPeriodMetric = {
   period: ScorecardPeriod;
   startDate: string;
@@ -30,6 +37,11 @@ export type FranchiseeScorecardPeriodMetric = {
   peerAvgSqft: number | null;
   storeLaborHours: number | null;
   peerAvgLaborHours: number | null;
+  storeLaborPct: number | null;
+  peerAvgLaborPct: number | null;
+  compRank: ScorecardMetricRank;
+  netSalesRank: ScorecardMetricRank;
+  invoiceSpendRank: ScorecardMetricRank;
   storeInvoiceSpend: number | null;
   storeLyInvoiceSpend: number | null;
   peerAvgInvoiceSpend: number | null;
