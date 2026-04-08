@@ -5,6 +5,7 @@ import Seo from "@/shared/layouts-components/seo/seo";
 
 import type {
   RustyFranchiseeScorecardResponse,
+  ScorecardMetricRank,
   ScorecardPeerType,
   ScorecardPeriod,
   ScorecardStatus,
@@ -49,6 +50,11 @@ function formatPct(value: number | null): string {
   return `${sign}${value.toFixed(1)}%`;
 }
 
+function formatPctUnsigned(value: number | null): string {
+  if (value === null) return "N/A";
+  return `${value.toFixed(1)}%`;
+}
+
 function formatPctPoints(value: number | null): string {
   if (value === null) return "N/A";
   const sign = value > 0 ? "+" : "";
@@ -90,6 +96,20 @@ function formatSqft(value: number | null): string {
   return `${Math.round(value).toLocaleString("en-US")} sq ft`;
 }
 
+function formatRank(rank: number | null, count: number): string {
+  if (rank === null || count <= 0) return "Rank N/A";
+  return `Rank #${rank}/${count}`;
+}
+
+function formatRankPair(rank: ScorecardMetricRank): string {
+  return `${formatRank(rank.totalRank, rank.totalCount)} total · ${formatRank(rank.cohortRank, rank.cohortCount)} cohort`;
+}
+
+function formatPeriodLabel(period: ScorecardPeriod): string {
+  if (period === "WTD") return "Previous Week";
+  return period;
+}
+
 type Tone = "positive" | "negative" | "neutral" | "muted";
 
 function toneFromNumber(value: number | null): Tone {
@@ -123,6 +143,26 @@ function relativeBarWidths(
   const widthFor = (value: number | null): number => {
     if (value === null) return 0;
     return Math.max(0, Math.min(100, (Math.abs(value) / maxAbs) * 100));
+  };
+
+  return {
+    first: widthFor(first),
+    second: widthFor(second),
+  };
+}
+
+const COMP_GROWTH_BAR_MAX_ABS_PCT = 15;
+
+function compGrowthBarWidths(
+  first: number | null,
+  second: number | null,
+): { first: number; second: number } {
+  const widthFor = (value: number | null): number => {
+    if (value === null) return 0;
+    const abs = Math.abs(value);
+    if (abs <= 0) return 0;
+    const pct = Math.min(100, (abs / COMP_GROWTH_BAR_MAX_ABS_PCT) * 100);
+    return Math.max(6, pct);
   };
 
   return {
@@ -260,7 +300,9 @@ function renderAllPeriodsTable(
             <th>Peer Avg</th>
             <th>Delta</th>
             <th>Net Sales</th>
-            <th>Invoice</th>
+            <th>Labor %</th>
+            <th>Peer Labor %</th>
+            <th>Invoices</th>
             <th>Status</th>
           </tr>
         </thead>
@@ -273,7 +315,7 @@ function renderAllPeriodsTable(
                 : "franchisee-scorecard-v2__table-row";
             return (
               <tr className={rowClass} key={row.period}>
-                <td>{row.period}</td>
+                <td>{formatPeriodLabel(row.period)}</td>
                 <td className={toneClass(toneFromNumber(row.storeCompPct))}>
                   {formatPct(row.storeCompPct)}
                 </td>
@@ -282,6 +324,8 @@ function renderAllPeriodsTable(
                   {formatPctPoints(row.deltaPctPoints)}
                 </td>
                 <td>{formatCurrency(row.storeNetSales)}</td>
+                <td>{formatPctUnsigned(row.storeLaborPct)}</td>
+                <td>{formatPctUnsigned(row.peerAvgLaborPct)}</td>
                 <td>{formatCurrency(row.storeInvoiceSpend)}</td>
                 <td>
                   <span
@@ -305,6 +349,7 @@ function renderAllPeriodsTable(
 type ComparisonRow = {
   label: string;
   storeValue: string;
+  rankLabel: string;
   peerLabel: string;
   deltaValue: string;
   deltaTone: Tone;
@@ -318,6 +363,7 @@ function buildPeerComparisonRows(
     {
       label: "Comp %",
       storeValue: formatPct(overview.storeCompPct),
+      rankLabel: formatRankPair(overview.compRank),
       peerLabel: `Peer ${formatPct(overview.peerAvgCompPct)}`,
       deltaValue: formatPctPoints(overview.deltaPctPoints),
       deltaTone: toneFromNumber(overview.deltaPctPoints),
@@ -325,6 +371,7 @@ function buildPeerComparisonRows(
     {
       label: "Net Sales",
       storeValue: formatCurrency(overview.storeNetSales),
+      rankLabel: formatRankPair(overview.netSalesRank),
       peerLabel: `Peer ${formatCurrency(overview.peerAvgNetSales)}`,
       deltaValue: formatCurrencyDeltaNoPlus(
         overview.storeNetSales,
@@ -338,6 +385,7 @@ function buildPeerComparisonRows(
     {
       label: "Invoice Spend",
       storeValue: formatCurrency(overview.storeInvoiceSpend),
+      rankLabel: formatRankPair(overview.invoiceSpendRank),
       peerLabel: `Peer ${formatCurrency(overview.peerAvgInvoiceSpend)}`,
       deltaValue: formatCurrencyDeltaNoPlus(
         overview.storeInvoiceSpend,
@@ -454,7 +502,7 @@ export default function FranchiseeScorecardDashboard() {
         ? "↘"
         : "—";
 
-  const compBars = relativeBarWidths(
+  const compBars = compGrowthBarWidths(
     overview?.storeCompPct ?? null,
     overview?.peerAvgCompPct ?? null,
   );
@@ -554,7 +602,7 @@ export default function FranchiseeScorecardDashboard() {
                     className={`franchisee-scorecard-v2__period-btn ${selectedPeriod === period ? "is-active" : ""}`}
                     onClick={() => setSelectedPeriod(period)}
                   >
-                    {period}
+                    {formatPeriodLabel(period)}
                   </Button>
                 ))}
               </div>
@@ -858,6 +906,9 @@ export default function FranchiseeScorecardDashboard() {
                       </div>
                       <div className="franchisee-scorecard-v2__compare-store-value">
                         {row.storeValue}
+                      </div>
+                      <div className="franchisee-scorecard-v2__compare-rank">
+                        {row.rankLabel}
                       </div>
                     </div>
                     <div className="franchisee-scorecard-v2__compare-right">

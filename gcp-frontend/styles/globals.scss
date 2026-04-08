@@ -1328,6 +1328,12 @@ html[data-theme-variant="robinhood"] .page {
   color: #6b7b8d;
 }
 
+.franchisee-scorecard-v2__insight-row--pct
+  .franchisee-scorecard-v2__insight-row-value--peer {
+  color: #ffb65f;
+  font-weight: 600;
+}
+
 .franchisee-scorecard-v2__insight-badge.franchisee-scorecard-v2__tone--negative {
   background-color: rgba(255, 82, 82, 0.1);
 }
@@ -1489,6 +1495,12 @@ html[data-theme-variant="robinhood"] .page {
   font-size: 2rem;
   letter-spacing: -0.02em;
   line-height: 1.1;
+}
+
+.franchisee-scorecard-v2__compare-rank {
+  color: var(--sc-muted);
+  font-size: 0.86rem;
+  margin-top: 0.2rem;
 }
 
 .franchisee-scorecard-v2__compare-right {
