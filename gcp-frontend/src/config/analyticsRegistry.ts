@@ -104,4 +104,22 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     category: "analytics",
     requiredBrand: "rusty_taco",
   },
+  {
+    id: "cogs-items",
+    title: "COGS Item Pricing",
+    description:
+      "Store item pricing and food-cost comparison (Sales vs USFoods DB)",
+    href: "/app/analytics/cogs-items",
+    status: "ready",
+    category: "analytics",
+  },
+  {
+    id: "cogs-model",
+    title: "COGS Model",
+    description: "Unmapped queue, item costs, and daily food cost metrics",
+    href: "/app/analytics/cogs-model",
+    status: "ready",
+    category: "plum_admin",
+    requiredCapability: "rusty.plum.admin",
+  },
 ];
