@@ -25,8 +25,10 @@ import type {
   CogsStoreDayResponse,
 } from "../api/types";
 
-const DEFAULT_SOURCE_SYSTEM = "plum_items_latest";
-const DEFAULT_REVIEW_LIMIT = 500;
+const DEFAULT_SOURCE_SYSTEM = "plum_items_latest_v2";
+const DEFAULT_SALES_SOURCE_SYSTEM = "plum_items_latest";
+const DEFAULT_CATALOG_VERSION = "v2";
+const DEFAULT_REVIEW_LIMIT = 5000;
 const DEFAULT_MAPPING_LIST_LIMIT = 1000;
 
 const RESET_CONFIRM_TEXT = "RESET MAPPINGS";
@@ -88,6 +90,10 @@ export function useCogsModel() {
   });
   const [endDate, setEndDate] = useState<string>(() => defaultEndDateYmd());
   const [sourceSystem, setSourceSystem] = useState(DEFAULT_SOURCE_SYSTEM);
+  const [salesSourceSystem, setSalesSourceSystem] = useState(
+    DEFAULT_SALES_SOURCE_SYSTEM,
+  );
+  const [catalogVersion, setCatalogVersion] = useState(DEFAULT_CATALOG_VERSION);
 
   const [storeDay, setStoreDay] = useState<CogsStoreDayResponse | null>(null);
   const [detailStoreIdNum, setDetailStoreIdNum] = useState<number | null>(null);
@@ -160,26 +166,42 @@ export function useCogsModel() {
     try {
       setLoadingData(true);
       setDataError(null);
-      const [storeDayPayload, reviewPayload] = await Promise.all([
-        fetchCogsStoreDay({
-          brandKey: selectedBrandKey,
-          startDate,
-          endDate,
-          sourceSystem,
-          storeIdNum: selectedStoreIdNum,
-        }),
-        fetchCogsReviewCandidates({
-          brandKey: selectedBrandKey,
-          startDate,
-          endDate,
-          sourceSystem,
-          limit: DEFAULT_REVIEW_LIMIT,
-          storeIdNum: selectedStoreIdNum,
-        }),
-      ]);
+      const [storeDayPayload, reviewRevenuePayload, reviewZeroPayload] =
+        await Promise.all([
+          fetchCogsStoreDay({
+            brandKey: selectedBrandKey,
+            startDate,
+            endDate,
+            sourceSystem,
+            storeIdNum: selectedStoreIdNum,
+          }),
+          fetchCogsReviewCandidates({
+            brandKey: selectedBrandKey,
+            startDate,
+            endDate,
+            sourceSystem,
+            salesSourceSystem,
+            isZeroSales: false,
+            limit: DEFAULT_REVIEW_LIMIT,
+            storeIdNum: selectedStoreIdNum,
+          }),
+          fetchCogsReviewCandidates({
+            brandKey: selectedBrandKey,
+            startDate,
+            endDate,
+            sourceSystem,
+            salesSourceSystem,
+            isZeroSales: true,
+            limit: DEFAULT_REVIEW_LIMIT,
+            storeIdNum: selectedStoreIdNum,
+          }),
+        ]);
 
       setStoreDay(storeDayPayload);
-      setReviewCandidates(reviewPayload.rows);
+      setReviewCandidates([
+        ...reviewRevenuePayload.rows,
+        ...reviewZeroPayload.rows,
+      ]);
       setDetailStoreIdNum((prev) => {
         const available = storeDayPayload.byStore.map((row) => row.storeIdNum);
         if (available.length === 0) return null;
@@ -196,7 +218,14 @@ export function useCogsModel() {
     } finally {
       setLoadingData(false);
     }
-  }, [selectedBrandKey, startDate, endDate, sourceSystem, selectedStoreIdNum]);
+  }, [
+    selectedBrandKey,
+    startDate,
+    endDate,
+    sourceSystem,
+    salesSourceSystem,
+    selectedStoreIdNum,
+  ]);
 
   const refreshMappedRows = useCallback(async () => {
     if (!selectedBrandKey || !selectedCogsItemId) {
@@ -211,6 +240,7 @@ export function useCogsModel() {
         startDate,
         endDate,
         sourceSystem,
+        salesSourceSystem,
         limit: DEFAULT_MAPPING_LIST_LIMIT,
         status: "approved",
         cogsItemId: selectedCogsItemId,
@@ -232,6 +262,7 @@ export function useCogsModel() {
     startDate,
     endDate,
     sourceSystem,
+    salesSourceSystem,
     selectedStoreIdNum,
   ]);
 
@@ -320,6 +351,8 @@ export function useCogsModel() {
         const payload = await fetchCogsItems({
           brandKey: selectedBrandKey,
           limit: 2000,
+          sourceSystem,
+          catalogVersion,
         });
         if (cancelled) return;
         setCogsItems(payload.rows);
@@ -340,7 +373,7 @@ export function useCogsModel() {
     return () => {
       cancelled = true;
     };
-  }, [selectedBrandKey]);
+  }, [selectedBrandKey, sourceSystem, catalogVersion]);
 
   useEffect(() => {
     void refreshData();
@@ -361,6 +394,7 @@ export function useCogsModel() {
         startDate,
         endDate,
         sourceSystem,
+        salesSourceSystem,
         storeIdNum: detailStoreIdNum,
       });
       setStoreItems(payload);
@@ -373,7 +407,14 @@ export function useCogsModel() {
     } finally {
       setLoadingStoreItems(false);
     }
-  }, [detailStoreIdNum, endDate, selectedBrandKey, sourceSystem, startDate]);
+  }, [
+    detailStoreIdNum,
+    endDate,
+    selectedBrandKey,
+    sourceSystem,
+    salesSourceSystem,
+    startDate,
+  ]);
 
   useEffect(() => {
     void refreshStoreItems();
@@ -398,6 +439,7 @@ export function useCogsModel() {
         startDate,
         endDate,
         sourceSystem,
+        salesSourceSystem,
         cogsItemId: selectedCogsItemId,
         storeIdNum: selectedStoreIdNum,
       });
@@ -417,6 +459,7 @@ export function useCogsModel() {
     startDate,
     endDate,
     sourceSystem,
+    salesSourceSystem,
     selectedStoreIdNum,
   ]);
 
@@ -647,6 +690,8 @@ export function useCogsModel() {
     startDate,
     endDate,
     sourceSystem,
+    salesSourceSystem,
+    catalogVersion,
     storeDay,
     detailStoreIdNum,
     storeItems,
@@ -677,6 +722,8 @@ export function useCogsModel() {
     setStartDate,
     setEndDate,
     setSourceSystem,
+    setSalesSourceSystem,
+    setCatalogVersion,
     setSelectedStoreIdNum,
     setCostDraft,
     setItemSearch,
