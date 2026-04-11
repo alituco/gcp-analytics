@@ -192,6 +192,17 @@ body {
   --success-rgb: 0, 220, 90;
   --info-rgb: 90, 200, 250;
   --danger-rgb: 255, 82, 82;
+  --bs-body-bg: #0a0e12;
+  --bs-body-color: #e9eff7;
+  --bs-dropdown-bg: #121a24;
+  --bs-dropdown-color: #dbe6f4;
+  --bs-dropdown-link-color: #dbe6f4;
+  --bs-dropdown-link-hover-color: #f4fff8;
+  --bs-dropdown-link-hover-bg: rgba(0, 220, 90, 0.18);
+  --bs-dropdown-link-active-color: #04120a;
+  --bs-dropdown-link-active-bg: #00dc5a;
+  --bs-dropdown-border-color: rgba(140, 164, 187, 0.3);
+  --bs-dropdown-header-color: #95a8bd;
   --body-bg-rgb: 10, 14, 18;
   --body-bg-rgb2: 18, 25, 32;
   --menu-bg: #121920;
@@ -266,6 +277,34 @@ html[data-theme-variant="robinhood"] .page {
   border-bottom-color: rgba(255, 255, 255, 0.06);
 }
 
+[data-theme-variant="robinhood"] .dropdown-menu {
+  background-color: var(--bs-dropdown-bg) !important;
+  border-color: var(--bs-dropdown-border-color) !important;
+  color: var(--bs-dropdown-color) !important;
+  box-shadow: 0 0.8rem 1.6rem rgba(0, 0, 0, 0.36);
+}
+
+[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item,
+[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item-text {
+  color: var(--bs-dropdown-link-color) !important;
+}
+
+[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:hover,
+[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:focus {
+  background-color: var(--bs-dropdown-link-hover-bg) !important;
+  color: var(--bs-dropdown-link-hover-color) !important;
+}
+
+[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item.active,
+[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:active {
+  background-color: var(--bs-dropdown-link-active-bg) !important;
+  color: var(--bs-dropdown-link-active-color) !important;
+}
+
+[data-theme-variant="robinhood"] .dropdown-menu .dropdown-divider {
+  border-top-color: rgba(140, 164, 187, 0.28) !important;
+}
+
 [data-theme-variant="robinhood"] .form-control {
   background-color: #1a2230;
   border-color: rgba(255, 255, 255, 0.12);
@@ -275,6 +314,20 @@ html[data-theme-variant="robinhood"] .page {
 [data-theme-variant="robinhood"] .form-control:focus {
   border-color: rgba(0, 220, 90, 0.45);
   box-shadow: 0 0 0 0.2rem rgba(0, 220, 90, 0.14);
+}
+
+[data-theme-variant="robinhood"] .form-select {
+  color: #dbe6f4;
+}
+
+[data-theme-variant="robinhood"] .form-select option {
+  background-color: #121a24;
+  color: #dbe6f4;
+}
+
+[data-theme-variant="robinhood"] .form-select option:checked {
+  background-color: rgba(0, 220, 90, 0.28);
+  color: #f4fff8;
 }
 
 [data-theme-variant="robinhood"]
