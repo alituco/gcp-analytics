@@ -6,6 +6,7 @@ import type {
   CogsCostResponse,
   CogsItemSummaryResponse,
   CogsItemsResponse,
+  CogsLinkMappingsResponse,
   CogsMappingNotePayload,
   CogsMappingNoteResponse,
   CogsMappingNotesResponse,
@@ -125,6 +126,7 @@ export async function fetchCogsStoreItems(input: {
   startDate: string;
   endDate: string;
   sourceSystem: string;
+  salesSourceSystem?: string;
   storeIdNum: number;
 }): Promise<CogsStoreItemsResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/store-items${queryString(
@@ -132,6 +134,7 @@ export async function fetchCogsStoreItems(input: {
       startDate: input.startDate,
       endDate: input.endDate,
       sourceSystem: input.sourceSystem,
+      salesSourceSystem: input.salesSourceSystem?.trim() || undefined,
       storeId: String(input.storeIdNum),
     },
   )}`;
@@ -151,6 +154,7 @@ export async function fetchCogsItemSummary(input: {
   startDate: string;
   endDate: string;
   sourceSystem: string;
+  salesSourceSystem?: string;
   cogsItemId: number;
   storeIdNum?: number | null;
 }): Promise<CogsItemSummaryResponse> {
@@ -159,6 +163,7 @@ export async function fetchCogsItemSummary(input: {
       startDate: input.startDate,
       endDate: input.endDate,
       sourceSystem: input.sourceSystem,
+      salesSourceSystem: input.salesSourceSystem?.trim() || undefined,
       cogsItemId: String(input.cogsItemId),
       storeIds:
         input.storeIdNum && input.storeIdNum > 0
@@ -182,6 +187,7 @@ export async function fetchCogsUnmappedItems(input: {
   startDate: string;
   endDate: string;
   sourceSystem: string;
+  salesSourceSystem?: string;
   limit: number;
   minNetSalesCents?: number;
   storeIdNum?: number | null;
@@ -191,6 +197,7 @@ export async function fetchCogsUnmappedItems(input: {
       startDate: input.startDate,
       endDate: input.endDate,
       sourceSystem: input.sourceSystem,
+      salesSourceSystem: input.salesSourceSystem?.trim() || undefined,
       limit: String(input.limit),
       minNetSalesCents:
         input.minNetSalesCents !== null &&
@@ -219,6 +226,8 @@ export async function fetchCogsItems(input: {
   brandKey: string;
   q?: string;
   limit?: number;
+  sourceSystem?: string;
+  catalogVersion?: string;
 }): Promise<CogsItemsResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/items${queryString(
     {
@@ -227,6 +236,8 @@ export async function fetchCogsItems(input: {
         input.limit && input.limit > 0
           ? String(Math.trunc(input.limit))
           : undefined,
+      sourceSystem: input.sourceSystem?.trim() || undefined,
+      catalogVersion: input.catalogVersion?.trim() || undefined,
     },
   )}`;
 
@@ -245,6 +256,8 @@ export async function fetchCogsReviewCandidates(input: {
   startDate: string;
   endDate: string;
   sourceSystem: string;
+  salesSourceSystem?: string;
+  isZeroSales?: boolean;
   limit: number;
   storeIdNum?: number | null;
 }): Promise<CogsReviewCandidatesResponse> {
@@ -253,6 +266,9 @@ export async function fetchCogsReviewCandidates(input: {
       startDate: input.startDate,
       endDate: input.endDate,
       sourceSystem: input.sourceSystem,
+      salesSourceSystem: input.salesSourceSystem?.trim() || undefined,
+      isZeroSales:
+        input.isZeroSales === undefined ? undefined : String(input.isZeroSales),
       limit: String(input.limit),
       storeIds:
         input.storeIdNum && input.storeIdNum > 0
@@ -276,6 +292,7 @@ export async function fetchCogsMappings(input: {
   startDate: string;
   endDate: string;
   sourceSystem: string;
+  salesSourceSystem?: string;
   limit: number;
   status?: "approved" | "unmapped" | "rejected";
   cogsItemId?: number;
@@ -286,6 +303,7 @@ export async function fetchCogsMappings(input: {
       startDate: input.startDate,
       endDate: input.endDate,
       sourceSystem: input.sourceSystem,
+      salesSourceSystem: input.salesSourceSystem?.trim() || undefined,
       limit: String(input.limit),
       status: input.status,
       cogsItemId:
@@ -422,6 +440,32 @@ export async function createCogsMapping(input: {
   }
 
   return (await res.json()) as CogsMappingResponse;
+}
+
+export async function linkCogsMappingsFromItem(input: {
+  brandKey: string;
+  payload: {
+    sourceSystemFrom?: string;
+    sourceSystemTo?: string;
+    sourceCogsItemId: number;
+    targetCogsItemId: number;
+  };
+}): Promise<CogsLinkMappingsResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/mappings/link-items`;
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input.payload),
+  });
+
+  if (!res.ok) {
+    await readError(res, "POST", path);
+  }
+
+  return (await res.json()) as CogsLinkMappingsResponse;
 }
 
 export async function saveCogsMappingNote(input: {

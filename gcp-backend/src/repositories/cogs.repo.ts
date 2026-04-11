@@ -11,6 +11,7 @@ export type DbCogsItem = {
   brand_key: string;
   canonical_name: string;
   category: string | null;
+  catalog_version: string;
   uom: string | null;
   is_active: boolean;
   created_at: string;
@@ -21,6 +22,7 @@ export type DbCogsItemListRow = {
   id: number;
   canonical_name: string;
   category: string | null;
+  catalog_version: string;
   is_active: boolean;
 };
 
@@ -203,6 +205,40 @@ async function withClient<T>(
 }
 
 let ensureCogsMappingNoteSchemaPromise: Promise<void> | null = null;
+let ensureCogsItemCatalogSchemaPromise: Promise<void> | null = null;
+
+async function ensureCogsItemCatalogSchema(): Promise<void> {
+  if (!ensureCogsItemCatalogSchemaPromise) {
+    ensureCogsItemCatalogSchemaPromise = (async () => {
+      await pool.query(`
+        ALTER TABLE public.cogs_item
+        ADD COLUMN IF NOT EXISTS catalog_version text
+      `);
+
+      await pool.query(`
+        UPDATE public.cogs_item
+        SET catalog_version = 'v1'
+        WHERE catalog_version IS NULL
+          OR btrim(catalog_version) = ''
+      `);
+
+      await pool.query(`
+        ALTER TABLE public.cogs_item
+        ALTER COLUMN catalog_version SET DEFAULT 'v1'
+      `);
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS cogs_item_brand_catalog_lookup_idx
+          ON public.cogs_item (brand_key, catalog_version, is_active, canonical_name, id)
+      `);
+    })().catch((error) => {
+      ensureCogsItemCatalogSchemaPromise = null;
+      throw error;
+    });
+  }
+
+  await ensureCogsItemCatalogSchemaPromise;
+}
 
 async function ensureCogsMappingNoteSchema(): Promise<void> {
   if (!ensureCogsMappingNoteSchemaPromise) {
@@ -260,6 +296,8 @@ export function normalizeItemId(
 export async function getCogsItemById(
   cogsItemId: number,
 ): Promise<DbCogsItem | null> {
+  await ensureCogsItemCatalogSchema();
+
   const { rows } = await pool.query<DbCogsItem>(
     `
       SELECT
@@ -267,6 +305,7 @@ export async function getCogsItemById(
         brand_key,
         canonical_name,
         category,
+        catalog_version,
         uom,
         is_active,
         created_at::text,
@@ -283,9 +322,12 @@ export async function getCogsItemById(
 
 export async function listCogsItems(input: {
   brandKey: string;
+  catalogVersion: string;
   search: string | null;
   limit: number;
 }): Promise<DbCogsItemListRow[]> {
+  await ensureCogsItemCatalogSchema();
+
   const search = (input.search ?? "").trim();
   const hasSearch = search.length > 0;
 
@@ -295,21 +337,28 @@ export async function listCogsItems(input: {
         i.id,
         i.canonical_name,
         i.category,
+        COALESCE(NULLIF(i.catalog_version, ''), 'v1') AS catalog_version,
         i.is_active
       FROM public.cogs_item i
       WHERE i.brand_key = $1
+        AND COALESCE(NULLIF(i.catalog_version, ''), 'v1') = $2
         AND (
-          $2::text = ''
-          OR i.canonical_name ILIKE ('%' || $2::text || '%')
-          OR COALESCE(i.category, '') ILIKE ('%' || $2::text || '%')
+          $3::text = ''
+          OR i.canonical_name ILIKE ('%' || $3::text || '%')
+          OR COALESCE(i.category, '') ILIKE ('%' || $3::text || '%')
         )
       ORDER BY
         CASE WHEN i.is_active THEN 0 ELSE 1 END,
         i.canonical_name ASC,
         i.id ASC
-      LIMIT $3
+      LIMIT $4
     `,
-    [input.brandKey, hasSearch ? search : "", input.limit],
+    [
+      input.brandKey,
+      input.catalogVersion,
+      hasSearch ? search : "",
+      input.limit,
+    ],
   );
 
   return rows.map((row) => ({
@@ -359,7 +408,8 @@ export async function getBrandStoreByIdNum(
 
 export async function listUnmappedItemSales(input: {
   brandKey: string;
-  sourceSystem: string;
+  mappingSourceSystem: string;
+  salesSourceSystem: string;
   startDate: string;
   endDate: string;
   storeIdNums: number[];
@@ -388,10 +438,10 @@ export async function listUnmappedItemSales(input: {
         JOIN public.stores st
           ON st.id = s.store_id
         WHERE s.brand_key = $1
-          AND s.source_system = $2
-          AND s.business_date BETWEEN $3::date AND $4::date
+          AND s.source_system = $3
+          AND s.business_date BETWEEN $4::date AND $5::date
           AND st.store_key ~ '^[0-9]+$'
-          AND COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int = ANY($5::int[])
+          AND COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int = ANY($6::int[])
           AND COALESCE(NULLIF(TRIM(s.item_id), ''), '') <> ''
         GROUP BY
           s.brand_key,
@@ -420,7 +470,7 @@ export async function listUnmappedItemSales(input: {
         SELECT m.id
         FROM public.cogs_pos_item_map m
         WHERE m.brand_key = fs.brand_key
-          AND m.source_system = fs.source_system
+          AND m.source_system = $2
           AND m.status = 'approved'
           AND (m.store_id = fs.store_id OR m.store_id IS NULL)
           AND (
@@ -438,16 +488,17 @@ export async function listUnmappedItemSales(input: {
         LIMIT 1
       ) resolved ON true
       WHERE resolved.id IS NULL
-        AND fs.total_net_sales_cents > $6::bigint
+        AND fs.total_net_sales_cents > $7::bigint
       ORDER BY
         fs.total_net_sales_cents DESC,
         fs.total_qty_sold DESC,
         fs.last_seen_date DESC
-      LIMIT $7
+      LIMIT $8
     `,
     [
       input.brandKey,
-      input.sourceSystem,
+      input.mappingSourceSystem,
+      input.salesSourceSystem,
       input.startDate,
       input.endDate,
       input.storeIdNums,
@@ -471,10 +522,12 @@ export async function listUnmappedItemSales(input: {
 
 export async function listReviewCandidates(input: {
   brandKey: string;
-  sourceSystem: string;
+  mappingSourceSystem: string;
+  salesSourceSystem: string;
   startDate: string;
   endDate: string;
   storeIdNums: number[];
+  isZeroSales?: boolean | null;
   limit: number;
 }): Promise<DbCogsReviewCandidateRow[]> {
   if (input.storeIdNums.length === 0) return [];
@@ -494,10 +547,10 @@ export async function listReviewCandidates(input: {
         JOIN public.stores st
           ON st.id = s.store_id
         WHERE s.brand_key = $1
-          AND s.source_system = $2
-          AND s.business_date BETWEEN $3::date AND $4::date
+          AND s.source_system = $3
+          AND s.business_date BETWEEN $4::date AND $5::date
           AND st.store_key ~ '^[0-9]+$'
-          AND COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int = ANY($5::int[])
+          AND COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int = ANY($6::int[])
           AND COALESCE(NULLIF(TRIM(s.item_id), ''), '') <> ''
         GROUP BY
           COALESCE(NULLIF(TRIM(s.item_id), ''), ''),
@@ -564,20 +617,26 @@ export async function listReviewCandidates(input: {
         LIMIT 1
       ) reviewed ON true
       WHERE resolved.id IS NULL
+        AND (
+          $8::boolean IS NULL
+          OR (fs.total_net_sales_cents <= 0) = $8::boolean
+        )
       ORDER BY
         CASE WHEN reviewed.id IS NULL THEN 1 ELSE 0 END,
         fs.total_net_sales_cents DESC,
         fs.total_qty_sold DESC,
         fs.last_seen_date DESC
-      LIMIT $6
+      LIMIT $7
     `,
     [
       input.brandKey,
-      input.sourceSystem,
+      input.mappingSourceSystem,
+      input.salesSourceSystem,
       input.startDate,
       input.endDate,
       input.storeIdNums,
       input.limit,
+      input.isZeroSales ?? null,
     ],
   );
 
@@ -595,7 +654,8 @@ export async function listReviewCandidates(input: {
 
 export async function listMappedRowsForReview(input: {
   brandKey: string;
-  sourceSystem: string;
+  mappingSourceSystem: string;
+  salesSourceSystem: string;
   startDate: string;
   endDate: string;
   storeIdNums: number[];
@@ -633,10 +693,10 @@ export async function listMappedRowsForReview(input: {
         JOIN public.stores st
           ON st.id = s.store_id
         WHERE s.brand_key = $1
-          AND s.source_system = $2
-          AND s.business_date BETWEEN $3::date AND $4::date
+          AND s.source_system = $3
+          AND s.business_date BETWEEN $4::date AND $5::date
           AND st.store_key ~ '^[0-9]+$'
-          AND COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int = ANY($5::int[])
+          AND COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int = ANY($6::int[])
         GROUP BY
           COALESCE(NULLIF(TRIM(s.item_id), ''), ''),
           s.button_name_norm
@@ -667,16 +727,17 @@ export async function listMappedRowsForReview(input: {
       WHERE m.brand_key = $1
         AND m.source_system = $2
         AND m.store_id IS NULL
-        AND ($6::bigint IS NULL OR m.cogs_item_id = $6::bigint)
-        AND ($7::text IS NULL OR m.status = $7::text)
+        AND ($7::bigint IS NULL OR m.cogs_item_id = $7::bigint)
+        AND ($8::text IS NULL OR m.status = $8::text)
       ORDER BY
         m.updated_at DESC,
         m.id DESC
-      LIMIT $8
+      LIMIT $9
     `,
     [
       input.brandKey,
-      input.sourceSystem,
+      input.mappingSourceSystem,
+      input.salesSourceSystem,
       input.startDate,
       input.endDate,
       input.storeIdNums,
@@ -703,6 +764,59 @@ export async function listMappedRowsForReview(input: {
         : Number(row.reviewed_by),
     total_qty_sold: Number(row.total_qty_sold),
     total_net_sales_cents: Number(row.total_net_sales_cents),
+  }));
+}
+
+export async function listMappingsByCogsItem(input: {
+  brandKey: string;
+  sourceSystem: string;
+  cogsItemId: number;
+  status: CogsMappingStatus | null;
+}): Promise<DbCogsPosItemMap[]> {
+  const { rows } = await pool.query<DbCogsPosItemMap>(
+    `
+      SELECT
+        id,
+        brand_key,
+        source_system,
+        store_id,
+        item_id,
+        button_name,
+        button_name_norm,
+        cogs_item_id,
+        status,
+        confidence::text,
+        first_seen_date::text,
+        last_seen_date::text,
+        reviewed_by,
+        reviewed_at::text,
+        created_at::text,
+        updated_at::text
+      FROM public.cogs_pos_item_map
+      WHERE brand_key = $1
+        AND source_system = $2
+        AND cogs_item_id = $3
+        AND ($4::text IS NULL OR status = $4::text)
+      ORDER BY updated_at DESC, id DESC
+    `,
+    [input.brandKey, input.sourceSystem, input.cogsItemId, input.status],
+  );
+
+  return rows.map((row) => ({
+    ...row,
+    id: Number(row.id),
+    store_id:
+      row.store_id === null || row.store_id === undefined
+        ? null
+        : Number(row.store_id),
+    cogs_item_id:
+      row.cogs_item_id === null || row.cogs_item_id === undefined
+        ? null
+        : Number(row.cogs_item_id),
+    reviewed_by:
+      row.reviewed_by === null || row.reviewed_by === undefined
+        ? null
+        : Number(row.reviewed_by),
   }));
 }
 
@@ -1427,14 +1541,16 @@ export async function getStoreDayCogsMetrics(input: {
 
 export async function getStoreItemCogsMetrics(input: {
   brandKey: string;
-  sourceSystem: string;
+  mappingSourceSystem: string;
+  salesSourceSystem: string;
   startDate: string;
   endDate: string;
   storeIdNum: number;
 }): Promise<DbCogsStoreItemBreakdownRow[]> {
   const params = [
     input.brandKey,
-    input.sourceSystem,
+    input.mappingSourceSystem,
+    input.salesSourceSystem,
     input.startDate,
     input.endDate,
     input.storeIdNum,
@@ -1456,10 +1572,10 @@ export async function getStoreItemCogsMetrics(input: {
         JOIN public.stores st
           ON st.id = s.store_id
         WHERE s.brand_key = $1
-          AND s.source_system = $2
-          AND s.business_date BETWEEN $3::date AND $4::date
+          AND s.source_system = $3
+          AND s.business_date BETWEEN $4::date AND $5::date
           AND st.store_key ~ '^[0-9]+$'
-          AND COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int = $5::int
+          AND COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int = $6::int
       ),
       resolved_sales AS (
         SELECT
@@ -1639,8 +1755,8 @@ export async function getStoreItemCogsMetrics(input: {
         FROM public.cogs_item_cost c
         WHERE c.cogs_item_id = ar.cogs_item_id
           AND (c.store_id = ar.store_id OR c.store_id IS NULL)
-          AND c.effective_start <= $4::date
-          AND (c.effective_end IS NULL OR c.effective_end >= $4::date)
+          AND c.effective_start <= $5::date
+          AND (c.effective_end IS NULL OR c.effective_end >= $5::date)
         ORDER BY
           CASE WHEN c.store_id = ar.store_id THEN 0 ELSE 1 END,
           c.effective_start DESC,
@@ -1675,7 +1791,8 @@ export async function getStoreItemCogsMetrics(input: {
 
 export async function getCogsItemMetricSummary(input: {
   brandKey: string;
-  sourceSystem: string;
+  mappingSourceSystem: string;
+  salesSourceSystem: string;
   startDate: string;
   endDate: string;
   storeIdNums: number[];
@@ -1709,10 +1826,10 @@ export async function getCogsItemMetricSummary(input: {
         JOIN public.stores st
           ON st.id = s.store_id
         WHERE s.brand_key = $1
-          AND s.source_system = $2
-          AND s.business_date BETWEEN $3::date AND $4::date
+          AND s.source_system = $3
+          AND s.business_date BETWEEN $4::date AND $5::date
           AND st.store_key ~ '^[0-9]+$'
-          AND COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int = ANY($5::int[])
+          AND COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int = ANY($6::int[])
       ),
       resolved_sales AS (
         SELECT
@@ -1767,7 +1884,7 @@ export async function getCogsItemMetricSummary(input: {
         ) resolved ON true
       )
       SELECT
-        $6::bigint AS cogs_item_id,
+        $7::bigint AS cogs_item_id,
         COALESCE(
           SUM(
             CASE
@@ -1839,11 +1956,12 @@ export async function getCogsItemMetricSummary(input: {
           )::text
         END AS gross_margin_pct
       FROM resolved_sales rs
-      WHERE rs.cogs_item_id = $6::bigint
+      WHERE rs.cogs_item_id = $7::bigint
     `,
     [
       input.brandKey,
-      input.sourceSystem,
+      input.mappingSourceSystem,
+      input.salesSourceSystem,
       input.startDate,
       input.endDate,
       input.storeIdNums,

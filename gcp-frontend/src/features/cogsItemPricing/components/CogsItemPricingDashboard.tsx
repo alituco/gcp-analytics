@@ -28,7 +28,8 @@ import {
 } from "../../cogsModel/api/cogsModelApi";
 import type { CogsStoreItemRow } from "../../cogsModel/api/types";
 
-const DEFAULT_SOURCE_SYSTEM = "plum_items_latest";
+const DEFAULT_SOURCE_SYSTEM = "plum_items_latest_v2";
+const DEFAULT_SALES_SOURCE_SYSTEM = "plum_items_latest";
 
 function toYmdLocal(d: Date): string {
   const y = d.getFullYear();
@@ -331,6 +332,7 @@ export default function CogsItemPricingDashboard() {
           startDate,
           endDate,
           sourceSystem: DEFAULT_SOURCE_SYSTEM,
+          salesSourceSystem: DEFAULT_SALES_SOURCE_SYSTEM,
           storeIdNum: selectedStoreIdNum,
         });
         setRows(payload.rows);
@@ -342,6 +344,7 @@ export default function CogsItemPricingDashboard() {
               startDate,
               endDate,
               sourceSystem: DEFAULT_SOURCE_SYSTEM,
+              salesSourceSystem: DEFAULT_SALES_SOURCE_SYSTEM,
               storeIdNum: store.storeIdNum,
             }),
           ),

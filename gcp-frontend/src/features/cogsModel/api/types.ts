@@ -28,11 +28,13 @@ export type CogsItemOption = {
   id: number;
   canonicalName: string;
   category: string | null;
+  catalogVersion: string;
   isActive: boolean;
 };
 
 export type CogsItemsResponse = {
   brand: string;
+  catalogVersion: string;
   rows: CogsItemOption[];
 };
 
@@ -192,6 +194,17 @@ export type CogsMappingsResetResponse = {
   sourceSystem: string;
   deletedMappings: number;
   deletedCogsFactRows: number;
+};
+
+export type CogsLinkMappingsResponse = {
+  ok: true;
+  brand: string;
+  sourceSystemFrom: string;
+  sourceSystemTo: string;
+  sourceCogsItemId: number;
+  targetCogsItemId: number;
+  sourceRows: number;
+  copiedRows: number;
 };
 
 export type CogsCostResponse = {

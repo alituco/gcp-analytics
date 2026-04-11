@@ -6,6 +6,7 @@ import {
   getCogsItemDbPricing,
   getCogsItemMetricSummary,
   getCogsItemById,
+  listMappingsByCogsItem,
   listCogsMappingNotes,
   listCogsItems,
   listMappedRowsForReview,
@@ -38,6 +39,12 @@ import { runAthenaQuery } from "../athena/athena.service";
 
 const DEFAULT_SOURCE_SYSTEM =
   process.env.COGS_DEFAULT_SOURCE_SYSTEM ?? "plum_items_latest";
+const DEFAULT_CATALOG_VERSION = (
+  process.env.COGS_DEFAULT_CATALOG_VERSION ?? "v1"
+)
+  .trim()
+  .toLowerCase();
+const SUPPORTED_CATALOG_VERSIONS = new Set(["v1", "v2"]);
 const DEFAULT_LOOKBACK_DAYS = Number.parseInt(
   process.env.COGS_DEFAULT_LOOKBACK_DAYS ?? "30",
   10,
@@ -88,6 +95,7 @@ export type CogsItemOption = {
   id: number;
   canonicalName: string;
   category: string | null;
+  catalogVersion: string;
   isActive: boolean;
 };
 
@@ -288,6 +296,16 @@ export type ResetCogsMappingsResult = {
   deletedCogsFactRows: number;
 };
 
+export type LinkCogsMappingsResult = {
+  brandKey: string;
+  sourceSystemFrom: string;
+  sourceSystemTo: string;
+  sourceCogsItemId: number;
+  targetCogsItemId: number;
+  sourceRows: number;
+  copiedRows: number;
+};
+
 export class CogsValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -349,6 +367,68 @@ function assertYmd(value: string, field: string): void {
 function normalizeSourceSystem(raw: string | null | undefined): string {
   const value = String(raw ?? "").trim();
   return value.length > 0 ? value : DEFAULT_SOURCE_SYSTEM;
+}
+
+function normalizeSalesSourceSystem(
+  raw: string | null | undefined,
+  mappingSourceSystem: string,
+): string {
+  const value = String(raw ?? "").trim();
+  return value.length > 0 ? value : mappingSourceSystem;
+}
+
+function sourceSystemToCatalogVersion(sourceSystem: string): string {
+  const normalized = sourceSystem.trim().toLowerCase();
+  if (normalized.endsWith("_v2") || normalized.includes("v2")) return "v2";
+  return "v1";
+}
+
+function normalizeCatalogVersion(
+  raw: string | null | undefined,
+  sourceSystemFallback?: string | null,
+): string {
+  const value = String(raw ?? "")
+    .trim()
+    .toLowerCase();
+
+  if (value.length > 0) {
+    if (!SUPPORTED_CATALOG_VERSIONS.has(value)) {
+      throw new CogsValidationError("catalogVersion must be one of: v1, v2");
+    }
+    return value;
+  }
+
+  if (sourceSystemFallback && sourceSystemFallback.trim().length > 0) {
+    return sourceSystemToCatalogVersion(sourceSystemFallback);
+  }
+
+  if (SUPPORTED_CATALOG_VERSIONS.has(DEFAULT_CATALOG_VERSION)) {
+    return DEFAULT_CATALOG_VERSION;
+  }
+
+  return "v1";
+}
+
+function toDisplayCogsItemName(
+  canonicalName: string,
+  catalogVersion?: string | null,
+): string {
+  if (!canonicalName) return canonicalName;
+
+  const version = String(catalogVersion ?? "")
+    .trim()
+    .toLowerCase();
+  if (!version) {
+    return canonicalName.replace(/^v\d+::/i, "");
+  }
+  if (version === "v1") return canonicalName;
+
+  const prefix = `${version}::`;
+  if (canonicalName.toLowerCase().startsWith(prefix)) {
+    return canonicalName.slice(prefix.length);
+  }
+
+  return canonicalName;
 }
 
 function coerceLimit(limit: number | null | undefined): number {
@@ -724,10 +804,12 @@ function mapUnmappedRow(row: DbCogsUnmappedItemRow): CogsUnmappedItem {
 }
 
 function mapCogsItemRow(row: DbCogsItemListRow): CogsItemOption {
+  const catalogVersion = row.catalog_version || "v1";
   return {
     id: Number(row.id),
-    canonicalName: row.canonical_name,
+    canonicalName: toDisplayCogsItemName(row.canonical_name, catalogVersion),
     category: row.category,
+    catalogVersion,
     isActive: Boolean(row.is_active),
   };
 }
@@ -860,7 +942,7 @@ function mapStoreItemBreakdownRow(
     storeIdNum: Number(row.store_id_num),
     storeName: row.store_name,
     cogsItemId: Number(row.cogs_item_id),
-    cogsItemName: row.cogs_item_name,
+    cogsItemName: toDisplayCogsItemName(row.cogs_item_name),
     cogsItemCategory: row.cogs_item_category,
     qtySold: Number(row.qty_sold),
     salesCents: Number(row.sales_cents),
@@ -929,6 +1011,7 @@ export async function getCogsUnmappedItems(input: {
   startDate?: string | null;
   endDate?: string | null;
   sourceSystem?: string | null;
+  salesSourceSystem?: string | null;
   minNetSalesCents?: number | null;
   limit?: number | null;
 }): Promise<{
@@ -953,6 +1036,10 @@ export async function getCogsUnmappedItems(input: {
   }
 
   const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const salesSourceSystem = normalizeSalesSourceSystem(
+    input.salesSourceSystem,
+    sourceSystem,
+  );
   const minNetSalesCents = coerceMinNetSalesCents(
     input.minNetSalesCents ?? null,
   );
@@ -960,7 +1047,8 @@ export async function getCogsUnmappedItems(input: {
 
   const rows = await listUnmappedItemSales({
     brandKey: input.brandKey,
-    sourceSystem,
+    mappingSourceSystem: sourceSystem,
+    salesSourceSystem,
     startDate,
     endDate,
     storeIdNums: input.storeIdNums,
@@ -981,18 +1069,29 @@ export async function getCogsItems(input: {
   brandKey: string;
   search?: string | null;
   limit?: number | null;
+  catalogVersion?: string | null;
+  sourceSystem?: string | null;
 }): Promise<{
   brandKey: string;
+  catalogVersion: string;
   rows: CogsItemOption[];
 }> {
+  const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const catalogVersion = normalizeCatalogVersion(
+    input.catalogVersion,
+    sourceSystem,
+  );
+
   const rows = await listCogsItems({
     brandKey: input.brandKey,
+    catalogVersion,
     search: (input.search ?? "").trim() || null,
     limit: coerceItemListLimit(input.limit ?? null),
   });
 
   return {
     brandKey: input.brandKey,
+    catalogVersion,
     rows: rows.map(mapCogsItemRow),
   };
 }
@@ -1003,6 +1102,8 @@ export async function getCogsReviewCandidates(input: {
   startDate?: string | null;
   endDate?: string | null;
   sourceSystem?: string | null;
+  salesSourceSystem?: string | null;
+  isZeroSales?: boolean | null;
   limit?: number | null;
 }): Promise<{
   brandKey: string;
@@ -1026,14 +1127,20 @@ export async function getCogsReviewCandidates(input: {
   }
 
   const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const salesSourceSystem = normalizeSalesSourceSystem(
+    input.salesSourceSystem,
+    sourceSystem,
+  );
   const limit = coerceLimit(input.limit ?? null);
 
   const rows = await listReviewCandidates({
     brandKey: input.brandKey,
-    sourceSystem,
+    mappingSourceSystem: sourceSystem,
+    salesSourceSystem,
     startDate,
     endDate,
     storeIdNums: input.storeIdNums,
+    isZeroSales: input.isZeroSales ?? null,
     limit,
   });
 
@@ -1114,6 +1221,7 @@ export async function getCogsMappingsForReview(input: {
   startDate?: string | null;
   endDate?: string | null;
   sourceSystem?: string | null;
+  salesSourceSystem?: string | null;
   cogsItemId?: number | null;
   status?: CogsMappingStatus | null;
   limit?: number | null;
@@ -1139,6 +1247,10 @@ export async function getCogsMappingsForReview(input: {
   }
 
   const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const salesSourceSystem = normalizeSalesSourceSystem(
+    input.salesSourceSystem,
+    sourceSystem,
+  );
   const cogsItemId = parseNullableInt(input.cogsItemId ?? null);
   if (cogsItemId !== null && cogsItemId <= 0) {
     throw new CogsValidationError("cogsItemId must be a positive integer");
@@ -1153,7 +1265,8 @@ export async function getCogsMappingsForReview(input: {
 
   const rows = await listMappedRowsForReview({
     brandKey: input.brandKey,
-    sourceSystem,
+    mappingSourceSystem: sourceSystem,
+    salesSourceSystem,
     startDate,
     endDate,
     storeIdNums: input.storeIdNums,
@@ -1616,6 +1729,95 @@ export async function saveCogsMapping(input: {
   return mapMappingRow(saved);
 }
 
+export async function linkCogsMappingsFromItem(input: {
+  brandKey: string;
+  sourceSystemFrom?: string | null;
+  sourceSystemTo?: string | null;
+  sourceCogsItemId: number;
+  targetCogsItemId: number;
+  reviewedByUserId: number;
+}): Promise<LinkCogsMappingsResult> {
+  const sourceSystemFrom = normalizeSourceSystem(input.sourceSystemFrom);
+  const sourceSystemToRaw = String(input.sourceSystemTo ?? "").trim();
+  const sourceSystemTo =
+    sourceSystemToRaw.length > 0 ? sourceSystemToRaw : sourceSystemFrom;
+
+  const sourceCogsItemId = parseNullableInt(input.sourceCogsItemId);
+  const targetCogsItemId = parseNullableInt(input.targetCogsItemId);
+  if (!sourceCogsItemId || sourceCogsItemId <= 0) {
+    throw new CogsValidationError(
+      "sourceCogsItemId must be a positive integer",
+    );
+  }
+  if (!targetCogsItemId || targetCogsItemId <= 0) {
+    throw new CogsValidationError(
+      "targetCogsItemId must be a positive integer",
+    );
+  }
+  if (
+    sourceSystemFrom === sourceSystemTo &&
+    sourceCogsItemId === targetCogsItemId
+  ) {
+    throw new CogsValidationError(
+      "source and target item cannot be identical for the same source system",
+    );
+  }
+
+  const [sourceItem, targetItem] = await Promise.all([
+    getCogsItemById(sourceCogsItemId),
+    getCogsItemById(targetCogsItemId),
+  ]);
+  if (!sourceItem || sourceItem.brand_key !== input.brandKey) {
+    throw new CogsValidationError(
+      "sourceCogsItemId does not exist for the selected brand",
+    );
+  }
+  if (!targetItem || targetItem.brand_key !== input.brandKey) {
+    throw new CogsValidationError(
+      "targetCogsItemId does not exist for the selected brand",
+    );
+  }
+
+  const sourceRows = await listMappingsByCogsItem({
+    brandKey: input.brandKey,
+    sourceSystem: sourceSystemFrom,
+    cogsItemId: sourceCogsItemId,
+    status: "approved",
+  });
+
+  let copiedRows = 0;
+  for (const row of sourceRows) {
+    await upsertCogsPosItemMapping({
+      brandKey: input.brandKey,
+      sourceSystem: sourceSystemTo,
+      storeId: row.store_id ?? null,
+      itemId: normalizeItemId(row.item_id),
+      buttonName: row.button_name,
+      buttonNameNorm:
+        String(row.button_name_norm ?? "").trim().length > 0
+          ? row.button_name_norm
+          : normalizeButtonName(row.button_name),
+      cogsItemId: targetCogsItemId,
+      status: "approved",
+      confidence: parseNullableNumber(row.confidence),
+      firstSeenDate: row.first_seen_date,
+      lastSeenDate: row.last_seen_date,
+      reviewedByUserId: input.reviewedByUserId,
+    });
+    copiedRows += 1;
+  }
+
+  return {
+    brandKey: input.brandKey,
+    sourceSystemFrom,
+    sourceSystemTo,
+    sourceCogsItemId,
+    targetCogsItemId,
+    sourceRows: sourceRows.length,
+    copiedRows,
+  };
+}
+
 export async function saveCogsCostVersion(input: {
   brandKey: string;
   cogsItemId: number;
@@ -1716,11 +1918,16 @@ export async function getCogsStoreDay(input: {
 export async function getCogsStoreItems(input: {
   brandKey: string;
   sourceSystem?: string | null;
+  salesSourceSystem?: string | null;
   startDate: string;
   endDate: string;
   storeIdNum: number;
 }): Promise<CogsStoreItemBreakdownResponse> {
   const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const salesSourceSystem = normalizeSalesSourceSystem(
+    input.salesSourceSystem,
+    sourceSystem,
+  );
 
   assertYmd(input.startDate, "startDate");
   assertYmd(input.endDate, "endDate");
@@ -1735,7 +1942,8 @@ export async function getCogsStoreItems(input: {
 
   const rows = await getStoreItemCogsMetrics({
     brandKey: input.brandKey,
-    sourceSystem,
+    mappingSourceSystem: sourceSystem,
+    salesSourceSystem,
     startDate: input.startDate,
     endDate: input.endDate,
     storeIdNum: parsedStoreIdNum,
@@ -1754,12 +1962,17 @@ export async function getCogsStoreItems(input: {
 export async function getCogsItemSummary(input: {
   brandKey: string;
   sourceSystem?: string | null;
+  salesSourceSystem?: string | null;
   startDate: string;
   endDate: string;
   storeIdNums: number[];
   cogsItemId: number;
 }): Promise<CogsItemMetricSummaryResponse> {
   const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const salesSourceSystem = normalizeSalesSourceSystem(
+    input.salesSourceSystem,
+    sourceSystem,
+  );
 
   assertYmd(input.startDate, "startDate");
   assertYmd(input.endDate, "endDate");
@@ -1783,7 +1996,8 @@ export async function getCogsItemSummary(input: {
   const [summaryRow, dbPricingRow] = await Promise.all([
     getCogsItemMetricSummary({
       brandKey: input.brandKey,
-      sourceSystem,
+      mappingSourceSystem: sourceSystem,
+      salesSourceSystem,
       startDate: input.startDate,
       endDate: input.endDate,
       storeIdNums: input.storeIdNums,

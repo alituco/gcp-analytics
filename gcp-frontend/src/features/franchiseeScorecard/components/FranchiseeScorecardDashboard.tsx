@@ -67,6 +67,22 @@ function formatSignedPct(value: number | null): string {
   return `${sign}${value.toFixed(1)}%`;
 }
 
+function cogsPctOfNetSales(
+  cogsValue: number | null,
+  netSalesValue: number | null,
+): number | null {
+  if (
+    cogsValue === null ||
+    netSalesValue === null ||
+    !Number.isFinite(cogsValue) ||
+    !Number.isFinite(netSalesValue) ||
+    netSalesValue <= 0
+  ) {
+    return null;
+  }
+  return (cogsValue / netSalesValue) * 100;
+}
+
 function formatCurrency(value: number | null): string {
   if (value === null) return "N/A";
   return new Intl.NumberFormat("en-US", {
@@ -89,6 +105,16 @@ function formatCurrencyDeltaNoPlus(
 function formatHours(value: number | null): string {
   if (value === null) return "N/A";
   return `${value.toFixed(1)} hrs`;
+}
+
+function formatHoursDeltaNoPlus(
+  currentValue: number | null,
+  priorValue: number | null,
+): string {
+  if (currentValue === null || priorValue === null) return "N/A";
+  const delta = currentValue - priorValue;
+  const absFormatted = `${Math.abs(delta).toFixed(1)} hrs`;
+  return delta < 0 ? `-${absFormatted}` : absFormatted;
 }
 
 function formatSqft(value: number | null): string {
@@ -233,8 +259,9 @@ function peerTypeIcon(peerType: ScorecardPeerType): string {
       return "ri-line-chart-line";
     case "labor_hours_quartile":
       return "ri-team-line";
+    case "cogs_quartile":
     case "invoice_quartile":
-      return "ri-file-list-3-line";
+      return "ri-restaurant-2-line";
     case "all_comp":
     default:
       return "ri-building-line";
@@ -270,9 +297,9 @@ function buildPeerContext(
     };
   }
 
-  if (peerType === "invoice_quartile") {
+  if (peerType === "cogs_quartile" || peerType === "invoice_quartile") {
     return {
-      title: "Matched by Invoice Spend",
+      title: "Matched by COGS (Food + Bev)",
       detail: `Your store: ${formatCurrency(overview.storeInvoiceSpend)} · Peer avg: ${formatCurrency(overview.peerAvgInvoiceSpend)} · ${peerStoreCount} peer stores`,
     };
   }
@@ -286,7 +313,15 @@ function buildPeerContext(
 function renderAllPeriodsTable(
   scorecard: RustyFranchiseeScorecardResponse,
   selectedPeriod: ScorecardPeriod,
+  selectedPeerType: ScorecardPeerType,
 ) {
+  const cogsCenteredTable =
+    selectedPeerType === "cogs_quartile" ||
+    selectedPeerType === "invoice_quartile";
+  const periodRows = cogsCenteredTable
+    ? scorecard.byPeriod.filter((row) => row.period !== "WTD")
+    : scorecard.byPeriod;
+
   return (
     <div className="franchisee-scorecard-v2__table-shell">
       <table
@@ -294,49 +329,117 @@ function renderAllPeriodsTable(
         aria-label="All Periods"
       >
         <thead>
-          <tr>
-            <th>Period</th>
-            <th>Comp %</th>
-            <th>Peer Avg</th>
-            <th>Delta</th>
-            <th>Net Sales</th>
-            <th>Labor %</th>
-            <th>Peer Labor %</th>
-            <th>Invoices</th>
-            <th>Status</th>
-          </tr>
+          {cogsCenteredTable ? (
+            <tr>
+              <th>Period</th>
+              <th>COGS (Food + Bev)</th>
+              <th>Peer Avg COGS</th>
+              <th>COGS Delta</th>
+              <th>COGS % Net Sales</th>
+              <th>Peer COGS % Net Sales</th>
+              <th>Net Sales</th>
+              <th>Peer Avg Net Sales</th>
+              <th>Net Sales Delta</th>
+              <th>Labor %</th>
+              <th>Peer Labor %</th>
+            </tr>
+          ) : (
+            <tr>
+              <th>Period</th>
+              <th>Comp %</th>
+              <th>Peer Avg</th>
+              <th>Delta</th>
+              <th>Net Sales</th>
+              <th>Labor %</th>
+              <th>Peer Labor %</th>
+              <th>COGS (Food + Bev)</th>
+              <th>Status</th>
+            </tr>
+          )}
         </thead>
         <tbody>
-          {scorecard.byPeriod.map((row) => {
+          {periodRows.map((row) => {
             const rowStatus = statusMeta(row.status);
             const rowClass =
               row.period === selectedPeriod
                 ? "franchisee-scorecard-v2__table-row franchisee-scorecard-v2__table-row--active"
                 : "franchisee-scorecard-v2__table-row";
+            const storeCogsPct = cogsPctOfNetSales(
+              row.storeInvoiceSpend,
+              row.storeNetSales,
+            );
+            const peerCogsPct = cogsPctOfNetSales(
+              row.peerAvgInvoiceSpend,
+              row.peerAvgNetSales,
+            );
             return (
               <tr className={rowClass} key={row.period}>
-                <td>{formatPeriodLabel(row.period)}</td>
-                <td className={toneClass(toneFromNumber(row.storeCompPct))}>
-                  {formatPct(row.storeCompPct)}
-                </td>
-                <td>{formatPct(row.peerAvgCompPct)}</td>
-                <td className={toneClass(toneFromNumber(row.deltaPctPoints))}>
-                  {formatPctPoints(row.deltaPctPoints)}
-                </td>
-                <td>{formatCurrency(row.storeNetSales)}</td>
-                <td>{formatPctUnsigned(row.storeLaborPct)}</td>
-                <td>{formatPctUnsigned(row.peerAvgLaborPct)}</td>
-                <td>{formatCurrency(row.storeInvoiceSpend)}</td>
-                <td>
-                  <span
-                    className={`franchisee-scorecard-v2__status-pill franchisee-scorecard-v2__status-pill--${rowStatus.tone}`}
-                  >
-                    <span className="franchisee-scorecard-v2__status-icon">
-                      {rowStatus.icon}
-                    </span>
-                    {rowStatus.label}
-                  </span>
-                </td>
+                {cogsCenteredTable ? (
+                  <Fragment>
+                    <td>{formatPeriodLabel(row.period)}</td>
+                    <td>{formatCurrency(row.storeInvoiceSpend)}</td>
+                    <td>{formatCurrency(row.peerAvgInvoiceSpend)}</td>
+                    <td
+                      className={toneClass(
+                        toneFromCurrencyDelta(
+                          row.storeInvoiceSpend,
+                          row.peerAvgInvoiceSpend,
+                        ),
+                      )}
+                    >
+                      {formatCurrencyDeltaNoPlus(
+                        row.storeInvoiceSpend,
+                        row.peerAvgInvoiceSpend,
+                      )}
+                    </td>
+                    <td>{formatPctUnsigned(storeCogsPct)}</td>
+                    <td>{formatPctUnsigned(peerCogsPct)}</td>
+                    <td>{formatCurrency(row.storeNetSales)}</td>
+                    <td>{formatCurrency(row.peerAvgNetSales)}</td>
+                    <td
+                      className={toneClass(
+                        toneFromCurrencyDelta(
+                          row.storeNetSales,
+                          row.peerAvgNetSales,
+                        ),
+                      )}
+                    >
+                      {formatCurrencyDeltaNoPlus(
+                        row.storeNetSales,
+                        row.peerAvgNetSales,
+                      )}
+                    </td>
+                    <td>{formatPctUnsigned(row.storeLaborPct)}</td>
+                    <td>{formatPctUnsigned(row.peerAvgLaborPct)}</td>
+                  </Fragment>
+                ) : (
+                  <Fragment>
+                    <td>{formatPeriodLabel(row.period)}</td>
+                    <td className={toneClass(toneFromNumber(row.storeCompPct))}>
+                      {formatPct(row.storeCompPct)}
+                    </td>
+                    <td>{formatPct(row.peerAvgCompPct)}</td>
+                    <td
+                      className={toneClass(toneFromNumber(row.deltaPctPoints))}
+                    >
+                      {formatPctPoints(row.deltaPctPoints)}
+                    </td>
+                    <td>{formatCurrency(row.storeNetSales)}</td>
+                    <td>{formatPctUnsigned(row.storeLaborPct)}</td>
+                    <td>{formatPctUnsigned(row.peerAvgLaborPct)}</td>
+                    <td>{formatCurrency(row.storeInvoiceSpend)}</td>
+                    <td>
+                      <span
+                        className={`franchisee-scorecard-v2__status-pill franchisee-scorecard-v2__status-pill--${rowStatus.tone}`}
+                      >
+                        <span className="franchisee-scorecard-v2__status-icon">
+                          {rowStatus.icon}
+                        </span>
+                        {rowStatus.label}
+                      </span>
+                    </td>
+                  </Fragment>
+                )}
               </tr>
             );
           })}
@@ -383,7 +486,7 @@ function buildPeerComparisonRows(
       ),
     },
     {
-      label: "Invoice Spend",
+      label: "COGS (Food + Bev)",
       storeValue: formatCurrency(overview.storeInvoiceSpend),
       rankLabel: formatRankPair(overview.invoiceSpendRank),
       peerLabel: `Peer ${formatCurrency(overview.peerAvgInvoiceSpend)}`,
@@ -478,6 +581,7 @@ export default function FranchiseeScorecardDashboard() {
     overview && overview.peerStoreCount > 0
       ? `${overview.peerStoreCount} store${overview.peerStoreCount === 1 ? "" : "s"}`
       : "N/A";
+  const isLaborHoursPeerType = selectedPeerType === "labor_hours_quartile";
 
   const lyNetSalesTone = overview
     ? toneFromCurrencyDelta(overview.storeNetSales, overview.storeLyNetSales)
@@ -486,6 +590,13 @@ export default function FranchiseeScorecardDashboard() {
     ? toneFromCurrencyDelta(
         overview.storeInvoiceSpend,
         overview.storeLyInvoiceSpend,
+      )
+    : "muted";
+  const laborVsPeerTone = overview
+    ? toneFromNumber(
+        overview.storeLaborHours !== null && overview.peerAvgLaborHours !== null
+          ? overview.storeLaborHours - overview.peerAvgLaborHours
+          : null,
       )
     : "muted";
 
@@ -694,19 +805,35 @@ export default function FranchiseeScorecardDashboard() {
 
               <div className="franchisee-scorecard-v2__metric-cell">
                 <div className="franchisee-scorecard-v2__metric-label">
-                  Invoice Spend
+                  {isLaborHoursPeerType ? "Labor Hours" : "COGS (Food + Bev)"}
                 </div>
                 <div className="franchisee-scorecard-v2__metric-value">
-                  {formatCurrency(overview.storeInvoiceSpend)}
+                  {isLaborHoursPeerType
+                    ? formatHours(overview.storeLaborHours)
+                    : formatCurrency(overview.storeInvoiceSpend)}
                 </div>
                 <div className="franchisee-scorecard-v2__metric-sub">
-                  LY {formatCurrency(overview.storeLyInvoiceSpend)} ·{" "}
-                  <span className={toneClass(lyInvoiceTone)}>
-                    {formatCurrencyDeltaNoPlus(
-                      overview.storeInvoiceSpend,
-                      overview.storeLyInvoiceSpend,
-                    )}
-                  </span>
+                  {isLaborHoursPeerType ? (
+                    <Fragment>
+                      Peer avg {formatHours(overview.peerAvgLaborHours)} ·{" "}
+                      <span className={toneClass(laborVsPeerTone)}>
+                        {formatHoursDeltaNoPlus(
+                          overview.storeLaborHours,
+                          overview.peerAvgLaborHours,
+                        )}
+                      </span>
+                    </Fragment>
+                  ) : (
+                    <Fragment>
+                      LY {formatCurrency(overview.storeLyInvoiceSpend)} ·{" "}
+                      <span className={toneClass(lyInvoiceTone)}>
+                        {formatCurrencyDeltaNoPlus(
+                          overview.storeInvoiceSpend,
+                          overview.storeLyInvoiceSpend,
+                        )}
+                      </span>
+                    </Fragment>
+                  )}
                 </div>
               </div>
 
@@ -718,8 +845,17 @@ export default function FranchiseeScorecardDashboard() {
                   {formatCurrency(overview.peerAvgNetSales)}
                 </div>
                 <div className="franchisee-scorecard-v2__metric-sub">
-                  Peer avg invoice{" "}
-                  {formatCurrency(overview.peerAvgInvoiceSpend)}
+                  {isLaborHoursPeerType ? (
+                    <Fragment>
+                      Peer avg Labor Hours{" "}
+                      {formatHours(overview.peerAvgLaborHours)}
+                    </Fragment>
+                  ) : (
+                    <Fragment>
+                      Peer avg COGS{" "}
+                      {formatCurrency(overview.peerAvgInvoiceSpend)}
+                    </Fragment>
+                  )}
                 </div>
               </div>
             </div>
@@ -837,7 +973,11 @@ export default function FranchiseeScorecardDashboard() {
 
             <section className="franchisee-scorecard-v2__all-periods">
               <h3>All Periods</h3>
-              {renderAllPeriodsTable(scorecard, selectedPeriod)}
+              {renderAllPeriodsTable(
+                scorecard,
+                selectedPeriod,
+                selectedPeerType,
+              )}
             </section>
 
             <div className="franchisee-scorecard-v2__bottom-grid">
@@ -869,7 +1009,7 @@ export default function FranchiseeScorecardDashboard() {
                 <div className="franchisee-scorecard-v2__compare-row">
                   <div>
                     <div className="franchisee-scorecard-v2__compare-label">
-                      Invoice Spend
+                      COGS (Food + Bev)
                     </div>
                     <div className="franchisee-scorecard-v2__compare-store-value">
                       {formatCurrency(overview.storeInvoiceSpend)}

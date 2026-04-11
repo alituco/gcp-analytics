@@ -4,6 +4,7 @@ export type ScorecardPeerType =
   | "similar_sqft"
   | "net_sales_quartile"
   | "labor_hours_quartile"
+  | "cogs_quartile"
   | "invoice_quartile";
 export type ScorecardStatus =
   | "above_average"
