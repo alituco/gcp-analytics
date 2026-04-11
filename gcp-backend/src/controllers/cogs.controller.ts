@@ -11,6 +11,7 @@ import {
   getCogsStoreItems,
   getCogsStoreDay,
   getCogsUnmappedItems,
+  linkCogsMappingsFromItem,
   resetCogsMappings,
   saveCogsCostVersion,
   saveCogsMappingNote,
@@ -71,6 +72,17 @@ function parseOptionalNumber(raw: unknown): number | null {
   const n = Number(String(value).trim());
   if (!Number.isFinite(n)) return null;
   return n;
+}
+
+function parseOptionalBoolean(raw: unknown): boolean | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const value = String(Array.isArray(raw) ? raw[0] : raw)
+    .trim()
+    .toLowerCase();
+  if (!value) return null;
+  if (value === "true" || value === "1") return true;
+  if (value === "false" || value === "0") return false;
+  return null;
 }
 
 function parseRequiredYmd(raw: unknown, fieldName: string): string {
@@ -134,6 +146,7 @@ export async function getCogsUnmappedQueue(req: Request, res: Response) {
       startDate: parseOptionalString(req.query.startDate),
       endDate: parseOptionalString(req.query.endDate),
       sourceSystem: parseOptionalString(req.query.sourceSystem),
+      salesSourceSystem: parseOptionalString(req.query.salesSourceSystem),
       minNetSalesCents: minNetSalesCentsRaw,
       limit: limitRaw,
     });
@@ -168,10 +181,13 @@ export async function getCogsItemsList(req: Request, res: Response) {
       brandKey: scoped.brandKey,
       search: parseOptionalString(req.query.q),
       limit: limitRaw,
+      sourceSystem: parseOptionalString(req.query.sourceSystem),
+      catalogVersion: parseOptionalString(req.query.catalogVersion),
     });
 
     return res.status(200).json({
       brand: result.brandKey,
+      catalogVersion: result.catalogVersion,
       rows: result.rows,
     });
   } catch (error) {
@@ -199,6 +215,8 @@ export async function getCogsReviewCandidateQueue(req: Request, res: Response) {
       startDate: parseOptionalString(req.query.startDate),
       endDate: parseOptionalString(req.query.endDate),
       sourceSystem: parseOptionalString(req.query.sourceSystem),
+      salesSourceSystem: parseOptionalString(req.query.salesSourceSystem),
+      isZeroSales: parseOptionalBoolean(req.query.isZeroSales),
       limit: limitRaw,
     });
 
@@ -235,6 +253,7 @@ export async function getCogsMappingsList(req: Request, res: Response) {
       brandKey: scoped.brandKey,
       storeIdNums: scoped.storeIdNums,
       sourceSystem: parseOptionalString(req.query.sourceSystem),
+      salesSourceSystem: parseOptionalString(req.query.salesSourceSystem),
       startDate: parseOptionalString(req.query.startDate),
       endDate: parseOptionalString(req.query.endDate),
       cogsItemId: cogsItemIdRaw,
@@ -467,6 +486,54 @@ export async function postCogsMappingsReset(req: Request, res: Response) {
   }
 }
 
+export async function postCogsLinkItems(req: Request, res: Response) {
+  try {
+    const scoped = await resolveBrandAndStoreScope(req, res);
+    if (!scoped) return;
+
+    const cap = requireCapability(scoped.authz, "rusty.plum.admin");
+    if (!cap.ok) {
+      return res.status(cap.status).json({
+        error: cap.error,
+        detail: cap.detail,
+      });
+    }
+
+    const body = parseBody(req);
+    const sourceCogsItemId = parseOptionalNumber(body.sourceCogsItemId);
+    const targetCogsItemId = parseOptionalNumber(body.targetCogsItemId);
+
+    const result = await linkCogsMappingsFromItem({
+      brandKey: scoped.brandKey,
+      sourceSystemFrom: parseOptionalString(body.sourceSystemFrom),
+      sourceSystemTo: parseOptionalString(body.sourceSystemTo),
+      sourceCogsItemId: Number(sourceCogsItemId),
+      targetCogsItemId: Number(targetCogsItemId),
+      reviewedByUserId: scoped.authz.user.id,
+    });
+
+    return res.status(200).json({
+      ok: true,
+      brand: result.brandKey,
+      sourceSystemFrom: result.sourceSystemFrom,
+      sourceSystemTo: result.sourceSystemTo,
+      sourceCogsItemId: result.sourceCogsItemId,
+      targetCogsItemId: result.targetCogsItemId,
+      sourceRows: result.sourceRows,
+      copiedRows: result.copiedRows,
+    });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/mappings:link-items]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
 export async function postCogsMapping(req: Request, res: Response) {
   try {
     const body = parseBody(req);
@@ -612,6 +679,7 @@ export async function getCogsStoreItemMetrics(req: Request, res: Response) {
     const result = await getCogsStoreItems({
       brandKey: scoped.brandKey,
       sourceSystem: parseOptionalString(req.query.sourceSystem),
+      salesSourceSystem: parseOptionalString(req.query.salesSourceSystem),
       startDate: parseRequiredYmd(req.query.startDate, "startDate"),
       endDate: parseRequiredYmd(req.query.endDate, "endDate"),
       storeIdNum,
@@ -655,6 +723,7 @@ export async function getCogsItemSummaryMetrics(req: Request, res: Response) {
     const result = await getCogsItemSummary({
       brandKey: scoped.brandKey,
       sourceSystem: parseOptionalString(req.query.sourceSystem),
+      salesSourceSystem: parseOptionalString(req.query.salesSourceSystem),
       startDate: parseRequiredYmd(req.query.startDate, "startDate"),
       endDate: parseRequiredYmd(req.query.endDate, "endDate"),
       storeIdNums: scoped.storeIdNums,

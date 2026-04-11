@@ -9,6 +9,7 @@ export type ScorecardPeerType =
   | "similar_sqft"
   | "net_sales_quartile"
   | "labor_hours_quartile"
+  | "cogs_quartile"
   | "invoice_quartile";
 export type ScorecardStatus =
   | "above_average"
@@ -92,9 +93,23 @@ export type RustyFranchiseeScorecardResponse = {
 
 const PERIODS: ScorecardPeriod[] = ["WTD", "PTD", "QTD", "YTD"];
 const AVERAGE_BAND_PCT_POINTS = 1;
-const MIN_INVOICES_PER_MONTH_FOR_WTD_QUARTILE = 4;
-const MIN_INVOICES_FOR_PTD_QUARTILE = 4;
-const MIN_INVOICES_FOR_QTD_QUARTILE = 8;
+const COGS_FOOD_BEVERAGE_CATEGORIES: string[] = [
+  "ALCOHOL",
+  "BAR MIX",
+  "BEEF",
+  "BEVERAGE",
+  "BOTTLE/CAN BEER",
+  "DAIRY",
+  "DRAFT BEER",
+  "DRY & CANNED GOODS",
+  "OILS",
+  "POULTRY",
+  "PRODUCE",
+  "PORK",
+  "SEAFOOD",
+  "TORTILLA",
+  "WINE",
+];
 
 function toYMD(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -222,42 +237,6 @@ function uniquePositiveInts(values: number[]): number[] {
   return [...new Set(values)]
     .filter((value) => Number.isFinite(value) && value > 0)
     .map((value) => Math.trunc(value));
-}
-
-function monthBucket(ymd: string): string {
-  return ymd.slice(0, 7);
-}
-
-function countMonthsInRangeInclusive(
-  startDate: string,
-  endDate: string,
-): number {
-  if (startDate > endDate) return 0;
-  const buckets = new Set<string>();
-  const cursor = new Date(`${startDate}T00:00:00Z`);
-  const end = new Date(`${endDate}T00:00:00Z`);
-  if (Number.isNaN(cursor.getTime()) || Number.isNaN(end.getTime())) return 0;
-  while (cursor.getTime() <= end.getTime()) {
-    buckets.add(monthBucket(toYMD(cursor)));
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return buckets.size;
-}
-
-function minInvoiceCountForWindow(
-  window: Pick<PeriodWindow, "period" | "startDate" | "endDate">,
-): number {
-  if (window.period === "PTD") return MIN_INVOICES_FOR_PTD_QUARTILE;
-  if (window.period === "QTD") return MIN_INVOICES_FOR_QTD_QUARTILE;
-
-  // Keep current WTD behavior (scaled by crossed months). Apply the same
-  // legacy behavior to YTD unless explicitly overridden.
-  const monthsInWindow = countMonthsInRangeInclusive(
-    window.startDate,
-    window.endDate,
-  );
-  if (monthsInWindow <= 0) return 0;
-  return MIN_INVOICES_PER_MONTH_FOR_WTD_QUARTILE * monthsInWindow;
 }
 
 async function getStoreMeta(storeIdNum: number): Promise<StoreMeta | null> {
@@ -419,15 +398,9 @@ async function getInvoiceSpendByStorePks(input: {
   startDate: string;
   endDate: string;
   storePks: number[];
-  minInvoiceCount: number;
 }): Promise<Map<number, number>> {
   const ids = uniquePositiveInts(input.storePks);
   if (ids.length === 0) return new Map();
-
-  const minInvoiceCount = Math.trunc(input.minInvoiceCount);
-  if (!Number.isFinite(minInvoiceCount) || minInvoiceCount <= 0) {
-    return new Map();
-  }
 
   const { rows } = await pool.query<{
     store_id: number;
@@ -436,16 +409,22 @@ async function getInvoiceSpendByStorePks(input: {
     `
 SELECT
   i.store_id,
-  COALESCE(SUM(i.dvl_total_amount), 0)::text AS invoice_spend
-FROM public.plum_daily_store_invoices i
+  COALESCE(SUM(i.total_price), 0)::text AS invoice_spend
+FROM public.plum_daily_store_invoice_items i
 WHERE i.brand_key = $1
   AND i.business_date BETWEEN $2::date AND $3::date
   AND i.store_id = ANY($4::bigint[])
   AND COALESCE(i.no_data, false) = false
+  AND UPPER(TRIM(COALESCE(i.cust_ing_catgry_name, ''))) = ANY($5::text[])
 GROUP BY i.store_id
-HAVING COUNT(DISTINCT i.invoice_pk) >= $5::int
     `,
-    [BRAND_KEY, input.startDate, input.endDate, ids, minInvoiceCount],
+    [
+      BRAND_KEY,
+      input.startDate,
+      input.endDate,
+      ids,
+      COGS_FOOD_BEVERAGE_CATEGORIES,
+    ],
   );
 
   const out = new Map<number, number>();
@@ -474,15 +453,22 @@ async function getRawInvoiceSpendByStorePks(input: {
     `
 SELECT
   i.store_id,
-  COALESCE(SUM(i.dvl_total_amount), 0)::text AS invoice_spend
-FROM public.plum_daily_store_invoices i
+  COALESCE(SUM(i.total_price), 0)::text AS invoice_spend
+FROM public.plum_daily_store_invoice_items i
 WHERE i.brand_key = $1
   AND i.business_date BETWEEN $2::date AND $3::date
   AND i.store_id = ANY($4::bigint[])
   AND COALESCE(i.no_data, false) = false
+  AND UPPER(TRIM(COALESCE(i.cust_ing_catgry_name, ''))) = ANY($5::text[])
 GROUP BY i.store_id
     `,
-    [BRAND_KEY, input.startDate, input.endDate, ids],
+    [
+      BRAND_KEY,
+      input.startDate,
+      input.endDate,
+      ids,
+      COGS_FOOD_BEVERAGE_CATEGORIES,
+    ],
   );
 
   const out = new Map<number, number>();
@@ -685,6 +671,7 @@ function buildPeriodMetric(
   cohortScopeStorePkSet?: Set<number>,
   totalScopeStorePkSet?: Set<number>,
 ): FranchiseeScorecardPeriodMetric {
+  let peerStoreCount = 0;
   const peerCompPcts: number[] = [];
   const peerNetSalesCurCents: number[] = [];
   const peerSqftValues: number[] = [];
@@ -709,6 +696,7 @@ function buildPeriodMetric(
     }
 
     if (!row.has_cur) continue;
+    peerStoreCount += 1;
     peerNetSalesCurCents.push(row.cur_sales);
     const peerSqft = sqftByStorePk.get(row.store_id);
     if (
@@ -750,6 +738,20 @@ function buildPeriodMetric(
     const compPct = pctOrNull(row.cur_sales, row.ly_sales);
     if (compPct !== null) {
       peerCompPcts.push(compPct);
+    }
+  }
+
+  // If the selected peer cohort has no valid comp% baselines (e.g. LY sales
+  // missing across the filtered cohort), fall back comp-comparison to the
+  // broader total scope so "vs peers" does not become universally N/A.
+  if (peerCompPcts.length === 0 && totalScopeStorePkSet) {
+    for (const row of rowsInScope(rows, totalScopeStorePkSet)) {
+      if (row.store_id === selectedStorePk) continue;
+      if (!row.has_cur) continue;
+      const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+      if (compPct !== null) {
+        peerCompPcts.push(compPct);
+      }
     }
   }
 
@@ -881,7 +883,7 @@ function buildPeriodMetric(
     peerAvgCompPct,
     deltaPctPoints,
     percentile: percentileOrNull(storeCompPct, peerCompPcts),
-    peerStoreCount: peerCompPcts.length,
+    peerStoreCount,
     storeNetSales,
     storeLyNetSales,
     peerAvgNetSales,
@@ -969,17 +971,39 @@ export async function getRustyFranchiseeScorecard(input: {
         valuesByStorePk: laborHoursByStorePk,
         selectedStorePk: storeMeta.storePk,
       });
-    } else {
+    } else if (
+      peerType === "cogs_quartile" ||
+      peerType === "invoice_quartile"
+    ) {
       const invoiceSpendByStorePk = await getInvoiceSpendByStorePks({
         startDate: selectedWindow.startDate,
         endDate: selectedWindow.endDate,
         storePks: compEligibleStorePks,
-        minInvoiceCount: minInvoiceCountForWindow(selectedWindow),
       });
+      // Include comp-eligible stores with no invoice rows as zero spend so
+      // quartile assignment does not collapse to tiny cohorts.
+      for (const storePk of compEligibleStorePks) {
+        if (!invoiceSpendByStorePk.has(storePk)) {
+          invoiceSpendByStorePk.set(storePk, 0);
+        }
+      }
       effectivePeerScopeStorePkSet = cohortFromSelectedQuartile({
         valuesByStorePk: invoiceSpendByStorePk,
         selectedStorePk: storeMeta.storePk,
       });
+    } else {
+      effectivePeerScopeStorePkSet = new Set();
+    }
+
+    // Guardrail: if a cohort filter resolves to an empty/invalid group,
+    // gracefully fall back to the full open-comp scope instead of returning
+    // all peer metrics as N/A.
+    if (
+      !effectivePeerScopeStorePkSet ||
+      effectivePeerScopeStorePkSet.size < 2 ||
+      !effectivePeerScopeStorePkSet.has(storeMeta.storePk)
+    ) {
+      effectivePeerScopeStorePkSet = peerScopeStorePkSet;
     }
   }
 
@@ -1050,7 +1074,6 @@ export async function getRustyFranchiseeScorecard(input: {
         startDate: window.startDate,
         endDate: window.endDate,
         storePks,
-        minInvoiceCount: minInvoiceCountForWindow(window),
       });
     }),
   );
@@ -1069,7 +1092,6 @@ export async function getRustyFranchiseeScorecard(input: {
         startDate: window.startDate,
         endDate: window.endDate,
         storePks,
-        minInvoiceCount: minInvoiceCountForWindow(window),
       });
     }),
   );

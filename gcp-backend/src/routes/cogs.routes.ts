@@ -11,6 +11,7 @@ import {
   getCogsStoreItemMetrics,
   getCogsStoreDayMetrics,
   getCogsUnmappedQueue,
+  postCogsLinkItems,
   postCogsMappingsReset,
   postCogsMappingNote,
   postCogsCost,
@@ -48,6 +49,11 @@ cogsRoutes.get(
   getCogsReceiptDetails,
 );
 cogsRoutes.post("/:brand/cogs/mappings", requireAuth, postCogsMapping);
+cogsRoutes.post(
+  "/:brand/cogs/mappings/link-items",
+  requireAuth,
+  postCogsLinkItems,
+);
 cogsRoutes.post("/:brand/cogs/mapping-notes", requireAuth, postCogsMappingNote);
 cogsRoutes.post(
   "/:brand/cogs/mappings/reset",

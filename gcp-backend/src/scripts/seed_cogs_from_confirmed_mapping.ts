@@ -14,6 +14,9 @@ import {
 const BRAND_KEY = process.env.COGS_BRAND_KEY ?? "rusty_taco";
 const SOURCE_SYSTEM =
   process.env.COGS_DEFAULT_SOURCE_SYSTEM ?? "plum_items_latest";
+const CATALOG_VERSION = (process.env.COGS_CATALOG_VERSION ?? "v1")
+  .trim()
+  .toLowerCase();
 const DEFAULT_EFFECTIVE_START =
   process.env.COGS_SEED_EFFECTIVE_START ?? "2026-02-01";
 
@@ -172,6 +175,41 @@ function normalizeNullableText(value: string | undefined): string | null {
   return v.length > 0 ? v : null;
 }
 
+function toStoredCanonicalName(
+  canonicalName: string,
+  catalogVersion: string,
+): string {
+  const normalized = canonicalName.trim();
+  const version = catalogVersion.trim().toLowerCase();
+  if (!version || version === "v1") return normalized;
+  const withoutPrefix = normalized.replace(/^v\d+::/i, "");
+  return `${version}::${withoutPrefix}`;
+}
+
+async function ensureCogsItemCatalogSchema(client: PoolClient): Promise<void> {
+  await client.query(`
+    ALTER TABLE public.cogs_item
+    ADD COLUMN IF NOT EXISTS catalog_version text
+  `);
+
+  await client.query(`
+    UPDATE public.cogs_item
+    SET catalog_version = 'v1'
+    WHERE catalog_version IS NULL
+      OR btrim(catalog_version) = ''
+  `);
+
+  await client.query(`
+    ALTER TABLE public.cogs_item
+    ALTER COLUMN catalog_version SET DEFAULT 'v1'
+  `);
+
+  await client.query(`
+    CREATE INDEX IF NOT EXISTS cogs_item_brand_catalog_lookup_idx
+      ON public.cogs_item (brand_key, catalog_version, canonical_name)
+  `);
+}
+
 function buildCatalogMap(rows: CsvRow[]): Map<string, CatalogItem> {
   const map = new Map<string, CatalogItem>();
 
@@ -228,6 +266,7 @@ async function upsertCogsItem(
   client: PoolClient,
   input: {
     brandKey: string;
+    catalogVersion: string;
     canonicalName: string;
     category: string | null;
   },
@@ -237,10 +276,11 @@ async function upsertCogsItem(
       SELECT id
       FROM public.cogs_item
       WHERE brand_key = $1
-        AND canonical_name = $2
+        AND COALESCE(NULLIF(catalog_version, ''), 'v1') = $2
+        AND canonical_name = $3
       LIMIT 1
     `,
-    [input.brandKey, input.canonicalName],
+    [input.brandKey, input.catalogVersion, input.canonicalName],
   );
 
   const existingId = found.rows[0]?.id;
@@ -250,11 +290,12 @@ async function upsertCogsItem(
         UPDATE public.cogs_item
         SET
           category = COALESCE($2, category),
+          catalog_version = $3,
           is_active = true,
           updated_at = now()
         WHERE id = $1
       `,
-      [existingId, input.category],
+      [existingId, input.category, input.catalogVersion],
     );
     return Number(existingId);
   }
@@ -263,6 +304,7 @@ async function upsertCogsItem(
     `
       INSERT INTO public.cogs_item (
         brand_key,
+        catalog_version,
         canonical_name,
         category,
         uom,
@@ -270,10 +312,10 @@ async function upsertCogsItem(
         created_at,
         updated_at
       )
-      VALUES ($1, $2, $3, NULL, true, now(), now())
+      VALUES ($1, $2, $3, $4, NULL, true, now(), now())
       RETURNING id
     `,
-    [input.brandKey, input.canonicalName, input.category],
+    [input.brandKey, input.catalogVersion, input.canonicalName, input.category],
   );
 
   return Number(inserted.rows[0].id);
@@ -582,7 +624,7 @@ async function main() {
   }
 
   console.log(
-    `[cogs:seed-confirmed-mapping] start brand=${BRAND_KEY} source=${SOURCE_SYSTEM} effective_start=${effectiveStart}`,
+    `[cogs:seed-confirmed-mapping] start brand=${BRAND_KEY} source=${SOURCE_SYSTEM} catalog_version=${CATALOG_VERSION} effective_start=${effectiveStart}`,
   );
   console.log(`[cogs:seed-confirmed-mapping] mapping_csv=${mappingPath}`);
   console.log(`[cogs:seed-confirmed-mapping] catalog_csv=${catalogPath}`);
@@ -609,6 +651,7 @@ async function main() {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await ensureCogsItemCatalogSchema(client);
 
     for (const row of mappingRows) {
       const catalog = catalogByMenuItemId.get(row.menuItemId);
@@ -616,13 +659,18 @@ async function main() {
         normalizeItemId(catalog?.menuItemName) ??
         normalizeItemId(row.menuItemName);
       if (!canonicalName) continue;
+      const storedCanonicalName = toStoredCanonicalName(
+        canonicalName,
+        CATALOG_VERSION,
+      );
 
       const category = catalog?.menuItemCategoryId ?? row.menuItemCategoryId;
       let cogsItemId = menuItemToCogsItemId.get(row.menuItemId);
       if (!cogsItemId) {
         cogsItemId = await upsertCogsItem(client, {
           brandKey: BRAND_KEY,
-          canonicalName,
+          catalogVersion: CATALOG_VERSION,
+          canonicalName: storedCanonicalName,
           category,
         });
         menuItemToCogsItemId.set(row.menuItemId, cogsItemId);
