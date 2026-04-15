@@ -35,8 +35,8 @@ function c2d(cents: number): number {
   return Math.round(cents) / 100;
 }
 
-function pctChange(cur: number, prev: number): number {
-  if (prev === 0) return cur === 0 ? 0 : 100;
+function pctChange(cur: number, prev: number): number | null {
+  if (prev === 0) return null;
   return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
 }
 
