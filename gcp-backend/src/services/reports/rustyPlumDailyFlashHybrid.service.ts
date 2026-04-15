@@ -59,8 +59,8 @@ function round2(v: number): number {
   return Math.round(v * 100) / 100;
 }
 
-function pctChange(cur: number, prev: number): number {
-  if (prev === 0) return cur === 0 ? 0 : 100;
+function pctChange(cur: number, prev: number): number | null {
+  if (prev === 0) return null;
   // Keep precision here so tiny non-zero values do not collapse to 0.0
   // before PDF formatting decides how many decimals to show.
   return Math.round(((cur - prev) / Math.abs(prev)) * 1000000) / 10000;
