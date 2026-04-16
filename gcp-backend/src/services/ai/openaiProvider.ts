@@ -9,7 +9,7 @@ function sanitizeJsonText(value: unknown): string {
   const raw = String(value ?? "");
   // Remove null-bytes and any unpaired UTF-16 surrogate code units that can
   // produce invalid JSON payloads for strict parsers.
-  let out = raw.replace(/\u0000/g, " ");
+  const out = raw.replaceAll("\0", " ");
   const chars: string[] = [];
   for (let i = 0; i < out.length; i += 1) {
     const code = out.charCodeAt(i);

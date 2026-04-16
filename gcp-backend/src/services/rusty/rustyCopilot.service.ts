@@ -1449,6 +1449,32 @@ function chooseRepresentativeAgentStep(
   });
 }
 
+function parseStoredTableJson(value: unknown): {
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+} {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { columns: [], rows: [] };
+  }
+
+  const raw = value as {
+    columns?: unknown;
+    rows?: unknown;
+  };
+
+  return {
+    columns: Array.isArray(raw.columns)
+      ? raw.columns.map((v) => String(v))
+      : [],
+    rows: Array.isArray(raw.rows)
+      ? raw.rows.filter(
+          (row): row is Record<string, unknown> =>
+            !!row && typeof row === "object" && !Array.isArray(row),
+        )
+      : [],
+  };
+}
+
 function buildAgentPreviewRows(
   steps: AgentQueryStep[],
   representative: AgentQueryStep,
@@ -2163,23 +2189,7 @@ export async function getRustyAiCopilotSession(input: {
         turn.chart_json && typeof turn.chart_json === "object"
           ? (turn.chart_json as AiCopilotChartSpec)
           : null,
-      table:
-        turn.table_json &&
-        typeof turn.table_json === "object" &&
-        !Array.isArray(turn.table_json)
-          ? ({
-              columns: Array.isArray((turn.table_json as any).columns)
-                ? (turn.table_json as any).columns.map((v: unknown) =>
-                    String(v),
-                  )
-                : [],
-              rows: Array.isArray((turn.table_json as any).rows)
-                ? ((turn.table_json as any).rows as Array<
-                    Record<string, unknown>
-                  >)
-                : [],
-            } as { columns: string[]; rows: Array<Record<string, unknown>> })
-          : { columns: [], rows: [] },
+      table: parseStoredTableJson(turn.table_json),
       sql: turn.sql_text,
       createdAt: turn.created_at,
     })),
