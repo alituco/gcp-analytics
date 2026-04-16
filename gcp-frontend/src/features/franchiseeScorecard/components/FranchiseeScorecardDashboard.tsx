@@ -680,6 +680,13 @@ export default function FranchiseeScorecardDashboard() {
   const googleReviewsAvg = guestSatisfaction?.googleReviewsAvg ?? null;
   const negativeMentions = guestSatisfaction?.negativeMentions ?? 0;
   const surveyResponses = guestSatisfaction?.surveyResponses ?? 0;
+  const cateringOffPremise = scorecard?.cateringOffPremise ?? null;
+  const cateringSalesPct = cateringOffPremise?.cateringSalesPct ?? null;
+  const onlineOrdersPct = cateringOffPremise?.onlineOrdersPct ?? null;
+  const inStoreOrdersPct = cateringOffPremise?.inStoreOrdersPct ?? null;
+  const cateringSalesWidth = clampPct(cateringSalesPct ?? 0);
+  const onlineOrdersWidth = clampPct(onlineOrdersPct ?? 0);
+  const inStoreOrdersWidth = clampPct(inStoreOrdersPct ?? 0);
 
   const benchmarkRows = [
     {
@@ -939,14 +946,14 @@ export default function FranchiseeScorecardDashboard() {
                               Catering Sales
                             </span>
                             <span className="franchisee-scorecard-v2__catering-sales-value">
-                              18.5%
+                              {formatPctUnsigned(cateringSalesPct)}
                             </span>
                           </div>
 
                           <div className="franchisee-scorecard-v2__catering-sales-track">
                             <span
                               className="franchisee-scorecard-v2__catering-sales-track-fill"
-                              style={{ width: "18.5%" }}
+                              style={{ width: `${cateringSalesWidth}%` }}
                             ></span>
                           </div>
                         </div>
@@ -961,7 +968,7 @@ export default function FranchiseeScorecardDashboard() {
                                 </span>
                               </div>
                               <span className="franchisee-scorecard-v2__catering-mix-value franchisee-scorecard-v2__catering-mix-value--online">
-                                42.3%
+                                {formatPctUnsigned(onlineOrdersPct)}
                               </span>
                             </div>
 
@@ -973,7 +980,7 @@ export default function FranchiseeScorecardDashboard() {
                                 </span>
                               </div>
                               <span className="franchisee-scorecard-v2__catering-mix-value franchisee-scorecard-v2__catering-mix-value--instore">
-                                57.7%
+                                {formatPctUnsigned(inStoreOrdersPct)}
                               </span>
                             </div>
                           </div>
@@ -981,11 +988,11 @@ export default function FranchiseeScorecardDashboard() {
                           <div className="franchisee-scorecard-v2__catering-mix-track">
                             <span
                               className="franchisee-scorecard-v2__catering-mix-track-fill franchisee-scorecard-v2__catering-mix-track-fill--online"
-                              style={{ width: "42.3%" }}
+                              style={{ width: `${onlineOrdersWidth}%` }}
                             ></span>
                             <span
                               className="franchisee-scorecard-v2__catering-mix-track-fill franchisee-scorecard-v2__catering-mix-track-fill--instore"
-                              style={{ width: "57.7%" }}
+                              style={{ width: `${inStoreOrdersWidth}%` }}
                             ></span>
                           </div>
                         </div>

@@ -70,6 +70,11 @@ export type RustyFranchiseeScorecardResponse = {
     reviewPeriodStart: string | null;
     reviewPeriodEnd: string | null;
   };
+  cateringOffPremise: {
+    cateringSalesPct: number | null;
+    onlineOrdersPct: number | null;
+    inStoreOrdersPct: number | null;
+  };
   overview: FranchiseeScorecardPeriodMetric;
   byPeriod: FranchiseeScorecardPeriodMetric[];
 };

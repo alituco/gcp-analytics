@@ -48,6 +48,11 @@ type PeriodRow = {
   has_ly: boolean;
 };
 
+type ChannelSalesRow = {
+  rev_center_id: string;
+  net_sales_cents: string;
+};
+
 export type FranchiseeScorecardPeriodMetric = {
   period: ScorecardPeriod;
   startDate: string;
@@ -98,6 +103,11 @@ export type RustyFranchiseeScorecardResponse = {
     reviewPeriodStart: string | null;
     reviewPeriodEnd: string | null;
   };
+  cateringOffPremise: {
+    cateringSalesPct: number | null;
+    onlineOrdersPct: number | null;
+    inStoreOrdersPct: number | null;
+  };
   overview: FranchiseeScorecardPeriodMetric;
   byPeriod: FranchiseeScorecardPeriodMetric[];
 };
@@ -121,6 +131,23 @@ const COGS_FOOD_BEVERAGE_CATEGORIES: string[] = [
   "TORTILLA",
   "WINE",
 ];
+
+const CATERING_REV_CENTER_IDS = new Set(["3"]);
+const ONLINE_ORDER_REV_CENTER_IDS = new Set([
+  "777780", // OLO Delivery
+  "777782", // OLO Dispatch
+  "777784", // OLO Pickup
+  "777788", // OLO UberEats Pickup
+  "777789", // OLO Doordash Pickup
+  "777791", // OLO Grubhub Pickup
+  "777794", // OLO PostMates Pickup
+]);
+const IN_STORE_REV_CENTER_IDS = new Set([
+  "1", // Dine-In
+  "2", // TOGO
+  "7", // TOGO (OHIO ONLY)
+  "8", // Fundraising
+]);
 
 function toYMD(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -152,6 +179,11 @@ function round1(n: number): number {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+function normalizeRevCenterId(raw: unknown): string {
+  const id = String(raw ?? "").trim();
+  return id === "" ? "Unknown" : id;
 }
 
 function pctOrNull(cur: number, ly: number): number | null {
@@ -550,6 +582,39 @@ FULL OUTER JOIN ly
     has_cur: Boolean(row.has_cur),
     has_ly: Boolean(row.has_ly),
   }));
+}
+
+async function getChannelSalesByRevCenter(input: {
+  startDate: string;
+  endDate: string;
+  storePk: number;
+}): Promise<Map<string, number>> {
+  if (!Number.isFinite(input.storePk) || input.storePk <= 0) {
+    return new Map();
+  }
+
+  const { rows } = await pool.query<ChannelSalesRow>(
+    `
+SELECT
+  COALESCE(NULLIF(d.rev_center_id, ''), 'Unknown') AS rev_center_id,
+  COALESCE(SUM(d.net_sales_cents), 0)::text AS net_sales_cents
+FROM serving.fact_store_day_channel d
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND d.store_id = $4
+GROUP BY 1
+    `,
+    [BRAND_KEY, input.startDate, input.endDate, input.storePk],
+  );
+
+  const out = new Map<string, number>();
+  for (const row of rows) {
+    const revCenterId = normalizeRevCenterId(row.rev_center_id);
+    const cents = Number(row.net_sales_cents);
+    if (!Number.isFinite(cents)) continue;
+    out.set(revCenterId, cents);
+  }
+  return out;
 }
 
 async function resolvePeriodWindows(asOf: string): Promise<PeriodWindow[]> {
@@ -1155,6 +1220,40 @@ export async function getRustyFranchiseeScorecard(input: {
     (momosStore?.oneStarCount ?? 0) +
     (momosStore?.twoStarCount ?? 0) +
     (momosStore?.threeStarCount ?? 0);
+  const channelSalesByRevCenter = await getChannelSalesByRevCenter({
+    startDate: selectedWindow.startDate,
+    endDate: selectedWindow.endDate,
+    storePk: storeMeta.storePk,
+  });
+  let totalSalesCents = 0;
+  let cateringSalesCents = 0;
+  let onlineSalesCents = 0;
+  let inStoreSalesCents = 0;
+  for (const [revCenterId, cents] of channelSalesByRevCenter.entries()) {
+    totalSalesCents += cents;
+    if (CATERING_REV_CENTER_IDS.has(revCenterId)) {
+      cateringSalesCents += cents;
+    }
+    if (ONLINE_ORDER_REV_CENTER_IDS.has(revCenterId)) {
+      onlineSalesCents += cents;
+    }
+    if (IN_STORE_REV_CENTER_IDS.has(revCenterId)) {
+      inStoreSalesCents += cents;
+    }
+  }
+  const cateringSalesPct =
+    totalSalesCents > 0
+      ? round1((cateringSalesCents / totalSalesCents) * 100)
+      : null;
+  const onlineMixBaseCents = onlineSalesCents + inStoreSalesCents;
+  const onlineOrdersPct =
+    onlineMixBaseCents > 0
+      ? round1((onlineSalesCents / onlineMixBaseCents) * 100)
+      : null;
+  const inStoreOrdersPct =
+    onlineMixBaseCents > 0
+      ? round1((inStoreSalesCents / onlineMixBaseCents) * 100)
+      : null;
 
   return {
     brand: "rusty_taco",
@@ -1176,6 +1275,11 @@ export async function getRustyFranchiseeScorecard(input: {
       surveyResponses: momosStore?.reviewCount ?? 0,
       reviewPeriodStart: momosStore?.periodStart ?? null,
       reviewPeriodEnd: momosStore?.periodEnd ?? null,
+    },
+    cateringOffPremise: {
+      cateringSalesPct,
+      onlineOrdersPct,
+      inStoreOrdersPct,
     },
     overview,
     byPeriod,
