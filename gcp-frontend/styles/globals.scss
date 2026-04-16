@@ -278,27 +278,28 @@ html[data-theme-variant="robinhood"] .page {
 }
 
 [data-theme-variant="robinhood"] .dropdown-menu {
-  background-color: var(--bs-dropdown-bg) !important;
-  border-color: var(--bs-dropdown-border-color) !important;
-  color: var(--bs-dropdown-color) !important;
+  background-color: #121a24 !important;
+  border-color: rgba(140, 164, 187, 0.3) !important;
+  color: #dbe6f4 !important;
   box-shadow: 0 0.8rem 1.6rem rgba(0, 0, 0, 0.36);
 }
 
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-item,
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-item-text {
-  color: var(--bs-dropdown-link-color) !important;
+  color: #dbe6f4 !important;
 }
 
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:hover,
-[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:focus {
-  background-color: var(--bs-dropdown-link-hover-bg) !important;
-  color: var(--bs-dropdown-link-hover-color) !important;
+[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:focus,
+[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:focus-visible {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  color: #f3f7ff !important;
 }
 
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-item.active,
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:active {
-  background-color: var(--bs-dropdown-link-active-bg) !important;
-  color: var(--bs-dropdown-link-active-color) !important;
+  background-color: rgba(84, 181, 255, 0.22) !important;
+  color: #edf5ff !important;
 }
 
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-divider {
@@ -1941,20 +1942,29 @@ html[data-theme-variant="robinhood"] .page {
   width: 100%;
 }
 
+.franchisee-scorecard-v2__store-row .franchisee-scorecard-v2__store-menu.dropdown-menu {
+  min-width: 100% !important;
+  width: 100%;
+}
+
 .franchisee-scorecard-v2__copilot-tab {
+  --sc-copilot-text-rest: rgba(226, 232, 240, 0.34);
+  --sc-copilot-text-hover: rgba(226, 232, 240, 0.34);
   align-items: center;
   background: rgba(24, 24, 27, 0.9);
   border: 1px solid #27272a;
   border-radius: 10px;
-  color: #8f9eb2;
+  color: var(--sc-copilot-text-rest) !important;
   cursor: pointer;
   display: flex;
-  font-size: 1.02rem;
-  font-weight: 500;
-  gap: 0.55rem;
+  font-size: 1.06rem;
+  font-weight: 300;
+  gap: 0.9rem;
+  letter-spacing: 0.04em;
   line-height: 1.3;
   margin-bottom: 0.7rem;
-  padding: 0.72rem 0.86rem;
+  min-height: 56px;
+  padding: 0.82rem 0.98rem;
   text-align: left;
   transition:
     border-color 120ms ease,
@@ -1965,25 +1975,30 @@ html[data-theme-variant="robinhood"] .page {
 
 .franchisee-scorecard-v2__copilot-tab i {
   color: var(--sc-positive);
-  font-size: 1rem;
+  font-size: 1.08rem;
   line-height: 1;
 }
 
 .franchisee-scorecard-v2__copilot-tab span {
-  color: #7f8da1;
+  color: var(--sc-copilot-text-rest) !important;
+  font-weight: 300 !important;
+  letter-spacing: inherit;
+  opacity: 1 !important;
+  -webkit-text-fill-color: var(--sc-copilot-text-rest) !important;
 }
 
 .franchisee-scorecard-v2__copilot-tab:hover,
 .franchisee-scorecard-v2__copilot-tab:focus-visible {
   background: rgba(24, 24, 27, 0.95);
   border-color: #3f3f46;
-  color: #a7b6cb;
+  color: var(--sc-copilot-text-hover) !important;
   outline: none;
 }
 
 .franchisee-scorecard-v2__copilot-tab:hover span,
 .franchisee-scorecard-v2__copilot-tab:focus-visible span {
-  color: #97a7bc;
+  color: var(--sc-copilot-text-hover) !important;
+  -webkit-text-fill-color: var(--sc-copilot-text-hover) !important;
 }
 
 .franchisee-scorecard-v2__kpi-grid {
@@ -2117,6 +2132,218 @@ html[data-theme-variant="robinhood"] .page {
   padding: 0.74rem 0.88rem 0.8rem;
   position: relative;
   transition: box-shadow var(--sc-hover-transition);
+}
+
+.franchisee-scorecard-v2__feature-card--catering {
+  background: transparent;
+  border: 0;
+  display: flex;
+  min-height: 272px;
+  overflow: visible;
+  padding: 0;
+  position: relative;
+}
+
+.franchisee-scorecard-v2__catering-glow {
+  background-image: linear-gradient(
+    154.25deg,
+    rgba(173, 70, 255, 0.1) 0%,
+    rgba(246, 51, 154, 0.1) 50%,
+    rgba(173, 70, 255, 0.1) 100%
+  );
+  border-radius: 10px;
+  filter: blur(24px);
+  inset: 0;
+  opacity: 0.5;
+  pointer-events: none;
+  position: absolute;
+  z-index: 0;
+}
+
+.franchisee-scorecard-v2__catering-shell {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 24px;
+  height: 100%;
+  min-height: 272px;
+  padding: 25px;
+  position: relative;
+  width: 100%;
+  z-index: 1;
+}
+
+.franchisee-scorecard-v2__catering-header {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.franchisee-scorecard-v2__catering-header-icon {
+  color: #c27aff;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.franchisee-scorecard-v2__catering-header-title {
+  color: #d4d4d8;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.35px;
+  line-height: 20px;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__catering-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.franchisee-scorecard-v2__catering-sales-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.franchisee-scorecard-v2__catering-sales-row {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  min-height: 32px;
+}
+
+.franchisee-scorecard-v2__catering-sales-label {
+  color: #71717b;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__catering-sales-value {
+  color: #c27aff;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  font-size: 24px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 32px;
+}
+
+.franchisee-scorecard-v2__catering-sales-track {
+  background: #27272a;
+  border-radius: 999px;
+  height: 8px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__catering-sales-track-fill {
+  background: linear-gradient(90deg, #ad46ff 0%, #f6339a 100%);
+  border-radius: 999px;
+  display: block;
+  height: 100%;
+}
+
+.franchisee-scorecard-v2__catering-mix-block {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.franchisee-scorecard-v2__catering-mix-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.franchisee-scorecard-v2__catering-mix-row {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  min-height: 28px;
+}
+
+.franchisee-scorecard-v2__catering-mix-label-group {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+}
+
+.franchisee-scorecard-v2__catering-dot {
+  border-radius: 999px;
+  display: inline-block;
+  height: 8px;
+  width: 8px;
+}
+
+.franchisee-scorecard-v2__catering-dot--online {
+  background: #00d3f3;
+}
+
+.franchisee-scorecard-v2__catering-dot--instore {
+  background: #ffb900;
+}
+
+.franchisee-scorecard-v2__catering-mix-label {
+  color: #9f9fa9;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.franchisee-scorecard-v2__catering-mix-value {
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 28px;
+}
+
+.franchisee-scorecard-v2__catering-mix-value--online {
+  color: #00d3f3;
+}
+
+.franchisee-scorecard-v2__catering-mix-value--instore {
+  color: #ffb900;
+}
+
+.franchisee-scorecard-v2__catering-mix-track {
+  border-radius: 999px;
+  display: flex;
+  height: 12px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__catering-mix-track-fill {
+  display: block;
+  height: 100%;
+}
+
+.franchisee-scorecard-v2__catering-mix-track-fill--online {
+  background: linear-gradient(90deg, #00b8db 0%, #00d3f3 100%);
+}
+
+.franchisee-scorecard-v2__catering-mix-track-fill--instore {
+  background: linear-gradient(90deg, #fe9a00 0%, #ffb900 100%);
 }
 
 .franchisee-scorecard-v2__feature-title {
@@ -2382,7 +2609,12 @@ html[data-theme-variant="robinhood"] .page {
 }
 
 .franchisee-scorecard-v2__benchmark {
-  margin-top: 0.24rem;
+  margin-top: 2.4rem;
+  padding-top: 0.25rem;
+}
+
+.franchisee-scorecard-v2__feature-grid + .franchisee-scorecard-v2__benchmark {
+  margin-top: 2.8rem !important;
 }
 
 .franchisee-scorecard-v2__benchmark-title {
@@ -2450,39 +2682,40 @@ html[data-theme-variant="robinhood"] .page {
 
 .franchisee-scorecard-v2__benchmark-list {
   display: grid;
-  gap: 0.54rem;
+  gap: 0.78rem;
 }
 
 .franchisee-scorecard-v2__benchmark-row {
   background: rgba(24, 24, 27, 0.9);
   border: 1px solid #27272a;
   border-radius: 10px;
-  padding: 0.66rem 0.72rem 0.72rem;
+  min-height: 136px;
+  padding: 0.88rem 0.96rem 0.94rem;
 }
 
 .franchisee-scorecard-v2__benchmark-row-head {
   align-items: baseline;
   display: flex;
-  gap: 0.5rem;
+  gap: 0.72rem;
   justify-content: space-between;
-  margin-bottom: 0.26rem;
+  margin-bottom: 0.44rem;
 }
 
 .franchisee-scorecard-v2__benchmark-row-label {
   color: #aab7c9;
-  font-size: 0.64rem;
+  font-size: 0.94rem;
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 
 .franchisee-scorecard-v2__benchmark-row-range {
   color: #6e8098;
-  font-size: 0.62rem;
+  font-size: 0.72rem;
 }
 
 .franchisee-scorecard-v2__benchmark-track {
-  height: 62px;
-  margin-top: 0.08rem;
+  height: 78px;
+  margin-top: 0.14rem;
   position: relative;
 }
 
@@ -2494,22 +2727,22 @@ html[data-theme-variant="robinhood"] .page {
     rgba(7, 92, 53, 0.92) 100%
   );
   border: 1px solid rgba(151, 169, 194, 0.14);
-  border-radius: 9px;
-  bottom: 8px;
+  border-radius: 10px;
+  bottom: 10px;
   left: 0;
   opacity: 0.94;
   position: absolute;
   right: 0;
-  top: 8px;
+  top: 10px;
 }
 
 .franchisee-scorecard-v2__benchmark-midline {
   background: rgba(151, 169, 194, 0.12);
-  bottom: 8px;
+  bottom: 10px;
   left: 50%;
   margin-left: -1px;
   position: absolute;
-  top: 8px;
+  top: 10px;
   width: 2px;
   z-index: 1;
 }
@@ -2517,10 +2750,10 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__benchmark-median {
   background: #92a1b8;
   border-radius: 999px;
-  bottom: 5px;
+  bottom: 7px;
   margin-left: -1px;
   position: absolute;
-  top: 5px;
+  top: 7px;
   width: 2px;
   z-index: 2;
 }
@@ -2546,11 +2779,11 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__benchmark-marker {
   border: 2px solid;
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
-  height: 26px;
-  margin-left: -13px;
+  height: 30px;
+  margin-left: -15px;
   position: absolute;
-  top: 18px;
-  width: 26px;
+  top: 24px;
+  width: 30px;
   z-index: 4;
 }
 
@@ -2578,15 +2811,15 @@ html[data-theme-variant="robinhood"] .page {
 }
 
 .franchisee-scorecard-v2__benchmark-foot {
-  height: 18px;
-  margin-top: 0.14rem;
+  height: 22px;
+  margin-top: 0.26rem;
   position: relative;
 }
 
 .franchisee-scorecard-v2__benchmark-scale-min,
 .franchisee-scorecard-v2__benchmark-scale-max {
   color: #6b7c93;
-  font-size: 0.63rem;
+  font-size: 0.7rem;
   position: absolute;
   top: 2px;
 }
@@ -2601,7 +2834,7 @@ html[data-theme-variant="robinhood"] .page {
 
 .franchisee-scorecard-v2__benchmark-median-label,
 .franchisee-scorecard-v2__benchmark-store-label {
-  font-size: 0.68rem;
+  font-size: 0.76rem;
   line-height: 1;
   position: absolute;
   top: 1px;
@@ -2736,6 +2969,13 @@ html[data-theme-variant="robinhood"] .page {
 
   .franchisee-scorecard-v2__feature-card--guest {
     min-height: 0;
+  }
+
+  .franchisee-scorecard-v2__catering-shell {
+    gap: 16px;
+    height: auto;
+    min-height: 0;
+    padding: 16px;
   }
 
   .franchisee-scorecard-v2__guest-shell {

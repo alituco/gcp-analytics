@@ -144,6 +144,13 @@ function toneFromNumber(value: number | null): Tone {
   return "neutral";
 }
 
+function toneFromNumberLowerIsBetter(value: number | null): Tone {
+  if (value === null) return "muted";
+  if (value < 0) return "positive";
+  if (value > 0) return "negative";
+  return "neutral";
+}
+
 function toneFromCurrencyDelta(
   currentValue: number | null,
   priorValue: number | null,
@@ -526,47 +533,6 @@ function buildPeerComparisonRows(
   ];
 }
 
-function renderLoadingSkeleton() {
-  return (
-    <div
-      className="franchisee-scorecard-v2__loading"
-      role="status"
-      aria-label="Loading franchisee scorecard"
-    >
-      <div className="franchisee-scorecard-v2__skeleton">
-        <div className="franchisee-scorecard-v2__skeleton-header">
-          <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--store" />
-          <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--subtext" />
-        </div>
-
-        <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--hero" />
-        <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--hero-caption" />
-
-        <div className="franchisee-scorecard-v2__skeleton-controls">
-          <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--tabs" />
-          <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--peer" />
-        </div>
-
-        <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--banner" />
-
-        <div className="franchisee-scorecard-v2__skeleton-metric-strip">
-          <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--metric" />
-          <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--metric" />
-          <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--metric" />
-          <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--metric" />
-        </div>
-
-        <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--table" />
-
-        <div className="franchisee-scorecard-v2__skeleton-grid">
-          <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--panel" />
-          <div className="franchisee-scorecard-v2__skeleton-el franchisee-scorecard-v2__skeleton-el--panel" />
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function FranchiseeScorecardDashboard() {
   const {
     selectedPeriod,
@@ -577,6 +543,7 @@ export default function FranchiseeScorecardDashboard() {
     scorecard,
     loadingStores,
     loadingScorecard,
+    loadingScorecardMode,
     error,
     periodOptions,
     setSelectedPeriod,
@@ -667,6 +634,8 @@ export default function FranchiseeScorecardDashboard() {
     storeLaborPct !== null && peerLaborPct !== null
       ? storeLaborPct - peerLaborPct
       : null;
+  const cogsCardDeltaTone = toneFromNumberLowerIsBetter(cogsDeltaPctPoints);
+  const laborCardDeltaTone = toneFromNumberLowerIsBetter(laborDeltaPctPoints);
 
   const benchmarkRows = [
     {
@@ -706,10 +675,9 @@ export default function FranchiseeScorecardDashboard() {
       storeTone: laborDeltaTone,
     },
   ] as const;
-  const hasScorecardData = Boolean(scorecard && overview);
-  const showInlineLoading = loadingScorecard;
-  const showInitialSkeleton =
-    loadingStores || (!hasScorecardData && loadingScorecard);
+  const showTopSectionLoading =
+    loadingScorecard && loadingScorecardMode === "full";
+  const showBenchmarkLoading = loadingScorecard;
 
   return (
     <Fragment>
@@ -717,8 +685,6 @@ export default function FranchiseeScorecardDashboard() {
 
       <div className="franchisee-scorecard-v2">
         {error ? <Alert variant="danger">{error}</Alert> : null}
-
-        {showInitialSkeleton ? renderLoadingSkeleton() : null}
 
         {!loadingStores && storeOptions.length === 0 ? (
           <Alert variant="warning" className="mb-0">
@@ -797,7 +763,7 @@ export default function FranchiseeScorecardDashboard() {
               <span>Ask Claude about this store&apos;s ranking...</span>
             </button>
 
-            {overview !== null && !showInlineLoading ? (
+            {overview !== null && !showTopSectionLoading ? (
               <Fragment>
                 <div className="franchisee-scorecard-v2__kpi-grid">
                   <article className="franchisee-scorecard-v2__kpi-card">
@@ -859,7 +825,7 @@ export default function FranchiseeScorecardDashboard() {
                     </div>
                     <div
                       className={`franchisee-scorecard-v2__kpi-value ${toneClass(
-                        cogsDeltaTone,
+                        cogsCardDeltaTone,
                       )}`}
                     >
                       {formatPctUnsigned(storeCogsPct)}
@@ -868,7 +834,7 @@ export default function FranchiseeScorecardDashboard() {
                       <span className="franchisee-scorecard-v2__kpi-chip">
                         <span
                           className={`franchisee-scorecard-v2__kpi-chip-value ${toneClass(
-                            cogsDeltaTone,
+                            cogsCardDeltaTone,
                           )}`}
                         >
                           {formatPctPoints(cogsDeltaPctPoints)}
@@ -886,7 +852,7 @@ export default function FranchiseeScorecardDashboard() {
                     </div>
                     <div
                       className={`franchisee-scorecard-v2__kpi-value ${toneClass(
-                        laborDeltaTone,
+                        laborCardDeltaTone,
                       )}`}
                     >
                       {formatPctUnsigned(storeLaborPct)}
@@ -895,7 +861,7 @@ export default function FranchiseeScorecardDashboard() {
                       <span className="franchisee-scorecard-v2__kpi-chip">
                         <span
                           className={`franchisee-scorecard-v2__kpi-chip-value ${toneClass(
-                            laborDeltaTone,
+                            laborCardDeltaTone,
                           )}`}
                         >
                           {formatPctPoints(laborDeltaPctPoints)}
@@ -910,30 +876,76 @@ export default function FranchiseeScorecardDashboard() {
 
                 <div className="franchisee-scorecard-v2__feature-grid">
                   <section className="franchisee-scorecard-v2__feature-card franchisee-scorecard-v2__feature-card--catering">
-                    <div className="franchisee-scorecard-v2__feature-title">
-                      Catering & Off-Premise
-                    </div>
-                    <div className="franchisee-scorecard-v2__feature-topline">
-                      <span>Catering Sales</span>
-                      <span>18.5%</span>
-                    </div>
-                    <div className="franchisee-scorecard-v2__feature-list">
-                      <div>
-                        <span className="franchisee-scorecard-v2__dot franchisee-scorecard-v2__dot--blue"></span>
-                        Online orders
+                    <div className="franchisee-scorecard-v2__catering-glow"></div>
+                    <div className="franchisee-scorecard-v2__catering-shell">
+                      <div className="franchisee-scorecard-v2__catering-header">
+                        <i
+                          className="ri-shopping-bag-line franchisee-scorecard-v2__catering-header-icon"
+                          aria-hidden="true"
+                        ></i>
+                        <span className="franchisee-scorecard-v2__catering-header-title">
+                          Catering & Off-Premise
+                        </span>
                       </div>
-                      <span>42.3%</span>
-                    </div>
-                    <div className="franchisee-scorecard-v2__feature-list">
-                      <div>
-                        <span className="franchisee-scorecard-v2__dot franchisee-scorecard-v2__dot--orange"></span>
-                        In-Store Orders
+
+                      <div className="franchisee-scorecard-v2__catering-body">
+                        <div className="franchisee-scorecard-v2__catering-sales-block">
+                          <div className="franchisee-scorecard-v2__catering-sales-row">
+                            <span className="franchisee-scorecard-v2__catering-sales-label">
+                              Catering Sales
+                            </span>
+                            <span className="franchisee-scorecard-v2__catering-sales-value">
+                              18.5%
+                            </span>
+                          </div>
+
+                          <div className="franchisee-scorecard-v2__catering-sales-track">
+                            <span
+                              className="franchisee-scorecard-v2__catering-sales-track-fill"
+                              style={{ width: "18.5%" }}
+                            ></span>
+                          </div>
+                        </div>
+
+                        <div className="franchisee-scorecard-v2__catering-mix-block">
+                          <div className="franchisee-scorecard-v2__catering-mix-rows">
+                            <div className="franchisee-scorecard-v2__catering-mix-row">
+                              <div className="franchisee-scorecard-v2__catering-mix-label-group">
+                                <span className="franchisee-scorecard-v2__catering-dot franchisee-scorecard-v2__catering-dot--online"></span>
+                                <span className="franchisee-scorecard-v2__catering-mix-label">
+                                  Online Orders
+                                </span>
+                              </div>
+                              <span className="franchisee-scorecard-v2__catering-mix-value franchisee-scorecard-v2__catering-mix-value--online">
+                                42.3%
+                              </span>
+                            </div>
+
+                            <div className="franchisee-scorecard-v2__catering-mix-row">
+                              <div className="franchisee-scorecard-v2__catering-mix-label-group">
+                                <span className="franchisee-scorecard-v2__catering-dot franchisee-scorecard-v2__catering-dot--instore"></span>
+                                <span className="franchisee-scorecard-v2__catering-mix-label">
+                                  In-Store Orders
+                                </span>
+                              </div>
+                              <span className="franchisee-scorecard-v2__catering-mix-value franchisee-scorecard-v2__catering-mix-value--instore">
+                                57.7%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="franchisee-scorecard-v2__catering-mix-track">
+                            <span
+                              className="franchisee-scorecard-v2__catering-mix-track-fill franchisee-scorecard-v2__catering-mix-track-fill--online"
+                              style={{ width: "42.3%" }}
+                            ></span>
+                            <span
+                              className="franchisee-scorecard-v2__catering-mix-track-fill franchisee-scorecard-v2__catering-mix-track-fill--instore"
+                              style={{ width: "57.7%" }}
+                            ></span>
+                          </div>
+                        </div>
                       </div>
-                      <span>57.7%</span>
-                    </div>
-                    <div className="franchisee-scorecard-v2__feature-stacked">
-                      <span style={{ width: "42.3%" }}></span>
-                      <span style={{ width: "57.7%" }}></span>
                     </div>
                   </section>
 
@@ -1079,7 +1091,7 @@ export default function FranchiseeScorecardDashboard() {
                 })}
               </div>
 
-              {overview !== null && !showInlineLoading ? (
+              {overview !== null && !showBenchmarkLoading ? (
                 <div className="franchisee-scorecard-v2__benchmark-list">
                   {benchmarkRows.map((benchmarkRow) => {
                     const scale = benchmarkScale(
