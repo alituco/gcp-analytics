@@ -19,6 +19,7 @@ import {
 } from "../../repositories/plumIngestion.repo";
 import { executePlumIngestion } from "./plumIngestionExecutor.service";
 import { runScheduledPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
+import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 
 const BRAND_KEY = "rusty_taco";
 const LOG_PREFIX = "[plum-ingestion-scheduler]";
@@ -196,6 +197,17 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
         `${LOG_PREFIX} background sales/labor execution failed for run=${row.id}:`,
         err,
       );
+      const detail = err instanceof Error ? err.message : String(err);
+      await sendRustyFailureAlert({
+        source: "plum_ingestion_scheduler_sales_labor",
+        summary: "Scheduled sales/labor execution threw unexpectedly",
+        detail,
+        metadata: {
+          runId: row.id,
+          targetDate,
+        },
+        dedupeKey: `plum_ingestion_scheduler_sales_labor:${row.id}:${targetDate}`,
+      });
     }
 
     if (invoiceDelayMs > 0) {
@@ -218,6 +230,16 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
         `${LOG_PREFIX} background invoice execution failed for target_date=${targetDate}:`,
         err,
       );
+      const detail = err instanceof Error ? err.message : String(err);
+      await sendRustyFailureAlert({
+        source: "plum_ingestion_scheduler_invoice",
+        summary: "Scheduled invoice execution threw",
+        detail,
+        metadata: {
+          targetDate,
+        },
+        dedupeKey: `plum_ingestion_scheduler_invoice:${targetDate}`,
+      });
     }
   })();
 }
@@ -260,6 +282,12 @@ export function startPlumIngestionScheduler(): void {
     } catch (error) {
       const detail = error instanceof Error ? error.message : "unknown error";
       console.error(`${LOG_PREFIX} tick failed:`, detail);
+      await sendRustyFailureAlert({
+        source: "plum_ingestion_scheduler_tick",
+        summary: "Ingestion scheduler tick failed",
+        detail,
+        dedupeKey: `plum_ingestion_scheduler_tick:${detail}`,
+      });
     } finally {
       schedulerRunning = false;
     }
@@ -276,6 +304,12 @@ export function startPlumIngestionScheduler(): void {
     } catch (error) {
       const detail = error instanceof Error ? error.message : "unknown error";
       console.error(`${LOG_PREFIX} initial tick failed:`, detail);
+      await sendRustyFailureAlert({
+        source: "plum_ingestion_scheduler_initial_tick",
+        summary: "Ingestion scheduler initial tick failed",
+        detail,
+        dedupeKey: `plum_ingestion_scheduler_initial_tick:${detail}`,
+      });
     } finally {
       schedulerRunning = false;
     }

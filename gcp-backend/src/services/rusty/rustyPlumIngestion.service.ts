@@ -10,6 +10,7 @@ import {
 } from "../../repositories/plumIngestion.repo";
 import { executePlumIngestion } from "./plumIngestionExecutor.service";
 import { runManualPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
+import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 
 const BRAND_KEY = "rusty_taco";
 const TIME_LOCAL_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -272,6 +273,15 @@ export async function listRustyPlumInvoiceIngestionRuns(
     console.warn(
       `[plum-ingestion] auto-failed timed-out invoice run(s) count=${timedOutCount} timeout_minutes=${timeoutMinutes}`,
     );
+    await sendRustyFailureAlert({
+      source: "plum_invoice_ingestion_timeout",
+      summary: "Invoice ingestion run(s) auto-failed by timeout",
+      metadata: {
+        timedOutCount,
+        timeoutMinutes,
+      },
+      dedupeKey: `plum_invoice_ingestion_timeout:${timedOutCount}:${timeoutMinutes}`,
+    });
   }
 
   const rows = await listPlumInvoiceIngestionRuns(BRAND_KEY, limit);
@@ -302,6 +312,17 @@ export async function queueRustyPlumManualIngestion(input: {
         `[plum-ingestion] background sales/labor execution failed for run=${row.id}:`,
         err,
       );
+      const detail = err instanceof Error ? err.message : String(err);
+      await sendRustyFailureAlert({
+        source: "plum_ingestion_manual_sales_labor",
+        summary: "Manual sales/labor execution threw unexpectedly",
+        detail,
+        metadata: {
+          runId: row.id,
+          targetDate,
+        },
+        dedupeKey: `plum_ingestion_manual_sales_labor:${row.id}:${targetDate}`,
+      });
     }
 
     try {
@@ -311,6 +332,16 @@ export async function queueRustyPlumManualIngestion(input: {
         `[plum-ingestion] background invoice execution failed for target_date=${targetDate}:`,
         err,
       );
+      const detail = err instanceof Error ? err.message : String(err);
+      await sendRustyFailureAlert({
+        source: "plum_ingestion_manual_invoice",
+        summary: "Manual invoice execution threw",
+        detail,
+        metadata: {
+          targetDate,
+        },
+        dedupeKey: `plum_ingestion_manual_invoice:${targetDate}`,
+      });
     }
   })();
 

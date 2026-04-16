@@ -8,6 +8,7 @@ import {
   runRustyPlumDailyFlashReport,
   type PlumSessionPayload,
 } from "../services/plum/rustyPlumProxy.service";
+import { sendRustyFailureAlert } from "../services/rusty/rustyOpsAlert.service";
 
 const BRAND_KEY_DEFAULT = "rusty_taco";
 const DEFAULT_START_DATE = "2025-01-01";
@@ -1259,6 +1260,19 @@ async function markRunFailed(
       errorText.slice(0, 2000),
     ],
   );
+
+  await sendRustyFailureAlert({
+    source: "plum_invoice_ingestion_run_failed",
+    summary: "Invoice ingestion run failed",
+    detail: errorText.slice(0, 2000),
+    metadata: {
+      runId,
+      rowsAttempted: progress.rowsAttempted,
+      rowsUpserted: progress.rowsUpserted,
+      rowsFailed: progress.rowsFailed,
+    },
+    dedupeKey: `plum_invoice_ingestion_run_failed:${runId}`,
+  });
 }
 
 async function upsertInvoiceRows(
