@@ -1,5 +1,6 @@
 import {
   createPlumIngestionRun,
+  failTimedOutPlumInvoiceIngestionRuns,
   getPlumIngestionConfig,
   listPlumInvoiceIngestionRuns,
   listPlumIngestionRuns,
@@ -9,11 +10,13 @@ import {
 } from "../../repositories/plumIngestion.repo";
 import { executePlumIngestion } from "./plumIngestionExecutor.service";
 import { runManualPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
+import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 
 const BRAND_KEY = "rusty_taco";
 const TIME_LOCAL_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MIN_TARGET_DATE = "2025-01-01";
+const DEFAULT_INVOICE_RUN_TIMEOUT_MINUTES = 30;
 
 export class RustyPlumIngestionValidationError extends Error {
   constructor(message: string) {
@@ -250,6 +253,37 @@ export async function listRustyPlumIngestionRuns(
 export async function listRustyPlumInvoiceIngestionRuns(
   limit: number,
 ): Promise<RustyPlumInvoiceIngestionRun[]> {
+  const timeoutMinutesRaw = Number.parseInt(
+    String(
+      process.env.PLUM_INVOICE_INGESTION_RUN_TIMEOUT_MINUTES ??
+        DEFAULT_INVOICE_RUN_TIMEOUT_MINUTES,
+    ),
+    10,
+  );
+  const timeoutMinutes =
+    Number.isFinite(timeoutMinutesRaw) && timeoutMinutesRaw > 0
+      ? timeoutMinutesRaw
+      : DEFAULT_INVOICE_RUN_TIMEOUT_MINUTES;
+
+  const timedOutCount = await failTimedOutPlumInvoiceIngestionRuns({
+    brandKey: BRAND_KEY,
+    timeoutMinutes,
+  });
+  if (timedOutCount > 0) {
+    console.warn(
+      `[plum-ingestion] auto-failed timed-out invoice run(s) count=${timedOutCount} timeout_minutes=${timeoutMinutes}`,
+    );
+    await sendRustyFailureAlert({
+      source: "plum_invoice_ingestion_timeout",
+      summary: "Invoice ingestion run(s) auto-failed by timeout",
+      metadata: {
+        timedOutCount,
+        timeoutMinutes,
+      },
+      dedupeKey: `plum_invoice_ingestion_timeout:${timedOutCount}:${timeoutMinutes}`,
+    });
+  }
+
   const rows = await listPlumInvoiceIngestionRuns(BRAND_KEY, limit);
   return rows.map(mapInvoiceRun);
 }
@@ -278,6 +312,17 @@ export async function queueRustyPlumManualIngestion(input: {
         `[plum-ingestion] background sales/labor execution failed for run=${row.id}:`,
         err,
       );
+      const detail = err instanceof Error ? err.message : String(err);
+      await sendRustyFailureAlert({
+        source: "plum_ingestion_manual_sales_labor",
+        summary: "Manual sales/labor execution threw unexpectedly",
+        detail,
+        metadata: {
+          runId: row.id,
+          targetDate,
+        },
+        dedupeKey: `plum_ingestion_manual_sales_labor:${row.id}:${targetDate}`,
+      });
     }
 
     try {
@@ -287,6 +332,16 @@ export async function queueRustyPlumManualIngestion(input: {
         `[plum-ingestion] background invoice execution failed for target_date=${targetDate}:`,
         err,
       );
+      const detail = err instanceof Error ? err.message : String(err);
+      await sendRustyFailureAlert({
+        source: "plum_ingestion_manual_invoice",
+        summary: "Manual invoice execution threw",
+        detail,
+        metadata: {
+          targetDate,
+        },
+        dedupeKey: `plum_ingestion_manual_invoice:${targetDate}`,
+      });
     }
   })();
 

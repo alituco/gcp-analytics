@@ -578,6 +578,38 @@ export async function listPlumInvoiceIngestionRuns(
   return rows.map(mapInvoiceIngestionRunRow);
 }
 
+export async function failTimedOutPlumInvoiceIngestionRuns(input: {
+  brandKey: string;
+  timeoutMinutes: number;
+}): Promise<number> {
+  const tableExists = await hasPlumInvoiceIngestionRunsTable();
+  if (!tableExists) return 0;
+
+  const safeTimeoutMinutes = Math.max(
+    1,
+    Math.min(24 * 60, Math.trunc(input.timeoutMinutes)),
+  );
+  const timeoutText = `timeout: invoice ingestion exceeded ${safeTimeoutMinutes} minute(s)`;
+
+  const { rows } = await pool.query<{ id: number }>(
+    `
+      UPDATE public.plum_invoice_ingestion_runs
+      SET
+        status = 'failed',
+        finished_at = now(),
+        error_text = COALESCE(NULLIF(error_text, ''), $3)
+      WHERE brand_key = $1
+        AND status IN ('pending', 'running')
+        AND finished_at IS NULL
+        AND COALESCE(started_at, created_at) <= now() - ($2::int * interval '1 minute')
+      RETURNING id
+    `,
+    [input.brandKey, safeTimeoutMinutes, timeoutText],
+  );
+
+  return rows.length;
+}
+
 export async function createPlumIngestionRun(input: {
   brandKey: string;
   triggerType: "manual" | "scheduled";
