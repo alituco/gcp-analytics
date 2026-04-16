@@ -105,6 +105,15 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     requiredBrand: "rusty_taco",
   },
   {
+    id: "ai-copilot",
+    title: "AI Copilot",
+    description: "Ask questions across sales, labor, invoices, and COGS",
+    href: "/app/analytics/ai-copilot",
+    status: "ready",
+    category: "analytics",
+    requiredBrand: "rusty_taco",
+  },
+  {
     id: "cogs-items",
     title: "COGS Item Pricing",
     description:
