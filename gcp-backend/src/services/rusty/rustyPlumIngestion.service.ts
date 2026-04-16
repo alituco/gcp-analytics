@@ -1,5 +1,6 @@
 import {
   createPlumIngestionRun,
+  failTimedOutPlumInvoiceIngestionRuns,
   getPlumIngestionConfig,
   listPlumInvoiceIngestionRuns,
   listPlumIngestionRuns,
@@ -14,6 +15,7 @@ const BRAND_KEY = "rusty_taco";
 const TIME_LOCAL_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MIN_TARGET_DATE = "2025-01-01";
+const DEFAULT_INVOICE_RUN_TIMEOUT_MINUTES = 30;
 
 export class RustyPlumIngestionValidationError extends Error {
   constructor(message: string) {
@@ -250,6 +252,28 @@ export async function listRustyPlumIngestionRuns(
 export async function listRustyPlumInvoiceIngestionRuns(
   limit: number,
 ): Promise<RustyPlumInvoiceIngestionRun[]> {
+  const timeoutMinutesRaw = Number.parseInt(
+    String(
+      process.env.PLUM_INVOICE_INGESTION_RUN_TIMEOUT_MINUTES ??
+        DEFAULT_INVOICE_RUN_TIMEOUT_MINUTES,
+    ),
+    10,
+  );
+  const timeoutMinutes =
+    Number.isFinite(timeoutMinutesRaw) && timeoutMinutesRaw > 0
+      ? timeoutMinutesRaw
+      : DEFAULT_INVOICE_RUN_TIMEOUT_MINUTES;
+
+  const timedOutCount = await failTimedOutPlumInvoiceIngestionRuns({
+    brandKey: BRAND_KEY,
+    timeoutMinutes,
+  });
+  if (timedOutCount > 0) {
+    console.warn(
+      `[plum-ingestion] auto-failed timed-out invoice run(s) count=${timedOutCount} timeout_minutes=${timeoutMinutes}`,
+    );
+  }
+
   const rows = await listPlumInvoiceIngestionRuns(BRAND_KEY, limit);
   return rows.map(mapInvoiceRun);
 }

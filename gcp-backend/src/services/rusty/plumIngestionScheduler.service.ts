@@ -22,6 +22,7 @@ import { runScheduledPlumInvoiceIngestion } from "../../scripts/backfill_plum_in
 
 const BRAND_KEY = "rusty_taco";
 const LOG_PREFIX = "[plum-ingestion-scheduler]";
+const DEFAULT_INVOICE_DELAY_MS = 5 * 60 * 1000;
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -98,6 +99,12 @@ function minutesUntilNextScheduleTime(
   return 24 * 60 - (nowMinuteOfDay - targetMinuteOfDay);
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 // ── scheduler tick ──────────────────────────────────────────────────────────
 
 let lastFiredMinuteKey: string | null = null;
@@ -171,6 +178,17 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
   });
 
   void (async () => {
+    const invoiceDelayRaw = Number.parseInt(
+      String(
+        process.env.PLUM_INGESTION_INVOICE_DELAY_MS ?? DEFAULT_INVOICE_DELAY_MS,
+      ),
+      10,
+    );
+    const invoiceDelayMs =
+      Number.isFinite(invoiceDelayRaw) && invoiceDelayRaw >= 0
+        ? invoiceDelayRaw
+        : DEFAULT_INVOICE_DELAY_MS;
+
     try {
       await executePlumIngestion(row.id, targetDate);
     } catch (err) {
@@ -178,6 +196,13 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
         `${LOG_PREFIX} background sales/labor execution failed for run=${row.id}:`,
         err,
       );
+    }
+
+    if (invoiceDelayMs > 0) {
+      console.log(
+        `${LOG_PREFIX} delaying invoice ingestion by ${invoiceDelayMs}ms for target_date=${targetDate}`,
+      );
+      await sleep(invoiceDelayMs);
     }
 
     console.log(
