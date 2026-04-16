@@ -130,6 +130,43 @@ function formatRankPair(rank: ScorecardMetricRank): string {
   return `${formatRank(rank.totalRank, rank.totalCount)} total · ${formatRank(rank.cohortRank, rank.cohortCount)} cohort`;
 }
 
+function formatNumber(value: number | null, digits = 1): string {
+  if (value === null || !Number.isFinite(value)) return "N/A";
+  if (Number.isInteger(value)) return String(value);
+  return value.toFixed(digits);
+}
+
+function clampPct(value: number): number {
+  return Math.max(0, Math.min(100, value));
+}
+
+function scoreRangePct(
+  score: number | null,
+  min: number | null,
+  max: number | null,
+): number {
+  if (
+    score === null ||
+    min === null ||
+    max === null ||
+    !Number.isFinite(score) ||
+    !Number.isFinite(min) ||
+    !Number.isFinite(max) ||
+    max <= min
+  ) {
+    return 0;
+  }
+  return clampPct(((score - min) / (max - min)) * 100);
+}
+
+function starsFromRating(rating: number | null): string {
+  if (rating === null || !Number.isFinite(rating) || rating <= 0)
+    return "☆☆☆☆☆";
+  const full = Math.max(0, Math.min(5, Math.floor(rating)));
+  const empty = 5 - full;
+  return `${"★".repeat(full)}${"☆".repeat(empty)}`;
+}
+
 function formatPeriodLabel(period: ScorecardPeriod): string {
   if (period === "WTD") return "Previous Week";
   return period;
@@ -636,6 +673,13 @@ export default function FranchiseeScorecardDashboard() {
       : null;
   const cogsCardDeltaTone = toneFromNumberLowerIsBetter(cogsDeltaPctPoints);
   const laborCardDeltaTone = toneFromNumberLowerIsBetter(laborDeltaPctPoints);
+  const guestSatisfaction = scorecard?.guestSatisfaction ?? null;
+  const momosScore = guestSatisfaction?.momosScore ?? null;
+  const momosScoreMin = guestSatisfaction?.momosScoreMin ?? null;
+  const momosScoreMax = guestSatisfaction?.momosScoreMax ?? null;
+  const googleReviewsAvg = guestSatisfaction?.googleReviewsAvg ?? null;
+  const negativeMentions = guestSatisfaction?.negativeMentions ?? 0;
+  const surveyResponses = guestSatisfaction?.surveyResponses ?? 0;
 
   const benchmarkRows = [
     {
@@ -970,10 +1014,18 @@ export default function FranchiseeScorecardDashboard() {
                             Momos Score
                           </div>
                           <div className="franchisee-scorecard-v2__guest-metric-value franchisee-scorecard-v2__guest-metric-value--green">
-                            8.7
+                            {formatNumber(momosScore, 1)}
                           </div>
                           <div className="franchisee-scorecard-v2__guest-progress">
-                            <span style={{ width: "87%" }}></span>
+                            <span
+                              style={{
+                                width: `${scoreRangePct(
+                                  momosScore,
+                                  momosScoreMin,
+                                  momosScoreMax,
+                                )}%`,
+                              }}
+                            ></span>
                           </div>
                         </div>
 
@@ -984,10 +1036,10 @@ export default function FranchiseeScorecardDashboard() {
                           </div>
                           <div className="franchisee-scorecard-v2__guest-metric-inline">
                             <span className="franchisee-scorecard-v2__guest-metric-value franchisee-scorecard-v2__guest-metric-value--gold">
-                              4.6
+                              {formatNumber(googleReviewsAvg, 1)}
                             </span>
                             <span className="franchisee-scorecard-v2__guest-stars">
-                              ★★★★☆
+                              {starsFromRating(googleReviewsAvg)}
                             </span>
                           </div>
                         </div>
@@ -998,7 +1050,7 @@ export default function FranchiseeScorecardDashboard() {
                             Negative Mentions
                           </div>
                           <div className="franchisee-scorecard-v2__guest-metric-value franchisee-scorecard-v2__guest-metric-value--red">
-                            12
+                            {negativeMentions.toLocaleString()}
                           </div>
                           <div className="franchisee-scorecard-v2__guest-subtext">
                             Last 30 days
@@ -1011,7 +1063,7 @@ export default function FranchiseeScorecardDashboard() {
                             Survey Responses
                           </div>
                           <div className="franchisee-scorecard-v2__guest-metric-value franchisee-scorecard-v2__guest-metric-value--cyan">
-                            342
+                            {surveyResponses.toLocaleString()}
                           </div>
                           <div className="franchisee-scorecard-v2__guest-subtext">
                             Last 30 days

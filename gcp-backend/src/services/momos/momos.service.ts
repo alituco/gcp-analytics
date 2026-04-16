@@ -3,6 +3,14 @@ import { randomUUID } from "crypto";
 type MomosRating = {
   rating: number;
   reviewCount: number;
+  momosScoreRawLocation: number | null;
+  momosScoreMinLocation: number | null;
+  momosScoreMaxLocation: number | null;
+  avgRating: number | null;
+  oneStarCount: number;
+  twoStarCount: number;
+  threeStarCount: number;
+  surveysCount: number;
   periodStart: string;
   periodEnd: string;
 };
@@ -60,6 +68,18 @@ function parseStoreId(outletName: string | undefined | null): number | null {
   if (!match) return null;
   const parsed = Number(match[1]);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function toNumberOrNull(value: unknown): number | null {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return null;
+  return parsed;
+}
+
+function toNumberOrZero(value: unknown): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return 0;
+  return parsed;
 }
 
 async function apiRequest<T>(
@@ -223,10 +243,45 @@ async function refreshCache(): Promise<CacheEntry> {
     const reviewCount = Number(
       (row as { reviewsCount?: number | string }).reviewsCount ?? 0,
     );
+    const momosScoreRawLocation = toNumberOrNull(
+      (row as { momosScoreRawLocation?: number | string })
+        .momosScoreRawLocation,
+    );
+    const momosScoreMinLocation = toNumberOrNull(
+      (row as { momosScoreMinLocation?: number | string })
+        .momosScoreMinLocation,
+    );
+    const momosScoreMaxLocation = toNumberOrNull(
+      (row as { momosScoreMaxLocation?: number | string })
+        .momosScoreMaxLocation,
+    );
+    const avgRating = toNumberOrNull(
+      (row as { avgRating?: number | string }).avgRating,
+    );
+    const oneStarCount = toNumberOrZero(
+      (row as { oneStarCount?: number | string }).oneStarCount,
+    );
+    const twoStarCount = toNumberOrZero(
+      (row as { twoStarCount?: number | string }).twoStarCount,
+    );
+    const threeStarCount = toNumberOrZero(
+      (row as { threeStarCount?: number | string }).threeStarCount,
+    );
+    const surveysCount = toNumberOrZero(
+      (row as { reviewsCountSurveys?: number | string }).reviewsCountSurveys,
+    );
 
     ratings.set(storeId, {
       rating: Number.isFinite(rating) ? rating : 0,
       reviewCount: Number.isFinite(reviewCount) ? reviewCount : 0,
+      momosScoreRawLocation,
+      momosScoreMinLocation,
+      momosScoreMaxLocation,
+      avgRating,
+      oneStarCount,
+      twoStarCount,
+      threeStarCount,
+      surveysCount,
       periodStart: start,
       periodEnd: end,
     });

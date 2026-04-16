@@ -60,6 +60,16 @@ export type RustyFranchiseeScorecardResponse = {
     storeIdNum: number;
     storeName: string;
   };
+  guestSatisfaction: {
+    momosScore: number | null;
+    momosScoreMin: number | null;
+    momosScoreMax: number | null;
+    googleReviewsAvg: number | null;
+    negativeMentions: number;
+    surveyResponses: number;
+    reviewPeriodStart: string | null;
+    reviewPeriodEnd: string | null;
+  };
   overview: FranchiseeScorecardPeriodMetric;
   byPeriod: FranchiseeScorecardPeriodMetric[];
 };

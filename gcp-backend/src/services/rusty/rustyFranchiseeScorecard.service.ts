@@ -1,5 +1,6 @@
 import { pool } from "../../config/db";
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
+import { getMomosRatingsMap } from "../momos/momos.service";
 
 const BRAND_KEY = "rusty_taco";
 
@@ -86,6 +87,16 @@ export type RustyFranchiseeScorecardResponse = {
     storeId: string;
     storeIdNum: number;
     storeName: string;
+  };
+  guestSatisfaction: {
+    momosScore: number | null;
+    momosScoreMin: number | null;
+    momosScoreMax: number | null;
+    googleReviewsAvg: number | null;
+    negativeMentions: number;
+    surveyResponses: number;
+    reviewPeriodStart: string | null;
+    reviewPeriodEnd: string | null;
   };
   overview: FranchiseeScorecardPeriodMetric;
   byPeriod: FranchiseeScorecardPeriodMetric[];
@@ -1138,6 +1149,13 @@ export async function getRustyFranchiseeScorecard(input: {
     byPeriod.find((metric) => metric.period === input.selectedPeriod) ??
     byPeriod[0];
 
+  const momosRatings = await getMomosRatingsMap();
+  const momosStore = momosRatings.get(input.selectedStoreIdNum);
+  const negativeMentions =
+    (momosStore?.oneStarCount ?? 0) +
+    (momosStore?.twoStarCount ?? 0) +
+    (momosStore?.threeStarCount ?? 0);
+
   return {
     brand: "rusty_taco",
     asOf: input.asOf,
@@ -1148,6 +1166,16 @@ export async function getRustyFranchiseeScorecard(input: {
       storeId: storeMeta.storeId,
       storeIdNum: input.selectedStoreIdNum,
       storeName: storeMeta.storeName,
+    },
+    guestSatisfaction: {
+      momosScore: momosStore?.momosScoreRawLocation ?? null,
+      momosScoreMin: momosStore?.momosScoreMinLocation ?? null,
+      momosScoreMax: momosStore?.momosScoreMaxLocation ?? null,
+      googleReviewsAvg: momosStore?.avgRating ?? null,
+      negativeMentions,
+      surveyResponses: momosStore?.reviewCount ?? 0,
+      reviewPeriodStart: momosStore?.periodStart ?? null,
+      reviewPeriodEnd: momosStore?.periodEnd ?? null,
     },
     overview,
     byPeriod,
