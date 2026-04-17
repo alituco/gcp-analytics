@@ -1,5 +1,6 @@
 export type ScorecardPeriod = "WTD" | "PTD" | "QTD" | "YTD";
 export type ScorecardPeerType =
+  | "system_avg"
   | "all_comp"
   | "similar_sqft"
   | "net_sales_quartile"

@@ -1,4 +1,4 @@
-import React, { Fragment, useEffect, useMemo, useState } from "react";
+import React, { Fragment, useMemo } from "react";
 import { Alert, Button, Dropdown } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
@@ -250,6 +250,8 @@ function benchmarkScale(
 
 function cohortChipLabel(peerType: ScorecardPeerType): string {
   switch (peerType) {
+    case "system_avg":
+      return "System Avg";
     case "all_comp":
       return "Comp Stores";
     case "similar_sqft":
@@ -600,15 +602,6 @@ export default function FranchiseeScorecardDashboard() {
   }, [scorecard, selectedStoreId, storeOptions]);
 
   const overview = scorecard?.overview ?? null;
-  const [cohortSelectorMode, setCohortSelectorMode] = useState<
-    "system_avg" | "peer"
-  >("system_avg");
-
-  useEffect(() => {
-    if (selectedPeerType !== "all_comp") {
-      setCohortSelectorMode("peer");
-    }
-  }, [selectedPeerType]);
 
   const cohortButtons = useMemo(() => {
     const priority: ScorecardPeerType[] = [
@@ -695,6 +688,7 @@ export default function FranchiseeScorecardDashboard() {
       storeValue: storeCompPct,
       medianValue: peerCompPct,
       formatValue: formatPctUnsigned,
+      gradientDirection: "higher_better",
       storeTone: toneFromNumber(
         storeCompPct !== null && peerCompPct !== null
           ? storeCompPct - peerCompPct
@@ -707,6 +701,7 @@ export default function FranchiseeScorecardDashboard() {
       storeValue: overview?.storeNetSales ?? null,
       medianValue: overview?.peerAvgNetSales ?? null,
       formatValue: formatCurrencyCompact,
+      gradientDirection: "higher_better",
       storeTone: netSalesDeltaTone,
     },
     {
@@ -715,7 +710,8 @@ export default function FranchiseeScorecardDashboard() {
       storeValue: storeCogsPct,
       medianValue: peerCogsPct,
       formatValue: formatPctUnsigned,
-      storeTone: cogsDeltaTone,
+      gradientDirection: "lower_better",
+      storeTone: cogsCardDeltaTone,
     },
     {
       id: "labor_pct",
@@ -723,7 +719,8 @@ export default function FranchiseeScorecardDashboard() {
       storeValue: storeLaborPct,
       medianValue: peerLaborPct,
       formatValue: formatPctUnsigned,
-      storeTone: laborDeltaTone,
+      gradientDirection: "lower_better",
+      storeTone: laborCardDeltaTone,
     },
   ] as const;
   const showTopSectionLoading =
@@ -1119,28 +1116,21 @@ export default function FranchiseeScorecardDashboard() {
               <div className="franchisee-scorecard-v2__cohort-tabs">
                 <Button
                   variant="light"
-                  className={`franchisee-scorecard-v2__cohort-btn ${selectedPeerType === "all_comp" && cohortSelectorMode === "system_avg" ? "is-active" : ""}`}
+                  className={`franchisee-scorecard-v2__cohort-btn ${selectedPeerType === "system_avg" ? "is-active" : ""}`}
                   onClick={() => {
-                    setCohortSelectorMode("system_avg");
-                    setSelectedPeerType("all_comp");
+                    setSelectedPeerType("system_avg");
                   }}
                 >
                   System Avg
                 </Button>
                 {cohortButtons.map((cohortButton) => {
-                  const isActive =
-                    selectedPeerType === cohortButton.value &&
-                    !(
-                      cohortButton.value === "all_comp" &&
-                      cohortSelectorMode === "system_avg"
-                    );
+                  const isActive = selectedPeerType === cohortButton.value;
                   return (
                     <Button
                       key={cohortButton.value}
                       variant="light"
                       className={`franchisee-scorecard-v2__cohort-btn ${isActive ? "is-active" : ""}`}
                       onClick={() => {
-                        setCohortSelectorMode("peer");
                         setSelectedPeerType(cohortButton.value);
                       }}
                     >
@@ -1171,7 +1161,9 @@ export default function FranchiseeScorecardDashboard() {
                             {benchmarkRow.formatValue(scale.max)}
                           </div>
                         </div>
-                        <div className="franchisee-scorecard-v2__benchmark-track">
+                        <div
+                          className={`franchisee-scorecard-v2__benchmark-track franchisee-scorecard-v2__benchmark-track--${benchmarkRow.gradientDirection}`}
+                        >
                           <span className="franchisee-scorecard-v2__benchmark-track-fill"></span>
                           <span className="franchisee-scorecard-v2__benchmark-midline"></span>
                           <span

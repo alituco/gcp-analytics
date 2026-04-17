@@ -16,7 +16,7 @@ const PEER_TYPE_OPTIONS: Array<{
   value: ScorecardPeerType;
   label: string;
 }> = [
-  { value: "all_comp", label: "All Open Comp Stores" },
+  { value: "all_comp", label: "All Open Stores" },
   { value: "similar_sqft", label: "Similar Square Feet" },
   { value: "net_sales_quartile", label: "Net Sales Quartile" },
   { value: "labor_hours_quartile", label: "Labor Hours Quartile" },
@@ -80,7 +80,7 @@ export function useFranchiseeScorecard() {
   const [selectedDate, setSelectedDate] = useState<Date>(defaultAsOfDate);
   const [selectedPeriod, setSelectedPeriod] = useState<ScorecardPeriod>("PTD");
   const [selectedPeerType, setSelectedPeerType] =
-    useState<ScorecardPeerType>("all_comp");
+    useState<ScorecardPeerType>("system_avg");
   const [storeOptions, setStoreOptions] = useState<StoreOption[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<number | null>(null);
   const [scorecard, setScorecard] =

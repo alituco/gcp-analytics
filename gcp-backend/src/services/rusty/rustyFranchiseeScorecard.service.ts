@@ -6,6 +6,7 @@ const BRAND_KEY = "rusty_taco";
 
 export type ScorecardPeriod = "WTD" | "PTD" | "QTD" | "YTD";
 export type ScorecardPeerType =
+  | "system_avg"
   | "all_comp"
   | "similar_sqft"
   | "net_sales_quartile"
@@ -533,11 +534,6 @@ WITH cur AS (
     d.store_id,
     COALESCE(SUM(d.net_sales_cents), 0)::bigint AS cur_sales
   FROM serving.fact_store_day d
-  JOIN serving.store_comp_day scd
-    ON scd.brand_key = d.brand_key
-   AND scd.store_id = d.store_id
-   AND scd.business_date = d.business_date
-   AND scd.is_comp = true
   WHERE d.brand_key = $1
     AND d.business_date BETWEEN $2::date AND $3::date
   GROUP BY d.store_id
@@ -547,11 +543,6 @@ ly AS (
     d.store_id,
     COALESCE(SUM(d.net_sales_cents), 0)::bigint AS ly_sales
   FROM serving.fact_store_day d
-  JOIN serving.store_comp_day scd
-    ON scd.brand_key = d.brand_key
-   AND scd.store_id = d.store_id
-   AND scd.business_date = d.business_date
-   AND scd.is_comp = true
   WHERE d.brand_key = $1
     AND d.business_date BETWEEN $4::date AND $5::date
   GROUP BY d.store_id
@@ -1008,7 +999,13 @@ export async function getRustyFranchiseeScorecard(input: {
 
   let effectivePeerScopeStorePkSet = peerScopeStorePkSet;
 
-  if (peerType !== "all_comp") {
+  if (peerType === "system_avg") {
+    // System average = all Rusty stores that have data in the selected window,
+    // regardless of comp flag/open status.
+    effectivePeerScopeStorePkSet = undefined;
+  }
+
+  if (peerType !== "all_comp" && peerType !== "system_avg") {
     const selectedPeriodIndex = windows.findIndex(
       (window) => window.period === input.selectedPeriod,
     );
@@ -1157,7 +1154,9 @@ export async function getRustyFranchiseeScorecard(input: {
   const invoiceSpendByPeriodTotalScope = await Promise.all(
     windows.map((window, idx) => {
       const rows = rowsByPeriod[idx] ?? [];
-      const scopedStorePks = rowsInScope(rows, peerScopeStorePkSet).map(
+      const totalScopeStorePkSet =
+        peerType === "system_avg" ? undefined : peerScopeStorePkSet;
+      const scopedStorePks = rowsInScope(rows, totalScopeStorePkSet).map(
         (row) => row.store_id,
       );
       const storePks = uniquePositiveInts([
@@ -1206,7 +1205,7 @@ export async function getRustyFranchiseeScorecard(input: {
       selectedStoreInvoiceSpendByPeriod[idx]?.get(storeMeta.storePk) ?? null,
       selectedStoreLyInvoiceSpendByPeriod[idx]?.get(storeMeta.storePk) ?? null,
       effectivePeerScopeStorePkSet,
-      peerScopeStorePkSet,
+      peerType === "system_avg" ? undefined : peerScopeStorePkSet,
     ),
   );
 

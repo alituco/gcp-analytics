@@ -2741,6 +2741,26 @@ html[data-theme-variant="robinhood"] .page {
   top: 10px;
 }
 
+.franchisee-scorecard-v2__benchmark-track--higher_better
+  .franchisee-scorecard-v2__benchmark-track-fill {
+  background: linear-gradient(
+    90deg,
+    rgba(130, 18, 40, 0.98) 0%,
+    rgba(125, 56, 0, 0.95) 42%,
+    rgba(7, 92, 53, 0.92) 100%
+  );
+}
+
+.franchisee-scorecard-v2__benchmark-track--lower_better
+  .franchisee-scorecard-v2__benchmark-track-fill {
+  background: linear-gradient(
+    90deg,
+    rgba(7, 92, 53, 0.92) 0%,
+    rgba(125, 56, 0, 0.95) 42%,
+    rgba(130, 18, 40, 0.98) 100%
+  );
+}
+
 .franchisee-scorecard-v2__benchmark-track--compact
   .franchisee-scorecard-v2__benchmark-track-fill {
   border-radius: 8px;
