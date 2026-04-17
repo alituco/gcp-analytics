@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   fetchRustyFranchiseeScorecard,
@@ -16,7 +16,7 @@ const PEER_TYPE_OPTIONS: Array<{
   value: ScorecardPeerType;
   label: string;
 }> = [
-  { value: "all_comp", label: "All Open Comp Stores" },
+  { value: "all_comp", label: "Comp Stores" },
   { value: "similar_sqft", label: "Similar Square Feet" },
   { value: "net_sales_quartile", label: "Net Sales Quartile" },
   { value: "labor_hours_quartile", label: "Labor Hours Quartile" },
@@ -80,7 +80,7 @@ export function useFranchiseeScorecard() {
   const [selectedDate, setSelectedDate] = useState<Date>(defaultAsOfDate);
   const [selectedPeriod, setSelectedPeriod] = useState<ScorecardPeriod>("PTD");
   const [selectedPeerType, setSelectedPeerType] =
-    useState<ScorecardPeerType>("all_comp");
+    useState<ScorecardPeerType>("system_avg");
   const [storeOptions, setStoreOptions] = useState<StoreOption[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<number | null>(null);
   const [scorecard, setScorecard] =
@@ -88,7 +88,16 @@ export function useFranchiseeScorecard() {
 
   const [loadingStores, setLoadingStores] = useState(true);
   const [loadingScorecard, setLoadingScorecard] = useState(false);
+  const [loadingScorecardMode, setLoadingScorecardMode] = useState<
+    "full" | "benchmark" | "idle"
+  >("idle");
   const [error, setError] = useState<string | null>(null);
+  const previousQueryRef = useRef<{
+    asOf: string;
+    selectedPeriod: ScorecardPeriod;
+    selectedPeerType: ScorecardPeerType;
+    selectedStoreId: number;
+  } | null>(null);
 
   const asOf = useMemo(() => toYMDLocal(selectedDate), [selectedDate]);
 
@@ -124,12 +133,22 @@ export function useFranchiseeScorecard() {
   useEffect(() => {
     if (!selectedStoreId) {
       setScorecard(null);
+      setLoadingScorecardMode("idle");
       return;
     }
 
     let cancelled = false;
     (async () => {
       try {
+        const previousQuery = previousQueryRef.current;
+        const isBenchmarkOnlyRefresh =
+          previousQuery !== null &&
+          previousQuery.asOf === asOf &&
+          previousQuery.selectedPeriod === selectedPeriod &&
+          previousQuery.selectedStoreId === selectedStoreId &&
+          previousQuery.selectedPeerType !== selectedPeerType;
+
+        setLoadingScorecardMode(isBenchmarkOnlyRefresh ? "benchmark" : "full");
         setLoadingScorecard(true);
         setError(null);
         const payload = await fetchRustyFranchiseeScorecard({
@@ -140,13 +159,22 @@ export function useFranchiseeScorecard() {
         });
         if (cancelled) return;
         setScorecard(payload);
+        previousQueryRef.current = {
+          asOf,
+          selectedPeriod,
+          selectedPeerType,
+          selectedStoreId,
+        };
       } catch (err) {
         if (cancelled) return;
         const detail =
           err instanceof Error ? err.message : "Failed to load scorecard";
         setError(detail);
       } finally {
-        if (!cancelled) setLoadingScorecard(false);
+        if (!cancelled) {
+          setLoadingScorecard(false);
+          setLoadingScorecardMode("idle");
+        }
       }
     })();
 
@@ -164,6 +192,7 @@ export function useFranchiseeScorecard() {
     scorecard,
     loadingStores,
     loadingScorecard,
+    loadingScorecardMode,
     error,
     periodOptions: PERIOD_OPTIONS,
     peerTypeOptions: PEER_TYPE_OPTIONS,

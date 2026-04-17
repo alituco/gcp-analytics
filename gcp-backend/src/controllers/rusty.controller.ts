@@ -189,12 +189,13 @@ function parseScorecardPeriod(raw: unknown): ScorecardPeriod | null {
 
 function parseScorecardPeerType(raw: unknown): ScorecardPeerType | null {
   if (raw === undefined || raw === null || raw === "") {
-    return "all_comp";
+    return "system_avg";
   }
   const value = String(Array.isArray(raw) ? raw[0] : raw)
     .trim()
     .toLowerCase();
   if (
+    value === "system_avg" ||
     value === "all_comp" ||
     value === "similar_sqft" ||
     value === "net_sales_quartile" ||
@@ -571,7 +572,7 @@ export async function getSegments(req: Request, res: Response) {
  *   asOf (YYYY-MM-DD)
  *   storeId (store_id_num)
  *   period (WTD|PTD|QTD|YTD)
- *   peerType (all_comp|similar_sqft|net_sales_quartile|labor_hours_quartile|cogs_quartile)
+ *   peerType (system_avg|all_comp|similar_sqft|net_sales_quartile|labor_hours_quartile|cogs_quartile)
  */
 export async function getFranchiseeScorecard(req: Request, res: Response) {
   try {
@@ -599,7 +600,7 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
       return res.status(400).json({
         error: "bad_request",
         detail:
-          "peerType must be one of: all_comp, similar_sqft, net_sales_quartile, labor_hours_quartile, cogs_quartile",
+          "peerType must be one of: system_avg, all_comp, similar_sqft, net_sales_quartile, labor_hours_quartile, cogs_quartile",
       });
     }
 

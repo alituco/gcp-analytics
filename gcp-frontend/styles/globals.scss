@@ -278,27 +278,28 @@ html[data-theme-variant="robinhood"] .page {
 }
 
 [data-theme-variant="robinhood"] .dropdown-menu {
-  background-color: var(--bs-dropdown-bg) !important;
-  border-color: var(--bs-dropdown-border-color) !important;
-  color: var(--bs-dropdown-color) !important;
+  background-color: #121a24 !important;
+  border-color: rgba(140, 164, 187, 0.3) !important;
+  color: #dbe6f4 !important;
   box-shadow: 0 0.8rem 1.6rem rgba(0, 0, 0, 0.36);
 }
 
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-item,
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-item-text {
-  color: var(--bs-dropdown-link-color) !important;
+  color: #dbe6f4 !important;
 }
 
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:hover,
-[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:focus {
-  background-color: var(--bs-dropdown-link-hover-bg) !important;
-  color: var(--bs-dropdown-link-hover-color) !important;
+[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:focus,
+[data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:focus-visible {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  color: #f3f7ff !important;
 }
 
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-item.active,
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-item:active {
-  background-color: var(--bs-dropdown-link-active-bg) !important;
-  color: var(--bs-dropdown-link-active-color) !important;
+  background-color: rgba(84, 181, 255, 0.22) !important;
+  color: #edf5ff !important;
 }
 
 [data-theme-variant="robinhood"] .dropdown-menu .dropdown-divider {
@@ -1586,6 +1587,1337 @@ html[data-theme-variant="robinhood"] .page {
   color: var(--sc-muted);
 }
 
+/* Franchisee Scorecard visual refresh (Figma-aligned command center treatment) */
+.franchisee-scorecard-v2 {
+  --sc-bg: #060910;
+  --sc-surface: #10151f;
+  --sc-surface-2: #0d121b;
+  --sc-border: rgba(151, 169, 194, 0.18);
+  --sc-text: #e9eef5;
+  --sc-muted: #8c9bb0;
+  --sc-positive: #00dc5a;
+  --sc-negative: #ff6b6b;
+  --sc-neutral: #54b5ff;
+  --sc-hover-transition: 0.6s ease;
+  background: transparent;
+  margin: 0 auto;
+  max-width: 1140px;
+  padding: 1.2rem 0 2.5rem;
+}
+
+.franchisee-scorecard-v2__header {
+  gap: 0;
+}
+
+.franchisee-scorecard-v2__header-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  justify-content: space-between;
+}
+
+.franchisee-scorecard-v2__subtext {
+  color: #9aa8bc;
+  font-size: 0.84rem;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  margin-left: auto;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__select-toggle {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a !important;
+  border-radius: 10px;
+  box-shadow: none;
+  min-height: 42px;
+  padding: 0.35rem 0.72rem 0.35rem 0.52rem;
+}
+
+.franchisee-scorecard-v2__select-toggle:hover,
+.franchisee-scorecard-v2__select-toggle:focus,
+.franchisee-scorecard-v2__select-toggle:focus-visible,
+.franchisee-scorecard-v2__select-toggle:active,
+.show > .franchisee-scorecard-v2__select-toggle.dropdown-toggle {
+  background: rgba(24, 24, 27, 0.95);
+  border-color: #3f3f46 !important;
+}
+
+.franchisee-scorecard-v2__store-toggle {
+  max-width: 560px;
+  min-width: 360px;
+}
+
+.franchisee-scorecard-v2__peer-toggle {
+  max-width: 320px;
+  min-width: 260px;
+}
+
+.franchisee-scorecard-v2__select-leading {
+  background-color: rgba(84, 181, 255, 0.12);
+  border: 1px solid rgba(84, 181, 255, 0.24);
+  color: #a8d8ff;
+  height: 24px;
+  width: 24px;
+}
+
+.franchisee-scorecard-v2__select-leading i {
+  font-size: 0.74rem;
+}
+
+.franchisee-scorecard-v2__select-label {
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
+.franchisee-scorecard-v2__select-chevron {
+  color: #7f8ea4;
+  font-size: 0.96rem;
+}
+
+.franchisee-scorecard-v2__store-menu.dropdown-menu,
+.franchisee-scorecard-v2__peer-menu.dropdown-menu {
+  background-color: rgba(24, 24, 27, 0.97);
+  border-color: #27272a;
+  border-radius: 10px;
+}
+
+.franchisee-scorecard-v2__controls {
+  align-items: center;
+  display: flex;
+  gap: 0.72rem;
+  justify-content: space-between;
+  margin-top: 0.8rem;
+}
+
+.franchisee-scorecard-v2__period-tabs {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 14px;
+  padding: 4px;
+}
+
+.franchisee-scorecard-v2__period-btn.btn {
+  align-items: center;
+  border-radius: 10px;
+  color: #a0afc2;
+  display: inline-flex;
+  flex-direction: column;
+  font-size: 0.9rem;
+  gap: 0.16rem;
+  justify-content: center;
+  letter-spacing: 0.02em;
+  min-width: 94px;
+  min-height: 64px;
+  padding: 0.72rem 1rem;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__period-btn-main {
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.05;
+}
+
+.franchisee-scorecard-v2__period-btn-sub {
+  color: #788ba4;
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  text-transform: none;
+}
+
+.franchisee-scorecard-v2__period-btn.btn:hover,
+.franchisee-scorecard-v2__period-btn.btn:focus {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #d9e4f3;
+}
+
+.franchisee-scorecard-v2__period-btn.is-active.btn,
+.franchisee-scorecard-v2__period-btn.is-active.btn:hover,
+.franchisee-scorecard-v2__period-btn.is-active.btn:focus {
+  background-color: rgba(0, 220, 90, 0.17);
+  color: #83ffc0;
+}
+
+.franchisee-scorecard-v2__period-btn.is-active
+  .franchisee-scorecard-v2__period-btn-sub {
+  color: #abffd3;
+}
+
+.franchisee-scorecard-v2__peer-banner {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 10px;
+  margin-top: 0.62rem;
+  padding: 0.65rem 0.78rem;
+}
+
+.franchisee-scorecard-v2__peer-banner-icon-wrap {
+  background-color: rgba(0, 220, 90, 0.12);
+  border-color: rgba(0, 220, 90, 0.22);
+  border-radius: 8px;
+  height: 28px;
+  width: 28px;
+}
+
+.franchisee-scorecard-v2__peer-banner-title {
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__peer-banner-detail {
+  font-size: 0.82rem;
+}
+
+.franchisee-scorecard-v2__hero {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 10px;
+  margin-top: 0.68rem;
+  max-width: 420px;
+  padding: 0.75rem 0.9rem;
+}
+
+.franchisee-scorecard-v2__hero > div:first-child {
+  font-size: clamp(1.7rem, 2.5vw, 2.3rem);
+  letter-spacing: -0.01em;
+}
+
+.franchisee-scorecard-v2__hero-caption {
+  font-size: 0.8rem;
+  margin-top: 0.35rem;
+}
+
+.franchisee-scorecard-v2__metric-strip {
+  border: 0;
+  column-gap: 0.7rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 0.72rem;
+  padding: 0;
+  row-gap: 0.7rem;
+}
+
+.franchisee-scorecard-v2__metric-cell {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 10px;
+  min-height: 118px;
+  padding: 0.8rem 0.92rem;
+}
+
+.franchisee-scorecard-v2__metric-label {
+  color: #92a3b8;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__metric-value {
+  font-size: clamp(1.8rem, 2.2vw, 2.3rem);
+  line-height: 1.1;
+  margin-top: 0.35rem;
+}
+
+.franchisee-scorecard-v2__metric-sub {
+  color: #7f90a5;
+  font-size: 0.75rem;
+  line-height: 1.32;
+  margin-top: 0.24rem;
+}
+
+.franchisee-scorecard-v2__insights-grid {
+  gap: 0.7rem;
+  margin-top: 0.7rem;
+}
+
+.franchisee-scorecard-v2__insight-card {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 10px;
+  padding: 0.8rem 0.92rem 0.84rem;
+}
+
+.franchisee-scorecard-v2__all-periods {
+  margin-top: 1rem;
+}
+
+.franchisee-scorecard-v2__all-periods h3 {
+  font-size: 0.76rem;
+  letter-spacing: 0.07em;
+  margin-bottom: 0.55rem;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__table-shell {
+  background: rgba(24, 24, 27, 0.9);
+  border-color: #27272a;
+  border-radius: 10px;
+}
+
+.franchisee-scorecard-v2__table th,
+.franchisee-scorecard-v2__table td {
+  border-bottom-color: rgba(151, 169, 194, 0.12);
+}
+
+.franchisee-scorecard-v2__table th {
+  color: #8fa0b4;
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__table td {
+  font-size: 0.84rem;
+}
+
+.franchisee-scorecard-v2__bottom-grid {
+  gap: 0.7rem;
+  margin-top: 0.9rem;
+}
+
+.franchisee-scorecard-v2__panel {
+  background: rgba(24, 24, 27, 0.9);
+  border-color: #27272a;
+  border-radius: 10px;
+  min-height: 308px;
+  padding: 0.95rem 1rem 0.85rem;
+}
+
+.franchisee-scorecard-v2__panel h4 {
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.22rem;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__panel-subtitle {
+  font-size: 0.78rem;
+}
+
+.franchisee-scorecard-v2__compare-row {
+  margin-top: 0.48rem;
+  padding: 0.65rem 0;
+}
+
+.franchisee-scorecard-v2__compare-label,
+.franchisee-scorecard-v2__compare-peer-label {
+  font-size: 0.76rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__compare-store-value,
+.franchisee-scorecard-v2__compare-right > div:last-child {
+  font-size: 1.45rem;
+}
+
+.franchisee-scorecard-v2__compare-rank {
+  font-size: 0.74rem;
+}
+
+.franchisee-scorecard-v2__top-tabs {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  margin-bottom: 1.05rem;
+}
+
+.franchisee-scorecard-v2__store-row {
+  margin-bottom: 0.55rem;
+}
+
+.franchisee-scorecard-v2__store-row .dropdown {
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__store-toggle {
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__store-row
+  .franchisee-scorecard-v2__store-menu.dropdown-menu {
+  min-width: 100% !important;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__copilot-tab {
+  --sc-copilot-text-rest: rgba(226, 232, 240, 0.34);
+  --sc-copilot-text-hover: rgba(226, 232, 240, 0.34);
+  align-items: center;
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 10px;
+  color: var(--sc-copilot-text-rest) !important;
+  cursor: pointer;
+  display: flex;
+  font-size: 1.06rem;
+  font-weight: 300;
+  gap: 0.9rem;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  margin-bottom: 0.7rem;
+  min-height: 56px;
+  padding: 0.82rem 0.98rem;
+  text-align: left;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__copilot-tab i {
+  color: var(--sc-positive);
+  font-size: 1.08rem;
+  line-height: 1;
+}
+
+.franchisee-scorecard-v2__copilot-tab span {
+  color: var(--sc-copilot-text-rest) !important;
+  font-weight: 300 !important;
+  letter-spacing: inherit;
+  opacity: 1 !important;
+  -webkit-text-fill-color: var(--sc-copilot-text-rest) !important;
+}
+
+.franchisee-scorecard-v2__copilot-tab:hover,
+.franchisee-scorecard-v2__copilot-tab:focus-visible {
+  background: rgba(24, 24, 27, 0.95);
+  border-color: #3f3f46;
+  color: var(--sc-copilot-text-hover) !important;
+  outline: none;
+}
+
+.franchisee-scorecard-v2__copilot-tab:hover span,
+.franchisee-scorecard-v2__copilot-tab:focus-visible span {
+  color: var(--sc-copilot-text-hover) !important;
+  -webkit-text-fill-color: var(--sc-copilot-text-hover) !important;
+}
+
+.franchisee-scorecard-v2__kpi-grid {
+  display: grid;
+  gap: 0.95rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 0.95rem;
+}
+
+.franchisee-scorecard-v2__kpi-card {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 10px;
+  min-height: 180px;
+  overflow: visible;
+  padding: 1.15rem 1.35rem;
+  position: relative;
+  transition: box-shadow var(--sc-hover-transition);
+}
+
+.franchisee-scorecard-v2__card-skeleton {
+  pointer-events: none;
+}
+
+.franchisee-scorecard-v2__inline-skeleton {
+  border-radius: 8px;
+  margin-bottom: 0.46rem;
+}
+
+.franchisee-scorecard-v2__inline-skeleton:last-child {
+  margin-bottom: 0;
+}
+
+.franchisee-scorecard-v2__inline-skeleton--sm {
+  height: 11px;
+  width: 34%;
+}
+
+.franchisee-scorecard-v2__inline-skeleton--md {
+  height: 13px;
+  width: 62%;
+}
+
+.franchisee-scorecard-v2__inline-skeleton--lg {
+  height: 34px;
+  width: 52%;
+}
+
+.franchisee-scorecard-v2__inline-skeleton--bar {
+  height: 8px;
+  margin-top: 0.72rem;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__inline-skeleton--track {
+  height: 46px;
+  margin-top: 0.35rem;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__inline-skeleton--foot {
+  height: 10px;
+  margin-top: 0.28rem;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__kpi-label {
+  color: #71717b;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.58rem;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__kpi-value {
+  color: #d4d4d8;
+  font-size: clamp(2.45rem, 3vw, 3.35rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.franchisee-scorecard-v2__kpi-meta {
+  align-items: center;
+  color: #71717b;
+  display: flex;
+  font-size: 0.76rem;
+  margin-top: 1.08rem;
+}
+
+.franchisee-scorecard-v2__kpi-chip {
+  align-items: center;
+  background: #18181b;
+  border: 1px solid #27272a;
+  border-radius: 8px;
+  display: inline-flex;
+  font-size: 0.8rem;
+  gap: 0.45rem;
+  line-height: 1;
+  min-height: 30px;
+  padding: 0.32rem 0.66rem;
+}
+
+.franchisee-scorecard-v2__kpi-chip-value {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.franchisee-scorecard-v2__kpi-chip-suffix {
+  color: #71717b;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+}
+
+.franchisee-scorecard-v2__feature-grid {
+  display: grid;
+  gap: 0.7rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 0.82rem;
+}
+
+.franchisee-scorecard-v2__feature-card {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 10px;
+  min-height: 152px;
+  overflow: visible;
+  padding: 0.74rem 0.88rem 0.8rem;
+  position: relative;
+  transition: box-shadow var(--sc-hover-transition);
+}
+
+.franchisee-scorecard-v2__feature-card--catering {
+  background: transparent;
+  border: 0;
+  display: flex;
+  min-height: 272px;
+  overflow: visible;
+  padding: 0;
+  position: relative;
+}
+
+.franchisee-scorecard-v2__catering-glow {
+  background-image: linear-gradient(
+    154.25deg,
+    rgba(173, 70, 255, 0.1) 0%,
+    rgba(246, 51, 154, 0.1) 50%,
+    rgba(173, 70, 255, 0.1) 100%
+  );
+  border-radius: 10px;
+  filter: blur(24px);
+  inset: 0;
+  opacity: 0.5;
+  pointer-events: none;
+  position: absolute;
+  z-index: 0;
+}
+
+.franchisee-scorecard-v2__catering-shell {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 24px;
+  height: 100%;
+  min-height: 272px;
+  padding: 25px;
+  position: relative;
+  width: 100%;
+  z-index: 1;
+}
+
+.franchisee-scorecard-v2__catering-header {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.franchisee-scorecard-v2__catering-header-icon {
+  color: #c27aff;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.franchisee-scorecard-v2__catering-header-title {
+  color: #d4d4d8;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.35px;
+  line-height: 20px;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__catering-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.franchisee-scorecard-v2__catering-sales-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.franchisee-scorecard-v2__catering-sales-row {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  min-height: 32px;
+}
+
+.franchisee-scorecard-v2__catering-sales-label {
+  color: #71717b;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__catering-sales-value {
+  color: #c27aff;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 24px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 32px;
+}
+
+.franchisee-scorecard-v2__catering-sales-track {
+  background: #27272a;
+  border-radius: 999px;
+  height: 8px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__catering-sales-track-fill {
+  background: linear-gradient(90deg, #ad46ff 0%, #f6339a 100%);
+  border-radius: 999px;
+  display: block;
+  height: 100%;
+}
+
+.franchisee-scorecard-v2__catering-mix-block {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.franchisee-scorecard-v2__catering-mix-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.franchisee-scorecard-v2__catering-mix-row {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  min-height: 28px;
+}
+
+.franchisee-scorecard-v2__catering-mix-label-group {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+}
+
+.franchisee-scorecard-v2__catering-dot {
+  border-radius: 999px;
+  display: inline-block;
+  height: 8px;
+  width: 8px;
+}
+
+.franchisee-scorecard-v2__catering-dot--online {
+  background: #00d3f3;
+}
+
+.franchisee-scorecard-v2__catering-dot--instore {
+  background: #ffb900;
+}
+
+.franchisee-scorecard-v2__catering-mix-label {
+  color: #9f9fa9;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.franchisee-scorecard-v2__catering-mix-value {
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 28px;
+}
+
+.franchisee-scorecard-v2__catering-mix-value--online {
+  color: #00d3f3;
+}
+
+.franchisee-scorecard-v2__catering-mix-value--instore {
+  color: #ffb900;
+}
+
+.franchisee-scorecard-v2__catering-mix-track {
+  border-radius: 999px;
+  display: flex;
+  height: 12px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__catering-mix-track-fill {
+  display: block;
+  height: 100%;
+}
+
+.franchisee-scorecard-v2__catering-mix-track-fill--online {
+  background: linear-gradient(90deg, #00b8db 0%, #00d3f3 100%);
+}
+
+.franchisee-scorecard-v2__catering-mix-track-fill--instore {
+  background: linear-gradient(90deg, #fe9a00 0%, #ffb900 100%);
+}
+
+.franchisee-scorecard-v2__feature-title {
+  color: #d6e2f2;
+  font-size: 0.67rem;
+  letter-spacing: 0.07em;
+  margin-bottom: 0.56rem;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__feature-topline,
+.franchisee-scorecard-v2__feature-list {
+  align-items: center;
+  color: #8ea0b6;
+  display: flex;
+  font-size: 0.73rem;
+  justify-content: space-between;
+  margin-bottom: 0.35rem;
+}
+
+.franchisee-scorecard-v2__feature-topline > span:last-child {
+  color: #ce72ff;
+  font-size: 1.1rem;
+}
+
+.franchisee-scorecard-v2__feature-list > div {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.34rem;
+}
+
+.franchisee-scorecard-v2__feature-list > span:last-child {
+  color: #f1f6ff;
+}
+
+.franchisee-scorecard-v2__dot {
+  border-radius: 999px;
+  display: inline-block;
+  height: 6px;
+  width: 6px;
+}
+
+.franchisee-scorecard-v2__dot--blue {
+  background: #36c4ff;
+}
+
+.franchisee-scorecard-v2__dot--orange {
+  background: #ffb347;
+}
+
+.franchisee-scorecard-v2__feature-stacked {
+  border-radius: 999px;
+  display: flex;
+  height: 7px;
+  margin-top: 0.48rem;
+  overflow: hidden;
+}
+
+.franchisee-scorecard-v2__feature-stacked span:first-child {
+  background: #36c4ff;
+}
+
+.franchisee-scorecard-v2__feature-stacked span:last-child {
+  background: #ffb347;
+}
+
+.franchisee-scorecard-v2__feature-card--guest {
+  background: transparent;
+  border: 0;
+  min-height: 272px;
+  overflow: visible;
+  padding: 0;
+  position: relative;
+}
+
+.franchisee-scorecard-v2__guest-shell {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-height: 272px;
+  padding: 25px;
+  position: relative;
+  z-index: 1;
+}
+
+.franchisee-scorecard-v2__metric-cell,
+.franchisee-scorecard-v2__insight-card,
+.franchisee-scorecard-v2__benchmark-row {
+  overflow: visible;
+  position: relative;
+  transition: box-shadow var(--sc-hover-transition);
+}
+
+.franchisee-scorecard-v2__kpi-card:not(.franchisee-scorecard-v2__card-skeleton),
+.franchisee-scorecard-v2__feature-card:not(
+  .franchisee-scorecard-v2__card-skeleton
+),
+.franchisee-scorecard-v2__metric-cell,
+.franchisee-scorecard-v2__insight-card,
+.franchisee-scorecard-v2__benchmark-row {
+  box-shadow: none;
+  isolation: isolate;
+}
+
+.franchisee-scorecard-v2__kpi-card:not(
+    .franchisee-scorecard-v2__card-skeleton
+  ):hover,
+.franchisee-scorecard-v2__kpi-card:not(
+    .franchisee-scorecard-v2__card-skeleton
+  ):focus-within,
+.franchisee-scorecard-v2__feature-card:not(
+    .franchisee-scorecard-v2__card-skeleton
+  ):hover,
+.franchisee-scorecard-v2__feature-card:not(
+    .franchisee-scorecard-v2__card-skeleton
+  ):focus-within,
+.franchisee-scorecard-v2__metric-cell:hover,
+.franchisee-scorecard-v2__metric-cell:focus-within,
+.franchisee-scorecard-v2__insight-card:hover,
+.franchisee-scorecard-v2__insight-card:focus-within,
+.franchisee-scorecard-v2__benchmark-row:hover,
+.franchisee-scorecard-v2__benchmark-row:focus-within {
+  box-shadow:
+    0 0 24px rgba(0, 188, 125, 0.3),
+    0 0 42px rgba(0, 188, 125, 0.16);
+}
+
+.franchisee-scorecard-v2__guest-header {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.franchisee-scorecard-v2__guest-header-star {
+  color: #fdc700;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.franchisee-scorecard-v2__guest-header-title {
+  color: #d4d4d8;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.025em;
+  line-height: 20px;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__guest-layout {
+  column-gap: 24px;
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 24px;
+}
+
+.franchisee-scorecard-v2__guest-block {
+  min-width: 0;
+}
+
+.franchisee-scorecard-v2__guest-metric-label {
+  align-items: center;
+  color: #71717b;
+  column-gap: 8px;
+  display: inline-flex;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__guest-metric-label > span {
+  color: #71717b;
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1;
+  width: 12px;
+}
+
+.franchisee-scorecard-v2__guest-metric-value {
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 36px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  line-height: 40px;
+  margin-top: 8px;
+}
+
+.franchisee-scorecard-v2__guest-metric-value--green {
+  color: #00d492;
+}
+
+.franchisee-scorecard-v2__guest-metric-value--gold {
+  color: #fdc700;
+}
+
+.franchisee-scorecard-v2__guest-metric-value--red {
+  color: #ff6467;
+  font-size: 24px;
+  line-height: 32px;
+}
+
+.franchisee-scorecard-v2__guest-metric-value--cyan {
+  color: #00d3f3;
+  font-size: 24px;
+  line-height: 32px;
+}
+
+.franchisee-scorecard-v2__guest-progress {
+  background: #27272a;
+  border-radius: 999px;
+  height: 6px;
+  margin-top: 12px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__guest-progress > span {
+  background: linear-gradient(90deg, #00bc7d 0%, #00c950 100%);
+  border-radius: 999px;
+  display: block;
+  height: 6px;
+}
+
+.franchisee-scorecard-v2__guest-metric-inline {
+  align-items: flex-end;
+  column-gap: 10px;
+  display: inline-flex;
+  margin-top: 8px;
+}
+
+.franchisee-scorecard-v2__guest-stars {
+  color: #fdc700;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  line-height: 20px;
+  margin-bottom: 4px;
+}
+
+.franchisee-scorecard-v2__guest-subtext {
+  color: #52525c;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 12px;
+  line-height: 16px;
+  margin-top: 8px;
+}
+
+.franchisee-scorecard-v2__benchmark {
+  margin-top: 2.4rem;
+  padding-top: 0.25rem;
+}
+
+.franchisee-scorecard-v2__feature-grid + .franchisee-scorecard-v2__benchmark {
+  margin-top: 2.8rem !important;
+}
+
+.franchisee-scorecard-v2__benchmark-title {
+  color: #d4d4d8;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 1.12rem;
+  letter-spacing: 0.03em;
+  line-height: 1.56rem;
+  margin-bottom: 0.7rem;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__cohort-tabs {
+  align-items: center;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.75rem;
+  margin-bottom: 0.95rem;
+  min-height: 3.5rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 0.5rem;
+  position: relative;
+  scrollbar-width: thin;
+}
+
+.franchisee-scorecard-v2__cohort-btn.btn {
+  background: #18181b;
+  border: 2px solid #27272a;
+  border-radius: 999px;
+  color: #9f9fa9;
+  flex: 0 0 auto;
+  font-family:
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+  font-size: 0.94rem;
+  font-weight: 500;
+  letter-spacing: 0.022em;
+  min-height: 50px;
+  padding: 0.46rem 1.18rem;
+  position: relative;
+  text-transform: none;
+  z-index: 1;
+}
+
+.franchisee-scorecard-v2__cohort-btn.btn:hover,
+.franchisee-scorecard-v2__cohort-btn.btn:focus {
+  background: #1d1d21;
+  border-color: #303035;
+  color: #c7c7d2;
+}
+
+.franchisee-scorecard-v2__cohort-btn.is-active.btn,
+.franchisee-scorecard-v2__cohort-btn.is-active.btn:hover,
+.franchisee-scorecard-v2__cohort-btn.is-active.btn:focus {
+  background: rgba(0, 188, 125, 0.2);
+  border-color: #00bc7d;
+  box-shadow:
+    0 0 20px rgba(16, 185, 129, 0.3),
+    inset 0 0 0 1px rgba(0, 188, 125, 0.14);
+  color: #00d492;
+}
+
+.franchisee-scorecard-v2__benchmark-list {
+  display: grid;
+  gap: 0.78rem;
+}
+
+.franchisee-scorecard-v2__benchmark-row {
+  background: rgba(24, 24, 27, 0.9);
+  border: 1px solid #27272a;
+  border-radius: 10px;
+  min-height: 136px;
+  padding: 0.88rem 0.96rem 0.94rem;
+}
+
+.franchisee-scorecard-v2__benchmark-row-head {
+  align-items: baseline;
+  display: flex;
+  gap: 0.72rem;
+  justify-content: space-between;
+  margin-bottom: 0.44rem;
+}
+
+.franchisee-scorecard-v2__benchmark-row-label {
+  color: #aab7c9;
+  font-size: 0.94rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.franchisee-scorecard-v2__benchmark-row-range {
+  color: #6e8098;
+  font-size: 0.72rem;
+}
+
+.franchisee-scorecard-v2__benchmark-track {
+  border-radius: 10px;
+  height: 78px;
+  margin-top: 0.14rem;
+  overflow: hidden;
+  position: relative;
+}
+
+.franchisee-scorecard-v2__benchmark-track--compact {
+  border-radius: 8px;
+  height: 40px;
+  margin-top: 0;
+}
+
+.franchisee-scorecard-v2__benchmark-track-fill {
+  background: linear-gradient(
+    90deg,
+    rgba(130, 18, 40, 0.98) 0%,
+    rgba(130, 18, 40, 0.98) 2%,
+    rgba(125, 56, 0, 0.95) 42%,
+    rgba(7, 92, 53, 0.92) 98%,
+    rgba(7, 92, 53, 0.92) 100%
+  );
+  border-radius: 10px;
+  bottom: 10px;
+  left: 0;
+  opacity: 1;
+  position: absolute;
+  right: 0;
+  top: 10px;
+}
+
+.franchisee-scorecard-v2__benchmark-track--higher_better
+  .franchisee-scorecard-v2__benchmark-track-fill {
+  background: linear-gradient(
+    90deg,
+    rgba(130, 18, 40, 0.98) 0%,
+    rgba(130, 18, 40, 0.98) 2%,
+    rgba(125, 56, 0, 0.95) 42%,
+    rgba(7, 92, 53, 0.92) 98%,
+    rgba(7, 92, 53, 0.92) 100%
+  );
+}
+
+.franchisee-scorecard-v2__benchmark-track--lower_better
+  .franchisee-scorecard-v2__benchmark-track-fill {
+  background: linear-gradient(
+    90deg,
+    rgba(7, 92, 53, 0.92) 0%,
+    rgba(7, 92, 53, 0.92) 2%,
+    rgba(125, 56, 0, 0.95) 42%,
+    rgba(130, 18, 40, 0.98) 98%,
+    rgba(130, 18, 40, 0.98) 100%
+  );
+}
+
+.franchisee-scorecard-v2__benchmark-track--compact
+  .franchisee-scorecard-v2__benchmark-track-fill {
+  border-radius: 8px;
+  bottom: 7px;
+  top: 7px;
+}
+
+.franchisee-scorecard-v2__benchmark-midline {
+  background: rgba(151, 169, 194, 0.12);
+  bottom: 10px;
+  left: 50%;
+  margin-left: -1px;
+  position: absolute;
+  top: 10px;
+  width: 2px;
+  z-index: 1;
+}
+
+.franchisee-scorecard-v2__benchmark-track--compact
+  .franchisee-scorecard-v2__benchmark-midline {
+  bottom: 6px;
+  top: 6px;
+}
+
+.franchisee-scorecard-v2__benchmark-median {
+  background: #92a1b8;
+  border-radius: 999px;
+  bottom: 7px;
+  margin-left: -1px;
+  position: absolute;
+  top: 7px;
+  width: 2px;
+  z-index: 2;
+}
+
+.franchisee-scorecard-v2__benchmark-track--compact
+  .franchisee-scorecard-v2__benchmark-median {
+  bottom: 6px;
+  top: 6px;
+}
+
+.franchisee-scorecard-v2__benchmark-median-cap {
+  background: #8f9fb6;
+  height: 12px;
+  margin-left: -6px;
+  position: absolute;
+  transform: rotate(45deg);
+  width: 12px;
+  z-index: 3;
+}
+
+.franchisee-scorecard-v2__benchmark-median-cap--top {
+  top: 0;
+}
+
+.franchisee-scorecard-v2__benchmark-median-cap--bottom {
+  bottom: 0;
+}
+
+.franchisee-scorecard-v2__benchmark-marker {
+  --sc-bar-marker-border: #9afad8;
+  --sc-bar-marker-fill: #0ddf99;
+  --sc-bar-marker-glow: rgba(13, 223, 153, 0.32);
+  background: var(--sc-bar-marker-fill);
+  border: 1px solid var(--sc-bar-marker-border);
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.45),
+    0 0 14px var(--sc-bar-marker-glow);
+  height: 20px;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(45deg);
+  width: 20px;
+  z-index: 4;
+}
+
+.franchisee-scorecard-v2__benchmark-marker--positive {
+  --sc-bar-marker-border: #9afad8;
+  --sc-bar-marker-fill: #0ddf99;
+  --sc-bar-marker-glow: rgba(13, 223, 153, 0.32);
+}
+
+.franchisee-scorecard-v2__benchmark-marker--negative {
+  --sc-bar-marker-border: #ffc1d0;
+  --sc-bar-marker-fill: #ff7a95;
+  --sc-bar-marker-glow: rgba(255, 122, 149, 0.28);
+}
+
+.franchisee-scorecard-v2__benchmark-marker--neutral {
+  --sc-bar-marker-border: #bbe6ff;
+  --sc-bar-marker-fill: #6fc6ff;
+  --sc-bar-marker-glow: rgba(111, 198, 255, 0.28);
+}
+
+.franchisee-scorecard-v2__benchmark-marker--muted {
+  --sc-bar-marker-border: #c5cfdd;
+  --sc-bar-marker-fill: #94a3b8;
+  --sc-bar-marker-glow: rgba(148, 163, 184, 0.22);
+}
+
+.franchisee-scorecard-v2__benchmark-marker--compact {
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.42),
+    0 0 12px var(--sc-bar-marker-glow);
+  height: 18px;
+  width: 18px;
+}
+
+.franchisee-scorecard-v2__benchmark-foot {
+  height: 22px;
+  margin-top: 0.26rem;
+  position: relative;
+}
+
+.franchisee-scorecard-v2__benchmark-scale-min,
+.franchisee-scorecard-v2__benchmark-scale-max {
+  color: #6b7c93;
+  font-size: 0.7rem;
+  position: absolute;
+  top: 2px;
+}
+
+.franchisee-scorecard-v2__benchmark-scale-min {
+  left: 0;
+}
+
+.franchisee-scorecard-v2__benchmark-scale-max {
+  right: 0;
+}
+
+.franchisee-scorecard-v2__benchmark-median-label,
+.franchisee-scorecard-v2__benchmark-store-label {
+  font-size: 0.76rem;
+  line-height: 1;
+  position: absolute;
+  top: 1px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.franchisee-scorecard-v2__benchmark-median-label {
+  color: #9baabf;
+}
+
+.franchisee-scorecard-v2__benchmark-store-label {
+  font-weight: 600;
+}
+
 @media (max-width: 991.98px) {
   .franchisee-scorecard-v2__skeleton-metric-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1604,6 +2936,10 @@ html[data-theme-variant="robinhood"] .page {
   }
 
   .franchisee-scorecard-v2__bottom-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .franchisee-scorecard-v2__feature-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -1639,13 +2975,38 @@ html[data-theme-variant="robinhood"] .page {
     flex-direction: column;
   }
 
+  .franchisee-scorecard-v2__header-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .franchisee-scorecard-v2__subtext {
+    margin-left: 0;
+  }
+
+  .franchisee-scorecard-v2__top-tabs {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
   .franchisee-scorecard-v2__period-tabs {
     width: 100%;
   }
 
   .franchisee-scorecard-v2__period-btn.btn {
     flex: 1 1 0;
+    font-size: 0.74rem;
     min-width: 0;
+    min-height: 56px;
+    padding: 0.58rem 0.52rem;
+  }
+
+  .franchisee-scorecard-v2__period-btn-main {
+    font-size: 0.69rem;
+  }
+
+  .franchisee-scorecard-v2__period-btn-sub {
+    font-size: 0.52rem;
   }
 
   .franchisee-scorecard-v2__peer-toggle {
@@ -1660,9 +3021,120 @@ html[data-theme-variant="robinhood"] .page {
     width: 100%;
   }
 
+  .franchisee-scorecard-v2__copilot-tab {
+    font-size: 0.88rem;
+    padding: 0.56rem 0.64rem;
+  }
+
+  .franchisee-scorecard-v2__kpi-grid,
+  .franchisee-scorecard-v2__feature-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .franchisee-scorecard-v2__feature-card {
+    min-height: 0;
+  }
+
+  .franchisee-scorecard-v2__feature-card--guest {
+    min-height: 0;
+  }
+
+  .franchisee-scorecard-v2__catering-shell {
+    gap: 16px;
+    height: auto;
+    min-height: 0;
+    padding: 16px;
+  }
+
+  .franchisee-scorecard-v2__guest-shell {
+    gap: 16px;
+    min-height: 0;
+    padding: 16px;
+  }
+
+  .franchisee-scorecard-v2__guest-layout {
+    column-gap: 14px;
+    row-gap: 14px;
+  }
+
+  .franchisee-scorecard-v2__guest-metric-value {
+    font-size: 30px;
+    line-height: 34px;
+  }
+
+  .franchisee-scorecard-v2__guest-metric-value--red,
+  .franchisee-scorecard-v2__guest-metric-value--cyan {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  .franchisee-scorecard-v2__guest-stars {
+    font-size: 14px;
+    margin-bottom: 3px;
+  }
+
+  .franchisee-scorecard-v2__kpi-card {
+    min-height: 164px;
+  }
+
+  .franchisee-scorecard-v2__kpi-value {
+    font-size: 2rem;
+  }
+
+  .franchisee-scorecard-v2__kpi-label {
+    font-size: 0.66rem;
+    margin-bottom: 0.4rem;
+  }
+
+  .franchisee-scorecard-v2__kpi-meta {
+    margin-top: 0.78rem;
+  }
+
+  .franchisee-scorecard-v2__kpi-chip {
+    padding: 0.28rem 0.48rem;
+  }
+
+  .franchisee-scorecard-v2__kpi-chip-value {
+    font-size: 0.76rem;
+  }
+
+  .franchisee-scorecard-v2__kpi-chip-suffix {
+    font-size: 0.66rem;
+  }
+
+  .franchisee-scorecard-v2__cohort-tabs {
+    gap: 0.5rem;
+  }
+
+  .franchisee-scorecard-v2__cohort-btn.btn {
+    font-size: 0.8rem;
+    min-height: 44px;
+    padding: 0.34rem 0.86rem;
+  }
+
+  .franchisee-scorecard-v2__benchmark-row-range {
+    font-size: 0.54rem;
+  }
+
+  .franchisee-scorecard-v2__benchmark-foot {
+    height: 28px;
+  }
+
+  .franchisee-scorecard-v2__benchmark-median-label,
+  .franchisee-scorecard-v2__benchmark-store-label {
+    font-size: 0.58rem;
+    top: 12px;
+  }
+
+  .franchisee-scorecard-v2__benchmark-scale-min,
+  .franchisee-scorecard-v2__benchmark-scale-max {
+    font-size: 0.56rem;
+    top: 0;
+  }
+
   .franchisee-scorecard-v2__metric-strip {
     column-gap: 0.8rem;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
     padding: 1.05rem 0;
     row-gap: 0.9rem;
   }
@@ -2494,4 +3966,16 @@ html[data-theme-variant="robinhood"] .page {
   .ai-copilot-v2__chip {
     flex-shrink: 0;
   }
+}
+
+/* Daily Sales: keep Momos rating tooltip readable across dark/robinhood modes */
+.daily-sales-momos-tooltip {
+  --bs-tooltip-bg: #0f172a;
+  --bs-tooltip-color: #f8fafc;
+  --bs-tooltip-opacity: 1;
+}
+
+[data-theme-mode="light"] .daily-sales-momos-tooltip {
+  --bs-tooltip-bg: #111827;
+  --bs-tooltip-color: #f9fafb;
 }

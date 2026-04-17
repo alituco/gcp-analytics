@@ -1,5 +1,6 @@
 export type ScorecardPeriod = "WTD" | "PTD" | "QTD" | "YTD";
 export type ScorecardPeerType =
+  | "system_avg"
   | "all_comp"
   | "similar_sqft"
   | "net_sales_quartile"
@@ -59,6 +60,21 @@ export type RustyFranchiseeScorecardResponse = {
     storeId: string;
     storeIdNum: number;
     storeName: string;
+  };
+  guestSatisfaction: {
+    momosScore: number | null;
+    momosScoreMin: number | null;
+    momosScoreMax: number | null;
+    googleReviewsAvg: number | null;
+    negativeMentions: number;
+    surveyResponses: number;
+    reviewPeriodStart: string | null;
+    reviewPeriodEnd: string | null;
+  };
+  cateringOffPremise: {
+    cateringSalesPct: number | null;
+    onlineOrdersPct: number | null;
+    inStoreOrdersPct: number | null;
   };
   overview: FranchiseeScorecardPeriodMetric;
   byPeriod: FranchiseeScorecardPeriodMetric[];
