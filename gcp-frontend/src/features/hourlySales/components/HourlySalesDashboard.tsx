@@ -5,14 +5,13 @@ import { Card, Col, Row } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
 import SpkBreadcrumb from "@/shared/@spk-reusable-components/reusable-uielements/spk-breadcrumb";
-import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
 import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
 import SpkTablescomponent from "@/shared/@spk-reusable-components/reusable-tables/tables-component";
-import SpkFlatpickr from "@/shared/@spk-reusable-components/reusable-plugins/spk-flatpicker";
 
 import { formatLocalYMD } from "@/src/lib/dates/ymd";
 import { money } from "@/src/lib/format/number";
 import { useHourlySales } from "../hooks/useHourlySales";
+import type { HourlyPeriod } from "../api/types";
 
 const Spkapexcharts = dynamic(
   () =>
@@ -20,63 +19,44 @@ const Spkapexcharts = dynamic(
   { ssr: false },
 );
 
-// Default range (user can change it)
-const DEFAULT_END = "2025-09-01";
-const DEFAULT_START = "2025-08-26"; // 7-day window ending at DEFAULT_END
+const PERIOD_OPTIONS: HourlyPeriod[] = ["WTD", "PTD", "QTD", "YTD"];
+
+function defaultAsOfYmd(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return formatLocalYMD(d);
+}
 
 export default function HourlySalesDashboard() {
   const [refreshKey, setRefreshKey] = useState(0);
-
-  const [start, setStart] = useState<string>(DEFAULT_START);
-  const [end, setEnd] = useState<string>(DEFAULT_END);
-
-  const rangeNote = useMemo(() => `Range: ${start} → ${end}`, [start, end]);
+  const [asOf] = useState<string>(defaultAsOfYmd);
+  const [period, setPeriod] = useState<HourlyPeriod>("PTD");
 
   const {
     stores,
-    selectedStore,
     selectedStoreId,
     setSelectedStoreId,
     loading,
     err,
-    cardTotals,
+    dash,
     tableRows,
     days,
-    daysInfo,
   } = useHourlySales({
-    start,
-    end,
+    asOf,
+    period,
     refreshKey,
   });
 
+  const rangeNote = useMemo(() => {
+    const start = dash?.range?.start;
+    const end = dash?.range?.end;
+    if (!start || !end) return `Range: ${asOf} → ${asOf}`;
+    return `Range: ${start} → ${end}`;
+  }, [dash, asOf]);
+
   const rangeSubtitle = useMemo(() => {
-    if (!daysInfo) return `Avg per hour across ${days} day(s)`;
-    if (daysInfo.capped) {
-      return `Showing avg per hour across last ${daysInfo.requestedDays} day(s) (range is ${daysInfo.selectedDays} days; capped at 60)`;
-    }
-    return `Avg per hour across ${daysInfo.selectedDays} day(s)`;
-  }, [days, daysInfo]);
-
-  // Flatpickr range change handler
-  const handleRangeChange = (val: any) => {
-    const d0: Date | null =
-      Array.isArray(val) && val[0] instanceof Date ? val[0] : null;
-    const d1: Date | null =
-      Array.isArray(val) && val[1] instanceof Date ? val[1] : null;
-    if (!d0 || !d1) return;
-
-    const s = formatLocalYMD(d0);
-    const e = formatLocalYMD(d1);
-
-    // Ensure start <= end
-    if (s <= e) {
-      setStart(s);
-      setEnd(e);
-    } else {
-      setStart(e);
-      setEnd(s);
-    }
-  };
+    return `Avg per hour across ${days} day(s) · ${period} vs LY`;
+  }, [days, period]);
 
   /** Chart */
   const chartOptions = useMemo(() => {
@@ -132,38 +112,17 @@ export default function HourlySalesDashboard() {
 
         {/* Controls */}
         <div className="d-flex align-items-center gap-2 flex-wrap">
-          {/* Range picker */}
-          <div className="form-group">
-            <div className="input-group">
-              <div className="input-group-text bg-white border">
-                <i className="ri-calendar-line"></i>
-              </div>
-
-              <SpkFlatpickr
-                key={`${start}:${end}`}
-                inputClass="form-control"
-                options={{
-                  mode: "range",
-                  dateFormat: "Y-m-d",
-                  defaultDate: [start, end],
-                  maxDate: formatLocalYMD(new Date()),
-                  allowInput: true,
-                }}
-                onfunChange={handleRangeChange}
-                placeholder={`${start} to ${end}`}
-              />
-
-              <SpkButton
-                Buttonvariant="light"
-                Customclass="btn btn-light"
-                onClickfunc={() => {
-                  setStart(DEFAULT_START);
-                  setEnd(DEFAULT_END);
-                }}
+          <div className="btn-group" role="group" aria-label="Hourly period">
+            {PERIOD_OPTIONS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                className={`btn ${period === p ? "btn-primary" : "btn-light"}`}
+                onClick={() => setPeriod(p)}
               >
-                Reset
-              </SpkButton>
-            </div>
+                {p}
+              </button>
+            ))}
           </div>
 
           {/* Store selector */}

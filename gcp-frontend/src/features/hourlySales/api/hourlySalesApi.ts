@@ -1,12 +1,20 @@
 import { apiGet } from "@/src/lib/api/client";
-import type { DashboardResponse, DunnStore, StoresResponse } from "./types";
+import type {
+  DashboardResponse,
+  HourlyPeriod,
+  HourlyStore,
+  StoresResponse,
+} from "./types";
 
-export async function fetchStores(): Promise<DunnStore[]> {
-  const payload = await apiGet<StoresResponse>("/api/dunn/stores");
+export async function fetchStores(asOf: string): Promise<HourlyStore[]> {
+  const qs = new URLSearchParams({ asOf });
+  const payload = await apiGet<StoresResponse>(
+    `/api/rusty/stores?${qs.toString()}`,
+  );
 
-  const list: DunnStore[] = payload.stores.map((s) => ({
-    id: s,
-    name: s === "ALL" ? "All Stores" : s,
+  const list: HourlyStore[] = payload.stores.map((s) => ({
+    id: String(s.storeIdNum || s.storeId),
+    name: `${s.storeName} (#${s.storeIdNum || s.storeId})`,
   }));
 
   const hasAll = list.some((x) => x.id === "ALL");
@@ -15,14 +23,14 @@ export async function fetchStores(): Promise<DunnStore[]> {
 
 export async function fetchDashboard(params: {
   store: string;
-  days: number;
+  period: HourlyPeriod;
   asOf: string;
 }): Promise<DashboardResponse> {
   const qs = new URLSearchParams({
     store: params.store,
-    days: String(params.days),
+    period: params.period,
     asOf: params.asOf,
   });
 
-  return apiGet<DashboardResponse>(`/api/dunn/hourly-sales?${qs.toString()}`);
+  return apiGet<DashboardResponse>(`/api/rusty/hourly-sales?${qs.toString()}`);
 }

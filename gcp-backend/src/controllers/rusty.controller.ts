@@ -19,8 +19,10 @@ import {
   getRustySalesChannels,
   getRustyQuartiles,
   getRustySegments,
+  getRustyHourlySales,
   getRustyStores,
 } from "../services/rusty/rusty.service";
+import type { RustyHourlyPeriod } from "../services/rusty/rusty.service";
 import {
   getRustyFranchiseeScorecard,
   type ScorecardPeerType,
@@ -170,6 +172,22 @@ function parseSingleStoreId(raw: unknown): number | null {
   const n = Number.parseInt(String(value ?? "").trim(), 10);
   if (!Number.isFinite(n) || n <= 0) return null;
   return n;
+}
+
+function parseRustyHourlyPeriod(raw: unknown): RustyHourlyPeriod | null {
+  const valueRaw = String(Array.isArray(raw) ? raw[0] : (raw ?? "WTD"))
+    .trim()
+    .toUpperCase();
+  const value = valueRaw === "YD" ? "YTD" : valueRaw;
+  if (
+    value === "WTD" ||
+    value === "PTD" ||
+    value === "QTD" ||
+    value === "YTD"
+  ) {
+    return value;
+  }
+  return null;
 }
 
 function parseScorecardPeriod(raw: unknown): ScorecardPeriod | null {
@@ -728,6 +746,73 @@ export async function listStores(req: Request, res: Response) {
     return res.json({ brand: RUSTY_BRAND_KEY, stores: filteredStores });
   } catch (err) {
     console.error("[rusty/stores]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/hourly-sales
+ *
+ * Query params:
+ *   asOf   (YYYY-MM-DD, required)
+ *   store  ("ALL" or store_id_num, optional default ALL)
+ *   period (WTD|PTD|QTD|YTD, optional default WTD)
+ */
+export async function getHourlySales(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    const rawStore = String(
+      Array.isArray(req.query.store)
+        ? req.query.store[0]
+        : (req.query.store ?? "ALL"),
+    )
+      .trim()
+      .toUpperCase();
+
+    const selectedStoreIdNum =
+      rawStore === "ALL" ? null : parseSingleStoreId(rawStore);
+    if (rawStore !== "ALL" && selectedStoreIdNum === null) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "store must be ALL or a positive integer store id",
+      });
+    }
+    if (
+      selectedStoreIdNum !== null &&
+      !scoped.storeIds.includes(selectedStoreIdNum)
+    ) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: `unauthorized store selection: ${selectedStoreIdNum}`,
+      });
+    }
+
+    const period = parseRustyHourlyPeriod(req.query.period);
+    if (!period) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "period must be one of: WTD, PTD, QTD, YTD",
+      });
+    }
+
+    const payload = await getRustyHourlySales({
+      asOf,
+      period,
+      allowedStoreIdNums: scoped.storeIds,
+      selectedStoreIdNum,
+    });
+
+    return res.json({
+      ...payload,
+      store: selectedStoreIdNum === null ? "ALL" : String(selectedStoreIdNum),
+    });
+  } catch (err) {
+    console.error("[rusty/hourly-sales]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }
