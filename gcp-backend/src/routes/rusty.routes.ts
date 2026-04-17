@@ -3,6 +3,7 @@ import {
   hello,
   getDashboard,
   getKpis,
+  getHourlySales,
   getDailyTrend,
   getTimeHorizons,
   getLeaderboard,
@@ -46,6 +47,7 @@ rustyRoutes.get("/rusty/dashboard", requireAuth, getDashboard);
 
 // Granular endpoints (for partial refreshes when a filter changes)
 rustyRoutes.get("/rusty/kpis", requireAuth, getKpis);
+rustyRoutes.get("/rusty/hourly-sales", requireAuth, getHourlySales);
 rustyRoutes.get("/rusty/daily-trend", requireAuth, getDailyTrend);
 rustyRoutes.get("/rusty/time-horizons", requireAuth, getTimeHorizons);
 rustyRoutes.get("/rusty/leaderboard", requireAuth, getLeaderboard);
