@@ -209,6 +209,7 @@ function benchmarkScale(
   storeOffsetPct: number;
   medianOffsetPct: number;
 } {
+  const EDGE_PADDING_PCT = 10;
   const values = [storeValue, medianValue].filter(
     (value): value is number => value !== null && Number.isFinite(value),
   );
@@ -237,7 +238,7 @@ function benchmarkScale(
   const toOffset = (value: number | null): number => {
     if (value === null || !Number.isFinite(value) || max <= min) return 50;
     const pct = ((value - min) / (max - min)) * 100;
-    return Math.max(2, Math.min(98, pct));
+    return Math.max(EDGE_PADDING_PCT, Math.min(100 - EDGE_PADDING_PCT, pct));
   };
 
   return {

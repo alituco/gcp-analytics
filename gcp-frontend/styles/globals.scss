@@ -2714,12 +2714,15 @@ html[data-theme-variant="robinhood"] .page {
 }
 
 .franchisee-scorecard-v2__benchmark-track {
+  border-radius: 10px;
   height: 78px;
   margin-top: 0.14rem;
+  overflow: hidden;
   position: relative;
 }
 
 .franchisee-scorecard-v2__benchmark-track--compact {
+  border-radius: 8px;
   height: 40px;
   margin-top: 0;
 }
@@ -2728,14 +2731,15 @@ html[data-theme-variant="robinhood"] .page {
   background: linear-gradient(
     90deg,
     rgba(130, 18, 40, 0.98) 0%,
+    rgba(130, 18, 40, 0.98) 2%,
     rgba(125, 56, 0, 0.95) 42%,
+    rgba(7, 92, 53, 0.92) 98%,
     rgba(7, 92, 53, 0.92) 100%
   );
-  border: 1px solid rgba(151, 169, 194, 0.14);
   border-radius: 10px;
   bottom: 10px;
   left: 0;
-  opacity: 0.94;
+  opacity: 1;
   position: absolute;
   right: 0;
   top: 10px;
@@ -2746,7 +2750,9 @@ html[data-theme-variant="robinhood"] .page {
   background: linear-gradient(
     90deg,
     rgba(130, 18, 40, 0.98) 0%,
+    rgba(130, 18, 40, 0.98) 2%,
     rgba(125, 56, 0, 0.95) 42%,
+    rgba(7, 92, 53, 0.92) 98%,
     rgba(7, 92, 53, 0.92) 100%
   );
 }
@@ -2756,7 +2762,9 @@ html[data-theme-variant="robinhood"] .page {
   background: linear-gradient(
     90deg,
     rgba(7, 92, 53, 0.92) 0%,
+    rgba(7, 92, 53, 0.92) 2%,
     rgba(125, 56, 0, 0.95) 42%,
+    rgba(130, 18, 40, 0.98) 98%,
     rgba(130, 18, 40, 0.98) 100%
   );
 }
@@ -2764,8 +2772,8 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__benchmark-track--compact
   .franchisee-scorecard-v2__benchmark-track-fill {
   border-radius: 8px;
-  bottom: 6px;
-  top: 6px;
+  bottom: 7px;
+  top: 7px;
 }
 
 .franchisee-scorecard-v2__benchmark-midline {
@@ -2831,10 +2839,9 @@ html[data-theme-variant="robinhood"] .page {
     0 0 0 1px rgba(15, 23, 42, 0.45),
     0 0 14px var(--sc-bar-marker-glow);
   height: 20px;
-  margin-left: -10px;
   position: absolute;
   top: 50%;
-  transform: translateY(-50%) rotate(45deg);
+  transform: translate(-50%, -50%) rotate(45deg);
   width: 20px;
   z-index: 4;
 }
@@ -2868,7 +2875,6 @@ html[data-theme-variant="robinhood"] .page {
     0 0 0 1px rgba(15, 23, 42, 0.42),
     0 0 12px var(--sc-bar-marker-glow);
   height: 18px;
-  margin-left: -9px;
   width: 18px;
 }
 

@@ -16,7 +16,7 @@ const PEER_TYPE_OPTIONS: Array<{
   value: ScorecardPeerType;
   label: string;
 }> = [
-  { value: "all_comp", label: "All Open Stores" },
+  { value: "all_comp", label: "Comp Stores" },
   { value: "similar_sqft", label: "Similar Square Feet" },
   { value: "net_sales_quartile", label: "Net Sales Quartile" },
   { value: "labor_hours_quartile", label: "Labor Hours Quartile" },
