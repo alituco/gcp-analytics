@@ -446,6 +446,178 @@ ORDER BY store_id_num ASC NULLS LAST, store_id ASC
   }));
 }
 
+type RustyHourlyRow = {
+  hour: number;
+  net_sales: number;
+  orders_count: number;
+};
+
+export type RustyHourlyPeriod = "WTD" | "PTD" | "QTD" | "YTD";
+
+type RustyHourlyTotals = {
+  net_sales: number;
+  orders_count: number;
+};
+
+function hourlyAggSql() {
+  return `
+SELECT
+  h.hour_of_day::int AS hour,
+  COALESCE(SUM(h.net_sales_cents), 0) AS net_sales_cents,
+  COALESCE(SUM(h.check_count), 0)     AS orders_count
+FROM serving.fact_store_hour h
+JOIN public.stores s ON s.id = h.store_id
+WHERE h.brand_key = $1
+  AND h.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+  AND (
+    $5::int IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = $5::int
+    )
+  )
+GROUP BY h.hour_of_day
+ORDER BY h.hour_of_day ASC
+  `.trim();
+}
+
+async function queryHourlyAgg(input: {
+  startDate: string;
+  endDate: string;
+  allowedStoreIdNums: number[];
+  selectedStoreIdNum: number | null;
+}): Promise<{ hourly: RustyHourlyRow[]; totals: RustyHourlyTotals }> {
+  if (input.allowedStoreIdNums.length === 0) {
+    return {
+      hourly: [],
+      totals: { net_sales: 0, orders_count: 0 },
+    };
+  }
+
+  const { rows } = await pool.query(hourlyAggSql(), [
+    BRAND_KEY,
+    input.startDate,
+    input.endDate,
+    storeIdsParam(input.allowedStoreIdNums),
+    input.selectedStoreIdNum,
+  ]);
+
+  const hourly = (rows as Array<Record<string, string | number | null>>).map(
+    (r) => ({
+      hour: num(r.hour),
+      net_sales: c2d(num(r.net_sales_cents)),
+      orders_count: num(r.orders_count),
+    }),
+  );
+
+  const totals = hourly.reduce<RustyHourlyTotals>(
+    (acc, row) => ({
+      net_sales: Math.round((acc.net_sales + row.net_sales) * 100) / 100,
+      orders_count: acc.orders_count + row.orders_count,
+    }),
+    { net_sales: 0, orders_count: 0 },
+  );
+
+  return { hourly, totals };
+}
+
+function startOfWeekMonday(ymd: string): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  const day = d.getUTCDay(); // 0=Sun..6=Sat
+  const daysSinceMonday = (day + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - daysSinceMonday);
+  return toYMD(d);
+}
+
+async function resolveHourlyPeriodWindow(
+  asOf: string,
+  period: RustyHourlyPeriod,
+): Promise<{
+  startDate: string;
+  endDate: string;
+  lyStartDate: string;
+  lyEndDate: string;
+}> {
+  if (period === "WTD") {
+    const startDate = startOfWeekMonday(asOf);
+    const endDate = asOf;
+    return {
+      startDate,
+      endDate,
+      lyStartDate: shiftWeeks(startDate, -52),
+      lyEndDate: shiftWeeks(endDate, -52),
+    };
+  }
+
+  const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
+  if (period === "PTD") {
+    return {
+      startDate: fiscalBounds.ptd.startDate,
+      endDate: fiscalBounds.ptd.endDate,
+      lyStartDate: fiscalBounds.lyPtd.startDate,
+      lyEndDate: fiscalBounds.lyPtd.endDate,
+    };
+  }
+  if (period === "QTD") {
+    return {
+      startDate: fiscalBounds.qtd.startDate,
+      endDate: fiscalBounds.qtd.endDate,
+      lyStartDate: fiscalBounds.lyQtd.startDate,
+      lyEndDate: fiscalBounds.lyQtd.endDate,
+    };
+  }
+  return {
+    startDate: fiscalBounds.ytd.startDate,
+    endDate: fiscalBounds.ytd.endDate,
+    lyStartDate: fiscalBounds.lyYtd.startDate,
+    lyEndDate: fiscalBounds.lyYtd.endDate,
+  };
+}
+
+export async function getRustyHourlySales(input: {
+  asOf: string;
+  period: RustyHourlyPeriod;
+  allowedStoreIdNums: number[];
+  selectedStoreIdNum: number | null;
+}) {
+  const { startDate, endDate, lyStartDate, lyEndDate } =
+    await resolveHourlyPeriodWindow(input.asOf, input.period);
+
+  const [current, lastYear] = await Promise.all([
+    queryHourlyAgg({
+      startDate,
+      endDate,
+      allowedStoreIdNums: input.allowedStoreIdNums,
+      selectedStoreIdNum: input.selectedStoreIdNum,
+    }),
+    queryHourlyAgg({
+      startDate: lyStartDate,
+      endDate: lyEndDate,
+      allowedStoreIdNums: input.allowedStoreIdNums,
+      selectedStoreIdNum: input.selectedStoreIdNum,
+    }),
+  ]);
+
+  const daySpanMs =
+    new Date(`${endDate}T00:00:00Z`).getTime() -
+    new Date(`${startDate}T00:00:00Z`).getTime();
+  const days = Math.max(1, Math.floor(daySpanMs / 86400000) + 1);
+
+  return {
+    brand: BRAND_KEY,
+    range: { period: input.period, start: startDate, end: endDate, days },
+    current,
+    last_year: lastYear,
+  };
+}
+
 // ── internal: KPIs ──────────────────────────────────────────────────────────
 
 async function fetchKpis(
