@@ -1742,7 +1742,8 @@ html[data-theme-variant="robinhood"] .page {
   color: #83ffc0;
 }
 
-.franchisee-scorecard-v2__period-btn.is-active .franchisee-scorecard-v2__period-btn-sub {
+.franchisee-scorecard-v2__period-btn.is-active
+  .franchisee-scorecard-v2__period-btn-sub {
   color: #abffd3;
 }
 
@@ -1942,7 +1943,8 @@ html[data-theme-variant="robinhood"] .page {
   width: 100%;
 }
 
-.franchisee-scorecard-v2__store-row .franchisee-scorecard-v2__store-menu.dropdown-menu {
+.franchisee-scorecard-v2__store-row
+  .franchisee-scorecard-v2__store-menu.dropdown-menu {
   min-width: 100% !important;
   width: 100%;
 }
@@ -2068,8 +2070,8 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__kpi-label {
   color: #71717b;
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 0.75rem;
   letter-spacing: 0.06em;
   margin-bottom: 0.58rem;
@@ -2192,8 +2194,8 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__catering-header-title {
   color: #d4d4d8;
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 14px;
   font-weight: 500;
   letter-spacing: 0.35px;
@@ -2224,8 +2226,8 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__catering-sales-label {
   color: #71717b;
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 12px;
   letter-spacing: 0.04em;
   line-height: 16px;
@@ -2235,8 +2237,8 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__catering-sales-value {
   color: #c27aff;
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 24px;
   font-weight: 400;
   letter-spacing: 0;
@@ -2301,16 +2303,16 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__catering-mix-label {
   color: #9f9fa9;
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 12px;
   line-height: 16px;
 }
 
 .franchisee-scorecard-v2__catering-mix-value {
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 18px;
   font-weight: 400;
   letter-spacing: 0;
@@ -2440,12 +2442,10 @@ html[data-theme-variant="robinhood"] .page {
   transition: box-shadow var(--sc-hover-transition);
 }
 
-.franchisee-scorecard-v2__kpi-card:not(
-    .franchisee-scorecard-v2__card-skeleton
-  ),
+.franchisee-scorecard-v2__kpi-card:not(.franchisee-scorecard-v2__card-skeleton),
 .franchisee-scorecard-v2__feature-card:not(
-    .franchisee-scorecard-v2__card-skeleton
-  ),
+  .franchisee-scorecard-v2__card-skeleton
+),
 .franchisee-scorecard-v2__metric-cell,
 .franchisee-scorecard-v2__insight-card,
 .franchisee-scorecard-v2__benchmark-row {
@@ -2492,8 +2492,8 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__guest-header-title {
   color: #d4d4d8;
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 14px;
   font-weight: 500;
   letter-spacing: 0.025em;
@@ -2519,8 +2519,8 @@ html[data-theme-variant="robinhood"] .page {
   column-gap: 8px;
   display: inline-flex;
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 12px;
   font-weight: 400;
   letter-spacing: 0.02em;
@@ -2538,8 +2538,8 @@ html[data-theme-variant="robinhood"] .page {
 
 .franchisee-scorecard-v2__guest-metric-value {
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 36px;
   font-weight: 400;
   letter-spacing: 0.01em;
@@ -2601,8 +2601,8 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__guest-subtext {
   color: #52525c;
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 12px;
   line-height: 16px;
   margin-top: 8px;
@@ -2620,8 +2620,8 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__benchmark-title {
   color: #d4d4d8;
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 1.12rem;
   letter-spacing: 0.03em;
   line-height: 1.56rem;
@@ -2650,8 +2650,8 @@ html[data-theme-variant="robinhood"] .page {
   color: #9f9fa9;
   flex: 0 0 auto;
   font-family:
-    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
+    "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
   font-size: 0.94rem;
   font-weight: 500;
   letter-spacing: 0.022em;
