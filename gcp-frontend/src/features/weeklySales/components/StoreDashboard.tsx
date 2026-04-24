@@ -1,9 +1,14 @@
-import React, { Fragment, useMemo } from "react";
+import React, { Fragment, useMemo, useState, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { Card, Col, Row, Badge, Button } from "react-bootstrap";
 import Link from "next/link";
 import Seo from "@/shared/layouts-components/seo/seo";
 import type { Store, WeeklyDataPoint } from "../types";
+import {
+  fetchCateringFees,
+  type BackendFeeRow,
+  type CateringDeliveryPin,
+} from "@/src/features/cateringDashboard/api/cateringApi";
 
 const SpkApexcharts = dynamic(
   () =>
@@ -11,8 +16,39 @@ const SpkApexcharts = dynamic(
   { ssr: false },
 );
 
+const WeatherWidget = dynamic(
+  () => import("@/src/features/weather/WeatherWidget"),
+  { ssr: false },
+);
+
+const CateringFeeBreakdown = dynamic(
+  () =>
+    import("@/src/features/cateringDashboard/components/CateringFeeBreakdown"),
+  { ssr: false },
+);
+
+const SalesCashFlowChart = dynamic(() => import("./SalesCashFlowChart"), {
+  ssr: false,
+});
+
+const StoreDeliveryMap = dynamic(() => import("./StoreDeliveryMapInner"), {
+  ssr: false,
+  loading: () => (
+    <div
+      className="d-flex justify-content-center align-items-center"
+      style={{ height: 320, background: "#1a1a1f", borderRadius: 8 }}
+    >
+      <span className="text-muted" style={{ fontSize: "0.8rem" }}>
+        Loading map…
+      </span>
+    </div>
+  ),
+});
+
 interface StoreDashboardProps {
   store: Store;
+  /** Geocoded catering delivery pins for this store's trade area */
+  deliveries?: CateringDeliveryPin[];
 }
 
 function formatCurrency(value: number): string {
@@ -97,16 +133,28 @@ function KPITile({
   );
 }
 
-export default function StoreDashboard({ store }: StoreDashboardProps) {
+export default function StoreDashboard({
+  store,
+  deliveries = [],
+}: StoreDashboardProps) {
+  // Catering fee breakdown
+  const [fees, setFees] = useState<BackendFeeRow[]>([]);
+  useEffect(() => {
+    fetchCateringFees()
+      .then((f) => setFees(f))
+      .catch((err) => console.error("[StoreDashboard] fees:", err));
+  }, []);
+
   // Convert store's weekly history to chart data
   const chartData: WeeklyDataPoint[] = useMemo(() => {
     return store.weeklyHistory.map((h) => ({
       week: h.week,
       weekLabel: h.weekLabel,
       sales: h.sales,
+      grossSales: h.grossSales ?? h.sales,
+      tax: h.tax ?? 0,
       traffic: h.traffic,
       salesGrowthPercent: h.salesGrowthPercent,
-      industryGrowthPercent: h.industryGrowthPercent,
     }));
   }, [store.weeklyHistory]);
 
@@ -314,29 +362,20 @@ export default function StoreDashboard({ store }: StoreDashboardProps) {
   const growthSeries = useMemo(
     () => [
       {
-        name: "Store Growth",
+        name: "Sales Growth",
         data: chartData.map((d) => d.salesGrowthPercent),
-      },
-      {
-        name: "Industry Growth",
-        data: chartData.map((d) => d.industryGrowthPercent),
       },
     ],
     [chartData],
   );
 
-  // Calculate averages
+  // Calculate average sales growth
   const avgSalesGrowth = useMemo(
     () =>
-      chartData.reduce((sum, d) => sum + d.salesGrowthPercent, 0) /
-      chartData.length,
-    [chartData],
-  );
-
-  const avgIndustryGrowth = useMemo(
-    () =>
-      chartData.reduce((sum, d) => sum + d.industryGrowthPercent, 0) /
-      chartData.length,
+      chartData.length > 0
+        ? chartData.reduce((sum, d) => sum + d.salesGrowthPercent, 0) /
+          chartData.length
+        : 0,
     [chartData],
   );
 
@@ -404,8 +443,8 @@ export default function StoreDashboard({ store }: StoreDashboardProps) {
           <KPITile
             title="Avg Sales Growth"
             value={`${avgSalesGrowth.toFixed(1)}%`}
-            changePercent={avgSalesGrowth - avgIndustryGrowth}
-            changeLabel="vs industry"
+            changePercent={avgSalesGrowth}
+            changeLabel="avg over period"
             icon="ri-line-chart-line"
             iconColor="#8b5cf6"
           />
@@ -485,29 +524,20 @@ export default function StoreDashboard({ store }: StoreDashboardProps) {
         </Col>
       </Row>
 
-      {/* Growth Comparison Chart */}
-      <Row>
+      {/* Growth Chart */}
+      <Row className="mb-4">
         <Col xs={12}>
           <Card className="custom-card">
             <Card.Header className="d-flex justify-content-between align-items-center">
               <Card.Title className="mb-0 fs-15">
-                Sales Growth vs Industry
+                Weekly Sales Growth %
               </Card.Title>
-              <div className="d-flex align-items-center gap-3">
-                <div className="d-flex align-items-center gap-2">
-                  <span
-                    className="d-inline-block rounded-circle"
-                    style={{ width: 8, height: 8, backgroundColor: "#10b981" }}
-                  ></span>
-                  <span className="text-muted fs-12">Store Growth</span>
-                </div>
-                <div className="d-flex align-items-center gap-2">
-                  <span
-                    className="d-inline-block rounded-circle"
-                    style={{ width: 8, height: 8, backgroundColor: "#fbbf24" }}
-                  ></span>
-                  <span className="text-muted fs-12">Industry Growth</span>
-                </div>
+              <div className="d-flex align-items-center gap-2">
+                <span
+                  className="d-inline-block rounded-circle"
+                  style={{ width: 8, height: 8, backgroundColor: "#10b981" }}
+                ></span>
+                <span className="text-muted fs-12">Sales Growth</span>
               </div>
             </Card.Header>
             <Card.Body>
@@ -522,6 +552,67 @@ export default function StoreDashboard({ store }: StoreDashboardProps) {
           </Card>
         </Col>
       </Row>
+
+      {/* Sales Cash Flow Chart */}
+      {chartData.length > 0 && (
+        <Row className="mb-4">
+          <Col xs={12}>
+            <SalesCashFlowChart
+              weeklyData={chartData}
+              title={`${store.storeName} — Weekly Cash Flow`}
+            />
+          </Col>
+        </Row>
+      )}
+
+      {/* EzCater Fee Composition */}
+      {fees.length > 0 && (
+        <Row className="mb-4">
+          <Col xs={12}>
+            <CateringFeeBreakdown fees={fees} />
+          </Col>
+        </Row>
+      )}
+
+      {/* Weather + Delivery Map Row */}
+      {store.latitude !== 0 && (
+        <Row className="mb-4">
+          {/* Weather Widget */}
+          <Col xl={4} className="mb-4 mb-xl-0">
+            <WeatherWidget
+              lat={store.latitude}
+              lng={store.longitude}
+              label={`${store.storeName}`}
+            />
+          </Col>
+
+          {/* Delivery Trade-Area Map */}
+          <Col xl={8}>
+            <Card className="custom-card">
+              <Card.Header className="d-flex justify-content-between align-items-center">
+                <Card.Title className="mb-0 fs-15">
+                  <i className="ri-map-pin-range-line me-2 text-warning" />
+                  Catering Delivery Trade Area
+                </Card.Title>
+                <span className="text-muted fs-12">
+                  {deliveries.length > 0
+                    ? `${deliveries.length} delivery customer${deliveries.length !== 1 ? "s" : ""} shown`
+                    : "No delivery data on file"}
+                </span>
+              </Card.Header>
+              <Card.Body className="p-0" style={{ height: 320 }}>
+                <StoreDeliveryMap
+                  storeLat={store.latitude}
+                  storeLng={store.longitude}
+                  storeName={store.storeName}
+                  deliveries={deliveries}
+                  radiusMiles={30}
+                />
+              </Card.Body>
+            </Card>
+          </Col>
+        </Row>
+      )}
     </Fragment>
   );
 }

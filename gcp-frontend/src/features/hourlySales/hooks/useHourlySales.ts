@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 
 import type {
   DashboardResponse,
-  HourlyPeriod,
-  HourlyStore,
+  DunnStore,
   HourlyRow,
   Totals,
 } from "../api/types";
 import { fetchDashboard, fetchStores } from "../api/hourlySalesApi";
 import { num, pct } from "@/src/lib/format/number";
+import { weekdayFromYMD } from "@/src/lib/dates/ymd";
 
 export type CardMode = "week" | "day";
 
@@ -34,31 +34,43 @@ function salesValue(r: HourlyRow) {
 }
 
 export function useHourlySales(params: {
-  asOf: string; // YYYY-MM-DD
-  period: HourlyPeriod;
+  start: string; // YYYY-MM-DD
+  end: string; // YYYY-MM-DD
   refreshKey: number;
 }) {
-  const [stores, setStores] = useState<HourlyStore[]>([]);
+  const [stores, setStores] = useState<DunnStore[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>("ALL");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [dash, setDash] = useState<DashboardResponse | null>(null);
 
-  // load Rusty stores
+  // load stores on mount
   useEffect(() => {
     (async () => {
       try {
         setErr(null);
-        const s = await fetchStores(params.asOf);
+        const s = await fetchStores();
         setStores(s);
-        setSelectedStoreId((prev) =>
-          s.some((row) => row.id === prev) ? prev : (s[0]?.id ?? "ALL"),
-        );
+        setSelectedStoreId((prev) => prev || s[0]?.id || "ALL");
       } catch (e: any) {
         setErr(e?.message ?? "Failed to load stores");
       }
     })();
-  }, [params.asOf]);
+  }, []);
+
+  const daysInfo = useMemo(() => {
+    const s = new Date(`${params.start}T00:00:00Z`).getTime();
+    const e = new Date(`${params.end}T00:00:00Z`).getTime();
+    if (!Number.isFinite(s) || !Number.isFinite(e)) {
+      return { selectedDays: 1, requestedDays: 1, capped: false };
+    }
+    const diffDays = Math.floor((e - s) / 86400000) + 1;
+    const selectedDays = Math.max(1, diffDays);
+    const requestedDays = selectedDays;
+    return { selectedDays, requestedDays, capped: false };
+  }, [params.start, params.end]);
+
+  const days = daysInfo.requestedDays;
 
   // load dashboard when params change
   useEffect(() => {
@@ -68,8 +80,8 @@ export function useHourlySales(params: {
       try {
         const d = await fetchDashboard({
           store: selectedStoreId,
-          period: params.period,
-          asOf: params.asOf,
+          days,
+          asOf: params.end,
         });
         setDash(d);
       } catch (e: any) {
@@ -79,7 +91,7 @@ export function useHourlySales(params: {
         setLoading(false);
       }
     })();
-  }, [selectedStoreId, params.period, params.asOf, params.refreshKey]);
+  }, [selectedStoreId, days, params.end, params.refreshKey]);
 
   const curHourly = useMemo(
     () => (dash?.current?.hourly ?? []) as HourlyRow[],
@@ -99,8 +111,7 @@ export function useHourlySales(params: {
     [stores, selectedStoreId],
   );
 
-  const days = useMemo(() => Math.max(1, dash?.range?.days ?? 1), [dash]);
-  const avgDivisor = useMemo(() => days, [days]);
+  const avgDivisor = useMemo(() => Math.max(1, days), [days]);
 
   const cardTotals = useMemo(() => {
     const curTotals: Partial<Totals> | null = dash?.current?.totals ?? null;
@@ -171,6 +182,7 @@ export function useHourlySales(params: {
     dash,
 
     days,
+    daysInfo,
     curHourly,
     lyHourly,
 

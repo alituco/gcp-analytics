@@ -6,7 +6,6 @@ interface SummaryTileProps {
   value: string;
   changePercent?: number;
   changeLabel?: string;
-  industryChangePercent?: number;
   subtitle?: string;
   icon: React.ReactNode;
   iconBgColor: string;
@@ -17,16 +16,12 @@ export default function SummaryTile({
   value,
   changePercent,
   changeLabel = "vs last week",
-  industryChangePercent,
   subtitle,
   icon,
   iconBgColor,
 }: SummaryTileProps) {
   const isPositive = changePercent !== undefined && changePercent >= 0;
   const showChange = changePercent !== undefined;
-  const isIndustryPositive =
-    industryChangePercent !== undefined && industryChangePercent >= 0;
-  const showIndustry = industryChangePercent !== undefined;
 
   return (
     <Card className="custom-card h-100">
@@ -53,24 +48,6 @@ export default function SummaryTile({
                   </span>
                 </span>
                 <span className="text-muted fs-12">{changeLabel}</span>
-              </div>
-            )}
-            {showIndustry && (
-              <div className="d-flex align-items-center gap-1">
-                <span
-                  className={`d-inline-flex align-items-center ${
-                    isIndustryPositive ? "text-success" : "text-danger"
-                  }`}
-                >
-                  <i
-                    className={`ri-arrow-${isIndustryPositive ? "up" : "down"}-s-line fs-16`}
-                  ></i>
-                  <span className="fw-medium">
-                    {isIndustryPositive ? "+" : ""}
-                    {industryChangePercent.toFixed(1)}%
-                  </span>
-                </span>
-                <span className="text-muted fs-12">vs industry this week</span>
               </div>
             )}
             {subtitle && (

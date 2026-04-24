@@ -24,8 +24,13 @@ const Spkapexcharts = dynamic(
   { ssr: false },
 );
 
-// Default assumption date (but user can change it)
-const DEFAULT_AS_OF = "2025-09-01";
+// Default to yesterday (last full day of data)
+function yesterday(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+const DEFAULT_AS_OF = yesterday();
 
 export default function NetSalesDashboard() {
   const [tableMode, setTableMode] = useState<TableMode>("exact");
@@ -158,7 +163,7 @@ export default function NetSalesDashboard() {
               <SpkButton
                 Buttonvariant="light"
                 Customclass="btn btn-light"
-                onClickfunc={() => setAsOf(DEFAULT_AS_OF)}
+                onClickfunc={() => setAsOf(yesterday())}
               >
                 Reset
               </SpkButton>

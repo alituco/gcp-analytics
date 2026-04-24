@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   fetchRustyFranchiseeScorecard,
@@ -16,14 +16,12 @@ const PEER_TYPE_OPTIONS: Array<{
   value: ScorecardPeerType;
   label: string;
 }> = [
-  { value: "all_comp", label: "Comp Stores" },
+  { value: "all_comp", label: "All Open Comp Stores" },
   { value: "similar_sqft", label: "Similar Square Feet" },
   { value: "net_sales_quartile", label: "Net Sales Quartile" },
   { value: "labor_hours_quartile", label: "Labor Hours Quartile" },
-  { value: "cogs_quartile", label: "COGS (Food + Bev) Peers" },
+  { value: "invoice_quartile", label: "Invoice Spend Peers" },
 ];
-const SCORECARD_AS_OF_TIMEZONE = "America/Los_Angeles";
-const SCORECARD_AS_OF_UNLOCK_HOUR = 9;
 
 function toYMDLocal(d: Date): string {
   const y = d.getFullYear();
@@ -32,55 +30,26 @@ function toYMDLocal(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-function shiftYmdDays(ymd: string, deltaDays: number): string {
-  const [year, month, day] = ymd.split("-").map((v) => Number.parseInt(v, 10));
-  const d = new Date(Date.UTC(year, month - 1, day));
-  d.setUTCDate(d.getUTCDate() + deltaDays);
-  return d.toISOString().slice(0, 10);
-}
-
-function ymdToLocalDate(ymd: string): Date {
-  const [year, month, day] = ymd.split("-").map((v) => Number.parseInt(v, 10));
-  return new Date(year, month - 1, day, 0, 0, 0, 0);
-}
-
-function ymdAndHourInTimezone(
-  timeZone: string,
-  now: Date = new Date(),
-): { ymd: string; hour: number } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hour12: false,
-  }).formatToParts(now);
-
-  const year = parts.find((p) => p.type === "year")?.value;
-  const month = parts.find((p) => p.type === "month")?.value;
-  const day = parts.find((p) => p.type === "day")?.value;
-  const hourRaw = parts.find((p) => p.type === "hour")?.value;
-  const hour = Number.parseInt(hourRaw ?? "", 10);
-
-  if (!year || !month || !day || !Number.isFinite(hour)) {
-    throw new Error(`Failed to derive current date in timezone ${timeZone}`);
-  }
-
-  return { ymd: `${year}-${month}-${day}`, hour };
-}
-
 function defaultAsOfDate(): Date {
-  const nowLocal = ymdAndHourInTimezone(SCORECARD_AS_OF_TIMEZONE);
-  const shiftDays = nowLocal.hour >= SCORECARD_AS_OF_UNLOCK_HOUR ? -1 : -2;
-  return ymdToLocalDate(shiftYmdDays(nowLocal.ymd, shiftDays));
+  const now = new Date();
+  const localMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    0,
+    0,
+    0,
+    0,
+  );
+  localMidnight.setDate(localMidnight.getDate() - 1);
+  return localMidnight;
 }
 
 export function useFranchiseeScorecard() {
   const [selectedDate, setSelectedDate] = useState<Date>(defaultAsOfDate);
   const [selectedPeriod, setSelectedPeriod] = useState<ScorecardPeriod>("PTD");
   const [selectedPeerType, setSelectedPeerType] =
-    useState<ScorecardPeerType>("system_avg");
+    useState<ScorecardPeerType>("all_comp");
   const [storeOptions, setStoreOptions] = useState<StoreOption[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<number | null>(null);
   const [scorecard, setScorecard] =
@@ -88,16 +57,7 @@ export function useFranchiseeScorecard() {
 
   const [loadingStores, setLoadingStores] = useState(true);
   const [loadingScorecard, setLoadingScorecard] = useState(false);
-  const [loadingScorecardMode, setLoadingScorecardMode] = useState<
-    "full" | "benchmark" | "idle"
-  >("idle");
   const [error, setError] = useState<string | null>(null);
-  const previousQueryRef = useRef<{
-    asOf: string;
-    selectedPeriod: ScorecardPeriod;
-    selectedPeerType: ScorecardPeerType;
-    selectedStoreId: number;
-  } | null>(null);
 
   const asOf = useMemo(() => toYMDLocal(selectedDate), [selectedDate]);
 
@@ -133,22 +93,12 @@ export function useFranchiseeScorecard() {
   useEffect(() => {
     if (!selectedStoreId) {
       setScorecard(null);
-      setLoadingScorecardMode("idle");
       return;
     }
 
     let cancelled = false;
     (async () => {
       try {
-        const previousQuery = previousQueryRef.current;
-        const isBenchmarkOnlyRefresh =
-          previousQuery !== null &&
-          previousQuery.asOf === asOf &&
-          previousQuery.selectedPeriod === selectedPeriod &&
-          previousQuery.selectedStoreId === selectedStoreId &&
-          previousQuery.selectedPeerType !== selectedPeerType;
-
-        setLoadingScorecardMode(isBenchmarkOnlyRefresh ? "benchmark" : "full");
         setLoadingScorecard(true);
         setError(null);
         const payload = await fetchRustyFranchiseeScorecard({
@@ -159,22 +109,13 @@ export function useFranchiseeScorecard() {
         });
         if (cancelled) return;
         setScorecard(payload);
-        previousQueryRef.current = {
-          asOf,
-          selectedPeriod,
-          selectedPeerType,
-          selectedStoreId,
-        };
       } catch (err) {
         if (cancelled) return;
         const detail =
           err instanceof Error ? err.message : "Failed to load scorecard";
         setError(detail);
       } finally {
-        if (!cancelled) {
-          setLoadingScorecard(false);
-          setLoadingScorecardMode("idle");
-        }
+        if (!cancelled) setLoadingScorecard(false);
       }
     })();
 
@@ -192,7 +133,6 @@ export function useFranchiseeScorecard() {
     scorecard,
     loadingStores,
     loadingScorecard,
-    loadingScorecardMode,
     error,
     periodOptions: PERIOD_OPTIONS,
     peerTypeOptions: PEER_TYPE_OPTIONS,
