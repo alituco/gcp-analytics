@@ -6,7 +6,6 @@ import storesRoutes from "./stores.routes";
 import storeSiteProfilesRoutes from "./storeSiteProfiles.routes";
 import { rustyRoutes } from "./rusty.routes";
 import { reportRoutes } from "./reports.routes";
-import { cogsRoutes } from "./cogs.routes";
 
 export const routes = Router();
 
@@ -17,4 +16,3 @@ routes.use(storesRoutes);
 routes.use(storeSiteProfilesRoutes);
 routes.use(rustyRoutes);
 routes.use(reportRoutes);
-routes.use(cogsRoutes);

@@ -29,7 +29,6 @@ import {
   type PlumSessionPayload,
 } from "../plum/rustyPlumProxy.service";
 import { runRustyPlumAltametricsDailyFlashReport } from "../plum/rustyPlumAltametricsIngestionTest.service";
-import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 
 const BRAND_KEY = "rusty_taco";
 
@@ -362,13 +361,6 @@ export async function executePlumIngestion(
           runId,
           `Scrape failed: ${combined}`.slice(0, 2000),
         );
-        await sendRustyFailureAlert({
-          source: "plum_ingestion_run_failed",
-          summary: "Sales/labor ingestion failed (primary + fallback scrape)",
-          detail: combined,
-          metadata: { runId, targetBusiDate },
-          dedupeKey: `plum_ingestion_run_failed:${runId}:${targetBusiDate}`,
-        });
         return;
       }
     }
@@ -382,13 +374,6 @@ export async function executePlumIngestion(
         runId,
         `Scrape failed: ${combined}`.slice(0, 2000),
       );
-      await sendRustyFailureAlert({
-        source: "plum_ingestion_run_failed",
-        summary: "Sales/labor ingestion failed (no usable rows)",
-        detail: combined,
-        metadata: { runId, targetBusiDate },
-        dedupeKey: `plum_ingestion_run_failed:${runId}:${targetBusiDate}`,
-      });
       return;
     }
 
@@ -493,18 +478,5 @@ export async function executePlumIngestion(
     }).catch((e) =>
       console.error(`[plum-ingestion] run=${runId} failed to mark failed:`, e),
     );
-    await sendRustyFailureAlert({
-      source: "plum_ingestion_run_failed",
-      summary: "Sales/labor ingestion run failed unexpectedly",
-      detail,
-      metadata: {
-        runId,
-        targetBusiDate,
-        rowsAttempted: counts.rowsAttempted,
-        rowsUpserted: counts.rowsUpserted,
-        rowsFailed: counts.rowsFailed,
-      },
-      dedupeKey: `plum_ingestion_run_failed:${runId}:${targetBusiDate}`,
-    });
   }
 }

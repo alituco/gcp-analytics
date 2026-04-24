@@ -67,18 +67,25 @@ export const MENUITEMS: any = [
         title: "Daily Sales",
       },
       {
-        path: "/app/analytics/ai-copilot",
-        type: "link",
-        active: false,
-        selected: false,
-        title: "AI Copilot",
-      },
-      {
         path: "/app/analytics/weekly-sales",
         type: "link",
         active: false,
         selected: false,
         title: "Weekly Sales",
+      },
+      {
+        path: "/app/analytics/franchisee",
+        type: "link",
+        active: false,
+        selected: false,
+        title: "Franchisee",
+      },
+      {
+        path: "/app/analytics/catering",
+        type: "link",
+        active: false,
+        selected: false,
+        title: "Catering",
       },
       {
         path: "/app/analytics/dashboard-builder",

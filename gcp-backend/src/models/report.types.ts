@@ -6,8 +6,8 @@
 export interface DaySales {
   /** Net sales in dollars */
   sales: number;
-  /** YoY % change vs the same day last year. Null when LY baseline is zero/missing. */
-  vsLY: number | null;
+  /** YoY % change vs the same day last year */
+  vsLY: number;
 }
 
 /** One row in Section 2 (per-store detail) */

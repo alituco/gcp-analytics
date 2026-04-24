@@ -119,11 +119,7 @@ function CustomerServiceRating({
     <OverlayTrigger
       placement="top"
       overlay={
-        <Tooltip
-          id="momos-rating-tooltip"
-          className="daily-sales-momos-tooltip"
-          style={{ whiteSpace: "pre-line" }}
-        >
+        <Tooltip id="momos-rating-tooltip" style={{ whiteSpace: "pre-line" }}>
           {tooltipText}
         </Tooltip>
       }

@@ -23,6 +23,9 @@ export type StoreProfileDraft = {
   seatsInterior: string;
   seatsPatio: string;
   notes: string;
+  tags: string[];
+  royaltyRate: string; // stored as %, e.g. "5.0" means 5%
+  adFundRate: string;
 };
 
 const EMPTY_DRAFT: StoreProfileDraft = {
@@ -36,6 +39,9 @@ const EMPTY_DRAFT: StoreProfileDraft = {
   seatsInterior: "",
   seatsPatio: "",
   notes: "",
+  tags: [],
+  royaltyRate: "",
+  adFundRate: "",
 };
 
 const REAL_ESTATE_OPTIONS = [
@@ -68,6 +74,13 @@ function profileToDraft(profile: StoreSiteProfile | null): StoreProfileDraft {
     seatsInterior: profile.seatsInterior?.toString() ?? "",
     seatsPatio: profile.seatsPatio?.toString() ?? "",
     notes: profile.notes ?? "",
+    tags: profile.tags ?? [],
+    royaltyRate:
+      profile.royaltyRate !== null
+        ? (profile.royaltyRate * 100).toFixed(2)
+        : "",
+    adFundRate:
+      profile.adFundRate !== null ? (profile.adFundRate * 100).toFixed(2) : "",
   };
 }
 
@@ -84,6 +97,14 @@ function normalizeInt(input: string): number | null {
 function normalizeText(input: string): string | null {
   const trimmed = input.trim();
   return trimmed ? trimmed : null;
+}
+
+function normalizeRate(input: string): number | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0 || n > 50) return null;
+  return Math.round((n / 100) * 100000) / 100000; // convert % to decimal
 }
 
 function normalizeBool(input: StoreProfileDraft["hasPatio"]): boolean | null {
@@ -108,6 +129,9 @@ function draftToBody(
     seatsInterior: normalizeInt(draft.seatsInterior),
     seatsPatio: normalizeInt(draft.seatsPatio),
     notes: normalizeText(draft.notes),
+    tags: draft.tags.map((t) => t.trim()).filter(Boolean),
+    royaltyRate: normalizeRate(draft.royaltyRate),
+    adFundRate: normalizeRate(draft.adFundRate),
   };
 }
 
@@ -127,7 +151,10 @@ export function hasProfileData(profile: StoreSiteProfile): boolean {
     profile.hasPatio !== null ||
     profile.seatsInterior !== null ||
     profile.seatsPatio !== null ||
-    profile.notes,
+    profile.notes ||
+    (profile.tags && profile.tags.length > 0) ||
+    profile.royaltyRate !== null ||
+    profile.adFundRate !== null,
   );
 }
 

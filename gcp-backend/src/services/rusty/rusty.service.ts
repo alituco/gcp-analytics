@@ -7,8 +7,6 @@
 import { pool } from "../../config/db";
 import { getCachedDailyTotals } from "../athena/dailyTrendCache";
 import { getMomosRatingsMap } from "../momos/momos.service";
-import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
-import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 
 import type {
   KpiResponse,
@@ -22,7 +20,6 @@ import type {
 } from "../../models/rusty.types";
 
 const BRAND_KEY = "rusty_taco";
-const CORPORATE_STORE_ID = 536;
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -61,39 +58,6 @@ function storeIdsParam(storeIds?: number[]): number[] | null {
   return [...new Set(storeIds.filter((n) => Number.isFinite(n) && n > 0))];
 }
 
-function normalizeStoreIdNum(raw: string | null | undefined): number | null {
-  const text = String(raw ?? "").trim();
-  if (!/^\d+$/.test(text)) return null;
-  const normalized = text.replace(/^0+/, "") || "0";
-  const parsed = Number.parseInt(normalized, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) return null;
-  return parsed;
-}
-
-async function resolveCompScopedStoreIds(
-  storeIds?: number[],
-  opts?: { includeCorporate?: boolean },
-): Promise<number[]> {
-  const includeCorporate = opts?.includeCorporate ?? true;
-  const scopedStoreIds = storeIdsParam(storeIds);
-  const storeMeta = await getBrandStoreMetadata(BRAND_KEY);
-
-  const compEligible = new Set<number>();
-  for (const store of storeMeta) {
-    const sid = normalizeStoreIdNum(store.store_key);
-    if (!sid) continue;
-    if ((includeCorporate && sid === CORPORATE_STORE_ID) || store.comp) {
-      compEligible.add(sid);
-    }
-  }
-
-  if (scopedStoreIds && scopedStoreIds.length > 0) {
-    return scopedStoreIds.filter((sid) => compEligible.has(sid));
-  }
-
-  return [...compEligible].sort((a, b) => a - b);
-}
-
 // ── date math (UTC-safe) ────────────────────────────────────────────────────
 
 function toYMD(d: Date): string {
@@ -111,6 +75,18 @@ function shiftWeeks(ymd: string, n: number): string {
   const d = new Date(ymd + "T00:00:00Z");
   d.setUTCDate(d.getUTCDate() + n * 7);
   return toYMD(d);
+}
+
+/** First day of the month containing `ymd` */
+function monthStart(ymd: string): string {
+  return ymd.slice(0, 8) + "01";
+}
+
+/** First day of the quarter containing `ymd` */
+function quarterStart(ymd: string): string {
+  const m = parseInt(ymd.slice(5, 7), 10);
+  const qm = Math.floor((m - 1) / 3) * 3 + 1;
+  return ymd.slice(0, 5) + String(qm).padStart(2, "0") + "-01";
 }
 
 /** First day of the year containing `ymd` */
@@ -321,18 +297,14 @@ export async function getRustyDashboard(
     chartRange = "1M",
     leaderboardRange = "1M",
   } = opts;
-  const [compStoreIds, compOnlyStoreIds] = await Promise.all([
-    resolveCompScopedStoreIds(storeIds),
-    resolveCompScopedStoreIds(storeIds, { includeCorporate: false }),
-  ]);
 
   // Run all independent queries in parallel
   const [kpis, dailyTrend, timeHorizons, leaderboard, salesChannels] =
     await Promise.all([
-      fetchKpis(asOf, kpiRange, storeIds, compStoreIds),
+      fetchKpis(asOf, kpiRange, storeIds),
       fetchDailyTrend(asOf, chartRange, storeIds),
       fetchTimeHorizons(asOf, storeIds),
-      fetchLeaderboard(asOf, leaderboardRange, storeIds, compOnlyStoreIds),
+      fetchLeaderboard(asOf, leaderboardRange, storeIds),
       fetchSalesChannels(asOf, storeIds),
     ]);
 
@@ -385,10 +357,7 @@ export async function getRustyLeaderboard(
   topPerformers: StorePerformanceResponse[];
   bottomPerformers: StorePerformanceResponse[];
 }> {
-  const compOnlyStoreIds = await resolveCompScopedStoreIds(storeIds, {
-    includeCorporate: false,
-  });
-  const lb = await fetchLeaderboard(asOf, range, storeIds, compOnlyStoreIds);
+  const lb = await fetchLeaderboard(asOf, range, storeIds);
   return { topPerformers: lb.top, bottomPerformers: lb.bottom };
 }
 
@@ -446,203 +415,22 @@ ORDER BY store_id_num ASC NULLS LAST, store_id ASC
   }));
 }
 
-type RustyHourlyRow = {
-  hour: number;
-  net_sales: number;
-  orders_count: number;
-};
-
-export type RustyHourlyPeriod = "WTD" | "PTD" | "QTD" | "YTD";
-
-type RustyHourlyTotals = {
-  net_sales: number;
-  orders_count: number;
-};
-
-function hourlyAggSql() {
-  return `
-SELECT
-  h.hour_of_day::int AS hour,
-  COALESCE(SUM(h.net_sales_cents), 0) AS net_sales_cents,
-  COALESCE(SUM(h.check_count), 0)     AS orders_count
-FROM serving.fact_store_hour h
-JOIN public.stores s ON s.id = h.store_id
-WHERE h.brand_key = $1
-  AND h.business_date BETWEEN $2::date AND $3::date
-  AND (
-    $4::int[] IS NULL
-    OR (
-      s.store_key ~ '^[0-9]+$'
-      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
-    )
-  )
-  AND (
-    $5::int IS NULL
-    OR (
-      s.store_key ~ '^[0-9]+$'
-      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = $5::int
-    )
-  )
-GROUP BY h.hour_of_day
-ORDER BY h.hour_of_day ASC
-  `.trim();
-}
-
-async function queryHourlyAgg(input: {
-  startDate: string;
-  endDate: string;
-  allowedStoreIdNums: number[];
-  selectedStoreIdNum: number | null;
-}): Promise<{ hourly: RustyHourlyRow[]; totals: RustyHourlyTotals }> {
-  if (input.allowedStoreIdNums.length === 0) {
-    return {
-      hourly: [],
-      totals: { net_sales: 0, orders_count: 0 },
-    };
-  }
-
-  const { rows } = await pool.query(hourlyAggSql(), [
-    BRAND_KEY,
-    input.startDate,
-    input.endDate,
-    storeIdsParam(input.allowedStoreIdNums),
-    input.selectedStoreIdNum,
-  ]);
-
-  const hourly = (rows as Array<Record<string, string | number | null>>).map(
-    (r) => ({
-      hour: num(r.hour),
-      net_sales: c2d(num(r.net_sales_cents)),
-      orders_count: num(r.orders_count),
-    }),
-  );
-
-  const totals = hourly.reduce<RustyHourlyTotals>(
-    (acc, row) => ({
-      net_sales: Math.round((acc.net_sales + row.net_sales) * 100) / 100,
-      orders_count: acc.orders_count + row.orders_count,
-    }),
-    { net_sales: 0, orders_count: 0 },
-  );
-
-  return { hourly, totals };
-}
-
-function startOfWeekMonday(ymd: string): string {
-  const d = new Date(`${ymd}T00:00:00Z`);
-  const day = d.getUTCDay(); // 0=Sun..6=Sat
-  const daysSinceMonday = (day + 6) % 7;
-  d.setUTCDate(d.getUTCDate() - daysSinceMonday);
-  return toYMD(d);
-}
-
-async function resolveHourlyPeriodWindow(
-  asOf: string,
-  period: RustyHourlyPeriod,
-): Promise<{
-  startDate: string;
-  endDate: string;
-  lyStartDate: string;
-  lyEndDate: string;
-}> {
-  if (period === "WTD") {
-    const startDate = startOfWeekMonday(asOf);
-    const endDate = asOf;
-    return {
-      startDate,
-      endDate,
-      lyStartDate: shiftWeeks(startDate, -52),
-      lyEndDate: shiftWeeks(endDate, -52),
-    };
-  }
-
-  const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
-  if (period === "PTD") {
-    return {
-      startDate: fiscalBounds.ptd.startDate,
-      endDate: fiscalBounds.ptd.endDate,
-      lyStartDate: fiscalBounds.lyPtd.startDate,
-      lyEndDate: fiscalBounds.lyPtd.endDate,
-    };
-  }
-  if (period === "QTD") {
-    return {
-      startDate: fiscalBounds.qtd.startDate,
-      endDate: fiscalBounds.qtd.endDate,
-      lyStartDate: fiscalBounds.lyQtd.startDate,
-      lyEndDate: fiscalBounds.lyQtd.endDate,
-    };
-  }
-  return {
-    startDate: fiscalBounds.ytd.startDate,
-    endDate: fiscalBounds.ytd.endDate,
-    lyStartDate: fiscalBounds.lyYtd.startDate,
-    lyEndDate: fiscalBounds.lyYtd.endDate,
-  };
-}
-
-export async function getRustyHourlySales(input: {
-  asOf: string;
-  period: RustyHourlyPeriod;
-  allowedStoreIdNums: number[];
-  selectedStoreIdNum: number | null;
-}) {
-  const { startDate, endDate, lyStartDate, lyEndDate } =
-    await resolveHourlyPeriodWindow(input.asOf, input.period);
-
-  const [current, lastYear] = await Promise.all([
-    queryHourlyAgg({
-      startDate,
-      endDate,
-      allowedStoreIdNums: input.allowedStoreIdNums,
-      selectedStoreIdNum: input.selectedStoreIdNum,
-    }),
-    queryHourlyAgg({
-      startDate: lyStartDate,
-      endDate: lyEndDate,
-      allowedStoreIdNums: input.allowedStoreIdNums,
-      selectedStoreIdNum: input.selectedStoreIdNum,
-    }),
-  ]);
-
-  const daySpanMs =
-    new Date(`${endDate}T00:00:00Z`).getTime() -
-    new Date(`${startDate}T00:00:00Z`).getTime();
-  const days = Math.max(1, Math.floor(daySpanMs / 86400000) + 1);
-
-  return {
-    brand: BRAND_KEY,
-    range: { period: input.period, start: startDate, end: endDate, days },
-    current,
-    last_year: lastYear,
-  };
-}
-
 // ── internal: KPIs ──────────────────────────────────────────────────────────
 
 async function fetchKpis(
   asOf: string,
   range: string,
   storeIds?: number[],
-  resolvedCompStoreIds?: number[],
 ): Promise<KpiResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
 
   // Last year equivalent — 52 weeks back so day-of-week aligns
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
-  const compStoreIds =
-    resolvedCompStoreIds ?? (await resolveCompScopedStoreIds(storeIds));
 
-  const [cur, ly, compCur, compLy] = await Promise.all([
+  const [cur, ly] = await Promise.all([
     queryPeriodAgg(startDate, endDate, storeIds),
     queryPeriodAgg(lyStart, lyEnd, storeIds),
-    compStoreIds.length > 0
-      ? queryStorePeriodAgg(startDate, endDate, compStoreIds)
-      : Promise.resolve(null),
-    compStoreIds.length > 0
-      ? queryStorePeriodAgg(lyStart, lyEnd, compStoreIds)
-      : Promise.resolve(null),
   ]);
 
   const netSales = c2d(num(cur.net_sales_cents as string | number | null));
@@ -654,34 +442,9 @@ async function fetchKpis(
   const avgCheck = checkCount > 0 ? netSales / checkCount : 0;
   const lyAvgCheck = lyCheckCount > 0 ? lyNetSales / lyCheckCount : 0;
 
-  const compCurrentByStore = new Map<number, number>();
-  for (const row of compCur ?? []) {
-    const sid = normalizeStoreIdNum(row.store_id as string | null);
-    if (!sid) continue;
-    compCurrentByStore.set(
-      sid,
-      num(row.net_sales_cents as string | number | null),
-    );
-  }
-  const compLyByStore = new Map<number, number>();
-  for (const row of compLy ?? []) {
-    const sid = normalizeStoreIdNum(row.store_id as string | null);
-    if (!sid) continue;
-    compLyByStore.set(sid, num(row.net_sales_cents as string | number | null));
-  }
-  // "Open" follows report semantics: stores present in current-period rows.
-  const openCompStoreIds = [...compCurrentByStore.keys()];
-  const compCurrentCents = openCompStoreIds.reduce(
-    (sum, sid) => sum + (compCurrentByStore.get(sid) ?? 0),
-    0,
-  );
-  const compLyCents = openCompStoreIds.reduce(
-    (sum, sid) => sum + (compLyByStore.get(sid) ?? 0),
-    0,
-  );
-  const compNetSales = c2d(compCurrentCents);
-  const compLyNetSales = c2d(compLyCents);
-  const compSalesPct = pctChange(compNetSales, compLyNetSales);
+  const compSalesPct = pctChange(netSales, lyNetSales);
+  const lyCompSalesPct = 0; // no prior-prior year for now
+
   return [
     {
       label: "Total System Sales",
@@ -705,11 +468,11 @@ async function fetchKpis(
       format: "currency",
     },
     {
-      label: "Comp Sales",
-      value: Math.round(compNetSales * 100) / 100,
-      previousValue: Math.round(compLyNetSales * 100) / 100,
-      changePercent: compSalesPct,
-      format: "currency",
+      label: "Comp Sales %",
+      value: Math.round(compSalesPct * 10) / 10,
+      previousValue: lyCompSalesPct,
+      changePercent: compSalesPct - lyCompSalesPct,
+      format: "percent",
     },
   ];
 }
@@ -750,36 +513,20 @@ async function fetchTimeHorizons(
   asOf: string,
   storeIds?: number[],
 ): Promise<TimeHorizonResponse[]> {
-  const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
   const horizons = [
-    {
-      label: "PTD" as const,
-      startDate: fiscalBounds.ptd.startDate,
-      endDate: fiscalBounds.ptd.endDate,
-      lyStartDate: fiscalBounds.lyPtd.startDate,
-      lyEndDate: fiscalBounds.lyPtd.endDate,
-    },
-    {
-      label: "QTD" as const,
-      startDate: fiscalBounds.qtd.startDate,
-      endDate: fiscalBounds.qtd.endDate,
-      lyStartDate: fiscalBounds.lyQtd.startDate,
-      lyEndDate: fiscalBounds.lyQtd.endDate,
-    },
-    {
-      label: "YTD" as const,
-      startDate: fiscalBounds.ytd.startDate,
-      endDate: fiscalBounds.ytd.endDate,
-      lyStartDate: fiscalBounds.lyYtd.startDate,
-      lyEndDate: fiscalBounds.lyYtd.endDate,
-    },
+    { label: "PTD" as const, startDate: monthStart(asOf), endDate: asOf },
+    { label: "QTD" as const, startDate: quarterStart(asOf), endDate: asOf },
+    { label: "YTD" as const, startDate: yearStart(asOf), endDate: asOf },
   ];
 
   const results = await Promise.all(
     horizons.map(async (h) => {
+      const lyStart = shiftWeeks(h.startDate, -52);
+      const lyEnd = shiftWeeks(h.endDate, -52);
+
       const [cur, ly] = await Promise.all([
         queryPeriodAgg(h.startDate, h.endDate, storeIds),
-        queryPeriodAgg(h.lyStartDate, h.lyEndDate, storeIds),
+        queryPeriodAgg(lyStart, lyEnd, storeIds),
       ]);
 
       const sales = c2d(num(cur.net_sales_cents as string | number | null));
@@ -812,7 +559,6 @@ async function fetchLeaderboard(
   asOf: string,
   range: string,
   storeIds?: number[],
-  resolvedCompStoreIds?: number[],
 ): Promise<{
   top: StorePerformanceResponse[];
   bottom: StorePerformanceResponse[];
@@ -848,13 +594,8 @@ async function fetchLeaderboard(
     };
   });
 
-  const compStoreIds =
-    resolvedCompStoreIds ?? (await resolveCompScopedStoreIds(storeIds));
-  const compStoreIdSet = new Set(compStoreIds);
-
-  // Sort by comp-sales % descending (comp-eligible stores only)
+  // Sort by comp-sales % descending
   const ranked = allStores
-    .filter((s) => compStoreIdSet.has(num(s.storeId)))
     .map((s) => ({
       ...s,
       compPct: pctChange(s.netSalesCur, s.netSalesLy),
@@ -941,46 +682,21 @@ async function fetchSegments(
   asOf: string,
   range: string,
   storeIds?: number[],
-  resolvedCompStoreIds?: number[],
 ): Promise<SegmentResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
-  const baseCompStoreIds =
-    resolvedCompStoreIds ?? (await resolveCompScopedStoreIds(storeIds));
 
-  const compCurStoreRows =
-    baseCompStoreIds.length > 0
-      ? await queryStorePeriodAgg(startDate, endDate, baseCompStoreIds)
-      : [];
-  // "Open" follows report semantics: stores present in current-period rows.
-  const openCompStoreIds = compCurStoreRows
-    .map((row) => normalizeStoreIdNum(row.store_id as string | null))
-    .filter((sid): sid is number => sid !== null);
-
-  const [curRows, compCurRows, compLyRows] = await Promise.all([
+  const [curRows, lyRows] = await Promise.all([
     queryChannelAgg(startDate, endDate, storeIds),
-    openCompStoreIds.length > 0
-      ? queryChannelAgg(startDate, endDate, openCompStoreIds)
-      : Promise.resolve([]),
-    openCompStoreIds.length > 0
-      ? queryChannelAgg(lyStart, lyEnd, openCompStoreIds)
-      : Promise.resolve([]),
+    queryChannelAgg(lyStart, lyEnd, storeIds),
   ]);
 
-  // Build comp-scope lookups by rev center id
-  const compCurMap = new Map<string, number>();
-  for (const r of compCurRows) {
+  // Build LY lookup by rev center id
+  const lyMap = new Map<string, number>();
+  for (const r of lyRows) {
     const revCenterId = normalizedText(r.rev_center_id as string | null);
-    compCurMap.set(
-      revCenterGroupKey(revCenterId),
-      num(r.net_sales_cents as string | number | null),
-    );
-  }
-  const compLyMap = new Map<string, number>();
-  for (const r of compLyRows) {
-    const revCenterId = normalizedText(r.rev_center_id as string | null);
-    compLyMap.set(
+    lyMap.set(
       revCenterGroupKey(revCenterId),
       num(r.net_sales_cents as string | number | null),
     );
@@ -992,10 +708,8 @@ async function fetchSegments(
     const checks = num(r.check_count as string | number | null);
     const sales = c2d(salesCents);
     const avgCheck = checks > 0 ? Math.round((sales / checks) * 100) / 100 : 0;
-    const compCurSalesCents =
-      compCurMap.get(revCenterGroupKey(revCenterId)) ?? 0;
-    const compLySalesCents = compLyMap.get(revCenterGroupKey(revCenterId)) ?? 0;
-    const compSales = pctChange(compCurSalesCents, compLySalesCents);
+    const lySalesCents = lyMap.get(revCenterGroupKey(revCenterId)) ?? 0;
+    const compSales = pctChange(salesCents, lySalesCents);
 
     return {
       segment: revCenterId,

@@ -249,6 +249,7 @@ async function fetchKpis(
   const lyAvgCheck = lyCheckCount > 0 ? lyNetSales / lyCheckCount : 0;
 
   const compSalesPct = pctChange(netSales, lyNetSales);
+  const lyCompSalesPct = 0; // no prior-prior year for now
 
   return [
     {
@@ -273,11 +274,11 @@ async function fetchKpis(
       format: "currency",
     },
     {
-      label: "Comp Sales",
-      value: Math.round(netSales * 100) / 100,
-      previousValue: Math.round(lyNetSales * 100) / 100,
-      changePercent: compSalesPct,
-      format: "currency",
+      label: "Comp Sales %",
+      value: Math.round(compSalesPct * 10) / 10,
+      previousValue: lyCompSalesPct,
+      changePercent: compSalesPct - lyCompSalesPct,
+      format: "percent",
     },
   ];
 }

@@ -46,7 +46,6 @@ export type DbStoreWithSiteProfile = DbStore & {
 export async function getUserAccessibleStores(
   franchiseeId: number,
   brandKey: string,
-  includeInactive = false,
 ): Promise<DbStore[]> {
   const { rows } = await pool.query(
     `
@@ -54,7 +53,7 @@ export async function getUserAccessibleStores(
     FROM stores s
     WHERE s.owner_franchisee_id = $1 
       AND s.brand_key = $2 
-      AND ($3::boolean OR s.is_active = true)
+      AND s.is_active = true
 
     UNION
 
@@ -63,11 +62,11 @@ export async function getUserAccessibleStores(
     JOIN stores s ON s.id = fsa.store_id
     WHERE fsa.franchisee_id = $1
       AND s.brand_key = $2
-      AND ($3::boolean OR s.is_active = true)
+      AND s.is_active = true
       AND (fsa.expires_at IS NULL OR fsa.expires_at > NOW())
     ORDER BY display_name
     `,
-    [franchiseeId, brandKey, includeInactive],
+    [franchiseeId, brandKey],
   );
 
   return rows;
