@@ -1,9 +1,14 @@
 import { useRouter } from "next/router";
-import { useMemo } from "react";
+import { useState, useEffect } from "react";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
-import { allStores } from "@/src/features/weeklySales/data/placeholderData";
+import { fetchStoreWeeklyHistory } from "@/src/lib/api/dunn";
 import StoreDashboard from "@/src/features/weeklySales/components/StoreDashboard";
-import { Card } from "react-bootstrap";
+import type { Store } from "@/src/features/weeklySales/types";
+import {
+  fetchCateringGeocoded,
+  type CateringDeliveryPin,
+} from "@/src/features/cateringDashboard/api/cateringApi";
+import { Card, Spinner } from "react-bootstrap";
 import Link from "next/link";
 
 const StoreDashboardPage = () => {
@@ -11,21 +16,60 @@ const StoreDashboardPage = () => {
   const router = useRouter();
   const { storeId } = router.query;
 
-  const store = useMemo(() => {
-    if (!storeId || typeof storeId !== "string") return null;
-    return allStores.find((s) => s.storeId === storeId);
+  const [store, setStore] = useState<Store | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [deliveries, setDeliveries] = useState<CateringDeliveryPin[]>([]);
+
+  useEffect(() => {
+    if (!storeId || typeof storeId !== "string") return;
+    setLoading(true);
+    setError(null);
+    fetchStoreWeeklyHistory(storeId, 12)
+      .then((resp) => {
+        // DunnWeeklyStore is structurally compatible with Store
+        setStore(resp.store as Store);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Failed to load store");
+      })
+      .finally(() => setLoading(false));
   }, [storeId]);
+
+  // Fetch geocoded delivery pins once (lazy — doesn't block page render)
+  useEffect(() => {
+    fetchCateringGeocoded()
+      .then(setDeliveries)
+      .catch(() => {
+        /* silently degrade — map shows without delivery pins */
+      });
+  }, []);
 
   if (checking) return null;
 
-  if (!store) {
+  if (loading || (!store && !error)) {
+    return (
+      <Card className="custom-card">
+        <Card.Body
+          className="d-flex justify-content-center align-items-center"
+          style={{ minHeight: 300 }}
+        >
+          <Spinner animation="border" variant="primary" />
+        </Card.Body>
+      </Card>
+    );
+  }
+
+  if (error || !store) {
     return (
       <Card className="custom-card">
         <Card.Body className="text-center py-5">
           <i className="ri-store-2-line fs-1 text-muted mb-3 d-block"></i>
-          <h4 className="text-muted mb-3">Store Not Found</h4>
+          <h4 className="text-muted mb-3">
+            {error ? "Error Loading Store" : "Store Not Found"}
+          </h4>
           <p className="text-muted mb-4">
-            The store with ID &quot;{storeId}&quot; could not be found.
+            {error ?? `The store with ID "${storeId}" could not be found.`}
           </p>
           <Link href="/app/analytics/weekly-sales" className="btn btn-primary">
             Back to Weekly Sales
@@ -35,7 +79,7 @@ const StoreDashboardPage = () => {
     );
   }
 
-  return <StoreDashboard store={store} />;
+  return <StoreDashboard store={store} deliveries={deliveries} />;
 };
 
 StoreDashboardPage.layout = "ContentLayout";

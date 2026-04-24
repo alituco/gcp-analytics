@@ -1,10 +1,3 @@
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(
-  /\/+$/,
-  "",
-);
-
-const IS_PROD = process.env.NODE_ENV === "production";
-
 export class ApiError extends Error {
   status: number;
   bodyText?: string;
@@ -17,15 +10,9 @@ export class ApiError extends Error {
   }
 }
 
-export const withBase = (path: string) => {
-  // In production we MUST use same-origin paths (e.g. /api/...) so Next rewrites can proxy
-  // to the backend and cookies remain first-party.
-  //
-  // In development we allow NEXT_PUBLIC_API_BASE_URL to point directly at the backend.
-  if (IS_PROD) return path;
-
-  return API_BASE ? `${API_BASE}${path}` : path;
-};
+// Always use relative /api/* paths so Next.js rewrites proxy to the backend.
+// This avoids CORS entirely and works the same in dev and production.
+export const withBase = (path: string) => path;
 
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(withBase(path), { credentials: "include" });

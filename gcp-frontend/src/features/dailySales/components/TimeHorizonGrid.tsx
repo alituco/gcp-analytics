@@ -42,38 +42,23 @@ export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
           <tbody>
             {data.map((row) => {
               const isLYPositive = row.varianceToLY >= 0;
-              const isIndustryPositive = row.varianceToIndustry >= 0;
               return (
                 <tr key={row.horizon}>
                   <td className="fw-semibold">{row.horizon}</td>
                   <td className="text-end">{formatCurrency(row.sales)}</td>
                   <td className="text-end">{formatNumber(row.trafficCount)}</td>
                   <td className="text-end">
-                    <div className="d-flex flex-column align-items-end">
-                      <div
-                        className={`d-flex align-items-center ${isLYPositive ? "text-success" : "text-danger"}`}
-                      >
-                        <i
-                          className={`ri-arrow-${isLYPositive ? "up" : "down"}-line fs-12 me-1`}
-                        ></i>
-                        <span className="fw-medium fs-12">
-                          {isLYPositive ? "+" : ""}
-                          {row.varianceToLY.toFixed(1)}%
-                        </span>
-                        <span className="text-muted fs-10 ms-1">LY</span>
-                      </div>
-                      <div
-                        className={`d-flex align-items-center mt-1 ${isIndustryPositive ? "text-success" : "text-danger"}`}
-                      >
-                        <i
-                          className={`ri-arrow-${isIndustryPositive ? "up" : "down"}-line fs-12 me-1`}
-                        ></i>
-                        <span className="fw-medium fs-12">
-                          {isIndustryPositive ? "+" : ""}
-                          {row.varianceToIndustry.toFixed(1)}%
-                        </span>
-                        <span className="text-muted fs-10 ms-1">Ind</span>
-                      </div>
+                    <div
+                      className={`d-flex align-items-center justify-content-end ${isLYPositive ? "text-success" : "text-danger"}`}
+                    >
+                      <i
+                        className={`ri-arrow-${isLYPositive ? "up" : "down"}-line fs-12 me-1`}
+                      ></i>
+                      <span className="fw-medium fs-12">
+                        {isLYPositive ? "+" : ""}
+                        {row.varianceToLY.toFixed(1)}%
+                      </span>
+                      <span className="text-muted fs-10 ms-1">vs LY</span>
                     </div>
                   </td>
                 </tr>

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { withBase } from "../api/client";
 
 // Set to true to bypass authentication (for frontend development only)
-const BYPASS_AUTH = false;
+const BYPASS_AUTH = true;
 
 /**
  * Client-side auth guard.

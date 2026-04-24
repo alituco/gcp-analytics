@@ -15,6 +15,8 @@ interface FilterBarProps {
     salesBands: string[];
     geographies: string[];
   };
+  storeOptions: string[];
+  tagOptions: string[];
 }
 
 export default function FilterBar({
@@ -25,6 +27,8 @@ export default function FilterBar({
   onDeleteCustomFilter,
   allStores,
   filterOptions,
+  storeOptions,
+  tagOptions,
 }: FilterBarProps) {
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [customFilterName, setCustomFilterName] = useState("");
@@ -50,6 +54,8 @@ export default function FilterBar({
         franchisee: "All Franchisees",
         salesBand: "All Sales Bands",
         geography: "All Geographies",
+        store: "All Stores",
+        tag: "All Tags",
         customFilterId: filterId,
       });
     } else {
@@ -147,6 +153,40 @@ export default function FilterBar({
             ))}
           </Form.Select>
         </Col>
+
+        <Col xs={12} sm={6} md={4} lg={2}>
+          <Form.Label className="text-muted fs-12 mb-1">Store</Form.Label>
+          <Form.Select
+            size="sm"
+            value={filters.store ?? "All Stores"}
+            onChange={(e) => handleFilterChange("store", e.target.value)}
+            className="filter-select"
+          >
+            {storeOptions.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </Form.Select>
+        </Col>
+
+        {tagOptions.length > 1 && (
+          <Col xs={12} sm={6} md={4} lg={2}>
+            <Form.Label className="text-muted fs-12 mb-1">Tag</Form.Label>
+            <Form.Select
+              size="sm"
+              value={filters.tag ?? "All Tags"}
+              onChange={(e) => handleFilterChange("tag", e.target.value)}
+              className="filter-select"
+            >
+              {tagOptions.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </Form.Select>
+          </Col>
+        )}
 
         <Col xs={12} sm={6} md={4} lg={2}>
           <Form.Label className="text-muted fs-12 mb-1">Custom</Form.Label>

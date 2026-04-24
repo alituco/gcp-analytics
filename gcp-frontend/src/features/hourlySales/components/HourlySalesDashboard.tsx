@@ -20,9 +20,19 @@ const Spkapexcharts = dynamic(
   { ssr: false },
 );
 
-// Default range (user can change it)
-const DEFAULT_END = "2025-09-01";
-const DEFAULT_START = "2025-08-26"; // 7-day window ending at DEFAULT_END
+// Default to last 7 days ending yesterday
+function yesterday(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+function daysAgo(n: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return d.toISOString().slice(0, 10);
+}
+const DEFAULT_END = yesterday();
+const DEFAULT_START = daysAgo(7);
 
 export default function HourlySalesDashboard() {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -157,8 +167,8 @@ export default function HourlySalesDashboard() {
                 Buttonvariant="light"
                 Customclass="btn btn-light"
                 onClickfunc={() => {
-                  setStart(DEFAULT_START);
-                  setEnd(DEFAULT_END);
+                  setStart(daysAgo(7));
+                  setEnd(yesterday());
                 }}
               >
                 Reset

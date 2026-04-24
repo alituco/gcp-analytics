@@ -8,8 +8,8 @@ export type AnalyticsEntry = {
   title: string;
   description?: string;
   href: string;
-  status?: "ready" | "wip";
-  category?: "analytics" | "plum_admin";
+  status?: "ready" | "wip" | "coming_soon";
+  category?: "analytics" | "plum_admin" | "catering" | "intelligence";
   requiredCapability?:
     | "analytics.read"
     | "rusty.plum.admin"
@@ -29,33 +29,36 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
   {
     id: "weekly-sales",
     title: "Weekly Sales Tracker",
-    description: "Multi-unit franchise performance tracking",
+    description:
+      "Multi-unit franchise performance, channel mix, and per-store weekly drill-down",
     href: "/app/analytics/weekly-sales",
-    status: "wip",
+    status: "ready",
     category: "analytics",
   },
   {
     id: "net-sales",
     title: "Net Sales",
-    description: "This week vs same week last year",
+    description:
+      "This week vs same week last year — daily net sales trend with YoY comparison",
     href: "/app/analytics/net-sales",
-    status: "wip",
+    status: "ready",
     category: "analytics",
   },
   {
     id: "hourly-sales",
     title: "Hourly Sales",
-    description: "Sales by hour",
+    description: "Sales and traffic by hour of day, with day-of-week breakdown",
     href: "/app/analytics/hourly-sales",
-    status: "wip",
+    status: "ready",
     category: "analytics",
   },
   {
     id: "annual-sales",
     title: "Annual Sales",
-    description: "Sales by year",
+    description:
+      "Full-year sales, monthly trend, and store rankings with YoY comparison",
     href: "/app/analytics/annual-sales",
-    status: "wip",
+    status: "ready",
     category: "analytics",
   },
   {
@@ -102,6 +105,107 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/franchisee-score-card",
     status: "ready",
     category: "analytics",
+    requiredBrand: "rusty_taco",
+  },
+  {
+    id: "momos",
+    title: "Guest Sentiment & Ops Scorecard",
+    description:
+      "Momos ratings leaderboard, star distribution, CSAT, reply rate, and NPS across all Rusty Taco locations",
+    href: "/app/analytics/momos",
+    status: "ready",
+    category: "analytics",
+    requiredBrand: "rusty_taco",
+  },
+  {
+    id: "leaderboard",
+    title: "Store Leaderboard",
+    description:
+      "Full store rankings by net sales, YoY %, transactions, and avg check",
+    href: "/app/analytics/leaderboard",
+    status: "ready",
+    category: "analytics",
+    requiredBrand: "rusty_taco",
+  },
+
+  // ── Catering ────────────────────────────────────────────────────────────────
+  {
+    id: "catering",
+    title: "Catering Dashboard",
+    description:
+      "EzCater + OLO order flow, fee breakdown, validation, and geocoded delivery map",
+    href: "/app/analytics/catering",
+    status: "ready",
+    category: "catering",
+    requiredBrand: "rusty_taco",
+  },
+  {
+    id: "catering-loyalty",
+    title: "Catering Loyalty & Customer DB",
+    description: "Customer profiles, LTV, churn risk, and retention cohorts",
+    href: "/app/analytics/catering-loyalty",
+    status: "ready",
+    category: "catering",
+    requiredBrand: "rusty_taco",
+  },
+
+  // ── Store Analysis ───────────────────────────────────────────────────────────
+  {
+    id: "store-analysis",
+    title: "Store Browser",
+    description:
+      "Browse all stores, search by name/location, click into a store's weekly dashboard",
+    href: "/app/analytics/store-analysis",
+    status: "ready",
+    category: "analytics",
+    requiredBrand: "rusty_taco",
+  },
+
+  // ── Financials ───────────────────────────────────────────────────────────────
+  {
+    id: "royalty",
+    title: "Royalty & Ad Fund",
+    description:
+      "Per-store royalty and ad fund obligations calculated from net sales, with YoY comparison",
+    href: "/app/analytics/royalty",
+    status: "ready",
+    category: "analytics",
+    requiredBrand: "rusty_taco",
+  },
+
+  // ── OLO ──────────────────────────────────────────────────────────────────────
+  {
+    id: "olo",
+    title: "OLO Order Analytics",
+    description:
+      "Daily order volume, channel mix (direct/DoorDash/Uber), delivery vs pickup, and per-store breakdown",
+    href: "/app/analytics/olo",
+    status: "ready",
+    category: "analytics",
+    requiredBrand: "rusty_taco",
+  },
+
+  // ── Site Intelligence ────────────────────────────────────────────────────────
+  {
+    id: "site-zeus",
+    title: "SiteZeus Site Analytics",
+    description:
+      "Location analytics from SiteZeus: Zeustimate AUV predictions, demographic heatmaps (Age 25–29), and traffic AADT by road",
+    href: "/app/analytics/site-zeus",
+    status: "ready",
+    category: "intelligence",
+    requiredBrand: "rusty_taco",
+  },
+
+  // ── Intelligence ─────────────────────────────────────────────────────────────
+  {
+    id: "intelligence",
+    title: "Intelligence & Decision Making",
+    description:
+      "AI anomaly detection, sales forecasts, and recommended actions",
+    href: "/app/analytics/intelligence",
+    status: "coming_soon",
+    category: "intelligence",
     requiredBrand: "rusty_taco",
   },
 ];
