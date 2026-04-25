@@ -45,9 +45,12 @@ export type CogsReviewCandidate = {
   lastSeenDate: string;
   totalQtySold: number;
   totalNetSalesCents: number;
+  totalRawNetSalesCents: number;
+  totalAttributedNetSalesCents: number;
   rowCount: number;
   distinctButtonCountForItemId: number;
   isZeroSales: boolean;
+  isStandalone: boolean;
 };
 
 export type CogsReviewCandidatesResponse = {
@@ -78,6 +81,9 @@ export type CogsMappedReviewRow = {
   updatedAt: string;
   totalQtySold: number;
   totalNetSalesCents: number;
+  totalRawNetSalesCents: number;
+  totalAttributedNetSalesCents: number;
+  isStandalone: boolean;
 };
 
 export type CogsMappingsListResponse = {
@@ -112,6 +118,76 @@ export type CogsMappingNoteResponse = {
   note: CogsMappingNote | null;
 };
 
+export type CogsAttributionExclusion = {
+  id: number;
+  brandKey: string;
+  sourceSystem: string;
+  itemId: string | null;
+  buttonNameNorm: string;
+  reason: string | null;
+  updatedBy: number | null;
+  updatedAt: string;
+  createdAt: string;
+};
+
+export type CogsAttributionExclusionsResponse = {
+  brand: string;
+  sourceSystem: string;
+  rows: CogsAttributionExclusion[];
+};
+
+export type CogsAttributionExclusionPayload = {
+  sourceSystem?: string;
+  itemId?: string;
+  buttonName: string;
+  reason?: string;
+};
+
+export type CogsAttributionExclusionResponse = {
+  ok: true;
+  exclusion: CogsAttributionExclusion;
+};
+
+export type CogsAttributionExclusionDeleteResponse = {
+  ok: true;
+  deleted: number;
+};
+
+export type CogsComboParent = {
+  id: number;
+  brandKey: string;
+  sourceSystem: string;
+  itemId: string | null;
+  buttonNameNorm: string;
+  reason: string | null;
+  updatedBy: number | null;
+  updatedAt: string;
+  createdAt: string;
+};
+
+export type CogsComboParentsResponse = {
+  brand: string;
+  sourceSystem: string;
+  rows: CogsComboParent[];
+};
+
+export type CogsComboParentPayload = {
+  sourceSystem?: string;
+  itemId?: string;
+  buttonName: string;
+  reason?: string;
+};
+
+export type CogsComboParentResponse = {
+  ok: true;
+  comboParent: CogsComboParent;
+};
+
+export type CogsComboParentDeleteResponse = {
+  ok: true;
+  deleted: number;
+};
+
 export type CogsMappingReceiptExample = {
   receiptKey: string;
   businessDate: string;
@@ -119,6 +195,9 @@ export type CogsMappingReceiptExample = {
   storeName: string | null;
   matchedQty: number;
   matchedNetSalesCents: number;
+  matchedAttributedNetSalesCents: number;
+  matchedComboParentNetSalesCents?: number | null;
+  matchedComboSharePct?: number | null;
   orderType: string | null;
   checkTs: string | null;
 };
@@ -130,6 +209,16 @@ export type CogsMappingReceiptExamplesResponse = {
   endDate: string;
   itemId: string | null;
   buttonNameNorm: string;
+  storeIds: number[];
+  rows: CogsMappingReceiptExample[];
+};
+
+export type CogsComboItemReceiptExamplesResponse = {
+  brand: string;
+  sourceSystem: string;
+  startDate: string;
+  endDate: string;
+  cogsItemId: number;
   storeIds: number[];
   rows: CogsMappingReceiptExample[];
 };
@@ -268,6 +357,11 @@ export type CogsStoreItemRow = {
   cogsItemCategory: string | null;
   qtySold: number;
   salesCents: number;
+  rawNetSalesCents: number;
+  attributedNetSalesCents: number;
+  comboQtySold: number;
+  comboAttributedNetSalesCents: number;
+  comboAvgSalesCents: number | null;
   cogsCents: number;
   foodCostPct: number | null;
   avgSalesCents: number | null;

@@ -7,7 +7,7 @@ import {
 
 const BRAND_KEY = process.env.COGS_BRAND_KEY ?? "rusty_taco";
 const SOURCE_SYSTEM =
-  process.env.COGS_DEFAULT_SOURCE_SYSTEM ?? "plum_items_latest";
+  process.env.COGS_DEFAULT_SOURCE_SYSTEM ?? "plum_items_latest_v2";
 
 function isYmd(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
