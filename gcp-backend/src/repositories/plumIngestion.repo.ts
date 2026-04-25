@@ -578,6 +578,38 @@ export async function listPlumInvoiceIngestionRuns(
   return rows.map(mapInvoiceIngestionRunRow);
 }
 
+export async function failTimedOutPlumInvoiceIngestionRuns(input: {
+  brandKey: string;
+  timeoutMinutes: number;
+}): Promise<number> {
+  const tableExists = await hasPlumInvoiceIngestionRunsTable();
+  if (!tableExists) return 0;
+
+  const safeTimeoutMinutes = Math.max(
+    1,
+    Math.min(24 * 60, Math.trunc(input.timeoutMinutes)),
+  );
+  const timeoutText = `timeout: invoice ingestion exceeded ${safeTimeoutMinutes} minute(s)`;
+
+  const { rows } = await pool.query<{ id: number }>(
+    `
+      UPDATE public.plum_invoice_ingestion_runs
+      SET
+        status = 'failed',
+        finished_at = now(),
+        error_text = COALESCE(NULLIF(error_text, ''), $3)
+      WHERE brand_key = $1
+        AND status IN ('pending', 'running')
+        AND finished_at IS NULL
+        AND COALESCE(started_at, created_at) <= now() - ($2::int * interval '1 minute')
+      RETURNING id
+    `,
+    [input.brandKey, safeTimeoutMinutes, timeoutText],
+  );
+
+  return rows.length;
+}
+
 export async function createPlumIngestionRun(input: {
   brandKey: string;
   triggerType: "manual" | "scheduled";
@@ -1090,6 +1122,25 @@ export type DbPlumDailyLaborRow = {
   scraped_at: Date;
 };
 
+export type DbPlumInvoiceLookupRow = {
+  business_date: string;
+  receive_date: string | null;
+  store_id: number;
+  store_key: string;
+  store_id_num: number | null;
+  store_name: string;
+  invoice_pk: number;
+  invoice_line_pk: number;
+  invoice_num: string | null;
+  sku_number: string | null;
+  supplier_item_name: string | null;
+  category: string | null;
+  invoice_price: string;
+  case_description: string | null;
+  quantity: string;
+  total_price: string;
+};
+
 /**
  * Fetch plum_daily_store_sales rows for a brand, date range, and optional
  * set of store_key numeric IDs (e.g. [536, 3959, …]).
@@ -1189,5 +1240,78 @@ export async function getPlumDailyLaborForDates(
   `;
 
   const { rows } = await pool.query<DbPlumDailyLaborRow>(sql, params);
+  return rows;
+}
+
+export async function getPlumInvoiceItemsForDates(input: {
+  brandKey: string;
+  startDate: string;
+  endDate: string;
+  storeIdNums?: number[];
+  q?: string | null;
+  limit: number;
+}): Promise<DbPlumInvoiceLookupRow[]> {
+  const storeIdNums =
+    input.storeIdNums?.filter((n) => Number.isFinite(n) && n > 0) ?? [];
+  const q = (input.q ?? "").trim() || null;
+
+  const sql = `
+    SELECT
+      i.business_date::text AS business_date,
+      i.receive_date::text AS receive_date,
+      i.store_id,
+      st.store_key,
+      CASE
+        WHEN st.store_key ~ '^[0-9]+$'
+          THEN COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int
+        ELSE NULL
+      END AS store_id_num,
+      COALESCE(NULLIF(st.display_name, ''), st.store_key) AS store_name,
+      i.invoice_pk,
+      i.invoice_line_pk,
+      i.invoice_num,
+      i.sku_number,
+      i.item_name AS supplier_item_name,
+      i.cust_ing_catgry_name AS category,
+      COALESCE(i.ui_item_price, 0)::text AS invoice_price,
+      i.case_description,
+      COALESCE(i.received_qnt, 0)::text AS quantity,
+      COALESCE(i.total_price, 0)::text AS total_price
+    FROM public.plum_daily_store_invoice_items i
+    JOIN public.stores st
+      ON st.id = i.store_id
+    WHERE i.brand_key = $1
+      AND i.business_date >= $2::date
+      AND i.business_date <= $3::date
+      AND i.no_data = false
+      AND (
+        cardinality($4::int[]) = 0
+        OR (
+          st.store_key ~ '^[0-9]+$'
+          AND COALESCE(NULLIF(ltrim(st.store_key, '0'), ''), '0')::int = ANY($4::int[])
+        )
+      )
+      AND (
+        $5::text IS NULL
+        OR COALESCE(i.invoice_num, '') ILIKE ('%' || $5 || '%')
+        OR COALESCE(i.sku_number, '') ILIKE ('%' || $5 || '%')
+        OR COALESCE(i.item_name, '') ILIKE ('%' || $5 || '%')
+        OR COALESCE(i.cust_ing_catgry_name, '') ILIKE ('%' || $5 || '%')
+      )
+    ORDER BY
+      i.business_date DESC,
+      i.invoice_pk DESC,
+      i.invoice_line_pk ASC
+    LIMIT $6
+  `;
+
+  const { rows } = await pool.query<DbPlumInvoiceLookupRow>(sql, [
+    input.brandKey,
+    input.startDate,
+    input.endDate,
+    storeIdNums,
+    q,
+    input.limit,
+  ]);
   return rows;
 }

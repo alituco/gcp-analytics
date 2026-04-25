@@ -1,9 +1,11 @@
 export type ScorecardPeriod = "WTD" | "PTD" | "QTD" | "YTD";
 export type ScorecardPeerType =
+  | "system_avg"
   | "all_comp"
   | "similar_sqft"
   | "net_sales_quartile"
   | "labor_hours_quartile"
+  | "cogs_quartile"
   | "invoice_quartile";
 export type ScorecardStatus =
   | "above_average"
@@ -11,6 +13,13 @@ export type ScorecardStatus =
   | "below_average"
   | "not_comp_or_no_data"
   | "no_ly_baseline";
+
+export type ScorecardMetricRank = {
+  totalRank: number | null;
+  totalCount: number;
+  cohortRank: number | null;
+  cohortCount: number;
+};
 
 export type FranchiseeScorecardPeriodMetric = {
   period: ScorecardPeriod;
@@ -30,6 +39,11 @@ export type FranchiseeScorecardPeriodMetric = {
   peerAvgSqft: number | null;
   storeLaborHours: number | null;
   peerAvgLaborHours: number | null;
+  storeLaborPct: number | null;
+  peerAvgLaborPct: number | null;
+  compRank: ScorecardMetricRank;
+  netSalesRank: ScorecardMetricRank;
+  invoiceSpendRank: ScorecardMetricRank;
   storeInvoiceSpend: number | null;
   storeLyInvoiceSpend: number | null;
   peerAvgInvoiceSpend: number | null;
@@ -46,6 +60,21 @@ export type RustyFranchiseeScorecardResponse = {
     storeId: string;
     storeIdNum: number;
     storeName: string;
+  };
+  guestSatisfaction: {
+    momosScore: number | null;
+    momosScoreMin: number | null;
+    momosScoreMax: number | null;
+    googleReviewsAvg: number | null;
+    negativeMentions: number;
+    surveyResponses: number;
+    reviewPeriodStart: string | null;
+    reviewPeriodEnd: string | null;
+  };
+  cateringOffPremise: {
+    cateringSalesPct: number | null;
+    onlineOrdersPct: number | null;
+    inStoreOrdersPct: number | null;
   };
   overview: FranchiseeScorecardPeriodMetric;
   byPeriod: FranchiseeScorecardPeriodMetric[];

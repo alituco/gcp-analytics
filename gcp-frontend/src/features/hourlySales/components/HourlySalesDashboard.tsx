@@ -5,14 +5,13 @@ import { Card, Col, Row } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
 import SpkBreadcrumb from "@/shared/@spk-reusable-components/reusable-uielements/spk-breadcrumb";
-import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
 import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
 import SpkTablescomponent from "@/shared/@spk-reusable-components/reusable-tables/tables-component";
-import SpkFlatpickr from "@/shared/@spk-reusable-components/reusable-plugins/spk-flatpicker";
 
 import { formatLocalYMD } from "@/src/lib/dates/ymd";
 import { money } from "@/src/lib/format/number";
 import { useHourlySales } from "../hooks/useHourlySales";
+import type { HourlyPeriod } from "../api/types";
 
 const Spkapexcharts = dynamic(
   () =>
@@ -20,73 +19,45 @@ const Spkapexcharts = dynamic(
   { ssr: false },
 );
 
-// Default to last 7 days ending yesterday
-function yesterday(): string {
+const PERIOD_OPTIONS: HourlyPeriod[] = ["WTD", "PTD", "QTD", "YTD"];
+
+function defaultAsOfYmd(): string {
   const d = new Date();
   d.setDate(d.getDate() - 1);
-  return d.toISOString().slice(0, 10);
+  return formatLocalYMD(d);
 }
-function daysAgo(n: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return d.toISOString().slice(0, 10);
-}
-const DEFAULT_END = yesterday();
-const DEFAULT_START = daysAgo(7);
 
 export default function HourlySalesDashboard() {
   const [refreshKey, setRefreshKey] = useState(0);
-
-  const [start, setStart] = useState<string>(DEFAULT_START);
-  const [end, setEnd] = useState<string>(DEFAULT_END);
-
-  const rangeNote = useMemo(() => `Range: ${start} → ${end}`, [start, end]);
+  const [asOf, setAsOf] = useState<string>(defaultAsOfYmd);
+  const [period, setPeriod] = useState<HourlyPeriod>("PTD");
+  const maxAsOf = defaultAsOfYmd();
 
   const {
     stores,
-    selectedStore,
     selectedStoreId,
     setSelectedStoreId,
     loading,
     err,
-    cardTotals,
+    dash,
     tableRows,
     days,
-    daysInfo,
   } = useHourlySales({
-    start,
-    end,
+    asOf,
+    period,
     refreshKey,
   });
 
+  const rangeNote = useMemo(() => {
+    const start = dash?.range?.start;
+    const end = dash?.range?.end;
+    if (!start || !end) return `Range: ${asOf} → ${asOf}`;
+    return `Range: ${start} → ${end}`;
+  }, [dash, asOf]);
+
   const rangeSubtitle = useMemo(() => {
-    if (!daysInfo) return `Avg per hour across ${days} day(s)`;
-    if (daysInfo.capped) {
-      return `Showing avg per hour across last ${daysInfo.requestedDays} day(s) (range is ${daysInfo.selectedDays} days; capped at 60)`;
-    }
-    return `Avg per hour across ${daysInfo.selectedDays} day(s)`;
-  }, [days, daysInfo]);
-
-  // Flatpickr range change handler
-  const handleRangeChange = (val: any) => {
-    const d0: Date | null =
-      Array.isArray(val) && val[0] instanceof Date ? val[0] : null;
-    const d1: Date | null =
-      Array.isArray(val) && val[1] instanceof Date ? val[1] : null;
-    if (!d0 || !d1) return;
-
-    const s = formatLocalYMD(d0);
-    const e = formatLocalYMD(d1);
-
-    // Ensure start <= end
-    if (s <= e) {
-      setStart(s);
-      setEnd(e);
-    } else {
-      setStart(e);
-      setEnd(s);
-    }
-  };
+    return `Avg per hour across ${days} day(s) · ${period} vs LY`;
+  }, [days, period]);
 
   /** Chart */
   const chartOptions = useMemo(() => {
@@ -142,38 +113,42 @@ export default function HourlySalesDashboard() {
 
         {/* Controls */}
         <div className="d-flex align-items-center gap-2 flex-wrap">
-          {/* Range picker */}
-          <div className="form-group">
-            <div className="input-group">
-              <div className="input-group-text bg-white border">
-                <i className="ri-calendar-line"></i>
-              </div>
+          <div className="d-flex align-items-center gap-2">
+            <label className="text-muted fs-12 mb-0" htmlFor="hourly-as-of">
+              As of
+            </label>
+            <input
+              id="hourly-as-of"
+              type="date"
+              className="form-control"
+              value={asOf}
+              max={maxAsOf}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (/^\d{4}-\d{2}-\d{2}$/.test(next)) setAsOf(next);
+              }}
+              style={{ minWidth: 168 }}
+            />
+            <SpkButton
+              Buttonvariant="light"
+              Customclass="btn btn-light"
+              onClickfunc={() => setAsOf(defaultAsOfYmd())}
+            >
+              Reset
+            </SpkButton>
+          </div>
 
-              <SpkFlatpickr
-                key={`${start}:${end}`}
-                inputClass="form-control"
-                options={{
-                  mode: "range",
-                  dateFormat: "Y-m-d",
-                  defaultDate: [start, end],
-                  maxDate: formatLocalYMD(new Date()),
-                  allowInput: true,
-                }}
-                onfunChange={handleRangeChange}
-                placeholder={`${start} to ${end}`}
-              />
-
-              <SpkButton
-                Buttonvariant="light"
-                Customclass="btn btn-light"
-                onClickfunc={() => {
-                  setStart(daysAgo(7));
-                  setEnd(yesterday());
-                }}
+          <div className="btn-group" role="group" aria-label="Hourly period">
+            {PERIOD_OPTIONS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                className={`btn ${period === p ? "btn-primary" : "btn-light"}`}
+                onClick={() => setPeriod(p)}
               >
-                Reset
-              </SpkButton>
-            </div>
+                {p}
+              </button>
+            ))}
           </div>
 
           {/* Store selector */}

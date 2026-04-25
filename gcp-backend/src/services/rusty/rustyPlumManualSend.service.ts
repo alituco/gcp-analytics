@@ -6,6 +6,7 @@ import {
 } from "../../repositories/reportDelivery.repo";
 import { generateDailyFlashPdf } from "../reports/dailyFlash.template";
 import { buildRustyPlumHybridDailyFlashData } from "../reports/rustyPlumDailyFlashHybrid.service";
+import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 
 const BRAND_KEY = "rusty_taco";
 const REPORT_KEY = "plum_daily_sales";
@@ -257,6 +258,19 @@ async function dispatchRustyPlumReportEmail(input: {
       runId,
       status: "failed",
       errorText: message.slice(0, 4000),
+    });
+    await sendRustyFailureAlert({
+      source: "rusty_report_email_failed",
+      summary: "Rusty daily sales report email failed",
+      detail: message,
+      metadata: {
+        runId,
+        triggerType: input.triggerType,
+        asOf: input.asOf,
+        recipientCount: recipients.length,
+        storeCount: effectiveStoreIds.length,
+      },
+      dedupeKey: `rusty_report_email_failed:${runId}:${input.asOf}`,
     });
     throw error;
   }
@@ -604,6 +618,12 @@ export function startRustyPlumScheduler(): void {
     } catch (error) {
       const detail = error instanceof Error ? error.message : "unknown error";
       console.error("[rusty/plum/scheduler] tick failed:", detail);
+      await sendRustyFailureAlert({
+        source: "rusty_report_email_scheduler_tick",
+        summary: "Rusty report scheduler tick failed",
+        detail,
+        dedupeKey: `rusty_report_email_scheduler_tick:${detail}`,
+      });
     } finally {
       schedulerRunning = false;
     }
@@ -621,6 +641,12 @@ export function startRustyPlumScheduler(): void {
     } catch (error) {
       const detail = error instanceof Error ? error.message : "unknown error";
       console.error("[rusty/plum/scheduler] initial tick failed:", detail);
+      await sendRustyFailureAlert({
+        source: "rusty_report_email_scheduler_initial_tick",
+        summary: "Rusty report scheduler initial tick failed",
+        detail,
+        dedupeKey: `rusty_report_email_scheduler_initial_tick:${detail}`,
+      });
     } finally {
       schedulerRunning = false;
     }

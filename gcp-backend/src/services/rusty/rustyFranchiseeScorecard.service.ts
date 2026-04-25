@@ -1,14 +1,17 @@
 import { pool } from "../../config/db";
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
+import { getMomosRatingsMap } from "../momos/momos.service";
 
 const BRAND_KEY = "rusty_taco";
 
 export type ScorecardPeriod = "WTD" | "PTD" | "QTD" | "YTD";
 export type ScorecardPeerType =
+  | "system_avg"
   | "all_comp"
   | "similar_sqft"
   | "net_sales_quartile"
   | "labor_hours_quartile"
+  | "cogs_quartile"
   | "invoice_quartile";
 export type ScorecardStatus =
   | "above_average"
@@ -16,6 +19,13 @@ export type ScorecardStatus =
   | "below_average"
   | "not_comp_or_no_data"
   | "no_ly_baseline";
+
+export type ScorecardMetricRank = {
+  totalRank: number | null;
+  totalCount: number;
+  cohortRank: number | null;
+  cohortCount: number;
+};
 
 type PeriodWindow = {
   period: ScorecardPeriod;
@@ -39,6 +49,11 @@ type PeriodRow = {
   has_ly: boolean;
 };
 
+type ChannelSalesRow = {
+  rev_center_id: string;
+  net_sales_cents: string;
+};
+
 export type FranchiseeScorecardPeriodMetric = {
   period: ScorecardPeriod;
   startDate: string;
@@ -57,6 +72,11 @@ export type FranchiseeScorecardPeriodMetric = {
   peerAvgSqft: number | null;
   storeLaborHours: number | null;
   peerAvgLaborHours: number | null;
+  storeLaborPct: number | null;
+  peerAvgLaborPct: number | null;
+  compRank: ScorecardMetricRank;
+  netSalesRank: ScorecardMetricRank;
+  invoiceSpendRank: ScorecardMetricRank;
   storeInvoiceSpend: number | null;
   storeLyInvoiceSpend: number | null;
   peerAvgInvoiceSpend: number | null;
@@ -74,15 +94,61 @@ export type RustyFranchiseeScorecardResponse = {
     storeIdNum: number;
     storeName: string;
   };
+  guestSatisfaction: {
+    momosScore: number | null;
+    momosScoreMin: number | null;
+    momosScoreMax: number | null;
+    googleReviewsAvg: number | null;
+    negativeMentions: number;
+    surveyResponses: number;
+    reviewPeriodStart: string | null;
+    reviewPeriodEnd: string | null;
+  };
+  cateringOffPremise: {
+    cateringSalesPct: number | null;
+    onlineOrdersPct: number | null;
+    inStoreOrdersPct: number | null;
+  };
   overview: FranchiseeScorecardPeriodMetric;
   byPeriod: FranchiseeScorecardPeriodMetric[];
 };
 
 const PERIODS: ScorecardPeriod[] = ["WTD", "PTD", "QTD", "YTD"];
 const AVERAGE_BAND_PCT_POINTS = 1;
-const MIN_INVOICES_PER_MONTH_FOR_WTD_QUARTILE = 4;
-const MIN_INVOICES_FOR_PTD_QUARTILE = 4;
-const MIN_INVOICES_FOR_QTD_QUARTILE = 8;
+const COGS_FOOD_BEVERAGE_CATEGORIES: string[] = [
+  "ALCOHOL",
+  "BAR MIX",
+  "BEEF",
+  "BEVERAGE",
+  "BOTTLE/CAN BEER",
+  "DAIRY",
+  "DRAFT BEER",
+  "DRY & CANNED GOODS",
+  "OILS",
+  "POULTRY",
+  "PRODUCE",
+  "PORK",
+  "SEAFOOD",
+  "TORTILLA",
+  "WINE",
+];
+
+const CATERING_REV_CENTER_IDS = new Set(["3"]);
+const ONLINE_ORDER_REV_CENTER_IDS = new Set([
+  "777780", // OLO Delivery
+  "777782", // OLO Dispatch
+  "777784", // OLO Pickup
+  "777788", // OLO UberEats Pickup
+  "777789", // OLO Doordash Pickup
+  "777791", // OLO Grubhub Pickup
+  "777794", // OLO PostMates Pickup
+]);
+const IN_STORE_REV_CENTER_IDS = new Set([
+  "1", // Dine-In
+  "2", // TOGO
+  "7", // TOGO (OHIO ONLY)
+  "8", // Fundraising
+]);
 
 function toYMD(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -91,6 +157,12 @@ function toYMD(d: Date): string {
 function shiftWeeks(ymd: string, n: number): string {
   const d = new Date(`${ymd}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n * 7);
+  return toYMD(d);
+}
+
+function shiftDays(ymd: string, n: number): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
   return toYMD(d);
 }
 
@@ -108,6 +180,11 @@ function round1(n: number): number {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+function normalizeRevCenterId(raw: unknown): string {
+  const id = String(raw ?? "").trim();
+  return id === "" ? "Unknown" : id;
 }
 
 function pctOrNull(cur: number, ly: number): number | null {
@@ -142,6 +219,51 @@ function avgOrNullRaw(values: number[]): number | null {
   return sum / values.length;
 }
 
+function rankDescOrNull(input: {
+  selectedStorePk: number;
+  valuesByStorePk: Map<number, number>;
+}): { rank: number | null; count: number } {
+  const ranked = [...input.valuesByStorePk.entries()]
+    .filter(([storePk, value]) => {
+      return Number.isFinite(storePk) && storePk > 0 && Number.isFinite(value);
+    })
+    .map(([storePk, value]) => ({ storePk, value }))
+    .sort((a, b) => {
+      if (b.value !== a.value) return b.value - a.value;
+      return a.storePk - b.storePk;
+    });
+
+  const count = ranked.length;
+  if (count === 0) return { rank: null, count: 0 };
+
+  const idx = ranked.findIndex((row) => row.storePk === input.selectedStorePk);
+  if (idx < 0) return { rank: null, count };
+
+  return { rank: idx + 1, count };
+}
+
+function buildMetricRank(input: {
+  selectedStorePk: number;
+  totalValuesByStorePk: Map<number, number>;
+  cohortValuesByStorePk: Map<number, number>;
+}): ScorecardMetricRank {
+  const total = rankDescOrNull({
+    selectedStorePk: input.selectedStorePk,
+    valuesByStorePk: input.totalValuesByStorePk,
+  });
+  const cohort = rankDescOrNull({
+    selectedStorePk: input.selectedStorePk,
+    valuesByStorePk: input.cohortValuesByStorePk,
+  });
+
+  return {
+    totalRank: total.rank,
+    totalCount: total.count,
+    cohortRank: cohort.rank,
+    cohortCount: cohort.count,
+  };
+}
+
 function centsToDollars(cents: number): number {
   return cents / 100;
 }
@@ -159,42 +281,6 @@ function uniquePositiveInts(values: number[]): number[] {
   return [...new Set(values)]
     .filter((value) => Number.isFinite(value) && value > 0)
     .map((value) => Math.trunc(value));
-}
-
-function monthBucket(ymd: string): string {
-  return ymd.slice(0, 7);
-}
-
-function countMonthsInRangeInclusive(
-  startDate: string,
-  endDate: string,
-): number {
-  if (startDate > endDate) return 0;
-  const buckets = new Set<string>();
-  const cursor = new Date(`${startDate}T00:00:00Z`);
-  const end = new Date(`${endDate}T00:00:00Z`);
-  if (Number.isNaN(cursor.getTime()) || Number.isNaN(end.getTime())) return 0;
-  while (cursor.getTime() <= end.getTime()) {
-    buckets.add(monthBucket(toYMD(cursor)));
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return buckets.size;
-}
-
-function minInvoiceCountForWindow(
-  window: Pick<PeriodWindow, "period" | "startDate" | "endDate">,
-): number {
-  if (window.period === "PTD") return MIN_INVOICES_FOR_PTD_QUARTILE;
-  if (window.period === "QTD") return MIN_INVOICES_FOR_QTD_QUARTILE;
-
-  // Keep current WTD behavior (scaled by crossed months). Apply the same
-  // legacy behavior to YTD unless explicitly overridden.
-  const monthsInWindow = countMonthsInRangeInclusive(
-    window.startDate,
-    window.endDate,
-  );
-  if (monthsInWindow <= 0) return 0;
-  return MIN_INVOICES_PER_MONTH_FOR_WTD_QUARTILE * monthsInWindow;
 }
 
 async function getStoreMeta(storeIdNum: number): Promise<StoreMeta | null> {
@@ -319,19 +405,46 @@ GROUP BY p.store_id
   return out;
 }
 
-async function getInvoiceSpendByStorePks(input: {
+async function getLaborCostByStorePks(input: {
   startDate: string;
   endDate: string;
   storePks: number[];
-  minInvoiceCount: number;
 }): Promise<Map<number, number>> {
   const ids = uniquePositiveInts(input.storePks);
   if (ids.length === 0) return new Map();
 
-  const minInvoiceCount = Math.trunc(input.minInvoiceCount);
-  if (!Number.isFinite(minInvoiceCount) || minInvoiceCount <= 0) {
-    return new Map();
+  const { rows } = await pool.query<{ store_id: number; labor_cost: string }>(
+    `
+SELECT
+  p.store_id,
+  COALESCE(SUM(p.labor_cost), 0)::text AS labor_cost
+FROM public.plum_daily_store_labor p
+WHERE p.brand_key = $1
+  AND p.business_date BETWEEN $2::date AND $3::date
+  AND p.store_id = ANY($4::bigint[])
+GROUP BY p.store_id
+    `,
+    [BRAND_KEY, input.startDate, input.endDate, ids],
+  );
+
+  const out = new Map<number, number>();
+  for (const row of rows) {
+    const storePk = Number(row.store_id);
+    const laborCost = Number(row.labor_cost);
+    if (!Number.isFinite(storePk) || storePk <= 0) continue;
+    if (!Number.isFinite(laborCost)) continue;
+    out.set(storePk, laborCost);
   }
+  return out;
+}
+
+async function getInvoiceSpendByStorePks(input: {
+  startDate: string;
+  endDate: string;
+  storePks: number[];
+}): Promise<Map<number, number>> {
+  const ids = uniquePositiveInts(input.storePks);
+  if (ids.length === 0) return new Map();
 
   const { rows } = await pool.query<{
     store_id: number;
@@ -340,16 +453,22 @@ async function getInvoiceSpendByStorePks(input: {
     `
 SELECT
   i.store_id,
-  COALESCE(SUM(i.dvl_total_amount), 0)::text AS invoice_spend
-FROM public.plum_daily_store_invoices i
+  COALESCE(SUM(i.total_price), 0)::text AS invoice_spend
+FROM public.plum_daily_store_invoice_items i
 WHERE i.brand_key = $1
   AND i.business_date BETWEEN $2::date AND $3::date
   AND i.store_id = ANY($4::bigint[])
   AND COALESCE(i.no_data, false) = false
+  AND UPPER(TRIM(COALESCE(i.cust_ing_catgry_name, ''))) = ANY($5::text[])
 GROUP BY i.store_id
-HAVING COUNT(DISTINCT i.invoice_pk) >= $5::int
     `,
-    [BRAND_KEY, input.startDate, input.endDate, ids, minInvoiceCount],
+    [
+      BRAND_KEY,
+      input.startDate,
+      input.endDate,
+      ids,
+      COGS_FOOD_BEVERAGE_CATEGORIES,
+    ],
   );
 
   const out = new Map<number, number>();
@@ -378,15 +497,22 @@ async function getRawInvoiceSpendByStorePks(input: {
     `
 SELECT
   i.store_id,
-  COALESCE(SUM(i.dvl_total_amount), 0)::text AS invoice_spend
-FROM public.plum_daily_store_invoices i
+  COALESCE(SUM(i.total_price), 0)::text AS invoice_spend
+FROM public.plum_daily_store_invoice_items i
 WHERE i.brand_key = $1
   AND i.business_date BETWEEN $2::date AND $3::date
   AND i.store_id = ANY($4::bigint[])
   AND COALESCE(i.no_data, false) = false
+  AND UPPER(TRIM(COALESCE(i.cust_ing_catgry_name, ''))) = ANY($5::text[])
 GROUP BY i.store_id
     `,
-    [BRAND_KEY, input.startDate, input.endDate, ids],
+    [
+      BRAND_KEY,
+      input.startDate,
+      input.endDate,
+      ids,
+      COGS_FOOD_BEVERAGE_CATEGORIES,
+    ],
   );
 
   const out = new Map<number, number>();
@@ -408,11 +534,6 @@ WITH cur AS (
     d.store_id,
     COALESCE(SUM(d.net_sales_cents), 0)::bigint AS cur_sales
   FROM serving.fact_store_day d
-  JOIN serving.store_comp_day scd
-    ON scd.brand_key = d.brand_key
-   AND scd.store_id = d.store_id
-   AND scd.business_date = d.business_date
-   AND scd.is_comp = true
   WHERE d.brand_key = $1
     AND d.business_date BETWEEN $2::date AND $3::date
   GROUP BY d.store_id
@@ -422,11 +543,6 @@ ly AS (
     d.store_id,
     COALESCE(SUM(d.net_sales_cents), 0)::bigint AS ly_sales
   FROM serving.fact_store_day d
-  JOIN serving.store_comp_day scd
-    ON scd.brand_key = d.brand_key
-   AND scd.store_id = d.store_id
-   AND scd.business_date = d.business_date
-   AND scd.is_comp = true
   WHERE d.brand_key = $1
     AND d.business_date BETWEEN $4::date AND $5::date
   GROUP BY d.store_id
@@ -459,16 +575,51 @@ FULL OUTER JOIN ly
   }));
 }
 
+async function getChannelSalesByRevCenter(input: {
+  startDate: string;
+  endDate: string;
+  storePk: number;
+}): Promise<Map<string, number>> {
+  if (!Number.isFinite(input.storePk) || input.storePk <= 0) {
+    return new Map();
+  }
+
+  const { rows } = await pool.query<ChannelSalesRow>(
+    `
+SELECT
+  COALESCE(NULLIF(d.rev_center_id, ''), 'Unknown') AS rev_center_id,
+  COALESCE(SUM(d.net_sales_cents), 0)::text AS net_sales_cents
+FROM serving.fact_store_day_channel d
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND d.store_id = $4
+GROUP BY 1
+    `,
+    [BRAND_KEY, input.startDate, input.endDate, input.storePk],
+  );
+
+  const out = new Map<string, number>();
+  for (const row of rows) {
+    const revCenterId = normalizeRevCenterId(row.rev_center_id);
+    const cents = Number(row.net_sales_cents);
+    if (!Number.isFinite(cents)) continue;
+    out.set(revCenterId, cents);
+  }
+  return out;
+}
+
 async function resolvePeriodWindows(asOf: string): Promise<PeriodWindow[]> {
   const fiscal = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
-  const wtdStart = startOfWeekMonday(asOf);
+  const currentWeekStart = startOfWeekMonday(asOf);
+  const previousWeekStart = shiftWeeks(currentWeekStart, -1);
+  const previousWeekEnd = shiftDays(currentWeekStart, -1);
   return [
     {
       period: "WTD",
-      startDate: wtdStart,
-      endDate: asOf,
-      lyStartDate: shiftWeeks(wtdStart, -52),
-      lyEndDate: shiftWeeks(asOf, -52),
+      startDate: previousWeekStart,
+      endDate: previousWeekEnd,
+      lyStartDate: shiftWeeks(previousWeekStart, -52),
+      lyEndDate: shiftWeeks(previousWeekEnd, -52),
     },
     {
       period: "PTD",
@@ -579,15 +730,20 @@ function buildPeriodMetric(
   storeSqft: number | null,
   sqftByStorePk: Map<number, number>,
   laborHoursByStorePk: Map<number, number>,
-  invoiceSpendByStorePk: Map<number, number>,
+  laborCostByStorePk: Map<number, number>,
+  invoiceSpendByStorePkCohortScope: Map<number, number>,
+  invoiceSpendByStorePkTotalScope: Map<number, number>,
   selectedStoreInvoiceSpend: number | null,
   selectedStoreLyInvoiceSpend: number | null,
-  peerScopeStorePkSet?: Set<number>,
+  cohortScopeStorePkSet?: Set<number>,
+  totalScopeStorePkSet?: Set<number>,
 ): FranchiseeScorecardPeriodMetric {
+  let peerStoreCount = 0;
   const peerCompPcts: number[] = [];
   const peerNetSalesCurCents: number[] = [];
   const peerSqftValues: number[] = [];
   const peerLaborHoursValues: number[] = [];
+  const peerLaborPctValues: number[] = [];
   const peerInvoiceSpendValues: number[] = [];
   let selectedRow: PeriodRow | null = null;
 
@@ -596,7 +752,7 @@ function buildPeriodMetric(
       selectedRow = row;
     }
 
-    if (peerScopeStorePkSet && !peerScopeStorePkSet.has(row.store_id)) {
+    if (cohortScopeStorePkSet && !cohortScopeStorePkSet.has(row.store_id)) {
       continue;
     }
 
@@ -607,6 +763,7 @@ function buildPeriodMetric(
     }
 
     if (!row.has_cur) continue;
+    peerStoreCount += 1;
     peerNetSalesCurCents.push(row.cur_sales);
     const peerSqft = sqftByStorePk.get(row.store_id);
     if (
@@ -624,7 +781,20 @@ function buildPeriodMetric(
     ) {
       peerLaborHoursValues.push(Number(peerLaborHours));
     }
-    const peerInvoiceSpend = invoiceSpendByStorePk.get(row.store_id);
+    const peerLaborCost = laborCostByStorePk.get(row.store_id);
+    if (
+      peerLaborCost !== undefined &&
+      Number.isFinite(peerLaborCost) &&
+      Number(peerLaborCost) >= 0 &&
+      row.cur_sales > 0
+    ) {
+      const peerLaborPct =
+        (Number(peerLaborCost) / centsToDollars(row.cur_sales)) * 100;
+      if (Number.isFinite(peerLaborPct)) {
+        peerLaborPctValues.push(peerLaborPct);
+      }
+    }
+    const peerInvoiceSpend = invoiceSpendByStorePkCohortScope.get(row.store_id);
     if (
       peerInvoiceSpend !== undefined &&
       Number.isFinite(peerInvoiceSpend) &&
@@ -635,6 +805,20 @@ function buildPeriodMetric(
     const compPct = pctOrNull(row.cur_sales, row.ly_sales);
     if (compPct !== null) {
       peerCompPcts.push(compPct);
+    }
+  }
+
+  // If the selected peer cohort has no valid comp% baselines (e.g. LY sales
+  // missing across the filtered cohort), fall back comp-comparison to the
+  // broader total scope so "vs peers" does not become universally N/A.
+  if (peerCompPcts.length === 0 && totalScopeStorePkSet) {
+    for (const row of rowsInScope(rows, totalScopeStorePkSet)) {
+      if (row.store_id === selectedStorePk) continue;
+      if (!row.has_cur) continue;
+      const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+      if (compPct !== null) {
+        peerCompPcts.push(compPct);
+      }
     }
   }
 
@@ -661,6 +845,7 @@ function buildPeriodMetric(
   const peerAvgLaborHoursRaw = avgOrNullRaw(peerLaborHoursValues);
   const peerAvgLaborHours =
     peerAvgLaborHoursRaw === null ? null : round2(peerAvgLaborHoursRaw);
+  const peerAvgLaborPct = avgOrNull(peerLaborPctValues);
   const peerAvgInvoiceSpendRaw = avgOrNullRaw(peerInvoiceSpendValues);
   const peerAvgInvoiceSpend =
     peerAvgInvoiceSpendRaw === null ? null : round2(peerAvgInvoiceSpendRaw);
@@ -679,6 +864,19 @@ function buildPeriodMetric(
     Number(storeLaborHoursRaw) >= 0
       ? round2(Number(storeLaborHoursRaw))
       : null;
+  const storeLaborCostRaw = laborCostByStorePk.get(selectedStorePk);
+  const storeLaborPct =
+    selectedRow &&
+    selectedRow.has_cur &&
+    selectedRow.cur_sales > 0 &&
+    storeLaborCostRaw !== undefined &&
+    Number.isFinite(storeLaborCostRaw) &&
+    Number(storeLaborCostRaw) >= 0
+      ? round1(
+          (Number(storeLaborCostRaw) / centsToDollars(selectedRow.cur_sales)) *
+            100,
+        )
+      : null;
   const storeInvoiceSpend =
     selectedStoreInvoiceSpend !== null &&
     Number.isFinite(selectedStoreInvoiceSpend) &&
@@ -696,6 +894,48 @@ function buildPeriodMetric(
       ? round1(storeCompPct - peerAvgCompPct)
       : null;
 
+  const totalScopedRows = rowsInScope(rows, totalScopeStorePkSet);
+  const cohortScopedRows = rowsInScope(rows, cohortScopeStorePkSet);
+
+  const compPctByStorePkTotalScope = new Map<number, number>();
+  const compPctByStorePkCohortScope = new Map<number, number>();
+  const netSalesByStorePkTotalScope = new Map<number, number>();
+  const netSalesByStorePkCohortScope = new Map<number, number>();
+
+  for (const row of totalScopedRows) {
+    if (!row.has_cur) continue;
+    netSalesByStorePkTotalScope.set(row.store_id, row.cur_sales);
+    const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+    if (compPct !== null) {
+      compPctByStorePkTotalScope.set(row.store_id, compPct);
+    }
+  }
+
+  for (const row of cohortScopedRows) {
+    if (!row.has_cur) continue;
+    netSalesByStorePkCohortScope.set(row.store_id, row.cur_sales);
+    const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+    if (compPct !== null) {
+      compPctByStorePkCohortScope.set(row.store_id, compPct);
+    }
+  }
+
+  const compRank = buildMetricRank({
+    selectedStorePk,
+    totalValuesByStorePk: compPctByStorePkTotalScope,
+    cohortValuesByStorePk: compPctByStorePkCohortScope,
+  });
+  const netSalesRank = buildMetricRank({
+    selectedStorePk,
+    totalValuesByStorePk: netSalesByStorePkTotalScope,
+    cohortValuesByStorePk: netSalesByStorePkCohortScope,
+  });
+  const invoiceSpendRank = buildMetricRank({
+    selectedStorePk,
+    totalValuesByStorePk: invoiceSpendByStorePkTotalScope,
+    cohortValuesByStorePk: invoiceSpendByStorePkCohortScope,
+  });
+
   if (storeCompPct !== null) {
     status = classifyPerformance(deltaPctPoints);
   }
@@ -710,7 +950,7 @@ function buildPeriodMetric(
     peerAvgCompPct,
     deltaPctPoints,
     percentile: percentileOrNull(storeCompPct, peerCompPcts),
-    peerStoreCount: peerCompPcts.length,
+    peerStoreCount,
     storeNetSales,
     storeLyNetSales,
     peerAvgNetSales,
@@ -718,6 +958,11 @@ function buildPeriodMetric(
     peerAvgSqft,
     storeLaborHours,
     peerAvgLaborHours,
+    storeLaborPct,
+    peerAvgLaborPct,
+    compRank,
+    netSalesRank,
+    invoiceSpendRank,
     storeInvoiceSpend,
     storeLyInvoiceSpend,
     peerAvgInvoiceSpend,
@@ -754,7 +999,13 @@ export async function getRustyFranchiseeScorecard(input: {
 
   let effectivePeerScopeStorePkSet = peerScopeStorePkSet;
 
-  if (peerType !== "all_comp") {
+  if (peerType === "system_avg") {
+    // System average = all Rusty stores that have data in the selected window,
+    // regardless of comp flag/open status.
+    effectivePeerScopeStorePkSet = undefined;
+  }
+
+  if (peerType !== "all_comp" && peerType !== "system_avg") {
     const selectedPeriodIndex = windows.findIndex(
       (window) => window.period === input.selectedPeriod,
     );
@@ -793,17 +1044,39 @@ export async function getRustyFranchiseeScorecard(input: {
         valuesByStorePk: laborHoursByStorePk,
         selectedStorePk: storeMeta.storePk,
       });
-    } else {
+    } else if (
+      peerType === "cogs_quartile" ||
+      peerType === "invoice_quartile"
+    ) {
       const invoiceSpendByStorePk = await getInvoiceSpendByStorePks({
         startDate: selectedWindow.startDate,
         endDate: selectedWindow.endDate,
         storePks: compEligibleStorePks,
-        minInvoiceCount: minInvoiceCountForWindow(selectedWindow),
       });
+      // Include comp-eligible stores with no invoice rows as zero spend so
+      // quartile assignment does not collapse to tiny cohorts.
+      for (const storePk of compEligibleStorePks) {
+        if (!invoiceSpendByStorePk.has(storePk)) {
+          invoiceSpendByStorePk.set(storePk, 0);
+        }
+      }
       effectivePeerScopeStorePkSet = cohortFromSelectedQuartile({
         valuesByStorePk: invoiceSpendByStorePk,
         selectedStorePk: storeMeta.storePk,
       });
+    } else {
+      effectivePeerScopeStorePkSet = new Set();
+    }
+
+    // Guardrail: if a cohort filter resolves to an empty/invalid group,
+    // gracefully fall back to the full open-comp scope instead of returning
+    // all peer metrics as N/A.
+    if (
+      !effectivePeerScopeStorePkSet ||
+      effectivePeerScopeStorePkSet.size < 2 ||
+      !effectivePeerScopeStorePkSet.has(storeMeta.storePk)
+    ) {
+      effectivePeerScopeStorePkSet = peerScopeStorePkSet;
     }
   }
 
@@ -840,6 +1113,25 @@ export async function getRustyFranchiseeScorecard(input: {
     }),
   );
 
+  const laborCostByPeriod = await Promise.all(
+    windows.map((window, idx) => {
+      const rows = rowsByPeriod[idx] ?? [];
+      const scopedStorePks = rowsInScope(
+        rows,
+        effectivePeerScopeStorePkSet,
+      ).map((row) => row.store_id);
+      const storePks = uniquePositiveInts([
+        storeMeta.storePk,
+        ...scopedStorePks,
+      ]);
+      return getLaborCostByStorePks({
+        startDate: window.startDate,
+        endDate: window.endDate,
+        storePks,
+      });
+    }),
+  );
+
   const invoiceSpendByPeriod = await Promise.all(
     windows.map((window, idx) => {
       const rows = rowsByPeriod[idx] ?? [];
@@ -855,7 +1147,26 @@ export async function getRustyFranchiseeScorecard(input: {
         startDate: window.startDate,
         endDate: window.endDate,
         storePks,
-        minInvoiceCount: minInvoiceCountForWindow(window),
+      });
+    }),
+  );
+
+  const invoiceSpendByPeriodTotalScope = await Promise.all(
+    windows.map((window, idx) => {
+      const rows = rowsByPeriod[idx] ?? [];
+      const totalScopeStorePkSet =
+        peerType === "system_avg" ? undefined : peerScopeStorePkSet;
+      const scopedStorePks = rowsInScope(rows, totalScopeStorePkSet).map(
+        (row) => row.store_id,
+      );
+      const storePks = uniquePositiveInts([
+        storeMeta.storePk,
+        ...scopedStorePks,
+      ]);
+      return getInvoiceSpendByStorePks({
+        startDate: window.startDate,
+        endDate: window.endDate,
+        storePks,
       });
     }),
   );
@@ -888,16 +1199,60 @@ export async function getRustyFranchiseeScorecard(input: {
       storeSqft,
       sqftByStorePk,
       laborHoursByPeriod[idx] ?? new Map(),
+      laborCostByPeriod[idx] ?? new Map(),
       invoiceSpendByPeriod[idx] ?? new Map(),
+      invoiceSpendByPeriodTotalScope[idx] ?? new Map(),
       selectedStoreInvoiceSpendByPeriod[idx]?.get(storeMeta.storePk) ?? null,
       selectedStoreLyInvoiceSpendByPeriod[idx]?.get(storeMeta.storePk) ?? null,
       effectivePeerScopeStorePkSet,
+      peerType === "system_avg" ? undefined : peerScopeStorePkSet,
     ),
   );
 
   const overview =
     byPeriod.find((metric) => metric.period === input.selectedPeriod) ??
     byPeriod[0];
+
+  const momosRatings = await getMomosRatingsMap();
+  const momosStore = momosRatings.get(input.selectedStoreIdNum);
+  const negativeMentions =
+    (momosStore?.oneStarCount ?? 0) +
+    (momosStore?.twoStarCount ?? 0) +
+    (momosStore?.threeStarCount ?? 0);
+  const channelSalesByRevCenter = await getChannelSalesByRevCenter({
+    startDate: selectedWindow.startDate,
+    endDate: selectedWindow.endDate,
+    storePk: storeMeta.storePk,
+  });
+  let totalSalesCents = 0;
+  let cateringSalesCents = 0;
+  let onlineSalesCents = 0;
+  let inStoreSalesCents = 0;
+  for (const [revCenterId, cents] of channelSalesByRevCenter.entries()) {
+    totalSalesCents += cents;
+    if (CATERING_REV_CENTER_IDS.has(revCenterId)) {
+      cateringSalesCents += cents;
+    }
+    if (ONLINE_ORDER_REV_CENTER_IDS.has(revCenterId)) {
+      onlineSalesCents += cents;
+    }
+    if (IN_STORE_REV_CENTER_IDS.has(revCenterId)) {
+      inStoreSalesCents += cents;
+    }
+  }
+  const cateringSalesPct =
+    totalSalesCents > 0
+      ? round1((cateringSalesCents / totalSalesCents) * 100)
+      : null;
+  const onlineMixBaseCents = onlineSalesCents + inStoreSalesCents;
+  const onlineOrdersPct =
+    onlineMixBaseCents > 0
+      ? round1((onlineSalesCents / onlineMixBaseCents) * 100)
+      : null;
+  const inStoreOrdersPct =
+    onlineMixBaseCents > 0
+      ? round1((inStoreSalesCents / onlineMixBaseCents) * 100)
+      : null;
 
   return {
     brand: "rusty_taco",
@@ -909,6 +1264,21 @@ export async function getRustyFranchiseeScorecard(input: {
       storeId: storeMeta.storeId,
       storeIdNum: input.selectedStoreIdNum,
       storeName: storeMeta.storeName,
+    },
+    guestSatisfaction: {
+      momosScore: momosStore?.momosScoreRawLocation ?? null,
+      momosScoreMin: momosStore?.momosScoreMinLocation ?? null,
+      momosScoreMax: momosStore?.momosScoreMaxLocation ?? null,
+      googleReviewsAvg: momosStore?.avgRating ?? null,
+      negativeMentions,
+      surveyResponses: momosStore?.reviewCount ?? 0,
+      reviewPeriodStart: momosStore?.periodStart ?? null,
+      reviewPeriodEnd: momosStore?.periodEnd ?? null,
+    },
+    cateringOffPremise: {
+      cateringSalesPct,
+      onlineOrdersPct,
+      inStoreOrdersPct,
     },
     overview,
     byPeriod,

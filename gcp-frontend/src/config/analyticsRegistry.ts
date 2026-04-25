@@ -113,6 +113,12 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description:
       "Momos ratings leaderboard, star distribution, CSAT, reply rate, and NPS across all Rusty Taco locations",
     href: "/app/analytics/momos",
+  },
+  {
+    id: "ai-copilot",
+    title: "AI Copilot",
+    description: "Ask questions across sales, labor, invoices, and COGS",
+    href: "/app/analytics/ai-copilot",
     status: "ready",
     category: "analytics",
     requiredBrand: "rusty_taco",

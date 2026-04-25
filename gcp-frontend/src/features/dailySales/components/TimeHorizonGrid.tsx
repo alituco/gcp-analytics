@@ -36,7 +36,7 @@ export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
               <th className="text-muted fw-medium">Period</th>
               <th className="text-muted fw-medium text-end">Sales $</th>
               <th className="text-muted fw-medium text-end">Traffic</th>
-              <th className="text-muted fw-medium text-end">Variance</th>
+              <th className="text-muted fw-medium text-end">Variance vs LY</th>
             </tr>
           </thead>
           <tbody>

@@ -3,6 +3,7 @@ import {
   hello,
   getDashboard,
   getKpis,
+  getHourlySales,
   getDailyTrend,
   getTimeHorizons,
   getLeaderboard,
@@ -27,6 +28,13 @@ import {
   runPlumDailyFlashReport,
   runPlumDailyFlashPdf,
 } from "../controllers/rusty.controller";
+import {
+  getRustyCopilotSessionById,
+  getRustyCopilotScopedStores,
+  getRustyCopilotSessions,
+  patchRustyCopilotSession,
+  postRustyCopilotQuery,
+} from "../controllers/rustyCopilot.controller";
 import { requireAuth } from "../middleware/requireAuth";
 
 export const rustyRoutes = Router();
@@ -39,6 +47,7 @@ rustyRoutes.get("/rusty/dashboard", requireAuth, getDashboard);
 
 // Granular endpoints (for partial refreshes when a filter changes)
 rustyRoutes.get("/rusty/kpis", requireAuth, getKpis);
+rustyRoutes.get("/rusty/hourly-sales", requireAuth, getHourlySales);
 rustyRoutes.get("/rusty/daily-trend", requireAuth, getDailyTrend);
 rustyRoutes.get("/rusty/time-horizons", requireAuth, getTimeHorizons);
 rustyRoutes.get("/rusty/leaderboard", requireAuth, getLeaderboard);
@@ -108,3 +117,26 @@ rustyRoutes.post(
   runPlumDailyFlashPdf,
 );
 rustyRoutes.post("/rusty/plum/manual-send", requireAuth, sendPlumManualReport);
+
+// AI Copilot
+rustyRoutes.post("/rusty/copilot/query", requireAuth, postRustyCopilotQuery);
+rustyRoutes.get(
+  "/rusty/copilot/scoped-stores",
+  requireAuth,
+  getRustyCopilotScopedStores,
+);
+rustyRoutes.get(
+  "/rusty/copilot/sessions",
+  requireAuth,
+  getRustyCopilotSessions,
+);
+rustyRoutes.get(
+  "/rusty/copilot/sessions/:sessionId",
+  requireAuth,
+  getRustyCopilotSessionById,
+);
+rustyRoutes.patch(
+  "/rusty/copilot/sessions/:sessionId",
+  requireAuth,
+  patchRustyCopilotSession,
+);

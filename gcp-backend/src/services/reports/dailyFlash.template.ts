@@ -309,13 +309,11 @@ function drawMetricCells(
       x += DAY_SALES_W;
 
       // % vs LY
-      doc
-        .fillColor(cell.vsLY >= 0 ? POSITIVE_COLOR : NEGATIVE_COLOR)
-        .text(fmtPct(cell.vsLY), x + 1, textY, {
-          width: DAY_PCT_W - 2,
-          align: "right",
-          lineBreak: false,
-        });
+      doc.fillColor(pctColor(cell.vsLY)).text(fmtPct(cell.vsLY), x + 1, textY, {
+        width: DAY_PCT_W - 2,
+        align: "right",
+        lineBreak: false,
+      });
       x += DAY_PCT_W;
     }
   }
@@ -329,13 +327,11 @@ function drawMetricCells(
     });
     x += PERIOD_SALES_W;
 
-    doc
-      .fillColor(cell.vsLY >= 0 ? POSITIVE_COLOR : NEGATIVE_COLOR)
-      .text(fmtPct(cell.vsLY), x + 1, textY, {
-        width: PERIOD_PCT_W - 2,
-        align: "right",
-        lineBreak: false,
-      });
+    doc.fillColor(pctColor(cell.vsLY)).text(fmtPct(cell.vsLY), x + 1, textY, {
+      width: PERIOD_PCT_W - 2,
+      align: "right",
+      lineBreak: false,
+    });
     x += PERIOD_PCT_W;
   }
 }
@@ -453,10 +449,28 @@ function fmtDollar(v: number): string {
   );
 }
 
-function fmtPct(v: number): string {
+function pctColor(v: number | null): string {
+  if (v === null) return "#1a1a1a";
+  return v >= 0 ? POSITIVE_COLOR : NEGATIVE_COLOR;
+}
+
+function fmtPct(v: number | null): string {
+  if (v === null) return "";
   if (v === 0) return "—";
   const sign = v > 0 ? "+" : "";
-  return `${sign}${v.toFixed(1)}%`;
+  const abs = Math.abs(v);
+
+  // Default to 1 decimal, but for very small non-zero values use enough
+  // decimals to surface at least one non-zero digit.
+  let decimals = 1;
+  if (abs < 0.1) {
+    decimals = 2;
+    while (decimals < 4 && Number(v.toFixed(decimals)) === 0) {
+      decimals += 1;
+    }
+  }
+
+  return `${sign}${v.toFixed(decimals)}%`;
 }
 
 function formatDate(ymd: string): string {

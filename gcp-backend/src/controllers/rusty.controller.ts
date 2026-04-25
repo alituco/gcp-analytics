@@ -19,8 +19,10 @@ import {
   getRustySalesChannels,
   getRustyQuartiles,
   getRustySegments,
+  getRustyHourlySales,
   getRustyStores,
 } from "../services/rusty/rusty.service";
+import type { RustyHourlyPeriod } from "../services/rusty/rusty.service";
 import {
   getRustyFranchiseeScorecard,
   type ScorecardPeerType,
@@ -59,7 +61,16 @@ import {
 
 const RUSTY_BRAND_KEY = "rusty_taco";
 const SCORECARD_AS_OF_TIMEZONE =
-  process.env.SCORECARD_AS_OF_TIMEZONE || "America/Phoenix";
+  process.env.SCORECARD_AS_OF_TIMEZONE || "America/Los_Angeles";
+const SCORECARD_AS_OF_UNLOCK_HOUR = (() => {
+  const parsed = Number.parseInt(
+    process.env.SCORECARD_AS_OF_UNLOCK_HOUR || "9",
+    10,
+  );
+  if (!Number.isFinite(parsed)) return 9;
+  if (parsed < 0 || parsed > 23) return 9;
+  return parsed;
+})();
 const DOW_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -87,22 +98,29 @@ function requireAsOf(req: Request, res: Response): string | null {
   return asOf;
 }
 
-function ymdInTimezone(timeZone: string): string {
+function ymdAndHourInTimezone(timeZone: string): { ymd: string; hour: number } {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
+    hour: "2-digit",
+    hour12: false,
   }).formatToParts(new Date());
 
   const year = parts.find((p) => p.type === "year")?.value;
   const month = parts.find((p) => p.type === "month")?.value;
   const day = parts.find((p) => p.type === "day")?.value;
+  const hourRaw = parts.find((p) => p.type === "hour")?.value;
+  const hour = Number.parseInt(hourRaw ?? "", 10);
 
-  if (!year || !month || !day) {
-    throw new Error(`failed to resolve date parts for timezone ${timeZone}`);
+  if (!year || !month || !day || !Number.isFinite(hour)) {
+    throw new Error(
+      `failed to resolve datetime parts for timezone ${timeZone}`,
+    );
   }
-  return `${year}-${month}-${day}`;
+
+  return { ymd: `${year}-${month}-${day}`, hour };
 }
 
 function shiftYmdDays(ymd: string, deltaDays: number): string {
@@ -112,9 +130,10 @@ function shiftYmdDays(ymd: string, deltaDays: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function yesterdayYmdForScorecard(): string {
-  const todayYmd = ymdInTimezone(SCORECARD_AS_OF_TIMEZONE);
-  return shiftYmdDays(todayYmd, -1);
+function maxUnlockedAsOfYmdForScorecard(): string {
+  const nowLocal = ymdAndHourInTimezone(SCORECARD_AS_OF_TIMEZONE);
+  const shiftDays = nowLocal.hour >= SCORECARD_AS_OF_UNLOCK_HOUR ? -1 : -2;
+  return shiftYmdDays(nowLocal.ymd, shiftDays);
 }
 
 function requireAsOfNotAfterYesterday(
@@ -124,11 +143,13 @@ function requireAsOfNotAfterYesterday(
   const asOf = requireAsOf(req, res);
   if (!asOf) return null;
 
-  const maxAsOf = yesterdayYmdForScorecard();
+  const maxAsOf = maxUnlockedAsOfYmdForScorecard();
   if (asOf > maxAsOf) {
     res.status(400).json({
       error: "bad_request",
-      detail: `asOf cannot be later than yesterday (${maxAsOf}, ${SCORECARD_AS_OF_TIMEZONE})`,
+      detail: `asOf cannot be later than ${maxAsOf} (unlocks at ${String(
+        SCORECARD_AS_OF_UNLOCK_HOUR,
+      ).padStart(2, "0")}:00 ${SCORECARD_AS_OF_TIMEZONE})`,
     });
     return null;
   }
@@ -153,6 +174,22 @@ function parseSingleStoreId(raw: unknown): number | null {
   return n;
 }
 
+function parseRustyHourlyPeriod(raw: unknown): RustyHourlyPeriod | null {
+  const valueRaw = String(Array.isArray(raw) ? raw[0] : (raw ?? "WTD"))
+    .trim()
+    .toUpperCase();
+  const value = valueRaw === "YD" ? "YTD" : valueRaw;
+  if (
+    value === "WTD" ||
+    value === "PTD" ||
+    value === "QTD" ||
+    value === "YTD"
+  ) {
+    return value;
+  }
+  return null;
+}
+
 function parseScorecardPeriod(raw: unknown): ScorecardPeriod | null {
   const value = String(Array.isArray(raw) ? raw[0] : (raw ?? "PTD"))
     .trim()
@@ -170,19 +207,21 @@ function parseScorecardPeriod(raw: unknown): ScorecardPeriod | null {
 
 function parseScorecardPeerType(raw: unknown): ScorecardPeerType | null {
   if (raw === undefined || raw === null || raw === "") {
-    return "all_comp";
+    return "system_avg";
   }
   const value = String(Array.isArray(raw) ? raw[0] : raw)
     .trim()
     .toLowerCase();
   if (
+    value === "system_avg" ||
     value === "all_comp" ||
     value === "similar_sqft" ||
     value === "net_sales_quartile" ||
     value === "labor_hours_quartile" ||
-    value === "invoice_quartile"
+    value === "invoice_quartile" ||
+    value === "cogs_quartile"
   ) {
-    return value;
+    return value === "invoice_quartile" ? "cogs_quartile" : value;
   }
   return null;
 }
@@ -551,7 +590,7 @@ export async function getSegments(req: Request, res: Response) {
  *   asOf (YYYY-MM-DD)
  *   storeId (store_id_num)
  *   period (WTD|PTD|QTD|YTD)
- *   peerType (all_comp|similar_sqft|net_sales_quartile|labor_hours_quartile|invoice_quartile)
+ *   peerType (system_avg|all_comp|similar_sqft|net_sales_quartile|labor_hours_quartile|cogs_quartile)
  */
 export async function getFranchiseeScorecard(req: Request, res: Response) {
   try {
@@ -579,7 +618,7 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
       return res.status(400).json({
         error: "bad_request",
         detail:
-          "peerType must be one of: all_comp, similar_sqft, net_sales_quartile, labor_hours_quartile, invoice_quartile",
+          "peerType must be one of: system_avg, all_comp, similar_sqft, net_sales_quartile, labor_hours_quartile, cogs_quartile",
       });
     }
 
@@ -593,23 +632,24 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
       });
     }
 
-    const settings = await getRustyPlumSettings();
-    const checklistStoreIds = resolveEffectiveChecklistStoreIds({
-      availableStoreIds: scoped.storeIds,
-      storeMode: settings.storeMode,
-      selectedStoreIds: settings.selectedStoreIds,
-    });
-    if (checklistStoreIds.length === 0) {
+    const brandStores = await getBrandStoreMetadata(RUSTY_BRAND_KEY);
+    const brandStoreIds = [
+      ...new Set(
+        brandStores
+          .map((store) => normalizeStoreIdNum(store.store_key))
+          .filter((storeIdNum): storeIdNum is number => storeIdNum !== null),
+      ),
+    ].sort((a, b) => a - b);
+    if (brandStoreIds.length === 0) {
       return res.status(400).json({
         error: "bad_request",
-        detail:
-          "store checklist resolves to zero stores for your scope; update Plum daily sales settings",
+        detail: "no active brand stores found for franchisee scorecard peers",
       });
     }
-    if (!checklistStoreIds.includes(storeId)) {
+    if (!brandStoreIds.includes(storeId)) {
       return res.status(403).json({
         error: "forbidden",
-        detail: "requested storeId is not included in the Plum store checklist",
+        detail: "requested storeId is not an active Rusty Taco store",
       });
     }
 
@@ -617,7 +657,7 @@ export async function getFranchiseeScorecard(req: Request, res: Response) {
       asOf,
       selectedStoreIdNum: storeId,
       selectedPeriod: period,
-      peerScopeStoreIdNums: checklistStoreIds,
+      peerScopeStoreIdNums: brandStoreIds,
       peerType,
     });
     if (!payload) {
@@ -706,6 +746,73 @@ export async function listStores(req: Request, res: Response) {
     return res.json({ brand: RUSTY_BRAND_KEY, stores: filteredStores });
   } catch (err) {
     console.error("[rusty/stores]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/hourly-sales
+ *
+ * Query params:
+ *   asOf   (YYYY-MM-DD, required)
+ *   store  ("ALL" or store_id_num, optional default ALL)
+ *   period (WTD|PTD|QTD|YTD, optional default WTD)
+ */
+export async function getHourlySales(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    const rawStore = String(
+      Array.isArray(req.query.store)
+        ? req.query.store[0]
+        : (req.query.store ?? "ALL"),
+    )
+      .trim()
+      .toUpperCase();
+
+    const selectedStoreIdNum =
+      rawStore === "ALL" ? null : parseSingleStoreId(rawStore);
+    if (rawStore !== "ALL" && selectedStoreIdNum === null) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "store must be ALL or a positive integer store id",
+      });
+    }
+    if (
+      selectedStoreIdNum !== null &&
+      !scoped.storeIds.includes(selectedStoreIdNum)
+    ) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: `unauthorized store selection: ${selectedStoreIdNum}`,
+      });
+    }
+
+    const period = parseRustyHourlyPeriod(req.query.period);
+    if (!period) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "period must be one of: WTD, PTD, QTD, YTD",
+      });
+    }
+
+    const payload = await getRustyHourlySales({
+      asOf,
+      period,
+      allowedStoreIdNums: scoped.storeIds,
+      selectedStoreIdNum,
+    });
+
+    return res.json({
+      ...payload,
+      store: selectedStoreIdNum === null ? "ALL" : String(selectedStoreIdNum),
+    });
+  } catch (err) {
+    console.error("[rusty/hourly-sales]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }
