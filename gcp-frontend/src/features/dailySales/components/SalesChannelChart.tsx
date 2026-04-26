@@ -29,6 +29,23 @@ const defaultData: SalesChannelDatum[] = [
 
 /** The root node currently drilled into, or null = top-level view */
 type DrillNode = { id: string; label: string } | null;
+type ChartSlice = {
+  label: string;
+  value: number;
+  color: string;
+  nodeId: string;
+  isLeaf: boolean;
+  isNoData?: boolean;
+};
+
+const NO_DATA_SLICE: ChartSlice = {
+  label: "No Data",
+  value: 100,
+  color: "#6b7280",
+  nodeId: "no-data",
+  isLeaf: true,
+  isNoData: true,
+};
 
 export default function SalesChannelChart({
   data = defaultData,
@@ -74,7 +91,7 @@ export default function SalesChannelChart({
    *  - null drillNode → root view: group rev centers into On-Premise / Off-Premise / Catering
    *  - drillNode set   → show individual rev centers for that root group
    */
-  const slices = useMemo(() => {
+  const slices = useMemo<ChartSlice[]>(() => {
     if (!drillNode) {
       // Root level — sum by parent group
       return ROOT_NODES.map((node) => {
@@ -108,21 +125,27 @@ export default function SalesChannelChart({
     }
   }, [data, drillNode]);
 
-  const totalValue = useMemo(
-    () => slices.reduce((s, item) => s + item.value, 0),
+  const chartSlices = useMemo<ChartSlice[]>(
+    () => (slices.length > 0 ? slices : [NO_DATA_SLICE]),
     [slices],
+  );
+
+  const totalValue = useMemo(
+    () => chartSlices.reduce((s, item) => s + item.value, 0),
+    [chartSlices],
   );
 
   const legendItems = useMemo(
     () =>
-      slices.map((item) => ({
+      chartSlices.map((item) => ({
         color: item.color,
         label: item.label,
         percent: totalValue > 0 ? (item.value / totalValue) * 100 : 0,
         nodeId: item.nodeId,
         isLeaf: item.isLeaf,
+        isNoData: item.isNoData ?? false,
       })),
-    [slices, totalValue],
+    [chartSlices, totalValue],
   );
 
   function drillInto(nodeId: string, label: string) {
@@ -147,16 +170,17 @@ export default function SalesChannelChart({
         events: {
           dataPointSelection: (_event: any, _chartCtx: any, config: any) => {
             const idx: number = config.dataPointIndex;
-            const slice = slices[idx];
+            const slice = chartSlices[idx];
             if (!slice) return;
+            if (slice.isNoData) return;
             // Leaf nodes have no children — don't drill further
             if (slice.isLeaf) return;
             drillInto(slice.nodeId, slice.label);
           },
         },
       },
-      colors: slices.map((s) => s.color),
-      labels: slices.map((s) => s.label),
+      colors: chartSlices.map((s) => s.color),
+      labels: chartSlices.map((s) => s.label),
       legend: { show: false },
       dataLabels: {
         enabled: !hidePercentages,
@@ -209,10 +233,13 @@ export default function SalesChannelChart({
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [slices, hidePercentages],
+    [chartSlices, hidePercentages],
   );
 
-  const chartSeries = useMemo(() => slices.map((s) => s.value), [slices]);
+  const chartSeries = useMemo(
+    () => chartSlices.map((s) => s.value),
+    [chartSlices],
+  );
   const chartHeight = isMobile ? 220 : 250;
 
   // Breadcrumb segments
