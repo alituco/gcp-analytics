@@ -10,6 +10,12 @@ import {
   getSalesChannels,
   getQuartiles,
   getSegments,
+  getCateringCustomers,
+  getCateringKpis,
+  getCateringFees,
+  getCateringFlow,
+  getCateringValidation,
+  getCateringGeocoded,
   getFranchiseeScorecard,
   listFranchiseeScorecardStores,
   listStores,
@@ -54,6 +60,16 @@ rustyRoutes.get("/rusty/leaderboard", requireAuth, getLeaderboard);
 rustyRoutes.get("/rusty/sales-channels", requireAuth, getSalesChannels);
 rustyRoutes.get("/rusty/quartiles", requireAuth, getQuartiles);
 rustyRoutes.get("/rusty/segments", requireAuth, getSegments);
+rustyRoutes.get("/rusty/catering/customers", requireAuth, getCateringCustomers);
+rustyRoutes.get("/rusty/catering/kpis", requireAuth, getCateringKpis);
+rustyRoutes.get("/rusty/catering/fees", requireAuth, getCateringFees);
+rustyRoutes.get("/rusty/catering/flow", requireAuth, getCateringFlow);
+rustyRoutes.get(
+  "/rusty/catering/validation",
+  requireAuth,
+  getCateringValidation,
+);
+rustyRoutes.get("/rusty/catering/geocoded", requireAuth, getCateringGeocoded);
 rustyRoutes.get(
   "/rusty/franchisee-scorecard",
   requireAuth,

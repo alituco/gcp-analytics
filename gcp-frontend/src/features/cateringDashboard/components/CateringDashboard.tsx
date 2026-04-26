@@ -55,6 +55,8 @@ const CateringFlowDiagram = dynamic(() => import("./CateringFlowDiagram"), {
   ssr: false,
 });
 
+const DEMO_AS_OF = "2026-03-07";
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function formatKPIValue(
   value: number,
@@ -198,9 +200,14 @@ const CateringDashboard: React.FC = () => {
       {/* ── Header ─────────────────────────────────────────────────────── */}
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
         <div>
-          <h5 className="mb-0 fw-semibold" style={{ color: "#cdd5e0" }}>
-            Catering Dashboard
-          </h5>
+          <div className="d-flex align-items-center gap-2">
+            <h5 className="mb-0 fw-semibold" style={{ color: "#cdd5e0" }}>
+              Catering Dashboard
+            </h5>
+            <Badge bg="warning" text="dark" style={{ fontSize: "0.66rem" }}>
+              Demo • As of {DEMO_AS_OF}
+            </Badge>
+          </div>
           <div className="d-flex align-items-center gap-2 mt-1">
             <i
               className="ri-store-2-line"

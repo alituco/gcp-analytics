@@ -237,7 +237,7 @@ const CateringMapInner: React.FC<Props> = ({ validation, deliveries = [] }) => {
                       </div>
                       <div>
                         Match rate:{" "}
-                        <strong>{(val.match_rate * 100).toFixed(0)}%</strong>
+                        <strong>{val.match_rate.toFixed(0)}%</strong>
                       </div>
                       <div>
                         Revenue:{" "}
