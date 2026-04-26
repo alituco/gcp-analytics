@@ -26,7 +26,16 @@ export type StoreProfileDraft = {
   tags: string[];
   royaltyRate: string; // stored as %, e.g. "5.0" means 5%
   adFundRate: string;
+  rateEffectiveDate: string;
 };
+
+function todayYmd(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 const EMPTY_DRAFT: StoreProfileDraft = {
   address: "",
@@ -42,6 +51,7 @@ const EMPTY_DRAFT: StoreProfileDraft = {
   tags: [],
   royaltyRate: "",
   adFundRate: "",
+  rateEffectiveDate: todayYmd(),
 };
 
 const REAL_ESTATE_OPTIONS = [
@@ -81,6 +91,7 @@ function profileToDraft(profile: StoreSiteProfile | null): StoreProfileDraft {
         : "",
     adFundRate:
       profile.adFundRate !== null ? (profile.adFundRate * 100).toFixed(2) : "",
+    rateEffectiveDate: todayYmd(),
   };
 }
 
@@ -105,6 +116,16 @@ function normalizeRate(input: string): number | null {
   const n = Number(trimmed);
   if (!Number.isFinite(n) || n < 0 || n > 50) return null;
   return Math.round((n / 100) * 100000) / 100000; // convert % to decimal
+}
+
+function normalizeDate(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  const parsed = new Date(`${trimmed}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  if (parsed.toISOString().slice(0, 10) !== trimmed) return null;
+  return trimmed;
 }
 
 function normalizeBool(input: StoreProfileDraft["hasPatio"]): boolean | null {
@@ -132,6 +153,7 @@ function draftToBody(
     tags: draft.tags.map((t) => t.trim()).filter(Boolean),
     royaltyRate: normalizeRate(draft.royaltyRate),
     adFundRate: normalizeRate(draft.adFundRate),
+    rateEffectiveDate: normalizeDate(draft.rateEffectiveDate) ?? todayYmd(),
   };
 }
 

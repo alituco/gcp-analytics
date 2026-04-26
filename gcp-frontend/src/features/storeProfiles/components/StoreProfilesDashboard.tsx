@@ -429,10 +429,10 @@ export default function StoreProfilesDashboard() {
                                 royaltyRate: e.target.value,
                               }))
                             }
-                            placeholder="5.0 (default)"
+                            placeholder="e.g. 5.0"
                           />
                           <Form.Text className="text-muted">
-                            Leave blank to use system default (5%)
+                            Stored with effective-date history.
                           </Form.Text>
                         </Col>
 
@@ -450,10 +450,27 @@ export default function StoreProfilesDashboard() {
                                 adFundRate: e.target.value,
                               }))
                             }
-                            placeholder="2.0 (default)"
+                            placeholder="e.g. 2.0"
                           />
                           <Form.Text className="text-muted">
-                            Leave blank to use system default (2%)
+                            Stored with effective-date history.
+                          </Form.Text>
+                        </Col>
+
+                        <Col md={6}>
+                          <Form.Label>Rate Effective Date</Form.Label>
+                          <Form.Control
+                            type="date"
+                            value={draft.rateEffectiveDate}
+                            onChange={(e) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                rateEffectiveDate: e.target.value,
+                              }))
+                            }
+                          />
+                          <Form.Text className="text-muted">
+                            Any rate changes apply starting this date.
                           </Form.Text>
                         </Col>
 

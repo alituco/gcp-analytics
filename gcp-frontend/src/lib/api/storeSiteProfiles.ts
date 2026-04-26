@@ -45,6 +45,7 @@ export type UpdateStoreSiteProfileBody = {
   tags: string[];
   royaltyRate: number | null;
   adFundRate: number | null;
+  rateEffectiveDate: string | null;
 };
 
 export type UpdateStoreSiteProfileResponse = {
