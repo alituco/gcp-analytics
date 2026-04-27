@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { pool } from "../config/db";
 
 export type DbStore = {
@@ -37,7 +38,11 @@ export type DbStoreWithSiteProfile = DbStore & {
   seats_patio: number | null;
   notes: string | null;
   profile_updated_at: string | null;
+  royalty_rate: number | null;
+  ad_fund_rate: number | null;
 };
+
+type Queryable = Pick<PoolClient, "query">;
 
 /**
  * Get all stores accessible to a user's franchisee for a specific brand.
@@ -185,10 +190,44 @@ export async function getUserAccessibleStoresWithSiteProfile(
       p.seats_interior,
       p.seats_patio,
       p.notes,
-      p.updated_at AS profile_updated_at
+      p.updated_at AS profile_updated_at,
+      (rr.royalty_rate_bps::double precision / 10000.0) AS royalty_rate,
+      (ar.ad_fund_rate_bps::double precision / 10000.0) AS ad_fund_rate
     FROM stores s
     LEFT JOIN public.store_site_profile p
       ON p.store_id = s.id
+    LEFT JOIN LATERAL (
+      SELECT r.royalty_rate_bps
+      FROM public.store_royalty_rates r
+      WHERE r.brand_key = s.brand_key
+        AND r.store_key = s.store_key
+      ORDER BY
+        CASE
+          WHEN CURRENT_DATE BETWEEN r.effective_start_date AND COALESCE(r.effective_end_date, 'infinity'::date)
+            THEN 0
+          WHEN r.effective_start_date <= CURRENT_DATE
+            THEN 1
+          ELSE 2
+        END,
+        r.effective_start_date DESC
+      LIMIT 1
+    ) rr ON true
+    LEFT JOIN LATERAL (
+      SELECT r.ad_fund_rate_bps
+      FROM public.store_ad_fund_rates r
+      WHERE r.brand_key = s.brand_key
+        AND r.store_key = s.store_key
+      ORDER BY
+        CASE
+          WHEN CURRENT_DATE BETWEEN r.effective_start_date AND COALESCE(r.effective_end_date, 'infinity'::date)
+            THEN 0
+          WHEN r.effective_start_date <= CURRENT_DATE
+            THEN 1
+          ELSE 2
+        END,
+        r.effective_start_date DESC
+      LIMIT 1
+    ) ar ON true
     WHERE s.id = ANY($1::bigint[])
     ORDER BY
       CASE
@@ -204,21 +243,24 @@ export async function getUserAccessibleStoresWithSiteProfile(
   return rows;
 }
 
-export async function upsertStoreSiteProfile(input: {
-  storeId: number;
-  updatedByUserId: number;
-  address: string | null;
-  areaSqft: number | null;
-  realEstateType: string | null;
-  serviceBarModel: string | null;
-  parkingSpotsCount: number | null;
-  parkingSpotsRaw: string | null;
-  hasPatio: boolean | null;
-  seatsInterior: number | null;
-  seatsPatio: number | null;
-  notes: string | null;
-}): Promise<DbStoreSiteProfile> {
-  const { rows } = await pool.query<DbStoreSiteProfile>(
+export async function upsertStoreSiteProfile(
+  input: {
+    storeId: number;
+    updatedByUserId: number;
+    address: string | null;
+    areaSqft: number | null;
+    realEstateType: string | null;
+    serviceBarModel: string | null;
+    parkingSpotsCount: number | null;
+    parkingSpotsRaw: string | null;
+    hasPatio: boolean | null;
+    seatsInterior: number | null;
+    seatsPatio: number | null;
+    notes: string | null;
+  },
+  db: Queryable = pool,
+): Promise<DbStoreSiteProfile> {
+  const { rows } = await db.query<DbStoreSiteProfile>(
     `
     INSERT INTO public.store_site_profile (
       store_id,
@@ -283,4 +325,147 @@ export async function upsertStoreSiteProfile(input: {
   );
 
   return rows[0];
+}
+
+type DbStoreRateRow = {
+  effective_start_date: string;
+  effective_end_date: string | null;
+  rate_bps: number;
+};
+
+type DbStoreRateFutureRow = {
+  effective_start_date: string;
+};
+
+type StoreRateKind = "royalty" | "adFund";
+
+function resolveRateTable(kind: StoreRateKind): {
+  tableName: string;
+  columnName: string;
+} {
+  if (kind === "royalty") {
+    return {
+      tableName: "public.store_royalty_rates",
+      columnName: "royalty_rate_bps",
+    };
+  }
+  return {
+    tableName: "public.store_ad_fund_rates",
+    columnName: "ad_fund_rate_bps",
+  };
+}
+
+export async function upsertStoreRateWithEffectiveDate(
+  input: {
+    brandKey: string;
+    storeKey: string;
+    kind: StoreRateKind;
+    rateBps: number;
+    effectiveStartDate: string;
+  },
+  db: Queryable = pool,
+): Promise<void> {
+  const { tableName, columnName } = resolveRateTable(input.kind);
+
+  const currentSql = `
+    SELECT
+      effective_start_date::text AS effective_start_date,
+      effective_end_date::text AS effective_end_date,
+      ${columnName} AS rate_bps
+    FROM ${tableName}
+    WHERE brand_key = $1
+      AND store_key = $2
+      AND effective_start_date <= $3::date
+      AND (effective_end_date IS NULL OR effective_end_date >= $3::date)
+    ORDER BY effective_start_date DESC
+    LIMIT 1
+  `;
+  const currentResult = await db.query<DbStoreRateRow>(currentSql, [
+    input.brandKey,
+    input.storeKey,
+    input.effectiveStartDate,
+  ]);
+  const current = currentResult.rows[0];
+
+  if (current && current.rate_bps === input.rateBps) {
+    return;
+  }
+
+  if (current && current.effective_start_date === input.effectiveStartDate) {
+    const updateAtStartSql = `
+      UPDATE ${tableName}
+      SET ${columnName} = $4
+      WHERE brand_key = $1
+        AND store_key = $2
+        AND effective_start_date = $3::date
+    `;
+    await db.query(updateAtStartSql, [
+      input.brandKey,
+      input.storeKey,
+      input.effectiveStartDate,
+      input.rateBps,
+    ]);
+    return;
+  }
+
+  let newEndDate: string | null = current?.effective_end_date ?? null;
+
+  if (current) {
+    const truncateCurrentSql = `
+      UPDATE ${tableName}
+      SET effective_end_date = ($3::date - INTERVAL '1 day')::date
+      WHERE brand_key = $1
+        AND store_key = $2
+        AND effective_start_date = $4::date
+    `;
+    await db.query(truncateCurrentSql, [
+      input.brandKey,
+      input.storeKey,
+      input.effectiveStartDate,
+      current.effective_start_date,
+    ]);
+  } else {
+    const futureSql = `
+      SELECT effective_start_date::text AS effective_start_date
+      FROM ${tableName}
+      WHERE brand_key = $1
+        AND store_key = $2
+        AND effective_start_date > $3::date
+      ORDER BY effective_start_date ASC
+      LIMIT 1
+    `;
+    const futureResult = await db.query<DbStoreRateFutureRow>(futureSql, [
+      input.brandKey,
+      input.storeKey,
+      input.effectiveStartDate,
+    ]);
+    const future = futureResult.rows[0];
+    if (future) {
+      const boundedEndSql = `
+        SELECT ($1::date - INTERVAL '1 day')::date::text AS effective_start_date
+      `;
+      const bounded = await db.query<DbStoreRateFutureRow>(boundedEndSql, [
+        future.effective_start_date,
+      ]);
+      newEndDate = bounded.rows[0]?.effective_start_date ?? null;
+    }
+  }
+
+  const insertSql = `
+    INSERT INTO ${tableName} (
+      brand_key,
+      store_key,
+      effective_start_date,
+      effective_end_date,
+      ${columnName}
+    )
+    VALUES ($1, $2, $3::date, $4::date, $5)
+  `;
+  await db.query(insertSql, [
+    input.brandKey,
+    input.storeKey,
+    input.effectiveStartDate,
+    newEndDate,
+    input.rateBps,
+  ]);
 }

@@ -6,6 +6,8 @@ import Seo from "@/shared/layouts-components/seo/seo";
 import { ANALYTICS_REGISTRY } from "@/src/config/analyticsRegistry";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
+const IN_PROGRESS_IDS = ["olo", "store-analysis", "leaderboard", "momos"];
+
 const AnalyticsHome = () => {
   const { checking, accessibleBrands, capabilities } = useRequireAuth();
 
@@ -90,8 +92,16 @@ const AnalyticsHome = () => {
     return true;
   });
 
+  const inProgressItems = IN_PROGRESS_IDS.map((id) =>
+    visibleAnalytics.find((entry) => entry.id === id),
+  ).filter((entry): entry is (typeof visibleAnalytics)[number] =>
+    Boolean(entry),
+  );
+
   const analyticsItems = visibleAnalytics.filter(
-    (entry) => (entry.category ?? "analytics") === "analytics",
+    (entry) =>
+      (entry.category ?? "analytics") === "analytics" &&
+      !IN_PROGRESS_IDS.includes(entry.id),
   );
   const plumAdminItems = visibleAnalytics.filter(
     (entry) => entry.category === "plum_admin",
@@ -144,6 +154,45 @@ const AnalyticsHome = () => {
     );
   };
 
+  const renderInProgressSection = (items: typeof visibleAnalytics) => {
+    if (items.length === 0) return null;
+    return (
+      <div className="mb-4">
+        <div className="mb-3">
+          <h2 className="fw-medium fs-16 mb-1">In Progress</h2>
+          <div className="text-muted fs-12">
+            Pages still being finalized. Paths are listed for reference.
+          </div>
+        </div>
+        <Row>
+          {items.map((a) => (
+            <Col key={a.id} xl={4} lg={6} className="mb-3">
+              <Card className="custom-card h-100">
+                <Card.Body>
+                  <div className="d-flex align-items-start justify-content-between">
+                    <div>
+                      <h6 className="fw-medium mb-1">{a.title}</h6>
+                      {a.description ? (
+                        <div className="text-muted fs-12">{a.description}</div>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="mt-3">
+                    <div className="text-muted fs-11">Path (non-clickable)</div>
+                    <code className="d-block text-body fs-12 mt-1">
+                      {a.href}
+                    </code>
+                  </div>
+                </Card.Body>
+              </Card>
+            </Col>
+          ))}
+        </Row>
+      </div>
+    );
+  };
+
   return (
     <Fragment>
       <Seo title="Analytics" />
@@ -168,6 +217,7 @@ const AnalyticsHome = () => {
             plumAdminItems,
           )
         : null}
+      {!checking ? renderInProgressSection(inProgressItems) : null}
 
       {!checking && visibleAnalytics.length === 0 ? (
         <Row>

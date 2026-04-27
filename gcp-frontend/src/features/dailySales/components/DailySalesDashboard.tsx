@@ -17,7 +17,11 @@ import TimeHorizonGrid from "./TimeHorizonGrid";
 import SegmentTable from "./SegmentTable";
 import Leaderboard from "./Leaderboard";
 import QuartileTable from "./QuartileTable";
-import { getRevCenterGroupId, shouldDisplayRevCenter } from "../revCenters";
+import {
+  getRevCenterGroupId,
+  getRevCenterColor,
+  shouldDisplayRevCenter,
+} from "../revCenters";
 
 import type {
   DailyDataPoint,
@@ -154,6 +158,7 @@ function aggregateRustySalesChannels(
     grouped.set(groupId, {
       ...row,
       revCenterId: groupId,
+      color: getRevCenterColor(groupId),
     });
   });
 
@@ -516,7 +521,10 @@ export default function DailySalesDashboard() {
         if (!cancelled) {
           setLiveSalesChannels(
             isDunn
-              ? resp.salesChannels
+              ? resp.salesChannels.map((d) => ({
+                  ...d,
+                  color: getRevCenterColor(d.revCenterId),
+                }))
               : aggregateRustySalesChannels(resp.salesChannels),
           );
         }

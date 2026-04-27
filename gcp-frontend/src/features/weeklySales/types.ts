@@ -16,10 +16,13 @@ export interface Store {
   latitude: number;
   longitude: number;
   weeklySales: number;
+  yesterdaySales?: number;
   salesChangePercent: number;
   weeklyTraffic: number;
+  yesterdayTraffic?: number;
   trafficChangePercent: number;
   isComp: boolean; // Whether this is a comp store
+  tags: string[]; // Freeform tags set via Store Profiles
   weeklyHistory: WeeklyStoreDataPoint[]; // Historical weekly data for this store
 }
 
@@ -27,9 +30,10 @@ export interface WeeklyStoreDataPoint {
   week: string;
   weekLabel: string;
   sales: number;
+  grossSales: number;
+  tax: number;
   traffic: number;
   salesGrowthPercent: number;
-  industryGrowthPercent: number;
 }
 
 export interface StoreGroup {
@@ -46,9 +50,10 @@ export interface WeeklyDataPoint {
   week: string;
   weekLabel: string;
   sales: number;
+  grossSales: number;
+  tax: number;
   traffic: number;
   salesGrowthPercent: number;
-  industryGrowthPercent: number;
 }
 
 export interface CustomFilter {
@@ -63,16 +68,16 @@ export interface FilterState {
   franchisee: string;
   salesBand: string;
   geography: string;
+  store: string;
+  tag: string;
   customFilterId: string | null;
 }
 
 export interface WeeklySalesKPI {
   totalWeeklySales: number;
   salesChangePercent: number;
-  salesVsIndustryPercent: number;
   totalTraffic: number;
   trafficChangePercent: number;
-  trafficVsIndustryPercent: number;
   activeStores: number;
   corporateCount: number;
   franchiseCount: number;

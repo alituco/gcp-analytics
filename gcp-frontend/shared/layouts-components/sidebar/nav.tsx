@@ -81,6 +81,20 @@ export const MENUITEMS: any = [
         title: "Weekly Sales",
       },
       {
+        path: "/app/analytics/franchisee",
+        type: "link",
+        active: false,
+        selected: false,
+        title: "Franchisee",
+      },
+      {
+        path: "/app/analytics/catering",
+        type: "link",
+        active: false,
+        selected: false,
+        title: "Catering",
+      },
+      {
         path: "/app/analytics/dashboard-builder",
         type: "link",
         active: false,

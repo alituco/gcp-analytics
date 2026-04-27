@@ -144,7 +144,6 @@ export const getKpiMetrics = (
         data.sales.value / (1 + data.sales.change / 100),
       ),
       changePercent: data.sales.change,
-      changePercentIndustry: data.sales.industry,
       budgetPercent: data.sales.budget,
       format: "currency",
     },
@@ -155,7 +154,6 @@ export const getKpiMetrics = (
         data.traffic.value / (1 + data.traffic.change / 100),
       ),
       changePercent: data.traffic.change,
-      changePercentIndustry: data.traffic.industry,
       budgetPercent: data.traffic.budget,
       format: "number",
     },
@@ -164,7 +162,6 @@ export const getKpiMetrics = (
       value: data.avgCheck.value,
       previousValue: data.avgCheck.value / (1 + data.avgCheck.change / 100),
       changePercent: data.avgCheck.change,
-      changePercentIndustry: data.avgCheck.industry,
       format: "currency",
     },
     {
@@ -172,7 +169,6 @@ export const getKpiMetrics = (
       value: data.compSales.value,
       previousValue: data.compSales.value - data.compSales.change,
       changePercent: data.compSales.change,
-      changePercentIndustry: data.compSales.industry,
       format: "percent",
     },
   ];

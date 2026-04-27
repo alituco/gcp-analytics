@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   hello,
   getDashboard,
+  getAnnual,
   getKpis,
   getHourlySales,
   getDailyTrend,
@@ -10,6 +11,17 @@ import {
   getSalesChannels,
   getQuartiles,
   getSegments,
+  getRoyalty,
+  getWeeklySummary,
+  getWeeklyStores,
+  getWeeklyChannelMix,
+  getStoreWeeklyHistory,
+  getCateringCustomers,
+  getCateringKpis,
+  getCateringFees,
+  getCateringFlow,
+  getCateringValidation,
+  getCateringGeocoded,
   getFranchiseeScorecard,
   listFranchiseeScorecardStores,
   listStores,
@@ -44,6 +56,7 @@ rustyRoutes.get("/rusty/hello", requireAuth, hello);
 
 // Full dashboard (single request – used by the main page)
 rustyRoutes.get("/rusty/dashboard", requireAuth, getDashboard);
+rustyRoutes.get("/rusty/annual", requireAuth, getAnnual);
 
 // Granular endpoints (for partial refreshes when a filter changes)
 rustyRoutes.get("/rusty/kpis", requireAuth, getKpis);
@@ -54,6 +67,25 @@ rustyRoutes.get("/rusty/leaderboard", requireAuth, getLeaderboard);
 rustyRoutes.get("/rusty/sales-channels", requireAuth, getSalesChannels);
 rustyRoutes.get("/rusty/quartiles", requireAuth, getQuartiles);
 rustyRoutes.get("/rusty/segments", requireAuth, getSegments);
+rustyRoutes.get("/rusty/royalty", requireAuth, getRoyalty);
+rustyRoutes.get("/rusty/weekly-summary", requireAuth, getWeeklySummary);
+rustyRoutes.get("/rusty/weekly-stores", requireAuth, getWeeklyStores);
+rustyRoutes.get("/rusty/weekly-channel-mix", requireAuth, getWeeklyChannelMix);
+rustyRoutes.get(
+  "/rusty/store-weekly-history",
+  requireAuth,
+  getStoreWeeklyHistory,
+);
+rustyRoutes.get("/rusty/catering/customers", requireAuth, getCateringCustomers);
+rustyRoutes.get("/rusty/catering/kpis", requireAuth, getCateringKpis);
+rustyRoutes.get("/rusty/catering/fees", requireAuth, getCateringFees);
+rustyRoutes.get("/rusty/catering/flow", requireAuth, getCateringFlow);
+rustyRoutes.get(
+  "/rusty/catering/validation",
+  requireAuth,
+  getCateringValidation,
+);
+rustyRoutes.get("/rusty/catering/geocoded", requireAuth, getCateringGeocoded);
 rustyRoutes.get(
   "/rusty/franchisee-scorecard",
   requireAuth,

@@ -29,14 +29,6 @@ export default function KPICard({ metric }: KPICardProps) {
   const changeToneClass = isPositive ? "is-positive" : "is-negative";
   const changeIcon = isPositive ? "ri-arrow-up-line" : "ri-arrow-down-line";
 
-  const hasIndustryComparison = metric.changePercentIndustry !== undefined;
-  const isIndustryPositive =
-    hasIndustryComparison && metric.changePercentIndustry! >= 0;
-  const industryToneClass = isIndustryPositive ? "is-positive" : "is-negative";
-  const industryIcon = isIndustryPositive
-    ? "ri-arrow-up-line"
-    : "ri-arrow-down-line";
-
   const hasBudget = metric.budgetPercent !== undefined;
 
   return (
@@ -61,20 +53,6 @@ export default function KPICard({ metric }: KPICardProps) {
               </span>
               <span className="kpi-card__trend-meta">vs LY</span>
             </div>
-
-            {/* vs. Industry */}
-            {hasIndustryComparison && (
-              <div
-                className={`kpi-card__trend-row kpi-card__trend-row--secondary ${industryToneClass}`}
-              >
-                <i className={`${industryIcon} kpi-card__trend-icon`}></i>
-                <span className="kpi-card__trend-value">
-                  {isIndustryPositive ? "+" : ""}
-                  {metric.changePercentIndustry!.toFixed(1)}%
-                </span>
-                <span className="kpi-card__trend-meta">vs Industry</span>
-              </div>
-            )}
           </div>
 
           {/* Right side - Circular Progress (only for Sales and Traffic) */}

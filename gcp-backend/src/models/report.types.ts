@@ -37,6 +37,25 @@ export interface SummaryFlashRow {
   ytd: DaySales;
 }
 
+export interface DailyFlashRateStat {
+  average: number | null;
+  min: number | null;
+  max: number | null;
+  storeCount: number;
+}
+
+export interface DailyFlashRateFooter {
+  asOf: string;
+  royalty: DailyFlashRateStat;
+  adFund: DailyFlashRateStat;
+}
+
+export interface DailyFlashObligationRow {
+  label: "Royalty" | "Ad Fund";
+  days: (number | null)[];
+  wtd: number;
+}
+
 /** Full data payload that feeds the PDF template */
 export interface DailyFlashReportData {
   /** Title date used in header, e.g. "Week of 01/19/2026" */
@@ -55,4 +74,8 @@ export interface DailyFlashReportData {
   stores: StoreFlashRow[];
   /** Corporate store ID for reference */
   corporateStoreId: number;
+  /** Bottom section rows showing calculated royalty/ad-fund dollar obligations */
+  obligationRows?: DailyFlashObligationRow[];
+  /** Optional report footer showing royalty / ad fund rates from Postgres tables */
+  rateFooter?: DailyFlashRateFooter | null;
 }

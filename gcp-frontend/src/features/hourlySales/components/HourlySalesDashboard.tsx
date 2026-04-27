@@ -29,8 +29,9 @@ function defaultAsOfYmd(): string {
 
 export default function HourlySalesDashboard() {
   const [refreshKey, setRefreshKey] = useState(0);
-  const [asOf] = useState<string>(defaultAsOfYmd);
+  const [asOf, setAsOf] = useState<string>(defaultAsOfYmd);
   const [period, setPeriod] = useState<HourlyPeriod>("PTD");
+  const maxAsOf = defaultAsOfYmd();
 
   const {
     stores,
@@ -112,6 +113,31 @@ export default function HourlySalesDashboard() {
 
         {/* Controls */}
         <div className="d-flex align-items-center gap-2 flex-wrap">
+          <div className="d-flex align-items-center gap-2">
+            <label className="text-muted fs-12 mb-0" htmlFor="hourly-as-of">
+              As of
+            </label>
+            <input
+              id="hourly-as-of"
+              type="date"
+              className="form-control"
+              value={asOf}
+              max={maxAsOf}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (/^\d{4}-\d{2}-\d{2}$/.test(next)) setAsOf(next);
+              }}
+              style={{ minWidth: 168 }}
+            />
+            <SpkButton
+              Buttonvariant="light"
+              Customclass="btn btn-light"
+              onClickfunc={() => setAsOf(defaultAsOfYmd())}
+            >
+              Reset
+            </SpkButton>
+          </div>
+
           <div className="btn-group" role="group" aria-label="Hourly period">
             {PERIOD_OPTIONS.map((p) => (
               <button

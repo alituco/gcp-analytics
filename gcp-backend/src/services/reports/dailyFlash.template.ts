@@ -9,6 +9,7 @@
  */
 import PDFDocument from "pdfkit";
 import type {
+  DailyFlashObligationRow,
   DailyFlashReportData,
   DaySales,
   StoreFlashRow,
@@ -81,6 +82,11 @@ export function generateDailyFlashPdf(
 
 function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
   let y = MARGIN;
+  const obligationRows = data.obligationRows ?? [];
+  const hasObligationRows = obligationRows.length > 0;
+  const obligationReserve = hasObligationRows
+    ? obligationSectionHeight(obligationRows.length) + 8
+    : 10;
 
   // ── Title ───────────────────────────────────────────────────────────────
   doc
@@ -157,7 +163,7 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
 
     for (let i = 0; i < rows.length; i += 1) {
       // Check if we need a new page
-      if (y + DATA_ROW_H > PAGE_H - MARGIN - 10) {
+      if (y + DATA_ROW_H > PAGE_H - MARGIN - obligationReserve) {
         doc.addPage();
         y = MARGIN;
         y = drawSectionLabel(doc, `${title} (continued)`, y);
@@ -173,6 +179,16 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
   drawStoreTable("STORE DETAIL - COMP STORES", compStores);
   y += 8;
   drawStoreTable("STORE DETAIL - NON-COMP", nonCompStores);
+
+  if (hasObligationRows) {
+    y += 8;
+    const needed = obligationSectionHeight(obligationRows.length);
+    if (y + needed > PAGE_H - MARGIN) {
+      doc.addPage();
+      y = MARGIN;
+    }
+    y = drawObligationSection(doc, data.dayHeaders, obligationRows, y);
+  }
 }
 
 // ── table header ────────────────────────────────────────────────────────────
@@ -434,6 +450,85 @@ function drawSectionLabel(
     .fillColor("#1a365d")
     .text(text, MARGIN, y);
   return y + 10;
+}
+
+function obligationSectionHeight(rowCount: number): number {
+  return 10 + HEADER_ROW_H + rowCount * DATA_ROW_H;
+}
+
+function drawObligationSection(
+  doc: PDFKit.PDFDocument,
+  dayHeaders: string[],
+  rows: DailyFlashObligationRow[],
+  y: number,
+): number {
+  y = drawSectionLabel(doc, "ROYALTY / AD FUND OBLIGATION", y);
+  y = drawObligationHeader(doc, dayHeaders, y);
+  for (const row of rows) {
+    y = drawObligationRow(doc, row, y);
+  }
+  return y;
+}
+
+function drawObligationHeader(
+  doc: PDFKit.PDFDocument,
+  dayHeaders: string[],
+  y: number,
+): number {
+  doc.rect(MARGIN, y, USABLE_W, HEADER_ROW_H).fill(HEADER_BG);
+  doc.font("Helvetica-Bold").fontSize(FONT_SIZE_HEADER).fillColor(HEADER_FG);
+
+  let x = MARGIN;
+  doc.text("Obligation", x + 1, y + 2, { width: LEFT_COLS_W - 2 });
+  x += LEFT_COLS_W;
+
+  for (const hdr of dayHeaders) {
+    doc.text(hdr, x + 1, y + 2, { width: DAY_SALES_W - 2, align: "right" });
+    x += DAY_PAIR_W;
+  }
+
+  doc.text("WTD", x + 1, y + 2, { width: PERIOD_SALES_W - 2, align: "right" });
+
+  return y + HEADER_ROW_H;
+}
+
+function drawObligationRow(
+  doc: PDFKit.PDFDocument,
+  row: DailyFlashObligationRow,
+  y: number,
+): number {
+  doc.font("Helvetica").fontSize(FONT_SIZE_DATA);
+
+  let x = MARGIN;
+  const textY = y + 2;
+
+  const fittedLabel = truncateToWidth(doc, row.label, LEFT_COLS_W - 2);
+  doc.fillColor("#1a1a1a").text(fittedLabel, x + 1, textY, {
+    width: LEFT_COLS_W - 2,
+    lineBreak: false,
+  });
+  x += LEFT_COLS_W;
+
+  for (const dayAmount of row.days) {
+    if (dayAmount === null) {
+      x += DAY_PAIR_W;
+      continue;
+    }
+    doc.fillColor("#1a1a1a").text(fmtDollar(dayAmount), x + 1, textY, {
+      width: DAY_SALES_W - 2,
+      align: "right",
+      lineBreak: false,
+    });
+    x += DAY_PAIR_W;
+  }
+
+  doc.fillColor("#1a1a1a").text(fmtDollar(row.wtd), x + 1, textY, {
+    width: PERIOD_SALES_W - 2,
+    align: "right",
+    lineBreak: false,
+  });
+
+  return y + DATA_ROW_H;
 }
 
 // ── formatters ──────────────────────────────────────────────────────────────

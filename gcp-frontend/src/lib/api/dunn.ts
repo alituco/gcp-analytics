@@ -146,3 +146,110 @@ export async function fetchDunnSegments(opts: {
     `/api/dunn/segments${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
   );
 }
+
+// ── Weekly Sales ──────────────────────────────────────────────────────────────
+
+export interface DunnWeeklyPoint {
+  week: string;
+  weekLabel: string;
+  sales: number;
+  grossSales: number;
+  tax: number;
+  traffic: number;
+  salesGrowthPercent: number;
+}
+
+export interface DunnWeeklyStore {
+  storeId: string;
+  storeName: string;
+  type: "corporate" | "franchise";
+  franchisee_name?: string | null;
+  region: string;
+  salesBand: string;
+  geography: string;
+  state: string;
+  city: string;
+  latitude: number;
+  longitude: number;
+  weeklySales: number;
+  yesterdaySales?: number;
+  salesChangePercent: number;
+  weeklyTraffic: number;
+  yesterdayTraffic?: number;
+  trafficChangePercent: number;
+  isComp: boolean;
+  tags: string[];
+  weeklyHistory: DunnWeeklyPoint[];
+}
+
+interface DunnWeeklySummaryResponse {
+  brand: string;
+  asOf: string;
+  weeks: number;
+  weeklyData: DunnWeeklyPoint[];
+}
+
+interface DunnWeeklyStoresResponse {
+  brand: string;
+  weekStart: string;
+  weekEnd: string;
+  stores: DunnWeeklyStore[];
+}
+
+export async function fetchDunnWeeklySummary(
+  weeks = 12,
+  asOf?: string,
+): Promise<DunnWeeklySummaryResponse> {
+  return get<DunnWeeklySummaryResponse>(
+    `/api/rusty/weekly-summary${qs({ weeks, asOf })}`,
+  );
+}
+
+export async function fetchDunnWeeklyStores(
+  asOf?: string,
+): Promise<DunnWeeklyStoresResponse> {
+  return get<DunnWeeklyStoresResponse>(
+    `/api/rusty/weekly-stores${qs({ asOf })}`,
+  );
+}
+
+export interface WeeklyChannelDatum {
+  revCenterId: string;
+  netSales: number;
+  checkCount: number;
+  pct: number;
+}
+
+export interface WeeklyChannelMixResponse {
+  brand: string;
+  asOf: string;
+  weeks: number;
+  start: string;
+  channels: WeeklyChannelDatum[];
+}
+
+export async function fetchWeeklyChannelMix(
+  weeks = 12,
+  asOf?: string,
+): Promise<WeeklyChannelMixResponse> {
+  return get<WeeklyChannelMixResponse>(
+    `/api/rusty/weekly-channel-mix${qs({ weeks, asOf })}`,
+  );
+}
+
+export interface StoreWeeklyHistoryResponse {
+  brand: string;
+  asOf: string;
+  weeks: number;
+  store: DunnWeeklyStore;
+}
+
+export async function fetchStoreWeeklyHistory(
+  storeId: string,
+  weeks = 12,
+  asOf?: string,
+): Promise<StoreWeeklyHistoryResponse> {
+  return get<StoreWeeklyHistoryResponse>(
+    `/api/rusty/store-weekly-history${qs({ storeId, weeks, asOf })}`,
+  );
+}

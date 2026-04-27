@@ -2,9 +2,9 @@
 const path = require("path");
 const isProd = process.env.NODE_ENV === "production";
 
-// For local parity with hosted, default backend to :4001 (override with NEXT_PUBLIC_BACKEND_ORIGIN as needed)
+// Backend origin for the /api/* dev proxy rewrite (override with NEXT_PUBLIC_BACKEND_ORIGIN)
 const BACKEND_ORIGIN =
-  process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://127.0.0.1:4001";
+  process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://localhost:4000";
 
 const nextConfig = {
   // Option A: do NOT use static export. This allows runtime/authenticated pages.
