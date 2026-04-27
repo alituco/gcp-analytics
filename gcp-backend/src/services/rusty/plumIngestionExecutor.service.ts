@@ -348,7 +348,7 @@ export async function executePlumIngestion(
   const targetDates = buildLookbackDates(targetBusiDate, lookbackDays);
   const BATCH_SIZE = 50;
   const counts = { rowsAttempted: 0, rowsUpserted: 0, rowsFailed: 0 };
-  let failedRowsForRun: DbPlumIngestionRunFailedRow[] = [];
+  const failedRowsForRun: DbPlumIngestionRunFailedRow[] = [];
   const upsertedRowsForRun: DbPlumIngestionRunUpsertedRow[] = [];
   let sourceUsedForRun: "plum_pos" | "altametrics" = "plum_pos";
 
