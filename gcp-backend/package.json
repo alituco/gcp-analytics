@@ -21,6 +21,7 @@
     "cogs:seed-confirmed-mapping": "tsx src/scripts/seed_cogs_from_confirmed_mapping.ts",
     "backfill:plum": "tsx src/scripts/backfill_plum_ingestion.ts",
     "backfill:plum-invoices": "tsx src/scripts/backfill_plum_invoices.ts",
+    "plum:reconcile-daily-flash": "tsx src/scripts/reconcile_plum_daily_flash_vs_table.ts",
     "user:create": "tsx src/scripts/create_user.ts",
     "lint-staged": "lint-staged"
   },

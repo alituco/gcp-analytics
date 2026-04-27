@@ -26,7 +26,7 @@ import type {
 } from "../api/types";
 
 const DEFAULT_SOURCE_SYSTEM = "plum_items_latest_v2";
-const DEFAULT_SALES_SOURCE_SYSTEM = "plum_items_latest";
+const DEFAULT_SALES_SOURCE_SYSTEM = "plum_items_latest_v2";
 const DEFAULT_CATALOG_VERSION = "v2";
 const DEFAULT_REVIEW_LIMIT = 5000;
 const DEFAULT_MAPPING_LIST_LIMIT = 1000;
@@ -42,23 +42,14 @@ type CostDraft = {
   notes: string;
 };
 
-function toYmdLocal(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 function defaultEndDateYmd(): string {
   const year = new Date().getFullYear();
-  return `${year}-02-28`;
+  return `${year}-03-31`;
 }
 
-function addDaysLocalYmd(ymd: string, deltaDays: number): string {
-  const [y, m, d] = ymd.split("-").map(Number);
-  const next = new Date(y, m - 1, d, 0, 0, 0, 0);
-  next.setDate(next.getDate() + deltaDays);
-  return toYmdLocal(next);
+function defaultStartDateYmd(): string {
+  const year = new Date().getFullYear();
+  return `${year}-03-01`;
 }
 
 function asPositiveInt(value: string): number | null {
@@ -84,10 +75,9 @@ export function useCogsModel() {
   const [selectedStoreIdNum, setSelectedStoreIdNum] = useState<number | null>(
     null,
   );
-  const [startDate, setStartDate] = useState<string>(() => {
-    const end = defaultEndDateYmd();
-    return addDaysLocalYmd(end, -27);
-  });
+  const [startDate, setStartDate] = useState<string>(() =>
+    defaultStartDateYmd(),
+  );
   const [endDate, setEndDate] = useState<string>(() => defaultEndDateYmd());
   const [sourceSystem, setSourceSystem] = useState(DEFAULT_SOURCE_SYSTEM);
   const [salesSourceSystem, setSalesSourceSystem] = useState(

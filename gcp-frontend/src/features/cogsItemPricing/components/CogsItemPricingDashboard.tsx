@@ -12,6 +12,7 @@ import {
   Card,
   Col,
   Form,
+  Modal,
   Row,
   Spinner,
   Table,
@@ -22,14 +23,21 @@ import { getBrandName, setSelectedBrand } from "@/src/lib/auth/brandSelection";
 
 import {
   fetchAccessibleBrands,
+  fetchCogsComboItemReceiptExamples,
+  fetchCogsReceiptDetails,
   fetchCogsStoreItems,
   fetchStoreOptions,
   type StoreOption,
 } from "../../cogsModel/api/cogsModelApi";
-import type { CogsStoreItemRow } from "../../cogsModel/api/types";
+import type {
+  CogsMappingReceiptExample,
+  CogsReceiptDetail,
+  CogsStoreItemRow,
+} from "../../cogsModel/api/types";
 
 const DEFAULT_SOURCE_SYSTEM = "plum_items_latest_v2";
-const DEFAULT_SALES_SOURCE_SYSTEM = "plum_items_latest";
+const DEFAULT_SALES_SOURCE_SYSTEM = "plum_items_latest_v2";
+const RECEIPT_PAGE_SIZE = 5;
 
 function toYmdLocal(d: Date): string {
   const y = d.getFullYear();
@@ -60,6 +68,18 @@ function formatPercent(value: number | null): string {
   return `${value.toFixed(2)}%`;
 }
 
+function formatAveragePrice(
+  totalCents: number | null,
+  qty: number | null,
+): string {
+  if (totalCents === null || totalCents === undefined) return "N/A";
+  if (qty === null || qty === undefined) return "N/A";
+  if (!Number.isFinite(totalCents) || !Number.isFinite(qty) || qty <= 0) {
+    return "N/A";
+  }
+  return formatCurrencyFromCents(totalCents / qty);
+}
+
 function computePercent(
   numerator: number | null,
   denominator: number | null,
@@ -69,6 +89,38 @@ function computePercent(
   if (!Number.isFinite(numerator) || !Number.isFinite(denominator)) return null;
   if (denominator <= 0) return null;
   return (numerator / denominator) * 100;
+}
+
+function toFiniteNumber(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function comboAttributedSalesCents(row: CogsStoreItemRow): number {
+  const comboAttributed = toFiniteNumber(row.comboAttributedNetSalesCents, NaN);
+  if (Number.isFinite(comboAttributed)) {
+    return Math.max(0, comboAttributed);
+  }
+  const attributed = toFiniteNumber(row.attributedNetSalesCents, 0);
+  const raw = toFiniteNumber(row.rawNetSalesCents, 0);
+  return Math.max(0, attributed - raw);
+}
+
+function comboQtySold(row: CogsStoreItemRow): number {
+  const qty = toFiniteNumber(row.comboQtySold, NaN);
+  if (Number.isFinite(qty)) {
+    return Math.max(0, qty);
+  }
+  return 0;
+}
+
+function comboAvgAttributedSalesCents(row: CogsStoreItemRow): number | null {
+  if (row.comboAvgSalesCents !== null && row.comboAvgSalesCents !== undefined) {
+    return row.comboAvgSalesCents;
+  }
+  const qty = comboQtySold(row);
+  if (qty <= 0) return null;
+  return comboAttributedSalesCents(row) / qty;
 }
 
 function sortByStoreId(a: StoreOption, b: StoreOption): number {
@@ -82,6 +134,10 @@ function mergeStoreItemRows(rows: CogsStoreItemRow[]): CogsStoreItemRow[] {
     cogsItemCategory: string | null;
     qtySold: number;
     salesCents: number;
+    rawNetSalesCents: number;
+    attributedNetSalesCents: number;
+    comboQtySold: number;
+    comboAttributedNetSalesCents: number;
     cogsCents: number;
     dbSellingWeightedSum: number;
     dbSellingWeightQty: number;
@@ -103,6 +159,10 @@ function mergeStoreItemRows(rows: CogsStoreItemRow[]): CogsStoreItemRow[] {
       cogsItemCategory: row.cogsItemCategory,
       qtySold: 0,
       salesCents: 0,
+      rawNetSalesCents: 0,
+      attributedNetSalesCents: 0,
+      comboQtySold: 0,
+      comboAttributedNetSalesCents: 0,
       cogsCents: 0,
       dbSellingWeightedSum: 0,
       dbSellingWeightQty: 0,
@@ -114,11 +174,27 @@ function mergeStoreItemRows(rows: CogsStoreItemRow[]): CogsStoreItemRow[] {
       dbCostSimpleCount: 0,
     };
 
-    const qty =
-      Number.isFinite(row.qtySold) && row.qtySold > 0 ? row.qtySold : 0;
-    acc.qtySold += row.qtySold;
-    acc.salesCents += row.salesCents;
-    acc.cogsCents += row.cogsCents;
+    const qty = Math.max(0, toFiniteNumber(row.qtySold, 0));
+    const salesCents = toFiniteNumber(row.salesCents, 0);
+    const rawNetSalesCents = toFiniteNumber(row.rawNetSalesCents, salesCents);
+    const attributedNetSalesCents = toFiniteNumber(
+      row.attributedNetSalesCents,
+      salesCents,
+    );
+    const comboQtySold = Math.max(0, toFiniteNumber(row.comboQtySold, 0));
+    const comboAttributedNetSalesCents = toFiniteNumber(
+      row.comboAttributedNetSalesCents,
+      0,
+    );
+    const cogsCents = toFiniteNumber(row.cogsCents, 0);
+
+    acc.qtySold += qty;
+    acc.salesCents += attributedNetSalesCents;
+    acc.rawNetSalesCents += rawNetSalesCents;
+    acc.attributedNetSalesCents += attributedNetSalesCents;
+    acc.comboQtySold += comboQtySold;
+    acc.comboAttributedNetSalesCents += comboAttributedNetSalesCents;
+    acc.cogsCents += cogsCents;
 
     if (
       row.dbSellingPriceCents !== null &&
@@ -148,6 +224,10 @@ function mergeStoreItemRows(rows: CogsStoreItemRow[]): CogsStoreItemRow[] {
 
   return [...byItemId.values()].map((acc) => {
     const avgSalesCents = acc.qtySold > 0 ? acc.salesCents / acc.qtySold : null;
+    const comboAvgSalesCents =
+      acc.comboQtySold > 0
+        ? acc.comboAttributedNetSalesCents / acc.comboQtySold
+        : null;
     const avgCostCents = acc.qtySold > 0 ? acc.cogsCents / acc.qtySold : null;
     const grossMarginCents = acc.salesCents - acc.cogsCents;
     const grossMarginPct =
@@ -176,6 +256,11 @@ function mergeStoreItemRows(rows: CogsStoreItemRow[]): CogsStoreItemRow[] {
       cogsItemCategory: acc.cogsItemCategory,
       qtySold: acc.qtySold,
       salesCents: acc.salesCents,
+      rawNetSalesCents: acc.rawNetSalesCents,
+      attributedNetSalesCents: acc.attributedNetSalesCents,
+      comboQtySold: acc.comboQtySold,
+      comboAttributedNetSalesCents: acc.comboAttributedNetSalesCents,
+      comboAvgSalesCents,
       cogsCents: acc.cogsCents,
       foodCostPct,
       avgSalesCents,
@@ -239,6 +324,30 @@ export default function CogsItemPricingDashboard() {
   const [itemSearch, setItemSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("item");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
+  const [showComboReceiptModal, setShowComboReceiptModal] = useState(false);
+  const [comboReceiptTargetRow, setComboReceiptTargetRow] =
+    useState<CogsStoreItemRow | null>(null);
+  const [comboReceiptExamples, setComboReceiptExamples] = useState<
+    CogsMappingReceiptExample[]
+  >([]);
+  const [loadingComboReceiptExamples, setLoadingComboReceiptExamples] =
+    useState(false);
+  const [loadingMoreComboReceiptExamples, setLoadingMoreComboReceiptExamples] =
+    useState(false);
+  const [comboReceiptExamplesError, setComboReceiptExamplesError] = useState<
+    string | null
+  >(null);
+  const [comboReceiptExamplesHasMore, setComboReceiptExamplesHasMore] =
+    useState(false);
+  const [selectedComboReceiptExample, setSelectedComboReceiptExample] =
+    useState<CogsMappingReceiptExample | null>(null);
+  const [loadingComboReceiptDetail, setLoadingComboReceiptDetail] =
+    useState(false);
+  const [comboReceiptDetail, setComboReceiptDetail] =
+    useState<CogsReceiptDetail | null>(null);
+  const [comboReceiptDetailError, setComboReceiptDetailError] = useState<
+    string | null
+  >(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -448,6 +557,44 @@ export default function CogsItemPricingDashboard() {
     return nextRows;
   }, [filteredRows, sortDirection, sortKey]);
 
+  const standaloneRows = useMemo(
+    () => sortedRows.filter((row) => row.rawNetSalesCents > 0),
+    [sortedRows],
+  );
+
+  const comboRows = useMemo(
+    () =>
+      [...filteredRows]
+        .filter((row) => comboAttributedSalesCents(row) > 0)
+        .sort((a, b) => {
+          const salesDiff =
+            comboAttributedSalesCents(b) - comboAttributedSalesCents(a);
+          if (salesDiff !== 0) return salesDiff;
+          const qtyDiff = comboQtySold(b) - comboQtySold(a);
+          if (qtyDiff !== 0) return qtyDiff;
+          return (
+            a.cogsItemName.localeCompare(b.cogsItemName) ||
+            a.cogsItemId - b.cogsItemId
+          );
+        }),
+    [filteredRows],
+  );
+
+  const comboReceiptAverageSharePct = useMemo(() => {
+    let attributedTotal = 0;
+    let comboTotal = 0;
+
+    for (const example of comboReceiptExamples) {
+      const parentTotal = Number(example.matchedComboParentNetSalesCents ?? 0);
+      if (!Number.isFinite(parentTotal) || parentTotal <= 0) continue;
+      comboTotal += parentTotal;
+      attributedTotal += Number(example.matchedAttributedNetSalesCents ?? 0);
+    }
+
+    if (comboTotal <= 0) return null;
+    return (attributedTotal / comboTotal) * 100;
+  }, [comboReceiptExamples]);
+
   const onSort = (key: SortKey) => {
     if (sortKey === key) {
       setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
@@ -474,6 +621,279 @@ export default function CogsItemPricingDashboard() {
       {sortIndicator(sortKey, sortDirection, key)}
     </button>
   );
+
+  const renderItemsTable = (
+    sectionRows: CogsStoreItemRow[],
+    emptyMessage: string,
+  ) => (
+    <Table className="mb-0" responsive hover>
+      <thead>
+        <tr>
+          <th>{renderSortHeader("Item", "item")}</th>
+          <th className="text-end">
+            {renderSortHeader("Qty Sold (Sales)", "qtySold", "end")}
+          </th>
+          <th className="text-end">
+            {renderSortHeader(
+              "Total Net Sales (Sales)",
+              "totalNetSales",
+              "end",
+            )}
+          </th>
+          <th className="text-end">
+            {renderSortHeader("Avg Selling Price (Sales)", "avgSales", "end")}
+          </th>
+          <th className="text-end">
+            {renderSortHeader(
+              "Avg Selling Price (USFoods DB)",
+              "dbSelling",
+              "end",
+            )}
+          </th>
+          <th className="text-end">
+            {renderSortHeader("Cost / Unit (USFoods DB)", "dbCost", "end")}
+          </th>
+          <th className="text-end">
+            {renderSortHeader(
+              "Food Cost % (USFoods DB)",
+              "dbFoodCostPct",
+              "end",
+            )}
+          </th>
+          <th className="text-end">
+            {renderSortHeader("Food Cost % (Sales)", "salesFoodCostPct", "end")}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {sectionRows.map((row) => {
+          const dbFoodCostPct = computePercent(
+            row.dbCostCents,
+            row.dbSellingPriceCents,
+          );
+          const salesFoodCostPct = computePercent(
+            row.dbCostCents,
+            row.avgSalesCents,
+          );
+
+          return (
+            <tr key={`${row.storeId}-${row.cogsItemId}`}>
+              <td>
+                {row.cogsItemName}{" "}
+                <span className="text-muted">#{row.cogsItemId}</span>
+              </td>
+              <td className="text-end">
+                {Number.isFinite(row.qtySold)
+                  ? row.qtySold.toLocaleString("en-US")
+                  : "N/A"}
+              </td>
+              <td className="text-end">
+                {formatCurrencyFromCents(row.salesCents)}
+              </td>
+              <td className="text-end">
+                {formatCurrencyFromCents(row.avgSalesCents)}
+              </td>
+              <td className="text-end">
+                {formatCurrencyFromCents(row.dbSellingPriceCents)}
+              </td>
+              <td className="text-end">
+                {formatCurrencyFromCents(row.dbCostCents)}
+              </td>
+              <td className="text-end">{formatPercent(dbFoodCostPct)}</td>
+              <td className="text-end">{formatPercent(salesFoodCostPct)}</td>
+            </tr>
+          );
+        })}
+        {sectionRows.length === 0 ? (
+          <tr>
+            <td colSpan={8} className="text-center text-muted py-3">
+              {emptyMessage}
+            </td>
+          </tr>
+        ) : null}
+      </tbody>
+    </Table>
+  );
+
+  const renderComboTable = (
+    sectionRows: CogsStoreItemRow[],
+    emptyMessage: string,
+  ) => (
+    <Table className="mb-0" responsive hover>
+      <thead>
+        <tr>
+          <th>Item</th>
+          <th className="text-end">Qty Sold (In Combos)</th>
+          <th className="text-end">Total Net Sales (In Combos)</th>
+          <th className="text-end">Avg Attributed Price (In Combos)</th>
+          <th className="text-end">Avg Selling Price (USFoods DB)</th>
+          <th className="text-end">Cost / Unit (USFoods DB)</th>
+          <th className="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {sectionRows.map((row) => (
+          <tr key={`combo-${row.storeId}-${row.cogsItemId}`}>
+            <td>
+              {row.cogsItemName}{" "}
+              <span className="text-muted">#{row.cogsItemId}</span>
+            </td>
+            <td className="text-end">
+              {comboQtySold(row).toLocaleString("en-US")}
+            </td>
+            <td className="text-end">
+              {formatCurrencyFromCents(comboAttributedSalesCents(row))}
+            </td>
+            <td className="text-end">
+              {formatCurrencyFromCents(comboAvgAttributedSalesCents(row))}
+            </td>
+            <td className="text-end">
+              {formatCurrencyFromCents(row.dbSellingPriceCents)}
+            </td>
+            <td className="text-end">
+              {formatCurrencyFromCents(row.dbCostCents)}
+            </td>
+            <td className="text-end">
+              <Button
+                size="sm"
+                variant="outline-primary"
+                onClick={() => void onOpenComboReceipts(row)}
+                disabled={loadingComboReceiptExamples}
+              >
+                View Receipts
+              </Button>
+            </td>
+          </tr>
+        ))}
+        {sectionRows.length === 0 ? (
+          <tr>
+            <td colSpan={7} className="text-center text-muted py-3">
+              {emptyMessage}
+            </td>
+          </tr>
+        ) : null}
+      </tbody>
+    </Table>
+  );
+
+  const onOpenComboReceipts = async (target: CogsStoreItemRow) => {
+    if (!selectedBrandKey) return;
+
+    setComboReceiptTargetRow(target);
+    setShowComboReceiptModal(true);
+    setComboReceiptExamples([]);
+    setComboReceiptExamplesError(null);
+    setComboReceiptExamplesHasMore(false);
+    setLoadingMoreComboReceiptExamples(false);
+    setSelectedComboReceiptExample(null);
+    setComboReceiptDetail(null);
+    setComboReceiptDetailError(null);
+
+    try {
+      setLoadingComboReceiptExamples(true);
+      const payload = await fetchCogsComboItemReceiptExamples({
+        brandKey: selectedBrandKey,
+        startDate,
+        endDate,
+        sourceSystem: DEFAULT_SOURCE_SYSTEM,
+        cogsItemId: target.cogsItemId,
+        limit: RECEIPT_PAGE_SIZE,
+        offset: 0,
+        storeIdNum: selectedStoreIdNum,
+      });
+      setComboReceiptExamples(payload.rows);
+      setComboReceiptExamplesHasMore(payload.rows.length === RECEIPT_PAGE_SIZE);
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Failed to load combo receipt examples";
+      setComboReceiptExamplesError(detail);
+      setComboReceiptExamplesHasMore(false);
+    } finally {
+      setLoadingComboReceiptExamples(false);
+    }
+  };
+
+  const onLoadMoreComboReceipts = async () => {
+    if (!selectedBrandKey || !comboReceiptTargetRow) return;
+    if (loadingComboReceiptExamples || loadingMoreComboReceiptExamples) return;
+    if (!comboReceiptExamplesHasMore) return;
+
+    try {
+      setLoadingMoreComboReceiptExamples(true);
+      setComboReceiptExamplesError(null);
+
+      const payload = await fetchCogsComboItemReceiptExamples({
+        brandKey: selectedBrandKey,
+        startDate,
+        endDate,
+        sourceSystem: DEFAULT_SOURCE_SYSTEM,
+        cogsItemId: comboReceiptTargetRow.cogsItemId,
+        limit: RECEIPT_PAGE_SIZE,
+        offset: comboReceiptExamples.length,
+        storeIdNum: selectedStoreIdNum,
+      });
+
+      setComboReceiptExamples((prev) => [...prev, ...payload.rows]);
+      setComboReceiptExamplesHasMore(payload.rows.length === RECEIPT_PAGE_SIZE);
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Failed to load more combo receipts";
+      setComboReceiptExamplesError(detail);
+    } finally {
+      setLoadingMoreComboReceiptExamples(false);
+    }
+  };
+
+  const onCloseComboReceipts = () => {
+    setShowComboReceiptModal(false);
+    setComboReceiptTargetRow(null);
+    setComboReceiptExamples([]);
+    setComboReceiptExamplesError(null);
+    setComboReceiptExamplesHasMore(false);
+    setLoadingComboReceiptExamples(false);
+    setLoadingMoreComboReceiptExamples(false);
+    setSelectedComboReceiptExample(null);
+    setLoadingComboReceiptDetail(false);
+    setComboReceiptDetail(null);
+    setComboReceiptDetailError(null);
+  };
+
+  const onViewComboReceiptDetail = async (
+    example: CogsMappingReceiptExample,
+  ) => {
+    if (!selectedBrandKey) return;
+
+    setSelectedComboReceiptExample(example);
+    setComboReceiptDetail(null);
+    setComboReceiptDetailError(null);
+
+    try {
+      setLoadingComboReceiptDetail(true);
+      const payload = await fetchCogsReceiptDetails({
+        brandKey: selectedBrandKey,
+        businessDate: example.businessDate,
+        storeIdNum: example.storeIdNum,
+        receiptKey: example.receiptKey,
+        sourceSystem: DEFAULT_SOURCE_SYSTEM,
+      });
+      setComboReceiptDetail(payload.receipt);
+      if (!payload.receipt) {
+        setComboReceiptDetailError("No receipt details found for this check.");
+      }
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Failed to load receipt detail";
+      setComboReceiptDetailError(detail);
+    } finally {
+      setLoadingComboReceiptDetail(false);
+    }
+  };
 
   return (
     <Fragment>
@@ -594,130 +1014,306 @@ export default function CogsItemPricingDashboard() {
       {storesError ? <Alert variant="danger">{storesError}</Alert> : null}
       {rowsError ? <Alert variant="danger">{rowsError}</Alert> : null}
 
-      <Card className="custom-card">
-        <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <Card.Title className="mb-0">Items Sold</Card.Title>
-          <div className="text-muted fs-12">
-            {filteredRows.length.toLocaleString("en-US")} items
-          </div>
-        </Card.Header>
-        <Card.Body className="p-0">
-          {loadingRows ? (
+      <Row className="g-4">
+        <Col xs={12}>
+          <Card className="custom-card h-100">
+            <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+              <div>
+                <Card.Title className="mb-0">Standalone Items</Card.Title>
+                <div className="text-muted fs-12 mt-1">
+                  Items with raw net sales greater than $0 in the selected
+                  range.
+                </div>
+              </div>
+              <div className="text-muted fs-12">
+                {standaloneRows.length.toLocaleString("en-US")} items
+              </div>
+            </Card.Header>
+            <Card.Body className="p-0">
+              {loadingRows ? (
+                <div className="text-center py-4">
+                  <Spinner animation="border" size="sm" />
+                  <div className="text-muted mt-2">
+                    Loading item pricing rows...
+                  </div>
+                </div>
+              ) : (
+                renderItemsTable(
+                  standaloneRows,
+                  selectedStoreIdNum
+                    ? "No standalone rows for the selected filters."
+                    : "No standalone rows for the selected filters across all accessible stores.",
+                )
+              )}
+            </Card.Body>
+          </Card>
+        </Col>
+
+        <Col xs={12}>
+          <Card className="custom-card h-100">
+            <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+              <div>
+                <Card.Title className="mb-0">Combo Items</Card.Title>
+                <div className="text-muted fs-12 mt-1">
+                  Only combo sales: totals and attributed average prices are
+                  computed from combo lines only.
+                </div>
+              </div>
+              <div className="text-muted fs-12">
+                {comboRows.length.toLocaleString("en-US")} items
+              </div>
+            </Card.Header>
+            <Card.Body className="p-0">
+              {loadingRows ? (
+                <div className="text-center py-4">
+                  <Spinner animation="border" size="sm" />
+                  <div className="text-muted mt-2">
+                    Loading item pricing rows...
+                  </div>
+                </div>
+              ) : (
+                renderComboTable(
+                  comboRows,
+                  selectedStoreIdNum
+                    ? "No combo rows for the selected filters."
+                    : "No combo rows for the selected filters across all accessible stores.",
+                )
+              )}
+            </Card.Body>
+          </Card>
+        </Col>
+      </Row>
+
+      <Modal
+        show={showComboReceiptModal}
+        onHide={onCloseComboReceipts}
+        size="xl"
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title>
+            Combo Receipt Examples
+            {comboReceiptTargetRow ? (
+              <span className="text-muted fs-13">
+                {" "}
+                · {comboReceiptTargetRow.cogsItemName} #
+                {comboReceiptTargetRow.cogsItemId}
+              </span>
+            ) : null}
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {loadingComboReceiptExamples ? (
             <div className="text-center py-4">
               <Spinner animation="border" size="sm" />
               <div className="text-muted mt-2">
-                Loading item pricing rows...
+                Loading combo receipt examples...
               </div>
             </div>
-          ) : (
-            <Table className="mb-0" responsive hover>
-              <thead>
-                <tr>
-                  <th>{renderSortHeader("Item", "item")}</th>
-                  <th className="text-end">
-                    {renderSortHeader("Qty Sold (Sales)", "qtySold", "end")}
-                  </th>
-                  <th className="text-end">
-                    {renderSortHeader(
-                      "Total Net Sales (Sales)",
-                      "totalNetSales",
-                      "end",
-                    )}
-                  </th>
-                  <th className="text-end">
-                    {renderSortHeader(
-                      "Avg Selling Price (Sales)",
-                      "avgSales",
-                      "end",
-                    )}
-                  </th>
-                  <th className="text-end">
-                    {renderSortHeader(
-                      "Avg Selling Price (USFoods DB)",
-                      "dbSelling",
-                      "end",
-                    )}
-                  </th>
-                  <th className="text-end">
-                    {renderSortHeader(
-                      "Cost / Unit (USFoods DB)",
-                      "dbCost",
-                      "end",
-                    )}
-                  </th>
-                  <th className="text-end">
-                    {renderSortHeader(
-                      "Food Cost % (USFoods DB)",
-                      "dbFoodCostPct",
-                      "end",
-                    )}
-                  </th>
-                  <th className="text-end">
-                    {renderSortHeader(
-                      "Food Cost % (Sales)",
-                      "salesFoodCostPct",
-                      "end",
-                    )}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedRows.map((row) => {
-                  const dbFoodCostPct = computePercent(
-                    row.dbCostCents,
-                    row.dbSellingPriceCents,
-                  );
-                  const salesFoodCostPct = computePercent(
-                    row.dbCostCents,
-                    row.avgSalesCents,
-                  );
+          ) : null}
 
-                  return (
-                    <tr key={`${row.storeId}-${row.cogsItemId}`}>
+          {comboReceiptExamplesError ? (
+            <Alert variant="danger">{comboReceiptExamplesError}</Alert>
+          ) : null}
+
+          {!loadingComboReceiptExamples ? (
+            <>
+              <div className="d-flex justify-content-end mb-2">
+                <Badge bg="light" text="dark">
+                  Avg % Of Combo Total (Loaded Receipts):{" "}
+                  {formatPercent(comboReceiptAverageSharePct)}
+                </Badge>
+              </div>
+              <Table responsive hover className="mb-3">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Store</th>
+                    <th>Receipt Key</th>
+                    <th className="text-end">Combo Qty</th>
+                    <th className="text-end">Combo Raw Sales</th>
+                    <th className="text-end">Combo Total</th>
+                    <th className="text-end">Combo Attributed Sales</th>
+                    <th className="text-end">% Of Combo Total</th>
+                    <th className="text-end">Combo Avg Attributed Price</th>
+                    <th className="text-end">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comboReceiptExamples.map((example) => (
+                    <tr
+                      key={`${example.storeIdNum}-${example.businessDate}-${example.receiptKey}`}
+                    >
+                      <td>{example.businessDate}</td>
                       <td>
-                        {row.cogsItemName}{" "}
-                        <span className="text-muted">#{row.cogsItemId}</span>
+                        {example.storeName
+                          ? `${example.storeName} (#${example.storeIdNum})`
+                          : `Store #${example.storeIdNum}`}
+                      </td>
+                      <td>{example.receiptKey}</td>
+                      <td className="text-end">
+                        {example.matchedQty.toLocaleString("en-US")}
                       </td>
                       <td className="text-end">
-                        {Number.isFinite(row.qtySold)
-                          ? row.qtySold.toLocaleString("en-US")
-                          : "N/A"}
+                        {formatCurrencyFromCents(example.matchedNetSalesCents)}
                       </td>
                       <td className="text-end">
-                        {formatCurrencyFromCents(row.salesCents)}
+                        {formatCurrencyFromCents(
+                          example.matchedComboParentNetSalesCents ?? null,
+                        )}
                       </td>
                       <td className="text-end">
-                        {formatCurrencyFromCents(row.avgSalesCents)}
+                        {formatCurrencyFromCents(
+                          example.matchedAttributedNetSalesCents,
+                        )}
                       </td>
                       <td className="text-end">
-                        {formatCurrencyFromCents(row.dbSellingPriceCents)}
+                        {formatPercent(example.matchedComboSharePct ?? null)}
                       </td>
                       <td className="text-end">
-                        {formatCurrencyFromCents(row.dbCostCents)}
+                        {formatAveragePrice(
+                          example.matchedAttributedNetSalesCents,
+                          example.matchedQty,
+                        )}
                       </td>
                       <td className="text-end">
-                        {formatPercent(dbFoodCostPct)}
-                      </td>
-                      <td className="text-end">
-                        {formatPercent(salesFoodCostPct)}
+                        <Button
+                          size="sm"
+                          variant="outline-primary"
+                          onClick={() => void onViewComboReceiptDetail(example)}
+                          disabled={
+                            loadingComboReceiptDetail &&
+                            selectedComboReceiptExample?.receiptKey ===
+                              example.receiptKey &&
+                            selectedComboReceiptExample?.businessDate ===
+                              example.businessDate &&
+                            selectedComboReceiptExample?.storeIdNum ===
+                              example.storeIdNum
+                          }
+                        >
+                          {loadingComboReceiptDetail &&
+                          selectedComboReceiptExample?.receiptKey ===
+                            example.receiptKey
+                            ? "Loading..."
+                            : "View Full Receipt"}
+                        </Button>
                       </td>
                     </tr>
-                  );
-                })}
-                {filteredRows.length === 0 ? (
+                  ))}
+                  {comboReceiptExamples.length === 0 ? (
+                    <tr>
+                      <td colSpan={10} className="text-center text-muted py-3">
+                        No combo receipts found for this item in the selected
+                        date/store filters.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </Table>
+
+              {comboReceiptExamples.length > 0 ? (
+                <div className="d-flex justify-content-end align-items-center gap-2 mb-3">
+                  {loadingMoreComboReceiptExamples ? (
+                    <span className="text-muted fs-13 d-inline-flex align-items-center gap-2">
+                      <Spinner animation="border" size="sm" />
+                      Loading more...
+                    </span>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="outline-secondary"
+                    onClick={() => void onLoadMoreComboReceipts()}
+                    disabled={
+                      loadingMoreComboReceiptExamples ||
+                      loadingComboReceiptExamples ||
+                      !comboReceiptExamplesHasMore
+                    }
+                  >
+                    {comboReceiptExamplesHasMore
+                      ? `Load ${RECEIPT_PAGE_SIZE} More Receipts`
+                      : "No More Receipts"}
+                  </Button>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
+          {comboReceiptDetailError ? (
+            <Alert variant="danger">{comboReceiptDetailError}</Alert>
+          ) : null}
+
+          {comboReceiptDetail ? (
+            <div>
+              <div className="fw-semibold mb-2">Receipt Breakdown</div>
+              <div className="text-muted mb-2">
+                {comboReceiptDetail.storeName
+                  ? `${comboReceiptDetail.storeName} (#${comboReceiptDetail.storeIdNum})`
+                  : `Store #${comboReceiptDetail.storeIdNum}`}{" "}
+                · {comboReceiptDetail.businessDate} ·{" "}
+                {comboReceiptDetail.receiptKey}
+                {comboReceiptDetail.orderType
+                  ? ` · ${comboReceiptDetail.orderType}`
+                  : ""}
+              </div>
+
+              <Table responsive hover>
+                <thead>
                   <tr>
-                    <td colSpan={8} className="text-center text-muted py-3">
-                      {selectedStoreIdNum
-                        ? "No rows for the selected filters."
-                        : "No rows for the selected filters across all accessible stores."}
-                    </td>
+                    <th>Item ID</th>
+                    <th>Button Name</th>
+                    <th className="text-end">Qty</th>
+                    <th className="text-end">Net Sales</th>
+                    <th className="text-end">Avg Price</th>
                   </tr>
-                ) : null}
-              </tbody>
-            </Table>
-          )}
-        </Card.Body>
-      </Card>
+                </thead>
+                <tbody>
+                  {comboReceiptDetail.lines.map((line, index) => (
+                    <tr key={`${line.itemId}-${line.buttonNameNorm}-${index}`}>
+                      <td>{line.itemId || "-"}</td>
+                      <td>{line.buttonName || line.buttonNameNorm}</td>
+                      <td className="text-end">
+                        {line.qty.toLocaleString("en-US")}
+                      </td>
+                      <td className="text-end">
+                        {formatCurrencyFromCents(line.netSalesCents)}
+                      </td>
+                      <td className="text-end">
+                        {formatAveragePrice(line.netSalesCents, line.qty)}
+                      </td>
+                    </tr>
+                  ))}
+                  {comboReceiptDetail.lines.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="text-center text-muted py-3">
+                        No line items found for this receipt.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th colSpan={2}>Total</th>
+                    <th className="text-end">
+                      {comboReceiptDetail.totalQty.toLocaleString("en-US")}
+                    </th>
+                    <th className="text-end">
+                      {formatCurrencyFromCents(
+                        comboReceiptDetail.totalNetSalesCents,
+                      )}
+                    </th>
+                    <th className="text-end">
+                      {formatAveragePrice(
+                        comboReceiptDetail.totalNetSalesCents,
+                        comboReceiptDetail.totalQty,
+                      )}
+                    </th>
+                  </tr>
+                </tfoot>
+              </Table>
+            </div>
+          ) : null}
+        </Modal.Body>
+      </Modal>
     </Fragment>
   );
 }

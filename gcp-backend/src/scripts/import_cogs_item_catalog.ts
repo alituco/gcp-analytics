@@ -240,14 +240,14 @@ async function ensureCogsItemCatalogSchema(client: PoolClient): Promise<void> {
 
   await client.query(`
     UPDATE public.cogs_item
-    SET catalog_version = 'v1'
+    SET catalog_version = 'v2'
     WHERE catalog_version IS NULL
       OR btrim(catalog_version) = ''
   `);
 
   await client.query(`
     ALTER TABLE public.cogs_item
-    ALTER COLUMN catalog_version SET DEFAULT 'v1'
+    ALTER COLUMN catalog_version SET DEFAULT 'v2'
   `);
 
   await client.query(`
@@ -270,7 +270,7 @@ async function upsertCogsItem(
       SELECT id
       FROM public.cogs_item
       WHERE brand_key = $1
-        AND COALESCE(NULLIF(catalog_version, ''), 'v1') = $2
+        AND COALESCE(NULLIF(catalog_version, ''), 'v2') = $2
         AND lower(canonical_name) = lower($3)
       LIMIT 1
     `,
