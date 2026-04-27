@@ -1,7 +1,9 @@
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
 import { getPlumDailySalesForDates } from "../../repositories/plumIngestion.repo";
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
+import { pool } from "../../config/db";
 import type {
+  DailyFlashObligationRow,
   DailyFlashReportData,
   DaySales,
   StoreFlashRow,
@@ -189,6 +191,116 @@ function buildStoreDisplayLabel(
     return `${storeId} | ${cleanStoreName}`;
   }
   return storeId;
+}
+
+function sumNullable(values: (number | null)[]): number {
+  let total = 0;
+  for (const value of values) {
+    if (value == null) continue;
+    total += value;
+  }
+  return round2(total);
+}
+
+async function fetchObligationRows(input: {
+  monday: string;
+  asOf: string;
+  weekDays: string[];
+  storeIds: number[];
+}): Promise<DailyFlashObligationRow[]> {
+  const buildZeros = (): DailyFlashObligationRow[] => {
+    const zeroDays = input.weekDays.map((day) => (day > input.asOf ? null : 0));
+    return [
+      { label: "Royalty", days: zeroDays, wtd: 0 },
+      { label: "Ad Fund", days: zeroDays, wtd: 0 },
+    ];
+  };
+
+  if (input.storeIds.length === 0) return buildZeros();
+
+  const sql = `
+SELECT
+  d.business_date::text AS business_date,
+  COALESCE(
+    SUM(
+      (d.net_sales::numeric * COALESCE(rr.royalty_rate_bps, 0)::numeric) / 10000.0
+    ),
+    0
+  ) AS royalty_amount,
+  COALESCE(
+    SUM(
+      (d.net_sales::numeric * COALESCE(ar.ad_fund_rate_bps, 0)::numeric) / 10000.0
+    ),
+    0
+  ) AS ad_fund_amount
+FROM public.plum_daily_store_sales d
+JOIN public.stores s
+  ON s.id = d.store_id
+LEFT JOIN LATERAL (
+  SELECT r.royalty_rate_bps
+  FROM public.store_royalty_rates r
+  WHERE r.brand_key = s.brand_key
+    AND r.store_key = s.store_key
+    AND r.effective_start_date <= d.business_date
+    AND (r.effective_end_date IS NULL OR r.effective_end_date >= d.business_date)
+  ORDER BY r.effective_start_date DESC
+  LIMIT 1
+) rr ON true
+LEFT JOIN LATERAL (
+  SELECT r.ad_fund_rate_bps
+  FROM public.store_ad_fund_rates r
+  WHERE r.brand_key = s.brand_key
+    AND r.store_key = s.store_key
+    AND r.effective_start_date <= d.business_date
+    AND (r.effective_end_date IS NULL OR r.effective_end_date >= d.business_date)
+  ORDER BY r.effective_start_date DESC
+  LIMIT 1
+) ar ON true
+WHERE d.brand_key = $1
+  AND s.brand_key = $1
+  AND d.business_date >= $2::date
+  AND d.business_date <= $3::date
+  AND COALESCE(d.no_data, false) = false
+  AND s.store_key ~ '^[0-9]+$'
+  AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+GROUP BY d.business_date
+ORDER BY d.business_date
+  `.trim();
+
+  const { rows } = await pool.query<
+    Record<
+      "business_date" | "royalty_amount" | "ad_fund_amount",
+      number | string | null
+    >
+  >(sql, [RUSTY_TACO_BRAND_KEY, input.monday, input.asOf, input.storeIds]);
+
+  const royaltyByDate = new Map<string, number>();
+  const adFundByDate = new Map<string, number>();
+
+  for (const row of rows) {
+    const day = String(row.business_date ?? "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+
+    const royalty = Number(row.royalty_amount ?? 0);
+    const adFund = Number(row.ad_fund_amount ?? 0);
+    royaltyByDate.set(day, Number.isFinite(royalty) ? round2(royalty) : 0);
+    adFundByDate.set(day, Number.isFinite(adFund) ? round2(adFund) : 0);
+  }
+
+  const royaltyDays = input.weekDays.map((day) =>
+    day > input.asOf ? null : round2(royaltyByDate.get(day) ?? 0),
+  );
+  const adFundDays = input.weekDays.map((day) =>
+    day > input.asOf ? null : round2(adFundByDate.get(day) ?? 0),
+  );
+
+  const royaltyWtd = sumNullable(royaltyDays);
+  const adFundWtd = sumNullable(adFundDays);
+
+  return [
+    { label: "Royalty", days: royaltyDays, wtd: royaltyWtd },
+    { label: "Ad Fund", days: adFundDays, wtd: adFundWtd },
+  ];
 }
 
 export async function buildRustyPlumHybridDailyFlashData(
@@ -388,6 +500,12 @@ export async function buildRustyPlumHybridDailyFlashData(
 
   const sortedScopedStoreIds = sortStoreIds(scopedStoreIds);
   const sortedSystemSummaryStoreIds = sortStoreIds(systemSummaryStoreIds);
+  const obligationRows = await fetchObligationRows({
+    monday,
+    asOf,
+    weekDays,
+    storeIds: sortedScopedStoreIds,
+  });
 
   const storeRows: StoreFlashRow[] = sortedScopedStoreIds.map((sid) => {
     const isCorp = sid === CORPORATE_STORE_ID;
@@ -641,5 +759,6 @@ export async function buildRustyPlumHybridDailyFlashData(
     compSummary,
     stores: storeRows,
     corporateStoreId: CORPORATE_STORE_ID,
+    obligationRows,
   };
 }

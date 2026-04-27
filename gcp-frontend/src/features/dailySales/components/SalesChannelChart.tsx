@@ -1,8 +1,13 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Card } from "react-bootstrap";
 import type { SalesChannelDatum } from "../types";
-import { formatRevCenterLabel } from "../revCenters";
+import {
+  ROOT_NODES,
+  getChildIds,
+  getLeafColor,
+  getLabelForRevCenter,
+} from "../data/revCenterHierarchy";
 
 const SpkApexcharts = dynamic(
   () =>
@@ -17,16 +22,30 @@ interface SalesChannelChartProps {
 }
 
 const defaultData: SalesChannelDatum[] = [
-  { channel: "Dine-In", value: 55, color: "#00dc5a" },
+  { channel: "Dine-In", value: 55, color: "#10b981" },
   { channel: "Togo", value: 30, color: "#ef4444" },
-  { channel: "Catering", value: 15, color: "#5ac8fa" },
+  { channel: "Catering", value: 15, color: "#1e40af" },
 ];
 
-function buildChannelLabel(d: SalesChannelDatum): string {
-  return d.revCenterId
-    ? formatRevCenterLabel(d.revCenterId, d.channel)
-    : d.channel;
-}
+/** The root node currently drilled into, or null = top-level view */
+type DrillNode = { id: string; label: string } | null;
+type ChartSlice = {
+  label: string;
+  value: number;
+  color: string;
+  nodeId: string;
+  isLeaf: boolean;
+  isNoData?: boolean;
+};
+
+const NO_DATA_SLICE: ChartSlice = {
+  label: "No Data",
+  value: 100,
+  color: "#6b7280",
+  nodeId: "no-data",
+  isLeaf: true,
+  isNoData: true,
+};
 
 export default function SalesChannelChart({
   data = defaultData,
@@ -34,39 +53,113 @@ export default function SalesChannelChart({
   hidePercentagesOnMobileUntilTap = false,
 }: SalesChannelChartProps) {
   const [isMobile, setIsMobile] = useState(false);
+  const [drillNode, setDrillNode] = useState<DrillNode>(null);
+  // history stack for back-navigation (stores previously drilled nodes)
+  const [history, setHistory] = useState<DrillNode[]>([]);
+  // key to force ApexCharts to fully remount on drill (avoids stale series)
+  const [chartKey, setChartKey] = useState(0);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-
     const query = window.matchMedia("(max-width: 767.98px)");
     const update = () => setIsMobile(query.matches);
-
     update();
-
     if (typeof query.addEventListener === "function") {
       query.addEventListener("change", update);
       return () => query.removeEventListener("change", update);
     }
-
+    // legacy
     query.addListener(update);
     return () => query.removeListener(update);
   }, []);
 
+  // Reset drill state when underlying data changes (e.g., store/date filter changes)
+  const prevDataRef = useRef(data);
+  useEffect(() => {
+    if (prevDataRef.current !== data) {
+      prevDataRef.current = data;
+      setDrillNode(null);
+      setHistory([]);
+      setChartKey((k) => k + 1);
+    }
+  }, [data]);
+
   const hidePercentages = hidePercentagesOnMobileUntilTap && isMobile;
-  const labels = useMemo(() => data.map(buildChannelLabel), [data]);
-  const totalValue = useMemo(
-    () => data.reduce((sum, item) => sum + item.value, 0),
-    [data],
+
+  /**
+   * Build the slice data for the current view:
+   *  - null drillNode → root view: group rev centers into On-Premise / Off-Premise / Catering
+   *  - drillNode set   → show individual rev centers for that root group
+   */
+  const slices = useMemo<ChartSlice[]>(() => {
+    if (!drillNode) {
+      // Root level — sum by parent group
+      return ROOT_NODES.map((node) => {
+        const childIds = new Set(node.childIds ?? []);
+        const total = data
+          .filter((d) => d.revCenterId && childIds.has(d.revCenterId))
+          .reduce((s, d) => s + d.value, 0);
+        return {
+          label: node.label,
+          value: Math.round(total * 10) / 10,
+          color: node.color,
+          nodeId: node.id,
+          isLeaf: false,
+        };
+      }).filter((s) => s.value > 0);
+    } else {
+      // Drill-down level — show children of drillNode
+      const childIds = getChildIds(drillNode.id);
+      return childIds
+        .map((cid) => {
+          const match = data.find((d) => d.revCenterId === cid);
+          return {
+            label: getLabelForRevCenter(cid),
+            value: match ? Math.round(match.value * 10) / 10 : 0,
+            color: getLeafColor(cid),
+            nodeId: cid,
+            isLeaf: true,
+          };
+        })
+        .filter((s) => s.value > 0);
+    }
+  }, [data, drillNode]);
+
+  const chartSlices = useMemo<ChartSlice[]>(
+    () => (slices.length > 0 ? slices : [NO_DATA_SLICE]),
+    [slices],
   );
+
+  const totalValue = useMemo(
+    () => chartSlices.reduce((s, item) => s + item.value, 0),
+    [chartSlices],
+  );
+
   const legendItems = useMemo(
     () =>
-      data.map((item, idx) => ({
+      chartSlices.map((item) => ({
         color: item.color,
-        label: labels[idx],
+        label: item.label,
         percent: totalValue > 0 ? (item.value / totalValue) * 100 : 0,
+        nodeId: item.nodeId,
+        isLeaf: item.isLeaf,
+        isNoData: item.isNoData ?? false,
       })),
-    [data, labels, totalValue],
+    [chartSlices, totalValue],
   );
+
+  function drillInto(nodeId: string, label: string) {
+    setHistory((h) => [...h, drillNode]);
+    setDrillNode({ id: nodeId, label });
+    setChartKey((k) => k + 1);
+  }
+
+  function drillBack() {
+    const prev = history[history.length - 1];
+    setHistory((h) => h.slice(0, -1));
+    setDrillNode(prev ?? null);
+    setChartKey((k) => k + 1);
+  }
 
   const chartOptions = useMemo(
     () => ({
@@ -74,18 +167,24 @@ export default function SalesChannelChart({
         type: "donut",
         background: "transparent",
         fontFamily: "Inter, sans-serif",
+        events: {
+          dataPointSelection: (_event: any, _chartCtx: any, config: any) => {
+            const idx: number = config.dataPointIndex;
+            const slice = chartSlices[idx];
+            if (!slice) return;
+            if (slice.isNoData) return;
+            // Leaf nodes have no children — don't drill further
+            if (slice.isLeaf) return;
+            drillInto(slice.nodeId, slice.label);
+          },
+        },
       },
-      colors: data.map((d) => d.color),
-      labels,
-      legend: {
-        show: false,
-      },
+      colors: chartSlices.map((s) => s.color),
+      labels: chartSlices.map((s) => s.label),
+      legend: { show: false },
       dataLabels: {
         enabled: !hidePercentages,
-        style: {
-          fontSize: "12px",
-          fontWeight: 500,
-        },
+        style: { fontSize: "12px", fontWeight: 500 },
         formatter: (val: number) => `${val.toFixed(0)}%`,
       },
       plotOptions: {
@@ -96,10 +195,7 @@ export default function SalesChannelChart({
             size: "65%",
             labels: {
               show: true,
-              name: {
-                show: true,
-                color: "#6e829f",
-              },
+              name: { show: true, color: "#6e829f" },
               value: {
                 show: !hidePercentages,
                 color: "#fff",
@@ -136,22 +232,91 @@ export default function SalesChannelChart({
         },
       },
     }),
-    [data, hidePercentages, labels],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chartSlices, hidePercentages],
   );
 
-  const chartSeries = useMemo(() => data.map((d) => d.value), [data]);
-  const chartHeight = useMemo(() => {
-    if (!isMobile) return 250;
-    return 220;
-  }, [isMobile]);
+  const chartSeries = useMemo(
+    () => chartSlices.map((s) => s.value),
+    [chartSlices],
+  );
+  const chartHeight = isMobile ? 220 : 250;
+
+  // Breadcrumb segments
+  const breadcrumb: { label: string; onClick?: () => void }[] = [
+    {
+      label: "All Channels",
+      onClick: drillNode
+        ? () => {
+            setHistory([]);
+            setDrillNode(null);
+            setChartKey((k) => k + 1);
+          }
+        : undefined,
+    },
+    ...(drillNode ? [{ label: drillNode.label }] : []),
+  ];
+
+  const canDrillBack = history.length > 0 || drillNode !== null;
 
   return (
     <Card className="custom-card">
-      <Card.Header>
+      <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
         <Card.Title className="mb-0">{title}</Card.Title>
+
+        {/* Breadcrumb nav */}
+        <div
+          className="d-flex align-items-center gap-1"
+          style={{ fontSize: "0.78rem" }}
+        >
+          {breadcrumb.map((seg, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && (
+                <span style={{ color: "#4b6080", margin: "0 2px" }}>›</span>
+              )}
+              {seg.onClick ? (
+                <button
+                  onClick={seg.onClick}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    color: "#8ca2bd",
+                    cursor: "pointer",
+                    textDecoration: "underline",
+                    fontSize: "inherit",
+                  }}
+                >
+                  {seg.label}
+                </button>
+              ) : (
+                <span style={{ color: "#e9eff7", fontWeight: 600 }}>
+                  {seg.label}
+                </span>
+              )}
+            </React.Fragment>
+          ))}
+        </div>
       </Card.Header>
+
       <Card.Body>
+        {/* Hint text */}
+        {!drillNode && slices.some((s) => !s.isLeaf) && (
+          <p
+            style={{
+              fontSize: "0.72rem",
+              color: "#4b6080",
+              textAlign: "center",
+              marginBottom: "0.25rem",
+              marginTop: "-0.25rem",
+            }}
+          >
+            Click a slice to drill in
+          </p>
+        )}
+
         <SpkApexcharts
+          key={chartKey}
           chartOptions={chartOptions}
           chartSeries={chartSeries}
           type="donut"
@@ -159,6 +324,28 @@ export default function SalesChannelChart({
           height={chartHeight}
         />
 
+        {/* Back button */}
+        {canDrillBack && (
+          <div style={{ textAlign: "center", marginBottom: "0.4rem" }}>
+            <button
+              onClick={drillBack}
+              style={{
+                background: "rgba(139,92,246,0.12)",
+                border: "1px solid rgba(139,92,246,0.3)",
+                borderRadius: "6px",
+                color: "#a78bfa",
+                cursor: "pointer",
+                fontSize: "0.75rem",
+                fontWeight: 600,
+                padding: "4px 12px",
+              }}
+            >
+              ← Back
+            </button>
+          </div>
+        )}
+
+        {/* Legend */}
         <div
           className="sales-channel-legend"
           role="list"
@@ -166,10 +353,18 @@ export default function SalesChannelChart({
         >
           {legendItems.map((item) => (
             <div
-              key={item.label}
-              className="sales-channel-legend__item"
+              key={item.nodeId}
+              className={`sales-channel-legend__item${!item.isLeaf ? " sales-channel-legend__item--drillable" : ""}`}
               role="listitem"
-              title={item.label}
+              title={
+                item.isLeaf ? item.label : `${item.label} — click to drill in`
+              }
+              onClick={
+                !item.isLeaf
+                  ? () => drillInto(item.nodeId, item.label)
+                  : undefined
+              }
+              style={{ cursor: item.isLeaf ? "default" : "pointer" }}
             >
               <span
                 className="sales-channel-legend__dot"
@@ -180,6 +375,16 @@ export default function SalesChannelChart({
               {!isMobile ? (
                 <span className="sales-channel-legend__pct">
                   {item.percent.toFixed(0)}%
+                  {!item.isLeaf && (
+                    <i
+                      className="ri-arrow-right-s-line"
+                      style={{
+                        fontSize: "0.75rem",
+                        marginLeft: "2px",
+                        opacity: 0.6,
+                      }}
+                    />
+                  )}
                 </span>
               ) : null}
             </div>
@@ -200,6 +405,13 @@ export default function SalesChannelChart({
           display: flex;
           gap: 0.5rem;
           min-width: 0;
+          border-radius: 6px;
+          padding: 2px 4px;
+          transition: background 0.15s;
+        }
+
+        .sales-channel-legend__item--drillable:hover {
+          background: rgba(139, 92, 246, 0.08);
         }
 
         .sales-channel-legend__dot {
@@ -226,6 +438,8 @@ export default function SalesChannelChart({
           font-size: 0.75rem;
           font-weight: 500;
           margin-left: auto;
+          display: flex;
+          align-items: center;
         }
 
         @media (max-width: 575.98px) {

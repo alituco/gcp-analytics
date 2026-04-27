@@ -18,6 +18,9 @@ export type StoreSiteProfile = {
   seatsInterior: number | null;
   seatsPatio: number | null;
   notes: string | null;
+  tags: string[];
+  royaltyRate: number | null;
+  adFundRate: number | null;
   updatedAt: string | null;
 };
 
@@ -39,6 +42,10 @@ export type UpdateStoreSiteProfileBody = {
   seatsInterior: number | null;
   seatsPatio: number | null;
   notes: string | null;
+  tags: string[];
+  royaltyRate: number | null;
+  adFundRate: number | null;
+  rateEffectiveDate: string | null;
 };
 
 export type UpdateStoreSiteProfileResponse = {

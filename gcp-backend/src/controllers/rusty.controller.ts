@@ -12,6 +12,7 @@ import {
 } from "../repositories/stores.repo";
 import {
   getRustyDashboard,
+  getRustyAnnual,
   getRustyKpis,
   getRustyDailyTrend,
   getRustyTimeHorizons,
@@ -19,10 +20,29 @@ import {
   getRustySalesChannels,
   getRustyQuartiles,
   getRustySegments,
+  getRustyRoyalty,
   getRustyHourlySales,
   getRustyStores,
+  getRustyWeeklySummary,
+  getRustyWeeklyStores,
+  getRustyWeeklyChannelMix,
+  getRustyStoreWeeklyHistory,
 } from "../services/rusty/rusty.service";
-import type { RustyHourlyPeriod } from "../services/rusty/rusty.service";
+import type {
+  RustyHourlyPeriod,
+  RustyRoyaltyPeriod,
+} from "../services/rusty/rusty.service";
+import {
+  DEFAULT_RUSTY_CATERING_AS_OF,
+  getRustyCateringCustomers,
+  getRustyCateringFees,
+  getRustyCateringFlow,
+  getRustyCateringGeocoded,
+  getRustyCateringKpis,
+  getRustyCateringValidation,
+  type RustyCateringCustomerType,
+  type RustyCateringTimeRange,
+} from "../services/rusty/rustyCatering.service";
 import {
   getRustyFranchiseeScorecard,
   type ScorecardPeerType,
@@ -174,6 +194,27 @@ function parseSingleStoreId(raw: unknown): number | null {
   return n;
 }
 
+function parseOptionalAsOf(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const value = String(Array.isArray(raw) ? raw[0] : raw).trim();
+  if (!isYMD(value)) return null;
+  return value;
+}
+
+function parseWeeks(raw: unknown, fallback = 12): number | null {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  const value = Number.parseInt(String(Array.isArray(raw) ? raw[0] : raw), 10);
+  if (!Number.isFinite(value) || value < 1 || value > 52) return null;
+  return value;
+}
+
+function parseYear(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const value = Number.parseInt(String(Array.isArray(raw) ? raw[0] : raw), 10);
+  if (!Number.isFinite(value) || value < 2000 || value > 2100) return null;
+  return value;
+}
+
 function parseRustyHourlyPeriod(raw: unknown): RustyHourlyPeriod | null {
   const valueRaw = String(Array.isArray(raw) ? raw[0] : (raw ?? "WTD"))
     .trim()
@@ -188,6 +229,58 @@ function parseRustyHourlyPeriod(raw: unknown): RustyHourlyPeriod | null {
     return value;
   }
   return null;
+}
+
+function parseRoyaltyPeriod(raw: unknown): RustyRoyaltyPeriod | null {
+  const value = String(Array.isArray(raw) ? raw[0] : (raw ?? "MTD"))
+    .trim()
+    .toUpperCase();
+  if (
+    value === "WTD" ||
+    value === "MTD" ||
+    value === "QTD" ||
+    value === "YTD" ||
+    value === "4W" ||
+    value === "13W"
+  ) {
+    return value;
+  }
+  return null;
+}
+
+function parseCateringTimeRange(raw: unknown): RustyCateringTimeRange | null {
+  const value = String(Array.isArray(raw) ? raw[0] : (raw ?? "3M"))
+    .trim()
+    .toUpperCase();
+  if (value === "1M" || value === "3M" || value === "6M" || value === "1Y") {
+    return value;
+  }
+  if (value === "30D") return "1M";
+  if (value === "90D") return "3M";
+  if (value === "180D") return "6M";
+  if (value === "ALL") return "1Y";
+  return null;
+}
+
+function parseCateringCustomerType(
+  raw: unknown,
+): RustyCateringCustomerType | null {
+  const value = String(Array.isArray(raw) ? raw[0] : (raw ?? "all"))
+    .trim()
+    .toLowerCase();
+  if (value === "all" || value === "corporate" || value === "individual") {
+    return value;
+  }
+  return null;
+}
+
+function parseCateringAsOf(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === "") {
+    return DEFAULT_RUSTY_CATERING_AS_OF;
+  }
+  const value = String(Array.isArray(raw) ? raw[0] : raw).trim();
+  if (!isYMD(value)) return null;
+  return value;
 }
 
 function parseScorecardPeriod(raw: unknown): ScorecardPeriod | null {
@@ -534,6 +627,45 @@ export async function getSalesChannels(req: Request, res: Response) {
 }
 
 /**
+ * GET /rusty/annual
+ *
+ * Query params:
+ *   year (optional, YYYY)
+ *   storeIds (optional, comma-separated store_id_num values)
+ */
+export async function getAnnual(req: Request, res: Response) {
+  try {
+    let year: number | undefined;
+    if (req.query.year !== undefined) {
+      const parsedYear = parseYear(req.query.year);
+      if (!parsedYear) {
+        return res.status(400).json({
+          error: "bad_request",
+          detail: "year must be a 4-digit value between 2000 and 2100",
+        });
+      }
+      year = parsedYear;
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
+
+    const data = await getRustyAnnual({
+      year,
+      storeIds: scoped.storeIds,
+    });
+    return res.json(data);
+  } catch (err) {
+    console.error("[rusty/annual]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
  * GET /rusty/quartiles
  *
  * Query params: asOf, range (1D|1W|1M|3M), storeIds
@@ -579,6 +711,433 @@ export async function getSegments(req: Request, res: Response) {
     return res.json({ brand: "rusty_taco", asOf, range, segments });
   } catch (err) {
     console.error("[rusty/segments]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/royalty
+ *
+ * Query params:
+ *   period (WTD|MTD|QTD|YTD|4W|13W, optional default MTD)
+ *   asOf (optional, YYYY-MM-DD; defaults to latest available business date)
+ *   storeIds (optional, comma-separated store_id_num values)
+ */
+export async function getRoyalty(req: Request, res: Response) {
+  try {
+    const period = parseRoyaltyPeriod(req.query.period);
+    if (!period) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "period must be one of: WTD, MTD, QTD, YTD, 4W, 13W",
+      });
+    }
+
+    const asOf = parseOptionalAsOf(req.query.asOf);
+    if (req.query.asOf !== undefined && !asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
+
+    const data = await getRustyRoyalty({
+      period,
+      asOf: asOf ?? undefined,
+      storeIds: scoped.storeIds,
+    });
+    return res.json(data);
+  } catch (err) {
+    console.error("[rusty/royalty]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/weekly-summary
+ *
+ * Query params:
+ *   weeks (1..52, default: 12)
+ *   asOf (optional, YYYY-MM-DD; defaults to latest available business date)
+ */
+export async function getWeeklySummary(req: Request, res: Response) {
+  try {
+    const weeks = parseWeeks(req.query.weeks, 12);
+    if (!weeks) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "weeks must be an integer between 1 and 52",
+      });
+    }
+
+    const asOf = parseOptionalAsOf(req.query.asOf);
+    if (req.query.asOf !== undefined && !asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
+
+    const data = await getRustyWeeklySummary({
+      weeks,
+      asOf: asOf ?? undefined,
+      storeIds: scoped.storeIds,
+    });
+    return res.json(data);
+  } catch (err) {
+    console.error("[rusty/weekly-summary]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/weekly-stores
+ *
+ * Query params:
+ *   asOf (optional, YYYY-MM-DD; defaults to latest available business date)
+ */
+export async function getWeeklyStores(req: Request, res: Response) {
+  try {
+    const asOf = parseOptionalAsOf(req.query.asOf);
+    if (req.query.asOf !== undefined && !asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
+
+    const data = await getRustyWeeklyStores({
+      asOf: asOf ?? undefined,
+      storeIds: scoped.storeIds,
+    });
+    return res.json(data);
+  } catch (err) {
+    console.error("[rusty/weekly-stores]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/weekly-channel-mix
+ *
+ * Query params:
+ *   weeks (1..52, default: 12)
+ *   asOf (optional, YYYY-MM-DD; defaults to latest available business date)
+ */
+export async function getWeeklyChannelMix(req: Request, res: Response) {
+  try {
+    const weeks = parseWeeks(req.query.weeks, 12);
+    if (!weeks) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "weeks must be an integer between 1 and 52",
+      });
+    }
+
+    const asOf = parseOptionalAsOf(req.query.asOf);
+    if (req.query.asOf !== undefined && !asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
+
+    const data = await getRustyWeeklyChannelMix({
+      weeks,
+      asOf: asOf ?? undefined,
+      storeIds: scoped.storeIds,
+    });
+    return res.json(data);
+  } catch (err) {
+    console.error("[rusty/weekly-channel-mix]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/store-weekly-history
+ *
+ * Query params:
+ *   storeId (required, numeric store key)
+ *   weeks (1..52, default: 12)
+ *   asOf (optional, YYYY-MM-DD; defaults to latest available business date)
+ */
+export async function getStoreWeeklyHistory(req: Request, res: Response) {
+  try {
+    const storeId = parseSingleStoreId(req.query.storeId);
+    if (!storeId) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "storeId is required and must be a positive integer",
+      });
+    }
+
+    const weeks = parseWeeks(req.query.weeks, 12);
+    if (!weeks) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "weeks must be an integer between 1 and 52",
+      });
+    }
+
+    const asOf = parseOptionalAsOf(req.query.asOf);
+    if (req.query.asOf !== undefined && !asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res, [storeId]);
+    if (!scoped) return;
+
+    const data = await getRustyStoreWeeklyHistory({
+      storeId,
+      weeks,
+      asOf: asOf ?? undefined,
+      storeIds: scoped.storeIds,
+    });
+    if (!data) {
+      return res.status(404).json({
+        error: "not_found",
+        detail: `No weekly history found for storeId=${storeId}`,
+      });
+    }
+
+    return res.json(data);
+  } catch (err) {
+    console.error("[rusty/store-weekly-history]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/catering/customers
+ *
+ * Query params:
+ *   timeRange (1M|3M|6M|1Y)
+ *   customerType (all|corporate|individual)
+ */
+export async function getCateringCustomers(req: Request, res: Response) {
+  try {
+    const asOf = parseCateringAsOf(req.query.asOf);
+    if (!asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const timeRange = parseCateringTimeRange(req.query.timeRange);
+    if (!timeRange) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "timeRange must be one of: 1M, 3M, 6M, 1Y",
+      });
+    }
+
+    const customerType = parseCateringCustomerType(req.query.customerType);
+    if (!customerType) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "customerType must be one of: all, corporate, individual",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    const customers = await getRustyCateringCustomers({
+      timeRange,
+      customerType,
+      asOf,
+    });
+    return res.json({ asOf, customers });
+  } catch (err) {
+    console.error("[rusty/catering/customers]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/catering/kpis
+ *
+ * Query params:
+ *   timeRange (1M|3M|6M|1Y)
+ */
+export async function getCateringKpis(req: Request, res: Response) {
+  try {
+    const asOf = parseCateringAsOf(req.query.asOf);
+    if (!asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const timeRange = parseCateringTimeRange(req.query.timeRange);
+    if (!timeRange) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "timeRange must be one of: 1M, 3M, 6M, 1Y",
+      });
+    }
+
+    const customerType = parseCateringCustomerType(req.query.customerType);
+    if (!customerType) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "customerType must be one of: all, corporate, individual",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    const kpis = await getRustyCateringKpis({ timeRange, customerType, asOf });
+    return res.json({ asOf, kpis });
+  } catch (err) {
+    console.error("[rusty/catering/kpis]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/catering/fees
+ */
+export async function getCateringFees(req: Request, res: Response) {
+  try {
+    const asOf = parseCateringAsOf(req.query.asOf);
+    if (!asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
+
+    const fees = await getRustyCateringFees({
+      storeIds: scoped.storeIds,
+      asOf,
+    });
+    return res.json({ asOf, fees });
+  } catch (err) {
+    console.error("[rusty/catering/fees]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/catering/flow
+ */
+export async function getCateringFlow(req: Request, res: Response) {
+  try {
+    const asOf = parseCateringAsOf(req.query.asOf);
+    if (!asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    const flow = await getRustyCateringFlow({
+      storeIds: scoped.storeIds,
+      asOf,
+    });
+    return res.json({ asOf, flow });
+  } catch (err) {
+    console.error("[rusty/catering/flow]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/catering/validation
+ */
+export async function getCateringValidation(req: Request, res: Response) {
+  try {
+    const asOf = parseCateringAsOf(req.query.asOf);
+    if (!asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    const validation = await getRustyCateringValidation({
+      storeIds: scoped.storeIds,
+      asOf,
+    });
+    return res.json({ asOf, validation });
+  } catch (err) {
+    console.error("[rusty/catering/validation]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/catering/geocoded
+ */
+export async function getCateringGeocoded(req: Request, res: Response) {
+  try {
+    const asOf = parseCateringAsOf(req.query.asOf);
+    if (!asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    const deliveries = await getRustyCateringGeocoded({
+      storeIds: scoped.storeIds,
+      asOf,
+    });
+    return res.json({ asOf, deliveries });
+  } catch (err) {
+    console.error("[rusty/catering/geocoded]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }

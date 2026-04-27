@@ -1,4 +1,4 @@
-import React, { Fragment } from "react";
+import React, { Fragment, useRef, useState } from "react";
 import {
   Alert,
   Badge,
@@ -21,7 +21,30 @@ import {
   useStoreProfiles,
 } from "../hooks/useStoreProfiles";
 
+// Tag colour palette — cycles through these for visual variety
+const TAG_COLORS = [
+  "#7c3aed",
+  "#0284c7",
+  "#0d9488",
+  "#d97706",
+  "#dc2626",
+  "#7c3aed",
+  "#2563eb",
+  "#059669",
+  "#b45309",
+  "#9333ea",
+];
+function tagColor(tag: string): string {
+  let hash = 0;
+  for (let i = 0; i < tag.length; i++)
+    hash = tag.charCodeAt(i) + ((hash << 5) - hash);
+  return TAG_COLORS[Math.abs(hash) % TAG_COLORS.length];
+}
+
 export default function StoreProfilesDashboard() {
+  const [tagInput, setTagInput] = useState("");
+  const tagInputRef = useRef<HTMLInputElement>(null);
+
   const {
     brands,
     selectedBrandKey,
@@ -390,6 +413,174 @@ export default function StoreProfilesDashboard() {
                             placeholder="Optional site notes"
                           />
                         </Col>
+
+                        {/* ── Financial Rates ─────────────────────────── */}
+                        <Col md={6}>
+                          <Form.Label>Royalty Rate (%)</Form.Label>
+                          <Form.Control
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            max="50"
+                            value={draft.royaltyRate}
+                            onChange={(e) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                royaltyRate: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g. 5.0"
+                          />
+                          <Form.Text className="text-muted">
+                            Stored with effective-date history.
+                          </Form.Text>
+                        </Col>
+
+                        <Col md={6}>
+                          <Form.Label>Ad Fund Rate (%)</Form.Label>
+                          <Form.Control
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            max="50"
+                            value={draft.adFundRate}
+                            onChange={(e) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                adFundRate: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g. 2.0"
+                          />
+                          <Form.Text className="text-muted">
+                            Stored with effective-date history.
+                          </Form.Text>
+                        </Col>
+
+                        <Col md={6}>
+                          <Form.Label>Rate Effective Date</Form.Label>
+                          <Form.Control
+                            type="date"
+                            value={draft.rateEffectiveDate}
+                            onChange={(e) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                rateEffectiveDate: e.target.value,
+                              }))
+                            }
+                          />
+                          <Form.Text className="text-muted">
+                            Any rate changes apply starting this date.
+                          </Form.Text>
+                        </Col>
+
+                        {/* ── Tag Editor ──────────────────────────────── */}
+                        <Col md={12}>
+                          <Form.Label>
+                            Tags
+                            <span className="text-muted fs-12 ms-2 fw-normal">
+                              Used as filters across all dashboards
+                            </span>
+                          </Form.Label>
+
+                          {/* Existing tag pills */}
+                          <div className="tag-pill-container mb-2">
+                            {draft.tags.map((tag, i) => (
+                              <span
+                                key={`${tag}-${i}`}
+                                className="tag-pill"
+                                style={{ background: tagColor(tag) }}
+                              >
+                                {tag}
+                                {canEdit && !saving && (
+                                  <button
+                                    type="button"
+                                    className="tag-pill-remove"
+                                    aria-label={`Remove tag ${tag}`}
+                                    onClick={() =>
+                                      setDraft((prev) => ({
+                                        ...prev,
+                                        tags: prev.tags.filter(
+                                          (_, idx) => idx !== i,
+                                        ),
+                                      }))
+                                    }
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+                            {draft.tags.length === 0 && (
+                              <span className="text-muted fs-12">
+                                No tags yet
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Tag input */}
+                          {canEdit && !saving && (
+                            <InputGroup style={{ maxWidth: 320 }}>
+                              <Form.Control
+                                ref={tagInputRef}
+                                value={tagInput}
+                                onChange={(e) => setTagInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === ",") {
+                                    e.preventDefault();
+                                    const trimmed = tagInput
+                                      .trim()
+                                      .replace(/,/g, "");
+                                    if (
+                                      trimmed &&
+                                      trimmed.length <= 50 &&
+                                      !draft.tags.includes(trimmed)
+                                    ) {
+                                      setDraft((prev) => ({
+                                        ...prev,
+                                        tags: [...prev.tags, trimmed],
+                                      }));
+                                    }
+                                    setTagInput("");
+                                  }
+                                  if (
+                                    e.key === "Backspace" &&
+                                    !tagInput &&
+                                    draft.tags.length > 0
+                                  ) {
+                                    setDraft((prev) => ({
+                                      ...prev,
+                                      tags: prev.tags.slice(0, -1),
+                                    }));
+                                  }
+                                }}
+                                placeholder="Type a tag, press Enter or comma"
+                                maxLength={51}
+                              />
+                              <Button
+                                variant="outline-secondary"
+                                onClick={() => {
+                                  const trimmed = tagInput.trim();
+                                  if (
+                                    trimmed &&
+                                    trimmed.length <= 50 &&
+                                    !draft.tags.includes(trimmed)
+                                  ) {
+                                    setDraft((prev) => ({
+                                      ...prev,
+                                      tags: [...prev.tags, trimmed],
+                                    }));
+                                  }
+                                  setTagInput("");
+                                  tagInputRef.current?.focus();
+                                }}
+                                disabled={!tagInput.trim()}
+                              >
+                                Add
+                              </Button>
+                            </InputGroup>
+                          )}
+                        </Col>
                       </Row>
                     </fieldset>
                   </Form>
@@ -447,6 +638,38 @@ export default function StoreProfilesDashboard() {
         .store-row.active {
           background: rgba(var(--bs-primary-rgb), 0.12);
           box-shadow: inset 3px 0 0 var(--bs-primary);
+        }
+        .tag-pill-container {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          min-height: 28px;
+          align-items: center;
+        }
+        .tag-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          border-radius: 999px;
+          padding: 3px 10px 3px 10px;
+          font-size: 0.75rem;
+          font-weight: 600;
+          color: #fff;
+          letter-spacing: 0.01em;
+          white-space: nowrap;
+        }
+        .tag-pill-remove {
+          background: none;
+          border: none;
+          color: rgba(255, 255, 255, 0.75);
+          font-size: 1rem;
+          line-height: 1;
+          padding: 0;
+          cursor: pointer;
+          transition: color 0.1s;
+        }
+        .tag-pill-remove:hover {
+          color: #fff;
         }
       `}</style>
     </Fragment>

@@ -48,19 +48,17 @@ export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
                   <td className="text-end">{formatCurrency(row.sales)}</td>
                   <td className="text-end">{formatNumber(row.trafficCount)}</td>
                   <td className="text-end">
-                    <div className="d-flex flex-column align-items-end">
-                      <div
-                        className={`d-flex align-items-center ${isLYPositive ? "text-success" : "text-danger"}`}
-                      >
-                        <i
-                          className={`ri-arrow-${isLYPositive ? "up" : "down"}-line fs-12 me-1`}
-                        ></i>
-                        <span className="fw-medium fs-12">
-                          {isLYPositive ? "+" : ""}
-                          {row.varianceToLY.toFixed(1)}%
-                        </span>
-                        <span className="text-muted fs-10 ms-1">LY</span>
-                      </div>
+                    <div
+                      className={`d-flex align-items-center justify-content-end ${isLYPositive ? "text-success" : "text-danger"}`}
+                    >
+                      <i
+                        className={`ri-arrow-${isLYPositive ? "up" : "down"}-line fs-12 me-1`}
+                      ></i>
+                      <span className="fw-medium fs-12">
+                        {isLYPositive ? "+" : ""}
+                        {row.varianceToLY.toFixed(1)}%
+                      </span>
+                      <span className="text-muted fs-10 ms-1">vs LY</span>
                     </div>
                   </td>
                 </tr>

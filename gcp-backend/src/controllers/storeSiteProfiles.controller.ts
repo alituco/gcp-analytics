@@ -1,8 +1,10 @@
 import type { Request, Response } from "express";
+import { pool } from "../config/db";
 import {
   getUserAccessibleStores,
   getUserAccessibleStoresWithSiteProfile,
   upsertStoreSiteProfile,
+  upsertStoreRateWithEffectiveDate,
 } from "../repositories/stores.repo";
 import {
   requireCapability,
@@ -59,6 +61,47 @@ function nullableBool(value: unknown, field: string): boolean | null {
   throw new Error(`${field} must be true/false`);
 }
 
+function nullableRateDecimal(value: unknown, field: string): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number(value.trim())
+        : NaN;
+  if (!Number.isFinite(n) || n < 0 || n > 1) {
+    throw new Error(`${field} must be a decimal between 0 and 1`);
+  }
+  return n;
+}
+
+function nullableDateYmd(value: unknown, field: string): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "string") {
+    throw new Error(`${field} must be a YYYY-MM-DD date string`);
+  }
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    throw new Error(`${field} must be YYYY-MM-DD`);
+  }
+  const parsed = new Date(`${trimmed}T00:00:00Z`);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== trimmed
+  ) {
+    throw new Error(`${field} must be a valid calendar date`);
+  }
+  return trimmed;
+}
+
+function currentDateYmd(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export async function getStoreSiteProfiles(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
@@ -107,6 +150,9 @@ export async function getStoreSiteProfiles(req: Request, res: Response) {
       seatsInterior: r.seats_interior,
       seatsPatio: r.seats_patio,
       notes: r.notes,
+      tags: [],
+      royaltyRate: r.royalty_rate,
+      adFundRate: r.ad_fund_rate,
       updatedAt: r.profile_updated_at,
     })),
   });
@@ -160,35 +206,95 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
   }
 
   try {
-    const saved = await upsertStoreSiteProfile({
-      storeId,
-      updatedByUserId: authz.user.id,
-      address: nullableText(req.body?.address, "address", 1000),
-      areaSqft: nullableInt(req.body?.areaSqft, "areaSqft"),
-      realEstateType: nullableText(
-        req.body?.realEstateType,
-        "realEstateType",
-        200,
-      ),
-      serviceBarModel: nullableText(
-        req.body?.serviceBarModel,
-        "serviceBarModel",
-        200,
-      ),
-      parkingSpotsCount: nullableInt(
-        req.body?.parkingSpotsCount,
-        "parkingSpotsCount",
-      ),
-      parkingSpotsRaw: nullableText(
-        req.body?.parkingSpotsRaw,
-        "parkingSpotsRaw",
-        100,
-      ),
-      hasPatio: nullableBool(req.body?.hasPatio, "hasPatio"),
-      seatsInterior: nullableInt(req.body?.seatsInterior, "seatsInterior"),
-      seatsPatio: nullableInt(req.body?.seatsPatio, "seatsPatio"),
-      notes: nullableText(req.body?.notes, "notes", 5000),
-    });
+    const royaltyRate = nullableRateDecimal(
+      req.body?.royaltyRate,
+      "royaltyRate",
+    );
+    const adFundRate = nullableRateDecimal(req.body?.adFundRate, "adFundRate");
+    const rateEffectiveDate =
+      nullableDateYmd(req.body?.rateEffectiveDate, "rateEffectiveDate") ??
+      currentDateYmd();
+
+    const client = await pool.connect();
+    let saved: Awaited<ReturnType<typeof upsertStoreSiteProfile>> | null = null;
+    try {
+      await client.query("BEGIN");
+      saved = await upsertStoreSiteProfile(
+        {
+          storeId,
+          updatedByUserId: authz.user.id,
+          address: nullableText(req.body?.address, "address", 1000),
+          areaSqft: nullableInt(req.body?.areaSqft, "areaSqft"),
+          realEstateType: nullableText(
+            req.body?.realEstateType,
+            "realEstateType",
+            200,
+          ),
+          serviceBarModel: nullableText(
+            req.body?.serviceBarModel,
+            "serviceBarModel",
+            200,
+          ),
+          parkingSpotsCount: nullableInt(
+            req.body?.parkingSpotsCount,
+            "parkingSpotsCount",
+          ),
+          parkingSpotsRaw: nullableText(
+            req.body?.parkingSpotsRaw,
+            "parkingSpotsRaw",
+            100,
+          ),
+          hasPatio: nullableBool(req.body?.hasPatio, "hasPatio"),
+          seatsInterior: nullableInt(req.body?.seatsInterior, "seatsInterior"),
+          seatsPatio: nullableInt(req.body?.seatsPatio, "seatsPatio"),
+          notes: nullableText(req.body?.notes, "notes", 5000),
+        },
+        client,
+      );
+
+      if (royaltyRate !== null) {
+        await upsertStoreRateWithEffectiveDate(
+          {
+            brandKey,
+            storeKey: targetStore.store_key,
+            kind: "royalty",
+            rateBps: Math.round(royaltyRate * 10000),
+            effectiveStartDate: rateEffectiveDate,
+          },
+          client,
+        );
+      }
+
+      if (adFundRate !== null) {
+        await upsertStoreRateWithEffectiveDate(
+          {
+            brandKey,
+            storeKey: targetStore.store_key,
+            kind: "adFund",
+            rateBps: Math.round(adFundRate * 10000),
+            effectiveStartDate: rateEffectiveDate,
+          },
+          client,
+        );
+      }
+
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    if (!saved) {
+      throw new Error("failed to save store site profile");
+    }
+
+    const refreshedProfiles = await getUserAccessibleStoresWithSiteProfile(
+      authz.user.franchisee_id,
+      brandKey,
+    );
+    const refreshed = refreshedProfiles.find((r) => Number(r.id) === storeId);
 
     return res.json({
       ok: true,
@@ -201,17 +307,23 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
         ownerFranchiseeId: Number(targetStore.owner_franchisee_id),
         isActive: targetStore.is_active,
         comp: targetStore.comp,
-        address: saved.address,
-        areaSqft: saved.area_sqft,
-        realEstateType: saved.real_estate_type,
-        serviceBarModel: saved.service_bar_model,
-        parkingSpotsCount: saved.parking_spots_count,
-        parkingSpotsRaw: saved.parking_spots_raw,
-        hasPatio: saved.has_patio,
-        seatsInterior: saved.seats_interior,
-        seatsPatio: saved.seats_patio,
-        notes: saved.notes,
-        updatedAt: saved.updated_at,
+        address: refreshed?.address ?? saved.address,
+        areaSqft: refreshed?.area_sqft ?? saved.area_sqft,
+        realEstateType: refreshed?.real_estate_type ?? saved.real_estate_type,
+        serviceBarModel:
+          refreshed?.service_bar_model ?? saved.service_bar_model,
+        parkingSpotsCount:
+          refreshed?.parking_spots_count ?? saved.parking_spots_count,
+        parkingSpotsRaw:
+          refreshed?.parking_spots_raw ?? saved.parking_spots_raw,
+        hasPatio: refreshed?.has_patio ?? saved.has_patio,
+        seatsInterior: refreshed?.seats_interior ?? saved.seats_interior,
+        seatsPatio: refreshed?.seats_patio ?? saved.seats_patio,
+        notes: refreshed?.notes ?? saved.notes,
+        tags: [],
+        royaltyRate: refreshed?.royalty_rate ?? null,
+        adFundRate: refreshed?.ad_fund_rate ?? null,
+        updatedAt: refreshed?.profile_updated_at ?? saved.updated_at,
       },
     });
   } catch (error) {
