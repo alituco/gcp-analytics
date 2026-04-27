@@ -366,6 +366,53 @@
   display: none;
 }
 
+.daily-sales-dashboard .time-horizon-grid-card .card-header {
+  padding: 0.8rem 0.95rem;
+}
+
+.daily-sales-dashboard .time-horizon-grid-card .card-title {
+  font-size: 0.84rem;
+}
+
+.daily-sales-dashboard .time-horizon-grid-table {
+  font-size: 0.73rem;
+}
+
+.daily-sales-dashboard .time-horizon-grid-table > :not(caption) > * > * {
+  padding: 0.34rem 0.42rem;
+}
+
+.daily-sales-dashboard .time-horizon-grid-table tbody td {
+  font-size: 0.68rem;
+}
+
+.daily-sales-dashboard .time-horizon-grid-table__header {
+  font-size: 0.62rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.daily-sales-dashboard .time-horizon-grid-table__period {
+  font-size: 0.67rem;
+}
+
+.daily-sales-dashboard .time-horizon-grid-table__sales,
+.daily-sales-dashboard .time-horizon-grid-table__traffic {
+  font-size: 0.64rem;
+}
+
+.daily-sales-dashboard .time-horizon-grid-table__variance-icon {
+  font-size: 0.68rem;
+}
+
+.daily-sales-dashboard .time-horizon-grid-table__variance-value {
+  font-size: 0.67rem;
+}
+
+.daily-sales-dashboard .time-horizon-grid-table__variance-label {
+  font-size: 0.58rem;
+}
+
 // Time range button group
 .daily-sales-dashboard {
   .daily-sales-header__controls {
