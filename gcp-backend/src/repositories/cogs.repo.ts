@@ -760,12 +760,7 @@ export async function listReviewCandidates(input: {
           COALESCE(
             SUM(
               CASE
-                WHEN s.qty_sold > 0
-                  AND (
-                    COALESCE(s.raw_net_sales_cents, s.net_sales_cents) > 0
-                    OR COALESCE(s.attributed_net_sales_cents, s.net_sales_cents) > 0
-                  )
-                THEN s.qty_sold
+                WHEN s.qty_sold > 0 THEN s.qty_sold
                 ELSE 0
               END
             ),
@@ -985,9 +980,7 @@ export async function listMappedRowsForReview(input: {
           COALESCE(
             SUM(
               CASE
-                WHEN COALESCE(s.attributed_net_sales_cents, s.net_sales_cents) > 0
-                  AND s.qty_sold > 0
-                THEN s.qty_sold
+                WHEN s.qty_sold > 0 THEN s.qty_sold
                 ELSE 0
               END
             ),
