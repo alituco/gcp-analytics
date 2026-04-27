@@ -74,6 +74,18 @@ export type FranchiseeScorecardPeriodMetric = {
   peerAvgLaborHours: number | null;
   storeLaborPct: number | null;
   peerAvgLaborPct: number | null;
+  compMin: number | null;
+  compMedian: number | null;
+  compMax: number | null;
+  netSalesMin: number | null;
+  netSalesMedian: number | null;
+  netSalesMax: number | null;
+  cogsPctMin: number | null;
+  cogsPctMedian: number | null;
+  cogsPctMax: number | null;
+  laborPctMin: number | null;
+  laborPctMedian: number | null;
+  laborPctMax: number | null;
   compRank: ScorecardMetricRank;
   netSalesRank: ScorecardMetricRank;
   invoiceSpendRank: ScorecardMetricRank;
@@ -217,6 +229,27 @@ function avgOrNullRaw(values: number[]): number | null {
   if (values.length === 0) return null;
   const sum = values.reduce((acc, value) => acc + value, 0);
   return sum / values.length;
+}
+
+function quantileOrNull(values: number[], quantile: number): number | null {
+  if (values.length === 0 || !Number.isFinite(quantile)) return null;
+  const clampedQuantile = Math.max(0, Math.min(1, quantile));
+  const sorted = values
+    .filter((value) => Number.isFinite(value))
+    .sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  if (sorted.length === 1) return sorted[0] ?? null;
+
+  const position = (sorted.length - 1) * clampedQuantile;
+  const lowerIndex = Math.floor(position);
+  const upperIndex = Math.ceil(position);
+  const lowerValue = sorted[lowerIndex];
+  const upperValue = sorted[upperIndex];
+  if (lowerValue === undefined || upperValue === undefined) return null;
+  if (lowerIndex === upperIndex) return lowerValue;
+
+  const weight = position - lowerIndex;
+  return lowerValue + (upperValue - lowerValue) * weight;
 }
 
 function rankDescOrNull(input: {
@@ -896,6 +929,80 @@ function buildPeriodMetric(
 
   const totalScopedRows = rowsInScope(rows, totalScopeStorePkSet);
   const cohortScopedRows = rowsInScope(rows, cohortScopeStorePkSet);
+  const cohortCompValues: number[] = [];
+  const cohortNetSalesValues: number[] = [];
+  const cohortCogsPctValues: number[] = [];
+  const cohortLaborPctValues: number[] = [];
+
+  for (const row of cohortScopedRows) {
+    if (!row.has_cur) continue;
+    cohortNetSalesValues.push(centsToDollars(row.cur_sales));
+    const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+    if (compPct !== null) {
+      cohortCompValues.push(compPct);
+    }
+
+    const invoiceSpend = invoiceSpendByStorePkCohortScope.get(row.store_id);
+    if (
+      invoiceSpend !== undefined &&
+      Number.isFinite(invoiceSpend) &&
+      Number(invoiceSpend) >= 0 &&
+      row.cur_sales > 0
+    ) {
+      const cogsPct =
+        (Number(invoiceSpend) / centsToDollars(row.cur_sales)) * 100;
+      if (Number.isFinite(cogsPct)) {
+        cohortCogsPctValues.push(cogsPct);
+      }
+    }
+
+    const laborCost = laborCostByStorePk.get(row.store_id);
+    if (
+      laborCost !== undefined &&
+      Number.isFinite(laborCost) &&
+      Number(laborCost) >= 0 &&
+      row.cur_sales > 0
+    ) {
+      const laborPct =
+        (Number(laborCost) / centsToDollars(row.cur_sales)) * 100;
+      // Exclude zero/negative labor % values from benchmark distribution
+      // so outlier/no-data rows do not collapse the axis floor to 0%.
+      if (Number.isFinite(laborPct) && laborPct > 0) {
+        cohortLaborPctValues.push(laborPct);
+      }
+    }
+  }
+
+  const compMinRaw = quantileOrNull(cohortCompValues, 0);
+  const compMedianRaw = quantileOrNull(cohortCompValues, 0.5);
+  const compMaxRaw = quantileOrNull(cohortCompValues, 1);
+  const compMin = compMinRaw === null ? null : round1(compMinRaw);
+  const compMedian = compMedianRaw === null ? null : round1(compMedianRaw);
+  const compMax = compMaxRaw === null ? null : round1(compMaxRaw);
+
+  const netSalesMinRaw = quantileOrNull(cohortNetSalesValues, 0);
+  const netSalesMedianRaw = quantileOrNull(cohortNetSalesValues, 0.5);
+  const netSalesMaxRaw = quantileOrNull(cohortNetSalesValues, 1);
+  const netSalesMin = netSalesMinRaw === null ? null : round2(netSalesMinRaw);
+  const netSalesMedian =
+    netSalesMedianRaw === null ? null : round2(netSalesMedianRaw);
+  const netSalesMax = netSalesMaxRaw === null ? null : round2(netSalesMaxRaw);
+
+  const cogsPctMinRaw = quantileOrNull(cohortCogsPctValues, 0);
+  const cogsPctMedianRaw = quantileOrNull(cohortCogsPctValues, 0.5);
+  const cogsPctMaxRaw = quantileOrNull(cohortCogsPctValues, 1);
+  const cogsPctMin = cogsPctMinRaw === null ? null : round1(cogsPctMinRaw);
+  const cogsPctMedian =
+    cogsPctMedianRaw === null ? null : round1(cogsPctMedianRaw);
+  const cogsPctMax = cogsPctMaxRaw === null ? null : round1(cogsPctMaxRaw);
+
+  const laborPctMinRaw = quantileOrNull(cohortLaborPctValues, 0);
+  const laborPctMedianRaw = quantileOrNull(cohortLaborPctValues, 0.5);
+  const laborPctMaxRaw = quantileOrNull(cohortLaborPctValues, 1);
+  const laborPctMin = laborPctMinRaw === null ? null : round1(laborPctMinRaw);
+  const laborPctMedian =
+    laborPctMedianRaw === null ? null : round1(laborPctMedianRaw);
+  const laborPctMax = laborPctMaxRaw === null ? null : round1(laborPctMaxRaw);
 
   const compPctByStorePkTotalScope = new Map<number, number>();
   const compPctByStorePkCohortScope = new Map<number, number>();
@@ -960,6 +1067,18 @@ function buildPeriodMetric(
     peerAvgLaborHours,
     storeLaborPct,
     peerAvgLaborPct,
+    compMin,
+    compMedian,
+    compMax,
+    netSalesMin,
+    netSalesMedian,
+    netSalesMax,
+    cogsPctMin,
+    cogsPctMedian,
+    cogsPctMax,
+    laborPctMin,
+    laborPctMedian,
+    laborPctMax,
     compRank,
     netSalesRank,
     invoiceSpendRank,
