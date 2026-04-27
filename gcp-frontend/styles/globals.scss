@@ -2800,6 +2800,7 @@ html[data-theme-variant="robinhood"] .page {
   margin-left: -1px;
   position: absolute;
   top: 7px;
+  transition: left 320ms ease;
   width: 2px;
   z-index: 2;
 }
@@ -2815,6 +2816,7 @@ html[data-theme-variant="robinhood"] .page {
   height: 12px;
   margin-left: -6px;
   position: absolute;
+  transition: left 320ms ease;
   transform: rotate(45deg);
   width: 12px;
   z-index: 3;
@@ -2841,6 +2843,7 @@ html[data-theme-variant="robinhood"] .page {
   height: 20px;
   position: absolute;
   top: 50%;
+  transition: left 320ms ease;
   transform: translate(-50%, -50%) rotate(45deg);
   width: 20px;
   z-index: 4;
@@ -2884,6 +2887,10 @@ html[data-theme-variant="robinhood"] .page {
   position: relative;
 }
 
+.franchisee-scorecard-v2__benchmark-foot.franchisee-scorecard-v2__benchmark-foot--stacked {
+  height: 36px;
+}
+
 .franchisee-scorecard-v2__benchmark-scale-min,
 .franchisee-scorecard-v2__benchmark-scale-max {
   color: #6b7c93;
@@ -2906,8 +2913,22 @@ html[data-theme-variant="robinhood"] .page {
   line-height: 1;
   position: absolute;
   top: 1px;
+  transition:
+    left 320ms ease,
+    top 220ms ease,
+    transform 320ms ease;
   transform: translateX(-50%);
   white-space: nowrap;
+}
+
+.franchisee-scorecard-v2__benchmark-store-label.franchisee-scorecard-v2__benchmark-label--stack-top {
+  font-size: 0.68rem;
+  top: 0;
+}
+
+.franchisee-scorecard-v2__benchmark-median-label.franchisee-scorecard-v2__benchmark-label--stack-bottom {
+  font-size: 0.68rem;
+  top: 14px;
 }
 
 .franchisee-scorecard-v2__benchmark-median-label {
@@ -3120,10 +3141,24 @@ html[data-theme-variant="robinhood"] .page {
     height: 28px;
   }
 
+  .franchisee-scorecard-v2__benchmark-foot.franchisee-scorecard-v2__benchmark-foot--stacked {
+    height: 38px;
+  }
+
   .franchisee-scorecard-v2__benchmark-median-label,
   .franchisee-scorecard-v2__benchmark-store-label {
     font-size: 0.58rem;
     top: 12px;
+  }
+
+  .franchisee-scorecard-v2__benchmark-store-label.franchisee-scorecard-v2__benchmark-label--stack-top {
+    font-size: 0.52rem;
+    top: 8px;
+  }
+
+  .franchisee-scorecard-v2__benchmark-median-label.franchisee-scorecard-v2__benchmark-label--stack-bottom {
+    font-size: 0.52rem;
+    top: 18px;
   }
 
   .franchisee-scorecard-v2__benchmark-scale-min,

@@ -203,36 +203,38 @@ function toneClass(tone: Tone): string {
 function benchmarkScale(
   storeValue: number | null,
   medianValue: number | null,
+  rangeMin: number | null,
+  rangeMax: number | null,
 ): {
   min: number;
   max: number;
   storeOffsetPct: number;
   medianOffsetPct: number;
 } {
-  const EDGE_PADDING_PCT = 10;
-  const values = [storeValue, medianValue].filter(
-    (value): value is number => value !== null && Number.isFinite(value),
-  );
+  const EDGE_PADDING_PCT = 8;
+  const hasFiniteRangeBounds =
+    rangeMin !== null &&
+    rangeMax !== null &&
+    Number.isFinite(rangeMin) &&
+    Number.isFinite(rangeMax);
+  let min = hasFiniteRangeBounds ? rangeMin : 0;
+  let max = hasFiniteRangeBounds ? rangeMax : 100;
 
-  if (values.length === 0) {
-    return {
-      min: 0,
-      max: 100,
-      storeOffsetPct: 50,
-      medianOffsetPct: 50,
-    };
+  if (!hasFiniteRangeBounds) {
+    const values = [storeValue, medianValue].filter(
+      (value): value is number => value !== null && Number.isFinite(value),
+    );
+    if (values.length > 0) {
+      min = Math.min(...values);
+      max = Math.max(...values);
+    }
   }
 
-  let min = Math.min(...values);
-  let max = Math.max(...values);
-  if (min === max) {
-    const pad = Math.max(Math.abs(min) * 0.2, 1);
-    min -= pad;
-    max += pad;
-  } else {
-    const pad = (max - min) * 0.25;
-    min -= pad;
-    max += pad;
+  if (max <= min) {
+    const center = Number.isFinite(min) ? min : 0;
+    const pad = Math.max(Math.abs(center) * 0.2, 1);
+    min = center - pad;
+    max = center + pad;
   }
 
   const toOffset = (value: number | null): number => {
@@ -636,15 +638,19 @@ export default function FranchiseeScorecardDashboard() {
     overview?.storeNetSales ?? null,
   );
   const storeCompPct = overview?.storeCompPct ?? null;
-  const peerCompPct = overview?.peerAvgCompPct ?? null;
   const peerCogsPct = cogsPctOfNetSales(
     overview?.peerAvgInvoiceSpend ?? null,
     overview?.peerAvgNetSales ?? null,
   );
+  const compMedian = overview?.compMedian ?? null;
+  const netSalesMedian = overview?.netSalesMedian ?? null;
+  const cogsPctMedian = overview?.cogsPctMedian ?? null;
+  const laborPctMedian = overview?.laborPctMedian ?? null;
+  const storeNetSales = overview?.storeNetSales ?? null;
   const storeLaborPct = overview?.storeLaborPct ?? null;
   const peerLaborPct = overview?.peerAvgLaborPct ?? null;
   const netSalesDeltaTone = toneFromCurrencyDelta(
-    overview?.storeNetSales ?? null,
+    storeNetSales,
     overview?.peerAvgNetSales ?? null,
   );
   const cogsDeltaTone = toneFromNumber(
@@ -687,41 +693,61 @@ export default function FranchiseeScorecardDashboard() {
       id: "comp_growth",
       label: "Comp Growth",
       storeValue: storeCompPct,
-      medianValue: peerCompPct,
+      medianValue: compMedian,
+      rangeMin: overview?.compMin ?? null,
+      rangeMax: overview?.compMax ?? null,
       formatValue: formatPctUnsigned,
       gradientDirection: "higher_better",
       storeTone: toneFromNumber(
-        storeCompPct !== null && peerCompPct !== null
-          ? storeCompPct - peerCompPct
+        storeCompPct !== null && compMedian !== null
+          ? storeCompPct - compMedian
           : null,
       ),
     },
     {
       id: "net_sales",
       label: "Net Sales",
-      storeValue: overview?.storeNetSales ?? null,
-      medianValue: overview?.peerAvgNetSales ?? null,
+      storeValue: storeNetSales,
+      medianValue: netSalesMedian,
+      rangeMin: overview?.netSalesMin ?? null,
+      rangeMax: overview?.netSalesMax ?? null,
       formatValue: formatCurrencyCompact,
       gradientDirection: "higher_better",
-      storeTone: netSalesDeltaTone,
+      storeTone: toneFromNumber(
+        storeNetSales !== null && netSalesMedian !== null
+          ? storeNetSales - netSalesMedian
+          : null,
+      ),
     },
     {
       id: "cogs_pct",
       label: "COGS %",
       storeValue: storeCogsPct,
-      medianValue: peerCogsPct,
+      medianValue: cogsPctMedian,
+      rangeMin: overview?.cogsPctMin ?? null,
+      rangeMax: overview?.cogsPctMax ?? null,
       formatValue: formatPctUnsigned,
       gradientDirection: "lower_better",
-      storeTone: cogsCardDeltaTone,
+      storeTone: toneFromNumberLowerIsBetter(
+        storeCogsPct !== null && cogsPctMedian !== null
+          ? storeCogsPct - cogsPctMedian
+          : null,
+      ),
     },
     {
       id: "labor_pct",
       label: "Labor %",
       storeValue: storeLaborPct,
-      medianValue: peerLaborPct,
+      medianValue: laborPctMedian,
+      rangeMin: overview?.laborPctMin ?? null,
+      rangeMax: overview?.laborPctMax ?? null,
       formatValue: formatPctUnsigned,
       gradientDirection: "lower_better",
-      storeTone: laborCardDeltaTone,
+      storeTone: toneFromNumberLowerIsBetter(
+        storeLaborPct !== null && laborPctMedian !== null
+          ? storeLaborPct - laborPctMedian
+          : null,
+      ),
     },
   ] as const;
   const showTopSectionLoading =
@@ -1147,7 +1173,18 @@ export default function FranchiseeScorecardDashboard() {
                     const scale = benchmarkScale(
                       benchmarkRow.storeValue,
                       benchmarkRow.medianValue,
+                      benchmarkRow.rangeMin,
+                      benchmarkRow.rangeMax,
                     );
+                    const labelsOverlap =
+                      Math.abs(scale.storeOffsetPct - scale.medianOffsetPct) <
+                      12;
+                    const footClassName =
+                      `franchisee-scorecard-v2__benchmark-foot ${
+                        labelsOverlap
+                          ? "franchisee-scorecard-v2__benchmark-foot--stacked"
+                          : ""
+                      }`.trim();
                     return (
                       <article
                         className="franchisee-scorecard-v2__benchmark-row"
@@ -1158,7 +1195,7 @@ export default function FranchiseeScorecardDashboard() {
                             {benchmarkRow.label.toUpperCase()}
                           </div>
                           <div className="franchisee-scorecard-v2__benchmark-row-range">
-                            P10: {benchmarkRow.formatValue(scale.min)} · P90:{" "}
+                            Min: {benchmarkRow.formatValue(scale.min)} · Max:{" "}
                             {benchmarkRow.formatValue(scale.max)}
                           </div>
                         </div>
@@ -1184,21 +1221,27 @@ export default function FranchiseeScorecardDashboard() {
                             style={{ left: `${scale.storeOffsetPct}%` }}
                           ></span>
                         </div>
-                        <div className="franchisee-scorecard-v2__benchmark-foot">
+                        <div className={footClassName}>
                           <span className="franchisee-scorecard-v2__benchmark-scale-min">
                             {benchmarkRow.formatValue(scale.min)}
                           </span>
                           <span
-                            className="franchisee-scorecard-v2__benchmark-median-label"
+                            className={`franchisee-scorecard-v2__benchmark-median-label ${
+                              labelsOverlap
+                                ? "franchisee-scorecard-v2__benchmark-label--stack-bottom"
+                                : ""
+                            }`}
                             style={{ left: `${scale.medianOffsetPct}%` }}
                           >
                             Median:{" "}
                             {benchmarkRow.formatValue(benchmarkRow.medianValue)}
                           </span>
                           <span
-                            className={`franchisee-scorecard-v2__benchmark-store-label ${toneClass(
-                              benchmarkRow.storeTone,
-                            )}`}
+                            className={`franchisee-scorecard-v2__benchmark-store-label ${
+                              labelsOverlap
+                                ? "franchisee-scorecard-v2__benchmark-label--stack-top"
+                                : ""
+                            } ${toneClass(benchmarkRow.storeTone)}`}
                             style={{ left: `${scale.storeOffsetPct}%` }}
                           >
                             Store:{" "}

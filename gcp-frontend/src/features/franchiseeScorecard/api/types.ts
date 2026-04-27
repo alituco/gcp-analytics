@@ -41,6 +41,18 @@ export type FranchiseeScorecardPeriodMetric = {
   peerAvgLaborHours: number | null;
   storeLaborPct: number | null;
   peerAvgLaborPct: number | null;
+  compMin: number | null;
+  compMedian: number | null;
+  compMax: number | null;
+  netSalesMin: number | null;
+  netSalesMedian: number | null;
+  netSalesMax: number | null;
+  cogsPctMin: number | null;
+  cogsPctMedian: number | null;
+  cogsPctMax: number | null;
+  laborPctMin: number | null;
+  laborPctMedian: number | null;
+  laborPctMax: number | null;
   compRank: ScorecardMetricRank;
   netSalesRank: ScorecardMetricRank;
   invoiceSpendRank: ScorecardMetricRank;
