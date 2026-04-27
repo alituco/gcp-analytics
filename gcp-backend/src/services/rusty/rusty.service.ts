@@ -458,6 +458,364 @@ ORDER BY store_id_num ASC NULLS LAST, store_id ASC
   }));
 }
 
+export interface RustyAnnualMonthPoint {
+  month: string; // YYYY-MM-DD (first of month)
+  monthLabel: string; // Jan, Feb, ...
+  netSales: number;
+  transCount: number;
+  lyNetSales: number;
+  yoyPct: number;
+}
+
+export interface RustyAnnualStoreRanking {
+  rank: number;
+  storeId: string;
+  storeKey: string;
+  storeName: string;
+  state: string;
+  city: string;
+  isComp: boolean;
+  netSales: number;
+  transCount: number;
+  avgCheck: number;
+}
+
+export interface RustyAnnualKpis {
+  netSales: number;
+  transCount: number;
+  auv: number;
+  avgCheck: number;
+  netSalesYoyPct: number;
+  transCountYoyPct: number;
+  storeCount: number;
+}
+
+export interface RustyAnnualResponse {
+  brand: string;
+  year: number;
+  yearLY: number;
+  kpis: RustyAnnualKpis;
+  monthlyTrend: RustyAnnualMonthPoint[];
+  storeRankings: RustyAnnualStoreRanking[];
+}
+
+type AnnualTotalsRow = {
+  netSalesCents: number;
+  transCount: number;
+  storeCount: number;
+};
+
+type AnnualMonthAggRow = {
+  monthStart: string;
+  netSalesCents: number;
+  transCount: number;
+};
+
+type AnnualStoreAggRow = {
+  storeId: string;
+  storeKey: string;
+  storeName: string;
+  address: string | null;
+  isComp: boolean;
+  netSalesCents: number;
+  transCount: number;
+};
+
+function startOfYearDate(year: number): string {
+  return `${year}-01-01`;
+}
+
+function endOfYearDate(year: number): string {
+  return `${year}-12-31`;
+}
+
+function monthStartYmd(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, "0")}-01`;
+}
+
+function annualTotalsSql() {
+  return `
+SELECT
+  COALESCE(SUM(d.net_sales_cents), 0) AS net_sales_cents,
+  COALESCE(SUM(d.check_count), 0) AS trans_count,
+  COALESCE(COUNT(DISTINCT d.store_id), 0) AS store_count
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+  `.trim();
+}
+
+async function queryAnnualTotals(input: {
+  startDate: string;
+  endDate: string;
+  storeIds?: number[];
+}): Promise<AnnualTotalsRow> {
+  const { rows } = await pool.query(annualTotalsSql(), [
+    BRAND_KEY,
+    input.startDate,
+    input.endDate,
+    storeIdsParam(input.storeIds),
+  ]);
+  const row = (rows[0] ?? {}) as Record<string, string | number | null>;
+  return {
+    netSalesCents: num(row.net_sales_cents),
+    transCount: num(row.trans_count),
+    storeCount: num(row.store_count),
+  };
+}
+
+function annualMonthlySql() {
+  return `
+SELECT
+  date_trunc('month', d.business_date)::date::text AS month_start,
+  COALESCE(SUM(d.net_sales_cents), 0) AS net_sales_cents,
+  COALESCE(SUM(d.check_count), 0) AS trans_count
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY 1
+ORDER BY 1 ASC
+  `.trim();
+}
+
+async function queryAnnualMonthlyAgg(input: {
+  startDate: string;
+  endDate: string;
+  storeIds?: number[];
+}): Promise<AnnualMonthAggRow[]> {
+  const { rows } = await pool.query(annualMonthlySql(), [
+    BRAND_KEY,
+    input.startDate,
+    input.endDate,
+    storeIdsParam(input.storeIds),
+  ]);
+  return (rows as Array<Record<string, string | number | null>>).map((row) => ({
+    monthStart: normalizedText(row.month_start, ""),
+    netSalesCents: num(row.net_sales_cents),
+    transCount: num(row.trans_count),
+  }));
+}
+
+function annualStoreAggSql() {
+  return `
+SELECT
+  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id,
+  s.store_key AS store_key,
+  COALESCE(
+    NULLIF(s.display_name, ''),
+    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
+  ) AS store_name,
+  p.address AS address,
+  COALESCE(s.comp, false) AS is_comp,
+  COALESCE(SUM(d.net_sales_cents), 0) AS net_sales_cents,
+  COALESCE(SUM(d.check_count), 0) AS trans_count
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id
+LEFT JOIN public.store_site_profile p ON p.store_id = s.id
+WHERE d.brand_key = $1
+  AND s.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY 1, 2, 3, 4, 5, s.store_key
+ORDER BY
+  net_sales_cents DESC,
+  CASE
+    WHEN s.store_key ~ '^[0-9]+$'
+      THEN COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
+    ELSE 2147483647
+  END ASC,
+  store_name ASC
+  `.trim();
+}
+
+async function queryAnnualStoreAgg(input: {
+  startDate: string;
+  endDate: string;
+  storeIds?: number[];
+}): Promise<AnnualStoreAggRow[]> {
+  const { rows } = await pool.query(annualStoreAggSql(), [
+    BRAND_KEY,
+    input.startDate,
+    input.endDate,
+    storeIdsParam(input.storeIds),
+  ]);
+  return (rows as Array<Record<string, string | number | boolean | null>>).map(
+    (row) => ({
+      storeId: normalizedText(row.store_id as string | number | null, "0"),
+      storeKey: normalizedText(row.store_key as string | number | null, "0"),
+      storeName: normalizedText(
+        row.store_name as string | number | null,
+        normalizedText(row.store_key as string | number | null, "0"),
+      ),
+      address:
+        typeof row.address === "string" && row.address.trim() !== ""
+          ? row.address.trim()
+          : null,
+      isComp:
+        typeof row.is_comp === "boolean"
+          ? row.is_comp
+          : String(row.is_comp ?? "").toLowerCase() === "true" ||
+            String(row.is_comp ?? "").toLowerCase() === "t" ||
+            num(row.is_comp as string | number | null) === 1,
+      netSalesCents: num(row.net_sales_cents as string | number | null),
+      transCount: num(row.trans_count as string | number | null),
+    }),
+  );
+}
+
+async function resolveAnnualYear(storeIds?: number[]): Promise<number> {
+  const asOf = await resolveLatestBusinessDate(storeIds);
+  const parsed = Number.parseInt(asOf.slice(0, 4), 10);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`failed to resolve annual year from asOf=${asOf}`);
+  }
+  return parsed;
+}
+
+export async function getRustyAnnual(input: {
+  year?: number;
+  storeIds?: number[];
+}): Promise<RustyAnnualResponse> {
+  const resolvedYear =
+    input.year ??
+    (await resolveAnnualYear(input.storeIds).catch(() => resolveAnnualYear()));
+  const yearLY = resolvedYear - 1;
+
+  const startDate = startOfYearDate(resolvedYear);
+  const endDate = endOfYearDate(resolvedYear);
+  const lyStartDate = startOfYearDate(yearLY);
+  const lyEndDate = endOfYearDate(yearLY);
+
+  const [totals, lyTotals, monthlyCur, monthlyLy, rankingRows] =
+    await Promise.all([
+      queryAnnualTotals({
+        startDate,
+        endDate,
+        storeIds: input.storeIds,
+      }),
+      queryAnnualTotals({
+        startDate: lyStartDate,
+        endDate: lyEndDate,
+        storeIds: input.storeIds,
+      }),
+      queryAnnualMonthlyAgg({
+        startDate,
+        endDate,
+        storeIds: input.storeIds,
+      }),
+      queryAnnualMonthlyAgg({
+        startDate: lyStartDate,
+        endDate: lyEndDate,
+        storeIds: input.storeIds,
+      }),
+      queryAnnualStoreAgg({
+        startDate,
+        endDate,
+        storeIds: input.storeIds,
+      }),
+    ]);
+
+  const monthlyCurByMonth = new Map(
+    monthlyCur.map((row) => [row.monthStart, row]),
+  );
+  const monthlyLyByMonth = new Map(
+    monthlyLy.map((row) => [row.monthStart, row]),
+  );
+
+  const monthlyTrend: RustyAnnualMonthPoint[] = [];
+  for (let month = 1; month <= 12; month += 1) {
+    const monthStart = monthStartYmd(resolvedYear, month);
+    const lyMonthStart = monthStartYmd(yearLY, month);
+    const cur = monthlyCurByMonth.get(monthStart);
+    const ly = monthlyLyByMonth.get(lyMonthStart);
+    const netSales = c2d(cur?.netSalesCents ?? 0);
+    const lyNetSales = c2d(ly?.netSalesCents ?? 0);
+    const monthLabel = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      timeZone: "UTC",
+    }).format(new Date(`${monthStart}T00:00:00Z`));
+    monthlyTrend.push({
+      month: monthStart,
+      monthLabel,
+      netSales,
+      transCount: cur?.transCount ?? 0,
+      lyNetSales,
+      yoyPct: pctChange(netSales, lyNetSales),
+    });
+  }
+
+  const storeRankings = rankingRows
+    .filter((row) => row.netSalesCents > 0 || row.transCount > 0)
+    .map((row, index): RustyAnnualStoreRanking => {
+      const cleanName = sanitizeStoreDisplayName(row.storeName, row.storeKey);
+      const addressLocation = parseCityStateFromAddress(row.address);
+      const fallbackLocation = deriveCityState(cleanName);
+      const city = addressLocation?.city ?? fallbackLocation.city;
+      const state = addressLocation?.state ?? fallbackLocation.state;
+      const netSales = c2d(row.netSalesCents);
+      const avgCheck =
+        row.transCount > 0 ? round2(netSales / row.transCount) : 0;
+      return {
+        rank: index + 1,
+        storeId: row.storeId,
+        storeKey: row.storeKey,
+        storeName: cleanName,
+        state,
+        city,
+        isComp: row.isComp,
+        netSales,
+        transCount: row.transCount,
+        avgCheck,
+      };
+    });
+
+  const netSales = c2d(totals.netSalesCents);
+  const lyNetSales = c2d(lyTotals.netSalesCents);
+  const transCount = totals.transCount;
+  const lyTransCount = lyTotals.transCount;
+  const storeCount =
+    totals.storeCount > 0 ? totals.storeCount : storeRankings.length;
+
+  return {
+    brand: BRAND_KEY,
+    year: resolvedYear,
+    yearLY,
+    kpis: {
+      netSales,
+      transCount,
+      auv: storeCount > 0 ? round2(netSales / storeCount) : 0,
+      avgCheck: transCount > 0 ? round2(netSales / transCount) : 0,
+      netSalesYoyPct: pctChange(netSales, lyNetSales),
+      transCountYoyPct: pctChange(transCount, lyTransCount),
+      storeCount,
+    },
+    monthlyTrend,
+    storeRankings,
+  };
+}
+
 export type RustyRoyaltyPeriod = "WTD" | "MTD" | "QTD" | "YTD" | "4W" | "13W";
 
 export interface RustyRoyaltyStore {

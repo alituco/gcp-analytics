@@ -80,6 +80,7 @@ function KpiCard({ title, value, yoyPct, icon, iconColor }: KpiCardProps) {
 
 export default function AnnualSalesDashboard() {
   const [year, setYear] = useState<number | null>(null); // null = use backend default
+  const [latestYear, setLatestYear] = useState<number | null>(null);
   const [data, setData] = useState<AnnualDashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +91,7 @@ export default function AnnualSalesDashboard() {
     fetchAnnualDashboard(year ?? undefined)
       .then((r) => {
         setData(r);
+        setLatestYear((prev) => prev ?? r.year);
         // On first load, sync local year selector to backend's resolved year
         if (year === null) setYear(r.year);
       })
@@ -101,9 +103,12 @@ export default function AnnualSalesDashboard() {
 
   // Year options: current year and two prior years
   const yearOptions = useMemo(() => {
-    if (!data) return [];
-    return [data.year - 2, data.year - 1, data.year].filter((y) => y >= 2020);
-  }, [data]);
+    const anchorYear = latestYear ?? data?.year;
+    if (!anchorYear) return [];
+    return [anchorYear - 2, anchorYear - 1, anchorYear].filter(
+      (y) => y >= 2020,
+    );
+  }, [data, latestYear]);
 
   // Monthly trend chart options
   const monthlyChartOptions = useMemo(() => {

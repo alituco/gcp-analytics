@@ -12,6 +12,7 @@ import {
 } from "../repositories/stores.repo";
 import {
   getRustyDashboard,
+  getRustyAnnual,
   getRustyKpis,
   getRustyDailyTrend,
   getRustyTimeHorizons,
@@ -204,6 +205,13 @@ function parseWeeks(raw: unknown, fallback = 12): number | null {
   if (raw === undefined || raw === null || raw === "") return fallback;
   const value = Number.parseInt(String(Array.isArray(raw) ? raw[0] : raw), 10);
   if (!Number.isFinite(value) || value < 1 || value > 52) return null;
+  return value;
+}
+
+function parseYear(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const value = Number.parseInt(String(Array.isArray(raw) ? raw[0] : raw), 10);
+  if (!Number.isFinite(value) || value < 2000 || value > 2100) return null;
   return value;
 }
 
@@ -614,6 +622,45 @@ export async function getSalesChannels(req: Request, res: Response) {
     return res.json({ brand: "rusty_taco", asOf, salesChannels });
   } catch (err) {
     console.error("[rusty/sales-channels]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/annual
+ *
+ * Query params:
+ *   year (optional, YYYY)
+ *   storeIds (optional, comma-separated store_id_num values)
+ */
+export async function getAnnual(req: Request, res: Response) {
+  try {
+    let year: number | undefined;
+    if (req.query.year !== undefined) {
+      const parsedYear = parseYear(req.query.year);
+      if (!parsedYear) {
+        return res.status(400).json({
+          error: "bad_request",
+          detail: "year must be a 4-digit value between 2000 and 2100",
+        });
+      }
+      year = parsedYear;
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
+
+    const data = await getRustyAnnual({
+      year,
+      storeIds: scoped.storeIds,
+    });
+    return res.json(data);
+  } catch (err) {
+    console.error("[rusty/annual]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }

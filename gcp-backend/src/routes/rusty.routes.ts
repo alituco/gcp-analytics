@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   hello,
   getDashboard,
+  getAnnual,
   getKpis,
   getHourlySales,
   getDailyTrend,
@@ -55,6 +56,7 @@ rustyRoutes.get("/rusty/hello", requireAuth, hello);
 
 // Full dashboard (single request – used by the main page)
 rustyRoutes.get("/rusty/dashboard", requireAuth, getDashboard);
+rustyRoutes.get("/rusty/annual", requireAuth, getAnnual);
 
 // Granular endpoints (for partial refreshes when a filter changes)
 rustyRoutes.get("/rusty/kpis", requireAuth, getKpis);
