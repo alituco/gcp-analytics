@@ -413,6 +413,40 @@
   font-size: 0.58rem;
 }
 
+.daily-sales-dashboard .daily-sales-segment-table {
+  table-layout: fixed;
+}
+
+.daily-sales-dashboard .daily-sales-segment-table__group-row {
+  cursor: pointer;
+}
+
+.daily-sales-dashboard .daily-sales-segment-table__group-row td {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.daily-sales-dashboard .daily-sales-segment-table__group-row:hover {
+  filter: brightness(1.03);
+}
+
+.daily-sales-dashboard .daily-sales-segment-table__child-row td {
+  background: rgba(15, 23, 42, 0.34);
+}
+
+.daily-sales-dashboard .daily-sales-segment-table__dot {
+  border-radius: 999px;
+  display: inline-block;
+  height: 10px;
+  width: 10px;
+}
+
+.daily-sales-dashboard .daily-sales-segment-table__child-dot {
+  border-radius: 999px;
+  display: inline-block;
+  height: 6px;
+  width: 6px;
+}
+
 // Time range button group
 .daily-sales-dashboard {
   .daily-sales-header__controls {
