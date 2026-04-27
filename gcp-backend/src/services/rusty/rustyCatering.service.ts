@@ -140,17 +140,6 @@ function round4(value: number): number {
   return Math.round(value * 10000) / 10000;
 }
 
-function ymdFromDate(value: unknown): string | null {
-  if (typeof value === "string") {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-    return value.slice(0, 10);
-  }
-  if (value instanceof Date && Number.isFinite(value.getTime())) {
-    return value.toISOString().slice(0, 10);
-  }
-  return null;
-}
-
 function shiftYmdDays(ymd: string, deltaDays: number): string {
   const [year, month, day] = ymd.split("-").map((part) => Number(part));
   const d = new Date(Date.UTC(year, month - 1, day));
@@ -643,10 +632,10 @@ async function mapWithConcurrency<T, R>(
   let cursor = 0;
 
   const workers = Array.from({ length: limit }, async () => {
-    while (true) {
+    while (cursor < values.length) {
       const index = cursor;
       cursor += 1;
-      if (index >= values.length) return;
+      if (index >= values.length) break;
       results[index] = await mapper(values[index], index);
     }
   });

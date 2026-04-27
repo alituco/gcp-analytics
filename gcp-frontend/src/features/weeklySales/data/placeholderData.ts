@@ -322,8 +322,13 @@ export function generateWeeklyTrendData(): WeeklyDataPoint[] {
 export const weeklyTrendData: WeeklyDataPoint[] = generateWeeklyTrendData();
 
 export function calculateKPIs(stores: Store[]): WeeklySalesKPI {
-  const corporate = stores.filter((s) => s.type === "corporate");
-  const franchise = stores.filter((s) => s.type === "franchise");
+  const hasSalesYesterday = (store: Store) =>
+    typeof store.yesterdaySales === "number"
+      ? store.yesterdaySales > 0
+      : store.weeklySales > 0;
+  const activeStoresList = stores.filter(hasSalesYesterday);
+  const corporate = activeStoresList.filter((s) => s.type === "corporate");
+  const franchise = activeStoresList.filter((s) => s.type === "franchise");
 
   const totalSales = stores.reduce((sum, s) => sum + s.weeklySales, 0);
   const totalTraffic = stores.reduce((sum, s) => sum + s.weeklyTraffic, 0);
@@ -342,7 +347,7 @@ export function calculateKPIs(stores: Store[]): WeeklySalesKPI {
     salesChangePercent: Math.round(avgSalesChange * 10) / 10,
     totalTraffic: totalTraffic,
     trafficChangePercent: Math.round(avgTrafficChange * 10) / 10,
-    activeStores: stores.length,
+    activeStores: activeStoresList.length,
     corporateCount: corporate.length,
     franchiseCount: franchise.length,
   };

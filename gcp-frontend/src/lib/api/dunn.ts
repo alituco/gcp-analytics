@@ -162,7 +162,7 @@ export interface DunnWeeklyPoint {
 export interface DunnWeeklyStore {
   storeId: string;
   storeName: string;
-  type: "franchise";
+  type: "corporate" | "franchise";
   franchisee_name?: string | null;
   region: string;
   salesBand: string;
@@ -172,8 +172,10 @@ export interface DunnWeeklyStore {
   latitude: number;
   longitude: number;
   weeklySales: number;
+  yesterdaySales?: number;
   salesChangePercent: number;
   weeklyTraffic: number;
+  yesterdayTraffic?: number;
   trafficChangePercent: number;
   isComp: boolean;
   tags: string[];

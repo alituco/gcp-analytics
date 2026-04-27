@@ -1,23 +1,20 @@
-import React, {
-  Fragment,
-  useState,
-  useMemo,
-  useCallback,
-  useEffect,
-} from "react";
+import React, { Fragment, useState, useMemo, useEffect } from "react";
 import dynamic from "next/dynamic";
-import { ButtonGroup, Button, Card, Col, Row, Spinner } from "react-bootstrap";
+import {
+  ButtonGroup,
+  Button,
+  Card,
+  Col,
+  Placeholder,
+  Row,
+} from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
 
 import FilterBar from "./FilterBar";
 import SummaryTile from "./SummaryTile";
 import StoreTable from "./StoreTable";
 
-import {
-  getStoreGroups,
-  calculateKPIs,
-  sampleCustomFilters,
-} from "../data/placeholderData";
+import { getStoreGroups, calculateKPIs } from "../data/placeholderData";
 import {
   fetchDunnWeeklySummary,
   fetchDunnWeeklyStores,
@@ -31,12 +28,7 @@ import {
   formatRevCenterLabel,
 } from "../../dailySales/revCenters";
 import type { SalesChannelDatum } from "../../dailySales/types";
-import type {
-  Store,
-  FilterState,
-  CustomFilter,
-  WeeklyDataPoint,
-} from "../types";
+import type { Store, FilterState, WeeklyDataPoint } from "../types";
 import {
   fetchCateringFees,
   type BackendFeeRow,
@@ -118,10 +110,42 @@ const initialFilters: FilterState = {
 const WEEK_OPTIONS = [4, 8, 12] as const;
 type WeekOption = (typeof WEEK_OPTIONS)[number];
 
+function SummaryTileSkeleton() {
+  return (
+    <Card className="custom-card h-100">
+      <Card.Body className="p-4">
+        <Placeholder animation="glow" as="div" className="mb-2">
+          <Placeholder xs={4} />
+        </Placeholder>
+        <Placeholder animation="glow" as="div" className="mb-3">
+          <Placeholder xs={6} />
+        </Placeholder>
+        <Placeholder animation="glow" as="div">
+          <Placeholder xs={8} />
+        </Placeholder>
+      </Card.Body>
+    </Card>
+  );
+}
+
+function PanelSkeleton({ height }: { height: number }) {
+  return (
+    <Card className="custom-card h-100">
+      <Card.Body style={{ height }}>
+        <Placeholder animation="glow" as="div" className="h-100">
+          <Placeholder
+            xs={12}
+            className="h-100 d-block rounded"
+            style={{ opacity: 0.15 }}
+          />
+        </Placeholder>
+      </Card.Body>
+    </Card>
+  );
+}
+
 export default function WeeklySalesDashboard() {
   const [filters, setFilters] = useState<FilterState>(initialFilters);
-  const [customFilters, setCustomFilters] =
-    useState<CustomFilter[]>(sampleCustomFilters);
   const [weeks, setWeeks] = useState<WeekOption>(12);
 
   // ── Real data state ──────────────────────────────────────────────────────
@@ -131,6 +155,7 @@ export default function WeeklySalesDashboard() {
     [],
   );
   const [cateringFees, setCateringFees] = useState<BackendFeeRow[]>([]);
+  const [weeklyAsOf, setWeeklyAsOf] = useState<string>("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -146,7 +171,7 @@ export default function WeeklySalesDashboard() {
         const mapped: Store[] = storesResp.stores.map((s: DunnWeeklyStore) => ({
           storeId: s.storeId,
           storeName: s.storeName,
-          type: "franchise" as const,
+          type: s.type ?? "franchise",
           franchisee: s.franchisee_name ?? undefined,
           region: s.region || "Unknown",
           salesBand: s.salesBand || "Unknown",
@@ -156,8 +181,10 @@ export default function WeeklySalesDashboard() {
           latitude: s.latitude || 0,
           longitude: s.longitude || 0,
           weeklySales: s.weeklySales,
+          yesterdaySales: s.yesterdaySales ?? 0,
           salesChangePercent: s.salesChangePercent,
           weeklyTraffic: s.weeklyTraffic,
+          yesterdayTraffic: s.yesterdayTraffic ?? 0,
           trafficChangePercent: s.trafficChangePercent,
           isComp: s.isComp,
           tags: s.tags ?? [],
@@ -173,14 +200,12 @@ export default function WeeklySalesDashboard() {
         }));
         setLiveStores(mapped);
         setLiveChartData(summaryResp.weeklyData);
+        setWeeklyAsOf(summaryResp.asOf ?? "");
 
-        // Fetch channel mix and catering fees in parallel (non-blocking)
+        // Fetch channel mix (non-blocking)
         fetchWeeklyChannelMix(weeks)
           .then((r) => setChannelMixData(r.channels))
           .catch((err) => console.error("[WeeklySales] channel mix:", err));
-        fetchCateringFees()
-          .then((f) => setCateringFees(f))
-          .catch((err) => console.error("[WeeklySales] catering fees:", err));
       } catch (err) {
         console.error("[WeeklySales] Failed to load:", err);
       } finally {
@@ -235,19 +260,6 @@ export default function WeeklySalesDashboard() {
   const filteredStores = useMemo(() => {
     let stores = liveStores.length > 0 ? [...liveStores] : [];
 
-    // Apply custom filter if selected
-    if (filters.customFilterId) {
-      const customFilter = customFilters.find(
-        (cf) => cf.id === filters.customFilterId,
-      );
-      if (customFilter) {
-        stores = stores.filter((s) =>
-          customFilter.storeIds.includes(s.storeId),
-        );
-      }
-      return stores;
-    }
-
     // Apply standard filters
     if (filters.region !== "All Regions") {
       stores = stores.filter((s) => s.region === filters.region);
@@ -269,7 +281,7 @@ export default function WeeklySalesDashboard() {
     }
 
     return stores;
-  }, [filters, customFilters, liveStores]);
+  }, [filters, liveStores]);
 
   // Calculate KPIs from filtered stores
   const kpis = useMemo(() => calculateKPIs(filteredStores), [filteredStores]);
@@ -294,25 +306,36 @@ export default function WeeklySalesDashboard() {
     }));
   }, [channelMixData]);
 
-  // Handle saving custom filters
-  const handleSaveCustomFilter = useCallback(
-    (name: string, storeIds: string[]) => {
-      const newFilter: CustomFilter = {
-        id: `cf${Date.now()}`,
-        name,
-        storeIds,
-        createdAt: new Date().toISOString().split("T")[0],
-      };
-      setCustomFilters((prev) => [...prev, newFilter]);
-      setFilters((prev) => ({ ...prev, customFilterId: newFilter.id }));
-    },
-    [],
+  // Store scope for fee composition (current filtered set)
+  const filteredStoreIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          filteredStores
+            .map((s) => Number.parseInt(s.storeId, 10))
+            .filter((n) => Number.isFinite(n) && n > 0),
+        ),
+      ),
+    [filteredStores],
   );
+  const feeScopeLabel =
+    filteredStoreIds.length === 1 ? "this store" : "selected stores";
 
-  // Handle deleting custom filters
-  const handleDeleteCustomFilter = useCallback((id: string) => {
-    setCustomFilters((prev) => prev.filter((cf) => cf.id !== id));
-  }, []);
+  // Keep fee composition scoped to the current weekly filters
+  useEffect(() => {
+    if (!weeklyAsOf) return;
+    if (filteredStoreIds.length === 0) {
+      setCateringFees([]);
+      return;
+    }
+
+    fetchCateringFees({ storeIds: filteredStoreIds, asOf: weeklyAsOf })
+      .then((f) => setCateringFees(f))
+      .catch((err) => {
+        console.error("[WeeklySales] catering fees:", err);
+        setCateringFees([]);
+      });
+  }, [filteredStoreIds, weeklyAsOf]);
 
   // Format currency for display
   const formatCurrency = (value: number) => {
@@ -339,10 +362,9 @@ export default function WeeklySalesDashboard() {
           </h1>
           <p className="text-muted fs-13 mb-0">
             {loading ? (
-              <>
-                <Spinner size="sm" animation="border" className="me-2" />
-                Loading stores…
-              </>
+              <Placeholder animation="glow">
+                <Placeholder xs={5} />
+              </Placeholder>
             ) : (
               `${filteredStores.length}-Unit Franchise Dashboard`
             )}
@@ -359,10 +381,6 @@ export default function WeeklySalesDashboard() {
           <FilterBar
             filters={filters}
             onFiltersChange={setFilters}
-            customFilters={customFilters}
-            onSaveCustomFilter={handleSaveCustomFilter}
-            onDeleteCustomFilter={handleDeleteCustomFilter}
-            allStores={liveStores}
             filterOptions={filterOptions}
             storeOptions={storeOptions}
             tagOptions={tagOptions}
@@ -373,48 +391,60 @@ export default function WeeklySalesDashboard() {
       {/* KPI Summary Tiles Row */}
       <Row className="mb-4">
         <Col xl={4} lg={4} className="mb-3 mb-lg-0">
-          <SummaryTile
-            title="Total Weekly Sales"
-            value={formatCurrency(kpis.totalWeeklySales)}
-            changePercent={kpis.salesChangePercent}
-            changeLabel="vs last year"
-            icon={
-              <i
-                className="ri-money-dollar-circle-line fs-22"
-                style={{ color: "#8b5cf6" }}
-              ></i>
-            }
-            iconBgColor="rgba(139, 92, 246, 0.15)"
-          />
+          {loading ? (
+            <SummaryTileSkeleton />
+          ) : (
+            <SummaryTile
+              title="Total Weekly Sales"
+              value={formatCurrency(kpis.totalWeeklySales)}
+              changePercent={kpis.salesChangePercent}
+              changeLabel="vs last year"
+              icon={
+                <i
+                  className="ri-money-dollar-circle-line fs-22"
+                  style={{ color: "#8b5cf6" }}
+                ></i>
+              }
+              iconBgColor="rgba(139, 92, 246, 0.15)"
+            />
+          )}
         </Col>
         <Col xl={4} lg={4} className="mb-3 mb-lg-0">
-          <SummaryTile
-            title="Total Traffic"
-            value={formatNumber(kpis.totalTraffic)}
-            changePercent={kpis.trafficChangePercent}
-            changeLabel="vs last year"
-            icon={
-              <i
-                className="ri-group-line fs-22"
-                style={{ color: "#8b5cf6" }}
-              ></i>
-            }
-            iconBgColor="rgba(139, 92, 246, 0.15)"
-          />
+          {loading ? (
+            <SummaryTileSkeleton />
+          ) : (
+            <SummaryTile
+              title="Total Traffic"
+              value={formatNumber(kpis.totalTraffic)}
+              changePercent={kpis.trafficChangePercent}
+              changeLabel="vs last year"
+              icon={
+                <i
+                  className="ri-group-line fs-22"
+                  style={{ color: "#8b5cf6" }}
+                ></i>
+              }
+              iconBgColor="rgba(139, 92, 246, 0.15)"
+            />
+          )}
         </Col>
         <Col xl={4} lg={4}>
-          <SummaryTile
-            title="Active Stores"
-            value={kpis.activeStores.toString()}
-            subtitle={`${kpis.corporateCount} Corporate · ${kpis.franchiseCount} Franchise`}
-            icon={
-              <i
-                className="ri-store-2-line fs-22"
-                style={{ color: "#10b981" }}
-              ></i>
-            }
-            iconBgColor="rgba(16, 185, 129, 0.15)"
-          />
+          {loading ? (
+            <SummaryTileSkeleton />
+          ) : (
+            <SummaryTile
+              title="Active Stores"
+              value={kpis.activeStores.toString()}
+              subtitle={`${kpis.corporateCount} Corporate · ${kpis.franchiseCount} Franchise`}
+              icon={
+                <i
+                  className="ri-store-2-line fs-22"
+                  style={{ color: "#10b981" }}
+                ></i>
+              }
+              iconBgColor="rgba(16, 185, 129, 0.15)"
+            />
+          )}
         </Col>
       </Row>
 
@@ -427,6 +457,7 @@ export default function WeeklySalesDashboard() {
               key={w}
               variant={weeks === w ? "primary" : "outline-secondary"}
               onClick={() => setWeeks(w)}
+              disabled={loading}
               style={{ fontSize: "11px", padding: "2px 10px" }}
             >
               {w}W
@@ -438,15 +469,23 @@ export default function WeeklySalesDashboard() {
       {/* Trend Chart + Channel Mix Row */}
       <Row className="mb-4">
         <Col xl={8} className="mb-4 mb-xl-0">
-          <WeeklyTrendChart data={chartData} />
+          {loading ? (
+            <PanelSkeleton height={340} />
+          ) : (
+            <WeeklyTrendChart data={chartData} />
+          )}
         </Col>
         <Col xl={4}>
-          <SalesChannelChart data={channelSlices} title="Channel Mix" />
+          {loading ? (
+            <PanelSkeleton height={340} />
+          ) : (
+            <SalesChannelChart data={channelSlices} title="Channel Mix" />
+          )}
         </Col>
       </Row>
 
       {/* Cash Flow Chart */}
-      {chartData.length > 0 && (
+      {!loading && chartData.length > 0 && (
         <Row className="mb-4">
           <Col xs={12}>
             <SalesCashFlowChart weeklyData={chartData} />
@@ -455,10 +494,13 @@ export default function WeeklySalesDashboard() {
       )}
 
       {/* EzCater Fee Composition */}
-      {cateringFees.length > 0 && (
+      {!loading && cateringFees.length > 0 && (
         <Row className="mb-4">
           <Col xs={12}>
-            <CateringFeeBreakdown fees={cateringFees} />
+            <CateringFeeBreakdown
+              fees={cateringFees}
+              scopeLabel={feeScopeLabel}
+            />
           </Col>
         </Row>
       )}
@@ -466,7 +508,11 @@ export default function WeeklySalesDashboard() {
       {/* Store Table */}
       <Row>
         <Col xs={12}>
-          <StoreTable storeGroups={storeGroups} />
+          {loading ? (
+            <PanelSkeleton height={380} />
+          ) : (
+            <StoreTable storeGroups={storeGroups} />
+          )}
         </Col>
       </Row>
     </Fragment>

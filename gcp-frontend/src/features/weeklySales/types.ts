@@ -16,8 +16,10 @@ export interface Store {
   latitude: number;
   longitude: number;
   weeklySales: number;
+  yesterdaySales?: number;
   salesChangePercent: number;
   weeklyTraffic: number;
+  yesterdayTraffic?: number;
   trafficChangePercent: number;
   isComp: boolean; // Whether this is a comp store
   tags: string[]; // Freeform tags set via Store Profiles

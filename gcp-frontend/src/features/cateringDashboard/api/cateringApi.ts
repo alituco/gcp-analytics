@@ -97,9 +97,25 @@ export async function fetchCateringKpis(
   return data.kpis;
 }
 
-export async function fetchCateringFees(): Promise<BackendFeeRow[]> {
+export async function fetchCateringFees(input?: {
+  storeIds?: Array<number | string>;
+  asOf?: string;
+}): Promise<BackendFeeRow[]> {
+  const params = new URLSearchParams();
+  if (input?.asOf) {
+    params.set("asOf", input.asOf);
+  }
+
+  const scopedStoreIds = [...new Set(input?.storeIds ?? [])]
+    .map((v) => Number.parseInt(String(v), 10))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (scopedStoreIds.length > 0) {
+    params.set("storeIds", scopedStoreIds.join(","));
+  }
+
+  const qs = params.toString();
   const data = await apiGet<{ fees: BackendFeeRow[] }>(
-    "/api/rusty/catering/fees",
+    `/api/rusty/catering/fees${qs ? `?${qs}` : ""}`,
   );
   return data.fees;
 }

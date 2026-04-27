@@ -569,7 +569,7 @@ export default function StoreDashboard({
       {fees.length > 0 && (
         <Row className="mb-4">
           <Col xs={12}>
-            <CateringFeeBreakdown fees={fees} />
+            <CateringFeeBreakdown fees={fees} scopeLabel="this store" />
           </Col>
         </Row>
       )}

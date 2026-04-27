@@ -31,6 +31,18 @@ function c2d(cents: number): number {
   return Math.round(cents) / 100;
 }
 
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function nullableNum(v: string | number | null | undefined): number | null {
+  if (v == null) return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (v === "") return null;
+  const parsed = Number(v);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 function num(v: string | number | null | undefined): number {
   if (v == null) return 0;
   if (typeof v === "number") return Number.isFinite(v) ? v : 0;
@@ -446,6 +458,415 @@ ORDER BY store_id_num ASC NULLS LAST, store_id ASC
   }));
 }
 
+export type RustyRoyaltyPeriod = "WTD" | "MTD" | "QTD" | "YTD" | "4W" | "13W";
+
+export interface RustyRoyaltyStore {
+  storeId: string;
+  storeKey: string;
+  storeName: string;
+  city: string;
+  state: string;
+  royaltyRateAsOf: number | null;
+  adFundRateAsOf: number | null;
+  netSales: number;
+  netSalesLY: number;
+  yoyPct: number;
+  royalty: number;
+  royaltyLY: number;
+  adFund: number;
+  adFundLY: number;
+  total: number;
+  totalLY: number;
+  transCount: number;
+}
+
+export interface RustyRoyaltyTotals {
+  netSales: number;
+  netSalesLY: number;
+  yoyPct: number;
+  royalty: number;
+  royaltyLY: number;
+  adFund: number;
+  adFundLY: number;
+  total: number;
+  totalLY: number;
+  storeCount: number;
+}
+
+export interface RustyRoyaltyResponse {
+  brand: string;
+  period: RustyRoyaltyPeriod;
+  asOf: string;
+  start: string;
+  end: string;
+  royaltyRate: number;
+  adFundRate: number;
+  stores: RustyRoyaltyStore[];
+  totals: RustyRoyaltyTotals;
+}
+
+type RoyaltyStoreAggRow = {
+  storeId: string;
+  storeKey: string;
+  storeName: string;
+  address: string | null;
+  royaltyRateAsOf: number | null;
+  adFundRateAsOf: number | null;
+  netSales: number;
+  transCount: number;
+  royalty: number;
+  adFund: number;
+};
+
+function startOfMonth(ymd: string): string {
+  return `${ymd.slice(0, 7)}-01`;
+}
+
+function startOfQuarter(ymd: string): string {
+  const year = ymd.slice(0, 4);
+  const month = Number.parseInt(ymd.slice(5, 7), 10);
+  if (!Number.isFinite(month) || month < 1 || month > 12) {
+    return `${year}-01-01`;
+  }
+  const quarterStartMonth = Math.floor((month - 1) / 3) * 3 + 1;
+  return `${year}-${String(quarterStartMonth).padStart(2, "0")}-01`;
+}
+
+function startOfRoyaltyWeekMonday(ymd: string): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  const day = d.getUTCDay(); // Sun=0 ... Sat=6
+  const mondayOffset = (day + 6) % 7; // Mon=0 ... Sun=6
+  d.setUTCDate(d.getUTCDate() - mondayOffset);
+  return toYMD(d);
+}
+
+function resolveRoyaltyWindow(input: {
+  period: RustyRoyaltyPeriod;
+  asOf: string;
+}): { startDate: string; endDate: string } {
+  const { period, asOf } = input;
+  switch (period) {
+    case "WTD":
+      return { startDate: startOfRoyaltyWeekMonday(asOf), endDate: asOf };
+    case "MTD":
+      return { startDate: startOfMonth(asOf), endDate: asOf };
+    case "QTD":
+      return { startDate: startOfQuarter(asOf), endDate: asOf };
+    case "YTD":
+      return { startDate: yearStart(asOf), endDate: asOf };
+    case "4W":
+      return { startDate: addDays(asOf, -27), endDate: asOf };
+    case "13W":
+      return { startDate: addDays(asOf, -90), endDate: asOf };
+    default:
+      return { startDate: startOfMonth(asOf), endDate: asOf };
+  }
+}
+
+function parseCityStateFromAddress(
+  address: string | null | undefined,
+): { city: string; state: string } | null {
+  const raw = String(address ?? "").trim();
+  if (!raw) return null;
+
+  const commaDelimited = raw.match(
+    /,\s*([^,]+?)\s*,\s*([A-Za-z]{2})(?:\s+\d{5}(?:-\d{4})?)?\s*$/u,
+  );
+  if (commaDelimited) {
+    return {
+      city: commaDelimited[1].trim(),
+      state: commaDelimited[2].toUpperCase(),
+    };
+  }
+
+  const noCommaState = raw.match(
+    /,\s*([^,]+?)\s+([A-Za-z]{2})\s+\d{5}(?:-\d{4})?\s*$/u,
+  );
+  if (noCommaState) {
+    return {
+      city: noCommaState[1].trim(),
+      state: noCommaState[2].toUpperCase(),
+    };
+  }
+
+  return null;
+}
+
+function royaltyStoreAggSql() {
+  return `
+SELECT
+  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id,
+  s.store_key AS store_key,
+  COALESCE(
+    NULLIF(s.display_name, ''),
+    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
+  ) AS store_name,
+  p.address AS address,
+  (rr_asof.royalty_rate_bps::double precision / 10000.0) AS royalty_rate_as_of,
+  (ar_asof.ad_fund_rate_bps::double precision / 10000.0) AS ad_fund_rate_as_of,
+  COALESCE(SUM(d.net_sales), 0) AS net_sales,
+  COALESCE(SUM(d.trans_count), 0) AS trans_count,
+  COALESCE(
+    SUM(
+      (d.net_sales::numeric * COALESCE(rr.royalty_rate_bps, 0)::numeric) / 10000.0
+    ),
+    0
+  ) AS royalty,
+  COALESCE(
+    SUM(
+      (d.net_sales::numeric * COALESCE(ar.ad_fund_rate_bps, 0)::numeric) / 10000.0
+    ),
+    0
+  ) AS ad_fund
+FROM public.stores s
+LEFT JOIN public.store_site_profile p
+  ON p.store_id = s.id
+LEFT JOIN public.plum_daily_store_sales d
+  ON d.store_id = s.id
+ AND d.brand_key = $1
+ AND d.business_date BETWEEN $2::date AND $3::date
+LEFT JOIN LATERAL (
+  SELECT r.royalty_rate_bps
+  FROM public.store_royalty_rates r
+  WHERE r.brand_key = s.brand_key
+    AND r.store_key = s.store_key
+    AND d.business_date IS NOT NULL
+    AND r.effective_start_date <= d.business_date
+    AND (r.effective_end_date IS NULL OR r.effective_end_date >= d.business_date)
+  ORDER BY r.effective_start_date DESC
+  LIMIT 1
+) rr ON true
+LEFT JOIN LATERAL (
+  SELECT r.ad_fund_rate_bps
+  FROM public.store_ad_fund_rates r
+  WHERE r.brand_key = s.brand_key
+    AND r.store_key = s.store_key
+    AND d.business_date IS NOT NULL
+    AND r.effective_start_date <= d.business_date
+    AND (r.effective_end_date IS NULL OR r.effective_end_date >= d.business_date)
+  ORDER BY r.effective_start_date DESC
+  LIMIT 1
+) ar ON true
+LEFT JOIN LATERAL (
+  SELECT r.royalty_rate_bps
+  FROM public.store_royalty_rates r
+  WHERE r.brand_key = s.brand_key
+    AND r.store_key = s.store_key
+    AND r.effective_start_date <= $5::date
+    AND (r.effective_end_date IS NULL OR r.effective_end_date >= $5::date)
+  ORDER BY r.effective_start_date DESC
+  LIMIT 1
+) rr_asof ON true
+LEFT JOIN LATERAL (
+  SELECT r.ad_fund_rate_bps
+  FROM public.store_ad_fund_rates r
+  WHERE r.brand_key = s.brand_key
+    AND r.store_key = s.store_key
+    AND r.effective_start_date <= $5::date
+    AND (r.effective_end_date IS NULL OR r.effective_end_date >= $5::date)
+  ORDER BY r.effective_start_date DESC
+  LIMIT 1
+) ar_asof ON true
+WHERE s.brand_key = $1
+  AND s.is_active = true
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY 1, 2, 3, 4, 5, 6, s.store_key
+ORDER BY
+  CASE
+    WHEN s.store_key ~ '^[0-9]+$'
+      THEN COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
+    ELSE 2147483647
+  END ASC,
+  store_name ASC
+  `.trim();
+}
+
+async function queryRoyaltyStoreAgg(input: {
+  startDate: string;
+  endDate: string;
+  asOf: string;
+  storeIds?: number[];
+}): Promise<RoyaltyStoreAggRow[]> {
+  const { rows } = await pool.query(royaltyStoreAggSql(), [
+    BRAND_KEY,
+    input.startDate,
+    input.endDate,
+    storeIdsParam(input.storeIds),
+    input.asOf,
+  ]);
+
+  return (rows as Array<Record<string, string | number | null>>).map((row) => ({
+    storeId: normalizedText(row.store_id as string | number | null, "0"),
+    storeKey: normalizedText(row.store_key as string | number | null, "0"),
+    storeName: normalizedText(
+      row.store_name as string | number | null,
+      normalizedText(row.store_key as string | number | null, "0"),
+    ),
+    address:
+      typeof row.address === "string" && row.address.trim() !== ""
+        ? row.address.trim()
+        : null,
+    royaltyRateAsOf: nullableNum(
+      row.royalty_rate_as_of as string | number | null,
+    ),
+    adFundRateAsOf: nullableNum(
+      row.ad_fund_rate_as_of as string | number | null,
+    ),
+    netSales: num(row.net_sales as string | number | null),
+    transCount: num(row.trans_count as string | number | null),
+    royalty: num(row.royalty as string | number | null),
+    adFund: num(row.ad_fund as string | number | null),
+  }));
+}
+
+export async function getRustyRoyalty(input: {
+  period: RustyRoyaltyPeriod;
+  asOf?: string;
+  storeIds?: number[];
+}): Promise<RustyRoyaltyResponse> {
+  const asOf = await resolveWeeklyAsOf(input.asOf, input.storeIds);
+  const current = resolveRoyaltyWindow({ period: input.period, asOf });
+  const ly = {
+    startDate: shiftWeeks(current.startDate, -52),
+    endDate: shiftWeeks(current.endDate, -52),
+  };
+
+  const [curRows, lyRows] = await Promise.all([
+    queryRoyaltyStoreAgg({
+      startDate: current.startDate,
+      endDate: current.endDate,
+      asOf,
+      storeIds: input.storeIds,
+    }),
+    queryRoyaltyStoreAgg({
+      startDate: ly.startDate,
+      endDate: ly.endDate,
+      asOf: shiftWeeks(asOf, -52),
+      storeIds: input.storeIds,
+    }),
+  ]);
+
+  const currentByStore = new Map(curRows.map((row) => [row.storeId, row]));
+  const lyByStore = new Map(lyRows.map((row) => [row.storeId, row]));
+  const storeIds = [
+    ...new Set([...currentByStore.keys(), ...lyByStore.keys()]),
+  ];
+
+  const stores = storeIds
+    .map((storeId): RustyRoyaltyStore => {
+      const cur = currentByStore.get(storeId);
+      const prev = lyByStore.get(storeId);
+      const source = cur ?? prev;
+
+      const resolvedStoreKey = source?.storeKey ?? storeId;
+      const resolvedStoreName = sanitizeStoreDisplayName(
+        source?.storeName ?? resolvedStoreKey,
+        resolvedStoreKey,
+      );
+      const addressLocation = parseCityStateFromAddress(source?.address);
+      const fallbackLocation = deriveCityState(resolvedStoreName);
+      const city = addressLocation?.city ?? fallbackLocation.city;
+      const state = addressLocation?.state ?? fallbackLocation.state;
+
+      const netSales = round2(cur?.netSales ?? 0);
+      const netSalesLY = round2(prev?.netSales ?? 0);
+      const royalty = round2(cur?.royalty ?? 0);
+      const royaltyLY = round2(prev?.royalty ?? 0);
+      const adFund = round2(cur?.adFund ?? 0);
+      const adFundLY = round2(prev?.adFund ?? 0);
+      const total = round2(royalty + adFund);
+      const totalLY = round2(royaltyLY + adFundLY);
+
+      return {
+        storeId,
+        storeKey: resolvedStoreKey,
+        storeName: resolvedStoreName,
+        city,
+        state,
+        royaltyRateAsOf: cur?.royaltyRateAsOf ?? prev?.royaltyRateAsOf ?? null,
+        adFundRateAsOf: cur?.adFundRateAsOf ?? prev?.adFundRateAsOf ?? null,
+        netSales,
+        netSalesLY,
+        yoyPct: pctChange(netSales, netSalesLY),
+        royalty,
+        royaltyLY,
+        adFund,
+        adFundLY,
+        total,
+        totalLY,
+        transCount: cur?.transCount ?? 0,
+      };
+    })
+    .filter(
+      (row) =>
+        row.netSales > 0 ||
+        row.netSalesLY > 0 ||
+        row.royalty > 0 ||
+        row.royaltyLY > 0 ||
+        row.adFund > 0 ||
+        row.adFundLY > 0 ||
+        row.transCount > 0,
+    );
+
+  const totals = stores.reduce<RustyRoyaltyTotals>(
+    (acc, row) => {
+      acc.netSales += row.netSales;
+      acc.netSalesLY += row.netSalesLY;
+      acc.royalty += row.royalty;
+      acc.royaltyLY += row.royaltyLY;
+      acc.adFund += row.adFund;
+      acc.adFundLY += row.adFundLY;
+      acc.total += row.total;
+      acc.totalLY += row.totalLY;
+      return acc;
+    },
+    {
+      netSales: 0,
+      netSalesLY: 0,
+      yoyPct: 0,
+      royalty: 0,
+      royaltyLY: 0,
+      adFund: 0,
+      adFundLY: 0,
+      total: 0,
+      totalLY: 0,
+      storeCount: stores.length,
+    },
+  );
+  totals.netSales = round2(totals.netSales);
+  totals.netSalesLY = round2(totals.netSalesLY);
+  totals.royalty = round2(totals.royalty);
+  totals.royaltyLY = round2(totals.royaltyLY);
+  totals.adFund = round2(totals.adFund);
+  totals.adFundLY = round2(totals.adFundLY);
+  totals.total = round2(totals.total);
+  totals.totalLY = round2(totals.totalLY);
+  totals.yoyPct = pctChange(totals.netSales, totals.netSalesLY);
+
+  const royaltyRate =
+    totals.netSales > 0 ? Math.max(0, totals.royalty / totals.netSales) : 0;
+  const adFundRate =
+    totals.netSales > 0 ? Math.max(0, totals.adFund / totals.netSales) : 0;
+
+  return {
+    brand: BRAND_KEY,
+    period: input.period,
+    asOf,
+    start: current.startDate,
+    end: current.endDate,
+    royaltyRate,
+    adFundRate,
+    stores,
+    totals,
+  };
+}
+
 type RustyHourlyRow = {
   hour: number;
   net_sales: number;
@@ -615,6 +1036,644 @@ export async function getRustyHourlySales(input: {
     range: { period: input.period, start: startDate, end: endDate, days },
     current,
     last_year: lastYear,
+  };
+}
+
+// ── weekly sales endpoints ──────────────────────────────────────────────────
+
+export interface RustyWeeklyPoint {
+  week: string;
+  weekLabel: string;
+  sales: number;
+  grossSales: number;
+  tax: number;
+  traffic: number;
+  salesGrowthPercent: number;
+}
+
+export interface RustyWeeklyStore {
+  storeId: string;
+  storeName: string;
+  type: "corporate" | "franchise";
+  franchisee_name: string | null;
+  region: string;
+  salesBand: string;
+  geography: string;
+  state: string;
+  city: string;
+  latitude: number;
+  longitude: number;
+  weeklySales: number;
+  yesterdaySales: number;
+  salesChangePercent: number;
+  weeklyTraffic: number;
+  yesterdayTraffic: number;
+  trafficChangePercent: number;
+  isComp: boolean;
+  tags: string[];
+  weeklyHistory: RustyWeeklyPoint[];
+}
+
+export interface RustyWeeklySummaryResponse {
+  brand: string;
+  asOf: string;
+  weeks: number;
+  weeklyData: RustyWeeklyPoint[];
+}
+
+export interface RustyWeeklyStoresResponse {
+  brand: string;
+  weekStart: string;
+  weekEnd: string;
+  stores: RustyWeeklyStore[];
+}
+
+export interface RustyWeeklyChannelDatum {
+  revCenterId: string;
+  netSales: number;
+  checkCount: number;
+  pct: number;
+}
+
+export interface RustyWeeklyChannelMixResponse {
+  brand: string;
+  asOf: string;
+  weeks: number;
+  start: string;
+  channels: RustyWeeklyChannelDatum[];
+}
+
+export interface RustyStoreWeeklyHistoryResponse {
+  brand: string;
+  asOf: string;
+  weeks: number;
+  store: RustyWeeklyStore;
+}
+
+type DailyMetrics = {
+  netSalesCents: number;
+  grossSalesCents: number;
+  taxesCents: number;
+  checkCount: number;
+};
+
+type WeeklyStoreAggRow = {
+  storeId: string;
+  storeName: string;
+  franchiseeName: string | null;
+  isComp: boolean;
+  curNetSalesCents: number;
+  yesterdayNetSalesCents: number;
+  curCheckCount: number;
+  yesterdayCheckCount: number;
+  lyNetSalesCents: number;
+  lyCheckCount: number;
+};
+
+const WEEK_LABEL_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+function clampWeeks(raw: number | undefined, fallback = 12): number {
+  const value = Number.isFinite(raw) ? Math.trunc(raw as number) : fallback;
+  if (value < 1) return 1;
+  if (value > 52) return 52;
+  return value;
+}
+
+function resolveCurrentWeekWindow(asOf: string): {
+  weekStart: string;
+  weekEnd: string;
+  lyWeekStart: string;
+  lyWeekEnd: string;
+} {
+  const weekEnd = asOf;
+  const weekStart = addDays(weekEnd, -6);
+  return {
+    weekStart,
+    weekEnd,
+    lyWeekStart: shiftWeeks(weekStart, -52),
+    lyWeekEnd: shiftWeeks(weekEnd, -52),
+  };
+}
+
+function resolveWeeklyLookbackWindow(
+  asOf: string,
+  weeks: number,
+): {
+  startDate: string;
+  endDate: string;
+  lyStartDate: string;
+} {
+  const safeWeeks = clampWeeks(weeks);
+  const startDate = addDays(asOf, -(safeWeeks * 7 - 1));
+  return {
+    startDate,
+    endDate: asOf,
+    lyStartDate: shiftWeeks(startDate, -52),
+  };
+}
+
+function formatWeekLabel(weekStart: string): string {
+  return WEEK_LABEL_FORMATTER.format(new Date(`${weekStart}T00:00:00Z`));
+}
+
+function salesBandFromWeeklySales(salesDollars: number): string {
+  if (salesDollars < 25000) return "$0-25K";
+  if (salesDollars < 50000) return "$25K-50K";
+  if (salesDollars < 75000) return "$50K-75K";
+  return "$75K+";
+}
+
+function escapeRegex(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function sanitizeStoreDisplayName(name: string, storeKey: string): string {
+  let out = String(name ?? "").trim();
+  if (!out) return String(storeKey ?? "").trim();
+
+  out = out.replace(/^\s*\(?\d+\)?\s*(?:[-:]\s*)?/u, "");
+
+  const normalizedKey =
+    String(storeKey ?? "")
+      .trim()
+      .replace(/^0+/, "") || "0";
+  if (normalizedKey) {
+    const escaped = escapeRegex(normalizedKey);
+    out = out.replace(
+      new RegExp(
+        `\\s*(?:#\\s*${escaped}|\\(${escaped}\\)|[-:]\\s*${escaped}|${escaped})\\s*$`,
+        "u",
+      ),
+      "",
+    );
+  }
+
+  out = out.replace(/\s{2,}/g, " ").trim();
+  return out || String(name ?? "").trim() || String(storeKey ?? "").trim();
+}
+
+function deriveCityState(storeName: string): { city: string; state: string } {
+  const clean = String(storeName ?? "").trim();
+  if (!clean) return { city: "", state: "" };
+
+  const commaStateMatch = clean.match(
+    /^(.+?),\s*([A-Za-z]{2})(?:\b|[^A-Za-z]|$)/u,
+  );
+  if (commaStateMatch) {
+    return {
+      city: commaStateMatch[1].trim(),
+      state: commaStateMatch[2].toUpperCase(),
+    };
+  }
+
+  const trailingStateMatch = clean.match(/^(.+?)\s+([A-Za-z]{2})$/u);
+  if (trailingStateMatch) {
+    return {
+      city: trailingStateMatch[1].trim(),
+      state: trailingStateMatch[2].toUpperCase(),
+    };
+  }
+
+  return { city: clean, state: "" };
+}
+
+function buildDailyMetricsMap(
+  rows: Array<Record<string, string | number | null>>,
+): Map<string, DailyMetrics> {
+  const byDate = new Map<string, DailyMetrics>();
+  for (const row of rows) {
+    const date = String(row.busi_date ?? "").trim();
+    if (!date) continue;
+    byDate.set(date, {
+      netSalesCents: num(row.net_sales_cents as string | number | null),
+      grossSalesCents: num(row.gross_sales_cents as string | number | null),
+      taxesCents: num(row.taxes_cents as string | number | null),
+      checkCount: num(row.check_count as string | number | null),
+    });
+  }
+  return byDate;
+}
+
+function sumDailyMetrics(
+  byDate: Map<string, DailyMetrics>,
+  startDate: string,
+  endDate: string,
+): DailyMetrics {
+  let cur = startDate;
+  let netSalesCents = 0;
+  let grossSalesCents = 0;
+  let taxesCents = 0;
+  let checkCount = 0;
+
+  while (cur <= endDate) {
+    const row = byDate.get(cur);
+    if (row) {
+      netSalesCents += row.netSalesCents;
+      grossSalesCents += row.grossSalesCents;
+      taxesCents += row.taxesCents;
+      checkCount += row.checkCount;
+    }
+    cur = addDays(cur, 1);
+  }
+
+  return { netSalesCents, grossSalesCents, taxesCents, checkCount };
+}
+
+function buildWeeklyPointsFromDailyMetrics(input: {
+  asOf: string;
+  weeks: number;
+  byDate: Map<string, DailyMetrics>;
+}): RustyWeeklyPoint[] {
+  const safeWeeks = clampWeeks(input.weeks);
+  const points: RustyWeeklyPoint[] = [];
+
+  for (let bucket = safeWeeks - 1; bucket >= 0; bucket -= 1) {
+    const weekEnd = addDays(input.asOf, -bucket * 7);
+    const weekStart = addDays(weekEnd, -6);
+    const lyWeekStart = shiftWeeks(weekStart, -52);
+    const lyWeekEnd = shiftWeeks(weekEnd, -52);
+
+    const current = sumDailyMetrics(input.byDate, weekStart, weekEnd);
+    const lastYear = sumDailyMetrics(input.byDate, lyWeekStart, lyWeekEnd);
+
+    points.push({
+      week: weekStart,
+      weekLabel: formatWeekLabel(weekStart),
+      sales: c2d(current.netSalesCents),
+      grossSales: c2d(current.grossSalesCents),
+      tax: c2d(current.taxesCents),
+      traffic: current.checkCount,
+      salesGrowthPercent: pctChange(
+        current.netSalesCents,
+        lastYear.netSalesCents,
+      ),
+    });
+  }
+
+  return points;
+}
+
+async function resolveLatestBusinessDate(storeIds?: number[]): Promise<string> {
+  const sql = `
+SELECT MAX(d.business_date)::text AS as_of
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND (
+    $2::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($2::int[])
+    )
+  )
+  `.trim();
+  const { rows } = await pool.query(sql, [BRAND_KEY, storeIdsParam(storeIds)]);
+  const asOf = rows[0]?.as_of as string | null | undefined;
+  if (!asOf) {
+    throw new Error("No Rusty daily data available to resolve asOf");
+  }
+  return asOf;
+}
+
+async function resolveWeeklyAsOf(
+  explicitAsOf: string | undefined,
+  storeIds?: number[],
+): Promise<string> {
+  if (explicitAsOf) return explicitAsOf;
+  try {
+    return await resolveLatestBusinessDate(storeIds);
+  } catch {
+    return resolveLatestBusinessDate();
+  }
+}
+
+function dailyAggDetailedSql() {
+  return `
+SELECT
+  d.business_date::text                AS busi_date,
+  COALESCE(SUM(d.net_sales_cents), 0)  AS net_sales_cents,
+  COALESCE(SUM(d.gross_sales_cents), 0) AS gross_sales_cents,
+  COALESCE(SUM(d.taxes_cents), 0)      AS taxes_cents,
+  COALESCE(SUM(d.check_count), 0)      AS check_count
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY d.business_date
+ORDER BY d.business_date ASC
+  `.trim();
+}
+
+async function queryDailyAggDetailed(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+) {
+  const { rows } = await pool.query(dailyAggDetailedSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return rows as Array<Record<string, string | number | null>>;
+}
+
+function weeklyStoreAggSql() {
+  return `
+SELECT
+  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id,
+  COALESCE(
+    NULLIF(s.display_name, ''),
+    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
+  ) AS store_name,
+  f.name AS franchisee_name,
+  s.comp AS is_comp,
+  COALESCE(
+    SUM(d.net_sales_cents) FILTER (WHERE d.business_date BETWEEN $2::date AND $3::date),
+    0
+  ) AS cur_net_sales_cents,
+  COALESCE(
+    SUM(d.net_sales_cents) FILTER (WHERE d.business_date = ($3::date - INTERVAL '1 day')::date),
+    0
+  ) AS yesterday_net_sales_cents,
+  COALESCE(
+    SUM(d.check_count) FILTER (WHERE d.business_date BETWEEN $2::date AND $3::date),
+    0
+  ) AS cur_check_count,
+  COALESCE(
+    SUM(d.check_count) FILTER (WHERE d.business_date = ($3::date - INTERVAL '1 day')::date),
+    0
+  ) AS yesterday_check_count,
+  COALESCE(
+    SUM(d.net_sales_cents) FILTER (WHERE d.business_date BETWEEN $4::date AND $5::date),
+    0
+  ) AS ly_net_sales_cents,
+  COALESCE(
+    SUM(d.check_count) FILTER (WHERE d.business_date BETWEEN $4::date AND $5::date),
+    0
+  ) AS ly_check_count
+FROM public.stores s
+LEFT JOIN public.franchisees f
+  ON f.id = s.owner_franchisee_id
+LEFT JOIN serving.fact_store_day d
+  ON d.store_id = s.id
+ AND d.brand_key = $1
+ AND d.business_date BETWEEN $4::date AND $3::date
+WHERE s.brand_key = $1
+  AND s.is_active = true
+  AND (
+    $6::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($6::int[])
+    )
+  )
+GROUP BY 1, 2, 3, 4, s.store_key
+ORDER BY
+  CASE
+    WHEN s.store_key ~ '^[0-9]+$'
+      THEN COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
+    ELSE 2147483647
+  END ASC,
+  store_name ASC
+  `.trim();
+}
+
+async function queryWeeklyStoreAgg(input: {
+  weekStart: string;
+  weekEnd: string;
+  lyWeekStart: string;
+  lyWeekEnd: string;
+  storeIds?: number[];
+}): Promise<WeeklyStoreAggRow[]> {
+  const { rows } = await pool.query(weeklyStoreAggSql(), [
+    BRAND_KEY,
+    input.weekStart,
+    input.weekEnd,
+    input.lyWeekStart,
+    input.lyWeekEnd,
+    storeIdsParam(input.storeIds),
+  ]);
+
+  return (rows as Array<Record<string, string | number | boolean | null>>).map(
+    (row) => {
+      const isCompRaw = row.is_comp;
+      const isComp =
+        typeof isCompRaw === "boolean"
+          ? isCompRaw
+          : String(isCompRaw ?? "").toLowerCase() === "true" ||
+            String(isCompRaw ?? "").toLowerCase() === "t" ||
+            num(isCompRaw as string | number | null) === 1;
+      const franchiseeRaw = row.franchisee_name;
+      const franchiseeName =
+        typeof franchiseeRaw === "string" && franchiseeRaw.trim() !== ""
+          ? franchiseeRaw.trim()
+          : null;
+
+      return {
+        storeId: normalizedText(row.store_id as string | number | null, "0"),
+        storeName: normalizedText(
+          row.store_name as string | number | null,
+          normalizedText(row.store_id as string | number | null, "0"),
+        ),
+        franchiseeName,
+        isComp,
+        curNetSalesCents: num(
+          row.cur_net_sales_cents as string | number | null,
+        ),
+        yesterdayNetSalesCents: num(
+          row.yesterday_net_sales_cents as string | number | null,
+        ),
+        curCheckCount: num(row.cur_check_count as string | number | null),
+        yesterdayCheckCount: num(
+          row.yesterday_check_count as string | number | null,
+        ),
+        lyNetSalesCents: num(row.ly_net_sales_cents as string | number | null),
+        lyCheckCount: num(row.ly_check_count as string | number | null),
+      };
+    },
+  );
+}
+
+function mapWeeklyStoreAggToDto(row: WeeklyStoreAggRow): RustyWeeklyStore {
+  const storeIdNum = normalizeStoreIdNum(row.storeId);
+  const cleanName = sanitizeStoreDisplayName(row.storeName, row.storeId);
+  const location = deriveCityState(cleanName);
+  const weeklySales = c2d(row.curNetSalesCents);
+
+  return {
+    storeId: row.storeId,
+    storeName: cleanName,
+    type: storeIdNum === CORPORATE_STORE_ID ? "corporate" : "franchise",
+    franchisee_name: row.franchiseeName,
+    region: location.state || "Unknown",
+    salesBand: salesBandFromWeeklySales(weeklySales),
+    geography: "Unknown",
+    state: location.state,
+    city: location.city,
+    latitude: 0,
+    longitude: 0,
+    weeklySales,
+    yesterdaySales: c2d(row.yesterdayNetSalesCents),
+    salesChangePercent: pctChange(row.curNetSalesCents, row.lyNetSalesCents),
+    weeklyTraffic: row.curCheckCount,
+    yesterdayTraffic: row.yesterdayCheckCount,
+    trafficChangePercent: pctChange(row.curCheckCount, row.lyCheckCount),
+    isComp: row.isComp,
+    tags: [],
+    weeklyHistory: [],
+  };
+}
+
+export async function getRustyWeeklySummary(input: {
+  weeks?: number;
+  asOf?: string;
+  storeIds?: number[];
+}): Promise<RustyWeeklySummaryResponse> {
+  const weeks = clampWeeks(input.weeks, 12);
+  const asOf = await resolveWeeklyAsOf(input.asOf, input.storeIds);
+  const window = resolveWeeklyLookbackWindow(asOf, weeks);
+  const rows = await queryDailyAggDetailed(
+    window.lyStartDate,
+    window.endDate,
+    input.storeIds,
+  );
+
+  const byDate = buildDailyMetricsMap(rows);
+  const weeklyData = buildWeeklyPointsFromDailyMetrics({ asOf, weeks, byDate });
+
+  return {
+    brand: BRAND_KEY,
+    asOf,
+    weeks,
+    weeklyData,
+  };
+}
+
+export async function getRustyWeeklyStores(input: {
+  asOf?: string;
+  storeIds?: number[];
+}): Promise<RustyWeeklyStoresResponse> {
+  const asOf = await resolveWeeklyAsOf(input.asOf, input.storeIds);
+  const window = resolveCurrentWeekWindow(asOf);
+  const rows = await queryWeeklyStoreAgg({
+    weekStart: window.weekStart,
+    weekEnd: window.weekEnd,
+    lyWeekStart: window.lyWeekStart,
+    lyWeekEnd: window.lyWeekEnd,
+    storeIds: input.storeIds,
+  });
+
+  const stores = rows
+    .filter(
+      (row) =>
+        row.curNetSalesCents > 0 ||
+        row.lyNetSalesCents > 0 ||
+        row.curCheckCount > 0 ||
+        row.lyCheckCount > 0,
+    )
+    .map(mapWeeklyStoreAggToDto);
+
+  return {
+    brand: BRAND_KEY,
+    weekStart: window.weekStart,
+    weekEnd: window.weekEnd,
+    stores,
+  };
+}
+
+export async function getRustyWeeklyChannelMix(input: {
+  weeks?: number;
+  asOf?: string;
+  storeIds?: number[];
+}): Promise<RustyWeeklyChannelMixResponse> {
+  const weeks = clampWeeks(input.weeks, 12);
+  const asOf = await resolveWeeklyAsOf(input.asOf, input.storeIds);
+  const start = addDays(asOf, -(weeks * 7 - 1));
+  const rows = await queryChannelAgg(start, asOf, input.storeIds);
+  const totalCents = rows.reduce(
+    (sum, row) => sum + num(row.net_sales_cents as string | number | null),
+    0,
+  );
+
+  const channels: RustyWeeklyChannelDatum[] =
+    totalCents <= 0
+      ? []
+      : rows.map((row) => {
+          const netSalesCents = num(
+            row.net_sales_cents as string | number | null,
+          );
+          return {
+            revCenterId: normalizedText(
+              row.rev_center_id as string | number | null,
+              "Unknown",
+            ),
+            netSales: c2d(netSalesCents),
+            checkCount: num(row.check_count as string | number | null),
+            pct: Math.round((netSalesCents / totalCents) * 1000) / 10,
+          };
+        });
+
+  return {
+    brand: BRAND_KEY,
+    asOf,
+    weeks,
+    start,
+    channels,
+  };
+}
+
+export async function getRustyStoreWeeklyHistory(input: {
+  storeId: number;
+  weeks?: number;
+  asOf?: string;
+  storeIds?: number[];
+}): Promise<RustyStoreWeeklyHistoryResponse | null> {
+  const weeks = clampWeeks(input.weeks, 12);
+  const asOf = await resolveWeeklyAsOf(input.asOf, input.storeIds);
+  const window = resolveCurrentWeekWindow(asOf);
+  const [storeRow] = await queryWeeklyStoreAgg({
+    weekStart: window.weekStart,
+    weekEnd: window.weekEnd,
+    lyWeekStart: window.lyWeekStart,
+    lyWeekEnd: window.lyWeekEnd,
+    storeIds: [input.storeId],
+  });
+
+  if (!storeRow) return null;
+
+  const lookback = resolveWeeklyLookbackWindow(asOf, weeks);
+  const detailedRows = await queryDailyAggDetailed(
+    lookback.lyStartDate,
+    lookback.endDate,
+    [input.storeId],
+  );
+  const byDate = buildDailyMetricsMap(detailedRows);
+  const weeklyHistory = buildWeeklyPointsFromDailyMetrics({
+    asOf,
+    weeks,
+    byDate,
+  });
+
+  return {
+    brand: BRAND_KEY,
+    asOf,
+    weeks,
+    store: {
+      ...mapWeeklyStoreAggToDto(storeRow),
+      weeklyHistory,
+    },
   };
 }
 

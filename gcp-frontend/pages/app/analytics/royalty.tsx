@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Col,
+  Form,
   Row,
   Spinner,
   Table,
@@ -25,12 +26,21 @@ const PERIOD_OPTIONS: { value: Period; label: string }[] = [
   { value: "13W", label: "13 Weeks" },
 ];
 
+const USD_INT_FORMATTER = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 interface RoyaltyStore {
   storeId: string;
   storeKey: string;
   storeName: string;
   city: string;
   state: string;
+  royaltyRateAsOf: number | null;
+  adFundRateAsOf: number | null;
   netSales: number;
   netSalesLY: number;
   yoyPct: number;
@@ -68,8 +78,14 @@ interface RoyaltyResponse {
   totals: RoyaltyTotals;
 }
 
-async function fetchRoyalty(period: Period): Promise<RoyaltyResponse> {
-  const res = await fetch(withBase(`/api/rusty/royalty?period=${period}`), {
+async function fetchRoyalty(
+  period: Period,
+  asOf?: string,
+): Promise<RoyaltyResponse> {
+  const params = new URLSearchParams({ period });
+  if (asOf) params.set("asOf", asOf);
+
+  const res = await fetch(withBase(`/api/rusty/royalty?${params.toString()}`), {
     credentials: "include",
   });
   if (!res.ok) throw new Error(`${res.status}`);
@@ -77,9 +93,12 @@ async function fetchRoyalty(period: Period): Promise<RoyaltyResponse> {
 }
 
 function fmt$(v: number) {
-  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
-  if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}K`;
-  return `$${v.toFixed(0)}`;
+  return USD_INT_FORMATTER.format(v);
+}
+
+function fmtRate(v: number | null | undefined) {
+  if (v == null || !Number.isFinite(v)) return "--";
+  return `${(v * 100).toFixed(2)}%`;
 }
 
 function YoyChip({ value }: { value: number }) {
@@ -101,18 +120,22 @@ type SortKey = "netSales" | "royalty" | "adFund" | "total" | "yoyPct";
 const RoyaltyPage = () => {
   const { checking } = useRequireAuth();
   const [period, setPeriod] = useState<Period>("MTD");
+  const [selectedAsOf, setSelectedAsOf] = useState<string | null>(null);
   const [data, setData] = useState<RoyaltyResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [sortKey, setSortKey] = useState<SortKey>("netSales");
   const [sortAsc, setSortAsc] = useState(false);
+  const [showExactRates, setShowExactRates] = useState(false);
+  const maxAsOf = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const asOfValue = selectedAsOf ?? data?.asOf ?? "";
 
   useEffect(() => {
     setLoading(true);
-    fetchRoyalty(period)
+    fetchRoyalty(period, selectedAsOf ?? undefined)
       .then(setData)
       .catch((err) => console.error("[Royalty]", err))
       .finally(() => setLoading(false));
-  }, [period]);
+  }, [period, selectedAsOf]);
 
   const rows = useMemo(() => {
     if (!data) return [];
@@ -162,18 +185,50 @@ const RoyaltyPage = () => {
               : "Loading…"}
           </p>
         </div>
-        <ButtonGroup size="sm">
-          {PERIOD_OPTIONS.map((opt) => (
+        <div className="d-flex align-items-center gap-2 flex-wrap">
+          <div className="d-flex align-items-center gap-2">
+            <span className="text-muted fs-12">As of</span>
+            <Form.Control
+              type="date"
+              size="sm"
+              value={asOfValue}
+              max={maxAsOf}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (/^\d{4}-\d{2}-\d{2}$/.test(next)) {
+                  setSelectedAsOf(next);
+                }
+              }}
+              style={{ minWidth: 165 }}
+            />
             <Button
-              key={opt.value}
-              variant={period === opt.value ? "primary" : "outline-secondary"}
-              onClick={() => setPeriod(opt.value)}
-              style={{ fontSize: "11px" }}
+              size="sm"
+              variant={selectedAsOf ? "outline-secondary" : "secondary"}
+              onClick={() => setSelectedAsOf(null)}
             >
-              {opt.label}
+              Latest
             </Button>
-          ))}
-        </ButtonGroup>
+          </div>
+          <ButtonGroup size="sm">
+            {PERIOD_OPTIONS.map((opt) => (
+              <Button
+                key={opt.value}
+                variant={period === opt.value ? "primary" : "outline-secondary"}
+                onClick={() => setPeriod(opt.value)}
+                style={{ fontSize: "11px" }}
+              >
+                {opt.label}
+              </Button>
+            ))}
+          </ButtonGroup>
+          <Button
+            size="sm"
+            variant={showExactRates ? "primary" : "outline-secondary"}
+            onClick={() => setShowExactRates((v) => !v)}
+          >
+            {showExactRates ? "Hide Exact Rates" : "Show Exact Rates"}
+          </Button>
+        </div>
       </div>
 
       {/* Summary KPI Cards */}
@@ -271,6 +326,16 @@ const RoyaltyPage = () => {
                     >
                       YoY % <SortIcon col="yoyPct" />
                     </th>
+                    {showExactRates && (
+                      <>
+                        <th className="py-3 text-end text-muted fw-medium">
+                          Royalty Rate
+                        </th>
+                        <th className="py-3 text-end text-muted fw-medium">
+                          Ad Fund Rate
+                        </th>
+                      </>
+                    )}
                     <th
                       className="py-3 text-end text-muted fw-medium"
                       style={{ cursor: "pointer", whiteSpace: "nowrap" }}
@@ -317,6 +382,16 @@ const RoyaltyPage = () => {
                       <td className="py-3 text-end">
                         <YoyChip value={r.yoyPct} />
                       </td>
+                      {showExactRates && (
+                        <>
+                          <td className="py-3 text-end text-muted">
+                            {fmtRate(r.royaltyRateAsOf)}
+                          </td>
+                          <td className="py-3 text-end text-muted">
+                            {fmtRate(r.adFundRateAsOf)}
+                          </td>
+                        </>
+                      )}
                       <td
                         className="py-3 text-end"
                         style={{ color: "#6366f1" }}
@@ -345,7 +420,10 @@ const RoyaltyPage = () => {
                   ))}
                   {rows.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="text-center py-5 text-muted">
+                      <td
+                        colSpan={showExactRates ? 9 : 7}
+                        className="text-center py-5 text-muted"
+                      >
                         No royalty data available
                       </td>
                     </tr>
@@ -366,6 +444,12 @@ const RoyaltyPage = () => {
                       <td className="py-3 text-end">
                         <YoyChip value={data.totals.yoyPct} />
                       </td>
+                      {showExactRates && (
+                        <>
+                          <td className="py-3 text-end text-muted">--</td>
+                          <td className="py-3 text-end text-muted">--</td>
+                        </>
+                      )}
                       <td
                         className="py-3 text-end fw-semibold"
                         style={{ color: "#6366f1" }}

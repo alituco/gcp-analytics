@@ -19,6 +19,7 @@ const SpkApexcharts = dynamic(
 
 interface Props {
   fees: BackendFeeRow[];
+  scopeLabel?: string;
 }
 
 const FEE_COLORS: Record<string, string> = {
@@ -31,7 +32,7 @@ const FEE_COLORS: Record<string, string> = {
   "Marketplace Fees Tax": "#6e829f",
 };
 
-const CateringFeeBreakdown: React.FC<Props> = ({ fees }) => {
+const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
   if (!fees.length) {
     return (
       <Card className="custom-card">
@@ -50,6 +51,16 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees }) => {
   const amounts = sorted.map((f) => parseFloat(f.total_amount.toFixed(2)));
   const colors = sorted.map((f) => FEE_COLORS[f.fee_type] ?? "#6e829f");
   const totalFees = amounts.reduce((s, v) => s + v, 0);
+  const orderCount = sorted.reduce(
+    (max, row) => Math.max(max, row.order_count),
+    0,
+  );
+  const orderWord = orderCount === 1 ? "order" : "orders";
+  const breakdownScope = scopeLabel ?? "this scope";
+  const breakdownSummary =
+    orderCount > 0
+      ? `Over ${orderCount.toLocaleString("en-US")} ${orderWord} for ${breakdownScope}, this is the average breakdown.`
+      : `No completed orders for ${breakdownScope} yet.`;
 
   const chartOptions: ApexCharts.ApexOptions = {
     chart: {
@@ -134,18 +145,7 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees }) => {
           EzCater Fee Composition
         </Card.Title>
         <div style={{ fontSize: "0.72rem", color: "#6e829f", marginTop: 2 }}>
-          Total fees:{" "}
-          <span style={{ color: "#ef4444" }}>
-            $
-            {totalFees.toLocaleString("en-US", {
-              minimumFractionDigits: 0,
-              maximumFractionDigits: 0,
-            })}
-          </span>
-          {" · "}
-          <span style={{ color: "#6e829f" }}>
-            {fees[0]?.order_count ?? 0} completed orders
-          </span>
+          {breakdownSummary}
         </div>
       </Card.Header>
       <Card.Body className="p-3">
