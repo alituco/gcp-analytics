@@ -107,7 +107,7 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
   };
 
   return (
-    <Card className="custom-card h-100">
+    <Card className="custom-card" style={{ border: "1px solid rgba(255,255,255,0.06)" }}>
       <Card.Header>
         <Card.Title as="h6" className="mb-0 fw-semibold">
           <i className="ri-contacts-book-2-line me-2 text-primary" />
@@ -121,7 +121,7 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
           </Badge>
         </Card.Title>
       </Card.Header>
-      <Card.Body className="p-0" style={{ overflowY: "auto", maxHeight: 440 }}>
+      <Card.Body className="p-0" style={{ overflowY: "auto", maxHeight: 380 }}>
         <table className="table table-sm mb-0" style={{ fontSize: "0.74rem" }}>
           <thead
             style={{

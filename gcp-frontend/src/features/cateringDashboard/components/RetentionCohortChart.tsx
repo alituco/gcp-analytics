@@ -49,7 +49,7 @@ const RetentionCohortChart: React.FC<Props> = ({ cohorts }) => {
 
   return (
     <Card
-      className="custom-card h-100"
+      className="custom-card"
       style={{ border: "1px solid rgba(255,255,255,0.06)" }}
     >
       <Card.Header>

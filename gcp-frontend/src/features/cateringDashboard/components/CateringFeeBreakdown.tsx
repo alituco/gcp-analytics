@@ -136,7 +136,7 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
   return (
     <Card
       className="custom-card"
-      style={{ border: "1px solid rgba(255,255,255,0.06)" }}
+      style={{ border: "1px solid rgba(255,255,255,0.06)", overflow: "hidden" }}
     >
       <Card.Header>
         <Card.Title

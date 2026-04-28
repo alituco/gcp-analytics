@@ -102,9 +102,11 @@ export async function fetchCateringCustomers(
 
 export async function fetchCateringKpis(
   timeRange: CateringTimeRange,
+  customerType?: string,
 ): Promise<BackendKpiRow> {
+  const qs = customerType && customerType !== "all" ? `&customerType=${customerType}` : "";
   const data = await apiGet<{ kpis: BackendKpiRow }>(
-    `/api/rusty/catering/kpis?timeRange=${timeRange}`,
+    `/api/rusty/catering/kpis?timeRange=${timeRange}${qs}`,
   );
   return data.kpis;
 }

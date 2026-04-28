@@ -53,7 +53,7 @@ const EngagementPanel: React.FC<Props> = ({ opportunities }) => {
   };
 
   return (
-    <Card className="custom-card h-100">
+    <Card className="custom-card" style={{ border: "1px solid rgba(255,255,255,0.06)" }}>
       <Card.Header className="d-flex align-items-center justify-content-between">
         <Card.Title as="h6" className="mb-0 fw-semibold">
           <i className="ri-megaphone-line me-2 text-danger" />

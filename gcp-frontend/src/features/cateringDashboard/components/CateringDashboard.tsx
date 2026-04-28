@@ -158,10 +158,11 @@ const CateringDashboard: React.FC = () => {
     );
   };
 
-  // When tags are active, recompute KPIs from filtered customers
+  // KPIs always derived from filteredCustomers so both customerType + tag filters apply
   const displayKpis = useMemo(() => {
-    if (activeTags.length === 0) return kpis;
     const fc = filteredCustomers;
+    // Fall back to server KPIs only when nothing is filtered (more accurate SQL aggregation)
+    if (activeTags.length === 0 && customerType === "all") return kpis;
     const totalOrders = fc.reduce((s, c) => s + c.totalOrders, 0);
     const totalRevenue = fc.reduce((s, c) => s + c.ltv, 0);
     const avgOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
@@ -176,7 +177,7 @@ const CateringDashboard: React.FC = () => {
       { label: "Repeat Rate", value: repeatRate, format: "percent" as const, icon: "ri-repeat-line" },
       { label: "High Churn Risk", value: highChurn, format: "number" as const, icon: "ri-alarm-warning-line" },
     ];
-  }, [activeTags, filteredCustomers, kpis]);
+  }, [activeTags, customerType, filteredCustomers, kpis]);
 
   const engagementOpps = useMemo(
     () =>
@@ -521,13 +522,13 @@ const CateringDashboard: React.FC = () => {
       {/* ── Bottom: Customer Mix + Cohort ──────────────────────────────────── */}
       <Row className="g-3 mb-3">
         <Col xs={12} lg={4}>
-          <div style={{ ...sectionCard, height: "100%" }}>
+          <div style={{ ...sectionCard, overflow: "hidden" }}>
             <div style={{ padding: "12px 16px", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
               <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "#e8eaf0" }}>
                 <i className="ri-donut-chart-line me-2 text-info" />
                 Customer Mix
               </span>
-              {activeTags.length > 0 && (
+              {(activeTags.length > 0 || customerType !== "all") && (
                 <span style={{ fontSize: "0.65rem", color: "#6b7280", marginLeft: 8 }}>
                   filtered
                 </span>
