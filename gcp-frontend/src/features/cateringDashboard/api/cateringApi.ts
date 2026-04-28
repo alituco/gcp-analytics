@@ -69,6 +69,12 @@ export interface BackendFlowTotals {
   matched_olo_delivery_fee: number;
   matched_olo_total: number;
   matched_olo_order_count: number;
+  website_subtotal: number;
+  website_tax: number;
+  website_tip: number;
+  website_delivery_fee: number;
+  website_total: number;
+  website_order_count: number;
 }
 
 export interface BackendValidationRow {

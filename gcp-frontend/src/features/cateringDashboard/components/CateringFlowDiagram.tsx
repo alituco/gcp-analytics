@@ -1,14 +1,4 @@
-/**
- * CateringFlowDiagram — Robinhood-style animated revenue flow
- *
- * Shows the complete path of catering money:
- *   Customer → EzCater → (fees withheld) → OLO (matched orders) → PlumPOS → 🏦 Bank
- *
- * OLO/PlumPOS nodes use only matched-order totals so the numbers reconcile
- * with EzCater without the 88% sync gap confusing the picture.
- */
 import React, { useMemo } from "react";
-import { Card } from "react-bootstrap";
 import type { BackendFlowTotals } from "../api/cateringApi";
 
 interface Props {
@@ -25,801 +15,405 @@ const fmt = (n: number) =>
 const pct = (num: number, denom: number) =>
   denom > 0 ? `${((num / denom) * 100).toFixed(1)}%` : "—";
 
-// Animated dot with cubic-ease motion and a glow
-const FlowDot: React.FC<{
-  pathId: string;
-  delay: number;
-  color: string;
-  size?: number;
-  dur?: number;
-}> = ({ pathId, delay, color, size = 4.5, dur = 3.2 }) => (
-  <circle r={size} fill={color} filter="url(#dotGlow)">
-    <animateMotion
-      dur={`${dur}s`}
-      repeatCount="indefinite"
-      begin={`${delay}s`}
-      calcMode="spline"
-      keyTimes="0;1"
-      keySplines="0.42 0 0.58 1"
-    >
-      <mpath href={`#${pathId}`} />
-    </animateMotion>
-    {/* Fade in/out at path ends */}
-    <animate
-      attributeName="opacity"
-      values="0;1;1;0"
-      keyTimes="0;0.08;0.92;1"
-      dur={`${dur}s`}
-      begin={`${delay}s`}
-      repeatCount="indefinite"
-    />
-  </circle>
+// ── Shared card style ─────────────────────────────────────────────────────────
+const card = (accent: string): React.CSSProperties => ({
+  background: "#0e0e13",
+  border: `1px solid ${accent}30`,
+  borderRadius: 10,
+  padding: "16px 18px",
+  position: "relative",
+  overflow: "hidden",
+});
+
+const accentBar = (color: string): React.CSSProperties => ({
+  position: "absolute",
+  top: 0,
+  left: 0,
+  right: 0,
+  height: 2,
+  background: color,
+  borderRadius: "10px 10px 0 0",
+});
+
+const label: React.CSSProperties = {
+  fontSize: "0.63rem",
+  textTransform: "uppercase" as const,
+  letterSpacing: "0.09em",
+  fontWeight: 600,
+  marginBottom: 8,
+};
+
+const bigNum: React.CSSProperties = {
+  fontSize: "1.45rem",
+  fontWeight: 700,
+  lineHeight: 1,
+  color: "#e8eaf0",
+  marginBottom: 2,
+};
+
+const subText: React.CSSProperties = {
+  fontSize: "0.67rem",
+  color: "#6b7280",
+};
+
+const row: React.CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "baseline",
+  marginBottom: 4,
+};
+
+const divider: React.CSSProperties = {
+  borderTop: "1px solid rgba(255,255,255,0.05)",
+  margin: "10px 0",
+};
+
+// Simple downward connector
+const ArrowDown: React.FC<{ color?: string }> = ({ color = "rgba(255,255,255,0.12)" }) => (
+  <div style={{ display: "flex", justifyContent: "center", padding: "4px 0" }}>
+    <svg width="24" height="20" viewBox="0 0 24 20">
+      <line x1="12" y1="0" x2="12" y2="14" stroke={color} strokeWidth="1.5" />
+      <polyline points="6,10 12,16 18,10" fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  </div>
 );
 
-// Node rect with consistent styling
-const Node: React.FC<{
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  stroke: string;
-  glow?: string;
-}> = ({ x, y, w, h, stroke, glow }) => (
-  <>
-    {glow && (
-      <rect
-        x={x - 1}
-        y={y - 1}
-        width={w + 2}
-        height={h + 2}
-        rx={11}
-        fill="none"
-        stroke={glow}
-        strokeWidth={3}
-        opacity={0.18}
-        filter="url(#nodeGlow)"
-      />
-    )}
-    <rect
-      x={x}
-      y={y}
-      width={w}
-      height={h}
-      rx={10}
-      fill="#16161c"
-      stroke={stroke}
-      strokeWidth={1.2}
-    />
-  </>
+// Converging connector: two columns → one
+const ConvergeArrow: React.FC = () => (
+  <div style={{ padding: "2px 0 2px" }}>
+    <svg width="100%" height="36" viewBox="0 0 600 36" preserveAspectRatio="none">
+      {/* Left arm from center of left card */}
+      <path d="M 150 0 L 150 16 Q 150 28 300 28" fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="1.5" />
+      {/* Right arm from center of right card */}
+      <path d="M 450 0 L 450 16 Q 450 28 300 28" fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="1.5" />
+      {/* Drop to OLO */}
+      <line x1="300" y1="28" x2="300" y2="36" stroke="rgba(255,255,255,0.1)" strokeWidth="1.5" />
+    </svg>
+  </div>
 );
 
+// ── Component ─────────────────────────────────────────────────────────────────
 const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
   const ezcaterTake = useMemo(
     () => flow.ezcater_food_total - flow.ezcater_caterer_total_due,
     [flow],
   );
 
-  // How many of the matched OLO orders synced (for the subtitle only)
+  const websiteNet = flow.website_total - flow.website_tax;
+  const bankTotal = flow.ezcater_caterer_total_due + websiteNet;
+  const totalOloOrders = flow.matched_olo_order_count + flow.website_order_count;
+
   const syncedPct =
     flow.ezcater_order_count > 0
       ? Math.round((flow.matched_order_count / flow.ezcater_order_count) * 100)
       : 0;
 
-  // ── Layout constants ──────────────────────────────────────────────────────
-  // viewBox: 0 0 1100 370
-  // 5 nodes across the top row, fees box below EzCater
-  const NW = 136; // node width
-  const NH = 134; // node height
-  const NY = 58; // node top y
-  const CY = NY + NH / 2; // node vertical center ≈ 125
-
-  const nodes = {
-    customer: { x: 0 },
-    ezcater: { x: 200 },
-    olo: { x: 430 },
-    plum: { x: 650 },
-    bank: { x: 868 },
-  };
-
-  // Arrow paths (left-edge → right-edge of next node, at center height)
-  const paths = {
-    custToEz: `M ${NW} ${CY} C ${NW + 30} ${CY} ${nodes.ezcater.x - 30} ${CY} ${nodes.ezcater.x} ${CY}`,
-    ezToOlo: `M ${nodes.ezcater.x + NW} ${CY} C ${nodes.ezcater.x + NW + 30} ${CY} ${nodes.olo.x - 30} ${CY} ${nodes.olo.x} ${CY}`,
-    oloToPlum: `M ${nodes.olo.x + NW} ${CY} C ${nodes.olo.x + NW + 30} ${CY} ${nodes.plum.x - 30} ${CY} ${nodes.plum.x} ${CY}`,
-    plumToBank: `M ${nodes.plum.x + NW} ${CY} C ${nodes.plum.x + NW + 30} ${CY} ${nodes.bank.x - 30} ${CY} ${nodes.bank.x} ${CY}`,
-    ezToFees: `M ${nodes.ezcater.x + NW / 2} ${NY + NH} C ${nodes.ezcater.x + NW / 2} ${NY + NH + 30} ${nodes.ezcater.x + NW / 2} ${270} ${nodes.ezcater.x + NW / 2} ${270}`,
-  };
-
-  const cx = (nodeX: number) => nodeX + NW / 2; // horizontal center of a node
-
-  const flowCSS = `
-    .flow-path { animation: flowDash 1.8s linear infinite; }
-    .flow-path-slow { animation: flowDash 2.5s linear infinite; }
-    .flow-path-red { animation: flowDash 2.0s linear infinite; }
-    @keyframes flowDash {
-      from { stroke-dashoffset: 24; }
-      to   { stroke-dashoffset: 0; }
-    }
-  `;
-
   return (
-    <Card
-      className="custom-card"
-      style={{ border: "1px solid rgba(255,255,255,0.06)" }}
+    <div
+      style={{
+        background: "#09090c",
+        border: "1px solid rgba(255,255,255,0.06)",
+        borderRadius: 12,
+        padding: "20px 20px 16px",
+      }}
     >
-      <Card.Header>
-        <Card.Title
-          as="h6"
-          className="mb-0 fw-semibold"
-          style={{ color: "#e8eaf0" }}
-        >
-          <i className="ri-flow-chart me-2 text-warning" />
-          Revenue Flow — EzCater → OLO → PlumPOS → Bank
-        </Card.Title>
-        <div
-          className="d-flex flex-wrap gap-4 mt-2"
-          style={{ fontSize: "0.76rem" }}
-        >
-          <span style={{ color: "#6b7280" }}>
-            Customer pays{" "}
-            <span style={{ color: "#e8eaf0", fontWeight: 600 }}>
-              {fmt(flow.ezcater_food_total)}
+      {/* ── Header ─────────────────────────────────────────────────────────── */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          marginBottom: 20,
+          flexWrap: "wrap",
+          gap: 12,
+        }}
+      >
+        <div>
+          <div
+            style={{
+              fontSize: "0.63rem",
+              textTransform: "uppercase",
+              letterSpacing: "0.1em",
+              color: "#6b7280",
+              fontWeight: 600,
+            }}
+          >
+            Revenue Flow
+          </div>
+          <div style={{ color: "#e8eaf0", fontWeight: 600, fontSize: "0.9rem", marginTop: 3 }}>
+            EzCater + Direct Web → OLO → PlumPOS → Bank
+          </div>
+        </div>
+        <div style={{ textAlign: "right" }}>
+          <div style={{ fontSize: "0.63rem", color: "#6b7280", marginBottom: 2 }}>
+            {flow.ezcater_order_count + flow.website_order_count} total orders
+          </div>
+          <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#34d399", lineHeight: 1 }}>
+            {fmt(bankTotal)}
+          </div>
+          <div style={{ fontSize: "0.63rem", color: "#6b7280", marginTop: 2 }}>
+            net to bank
+          </div>
+        </div>
+      </div>
+
+      {/* ── Row 1: Two source channels ─────────────────────────────────────── */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        {/* EzCater */}
+        <div style={card("rgba(99,102,241,1)")}>
+          <div style={accentBar("#6366f1")} />
+          <div style={{ ...label, color: "#818cf8" }}>EzCater Platform</div>
+          <div style={bigNum}>{fmt(flow.ezcater_food_total)}</div>
+          <div style={subText}>{flow.ezcater_order_count} orders · gross food rev</div>
+          <div style={divider} />
+          {[
+            { label: "Commission", val: flow.ezcater_commission },
+            { label: "Delivery fee", val: flow.ezcater_delivery_fee },
+            { label: "Payment txn", val: flow.ezcater_payment_txn_fee },
+            {
+              label: "Misc / mktplace",
+              val:
+                flow.ezcater_misc_fees +
+                flow.ezcater_marketplace_fees_tax +
+                flow.ezcater_rewards,
+            },
+          ].map(({ label: lbl, val }) => (
+            <div key={lbl} style={row}>
+              <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>{lbl}</span>
+              <span style={{ fontSize: "0.67rem", color: "#f87171" }}>
+                −{fmt(val)}
+              </span>
+            </div>
+          ))}
+          <div style={{ ...divider, marginTop: 6 }} />
+          <div style={row}>
+            <span style={{ fontSize: "0.72rem", color: "#9ca3af", fontWeight: 500 }}>
+              Net due to Rusty
             </span>
-          </span>
-          <span style={{ color: "#6b7280" }}>→</span>
-          <span style={{ color: "#6b7280" }}>
-            EzCater keeps{" "}
-            <span style={{ color: "#f87171", fontWeight: 600 }}>
-              {fmt(ezcaterTake)}
-            </span>{" "}
-            ({pct(ezcaterTake, flow.ezcater_food_total)})
-          </span>
-          <span style={{ color: "#6b7280" }}>→</span>
-          <span style={{ color: "#6b7280" }}>
-            Restaurant receives{" "}
-            <span style={{ color: "#34d399", fontWeight: 600 }}>
+            <span style={{ fontSize: "0.76rem", color: "#34d399", fontWeight: 700 }}>
               {fmt(flow.ezcater_caterer_total_due)}
             </span>
-          </span>
-          <span
-            className="ms-auto"
-            style={{ color: "#6b7280", fontSize: "0.7rem" }}
-          >
-            {flow.matched_order_count}/{flow.ezcater_order_count} orders synced
-            to OLO ({syncedPct}%) — unsynced orders excluded from OLO/POS
-            numbers
-          </span>
+          </div>
+          <div style={{ fontSize: "0.63rem", color: "#6b7280", textAlign: "right" }}>
+            {pct(flow.ezcater_caterer_total_due, flow.ezcater_food_total)} of food rev
+          </div>
         </div>
-      </Card.Header>
 
-      <Card.Body className="p-3">
-        <svg
-          viewBox="0 0 1060 370"
-          style={{ width: "100%", maxHeight: 370 }}
-          xmlns="http://www.w3.org/2000/svg"
+        {/* Rusty Website */}
+        <div style={card("rgba(14,165,233,1)")}>
+          <div style={accentBar("#0ea5e9")} />
+          <div style={{ ...label, color: "#38bdf8" }}>Rusty Website</div>
+          <div style={bigNum}>{fmt(flow.website_total)}</div>
+          <div style={subText}>{flow.website_order_count} orders · direct OLO</div>
+          <div style={divider} />
+          <div style={row}>
+            <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>Subtotal</span>
+            <span style={{ fontSize: "0.67rem", color: "#9ca3af" }}>
+              {fmt(flow.website_subtotal)}
+            </span>
+          </div>
+          <div style={row}>
+            <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>Tax collected</span>
+            <span style={{ fontSize: "0.67rem", color: "#f87171" }}>
+              −{fmt(flow.website_tax)}
+            </span>
+          </div>
+          <div style={row}>
+            <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>Tips</span>
+            <span style={{ fontSize: "0.67rem", color: "#9ca3af" }}>
+              +{fmt(flow.website_tip)}
+            </span>
+          </div>
+          <div style={row}>
+            <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>Delivery fee</span>
+            <span style={{ fontSize: "0.67rem", color: "#9ca3af" }}>
+              +{fmt(flow.website_delivery_fee)}
+            </span>
+          </div>
+          <div style={{ ...divider, marginTop: 6 }} />
+          <div style={row}>
+            <span style={{ fontSize: "0.72rem", color: "#9ca3af", fontWeight: 500 }}>
+              Net to bank
+            </span>
+            <span style={{ fontSize: "0.76rem", color: "#34d399", fontWeight: 700 }}>
+              {fmt(websiteNet)}
+            </span>
+          </div>
+          <div style={{ fontSize: "0.63rem", color: "#6b7280", textAlign: "right" }}>
+            excl. tax remitted to govt
+          </div>
+        </div>
+      </div>
+
+      {/* ── Converge → OLO ─────────────────────────────────────────────────── */}
+      <ConvergeArrow />
+
+      {/* ── Row 2: OLO ─────────────────────────────────────────────────────── */}
+      <div style={{ ...card("rgba(139,92,246,1)"), marginBottom: 0 }}>
+        <div style={accentBar("#8b5cf6")} />
+        <div
+          style={{
+            display: "flex",
+            alignItems: "baseline",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+          }}
         >
-          {/* ── Defs ─────────────────────────────────────────────────────── */}
-          <defs>
-            <style>{flowCSS}</style>
-
-            {/* Dot glow */}
-            <filter id="dotGlow" x="-80%" y="-80%" width="260%" height="260%">
-              <feGaussianBlur
-                in="SourceGraphic"
-                stdDeviation="2.8"
-                result="blur"
-              />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-
-            {/* Node glow */}
-            <filter id="nodeGlow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur in="SourceGraphic" stdDeviation="4" />
-            </filter>
-
-            {/* Gradient fills for paths */}
-            <linearGradient id="gradBlue" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#6366f1" stopOpacity="0.6" />
-              <stop offset="100%" stopColor="#818cf8" stopOpacity="0.9" />
-            </linearGradient>
-            <linearGradient id="gradGreen" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#10b981" stopOpacity="0.6" />
-              <stop offset="100%" stopColor="#34d399" stopOpacity="0.9" />
-            </linearGradient>
-            <linearGradient id="gradGold" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#10b981" stopOpacity="0.7" />
-              <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.9" />
-            </linearGradient>
-
-            {/* Arrow markers */}
-            <marker
-              id="arrBlue"
-              markerWidth="7"
-              markerHeight="7"
-              refX="6"
-              refY="3"
-              orient="auto"
+          <div>
+            <div style={{ ...label, color: "#a78bfa" }}>OLO Platform</div>
+            <div style={bigNum}>{fmt(flow.matched_olo_total + flow.website_total)}</div>
+            <div style={subText}>{totalOloOrders} total orders routed through OLO</div>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <div
+              style={{
+                display: "inline-flex",
+                gap: 12,
+                background: "rgba(139,92,246,0.07)",
+                border: "1px solid rgba(139,92,246,0.15)",
+                borderRadius: 8,
+                padding: "8px 14px",
+              }}
             >
-              <path d="M0,0 L0,6 L7,3 z" fill="#818cf8" />
-            </marker>
-            <marker
-              id="arrGreen"
-              markerWidth="7"
-              markerHeight="7"
-              refX="6"
-              refY="3"
-              orient="auto"
+              <div style={{ textAlign: "center" }}>
+                <div style={{ fontSize: "0.92rem", fontWeight: 700, color: "#e8eaf0" }}>
+                  {flow.matched_olo_order_count}
+                </div>
+                <div style={{ fontSize: "0.62rem", color: "#6b7280" }}>EzCater synced</div>
+                <div style={{ fontSize: "0.6rem", color: "#a78bfa" }}>{syncedPct}% sync rate</div>
+              </div>
+              <div style={{ width: 1, background: "rgba(255,255,255,0.06)" }} />
+              <div style={{ textAlign: "center" }}>
+                <div style={{ fontSize: "0.92rem", fontWeight: 700, color: "#e8eaf0" }}>
+                  {flow.website_order_count}
+                </div>
+                <div style={{ fontSize: "0.62rem", color: "#6b7280" }}>Web direct</div>
+                <div style={{ fontSize: "0.6rem", color: "#38bdf8" }}>via rustytaco.com</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <ArrowDown />
+
+      {/* ── Row 3: PlumPOS ─────────────────────────────────────────────────── */}
+      <div style={card("rgba(16,185,129,1)")}>
+        <div style={accentBar("#10b981")} />
+        <div
+          style={{
+            display: "flex",
+            alignItems: "baseline",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <div>
+            <div style={{ ...label, color: "#34d399" }}>PlumPOS</div>
+            <div style={bigNum}>{fmt(flow.matched_olo_subtotal)}</div>
+            <div style={subText}>EzCater subtotal settled in POS</div>
+          </div>
+          <div
+            style={{
+              display: "flex",
+              gap: 16,
+              fontSize: "0.72rem",
+              color: "#9ca3af",
+              textAlign: "right",
+            }}
+          >
+            <div>
+              <div style={{ color: "#e8eaf0", fontWeight: 600 }}>
+                {fmt(flow.matched_olo_tax)}
+              </div>
+              <div style={{ fontSize: "0.62rem", color: "#6b7280" }}>tax collected</div>
+            </div>
+            <div>
+              <div style={{ color: "#e8eaf0", fontWeight: 600 }}>
+                {fmt(flow.matched_olo_tip)}
+              </div>
+              <div style={{ fontSize: "0.62rem", color: "#6b7280" }}>tips</div>
+            </div>
+            <div>
+              <div style={{ color: "#e8eaf0", fontWeight: 600 }}>
+                {fmt(flow.matched_olo_delivery_fee)}
+              </div>
+              <div style={{ fontSize: "0.62rem", color: "#6b7280" }}>delivery</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <ArrowDown color="rgba(251,191,36,0.35)" />
+
+      {/* ── Row 4: Bank ────────────────────────────────────────────────────── */}
+      <div
+        style={{
+          ...card("rgba(251,191,36,1)"),
+          background: "rgba(251,191,36,0.03)",
+        }}
+      >
+        <div style={accentBar("#fbbf24")} />
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 12,
+          }}
+        >
+          <div>
+            <div style={{ ...label, color: "#fbbf24" }}>🏦 Bank</div>
+            <div
+              style={{
+                fontSize: "1.9rem",
+                fontWeight: 700,
+                color: "#fbbf24",
+                lineHeight: 1,
+              }}
             >
-              <path d="M0,0 L0,6 L7,3 z" fill="#34d399" />
-            </marker>
-            <marker
-              id="arrGold"
-              markerWidth="7"
-              markerHeight="7"
-              refX="6"
-              refY="3"
-              orient="auto"
-            >
-              <path d="M0,0 L0,6 L7,3 z" fill="#fbbf24" />
-            </marker>
-            <marker
-              id="arrRed"
-              markerWidth="7"
-              markerHeight="7"
-              refX="6"
-              refY="3"
-              orient="auto"
-            >
-              <path d="M0,0 L0,6 L7,3 z" fill="#f87171" />
-            </marker>
-          </defs>
-
-          {/* ── Flow paths ───────────────────────────────────────────────── */}
-          <path
-            id="custToEz"
-            d={paths.custToEz}
-            fill="none"
-            stroke="url(#gradBlue)"
-            strokeWidth={2}
-            strokeDasharray="8 5"
-            className="flow-path"
-            markerEnd="url(#arrBlue)"
-          />
-          <path
-            id="ezToOlo"
-            d={paths.ezToOlo}
-            fill="none"
-            stroke="url(#gradBlue)"
-            strokeWidth={2}
-            strokeDasharray="8 5"
-            className="flow-path"
-            markerEnd="url(#arrBlue)"
-          />
-          <path
-            id="oloToPlum"
-            d={paths.oloToPlum}
-            fill="none"
-            stroke="url(#gradGreen)"
-            strokeWidth={2}
-            strokeDasharray="8 5"
-            className="flow-path"
-            markerEnd="url(#arrGreen)"
-          />
-          <path
-            id="plumToBank"
-            d={paths.plumToBank}
-            fill="none"
-            stroke="url(#gradGold)"
-            strokeWidth={2}
-            strokeDasharray="8 5"
-            className="flow-path-slow"
-            markerEnd="url(#arrGold)"
-          />
-          <path
-            id="ezToFees"
-            d={paths.ezToFees}
-            fill="none"
-            stroke="#ef4444"
-            strokeWidth={1.5}
-            strokeDasharray="5 4"
-            strokeOpacity={0.6}
-            className="flow-path-red"
-            markerEnd="url(#arrRed)"
-          />
-
-          {/* ── Animated dots ────────────────────────────────────────────── */}
-          {/* Customer → EzCater */}
-          <FlowDot pathId="custToEz" delay={0} color="#818cf8" />
-          <FlowDot pathId="custToEz" delay={1.1} color="#818cf8" />
-          <FlowDot pathId="custToEz" delay={2.2} color="#818cf8" />
-          {/* EzCater → OLO */}
-          <FlowDot pathId="ezToOlo" delay={0.4} color="#818cf8" />
-          <FlowDot pathId="ezToOlo" delay={1.5} color="#818cf8" />
-          <FlowDot pathId="ezToOlo" delay={2.6} color="#818cf8" />
-          {/* OLO → PlumPOS */}
-          <FlowDot pathId="oloToPlum" delay={0.8} color="#34d399" />
-          <FlowDot pathId="oloToPlum" delay={1.9} color="#34d399" />
-          {/* PlumPOS → Bank */}
-          <FlowDot
-            pathId="plumToBank"
-            delay={0.2}
-            color="#fbbf24"
-            size={5}
-            dur={3.6}
-          />
-          <FlowDot
-            pathId="plumToBank"
-            delay={2.0}
-            color="#fbbf24"
-            size={5}
-            dur={3.6}
-          />
-          {/* EzCater → Fees */}
-          <FlowDot
-            pathId="ezToFees"
-            delay={0.6}
-            color="#f87171"
-            size={3}
-            dur={2.2}
-          />
-          <FlowDot
-            pathId="ezToFees"
-            delay={1.7}
-            color="#f87171"
-            size={3}
-            dur={2.2}
-          />
-
-          {/* ── NODE: Customer ───────────────────────────────────────────── */}
-          <Node x={nodes.customer.x} y={NY} w={NW} h={NH} stroke="#6366f1" />
-          <text
-            x={cx(nodes.customer.x)}
-            y={NY + 22}
-            textAnchor="middle"
-            fill="#818cf8"
-            fontSize={10.5}
-            fontWeight="600"
-            letterSpacing="0.5"
+              {fmt(bankTotal)}
+            </div>
+            <div style={{ fontSize: "0.67rem", color: "#9ca3af", marginTop: 4 }}>
+              {pct(bankTotal, flow.ezcater_food_total + flow.website_total)} of total processed
+            </div>
+          </div>
+          <div
+            style={{
+              background: "rgba(251,191,36,0.06)",
+              border: "1px solid rgba(251,191,36,0.15)",
+              borderRadius: 8,
+              padding: "10px 16px",
+              fontSize: "0.72rem",
+              minWidth: 200,
+            }}
           >
-            CUSTOMER
-          </text>
-          <text
-            x={cx(nodes.customer.x)}
-            y={NY + 46}
-            textAnchor="middle"
-            fill="#e8eaf0"
-            fontSize={15}
-            fontWeight="700"
-          >
-            {fmt(flow.ezcater_food_total)}
-          </text>
-          <text
-            x={cx(nodes.customer.x)}
-            y={NY + 62}
-            textAnchor="middle"
-            fill="#6b7280"
-            fontSize={8.5}
-          >
-            food revenue
-          </text>
-          <line
-            x1={nodes.customer.x + 14}
-            y1={NY + 74}
-            x2={nodes.customer.x + NW - 14}
-            y2={NY + 74}
-            stroke="rgba(255,255,255,0.06)"
-          />
-          <text
-            x={cx(nodes.customer.x)}
-            y={NY + 89}
-            textAnchor="middle"
-            fill="#9ca3af"
-            fontSize={9}
-          >
-            {flow.ezcater_order_count} orders
-          </text>
-          <text
-            x={cx(nodes.customer.x)}
-            y={NY + 103}
-            textAnchor="middle"
-            fill="#6b7280"
-            fontSize={8}
-          >
-            via EzCater
-          </text>
-
-          {/* ── NODE: EzCater ────────────────────────────────────────────── */}
-          <Node
-            x={nodes.ezcater.x}
-            y={NY}
-            w={NW}
-            h={NH}
-            stroke="#6366f1"
-            glow="#6366f1"
-          />
-          <text
-            x={cx(nodes.ezcater.x)}
-            y={NY + 22}
-            textAnchor="middle"
-            fill="#818cf8"
-            fontSize={10.5}
-            fontWeight="600"
-            letterSpacing="0.5"
-          >
-            EZCATER
-          </text>
-          <text
-            x={cx(nodes.ezcater.x)}
-            y={NY + 46}
-            textAnchor="middle"
-            fill="#e8eaf0"
-            fontSize={15}
-            fontWeight="700"
-          >
-            {fmt(flow.ezcater_food_total)}
-          </text>
-          <text
-            x={cx(nodes.ezcater.x)}
-            y={NY + 61}
-            textAnchor="middle"
-            fill="#6b7280"
-            fontSize={8.5}
-          >
-            gross collected
-          </text>
-          <line
-            x1={nodes.ezcater.x + 14}
-            y1={NY + 72}
-            x2={nodes.ezcater.x + NW - 14}
-            y2={NY + 72}
-            stroke="rgba(255,255,255,0.06)"
-          />
-          <text
-            x={cx(nodes.ezcater.x)}
-            y={NY + 87}
-            textAnchor="middle"
-            fill="#f87171"
-            fontSize={9.5}
-          >
-            − {fmt(ezcaterTake)} fees
-          </text>
-          <text
-            x={cx(nodes.ezcater.x)}
-            y={NY + 101}
-            textAnchor="middle"
-            fill="#f87171"
-            fontSize={8.5}
-          >
-            ({pct(ezcaterTake, flow.ezcater_food_total)} of food)
-          </text>
-          <text
-            x={cx(nodes.ezcater.x)}
-            y={NY + 118}
-            textAnchor="middle"
-            fill="#34d399"
-            fontSize={9.5}
-            fontWeight="600"
-          >
-            = {fmt(flow.ezcater_caterer_total_due)} payout
-          </text>
-
-          {/* ── NODE: OLO ─────────────────────────────────────────────────── */}
-          <Node x={nodes.olo.x} y={NY} w={NW} h={NH} stroke="#8b5cf6" />
-          <text
-            x={cx(nodes.olo.x)}
-            y={NY + 22}
-            textAnchor="middle"
-            fill="#a78bfa"
-            fontSize={10.5}
-            fontWeight="600"
-            letterSpacing="0.5"
-          >
-            OLO
-          </text>
-          <text
-            x={cx(nodes.olo.x)}
-            y={NY + 46}
-            textAnchor="middle"
-            fill="#e8eaf0"
-            fontSize={15}
-            fontWeight="700"
-          >
-            {fmt(flow.matched_olo_total)}
-          </text>
-          <text
-            x={cx(nodes.olo.x)}
-            y={NY + 61}
-            textAnchor="middle"
-            fill="#6b7280"
-            fontSize={8.5}
-          >
-            order total (synced)
-          </text>
-          <line
-            x1={nodes.olo.x + 14}
-            y1={NY + 73}
-            x2={nodes.olo.x + NW - 14}
-            y2={NY + 73}
-            stroke="rgba(255,255,255,0.06)"
-          />
-          <text
-            x={cx(nodes.olo.x)}
-            y={NY + 88}
-            textAnchor="middle"
-            fill="#9ca3af"
-            fontSize={9}
-          >
-            {flow.matched_olo_order_count} matched orders
-          </text>
-          <text
-            x={cx(nodes.olo.x)}
-            y={NY + 103}
-            textAnchor="middle"
-            fill="#6b7280"
-            fontSize={8.5}
-          >
-            {fmt(flow.matched_olo_delivery_fee)} delivery ·{" "}
-            {fmt(flow.matched_olo_tip)} tips
-          </text>
-
-          {/* ── NODE: PlumPOS ─────────────────────────────────────────────── */}
-          <Node x={nodes.plum.x} y={NY} w={NW} h={NH} stroke="#10b981" />
-          <text
-            x={cx(nodes.plum.x)}
-            y={NY + 22}
-            textAnchor="middle"
-            fill="#34d399"
-            fontSize={10.5}
-            fontWeight="600"
-            letterSpacing="0.5"
-          >
-            PLUMPOS
-          </text>
-          <text
-            x={cx(nodes.plum.x)}
-            y={NY + 46}
-            textAnchor="middle"
-            fill="#e8eaf0"
-            fontSize={15}
-            fontWeight="700"
-          >
-            {fmt(flow.matched_olo_subtotal)}
-          </text>
-          <text
-            x={cx(nodes.plum.x)}
-            y={NY + 61}
-            textAnchor="middle"
-            fill="#6b7280"
-            fontSize={8.5}
-          >
-            subtotal settled
-          </text>
-          <line
-            x1={nodes.plum.x + 14}
-            y1={NY + 73}
-            x2={nodes.plum.x + NW - 14}
-            y2={NY + 73}
-            stroke="rgba(255,255,255,0.06)"
-          />
-          <text
-            x={cx(nodes.plum.x)}
-            y={NY + 88}
-            textAnchor="middle"
-            fill="#9ca3af"
-            fontSize={9}
-          >
-            {fmt(flow.matched_olo_tax)} tax collected
-          </text>
-          <text
-            x={cx(nodes.plum.x)}
-            y={NY + 103}
-            textAnchor="middle"
-            fill="#6b7280"
-            fontSize={8.5}
-          >
-            {fmt(flow.matched_olo_tip)} tips
-          </text>
-
-          {/* ── NODE: Bank ───────────────────────────────────────────────── */}
-          <Node
-            x={nodes.bank.x}
-            y={NY}
-            w={NW}
-            h={NH}
-            stroke="#fbbf24"
-            glow="#fbbf24"
-          />
-          {/* subtle gold inner fill */}
-          <rect
-            x={nodes.bank.x + 1}
-            y={NY + 1}
-            width={NW - 2}
-            height={NH - 2}
-            rx={9}
-            fill="rgba(251,191,36,0.04)"
-          />
-          <text
-            x={cx(nodes.bank.x)}
-            y={NY + 20}
-            textAnchor="middle"
-            fill="#fbbf24"
-            fontSize={18}
-          >
-            🏦
-          </text>
-          <text
-            x={cx(nodes.bank.x)}
-            y={NY + 38}
-            textAnchor="middle"
-            fill="#fbbf24"
-            fontSize={10.5}
-            fontWeight="600"
-            letterSpacing="0.5"
-          >
-            BANK
-          </text>
-          <text
-            x={cx(nodes.bank.x)}
-            y={NY + 60}
-            textAnchor="middle"
-            fill="#e8eaf0"
-            fontSize={15}
-            fontWeight="700"
-          >
-            {fmt(flow.ezcater_caterer_total_due)}
-          </text>
-          <text
-            x={cx(nodes.bank.x)}
-            y={NY + 76}
-            textAnchor="middle"
-            fill="#6b7280"
-            fontSize={8.5}
-          >
-            net deposit
-          </text>
-          <line
-            x1={nodes.bank.x + 14}
-            y1={NY + 87}
-            x2={nodes.bank.x + NW - 14}
-            y2={NY + 87}
-            stroke="rgba(255,255,255,0.06)"
-          />
-          <text
-            x={cx(nodes.bank.x)}
-            y={NY + 102}
-            textAnchor="middle"
-            fill="#34d399"
-            fontSize={8.5}
-          >
-            {pct(flow.ezcater_caterer_total_due, flow.ezcater_food_total)} of
-            food rev
-          </text>
-          <text
-            x={cx(nodes.bank.x)}
-            y={NY + 116}
-            textAnchor="middle"
-            fill="#6b7280"
-            fontSize={8}
-          >
-            after all EzCater fees
-          </text>
-
-          {/* ── Edge labels ──────────────────────────────────────────────── */}
-          <text
-            x={(NW + nodes.ezcater.x) / 2}
-            y={CY - 10}
-            textAnchor="middle"
-            fill="#818cf8"
-            fontSize={8}
-          >
-            order placed
-          </text>
-          <text
-            x={(nodes.ezcater.x + NW + nodes.olo.x) / 2}
-            y={CY - 10}
-            textAnchor="middle"
-            fill="#818cf8"
-            fontSize={8}
-          >
-            routed
-          </text>
-          <text
-            x={(nodes.olo.x + NW + nodes.plum.x) / 2}
-            y={CY - 10}
-            textAnchor="middle"
-            fill="#34d399"
-            fontSize={8}
-          >
-            settled
-          </text>
-          <text
-            x={(nodes.plum.x + NW + nodes.bank.x) / 2}
-            y={CY - 10}
-            textAnchor="middle"
-            fill="#fbbf24"
-            fontSize={8}
-          >
-            deposited
-          </text>
-
-          {/* ── EzCater Fees Box ─────────────────────────────────────────── */}
-          <rect
-            x={nodes.ezcater.x - 10}
-            y={270}
-            width={NW + 20}
-            height={85}
-            rx={8}
-            fill="#1a0d0d"
-            stroke="#ef4444"
-            strokeWidth={1}
-            strokeDasharray="5 3"
-            strokeOpacity={0.6}
-          />
-          <text
-            x={cx(nodes.ezcater.x)}
-            y={287}
-            textAnchor="middle"
-            fill="#f87171"
-            fontSize={9.5}
-            fontWeight="700"
-          >
-            EzCater Fees
-          </text>
-          <text
-            x={cx(nodes.ezcater.x)}
-            y={304}
-            textAnchor="middle"
-            fill="#9ca3af"
-            fontSize={8.5}
-          >
-            Commission {pct(flow.ezcater_commission, flow.ezcater_food_total)} ·
-            Delivery {pct(flow.ezcater_delivery_fee, flow.ezcater_food_total)}
-          </text>
-          <text
-            x={cx(nodes.ezcater.x)}
-            y={319}
-            textAnchor="middle"
-            fill="#9ca3af"
-            fontSize={8.5}
-          >
-            Txn {pct(flow.ezcater_payment_txn_fee, flow.ezcater_food_total)} ·
-            Rewards {pct(flow.ezcater_rewards, flow.ezcater_food_total)}
-          </text>
-          <line
-            x1={nodes.ezcater.x}
-            y1={327}
-            x2={nodes.ezcater.x + NW}
-            y2={327}
-            stroke="rgba(239,68,68,0.15)"
-          />
-          <text
-            x={cx(nodes.ezcater.x)}
-            y={342}
-            textAnchor="middle"
-            fill="#f87171"
-            fontSize={10}
-            fontWeight="600"
-          >
-            Total {fmt(ezcaterTake)} (
-            {pct(ezcaterTake, flow.ezcater_food_total)})
-          </text>
-
-          <text
-            x={cx(nodes.ezcater.x) + 4}
-            y={260}
-            textAnchor="middle"
-            fill="#ef4444"
-            fontSize={8}
-            opacity={0.7}
-          >
-            fees withheld
-          </text>
-        </svg>
-      </Card.Body>
-    </Card>
+            <div style={row}>
+              <span style={{ color: "#6b7280" }}>EzCater net due</span>
+              <span style={{ color: "#34d399", fontWeight: 600 }}>
+                +{fmt(flow.ezcater_caterer_total_due)}
+              </span>
+            </div>
+            <div style={row}>
+              <span style={{ color: "#6b7280" }}>Website net (excl. tax)</span>
+              <span style={{ color: "#34d399", fontWeight: 600 }}>
+                +{fmt(websiteNet)}
+              </span>
+            </div>
+            <div style={{ ...divider, margin: "6px 0" }} />
+            <div style={row}>
+              <span style={{ color: "#9ca3af", fontWeight: 500 }}>Total deposit</span>
+              <span style={{ color: "#fbbf24", fontWeight: 700 }}>
+                {fmt(bankTotal)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 };
 

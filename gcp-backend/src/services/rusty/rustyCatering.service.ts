@@ -65,6 +65,12 @@ export interface RustyCateringFlowTotals {
   matched_olo_delivery_fee: number;
   matched_olo_total: number;
   matched_olo_order_count: number;
+  website_subtotal: number;
+  website_tax: number;
+  website_tip: number;
+  website_delivery_fee: number;
+  website_total: number;
+  website_order_count: number;
 }
 
 export interface RustyCateringValidationRow {
@@ -420,6 +426,13 @@ olo AS (
     AND btrim(COALESCE(o.ezcater_order_ref, '')) <> ''
     AND o.time_placed::date <= $5::date
 ),
+website_olo AS (
+  SELECT *
+  FROM public.catering_olo_orders o
+  WHERE o.status = $4::text
+    AND btrim(COALESCE(o.ezcater_order_ref, '')) = ''
+    AND o.time_placed::date <= $5::date
+),
 matched AS (
   SELECT COUNT(DISTINCT ez.order_number)::int AS matched_order_count
   FROM ez
@@ -461,6 +474,16 @@ matched_olo_totals AS (
   WHERE EXISTS (
     SELECT 1 FROM ez e WHERE btrim(e.order_number) = btrim(o.ezcater_order_ref)
   )
+),
+website_totals AS (
+  SELECT
+    COALESCE(SUM(o.subtotal), 0)::numeric AS website_subtotal,
+    COALESCE(SUM(o.tax), 0)::numeric AS website_tax,
+    COALESCE(SUM(o.tip), 0)::numeric AS website_tip,
+    COALESCE(SUM(o.delivery_fee), 0)::numeric AS website_delivery_fee,
+    COALESCE(SUM(o.total), 0)::numeric AS website_total,
+    COUNT(*)::int AS website_order_count
+  FROM website_olo o
 )
 SELECT
   ez_totals.ezcater_food_total,
@@ -484,8 +507,14 @@ SELECT
   matched_olo_totals.matched_olo_tip,
   matched_olo_totals.matched_olo_delivery_fee,
   matched_olo_totals.matched_olo_total,
-  matched_olo_totals.matched_olo_order_count
-FROM ez_totals, olo_totals, matched, matched_olo_totals
+  matched_olo_totals.matched_olo_order_count,
+  website_totals.website_subtotal,
+  website_totals.website_tax,
+  website_totals.website_tip,
+  website_totals.website_delivery_fee,
+  website_totals.website_total,
+  website_totals.website_order_count
+FROM ez_totals, olo_totals, matched, matched_olo_totals, website_totals
   `.trim();
 
   const { rows } = await pool.query(sql, [
@@ -526,6 +555,12 @@ FROM ez_totals, olo_totals, matched, matched_olo_totals
     matched_olo_delivery_fee: round2(toFiniteNumber(row.matched_olo_delivery_fee)),
     matched_olo_total: round2(toFiniteNumber(row.matched_olo_total)),
     matched_olo_order_count: toInteger(row.matched_olo_order_count),
+    website_subtotal: round2(toFiniteNumber(row.website_subtotal)),
+    website_tax: round2(toFiniteNumber(row.website_tax)),
+    website_tip: round2(toFiniteNumber(row.website_tip)),
+    website_delivery_fee: round2(toFiniteNumber(row.website_delivery_fee)),
+    website_total: round2(toFiniteNumber(row.website_total)),
+    website_order_count: toInteger(row.website_order_count),
   };
 }
 

@@ -22,6 +22,7 @@ import {
   fetchCateringGeocoded,
   type CateringDeliveryPin,
 } from "../api/cateringApi";
+import { RUSTY_LOCATIONS } from "../data/locations";
 
 // ── Dynamic imports ──────────────────────────────────────────────────────────
 const SpkApexcharts = dynamic(
@@ -254,12 +255,8 @@ const CateringDashboard: React.FC = () => {
 
   const highRisk = engagementOpps.filter((o) => o.priority === "high").length;
 
-  // Store names list for map dropdown (from validation)
-  const storeNames = useMemo(
-    () =>
-      [...new Set(validation.map((v) => v.store_name).filter(Boolean))].sort(),
-    [validation],
-  );
+  // Store names from the canonical LOCATIONS list (ensures map flyTo works)
+  const storeNames = RUSTY_LOCATIONS.map((l) => l.name);
 
   return (
     <Fragment>
