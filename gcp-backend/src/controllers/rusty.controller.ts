@@ -669,20 +669,35 @@ export async function getAnnual(req: Request, res: Response) {
  * GET /rusty/quartiles
  *
  * Query params: asOf, range (1D|1W|1M|3M), storeIds
+ * - Quartile aggregates are computed brand-wide.
+ * - storeIds is used only to identify a focus store for row highlighting.
  */
 export async function getQuartiles(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
+    const requestedStoreIds = parseStoreIds(req.query.storeIds);
     const scoped = await resolveRustyScopedStoreIds(
       req,
       res,
-      parseStoreIds(req.query.storeIds),
+      requestedStoreIds,
     );
     if (!scoped) return;
 
-    const quartiles = await getRustyQuartiles(asOf, range, scoped.storeIds);
+    const focusStoreId =
+      requestedStoreIds && requestedStoreIds.length === 1
+        ? requestedStoreIds[0]
+        : scoped.storeIds.length === 1
+          ? scoped.storeIds[0]
+          : undefined;
+
+    const quartiles = await getRustyQuartiles(
+      asOf,
+      range,
+      undefined,
+      focusStoreId,
+    );
     return res.json({ brand: "rusty_taco", asOf, range, quartiles });
   } catch (err) {
     console.error("[rusty/quartiles]", err);

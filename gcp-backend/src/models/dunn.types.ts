@@ -82,6 +82,7 @@ export interface QuartileResponse {
   quartile: string;
   auv: number;
   delta: number;
+  isHighlighted?: boolean;
 }
 
 export interface DunnDashboardResponse {

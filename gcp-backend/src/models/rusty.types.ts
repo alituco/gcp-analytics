@@ -99,6 +99,7 @@ export interface QuartileResponse {
   quartile: string;
   auv: number;
   delta: number;
+  isHighlighted?: boolean;
 }
 
 // ── full dashboard response ─────────────────────────────────────────────────

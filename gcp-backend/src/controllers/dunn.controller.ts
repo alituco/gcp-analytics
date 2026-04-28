@@ -310,20 +310,37 @@ export async function getSalesChannels(req: Request, res: Response) {
   }
 }
 
-/** GET /dunn/quartiles */
+/**
+ * GET /dunn/quartiles
+ * - Quartile aggregates are computed brand-wide.
+ * - storeIds is used only to identify a focus store for row highlighting.
+ */
 export async function getQuartiles(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
+    const requestedStoreIds = parseStoreIds(req.query.storeIds);
     const storeIds = await resolveDunnScopedStoreIds(
       req,
       res,
-      parseStoreIds(req.query.storeIds),
+      requestedStoreIds,
     );
     if (!storeIds) return;
 
-    const quartiles = await getDunnQuartiles(asOf, range, storeIds);
+    const focusStoreId =
+      requestedStoreIds && requestedStoreIds.length === 1
+        ? requestedStoreIds[0]
+        : storeIds.length === 1
+          ? storeIds[0]
+          : undefined;
+
+    const quartiles = await getDunnQuartiles(
+      asOf,
+      range,
+      undefined,
+      focusStoreId,
+    );
     return res.json({ brand: "dunn_brothers", asOf, range, quartiles });
   } catch (err) {
     console.error("[dunn/quartiles]", err);

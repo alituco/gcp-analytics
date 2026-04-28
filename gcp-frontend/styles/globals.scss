@@ -26,6 +26,11 @@ body {
   font-synthesis: none;
 }
 
+// Keep app content anchored at the top during initial render/loading.
+.page {
+  justify-content: flex-start !important;
+}
+
 .react-dual-listbox .rdl-icon.rdl-icon-move-to-selected:before,
 .rdl-icon-move-to-available:before,
 .rdl-icon-move-all-to-available:before {
@@ -536,6 +541,12 @@ html[data-theme-variant="robinhood"] .page {
   letter-spacing: 0.08em;
   padding: 0.38rem 0.44rem;
   text-transform: uppercase;
+}
+
+@media (max-width: 767.98px) {
+  .app-sidebar .main-sidebar-header .header-logo .gcp-sidebar-wordmark {
+    margin-top: 0.3rem;
+  }
 }
 
 .gcp-auth-wordmark {

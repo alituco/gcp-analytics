@@ -447,6 +447,22 @@
   width: 6px;
 }
 
+.daily-sales-dashboard .daily-sales-quartile-table__highlight td {
+  background: rgba(0, 220, 90, 0.1);
+}
+
+.daily-sales-dashboard .daily-sales-quartile-table__badge {
+  background: rgba(0, 220, 90, 0.16);
+  border: 1px solid rgba(0, 220, 90, 0.34);
+  border-radius: 999px;
+  color: #00dc5a;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 0.08rem 0.4rem;
+  white-space: nowrap;
+}
+
 // Time range button group
 .daily-sales-dashboard {
   .daily-sales-header__controls {
@@ -481,10 +497,6 @@
   .daily-sales-header__store-select option:checked {
     background-color: rgba(var(--primary-rgb), 0.22);
     color: var(--default-text-color);
-  }
-
-  .daily-sales-header__pdf-btn {
-    white-space: nowrap;
   }
 
   .daily-sales-trend-header {
@@ -654,6 +666,8 @@
       height: 34px;
       justify-content: center;
       margin-left: auto;
+      overflow: hidden;
+      position: relative;
       transition:
         border-color 0.15s ease,
         color 0.15s ease,
@@ -671,11 +685,13 @@
 
     .daily-sales-header__date-input-mobile {
       display: block;
-      height: 0;
+      border: 0;
+      cursor: pointer;
+      height: 100%;
+      inset: 0;
       opacity: 0;
-      pointer-events: none;
       position: absolute;
-      width: 0;
+      width: 100%;
     }
 
     .daily-sales-header__controls {
@@ -702,10 +718,6 @@
 
     .daily-sales-header__selectors > :only-child {
       width: 100% !important;
-    }
-
-    .daily-sales-header__pdf-btn {
-      display: none !important;
     }
 
     .kpi-card .kpi-card__body {

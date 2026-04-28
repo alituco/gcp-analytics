@@ -680,6 +680,10 @@ const Page = () => {
             width: 100%;
           }
 
+          .gcp-login-brand-area {
+            padding-top: 0.6rem;
+          }
+
           .gcp-login-brand-lockup {
             margin-bottom: 1.4rem;
           }
@@ -701,6 +705,10 @@ const Page = () => {
         @media (max-width: 575.98px) {
           .gcp-login-page {
             padding: 0.85rem 0.85rem 1.2rem;
+          }
+
+          .gcp-login-brand-area {
+            padding-top: 1.2rem;
           }
 
           .gcp-login-brand-wordmark {

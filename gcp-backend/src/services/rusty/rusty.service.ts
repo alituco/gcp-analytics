@@ -415,9 +415,10 @@ export async function getRustyQuartiles(
   asOf: string,
   range: string,
   storeIds?: number[],
+  focusStoreId?: number,
 ): Promise<QuartileResponse[]> {
   const lb = await fetchLeaderboard(asOf, range, storeIds);
-  return computeQuartiles(lb.allStores);
+  return computeQuartiles(lb.allStores, focusStoreId);
 }
 
 export async function getRustySegments(
@@ -2427,20 +2428,38 @@ async function fetchSegments(
 
 // ── internal: quartiles ─────────────────────────────────────────────────────
 
-function computeQuartiles(allStores: StoreWithSales[]): QuartileResponse[] {
+function computeQuartiles(
+  allStores: StoreWithSales[],
+  focusStoreId?: number,
+): QuartileResponse[] {
   if (allStores.length === 0) {
     return [
-      { quartile: "Q1 (Top 25%)", auv: 0, delta: 0 },
-      { quartile: "Q2", auv: 0, delta: 0 },
-      { quartile: "Q3", auv: 0, delta: 0 },
-      { quartile: "Q4 (Bottom 25%)", auv: 0, delta: 0 },
-      { quartile: "Total", auv: 0, delta: 0 },
+      { quartile: "Q1 (Top 25%)", auv: 0, delta: 0, isHighlighted: false },
+      { quartile: "Q2", auv: 0, delta: 0, isHighlighted: false },
+      { quartile: "Q3", auv: 0, delta: 0, isHighlighted: false },
+      { quartile: "Q4 (Bottom 25%)", auv: 0, delta: 0, isHighlighted: false },
+      { quartile: "Total", auv: 0, delta: 0, isHighlighted: false },
     ];
   }
 
   // Sort stores by net_sales descending
   const sorted = [...allStores].sort((a, b) => b.netSalesCur - a.netSalesCur);
   const n = sorted.length;
+
+  const normalizeStoreIdNum = (storeId: string): number | null => {
+    const match = String(storeId)
+      .trim()
+      .match(/^0*([0-9]+)/);
+    if (!match?.[1]) return null;
+    const parsed = Number.parseInt(match[1], 10);
+    if (!Number.isFinite(parsed) || parsed <= 0) return null;
+    return parsed;
+  };
+
+  const focusStoreIdSet = new Set<number>();
+  if (Number.isFinite(focusStoreId) && (focusStoreId ?? 0) > 0) {
+    focusStoreIdSet.add(Number(focusStoreId));
+  }
 
   const quartileSlice = (start: number, end: number) => {
     const slice = sorted.slice(start, end);
@@ -2449,7 +2468,17 @@ function computeQuartiles(allStores: StoreWithSales[]): QuartileResponse[] {
     const count = slice.length || 1;
     const auv = c2d(curSum / count);
     const lyAuv = c2d(lySum / count);
-    return { auv: Math.round(auv), delta: Math.round(auv - lyAuv) };
+    const isHighlighted =
+      focusStoreIdSet.size > 0 &&
+      slice.some((store) => {
+        const storeIdNum = normalizeStoreIdNum(store.storeId);
+        return storeIdNum !== null && focusStoreIdSet.has(storeIdNum);
+      });
+    return {
+      auv: Math.round(auv),
+      delta: Math.round(auv - lyAuv),
+      isHighlighted,
+    };
   };
 
   const q1End = Math.ceil(n * 0.25);
@@ -2467,6 +2496,6 @@ function computeQuartiles(allStores: StoreWithSales[]): QuartileResponse[] {
     { quartile: "Q2", ...q2 },
     { quartile: "Q3", ...q3 },
     { quartile: "Q4 (Bottom 25%)", ...q4 },
-    { quartile: "Total", ...total },
+    { quartile: "Total", ...total, isHighlighted: false },
   ];
 }
