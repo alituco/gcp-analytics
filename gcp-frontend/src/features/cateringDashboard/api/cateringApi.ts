@@ -26,6 +26,7 @@ export interface BackendCustomer {
   churn_score: number;
   category: string;
   tags: string[];
+  company_name: string | null;
 }
 
 export interface BackendKpiRow {
@@ -200,6 +201,7 @@ export function mapBackendCustomer(b: BackendCustomer): CateringCustomer {
     churnScore: b.churn_score,
     email: b.is_ezcater_masked ? undefined : (b.customer_email ?? undefined),
     phone: b.customer_phone ?? undefined,
+    companyName: b.company_name ?? undefined,
   };
 }
 

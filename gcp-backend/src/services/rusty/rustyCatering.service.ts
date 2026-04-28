@@ -22,6 +22,7 @@ export interface RustyCateringCustomer {
   churn_score: number;
   category: string;
   tags: string[];
+  company_name: string | null;
 }
 
 export interface RustyCateringKpis {
@@ -223,7 +224,19 @@ SELECT
     ELSE c.churn_score
   END AS churn_score,
   c.category,
-  c.tags
+  c.tags,
+  CASE
+    WHEN c.customer_type = 'corporate' THEN (
+      SELECT NULLIF(btrim(COALESCE(ez.location_name, '')), '')
+      FROM public.catering_ezcater_orders_clean_v ez
+      WHERE ez.customer_email IS NOT NULL
+        AND ez.customer_email = c.customer_email
+        AND NULLIF(btrim(COALESCE(ez.location_name, '')), '') IS NOT NULL
+      ORDER BY ez.food_total DESC
+      LIMIT 1
+    )
+    ELSE NULL
+  END AS company_name
 FROM public.catering_customers c
 WHERE c.last_order_date BETWEEN $1::date AND $2::date
   AND ($3::text = 'all' OR c.customer_type = $3::text)
@@ -265,6 +278,7 @@ ORDER BY c.total_revenue DESC, c.id ASC
       churn_score: round2(toFiniteNumber(row.churn_score)),
       category: String(row.category ?? "first_time"),
       tags,
+      company_name: toNullableString(row.company_name),
     };
   });
 }

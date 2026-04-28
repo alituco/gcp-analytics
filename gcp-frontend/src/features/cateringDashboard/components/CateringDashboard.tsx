@@ -59,8 +59,6 @@ const CateringFlowDiagram = dynamic(() => import("./CateringFlowDiagram"), {
   ssr: false,
 });
 
-const DEMO_AS_OF = "2026-03-07";
-
 const ALL_TAGS: CustomerTag[] = [
   "at_risk",
   "slowing_down",
@@ -94,15 +92,6 @@ function formatKPIValue(
   return value.toLocaleString();
 }
 
-function normalizeAddr(a: string): string {
-  return a
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 30);
-}
-
 // ── Component ────────────────────────────────────────────────────────────────
 const CateringDashboard: React.FC = () => {
   const [timeRange, setTimeRange] = useState<CateringTimeRange>("3M");
@@ -123,34 +112,13 @@ const CateringDashboard: React.FC = () => {
       );
   }, []);
 
-  // Build address → company name map from geocoded pins
-  const companyNameMap = useMemo(() => {
-    const map = new Map<string, string>();
-    deliveries.forEach((d) => {
-      if (d.name && d.name !== "Unknown") {
-        map.set(normalizeAddr(d.address), d.name);
-      }
-    });
-    return map;
-  }, [deliveries]);
-
-  // Enrich corporate customers with company name from geocoded delivery location
-  const enrichedCustomers = useMemo<CateringCustomer[]>(() => {
-    return customers.map((c) => {
-      if (c.type !== "corporate") return c;
-      const key = normalizeAddr(c.deliveryAddress);
-      const companyName = companyNameMap.get(key);
-      return companyName ? { ...c, companyName } : c;
-    });
-  }, [customers, companyNameMap]);
-
   // Filter customers by active tags (client-side; any match)
   const filteredCustomers = useMemo(() => {
-    if (activeTags.length === 0) return enrichedCustomers;
-    return enrichedCustomers.filter((c) =>
+    if (activeTags.length === 0) return customers;
+    return customers.filter((c) =>
       activeTags.some((t) => c.tags.includes(t)),
     );
-  }, [enrichedCustomers, activeTags]);
+  }, [customers, activeTags]);
 
   const toggleTag = (tag: CustomerTag) => {
     setActiveTags((prev) =>
@@ -299,13 +267,6 @@ const CateringDashboard: React.FC = () => {
             >
               Catering Dashboard
             </h5>
-            <Badge
-              bg="warning"
-              text="dark"
-              style={{ fontSize: "0.61rem", fontWeight: 600 }}
-            >
-              Demo · {DEMO_AS_OF}
-            </Badge>
             {loading && <Spinner size="sm" variant="secondary" />}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
@@ -456,12 +417,10 @@ const CateringDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* ── Main content: Left col (Map + Fees) | Right col (Customer Table + Validation) ── */}
+      {/* ── Row A: Map | Customer Table ────────────────────────────────────── */}
       <Row className="g-3 mb-3">
-        {/* LEFT: Map on top, Fee breakdown below */}
         <Col xs={12} lg={5}>
-          {/* Map card */}
-          <div style={{ ...sectionCard, marginBottom: 12 }}>
+          <div style={{ ...sectionCard }}>
             <div
               style={{
                 display: "flex",
@@ -505,17 +464,19 @@ const CateringDashboard: React.FC = () => {
               />
             </div>
           </div>
-
-          {/* Fee breakdown directly below map — no gap */}
-          <CateringFeeBreakdown fees={fees} />
         </Col>
-
-        {/* RIGHT: Customer table on top, Validation below */}
         <Col xs={12} lg={7}>
           <CustomerLifecycleTable customers={filteredCustomers} />
-          <div style={{ marginTop: 12 }}>
-            <CateringValidationPanel validation={validation} />
-          </div>
+        </Col>
+      </Row>
+
+      {/* ── Row B: Fee Breakdown | Validation ──────────────────────────────── */}
+      <Row className="g-3 mb-3">
+        <Col xs={12} lg={5}>
+          <CateringFeeBreakdown fees={fees} />
+        </Col>
+        <Col xs={12} lg={7}>
+          <CateringValidationPanel validation={validation} />
         </Col>
       </Row>
 
