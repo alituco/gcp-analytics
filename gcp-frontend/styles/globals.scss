@@ -2741,18 +2741,19 @@ html[data-theme-variant="robinhood"] .page {
 .franchisee-scorecard-v2__benchmark-track-fill {
   background: linear-gradient(
     90deg,
-    rgba(130, 18, 40, 0.98) 0%,
-    rgba(130, 18, 40, 0.98) 2%,
-    rgba(125, 56, 0, 0.95) 42%,
-    rgba(7, 92, 53, 0.92) 98%,
-    rgba(7, 92, 53, 0.92) 100%
+    rgba(70, 17, 24, 0.72) 0%,
+    rgba(70, 17, 24, 0.72) 2%,
+    rgba(68, 39, 12, 0.68) 43%,
+    rgba(28, 51, 24, 0.66) 75%,
+    rgba(12, 64, 47, 0.72) 98%,
+    rgba(12, 64, 47, 0.72) 100%
   );
   border-radius: 10px;
   bottom: 10px;
   left: 0;
-  opacity: 1;
   position: absolute;
   right: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.025);
   top: 10px;
 }
 
@@ -2760,11 +2761,12 @@ html[data-theme-variant="robinhood"] .page {
   .franchisee-scorecard-v2__benchmark-track-fill {
   background: linear-gradient(
     90deg,
-    rgba(130, 18, 40, 0.98) 0%,
-    rgba(130, 18, 40, 0.98) 2%,
-    rgba(125, 56, 0, 0.95) 42%,
-    rgba(7, 92, 53, 0.92) 98%,
-    rgba(7, 92, 53, 0.92) 100%
+    rgba(70, 17, 24, 0.72) 0%,
+    rgba(70, 17, 24, 0.72) 2%,
+    rgba(68, 39, 12, 0.68) 43%,
+    rgba(28, 51, 24, 0.66) 75%,
+    rgba(12, 64, 47, 0.72) 98%,
+    rgba(12, 64, 47, 0.72) 100%
   );
 }
 
@@ -2772,11 +2774,12 @@ html[data-theme-variant="robinhood"] .page {
   .franchisee-scorecard-v2__benchmark-track-fill {
   background: linear-gradient(
     90deg,
-    rgba(7, 92, 53, 0.92) 0%,
-    rgba(7, 92, 53, 0.92) 2%,
-    rgba(125, 56, 0, 0.95) 42%,
-    rgba(130, 18, 40, 0.98) 98%,
-    rgba(130, 18, 40, 0.98) 100%
+    rgba(12, 64, 47, 0.72) 0%,
+    rgba(12, 64, 47, 0.72) 2%,
+    rgba(28, 51, 24, 0.66) 25%,
+    rgba(68, 39, 12, 0.68) 57%,
+    rgba(70, 17, 24, 0.72) 98%,
+    rgba(70, 17, 24, 0.72) 100%
   );
 }
 
@@ -2842,9 +2845,9 @@ html[data-theme-variant="robinhood"] .page {
 }
 
 .franchisee-scorecard-v2__benchmark-marker {
-  --sc-bar-marker-border: #9afad8;
-  --sc-bar-marker-fill: #0ddf99;
-  --sc-bar-marker-glow: rgba(13, 223, 153, 0.32);
+  --sc-bar-marker-border: rgba(123, 238, 205, 0.86);
+  --sc-bar-marker-fill: #13c69e;
+  --sc-bar-marker-glow: rgba(19, 198, 158, 0.2);
   background: var(--sc-bar-marker-fill);
   border: 1px solid var(--sc-bar-marker-border);
   border-radius: 6px;
@@ -2861,27 +2864,27 @@ html[data-theme-variant="robinhood"] .page {
 }
 
 .franchisee-scorecard-v2__benchmark-marker--positive {
-  --sc-bar-marker-border: #9afad8;
-  --sc-bar-marker-fill: #0ddf99;
-  --sc-bar-marker-glow: rgba(13, 223, 153, 0.32);
+  --sc-bar-marker-border: rgba(123, 238, 205, 0.86);
+  --sc-bar-marker-fill: #13c69e;
+  --sc-bar-marker-glow: rgba(19, 198, 158, 0.2);
 }
 
 .franchisee-scorecard-v2__benchmark-marker--negative {
-  --sc-bar-marker-border: #ffc1d0;
-  --sc-bar-marker-fill: #ff7a95;
-  --sc-bar-marker-glow: rgba(255, 122, 149, 0.28);
+  --sc-bar-marker-border: rgba(245, 165, 183, 0.82);
+  --sc-bar-marker-fill: #d9687d;
+  --sc-bar-marker-glow: rgba(217, 104, 125, 0.18);
 }
 
 .franchisee-scorecard-v2__benchmark-marker--neutral {
-  --sc-bar-marker-border: #bbe6ff;
-  --sc-bar-marker-fill: #6fc6ff;
-  --sc-bar-marker-glow: rgba(111, 198, 255, 0.28);
+  --sc-bar-marker-border: rgba(163, 210, 238, 0.82);
+  --sc-bar-marker-fill: #5aa4ca;
+  --sc-bar-marker-glow: rgba(90, 164, 202, 0.18);
 }
 
 .franchisee-scorecard-v2__benchmark-marker--muted {
-  --sc-bar-marker-border: #c5cfdd;
-  --sc-bar-marker-fill: #94a3b8;
-  --sc-bar-marker-glow: rgba(148, 163, 184, 0.22);
+  --sc-bar-marker-border: rgba(197, 207, 221, 0.72);
+  --sc-bar-marker-fill: #8392a6;
+  --sc-bar-marker-glow: rgba(131, 146, 166, 0.16);
 }
 
 .franchisee-scorecard-v2__benchmark-marker--compact {
