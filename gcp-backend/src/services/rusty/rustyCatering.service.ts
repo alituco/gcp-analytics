@@ -226,12 +226,12 @@ SELECT
   c.category,
   c.tags,
   CASE
-    WHEN c.customer_type = 'corporate' THEN (
+    WHEN c.customer_type = 'corporate' AND c.delivery_address IS NOT NULL THEN (
       SELECT NULLIF(btrim(COALESCE(ez.location_name, '')), '')
       FROM public.catering_ezcater_orders_clean_v ez
-      WHERE ez.customer_email IS NOT NULL
-        AND ez.customer_email = c.customer_email
-        AND NULLIF(btrim(COALESCE(ez.location_name, '')), '') IS NOT NULL
+      WHERE NULLIF(btrim(COALESCE(ez.location_name, '')), '') IS NOT NULL
+        AND ez.street_address IS NOT NULL
+        AND position(lower(btrim(ez.street_address)) IN lower(c.delivery_address)) > 0
       ORDER BY ez.food_total DESC
       LIMIT 1
     )
