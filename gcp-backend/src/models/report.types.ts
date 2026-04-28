@@ -2,9 +2,9 @@
  * Types for the Daily Sales Flash PDF report.
  */
 
-/** A single day's sales data for one entity (store, corporate, franchise, or total) */
+/** A single day's metric data for one entity (store, corporate, franchise, or total). */
 export interface DaySales {
-  /** Net sales in dollars */
+  /** Net sales dollars for sales reports, or transaction count for traffic reports. */
   sales: number;
   /** YoY % change vs the same day last year. Null when LY baseline is zero/missing. */
   vsLY: number | null;

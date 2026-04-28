@@ -39,6 +39,7 @@ import {
   getPlumLaborTrend,
   runPlumDailyFlashReport,
   runPlumDailyFlashPdf,
+  runPlumDailyTrafficPdf,
 } from "../controllers/rusty.controller";
 import {
   getRustyCopilotSessionById,
@@ -147,6 +148,11 @@ rustyRoutes.post(
   "/rusty/plum/daily-flash-pdf",
   requireAuth,
   runPlumDailyFlashPdf,
+);
+rustyRoutes.post(
+  "/rusty/plum/daily-traffic-pdf",
+  requireAuth,
+  runPlumDailyTrafficPdf,
 );
 rustyRoutes.post("/rusty/plum/manual-send", requireAuth, sendPlumManualReport);
 

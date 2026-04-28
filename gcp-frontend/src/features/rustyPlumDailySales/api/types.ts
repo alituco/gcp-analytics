@@ -64,6 +64,7 @@ export type RustyPlumManualSendResponse = {
   recipients: string[];
   storeIds: number[];
   filename: string;
+  filenames?: string[];
   providerMessageId: string | null;
 };
 
