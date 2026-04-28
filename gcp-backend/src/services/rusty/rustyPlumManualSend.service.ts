@@ -5,11 +5,19 @@ import {
   updateReportDeliveryRunStatus,
 } from "../../repositories/reportDelivery.repo";
 import { generateDailyFlashPdf } from "../reports/dailyFlash.template";
-import { buildRustyPlumHybridDailyFlashData } from "../reports/rustyPlumDailyFlashHybrid.service";
+import {
+  buildRustyPlumHybridDailyFlashData,
+  buildRustyPlumHybridDailyTrafficFlashData,
+} from "../reports/rustyPlumDailyFlashHybrid.service";
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 
 const BRAND_KEY = "rusty_taco";
 const REPORT_KEY = "plum_daily_sales";
+
+type PdfAttachment = {
+  pdfBuffer: Buffer;
+  filename: string;
+};
 
 export class RustyPlumManualSendError extends Error {
   statusCode: number;
@@ -69,6 +77,7 @@ async function sendMailgunPdf(input: {
   asOf: string;
   pdfBuffer: Buffer;
   filename: string;
+  attachments?: PdfAttachment[];
   storeCount: number;
 }): Promise<string | null> {
   const apiKey = envRequired("MAILGUN_API_KEY");
@@ -88,18 +97,24 @@ async function sendMailgunPdf(input: {
   const form = new FormData();
   form.append("from", from);
   form.append("to", input.recipients.join(","));
-  form.append("subject", `Rusty Taco Daily Flash PDF (${input.asOf})`);
+  form.append("subject", `Rusty Taco Daily Reports (${input.asOf})`);
   form.append(
     "text",
-    `Attached is the Rusty Taco Daily Flash PDF for ${input.asOf}. Stores included: ${input.storeCount}.`,
+    `Attached are the Rusty Taco Daily Sales Report and Rusty Taco Daily Traffic Report for ${input.asOf}. Stores included: ${input.storeCount}.`,
   );
-  form.append(
-    "attachment",
-    new Blob([new Uint8Array(input.pdfBuffer)], {
-      type: "application/pdf",
-    }),
-    input.filename,
-  );
+  const attachments = [
+    { pdfBuffer: input.pdfBuffer, filename: input.filename },
+    ...(input.attachments ?? []),
+  ];
+  for (const attachment of attachments) {
+    form.append(
+      "attachment",
+      new Blob([new Uint8Array(attachment.pdfBuffer)], {
+        type: "application/pdf",
+      }),
+      attachment.filename,
+    );
+  }
 
   const response = await fetch(url, {
     method: "POST",
@@ -138,6 +153,7 @@ export async function sendRustyPlumManualReportEmail(input: {
   recipients: string[];
   storeIds: number[];
   filename: string;
+  filenames: string[];
   providerMessageId: string | null;
 }> {
   return dispatchRustyPlumReportEmail({
@@ -157,6 +173,7 @@ export async function sendRustyPlumScheduledReportEmail(input: {
   recipients: string[];
   storeIds: number[];
   filename: string;
+  filenames: string[];
   providerMessageId: string | null;
 }> {
   return dispatchRustyPlumReportEmail({
@@ -179,6 +196,7 @@ async function dispatchRustyPlumReportEmail(input: {
   recipients: string[];
   storeIds: number[];
   filename: string;
+  filenames: string[];
   providerMessageId: string | null;
 }> {
   assertYmd(input.asOf);
@@ -229,17 +247,30 @@ async function dispatchRustyPlumReportEmail(input: {
   try {
     await updateReportDeliveryRunStatus({ runId, status: "running" });
 
-    const data = await buildRustyPlumHybridDailyFlashData(
-      input.asOf,
-      effectiveStoreIds,
-    );
-    const pdfBuffer = await generateDailyFlashPdf(data);
-    const filename = `Rusty_Taco_Daily_Flash_Plumbased_${input.asOf}.pdf`;
+    const [dailyFlashData, trafficFlashData] = await Promise.all([
+      buildRustyPlumHybridDailyFlashData(input.asOf, effectiveStoreIds),
+      buildRustyPlumHybridDailyTrafficFlashData(input.asOf, effectiveStoreIds),
+    ]);
+    const [pdfBuffer, trafficPdfBuffer] = await Promise.all([
+      generateDailyFlashPdf(dailyFlashData),
+      generateDailyFlashPdf(trafficFlashData, {
+        title: "Rusty Taco Daily Traffic Report",
+        valueFormat: "integer",
+      }),
+    ]);
+    const filename = `Rusty_Taco_Daily_Sales_Report_${input.asOf}.pdf`;
+    const trafficFilename = `Rusty_Taco_Daily_Traffic_Report_${input.asOf}.pdf`;
     const providerMessageId = await sendMailgunPdf({
       recipients,
       asOf: input.asOf,
       pdfBuffer,
       filename,
+      attachments: [
+        {
+          pdfBuffer: trafficPdfBuffer,
+          filename: trafficFilename,
+        },
+      ],
       storeCount: effectiveStoreIds.length,
     });
 
@@ -250,6 +281,7 @@ async function dispatchRustyPlumReportEmail(input: {
       recipients,
       storeIds: effectiveStoreIds,
       filename,
+      filenames: [filename, trafficFilename],
       providerMessageId,
     };
   } catch (error) {

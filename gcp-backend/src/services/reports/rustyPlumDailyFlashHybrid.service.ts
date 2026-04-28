@@ -21,6 +21,7 @@ const STORE_DISPLAY_ORDER = [
 ];
 
 type SalesByStoreByDate = Map<number, Map<string, number>>;
+type DailyFlashMetric = "net_sales" | "traffic";
 
 function toYMD(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -96,6 +97,19 @@ function parseNetSales(raw: string): number | null {
   const n = Number.parseFloat(s);
   if (!Number.isFinite(n)) return null;
   return round2(n);
+}
+
+function parseTraffic(raw: unknown): number | null {
+  const n =
+    typeof raw === "number"
+      ? raw
+      : Number.parseFloat(
+          String(raw ?? "")
+            .trim()
+            .replace(/,/g, ""),
+        );
+  if (!Number.isFinite(n)) return null;
+  return Math.max(0, Math.round(n));
 }
 
 function salesFor(
@@ -200,6 +214,58 @@ function sumNullable(values: (number | null)[]): number {
     total += value;
   }
   return round2(total);
+}
+
+async function fetchServingCheckCountsForDates(
+  brandKey: string,
+  startDate: string,
+  endDate: string,
+): Promise<SalesByStoreByDate> {
+  const sql = `
+SELECT
+  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id_num,
+  f.business_date::text AS business_date,
+  f.check_count
+FROM serving.fact_store_day f
+JOIN public.stores s
+  ON s.id = f.store_id
+ AND s.brand_key = f.brand_key
+WHERE f.brand_key = $1
+  AND f.business_date >= $2::date
+  AND f.business_date <= $3::date
+  AND s.store_key ~ '^[0-9]+$'
+ORDER BY f.business_date, s.store_key
+  `.trim();
+
+  const { rows } = await pool.query<
+    Record<
+      "store_id_num" | "business_date" | "check_count",
+      string | number | null
+    >
+  >(sql, [brandKey, startDate, endDate]);
+
+  const out: SalesByStoreByDate = new Map();
+  for (const row of rows) {
+    const sid = Number.parseInt(String(row.store_id_num), 10);
+    const businessDate = String(row.business_date ?? "").slice(0, 10);
+    const checkCount = parseTraffic(row.check_count);
+    if (
+      !Number.isFinite(sid) ||
+      sid <= 0 ||
+      !businessDate ||
+      checkCount == null
+    ) {
+      continue;
+    }
+
+    let byDate = out.get(sid);
+    if (!byDate) {
+      byDate = new Map<string, number>();
+      out.set(sid, byDate);
+    }
+    byDate.set(businessDate, checkCount);
+  }
+  return out;
 }
 
 async function fetchObligationRows(input: {
@@ -307,6 +373,29 @@ export async function buildRustyPlumHybridDailyFlashData(
   asOf: string,
   rawStoreIds?: unknown,
 ): Promise<DailyFlashReportData> {
+  return buildRustyPlumHybridDailyFlashDataForMetric(
+    "net_sales",
+    asOf,
+    rawStoreIds,
+  );
+}
+
+export async function buildRustyPlumHybridDailyTrafficFlashData(
+  asOf: string,
+  rawStoreIds?: unknown,
+): Promise<DailyFlashReportData> {
+  return buildRustyPlumHybridDailyFlashDataForMetric(
+    "traffic",
+    asOf,
+    rawStoreIds,
+  );
+}
+
+async function buildRustyPlumHybridDailyFlashDataForMetric(
+  metric: DailyFlashMetric,
+  asOf: string,
+  rawStoreIds?: unknown,
+): Promise<DailyFlashReportData> {
   const requestedStoreIds = parseStoreIds(rawStoreIds);
   const fiscalBounds = await getDailyFlashFiscalBounds(
     RUSTY_TACO_BRAND_KEY,
@@ -325,7 +414,7 @@ export async function buildRustyPlumHybridDailyFlashData(
     lyMonday,
   ]);
 
-  const [brandStores, plumRows] = await Promise.all([
+  const [brandStores, plumRows, servingCheckCounts] = await Promise.all([
     getBrandStoreMetadata(RUSTY_TACO_BRAND_KEY),
     getPlumDailySalesForDates(
       RUSTY_TACO_BRAND_KEY,
@@ -333,6 +422,9 @@ export async function buildRustyPlumHybridDailyFlashData(
       asOf,
       undefined,
     ),
+    metric === "traffic"
+      ? fetchServingCheckCountsForDates(RUSTY_TACO_BRAND_KEY, fetchStart, asOf)
+      : Promise.resolve(new Map<number, Map<string, number>>()),
   ]);
 
   const storeMetaByKey = new Map<
@@ -367,15 +459,26 @@ export async function buildRustyPlumHybridDailyFlashData(
   for (const row of plumRows) {
     if (row.no_data) continue;
     const sid = normalizeStoreIdNum(row.store_key);
-    const net = parseNetSales(row.net_sales);
-    if (sid == null || net == null) continue;
+    if (sid == null) continue;
+
+    let value: number | null;
+    if (metric === "traffic") {
+      const plumTraffic = parseTraffic(row.trans_count);
+      value =
+        plumTraffic === 0
+          ? (servingCheckCounts.get(sid)?.get(row.business_date) ?? plumTraffic)
+          : plumTraffic;
+    } else {
+      value = parseNetSales(row.net_sales);
+    }
+    if (value == null) continue;
 
     let byDate = salesByStoreByDate.get(sid);
     if (!byDate) {
       byDate = new Map<string, number>();
       salesByStoreByDate.set(sid, byDate);
     }
-    byDate.set(row.business_date, net);
+    byDate.set(row.business_date, value);
 
     if (!storeIdNumToStoreKey.has(sid)) {
       storeIdNumToStoreKey.set(sid, row.store_key.trim());
@@ -386,8 +489,10 @@ export async function buildRustyPlumHybridDailyFlashData(
   }
 
   if (currentWeekDataPoints === 0) {
+    const metricDescription =
+      metric === "traffic" ? "transaction counts" : "net sales";
     throw new Error(
-      "plum_daily_store_sales has no valid net sales for current week; cannot build Plum-only PDF",
+      `plum_daily_store_sales has no valid ${metricDescription} for current week; cannot build Plum-only PDF`,
     );
   }
 
@@ -500,12 +605,15 @@ export async function buildRustyPlumHybridDailyFlashData(
 
   const sortedScopedStoreIds = sortStoreIds(scopedStoreIds);
   const sortedSystemSummaryStoreIds = sortStoreIds(systemSummaryStoreIds);
-  const obligationRows = await fetchObligationRows({
-    monday,
-    asOf,
-    weekDays,
-    storeIds: sortedScopedStoreIds,
-  });
+  const obligationRows =
+    metric === "traffic"
+      ? []
+      : await fetchObligationRows({
+          monday,
+          asOf,
+          weekDays,
+          storeIds: sortedScopedStoreIds,
+        });
 
   const storeRows: StoreFlashRow[] = sortedScopedStoreIds.map((sid) => {
     const isCorp = sid === CORPORATE_STORE_ID;

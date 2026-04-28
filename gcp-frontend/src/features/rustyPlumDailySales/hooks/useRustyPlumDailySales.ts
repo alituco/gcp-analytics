@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import {
   getRustyPlumRuns,
   downloadRustyPlumDailyFlashPdf,
+  downloadRustyPlumDailyTrafficPdf,
   runRustyPlumDailySalesReport,
   sendRustyPlumManualReport,
 } from "../api/rustyPlumDailySalesApi";
@@ -16,6 +17,7 @@ const getInitialBusiDate = () => new Date().toISOString().slice(0, 10);
 
 export function useRustyPlumDailySales() {
   const [loading, setLoading] = useState(false);
+  const [trafficPdfLoading, setTrafficPdfLoading] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [manualSendLoading, setManualSendLoading] = useState(false);
   const [runsLoading, setRunsLoading] = useState(false);
@@ -64,6 +66,25 @@ export function useRustyPlumDailySales() {
     [busiDate],
   );
 
+  const downloadTrafficPdf = useCallback(
+    async (storeIds?: number[]) => {
+      try {
+        setTrafficPdfLoading(true);
+        setError(null);
+        if (!busiDate) {
+          throw new Error("Please select a busi_date");
+        }
+        await downloadRustyPlumDailyTrafficPdf({ asOf: busiDate, storeIds });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Unknown error";
+        setError(message);
+      } finally {
+        setTrafficPdfLoading(false);
+      }
+    },
+    [busiDate],
+  );
+
   const sendManual = useCallback(
     async (storeIds?: number[]): Promise<RustyPlumManualSendResponse> => {
       try {
@@ -100,6 +121,7 @@ export function useRustyPlumDailySales() {
 
   return {
     loading,
+    trafficPdfLoading,
     pdfLoading,
     manualSendLoading,
     runsLoading,
@@ -109,6 +131,7 @@ export function useRustyPlumDailySales() {
     busiDate,
     setBusiDate,
     runReport,
+    downloadTrafficPdf,
     downloadPdf,
     sendManual,
     loadRuns,
