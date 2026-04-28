@@ -63,6 +63,12 @@ export interface BackendFlowTotals {
   ezcater_order_count: number;
   olo_order_count: number;
   matched_order_count: number;
+  matched_olo_subtotal: number;
+  matched_olo_tax: number;
+  matched_olo_tip: number;
+  matched_olo_delivery_fee: number;
+  matched_olo_total: number;
+  matched_olo_order_count: number;
 }
 
 export interface BackendValidationRow {

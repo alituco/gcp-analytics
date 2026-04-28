@@ -15,7 +15,7 @@ export type CustomerCategory =
 
 export type CustomerType = "all" | "corporate" | "individual";
 export type DistanceBand = "1mi" | "3mi" | "5mi" | "10mi";
-export type TagFilter = "all" | CustomerTag;
+export type TagFilter = CustomerTag[];
 export type CateringTimeRange = "1M" | "3M" | "6M" | "1Y";
 
 export interface CateringKPI {
@@ -40,6 +40,7 @@ export interface CateringCustomer {
   daysSinceLastOrder: number;
   orderFrequencyDays: number;
   deliveryAddress: string;
+  companyName?: string;
   lat: number;
   lng: number;
   distanceMiles: number;

@@ -1,39 +1,19 @@
-/**
- * CateringValidationPanel
- *
- * Shows per-store cross-reference match rates between EzCater, OLO, and PlumPOS.
- * Color-codes match rate: green ≥ 90%, yellow 70–90%, red < 70%.
- */
 import React, { useState } from "react";
-import { Card, Table, Badge } from "react-bootstrap";
+import { Card, Table } from "react-bootstrap";
 import type { BackendValidationRow } from "../api/cateringApi";
 
 interface Props {
   validation: BackendValidationRow[];
 }
 
-const matchBadge = (rate: number) => {
-  if (rate >= 90)
-    return (
-      <Badge bg="success" style={{ fontSize: "0.7rem" }}>
-        {rate.toFixed(1)}%
-      </Badge>
-    );
-  if (rate >= 70)
-    return (
-      <Badge bg="warning" text="dark" style={{ fontSize: "0.7rem" }}>
-        {rate.toFixed(1)}%
-      </Badge>
-    );
-  return (
-    <Badge bg="danger" style={{ fontSize: "0.7rem" }}>
-      {rate.toFixed(1)}%
-    </Badge>
-  );
-};
-
 const fmt = (n: number) =>
   n >= 1_000 ? `$${(n / 1_000).toFixed(1)}K` : `$${n.toFixed(0)}`;
+
+const nsmColor = (nsm: number) => {
+  if (nsm >= 80) return "#34d399";
+  if (nsm >= 70) return "#fbbf24";
+  return "#f87171";
+};
 
 const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
   const [showAll, setShowAll] = useState(false);
@@ -43,33 +23,36 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
     (acc, r) => {
       acc.ezcater += r.ezcater_orders;
       acc.matched += r.olo_matched;
-      acc.unmatched += r.olo_unmatched;
       acc.food += r.total_food_revenue;
       acc.due += r.total_caterer_due;
       return acc;
     },
-    { ezcater: 0, matched: 0, unmatched: 0, food: 0, due: 0 },
+    { ezcater: 0, matched: 0, food: 0, due: 0 },
   );
-  const overallRate = totals.ezcater
-    ? (totals.matched / totals.ezcater) * 100
-    : 0;
+
+  const overallNsm = totals.food > 0 ? (totals.due / totals.food) * 100 : 0;
 
   return (
-    <Card className="custom-card">
-      <Card.Header className="d-flex align-items-center justify-content-between">
-        <div>
-          <Card.Title as="h6" className="mb-0 fw-semibold">
-            <i className="ri-git-merge-line me-2 text-info" />
-            Order Validation — EzCater ↔ OLO ↔ PlumPOS
-          </Card.Title>
-          <div style={{ fontSize: "0.72rem", color: "#6e829f", marginTop: 2 }}>
-            {totals.matched}/{totals.ezcater} orders matched (
-            {overallRate.toFixed(1)}%) across {validation.length} locations
-          </div>
-        </div>
-        <div className="d-flex align-items-center gap-2">
-          {matchBadge(overallRate)}
-          <span style={{ fontSize: "0.7rem", color: "#6e829f" }}>overall</span>
+    <Card
+      className="custom-card"
+      style={{ border: "1px solid rgba(255,255,255,0.06)" }}
+    >
+      <Card.Header>
+        <Card.Title
+          as="h6"
+          className="mb-0 fw-semibold"
+          style={{ color: "#e8eaf0" }}
+        >
+          <i className="ri-git-merge-line me-2 text-info" />
+          Order Validation — EzCater ↔ OLO ↔ PlumPOS
+        </Card.Title>
+        <div style={{ fontSize: "0.72rem", color: "#6b7280", marginTop: 3 }}>
+          {totals.matched}/{totals.ezcater} orders synced to OLO · Net Sales
+          Margin:{" "}
+          <span style={{ color: nsmColor(overallNsm), fontWeight: 600 }}>
+            {overallNsm.toFixed(1)}%
+          </span>{" "}
+          across {validation.length} locations
         </div>
       </Card.Header>
 
@@ -79,109 +62,133 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
             <thead>
               <tr
                 style={{
-                  background: "rgba(255,255,255,0.03)",
-                  color: "#6e829f",
+                  background: "rgba(255,255,255,0.025)",
+                  color: "#6b7280",
                 }}
               >
-                <th className="px-3 py-2">Store</th>
-                <th className="px-3 py-2 text-end">EzCater</th>
-                <th className="px-3 py-2 text-end">OLO Match</th>
-                <th className="px-3 py-2 text-end">Unmatched</th>
-                <th className="px-3 py-2 text-center">Match Rate</th>
-                <th className="px-3 py-2 text-end">Food Rev</th>
-                <th className="px-3 py-2 text-end">Net Due</th>
+                <th className="px-3 py-2" style={{ fontWeight: 500 }}>
+                  Store
+                </th>
+                <th
+                  className="px-3 py-2 text-end"
+                  style={{ fontWeight: 500 }}
+                >
+                  EzCater
+                </th>
+                <th
+                  className="px-3 py-2 text-end"
+                  style={{ fontWeight: 500 }}
+                >
+                  OLO Synced
+                </th>
+                <th
+                  className="px-3 py-2 text-end"
+                  style={{ fontWeight: 500 }}
+                >
+                  Food Rev
+                </th>
+                <th
+                  className="px-3 py-2 text-end"
+                  style={{ fontWeight: 500 }}
+                >
+                  Net Due
+                </th>
+                <th
+                  className="px-3 py-2 text-end"
+                  style={{ fontWeight: 500 }}
+                  title="Net Sales Margin = Net Due ÷ Food Revenue"
+                >
+                  NSM
+                </th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, i) => (
-                <tr
-                  key={i}
-                  style={{
-                    borderBottom: "1px solid rgba(255,255,255,0.04)",
-                    background:
-                      i % 2 === 0 ? "transparent" : "rgba(255,255,255,0.01)",
-                  }}
-                >
-                  <td className="px-3 py-2" style={{ color: "#cdd5e0" }}>
-                    {r.store_name ?? r.store_number ?? "Unknown"}
-                  </td>
-                  <td
-                    className="px-3 py-2 text-end"
-                    style={{ color: "#6e829f" }}
-                  >
-                    {r.ezcater_orders}
-                  </td>
-                  <td
-                    className="px-3 py-2 text-end"
-                    style={{ color: "#10b981" }}
-                  >
-                    {r.olo_matched}
-                  </td>
-                  <td
-                    className="px-3 py-2 text-end"
+              {rows.map((r, i) => {
+                const nsm =
+                  r.total_food_revenue > 0
+                    ? (r.total_caterer_due / r.total_food_revenue) * 100
+                    : 0;
+                return (
+                  <tr
+                    key={i}
                     style={{
-                      color: r.olo_unmatched > 0 ? "#f59e0b" : "#6e829f",
+                      borderBottom: "1px solid rgba(255,255,255,0.035)",
+                      background:
+                        i % 2 === 0
+                          ? "transparent"
+                          : "rgba(255,255,255,0.008)",
                     }}
                   >
-                    {r.olo_unmatched > 0 ? r.olo_unmatched : "—"}
-                  </td>
-                  <td className="px-3 py-2 text-center">
-                    {matchBadge(r.match_rate ?? 0)}
-                  </td>
-                  <td
-                    className="px-3 py-2 text-end"
-                    style={{ color: "#cdd5e0" }}
-                  >
-                    {fmt(r.total_food_revenue)}
-                  </td>
-                  <td
-                    className="px-3 py-2 text-end"
-                    style={{ color: "#34d399" }}
-                  >
-                    {fmt(r.total_caterer_due)}
-                  </td>
-                </tr>
-              ))}
+                    <td className="px-3 py-2" style={{ color: "#e8eaf0" }}>
+                      {r.store_name ?? r.store_number ?? "Unknown"}
+                    </td>
+                    <td
+                      className="px-3 py-2 text-end"
+                      style={{ color: "#9ca3af" }}
+                    >
+                      {r.ezcater_orders}
+                    </td>
+                    <td
+                      className="px-3 py-2 text-end"
+                      style={{ color: "#34d399" }}
+                    >
+                      {r.olo_matched}
+                    </td>
+                    <td
+                      className="px-3 py-2 text-end"
+                      style={{ color: "#e8eaf0" }}
+                    >
+                      {fmt(r.total_food_revenue)}
+                    </td>
+                    <td
+                      className="px-3 py-2 text-end"
+                      style={{ color: "#34d399" }}
+                    >
+                      {fmt(r.total_caterer_due)}
+                    </td>
+                    <td className="px-3 py-2 text-end">
+                      <span
+                        style={{
+                          fontWeight: 600,
+                          color: nsmColor(nsm),
+                          fontSize: "0.76rem",
+                        }}
+                      >
+                        {nsm.toFixed(1)}%
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
 
               {/* Totals row */}
               <tr
                 style={{
-                  background: "rgba(99,102,241,0.06)",
-                  borderTop: "1px solid rgba(99,102,241,0.2)",
+                  background: "rgba(99,102,241,0.05)",
+                  borderTop: "1px solid rgba(99,102,241,0.18)",
                 }}
               >
                 <td
                   className="px-3 py-2 fw-semibold"
-                  style={{ color: "#cdd5e0" }}
+                  style={{ color: "#e8eaf0" }}
                 >
                   All Stores
                 </td>
                 <td
                   className="px-3 py-2 text-end fw-semibold"
-                  style={{ color: "#6e829f" }}
+                  style={{ color: "#9ca3af" }}
                 >
                   {totals.ezcater}
                 </td>
                 <td
                   className="px-3 py-2 text-end fw-semibold"
-                  style={{ color: "#10b981" }}
+                  style={{ color: "#34d399" }}
                 >
                   {totals.matched}
                 </td>
                 <td
                   className="px-3 py-2 text-end fw-semibold"
-                  style={{
-                    color: totals.unmatched > 0 ? "#f59e0b" : "#6e829f",
-                  }}
-                >
-                  {totals.unmatched > 0 ? totals.unmatched : "—"}
-                </td>
-                <td className="px-3 py-2 text-center">
-                  {matchBadge(overallRate)}
-                </td>
-                <td
-                  className="px-3 py-2 text-end fw-semibold"
-                  style={{ color: "#cdd5e0" }}
+                  style={{ color: "#e8eaf0" }}
                 >
                   {fmt(totals.food)}
                 </td>
@@ -190,6 +197,17 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                   style={{ color: "#34d399" }}
                 >
                   {fmt(totals.due)}
+                </td>
+                <td className="px-3 py-2 text-end">
+                  <span
+                    style={{
+                      fontWeight: 700,
+                      color: nsmColor(overallNsm),
+                      fontSize: "0.76rem",
+                    }}
+                  >
+                    {overallNsm.toFixed(1)}%
+                  </span>
                 </td>
               </tr>
             </tbody>
@@ -204,7 +222,7 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                 background: "none",
                 border: "none",
                 color: "#6366f1",
-                fontSize: "0.75rem",
+                fontSize: "0.74rem",
                 cursor: "pointer",
               }}
             >

@@ -1,11 +1,3 @@
-/**
- * CateringFeeBreakdown
- *
- * Horizontal bar chart showing EzCater fee composition:
- * commission, delivery, payment txn fee, misc fees, rewards, marketplace tax.
- *
- * Uses ApexCharts (already in the project).
- */
 import React from "react";
 import dynamic from "next/dynamic";
 import { Card } from "react-bootstrap";
@@ -29,16 +21,19 @@ const FEE_COLORS: Record<string, string> = {
   "External Integration Fee": "#6366f1",
   "Misc Fees": "#ec4899",
   Rewards: "#10b981",
-  "Marketplace Fees Tax": "#6e829f",
+  "Marketplace Fees Tax": "#6b7280",
 };
 
 const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
   if (!fees.length) {
     return (
-      <Card className="custom-card">
+      <Card
+        className="custom-card"
+        style={{ border: "1px solid rgba(255,255,255,0.06)" }}
+      >
         <Card.Body
-          className="p-3 text-center text-muted"
-          style={{ fontSize: "0.8rem" }}
+          className="p-3 text-center"
+          style={{ fontSize: "0.8rem", color: "#6b7280" }}
         >
           No fee data available
         </Card.Body>
@@ -49,17 +44,16 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
   const sorted = [...fees].sort((a, b) => b.total_amount - a.total_amount);
   const labels = sorted.map((f) => f.fee_type);
   const amounts = sorted.map((f) => parseFloat(f.total_amount.toFixed(2)));
-  const colors = sorted.map((f) => FEE_COLORS[f.fee_type] ?? "#6e829f");
+  const colors = sorted.map((f) => FEE_COLORS[f.fee_type] ?? "#6b7280");
   const totalFees = amounts.reduce((s, v) => s + v, 0);
   const orderCount = sorted.reduce(
     (max, row) => Math.max(max, row.order_count),
     0,
   );
-  const orderWord = orderCount === 1 ? "order" : "orders";
-  const breakdownScope = scopeLabel ?? "this scope";
+  const breakdownScope = scopeLabel ?? "this period";
   const breakdownSummary =
     orderCount > 0
-      ? `Over ${orderCount.toLocaleString("en-US")} ${orderWord} for ${breakdownScope}, this is the average breakdown.`
+      ? `${orderCount.toLocaleString("en-US")} orders · avg fee breakdown per order`
       : `No completed orders for ${breakdownScope} yet.`;
 
   const chartOptions: ApexCharts.ApexOptions = {
@@ -67,13 +61,14 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
       type: "bar",
       background: "transparent",
       toolbar: { show: false },
-      animations: { enabled: true, speed: 600 },
+      animations: { enabled: true, speed: 700, easing: "easeinout" },
     },
     plotOptions: {
       bar: {
-        borderRadius: 4,
+        borderRadius: 5,
+        borderRadiusApplication: "end",
         horizontal: true,
-        barHeight: "55%",
+        barHeight: "62%",
         distributed: true,
       },
     },
@@ -81,50 +76,47 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
     xaxis: {
       categories: labels,
       labels: {
-        style: { colors: "#6e829f", fontSize: "11px" },
+        style: { colors: "#6b7280", fontSize: "10px" },
         formatter: (v: string) => {
           const n = Number(v);
-          return n >= 1000 ? `$${(n / 1000).toFixed(0)}K` : `$${n.toFixed(0)}`;
+          return n >= 1000
+            ? `$${(n / 1000).toFixed(0)}K`
+            : `$${n.toFixed(0)}`;
         },
       },
       axisBorder: { show: false },
       axisTicks: { show: false },
     },
     yaxis: {
-      labels: { style: { colors: "#cdd5e0", fontSize: "11px" } },
+      labels: {
+        style: { colors: "#e8eaf0", fontSize: "11px" },
+        maxWidth: 160,
+      },
     },
     grid: {
       borderColor: "rgba(255,255,255,0.04)",
       strokeDashArray: 4,
       xaxis: { lines: { show: true } },
       yaxis: { lines: { show: false } },
+      padding: { left: 0, right: 16 },
     },
     tooltip: {
       theme: "dark",
-      y: {
-        formatter: (v: number) =>
-          `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-      },
       custom: ({
-        seriesIndex,
         dataPointIndex,
-        w,
       }: {
         seriesIndex: number;
         dataPointIndex: number;
-        w: {
-          globals: { initialSeries: { data: number[] }[] };
-          config: { xaxis: { categories: string[] } };
-        };
+        w: unknown;
       }) => {
         const fee = sorted[dataPointIndex];
         if (!fee) return "";
         return `
-          <div style="background:#1e1e22;border:1px solid rgba(255,255,255,0.1);padding:10px 14px;border-radius:8px;font-size:12px">
-            <div style="color:#cdd5e0;font-weight:600;margin-bottom:4px">${fee.fee_type}</div>
-            <div style="color:#6e829f">Total: <span style="color:#cdd5e0">$${fee.total_amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span></div>
-            <div style="color:#6e829f">% of food: <span style="color:#f59e0b">${fee.pct_of_food.toFixed(2)}%</span></div>
-            <div style="color:#6e829f">Avg/order: <span style="color:#cdd5e0">$${fee.avg_per_order.toFixed(2)}</span></div>
+          <div style="background:#16161c;border:1px solid rgba(255,255,255,0.08);padding:10px 14px;border-radius:8px;font-size:12px;box-shadow:0 4px 20px rgba(0,0,0,0.5)">
+            <div style="color:#e8eaf0;font-weight:600;margin-bottom:6px">${fee.fee_type}</div>
+            <div style="color:#6b7280">Total: <span style="color:#e8eaf0">$${fee.total_amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span></div>
+            <div style="color:#6b7280">% of food rev: <span style="color:#fbbf24">${fee.pct_of_food.toFixed(2)}%</span></div>
+            <div style="color:#6b7280">Avg/order: <span style="color:#e8eaf0">$${fee.avg_per_order.toFixed(2)}</span></div>
           </div>
         `;
       },
@@ -132,28 +124,39 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
     legend: { show: false },
     dataLabels: {
       enabled: true,
-      style: { colors: ["#cdd5e0"], fontSize: "10px" },
+      style: { colors: ["rgba(255,255,255,0.7)"], fontSize: "10px", fontWeight: "500" },
       formatter: (v: number) => `${((v / totalFees) * 100).toFixed(1)}%`,
+      offsetX: -4,
+    },
+    states: {
+      hover: { filter: { type: "lighten", value: 0.08 } },
     },
   };
 
   return (
-    <Card className="custom-card">
+    <Card
+      className="custom-card"
+      style={{ border: "1px solid rgba(255,255,255,0.06)" }}
+    >
       <Card.Header>
-        <Card.Title as="h6" className="mb-0 fw-semibold">
+        <Card.Title
+          as="h6"
+          className="mb-0 fw-semibold"
+          style={{ color: "#e8eaf0" }}
+        >
           <i className="ri-pie-chart-2-line me-2 text-danger" />
-          EzCater Fee Composition
+          Breakdown of EzCater Fees
         </Card.Title>
-        <div style={{ fontSize: "0.72rem", color: "#6e829f", marginTop: 2 }}>
+        <div style={{ fontSize: "0.71rem", color: "#6b7280", marginTop: 3 }}>
           {breakdownSummary}
         </div>
       </Card.Header>
       <Card.Body className="p-3">
         <SpkApexcharts
           chartOptions={chartOptions}
-          chartSeries={[{ name: "Fee Amount", data: amounts }]}
+          chartSeries={[{ name: "Fee Amount ($)", data: amounts }]}
           type="bar"
-          height={220}
+          height={230}
         />
       </Card.Body>
     </Card>

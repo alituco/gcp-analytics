@@ -59,6 +59,12 @@ export interface RustyCateringFlowTotals {
   ezcater_order_count: number;
   olo_order_count: number;
   matched_order_count: number;
+  matched_olo_subtotal: number;
+  matched_olo_tax: number;
+  matched_olo_tip: number;
+  matched_olo_delivery_fee: number;
+  matched_olo_total: number;
+  matched_olo_order_count: number;
 }
 
 export interface RustyCateringValidationRow {
@@ -442,6 +448,19 @@ olo_totals AS (
     COALESCE(SUM(olo.total), 0)::numeric AS olo_total,
     COUNT(*)::int AS olo_order_count
   FROM olo
+),
+matched_olo_totals AS (
+  SELECT
+    COALESCE(SUM(o.subtotal), 0)::numeric AS matched_olo_subtotal,
+    COALESCE(SUM(o.tax), 0)::numeric AS matched_olo_tax,
+    COALESCE(SUM(o.tip), 0)::numeric AS matched_olo_tip,
+    COALESCE(SUM(o.delivery_fee), 0)::numeric AS matched_olo_delivery_fee,
+    COALESCE(SUM(o.total), 0)::numeric AS matched_olo_total,
+    COUNT(*)::int AS matched_olo_order_count
+  FROM olo o
+  WHERE EXISTS (
+    SELECT 1 FROM ez e WHERE btrim(e.order_number) = btrim(o.ezcater_order_ref)
+  )
 )
 SELECT
   ez_totals.ezcater_food_total,
@@ -459,8 +478,14 @@ SELECT
   olo_totals.olo_total,
   ez_totals.ezcater_order_count,
   olo_totals.olo_order_count,
-  matched.matched_order_count
-FROM ez_totals, olo_totals, matched
+  matched.matched_order_count,
+  matched_olo_totals.matched_olo_subtotal,
+  matched_olo_totals.matched_olo_tax,
+  matched_olo_totals.matched_olo_tip,
+  matched_olo_totals.matched_olo_delivery_fee,
+  matched_olo_totals.matched_olo_total,
+  matched_olo_totals.matched_olo_order_count
+FROM ez_totals, olo_totals, matched, matched_olo_totals
   `.trim();
 
   const { rows } = await pool.query(sql, [
@@ -495,6 +520,12 @@ FROM ez_totals, olo_totals, matched
     ezcater_order_count: toInteger(row.ezcater_order_count),
     olo_order_count: toInteger(row.olo_order_count),
     matched_order_count: toInteger(row.matched_order_count),
+    matched_olo_subtotal: round2(toFiniteNumber(row.matched_olo_subtotal)),
+    matched_olo_tax: round2(toFiniteNumber(row.matched_olo_tax)),
+    matched_olo_tip: round2(toFiniteNumber(row.matched_olo_tip)),
+    matched_olo_delivery_fee: round2(toFiniteNumber(row.matched_olo_delivery_fee)),
+    matched_olo_total: round2(toFiniteNumber(row.matched_olo_total)),
+    matched_olo_order_count: toInteger(row.matched_olo_order_count),
   };
 }
 

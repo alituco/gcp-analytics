@@ -48,7 +48,7 @@ const categoryColor: Record<CustomerCategory, string> = {
   repeat: "#10b981",
   vip: "#8b5cf6",
   churn_risk: "#ef4444",
-  dormant: "#6e829f",
+  dormant: "#6b7280",
 };
 
 const categoryLabel: Record<CustomerCategory, string> = {
@@ -90,7 +90,7 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
       return (
         <i
           className="ri-arrow-up-down-line ms-1"
-          style={{ color: "#6e829f", fontSize: "0.65rem" }}
+          style={{ color: "#6b7280", fontSize: "0.65rem" }}
         />
       );
     return sortDir === "desc" ? (
@@ -133,7 +133,7 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
           >
             <tr
               style={{
-                color: "#6e829f",
+                color: "#6b7280",
                 borderColor: "rgba(255,255,255,0.06)",
               }}
             >
@@ -181,13 +181,24 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
             {sorted.map((c) => (
               <tr key={c.id} style={{ borderColor: "rgba(255,255,255,0.04)" }}>
                 <td className="ps-3 py-2 border-0">
-                  <div style={{ color: "#cdd5e0", fontWeight: 500 }}>
+                  <div style={{ color: "#e8eaf0", fontWeight: 500 }}>
                     {c.name}
                   </div>
-                  <div style={{ color: "#6e829f", fontSize: "0.68rem" }}>
-                    {c.type === "corporate" ? "🏢" : "👤"}{" "}
-                    {c.distanceMiles.toFixed(1)} mi
-                  </div>
+                  {c.type === "corporate" && c.companyName ? (
+                    <div
+                      style={{
+                        fontSize: "0.68rem",
+                        color: "#6366f1",
+                        marginTop: 1,
+                      }}
+                    >
+                      🏢 {c.companyName}
+                    </div>
+                  ) : (
+                    <div style={{ color: "#6b7280", fontSize: "0.68rem" }}>
+                      {c.type === "corporate" ? "🏢 Corporate" : "👤 Individual"}
+                    </div>
+                  )}
                 </td>
                 <td className="py-2 border-0">
                   <span
@@ -205,13 +216,13 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
                 </td>
                 <td
                   className="text-end py-2 border-0"
-                  style={{ color: "#cdd5e0" }}
+                  style={{ color: "#e8eaf0" }}
                 >
                   ${c.ltv.toLocaleString()}
                 </td>
                 <td
                   className="text-end py-2 border-0"
-                  style={{ color: "#6e829f" }}
+                  style={{ color: "#6b7280" }}
                 >
                   {c.totalOrders}
                 </td>
@@ -229,7 +240,7 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
                           ? "#ef4444"
                           : c.daysSinceLastOrder >= 45
                             ? "#f59e0b"
-                            : "#cdd5e0",
+                            : "#e8eaf0",
                     }}
                   >
                     {c.daysSinceLastOrder}d ago
