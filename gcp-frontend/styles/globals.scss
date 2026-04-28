@@ -2728,7 +2728,7 @@ html[data-theme-variant="robinhood"] .page {
   border-radius: 10px;
   height: 78px;
   margin-top: 0.14rem;
-  overflow: hidden;
+  overflow: visible;
   position: relative;
 }
 
@@ -2791,20 +2791,12 @@ html[data-theme-variant="robinhood"] .page {
 }
 
 .franchisee-scorecard-v2__benchmark-midline {
-  background: rgba(151, 169, 194, 0.12);
-  bottom: 10px;
-  left: 50%;
-  margin-left: -1px;
-  position: absolute;
-  top: 10px;
-  width: 2px;
-  z-index: 1;
+  display: none;
 }
 
 .franchisee-scorecard-v2__benchmark-track--compact
   .franchisee-scorecard-v2__benchmark-midline {
-  bottom: 6px;
-  top: 6px;
+  display: none;
 }
 
 .franchisee-scorecard-v2__benchmark-median {
