@@ -49,9 +49,9 @@ export function useCateringDashboard(
         await Promise.all([
           fetchCateringCustomers(timeRange, customerType),
           fetchCateringKpis(timeRange),
-          fetchCateringFees(),
-          fetchCateringFlow(),
-          fetchCateringValidation(),
+          fetchCateringFees({ timeRange }),
+          fetchCateringFlow(timeRange),
+          fetchCateringValidation(timeRange),
         ]);
 
       setState({

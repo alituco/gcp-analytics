@@ -112,10 +112,14 @@ export async function fetchCateringKpis(
 export async function fetchCateringFees(input?: {
   storeIds?: Array<number | string>;
   asOf?: string;
+  timeRange?: string;
 }): Promise<BackendFeeRow[]> {
   const params = new URLSearchParams();
   if (input?.asOf) {
     params.set("asOf", input.asOf);
+  }
+  if (input?.timeRange) {
+    params.set("timeRange", input.timeRange);
   }
 
   const scopedStoreIds = [...new Set(input?.storeIds ?? [])]
@@ -132,18 +136,20 @@ export async function fetchCateringFees(input?: {
   return data.fees;
 }
 
-export async function fetchCateringFlow(): Promise<BackendFlowTotals> {
+export async function fetchCateringFlow(timeRange?: string): Promise<BackendFlowTotals> {
+  const qs = timeRange ? `?timeRange=${timeRange}` : "";
   const data = await apiGet<{ flow: BackendFlowTotals }>(
-    "/api/rusty/catering/flow",
+    `/api/rusty/catering/flow${qs}`,
   );
   return data.flow;
 }
 
-export async function fetchCateringValidation(): Promise<
+export async function fetchCateringValidation(timeRange?: string): Promise<
   BackendValidationRow[]
 > {
+  const qs = timeRange ? `?timeRange=${timeRange}` : "";
   const data = await apiGet<{ validation: BackendValidationRow[] }>(
-    "/api/rusty/catering/validation",
+    `/api/rusty/catering/validation${qs}`,
   );
   return data.validation;
 }
