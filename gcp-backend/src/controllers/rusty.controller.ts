@@ -1042,6 +1042,7 @@ export async function getCateringFees(req: Request, res: Response) {
         detail: "asOf must be YYYY-MM-DD",
       });
     }
+    const timeRange = parseCateringTimeRange(req.query.timeRange) ?? "3M";
 
     const scoped = await resolveRustyScopedStoreIds(
       req,
@@ -1053,6 +1054,7 @@ export async function getCateringFees(req: Request, res: Response) {
     const fees = await getRustyCateringFees({
       storeIds: scoped.storeIds,
       asOf,
+      timeRange,
     });
     return res.json({ asOf, fees });
   } catch (err) {
@@ -1074,12 +1076,14 @@ export async function getCateringFlow(req: Request, res: Response) {
       });
     }
 
+    const timeRange = parseCateringTimeRange(req.query.timeRange) ?? "3M";
     const scoped = await resolveRustyScopedStoreIds(req, res);
     if (!scoped) return;
 
     const flow = await getRustyCateringFlow({
       storeIds: scoped.storeIds,
       asOf,
+      timeRange,
     });
     return res.json({ asOf, flow });
   } catch (err) {
@@ -1101,12 +1105,14 @@ export async function getCateringValidation(req: Request, res: Response) {
       });
     }
 
+    const timeRange = parseCateringTimeRange(req.query.timeRange) ?? "3M";
     const scoped = await resolveRustyScopedStoreIds(req, res);
     if (!scoped) return;
 
     const validation = await getRustyCateringValidation({
       storeIds: scoped.storeIds,
       asOf,
+      timeRange,
     });
     return res.json({ asOf, validation });
   } catch (err) {
