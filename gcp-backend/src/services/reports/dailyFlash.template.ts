@@ -5,7 +5,7 @@
  *   Section 1: Corporate / Franchise / Total summary
  *   Section 2: Per-store detail (one row per store)
  *
- * Columns: Mon–Sun (sales + %vsLY) | WTD + %vsLY | PTD + %vsLY | QTD + %vsLY | YTD + %vsLY
+ * Columns: Mon–Sun (metric + %vsLY) | WTD + %vsLY | PTD + %vsLY | QTD + %vsLY | YTD + %vsLY
  */
 import PDFDocument from "pdfkit";
 import type {
@@ -14,6 +14,13 @@ import type {
   DaySales,
   StoreFlashRow,
 } from "../../models/report.types";
+
+export type DailyFlashPdfValueFormat = "currency" | "integer";
+
+export type DailyFlashPdfOptions = {
+  title?: string;
+  valueFormat?: DailyFlashPdfValueFormat;
+};
 
 // ── layout constants ────────────────────────────────────────────────────────
 
@@ -59,6 +66,7 @@ const NEGATIVE_COLOR = "#dc2626"; // red
 
 export function generateDailyFlashPdf(
   data: DailyFlashReportData,
+  options: DailyFlashPdfOptions = {},
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
@@ -73,15 +81,21 @@ export function generateDailyFlashPdf(
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
 
-    drawReport(doc, data);
+    drawReport(doc, data, options);
     doc.end();
   });
 }
 
 // ── drawing logic ───────────────────────────────────────────────────────────
 
-function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
+function drawReport(
+  doc: PDFKit.PDFDocument,
+  data: DailyFlashReportData,
+  options: DailyFlashPdfOptions,
+) {
   let y = MARGIN;
+  const title = options.title ?? "Rusty Taco Daily Sales Report";
+  const valueFormat = options.valueFormat ?? "currency";
   const obligationRows = data.obligationRows ?? [];
   const hasObligationRows = obligationRows.length > 0;
   const obligationReserve = hasObligationRows
@@ -93,7 +107,7 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
     .font("Helvetica-Bold")
     .fontSize(FONT_SIZE_TITLE)
     .fillColor("#1a365d")
-    .text(`Rusty Taco — Daily Sales Flash`, MARGIN, y, {
+    .text(title, MARGIN, y, {
       width: USABLE_W,
       align: "center",
     });
@@ -120,7 +134,7 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
           ? TOTAL_BG
           : undefined;
     const bold = row.label === "Total";
-    y = drawSummaryRow(doc, row.label, row, y, bg, bold);
+    y = drawSummaryRow(doc, row.label, row, y, valueFormat, bg, bold);
   }
 
   y += 8;
@@ -136,7 +150,7 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
           ? TOTAL_BG
           : undefined;
     const bold = row.label === "Total";
-    y = drawSummaryRow(doc, row.label, row, y, bg, bold);
+    y = drawSummaryRow(doc, row.label, row, y, valueFormat, bg, bold);
   }
 
   y += 8;
@@ -172,7 +186,7 @@ function drawReport(doc: PDFKit.PDFDocument, data: DailyFlashReportData) {
 
       const store = rows[i];
       const bg = i % 2 === 1 ? ALT_ROW_BG : undefined;
-      y = drawStoreRow(doc, store, y, bg);
+      y = drawStoreRow(doc, store, y, valueFormat, bg);
     }
   };
 
@@ -307,6 +321,7 @@ function drawMetricCells(
   row: RowData,
   xStart: number,
   textY: number,
+  valueFormat: DailyFlashPdfValueFormat,
 ): void {
   let x = xStart;
 
@@ -316,12 +331,14 @@ function drawMetricCells(
       // Future day — blank
       x += DAY_PAIR_W;
     } else {
-      // Sales value
-      doc.fillColor("#1a1a1a").text(fmtDollar(cell.sales), x + 1, textY, {
-        width: DAY_SALES_W - 2,
-        align: "right",
-        lineBreak: false,
-      });
+      // Metric value
+      doc
+        .fillColor("#1a1a1a")
+        .text(fmtValue(cell.sales, valueFormat), x + 1, textY, {
+          width: DAY_SALES_W - 2,
+          align: "right",
+          lineBreak: false,
+        });
       x += DAY_SALES_W;
 
       // % vs LY
@@ -336,11 +353,13 @@ function drawMetricCells(
 
   // Period columns
   for (const cell of [row.wtd, row.ptd, row.qtd, row.ytd]) {
-    doc.fillColor("#1a1a1a").text(fmtDollar(cell.sales), x + 1, textY, {
-      width: PERIOD_SALES_W - 2,
-      align: "right",
-      lineBreak: false,
-    });
+    doc
+      .fillColor("#1a1a1a")
+      .text(fmtValue(cell.sales, valueFormat), x + 1, textY, {
+        width: PERIOD_SALES_W - 2,
+        align: "right",
+        lineBreak: false,
+      });
     x += PERIOD_SALES_W;
 
     doc.fillColor(pctColor(cell.vsLY)).text(fmtPct(cell.vsLY), x + 1, textY, {
@@ -357,6 +376,7 @@ function drawSummaryRow(
   label: string,
   row: RowData,
   y: number,
+  valueFormat: DailyFlashPdfValueFormat,
   bgColor?: string,
   bold?: boolean,
 ): number {
@@ -379,7 +399,7 @@ function drawSummaryRow(
   });
   x += LEFT_COLS_W;
 
-  drawMetricCells(doc, row, x, textY);
+  drawMetricCells(doc, row, x, textY, valueFormat);
 
   return y + DATA_ROW_H;
 }
@@ -388,6 +408,7 @@ function drawStoreRow(
   doc: PDFKit.PDFDocument,
   store: StoreFlashRow,
   y: number,
+  valueFormat: DailyFlashPdfValueFormat,
   bgColor?: string,
 ): number {
   if (bgColor) {
@@ -433,7 +454,7 @@ function drawStoreRow(
   });
   x += STORE_NAME_COL_W;
 
-  drawMetricCells(doc, store, x, textY);
+  drawMetricCells(doc, store, x, textY, valueFormat);
   return y + DATA_ROW_H;
 }
 
@@ -542,6 +563,15 @@ function fmtDollar(v: number): string {
       maximumFractionDigits: 0,
     })
   );
+}
+
+function fmtInteger(v: number): string {
+  if (v === 0) return "—";
+  return Math.round(v).toLocaleString("en-US");
+}
+
+function fmtValue(v: number, valueFormat: DailyFlashPdfValueFormat): string {
+  return valueFormat === "integer" ? fmtInteger(v) : fmtDollar(v);
 }
 
 function pctColor(v: number | null): string {

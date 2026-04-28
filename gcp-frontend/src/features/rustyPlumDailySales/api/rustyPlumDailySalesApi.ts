@@ -79,7 +79,43 @@ export async function downloadRustyPlumDailyFlashPdf(opts: {
   a.href = blobUrl;
   a.download = resolveDownloadFilename(
     res.headers.get("content-disposition"),
-    `Rusty_Taco_Daily_Flash_Plumbased_${opts.asOf}.pdf`,
+    `Rusty_Taco_Daily_Sales_Report_${opts.asOf}.pdf`,
+  );
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(blobUrl);
+}
+
+export async function downloadRustyPlumDailyTrafficPdf(opts: {
+  asOf: string;
+  storeIds?: number[];
+}): Promise<void> {
+  const path = "/api/rusty/plum/daily-traffic-pdf";
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      asOf: opts.asOf,
+      storeIds: opts.storeIds,
+    }),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`POST ${path} → ${res.status}: ${text || res.statusText}`);
+  }
+
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = resolveDownloadFilename(
+    res.headers.get("content-disposition"),
+    `Rusty_Taco_Daily_Traffic_Report_${opts.asOf}.pdf`,
   );
   document.body.appendChild(a);
   a.click();

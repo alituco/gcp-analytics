@@ -111,6 +111,7 @@ function toSettingsBody(
 export default function RustyPlumDailySalesDashboard() {
   const {
     loading,
+    trafficPdfLoading,
     pdfLoading,
     manualSendLoading,
     runsLoading,
@@ -120,6 +121,7 @@ export default function RustyPlumDailySalesDashboard() {
     busiDate,
     setBusiDate,
     runReport,
+    downloadTrafficPdf,
     downloadPdf,
     sendManual,
     loadRuns,
@@ -419,6 +421,15 @@ export default function RustyPlumDailySalesDashboard() {
     await downloadPdf(effectiveStoreIds);
   }, [downloadPdf, effectiveStoreIds, setError]);
 
+  const runTrafficPdfWithFilters = useCallback(async () => {
+    if (effectiveStoreIds.length === 0) {
+      setError("Store filter resolves to zero stores. Update your settings.");
+      return;
+    }
+    setManualSendMessage(null);
+    await downloadTrafficPdf(effectiveStoreIds);
+  }, [downloadTrafficPdf, effectiveStoreIds, setError]);
+
   const handleManualSend = useCallback(async () => {
     if (effectiveStoreIds.length === 0) {
       setError("Store filter resolves to zero stores. Update your settings.");
@@ -428,8 +439,11 @@ export default function RustyPlumDailySalesDashboard() {
     try {
       const payload = await sendManual(effectiveStoreIds);
       const recipientCount = payload.recipients.length;
+      const attachmentCount = payload.filenames?.length ?? 2;
       setManualSendMessage(
-        `Email sent to ${recipientCount} recipient${
+        `Email sent with ${attachmentCount} PDF${
+          attachmentCount === 1 ? "" : "s"
+        } to ${recipientCount} recipient${
           recipientCount === 1 ? "" : "s"
         }. Run ID: ${payload.runId}`,
       );
@@ -915,7 +929,7 @@ export default function RustyPlumDailySalesDashboard() {
                 type="date"
                 value={busiDate}
                 onChange={(e) => setBusiDate(e.target.value)}
-                disabled={loading}
+                disabled={loading || trafficPdfLoading}
               />
             </Form.Group>
 
@@ -923,6 +937,7 @@ export default function RustyPlumDailySalesDashboard() {
               variant="primary"
               disabled={
                 loading ||
+                trafficPdfLoading ||
                 pdfLoading ||
                 manualSendLoading ||
                 storesLoading ||
@@ -944,6 +959,7 @@ export default function RustyPlumDailySalesDashboard() {
               variant="success"
               disabled={
                 loading ||
+                trafficPdfLoading ||
                 pdfLoading ||
                 manualSendLoading ||
                 storesLoading ||
@@ -957,7 +973,29 @@ export default function RustyPlumDailySalesDashboard() {
                   Generating PDF...
                 </>
               ) : (
-                "Generate Plum Hybrid Daily Flash PDF"
+                "Generate Rusty Taco Daily Sales Report PDF"
+              )}
+            </Button>
+
+            <Button
+              variant="outline-info"
+              disabled={
+                loading ||
+                trafficPdfLoading ||
+                pdfLoading ||
+                manualSendLoading ||
+                storesLoading ||
+                settingsLoading
+              }
+              onClick={runTrafficPdfWithFilters}
+            >
+              {trafficPdfLoading ? (
+                <>
+                  <Spinner animation="border" size="sm" className="me-2" />
+                  Generating PDF...
+                </>
+              ) : (
+                "Generate Rusty Taco Daily Traffic Report PDF"
               )}
             </Button>
 
@@ -965,6 +1003,7 @@ export default function RustyPlumDailySalesDashboard() {
               variant="outline-primary"
               disabled={
                 loading ||
+                trafficPdfLoading ||
                 pdfLoading ||
                 manualSendLoading ||
                 storesLoading ||

@@ -49,7 +49,10 @@ import {
   type ScorecardPeriod,
 } from "../services/rusty/rustyFranchiseeScorecard.service";
 import { generateDailyFlashPdf } from "../services/reports/dailyFlash.template";
-import { buildRustyPlumHybridDailyFlashData } from "../services/reports/rustyPlumDailyFlashHybrid.service";
+import {
+  buildRustyPlumHybridDailyFlashData,
+  buildRustyPlumHybridDailyTrafficFlashData,
+} from "../services/reports/rustyPlumDailyFlashHybrid.service";
 import {
   getPlumDailyLaborForDates,
   getPlumDailySalesForDates,
@@ -1042,6 +1045,7 @@ export async function getCateringFees(req: Request, res: Response) {
         detail: "asOf must be YYYY-MM-DD",
       });
     }
+    const timeRange = parseCateringTimeRange(req.query.timeRange) ?? "3M";
 
     const scoped = await resolveRustyScopedStoreIds(
       req,
@@ -1053,6 +1057,7 @@ export async function getCateringFees(req: Request, res: Response) {
     const fees = await getRustyCateringFees({
       storeIds: scoped.storeIds,
       asOf,
+      timeRange,
     });
     return res.json({ asOf, fees });
   } catch (err) {
@@ -1074,12 +1079,14 @@ export async function getCateringFlow(req: Request, res: Response) {
       });
     }
 
+    const timeRange = parseCateringTimeRange(req.query.timeRange) ?? "3M";
     const scoped = await resolveRustyScopedStoreIds(req, res);
     if (!scoped) return;
 
     const flow = await getRustyCateringFlow({
       storeIds: scoped.storeIds,
       asOf,
+      timeRange,
     });
     return res.json({ asOf, flow });
   } catch (err) {
@@ -1101,12 +1108,14 @@ export async function getCateringValidation(req: Request, res: Response) {
       });
     }
 
+    const timeRange = parseCateringTimeRange(req.query.timeRange) ?? "3M";
     const scoped = await resolveRustyScopedStoreIds(req, res);
     if (!scoped) return;
 
     const validation = await getRustyCateringValidation({
       storeIds: scoped.storeIds,
       asOf,
+      timeRange,
     });
     return res.json({ asOf, validation });
   } catch (err) {
@@ -1808,7 +1817,7 @@ export async function getPlumLaborTrend(req: Request, res: Response) {
 /**
  * POST /rusty/plum/daily-flash-pdf
  *
- * Generates a Plum-only Daily Flash PDF (all metrics sourced from
+ * Generates a Plum-only Daily Sales Report PDF (all metrics sourced from
  * plum_daily_store_sales).
  */
 export async function runPlumDailyFlashPdf(req: Request, res: Response) {
@@ -1868,7 +1877,84 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
       scoped.storeIds,
     );
     const pdfBuffer = await generateDailyFlashPdf(data);
-    const filename = `Rusty_Taco_Daily_Flash_Plumbased_${asOf}.pdf`;
+    const filename = `Rusty_Taco_Daily_Sales_Report_${asOf}.pdf`;
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Length", pdfBuffer.length);
+    return res.send(pdfBuffer);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(502).json({ error: "report_generation_failed", detail });
+  }
+}
+
+/**
+ * POST /rusty/plum/daily-traffic-pdf
+ *
+ * Generates a Plum-only Daily Traffic Report PDF using
+ * plum_daily_store_sales.trans_count.
+ */
+export async function runPlumDailyTrafficPdf(req: Request, res: Response) {
+  const body = (req.body || {}) as {
+    asOf?: unknown;
+    busi_date?: unknown;
+    storeIds?: unknown;
+  };
+  const rawDate =
+    typeof body.asOf === "string" && body.asOf.trim()
+      ? body.asOf.trim()
+      : typeof body.busi_date === "string"
+        ? body.busi_date.trim()
+        : "";
+  if (!rawDate) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "asOf is required (YYYY-MM-DD)",
+    });
+  }
+
+  const asOf = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    ? rawDate
+    : /^\d{2}\/\d{2}\/\d{4}$/.test(rawDate)
+      ? `${rawDate.slice(6, 10)}-${rawDate.slice(0, 2)}-${rawDate.slice(3, 5)}`
+      : "";
+  if (!asOf || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "invalid asOf format (use YYYY-MM-DD)",
+    });
+  }
+
+  const storeIds = parseStoreIdsFromBody(body.storeIds);
+  if (storeIds === null) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds must be an array of positive integers",
+    });
+  }
+  if (body.storeIds !== undefined && storeIds && storeIds.length === 0) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds resolved to empty selection",
+    });
+  }
+  const scoped = await resolveRustyPlumAdminScope(
+    req,
+    res,
+    storeIds ?? undefined,
+  );
+  if (!scoped) return;
+
+  try {
+    const data = await buildRustyPlumHybridDailyTrafficFlashData(
+      asOf,
+      scoped.storeIds,
+    );
+    const pdfBuffer = await generateDailyFlashPdf(data, {
+      title: "Rusty Taco Daily Traffic Report",
+      valueFormat: "integer",
+    });
+    const filename = `Rusty_Taco_Daily_Traffic_Report_${asOf}.pdf`;
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("Content-Length", pdfBuffer.length);
@@ -2025,7 +2111,7 @@ export async function putPlumStoreComp(req: Request, res: Response) {
 /**
  * POST /rusty/plum/manual-send
  *
- * Generates Plum-only daily flash PDF and emails configured recipients.
+ * Generates Plum-only daily report PDFs and emails configured recipients.
  */
 export async function sendPlumManualReport(req: Request, res: Response) {
   const body = (req.body || {}) as { asOf?: unknown; storeIds?: unknown };

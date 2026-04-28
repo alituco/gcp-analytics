@@ -22,6 +22,7 @@ export interface RustyCateringCustomer {
   churn_score: number;
   category: string;
   tags: string[];
+  company_name: string | null;
 }
 
 export interface RustyCateringKpis {
@@ -59,6 +60,18 @@ export interface RustyCateringFlowTotals {
   ezcater_order_count: number;
   olo_order_count: number;
   matched_order_count: number;
+  matched_olo_subtotal: number;
+  matched_olo_tax: number;
+  matched_olo_tip: number;
+  matched_olo_delivery_fee: number;
+  matched_olo_total: number;
+  matched_olo_order_count: number;
+  website_subtotal: number;
+  website_tax: number;
+  website_tip: number;
+  website_delivery_fee: number;
+  website_total: number;
+  website_order_count: number;
 }
 
 export interface RustyCateringValidationRow {
@@ -211,7 +224,19 @@ SELECT
     ELSE c.churn_score
   END AS churn_score,
   c.category,
-  c.tags
+  c.tags,
+  CASE
+    WHEN c.customer_type = 'corporate' AND c.delivery_address IS NOT NULL THEN (
+      SELECT NULLIF(btrim(COALESCE(ez.location_name, '')), '')
+      FROM public.catering_ezcater_orders_clean_v ez
+      WHERE NULLIF(btrim(COALESCE(ez.location_name, '')), '') IS NOT NULL
+        AND ez.street_address IS NOT NULL
+        AND position(lower(btrim(ez.street_address)) IN lower(c.delivery_address)) > 0
+      ORDER BY ez.food_total DESC
+      LIMIT 1
+    )
+    ELSE NULL
+  END AS company_name
 FROM public.catering_customers c
 WHERE c.last_order_date BETWEEN $1::date AND $2::date
   AND ($3::text = 'all' OR c.customer_type = $3::text)
@@ -253,6 +278,7 @@ ORDER BY c.total_revenue DESC, c.id ASC
       churn_score: round2(toFiniteNumber(row.churn_score)),
       category: String(row.category ?? "first_time"),
       tags,
+      company_name: toNullableString(row.company_name),
     };
   });
 }
@@ -318,9 +344,11 @@ FROM filtered
 export async function getRustyCateringFees(input?: {
   storeIds?: number[];
   asOf?: string;
+  timeRange?: RustyCateringTimeRange;
 }): Promise<RustyCateringFeeRow[]> {
   const scopedStoreIds = storeIdsParam(input?.storeIds);
   const asOf = input?.asOf ?? DEFAULT_RUSTY_CATERING_AS_OF;
+  const { startDate } = windowForRange(asOf, input?.timeRange ?? "3M");
   const sql = `
 WITH ez AS (
   SELECT
@@ -335,7 +363,7 @@ WITH ez AS (
   FROM public.catering_ezcater_orders_clean_v ez
   WHERE ez.status IN ($2::text, $3::text)
     AND ($1::int[] IS NULL OR ez.store_id_num = ANY($1::int[]))
-    AND ez.event_date <= $4::date
+    AND ez.event_date BETWEEN $5::date AND $4::date
 ),
 base AS (
   SELECT
@@ -381,6 +409,7 @@ ORDER BY f.total_amount DESC
     STATUS_COMPLETED,
     STATUS_FOOD_DELIVERED,
     asOf,
+    startDate,
   ]);
 
   return (rows as RowsObject[]).map((row) => ({
@@ -395,9 +424,11 @@ ORDER BY f.total_amount DESC
 export async function getRustyCateringFlow(input?: {
   storeIds?: number[];
   asOf?: string;
+  timeRange?: RustyCateringTimeRange;
 }): Promise<RustyCateringFlowTotals> {
   const scopedStoreIds = storeIdsParam(input?.storeIds);
   const asOf = input?.asOf ?? DEFAULT_RUSTY_CATERING_AS_OF;
+  const { startDate } = windowForRange(asOf, input?.timeRange ?? "3M");
 
   const sql = `
 WITH ez AS (
@@ -405,14 +436,21 @@ WITH ez AS (
   FROM public.catering_ezcater_orders_clean_v ez
   WHERE ez.status IN ($2::text, $3::text)
     AND ($1::int[] IS NULL OR ez.store_id_num = ANY($1::int[]))
-    AND ez.event_date <= $5::date
+    AND ez.event_date BETWEEN $6::date AND $5::date
 ),
 olo AS (
   SELECT *
   FROM public.catering_olo_orders o
   WHERE o.status = $4::text
     AND btrim(COALESCE(o.ezcater_order_ref, '')) <> ''
-    AND o.time_placed::date <= $5::date
+    AND o.time_placed::date BETWEEN $6::date AND $5::date
+),
+website_olo AS (
+  SELECT *
+  FROM public.catering_olo_orders o
+  WHERE o.status = $4::text
+    AND btrim(COALESCE(o.ezcater_order_ref, '')) = ''
+    AND o.time_placed::date BETWEEN $6::date AND $5::date
 ),
 matched AS (
   SELECT COUNT(DISTINCT ez.order_number)::int AS matched_order_count
@@ -442,6 +480,29 @@ olo_totals AS (
     COALESCE(SUM(olo.total), 0)::numeric AS olo_total,
     COUNT(*)::int AS olo_order_count
   FROM olo
+),
+matched_olo_totals AS (
+  SELECT
+    COALESCE(SUM(o.subtotal), 0)::numeric AS matched_olo_subtotal,
+    COALESCE(SUM(o.tax), 0)::numeric AS matched_olo_tax,
+    COALESCE(SUM(o.tip), 0)::numeric AS matched_olo_tip,
+    COALESCE(SUM(o.delivery_fee), 0)::numeric AS matched_olo_delivery_fee,
+    COALESCE(SUM(o.total), 0)::numeric AS matched_olo_total,
+    COUNT(*)::int AS matched_olo_order_count
+  FROM olo o
+  WHERE EXISTS (
+    SELECT 1 FROM ez e WHERE btrim(e.order_number) = btrim(o.ezcater_order_ref)
+  )
+),
+website_totals AS (
+  SELECT
+    COALESCE(SUM(o.subtotal), 0)::numeric AS website_subtotal,
+    COALESCE(SUM(o.tax), 0)::numeric AS website_tax,
+    COALESCE(SUM(o.tip), 0)::numeric AS website_tip,
+    COALESCE(SUM(o.delivery_fee), 0)::numeric AS website_delivery_fee,
+    COALESCE(SUM(o.total), 0)::numeric AS website_total,
+    COUNT(*)::int AS website_order_count
+  FROM website_olo o
 )
 SELECT
   ez_totals.ezcater_food_total,
@@ -459,8 +520,20 @@ SELECT
   olo_totals.olo_total,
   ez_totals.ezcater_order_count,
   olo_totals.olo_order_count,
-  matched.matched_order_count
-FROM ez_totals, olo_totals, matched
+  matched.matched_order_count,
+  matched_olo_totals.matched_olo_subtotal,
+  matched_olo_totals.matched_olo_tax,
+  matched_olo_totals.matched_olo_tip,
+  matched_olo_totals.matched_olo_delivery_fee,
+  matched_olo_totals.matched_olo_total,
+  matched_olo_totals.matched_olo_order_count,
+  website_totals.website_subtotal,
+  website_totals.website_tax,
+  website_totals.website_tip,
+  website_totals.website_delivery_fee,
+  website_totals.website_total,
+  website_totals.website_order_count
+FROM ez_totals, olo_totals, matched, matched_olo_totals, website_totals
   `.trim();
 
   const { rows } = await pool.query(sql, [
@@ -469,6 +542,7 @@ FROM ez_totals, olo_totals, matched
     STATUS_FOOD_DELIVERED,
     OLO_STATUS_CLOSED,
     asOf,
+    startDate,
   ]);
   const row = (rows[0] ?? {}) as RowsObject;
 
@@ -495,15 +569,31 @@ FROM ez_totals, olo_totals, matched
     ezcater_order_count: toInteger(row.ezcater_order_count),
     olo_order_count: toInteger(row.olo_order_count),
     matched_order_count: toInteger(row.matched_order_count),
+    matched_olo_subtotal: round2(toFiniteNumber(row.matched_olo_subtotal)),
+    matched_olo_tax: round2(toFiniteNumber(row.matched_olo_tax)),
+    matched_olo_tip: round2(toFiniteNumber(row.matched_olo_tip)),
+    matched_olo_delivery_fee: round2(
+      toFiniteNumber(row.matched_olo_delivery_fee),
+    ),
+    matched_olo_total: round2(toFiniteNumber(row.matched_olo_total)),
+    matched_olo_order_count: toInteger(row.matched_olo_order_count),
+    website_subtotal: round2(toFiniteNumber(row.website_subtotal)),
+    website_tax: round2(toFiniteNumber(row.website_tax)),
+    website_tip: round2(toFiniteNumber(row.website_tip)),
+    website_delivery_fee: round2(toFiniteNumber(row.website_delivery_fee)),
+    website_total: round2(toFiniteNumber(row.website_total)),
+    website_order_count: toInteger(row.website_order_count),
   };
 }
 
 export async function getRustyCateringValidation(input?: {
   storeIds?: number[];
   asOf?: string;
+  timeRange?: RustyCateringTimeRange;
 }): Promise<RustyCateringValidationRow[]> {
   const scopedStoreIds = storeIdsParam(input?.storeIds);
   const asOf = input?.asOf ?? DEFAULT_RUSTY_CATERING_AS_OF;
+  const { startDate } = windowForRange(asOf, input?.timeRange ?? "3M");
   const sql = `
 WITH ez AS (
   SELECT
@@ -516,14 +606,14 @@ WITH ez AS (
   FROM public.catering_ezcater_orders_clean_v ez
   WHERE ez.status IN ($2::text, $3::text)
     AND ($1::int[] IS NULL OR ez.store_id_num = ANY($1::int[]))
-    AND ez.event_date <= $5::date
+    AND ez.event_date BETWEEN $6::date AND $5::date
 ),
 olo_ref AS (
   SELECT DISTINCT btrim(o.ezcater_order_ref) AS order_number
   FROM public.catering_olo_orders o
   WHERE o.status = $4::text
     AND btrim(COALESCE(o.ezcater_order_ref, '')) <> ''
-    AND o.time_placed::date <= $5::date
+    AND o.time_placed::date BETWEEN $6::date AND $5::date
 )
 SELECT
   ez.store_number_norm AS store_number,
@@ -554,6 +644,7 @@ ORDER BY ezcater_orders DESC, store_name ASC
     STATUS_FOOD_DELIVERED,
     OLO_STATUS_CLOSED,
     asOf,
+    startDate,
   ]);
 
   return (rows as RowsObject[]).map((row) => ({

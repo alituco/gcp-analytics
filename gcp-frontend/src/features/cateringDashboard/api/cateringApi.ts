@@ -26,6 +26,7 @@ export interface BackendCustomer {
   churn_score: number;
   category: string;
   tags: string[];
+  company_name: string | null;
 }
 
 export interface BackendKpiRow {
@@ -63,6 +64,18 @@ export interface BackendFlowTotals {
   ezcater_order_count: number;
   olo_order_count: number;
   matched_order_count: number;
+  matched_olo_subtotal: number;
+  matched_olo_tax: number;
+  matched_olo_tip: number;
+  matched_olo_delivery_fee: number;
+  matched_olo_total: number;
+  matched_olo_order_count: number;
+  website_subtotal: number;
+  website_tax: number;
+  website_tip: number;
+  website_delivery_fee: number;
+  website_total: number;
+  website_order_count: number;
 }
 
 export interface BackendValidationRow {
@@ -90,9 +103,14 @@ export async function fetchCateringCustomers(
 
 export async function fetchCateringKpis(
   timeRange: CateringTimeRange,
+  customerType?: string,
 ): Promise<BackendKpiRow> {
+  const qs =
+    customerType && customerType !== "all"
+      ? `&customerType=${customerType}`
+      : "";
   const data = await apiGet<{ kpis: BackendKpiRow }>(
-    `/api/rusty/catering/kpis?timeRange=${timeRange}`,
+    `/api/rusty/catering/kpis?timeRange=${timeRange}${qs}`,
   );
   return data.kpis;
 }
@@ -100,10 +118,14 @@ export async function fetchCateringKpis(
 export async function fetchCateringFees(input?: {
   storeIds?: Array<number | string>;
   asOf?: string;
+  timeRange?: string;
 }): Promise<BackendFeeRow[]> {
   const params = new URLSearchParams();
   if (input?.asOf) {
     params.set("asOf", input.asOf);
+  }
+  if (input?.timeRange) {
+    params.set("timeRange", input.timeRange);
   }
 
   const scopedStoreIds = [...new Set(input?.storeIds ?? [])]
@@ -120,18 +142,22 @@ export async function fetchCateringFees(input?: {
   return data.fees;
 }
 
-export async function fetchCateringFlow(): Promise<BackendFlowTotals> {
+export async function fetchCateringFlow(
+  timeRange?: string,
+): Promise<BackendFlowTotals> {
+  const qs = timeRange ? `?timeRange=${timeRange}` : "";
   const data = await apiGet<{ flow: BackendFlowTotals }>(
-    "/api/rusty/catering/flow",
+    `/api/rusty/catering/flow${qs}`,
   );
   return data.flow;
 }
 
-export async function fetchCateringValidation(): Promise<
-  BackendValidationRow[]
-> {
+export async function fetchCateringValidation(
+  timeRange?: string,
+): Promise<BackendValidationRow[]> {
+  const qs = timeRange ? `?timeRange=${timeRange}` : "";
   const data = await apiGet<{ validation: BackendValidationRow[] }>(
-    "/api/rusty/catering/validation",
+    `/api/rusty/catering/validation${qs}`,
   );
   return data.validation;
 }
@@ -180,6 +206,7 @@ export function mapBackendCustomer(b: BackendCustomer): CateringCustomer {
     churnScore: b.churn_score,
     email: b.is_ezcater_masked ? undefined : (b.customer_email ?? undefined),
     phone: b.customer_phone ?? undefined,
+    companyName: b.company_name ?? undefined,
   };
 }
 
