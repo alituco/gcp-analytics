@@ -107,7 +107,10 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
   };
 
   return (
-    <Card className="custom-card" style={{ border: "1px solid rgba(255,255,255,0.06)" }}>
+    <Card
+      className="custom-card"
+      style={{ border: "1px solid rgba(255,255,255,0.06)" }}
+    >
       <Card.Header>
         <Card.Title as="h6" className="mb-0 fw-semibold">
           <i className="ri-contacts-book-2-line me-2 text-primary" />
@@ -196,7 +199,9 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
                     </div>
                   ) : (
                     <div style={{ color: "#6b7280", fontSize: "0.68rem" }}>
-                      {c.type === "corporate" ? "🏢 Corporate" : "👤 Individual"}
+                      {c.type === "corporate"
+                        ? "🏢 Corporate"
+                        : "👤 Individual"}
                     </div>
                   )}
                 </td>

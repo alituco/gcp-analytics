@@ -27,7 +27,14 @@ const Arrow: React.FC = () => (
     }}
   >
     <svg width="28" height="16" viewBox="0 0 28 16">
-      <line x1="0" y1="8" x2="20" y2="8" stroke="rgba(255,255,255,0.15)" strokeWidth="1.5" />
+      <line
+        x1="0"
+        y1="8"
+        x2="20"
+        y2="8"
+        stroke="rgba(255,255,255,0.15)"
+        strokeWidth="1.5"
+      />
       <polyline
         points="14,3 21,8 14,13"
         fill="none"
@@ -93,12 +100,24 @@ const FlowNode: React.FC<NodeProps> = ({
       {mainValue}
     </div>
     {subValue && (
-      <div style={{ fontSize: "0.62rem", color: "#6b7280", marginBottom: details ? 8 : 0 }}>
+      <div
+        style={{
+          fontSize: "0.62rem",
+          color: "#6b7280",
+          marginBottom: details ? 8 : 0,
+        }}
+      >
         {subValue}
       </div>
     )}
     {details && details.length > 0 && (
-      <div style={{ borderTop: "1px solid rgba(255,255,255,0.05)", paddingTop: 6, marginTop: 4 }}>
+      <div
+        style={{
+          borderTop: "1px solid rgba(255,255,255,0.05)",
+          paddingTop: 6,
+          marginTop: 4,
+        }}
+      >
         {details.map(({ label, value, color }) => (
           <div
             key={label}
@@ -109,7 +128,13 @@ const FlowNode: React.FC<NodeProps> = ({
               marginBottom: 2,
             }}
           >
-            <span style={{ fontSize: "0.62rem", color: "#6b7280", whiteSpace: "nowrap" }}>
+            <span
+              style={{
+                fontSize: "0.62rem",
+                color: "#6b7280",
+                whiteSpace: "nowrap",
+              }}
+            >
               {label}
             </span>
             <span
@@ -177,7 +202,8 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
             Revenue Flow
           </span>
           <span style={{ fontSize: "0.67rem", color: "#4b5563" }}>
-            {flow.ezcater_order_count} EzCater · {flow.website_order_count} Web direct
+            {flow.ezcater_order_count} EzCater · {flow.website_order_count} Web
+            direct
           </span>
         </div>
         <div style={{ display: "flex", gap: 16, alignItems: "baseline" }}>
@@ -194,9 +220,24 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
       </div>
 
       {/* ── Flow row ───────────────────────────────────────────────────────── */}
-      <div style={{ display: "flex", gap: 0, alignItems: "stretch", overflowX: "auto" }}>
+      <div
+        style={{
+          display: "flex",
+          gap: 0,
+          alignItems: "stretch",
+          overflowX: "auto",
+        }}
+      >
         {/* Sources: EzCater + Website stacked */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: "1 1 0", minWidth: 130 }}>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            flex: "1 1 0",
+            minWidth: 130,
+          }}
+        >
           {/* EzCater source */}
           <div
             style={{
@@ -208,10 +249,27 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
               flex: 1,
             }}
           >
-            <div style={{ fontSize: "0.59rem", textTransform: "uppercase", letterSpacing: "0.09em", fontWeight: 700, color: "#818cf8", marginBottom: 4 }}>
+            <div
+              style={{
+                fontSize: "0.59rem",
+                textTransform: "uppercase",
+                letterSpacing: "0.09em",
+                fontWeight: 700,
+                color: "#818cf8",
+                marginBottom: 4,
+              }}
+            >
               EzCater
             </div>
-            <div style={{ fontSize: "1.05rem", fontWeight: 700, color: "#e8eaf0", lineHeight: 1, marginBottom: 2 }}>
+            <div
+              style={{
+                fontSize: "1.05rem",
+                fontWeight: 700,
+                color: "#e8eaf0",
+                lineHeight: 1,
+                marginBottom: 2,
+              }}
+            >
               {fmt(flow.ezcater_food_total)}
             </div>
             <div style={{ fontSize: "0.6rem", color: "#6b7280" }}>
@@ -229,10 +287,27 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
               flex: 1,
             }}
           >
-            <div style={{ fontSize: "0.59rem", textTransform: "uppercase", letterSpacing: "0.09em", fontWeight: 700, color: "#38bdf8", marginBottom: 4 }}>
+            <div
+              style={{
+                fontSize: "0.59rem",
+                textTransform: "uppercase",
+                letterSpacing: "0.09em",
+                fontWeight: 700,
+                color: "#38bdf8",
+                marginBottom: 4,
+              }}
+            >
               Rusty Website
             </div>
-            <div style={{ fontSize: "1.05rem", fontWeight: 700, color: "#e8eaf0", lineHeight: 1, marginBottom: 2 }}>
+            <div
+              style={{
+                fontSize: "1.05rem",
+                fontWeight: 700,
+                color: "#e8eaf0",
+                lineHeight: 1,
+                marginBottom: 2,
+              }}
+            >
               {fmt(flow.website_total)}
             </div>
             <div style={{ fontSize: "0.6rem", color: "#6b7280" }}>
@@ -250,9 +325,21 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           mainValue={`−${fmt(ezcaterTake)}`}
           subValue={`${pct(ezcaterTake, flow.ezcater_food_total)} of food`}
           details={[
-            { label: "Commission", value: `−${fmt(flow.ezcater_commission)}`, color: "#f87171" },
-            { label: "Delivery", value: `−${fmt(flow.ezcater_delivery_fee)}`, color: "#f87171" },
-            { label: "Txn fee", value: `−${fmt(flow.ezcater_payment_txn_fee)}`, color: "#f87171" },
+            {
+              label: "Commission",
+              value: `−${fmt(flow.ezcater_commission)}`,
+              color: "#f87171",
+            },
+            {
+              label: "Delivery",
+              value: `−${fmt(flow.ezcater_delivery_fee)}`,
+              color: "#f87171",
+            },
+            {
+              label: "Txn fee",
+              value: `−${fmt(flow.ezcater_payment_txn_fee)}`,
+              color: "#f87171",
+            },
             {
               label: "Other",
               value: `−${fmt(flow.ezcater_misc_fees + flow.ezcater_marketplace_fees_tax + flow.ezcater_rewards)}`,
@@ -270,7 +357,10 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           mainValue={fmt(oloTotal)}
           subValue={`${flow.matched_olo_order_count + flow.website_order_count} orders`}
           details={[
-            { label: "EzCater synced", value: `${flow.matched_olo_order_count}` },
+            {
+              label: "EzCater synced",
+              value: `${flow.matched_olo_order_count}`,
+            },
             { label: "Web direct", value: `${flow.website_order_count}` },
           ]}
         />
@@ -286,7 +376,10 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           details={[
             { label: "EzCater matched", value: fmt(flow.matched_olo_subtotal) },
             { label: "Website direct", value: fmt(flow.website_subtotal) },
-            { label: "Tax collected", value: fmt(flow.matched_olo_tax + flow.website_tax) },
+            {
+              label: "Tax collected",
+              value: fmt(flow.matched_olo_tax + flow.website_tax),
+            },
           ]}
         />
 
@@ -299,7 +392,11 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           mainValue={fmt(bankTotal)}
           subValue={`${pct(bankTotal, flow.ezcater_food_total + flow.website_total)} of total`}
           details={[
-            { label: "EzCater net due", value: fmt(flow.ezcater_caterer_total_due), color: "#34d399" },
+            {
+              label: "EzCater net due",
+              value: fmt(flow.ezcater_caterer_total_due),
+              color: "#34d399",
+            },
             { label: "Website net", value: fmt(websiteNet), color: "#34d399" },
           ]}
           highlight

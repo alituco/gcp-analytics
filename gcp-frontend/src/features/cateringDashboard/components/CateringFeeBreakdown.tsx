@@ -79,9 +79,7 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
         style: { colors: "#6b7280", fontSize: "10px" },
         formatter: (v: string) => {
           const n = Number(v);
-          return n >= 1000
-            ? `$${(n / 1000).toFixed(0)}K`
-            : `$${n.toFixed(0)}`;
+          return n >= 1000 ? `$${(n / 1000).toFixed(0)}K` : `$${n.toFixed(0)}`;
         },
       },
       axisBorder: { show: false },
@@ -124,7 +122,11 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
     legend: { show: false },
     dataLabels: {
       enabled: true,
-      style: { colors: ["rgba(255,255,255,0.7)"], fontSize: "10px", fontWeight: "500" },
+      style: {
+        colors: ["rgba(255,255,255,0.7)"],
+        fontSize: "10px",
+        fontWeight: "500",
+      },
       formatter: (v: number) => `${((v / totalFees) * 100).toFixed(1)}%`,
       offsetX: -4,
     },

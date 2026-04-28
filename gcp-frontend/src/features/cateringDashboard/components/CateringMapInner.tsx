@@ -188,10 +188,7 @@ const CateringMapInner: React.FC<Props> = ({
         url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
       />
 
-      <FlyController
-        target={flyTarget}
-        zoom={selectedStore ? 12 : 4}
-      />
+      <FlyController target={flyTarget} zoom={selectedStore ? 12 : 4} />
 
       {/* Store markers with 3-ring delivery radius visualisation */}
       {LOCATIONS.map((loc) => {
@@ -263,9 +260,7 @@ const CateringMapInner: React.FC<Props> = ({
                     padding: "4px 0",
                   }}
                 >
-                  <strong style={{ fontSize: "13px" }}>
-                    🌮 {loc.name}
-                  </strong>
+                  <strong style={{ fontSize: "13px" }}>🌮 {loc.name}</strong>
                   <div
                     style={{
                       color: "#6b7280",
@@ -298,8 +293,15 @@ const CateringMapInner: React.FC<Props> = ({
                           })}
                         </strong>
                       </div>
-                      <div style={{ marginTop: 4, color: "#6b7280", fontSize: "10px" }}>
-                        🟢 inner ring = 50% of orders · 🟡 mid = 30% · 🔴 outer = 20%
+                      <div
+                        style={{
+                          marginTop: 4,
+                          color: "#6b7280",
+                          fontSize: "10px",
+                        }}
+                      >
+                        🟢 inner ring = 50% of orders · 🟡 mid = 30% · 🔴 outer
+                        = 20%
                       </div>
                     </>
                   ) : (

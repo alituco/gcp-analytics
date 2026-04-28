@@ -105,7 +105,10 @@ export async function fetchCateringKpis(
   timeRange: CateringTimeRange,
   customerType?: string,
 ): Promise<BackendKpiRow> {
-  const qs = customerType && customerType !== "all" ? `&customerType=${customerType}` : "";
+  const qs =
+    customerType && customerType !== "all"
+      ? `&customerType=${customerType}`
+      : "";
   const data = await apiGet<{ kpis: BackendKpiRow }>(
     `/api/rusty/catering/kpis?timeRange=${timeRange}${qs}`,
   );
@@ -139,7 +142,9 @@ export async function fetchCateringFees(input?: {
   return data.fees;
 }
 
-export async function fetchCateringFlow(timeRange?: string): Promise<BackendFlowTotals> {
+export async function fetchCateringFlow(
+  timeRange?: string,
+): Promise<BackendFlowTotals> {
   const qs = timeRange ? `?timeRange=${timeRange}` : "";
   const data = await apiGet<{ flow: BackendFlowTotals }>(
     `/api/rusty/catering/flow${qs}`,
@@ -147,9 +152,9 @@ export async function fetchCateringFlow(timeRange?: string): Promise<BackendFlow
   return data.flow;
 }
 
-export async function fetchCateringValidation(timeRange?: string): Promise<
-  BackendValidationRow[]
-> {
+export async function fetchCateringValidation(
+  timeRange?: string,
+): Promise<BackendValidationRow[]> {
   const qs = timeRange ? `?timeRange=${timeRange}` : "";
   const data = await apiGet<{ validation: BackendValidationRow[] }>(
     `/api/rusty/catering/validation${qs}`,

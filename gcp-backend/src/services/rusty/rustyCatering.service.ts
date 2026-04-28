@@ -572,7 +572,9 @@ FROM ez_totals, olo_totals, matched, matched_olo_totals, website_totals
     matched_olo_subtotal: round2(toFiniteNumber(row.matched_olo_subtotal)),
     matched_olo_tax: round2(toFiniteNumber(row.matched_olo_tax)),
     matched_olo_tip: round2(toFiniteNumber(row.matched_olo_tip)),
-    matched_olo_delivery_fee: round2(toFiniteNumber(row.matched_olo_delivery_fee)),
+    matched_olo_delivery_fee: round2(
+      toFiniteNumber(row.matched_olo_delivery_fee),
+    ),
     matched_olo_total: round2(toFiniteNumber(row.matched_olo_total)),
     matched_olo_order_count: toInteger(row.matched_olo_order_count),
     website_subtotal: round2(toFiniteNumber(row.website_subtotal)),

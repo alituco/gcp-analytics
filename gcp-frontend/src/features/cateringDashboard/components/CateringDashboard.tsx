@@ -71,11 +71,31 @@ const TAG_META: Record<
   CustomerTag,
   { label: string; color: string; border: string }
 > = {
-  at_risk: { label: "At Risk", color: "#ef4444", border: "rgba(239,68,68,0.4)" },
-  slowing_down: { label: "Slowing", color: "#f59e0b", border: "rgba(245,158,11,0.4)" },
-  high_growth: { label: "Growing", color: "#10b981", border: "rgba(16,185,129,0.4)" },
-  high_value: { label: "High Value", color: "#3b82f6", border: "rgba(59,130,246,0.4)" },
-  new_customer: { label: "New", color: "#8b5cf6", border: "rgba(139,92,246,0.4)" },
+  at_risk: {
+    label: "At Risk",
+    color: "#ef4444",
+    border: "rgba(239,68,68,0.4)",
+  },
+  slowing_down: {
+    label: "Slowing",
+    color: "#f59e0b",
+    border: "rgba(245,158,11,0.4)",
+  },
+  high_growth: {
+    label: "Growing",
+    color: "#10b981",
+    border: "rgba(16,185,129,0.4)",
+  },
+  high_value: {
+    label: "High Value",
+    color: "#3b82f6",
+    border: "rgba(59,130,246,0.4)",
+  },
+  new_customer: {
+    label: "New",
+    color: "#8b5cf6",
+    border: "rgba(139,92,246,0.4)",
+  },
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -115,9 +135,7 @@ const CateringDashboard: React.FC = () => {
   // Filter customers by active tags (client-side; any match)
   const filteredCustomers = useMemo(() => {
     if (activeTags.length === 0) return customers;
-    return customers.filter((c) =>
-      activeTags.some((t) => c.tags.includes(t)),
-    );
+    return customers.filter((c) => activeTags.some((t) => c.tags.includes(t)));
   }, [customers, activeTags]);
 
   const toggleTag = (tag: CustomerTag) => {
@@ -138,12 +156,42 @@ const CateringDashboard: React.FC = () => {
     const repeatRate = fc.length > 0 ? (repeatCount / fc.length) * 100 : 0;
     const highChurn = fc.filter((c) => c.churnScore >= 50).length;
     return [
-      { label: "Total Revenue", value: totalRevenue, format: "currency" as const, icon: "ri-money-dollar-circle-line" },
-      { label: "Total Orders", value: totalOrders, format: "number" as const, icon: "ri-shopping-bag-3-line" },
-      { label: "Avg Order Value", value: avgOrderValue, format: "currency" as const, icon: "ri-price-tag-3-line" },
-      { label: "Unique Customers", value: fc.length, format: "number" as const, icon: "ri-user-line" },
-      { label: "Repeat Rate", value: repeatRate, format: "percent" as const, icon: "ri-repeat-line" },
-      { label: "High Churn Risk", value: highChurn, format: "number" as const, icon: "ri-alarm-warning-line" },
+      {
+        label: "Total Revenue",
+        value: totalRevenue,
+        format: "currency" as const,
+        icon: "ri-money-dollar-circle-line",
+      },
+      {
+        label: "Total Orders",
+        value: totalOrders,
+        format: "number" as const,
+        icon: "ri-shopping-bag-3-line",
+      },
+      {
+        label: "Avg Order Value",
+        value: avgOrderValue,
+        format: "currency" as const,
+        icon: "ri-price-tag-3-line",
+      },
+      {
+        label: "Unique Customers",
+        value: fc.length,
+        format: "number" as const,
+        icon: "ri-user-line",
+      },
+      {
+        label: "Repeat Rate",
+        value: repeatRate,
+        format: "percent" as const,
+        icon: "ri-repeat-line",
+      },
+      {
+        label: "High Churn Risk",
+        value: highChurn,
+        format: "number" as const,
+        icon: "ri-alarm-warning-line",
+      },
     ];
   }, [activeTags, customerType, filteredCustomers, kpis]);
 
@@ -204,7 +252,11 @@ const CateringDashboard: React.FC = () => {
   }, [filteredCustomers]);
 
   const categoryChartOptions: ApexCharts.ApexOptions = {
-    chart: { type: "donut", background: "transparent", toolbar: { show: false } },
+    chart: {
+      type: "donut",
+      background: "transparent",
+      toolbar: { show: false },
+    },
     labels: Object.keys(categoryCount),
     colors: ["#3b82f6", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444", "#6e829f"],
     legend: {
@@ -231,7 +283,10 @@ const CateringDashboard: React.FC = () => {
         },
       },
     },
-    tooltip: { theme: "dark", y: { formatter: (v: number) => `${v} customers` } },
+    tooltip: {
+      theme: "dark",
+      y: { formatter: (v: number) => `${v} customers` },
+    },
     stroke: { width: 2, colors: ["#111115"] },
   };
 
@@ -263,14 +318,30 @@ const CateringDashboard: React.FC = () => {
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <h5
-              style={{ margin: 0, fontWeight: 700, color: "#e8eaf0", letterSpacing: "-0.3px", fontSize: "1.05rem" }}
+              style={{
+                margin: 0,
+                fontWeight: 700,
+                color: "#e8eaf0",
+                letterSpacing: "-0.3px",
+                fontSize: "1.05rem",
+              }}
             >
               Catering Dashboard
             </h5>
             {loading && <Spinner size="sm" variant="secondary" />}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
-            <i className="ri-store-2-line" style={{ color: "#6b7280", fontSize: "0.75rem" }} />
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              marginTop: 4,
+            }}
+          >
+            <i
+              className="ri-store-2-line"
+              style={{ color: "#6b7280", fontSize: "0.75rem" }}
+            />
             <span style={{ fontSize: "0.73rem", color: "#6b7280" }}>
               Rusty Taco · {validation.length} locations
             </span>
@@ -282,14 +353,22 @@ const CateringDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            alignItems: "center",
+          }}
+        >
           {/* Time range */}
           {(["1M", "3M", "6M", "1Y"] as CateringTimeRange[]).map((r) => (
             <button
               key={r}
               onClick={() => setTimeRange(r)}
               style={{
-                background: timeRange === r ? "#6366f1" : "rgba(255,255,255,0.04)",
+                background:
+                  timeRange === r ? "#6366f1" : "rgba(255,255,255,0.04)",
                 border: `1px solid ${timeRange === r ? "#6366f1" : "rgba(255,255,255,0.08)"}`,
                 color: timeRange === r ? "#fff" : "#9ca3af",
                 borderRadius: 6,
@@ -324,12 +403,23 @@ const CateringDashboard: React.FC = () => {
       </div>
 
       {/* ── Tag filter pills ─────────────────────────────────────────────────── */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 20 }}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 6,
+          alignItems: "center",
+          marginBottom: 20,
+        }}
+      >
         <span style={{ fontSize: "0.69rem", color: "#6b7280" }}>Tags:</span>
         <button
           onClick={() => setActiveTags([])}
           style={{
-            background: activeTags.length === 0 ? "rgba(99,102,241,0.15)" : "rgba(255,255,255,0.03)",
+            background:
+              activeTags.length === 0
+                ? "rgba(99,102,241,0.15)"
+                : "rgba(255,255,255,0.03)",
             border: `1px solid ${activeTags.length === 0 ? "rgba(99,102,241,0.5)" : "rgba(255,255,255,0.07)"}`,
             color: activeTags.length === 0 ? "#818cf8" : "#6b7280",
             borderRadius: 20,
@@ -348,7 +438,9 @@ const CateringDashboard: React.FC = () => {
               key={tag}
               onClick={() => toggleTag(tag)}
               style={{
-                background: active ? `${meta.color}18` : "rgba(255,255,255,0.03)",
+                background: active
+                  ? `${meta.color}18`
+                  : "rgba(255,255,255,0.03)",
                 border: `1px solid ${active ? meta.border : "rgba(255,255,255,0.07)"}`,
                 color: active ? meta.color : "#9ca3af",
                 borderRadius: 20,
@@ -392,7 +484,15 @@ const CateringDashboard: React.FC = () => {
         {displayKpis.slice(0, 6).map((kpi, i) => (
           <Col key={i} xs={6} sm={4} md={2}>
             <div style={{ ...sectionCard, padding: "14px 16px" }}>
-              <div style={{ fontSize: "0.63rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: 6 }}>
+              <div
+                style={{
+                  fontSize: "0.63rem",
+                  color: "#6b7280",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.07em",
+                  marginBottom: 6,
+                }}
+              >
                 {kpi.label}
               </div>
               <div
@@ -430,7 +530,13 @@ const CateringDashboard: React.FC = () => {
                 borderBottom: "1px solid rgba(255,255,255,0.05)",
               }}
             >
-              <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "#e8eaf0" }}>
+              <span
+                style={{
+                  fontSize: "0.76rem",
+                  fontWeight: 600,
+                  color: "#e8eaf0",
+                }}
+              >
                 <i className="ri-map-2-line me-2 text-primary" />
                 Store Locations
               </span>
@@ -484,13 +590,30 @@ const CateringDashboard: React.FC = () => {
       <Row className="g-3 mb-3">
         <Col xs={12} lg={4}>
           <div style={{ ...sectionCard, overflow: "hidden" }}>
-            <div style={{ padding: "12px 16px", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
-              <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "#e8eaf0" }}>
+            <div
+              style={{
+                padding: "12px 16px",
+                borderBottom: "1px solid rgba(255,255,255,0.05)",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: "0.76rem",
+                  fontWeight: 600,
+                  color: "#e8eaf0",
+                }}
+              >
                 <i className="ri-donut-chart-line me-2 text-info" />
                 Customer Mix
               </span>
               {(activeTags.length > 0 || customerType !== "all") && (
-                <span style={{ fontSize: "0.65rem", color: "#6b7280", marginLeft: 8 }}>
+                <span
+                  style={{
+                    fontSize: "0.65rem",
+                    color: "#6b7280",
+                    marginLeft: 8,
+                  }}
+                >
                   filtered
                 </span>
               )}

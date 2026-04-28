@@ -69,28 +69,16 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                 <th className="px-3 py-2" style={{ fontWeight: 500 }}>
                   Store
                 </th>
-                <th
-                  className="px-3 py-2 text-end"
-                  style={{ fontWeight: 500 }}
-                >
+                <th className="px-3 py-2 text-end" style={{ fontWeight: 500 }}>
                   EzCater
                 </th>
-                <th
-                  className="px-3 py-2 text-end"
-                  style={{ fontWeight: 500 }}
-                >
+                <th className="px-3 py-2 text-end" style={{ fontWeight: 500 }}>
                   OLO Synced
                 </th>
-                <th
-                  className="px-3 py-2 text-end"
-                  style={{ fontWeight: 500 }}
-                >
+                <th className="px-3 py-2 text-end" style={{ fontWeight: 500 }}>
                   Food Rev
                 </th>
-                <th
-                  className="px-3 py-2 text-end"
-                  style={{ fontWeight: 500 }}
-                >
+                <th className="px-3 py-2 text-end" style={{ fontWeight: 500 }}>
                   Net Due
                 </th>
                 <th
@@ -114,9 +102,7 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                     style={{
                       borderBottom: "1px solid rgba(255,255,255,0.035)",
                       background:
-                        i % 2 === 0
-                          ? "transparent"
-                          : "rgba(255,255,255,0.008)",
+                        i % 2 === 0 ? "transparent" : "rgba(255,255,255,0.008)",
                     }}
                   >
                     <td className="px-3 py-2" style={{ color: "#e8eaf0" }}>
