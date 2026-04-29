@@ -16,6 +16,7 @@ export interface Store {
   latitude: number;
   longitude: number;
   weeklySales: number;
+  lastYearWeeklySales?: number;
   yesterdaySales?: number;
   salesChangePercent: number;
   weeklyTraffic: number;
@@ -67,7 +68,6 @@ export interface FilterState {
   region: string;
   franchisee: string;
   salesBand: string;
-  geography: string;
   store: string;
   tag: string;
   customFilterId: string | null;

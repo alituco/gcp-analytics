@@ -9,7 +9,6 @@ interface FilterBarProps {
     regions: string[];
     franchisees: string[];
     salesBands: string[];
-    geographies: string[];
   };
   storeOptions: string[];
   tagOptions: string[];
@@ -32,7 +31,7 @@ export default function FilterBar({
 
   return (
     <Row className="mb-4 g-3 align-items-end">
-      <Col xs={12} sm={6} md={4} lg={2}>
+      <Col xs={12} sm={6} md={3}>
         <Form.Label className="text-muted fs-12 mb-1">Region</Form.Label>
         <Form.Select
           size="sm"
@@ -48,7 +47,7 @@ export default function FilterBar({
         </Form.Select>
       </Col>
 
-      <Col xs={12} sm={6} md={4} lg={2}>
+      <Col xs={12} sm={6} md={3}>
         <Form.Label className="text-muted fs-12 mb-1">Franchisee</Form.Label>
         <Form.Select
           size="sm"
@@ -64,8 +63,10 @@ export default function FilterBar({
         </Form.Select>
       </Col>
 
-      <Col xs={12} sm={6} md={4} lg={2}>
-        <Form.Label className="text-muted fs-12 mb-1">Sales Band</Form.Label>
+      <Col xs={12} sm={6} md={3}>
+        <Form.Label className="text-muted fs-12 mb-1">
+          LY Sales Quartile
+        </Form.Label>
         <Form.Select
           size="sm"
           value={filters.salesBand}
@@ -80,23 +81,7 @@ export default function FilterBar({
         </Form.Select>
       </Col>
 
-      <Col xs={12} sm={6} md={4} lg={2}>
-        <Form.Label className="text-muted fs-12 mb-1">Geography</Form.Label>
-        <Form.Select
-          size="sm"
-          value={filters.geography}
-          onChange={(e) => handleFilterChange("geography", e.target.value)}
-          className="filter-select"
-        >
-          {filterOptions.geographies.map((g) => (
-            <option key={g} value={g}>
-              {g}
-            </option>
-          ))}
-        </Form.Select>
-      </Col>
-
-      <Col xs={12} sm={6} md={4} lg={2}>
+      <Col xs={12} sm={6} md={3}>
         <Form.Label className="text-muted fs-12 mb-1">Store</Form.Label>
         <Form.Select
           size="sm"
@@ -113,7 +98,7 @@ export default function FilterBar({
       </Col>
 
       {tagOptions.length > 1 && (
-        <Col xs={12} sm={6} md={4} lg={2}>
+        <Col xs={12} sm={6} md={3}>
           <Form.Label className="text-muted fs-12 mb-1">Tag</Form.Label>
           <Form.Select
             size="sm"

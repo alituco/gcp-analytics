@@ -19,6 +19,7 @@ interface SalesChannelChartProps {
   data?: SalesChannelDatum[];
   title?: string;
   hidePercentagesOnMobileUntilTap?: boolean;
+  loading?: boolean;
 }
 
 const defaultData: SalesChannelDatum[] = [
@@ -51,6 +52,7 @@ export default function SalesChannelChart({
   data = defaultData,
   title = "Sales Channel",
   hidePercentagesOnMobileUntilTap = false,
+  loading = false,
 }: SalesChannelChartProps) {
   const [isMobile, setIsMobile] = useState(false);
   const [drillNode, setDrillNode] = useState<DrillNode>(null);
@@ -169,6 +171,7 @@ export default function SalesChannelChart({
         fontFamily: "Inter, sans-serif",
         events: {
           dataPointSelection: (_event: any, _chartCtx: any, config: any) => {
+            if (loading) return;
             const idx: number = config.dataPointIndex;
             const slice = chartSlices[idx];
             if (!slice) return;
@@ -217,6 +220,7 @@ export default function SalesChannelChart({
         lineCap: "round",
       },
       tooltip: {
+        enabled: !loading,
         theme: "dark",
         y: {
           formatter: (_val: number, ctx: any) => {
@@ -233,7 +237,7 @@ export default function SalesChannelChart({
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [chartSlices, hidePercentages],
+    [chartSlices, hidePercentages, loading],
   );
 
   const chartSeries = useMemo(
@@ -274,7 +278,7 @@ export default function SalesChannelChart({
               {i > 0 && (
                 <span style={{ color: "#4b6080", margin: "0 2px" }}>›</span>
               )}
-              {seg.onClick ? (
+              {seg.onClick && !loading ? (
                 <button
                   onClick={seg.onClick}
                   style={{
@@ -301,7 +305,7 @@ export default function SalesChannelChart({
 
       <Card.Body>
         {/* Hint text */}
-        {!drillNode && slices.some((s) => !s.isLeaf) && (
+        {!loading && !drillNode && slices.some((s) => !s.isLeaf) && (
           <p
             style={{
               fontSize: "0.72rem",
@@ -315,17 +319,31 @@ export default function SalesChannelChart({
           </p>
         )}
 
-        <SpkApexcharts
-          key={chartKey}
-          chartOptions={chartOptions}
-          chartSeries={chartSeries}
-          type="donut"
-          width="100%"
-          height={chartHeight}
-        />
+        <div
+          className={`sales-channel-chart${loading ? " sales-channel-chart--loading" : ""}`}
+          aria-busy={loading}
+        >
+          <SpkApexcharts
+            key={chartKey}
+            chartOptions={chartOptions}
+            chartSeries={chartSeries}
+            type="donut"
+            width="100%"
+            height={chartHeight}
+          />
+
+          {loading && (
+            <div className="sales-channel-chart__loader">
+              <div className="sales-channel-chart__ring" />
+              <span className="sales-channel-chart__loading-text">
+                Updating mix
+              </span>
+            </div>
+          )}
+        </div>
 
         {/* Back button */}
-        {canDrillBack && (
+        {canDrillBack && !loading && (
           <div style={{ textAlign: "center", marginBottom: "0.4rem" }}>
             <button
               onClick={drillBack}
@@ -360,11 +378,11 @@ export default function SalesChannelChart({
                 item.isLeaf ? item.label : `${item.label} — click to drill in`
               }
               onClick={
-                !item.isLeaf
+                !loading && !item.isLeaf
                   ? () => drillInto(item.nodeId, item.label)
                   : undefined
               }
-              style={{ cursor: item.isLeaf ? "default" : "pointer" }}
+              style={{ cursor: item.isLeaf || loading ? "default" : "pointer" }}
             >
               <span
                 className="sales-channel-legend__dot"
@@ -393,6 +411,50 @@ export default function SalesChannelChart({
       </Card.Body>
 
       <style jsx>{`
+        .sales-channel-chart {
+          position: relative;
+        }
+
+        .sales-channel-chart--loading :global(.apexcharts-series),
+        .sales-channel-chart--loading :global(.apexcharts-datalabels) {
+          opacity: 0.24;
+          transition: opacity 0.18s ease;
+        }
+
+        .sales-channel-chart__loader {
+          align-items: center;
+          display: flex;
+          flex-direction: column;
+          gap: 0.55rem;
+          inset: 0;
+          justify-content: center;
+          pointer-events: none;
+          position: absolute;
+          z-index: 2;
+        }
+
+        .sales-channel-chart__ring {
+          animation: salesChannelSpin 1s linear infinite;
+          border: 3px solid rgba(140, 162, 189, 0.2);
+          border-top-color: rgba(139, 92, 246, 0.9);
+          border-radius: 999px;
+          height: 42px;
+          width: 42px;
+        }
+
+        .sales-channel-chart__loading-text {
+          color: #8ca2bd;
+          font-size: 0.74rem;
+          font-weight: 600;
+          letter-spacing: 0;
+        }
+
+        @keyframes salesChannelSpin {
+          to {
+            transform: rotate(360deg);
+          }
+        }
+
         .sales-channel-legend {
           display: grid;
           gap: 0.7rem 1rem;

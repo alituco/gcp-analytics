@@ -10,7 +10,7 @@
  */
 import React, { useMemo } from "react";
 import dynamic from "next/dynamic";
-import { Card, Badge } from "react-bootstrap";
+import { Card } from "react-bootstrap";
 import type { WeeklyStoreDataPoint } from "../types";
 
 const SpkApexcharts = dynamic(
@@ -142,6 +142,12 @@ const SalesCashFlowChart: React.FC<Props> = ({
 
   if (!weeklyData.length) return null;
 
+  const summaryChips = [
+    { label: "Net Revenue", value: totals.net, color: "#10b981" },
+    { label: "Tax", value: totals.tax, color: "#f59e0b" },
+    { label: "Discounts", value: totals.disc, color: "#ef4444" },
+  ];
+
   return (
     <Card className="custom-card">
       <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -149,36 +155,23 @@ const SalesCashFlowChart: React.FC<Props> = ({
           <i className="ri-flow-chart me-2 text-primary" />
           {title}
         </Card.Title>
-        <div className="d-flex flex-wrap gap-2 align-items-center">
-          <Badge
-            style={{
-              background: "rgba(16,185,129,0.15)",
-              color: "#10b981",
-              fontSize: "0.7rem",
-            }}
-          >
-            Net Revenue {fmt(totals.net)}
-          </Badge>
-          <Badge
-            style={{
-              background: "rgba(245,158,11,0.15)",
-              color: "#f59e0b",
-              fontSize: "0.7rem",
-            }}
-          >
-            Tax {fmt(totals.tax)}
-          </Badge>
-          <Badge
-            style={{
-              background: "rgba(239,68,68,0.15)",
-              color: "#ef4444",
-              fontSize: "0.7rem",
-            }}
-          >
-            Discounts {fmt(totals.disc)}
-          </Badge>
-          <span style={{ fontSize: "0.72rem", color: "#6e829f" }}>
-            Gross {fmt(totals.gross)}
+        <div className="cash-flow-summary" aria-label="Cash flow totals">
+          {summaryChips.map((chip) => (
+            <span className="cash-flow-summary__chip" key={chip.label}>
+              <span
+                className="cash-flow-summary__dot"
+                style={{ backgroundColor: chip.color }}
+                aria-hidden="true"
+              />
+              <span className="cash-flow-summary__label">{chip.label}</span>
+              <span className="cash-flow-summary__value">
+                {fmt(chip.value)}
+              </span>
+            </span>
+          ))}
+          <span className="cash-flow-summary__gross">
+            <span>Gross</span>
+            <strong>{fmt(totals.gross)}</strong>
           </span>
         </div>
       </Card.Header>
@@ -191,6 +184,73 @@ const SalesCashFlowChart: React.FC<Props> = ({
           width="100%"
         />
       </Card.Body>
+
+      <style jsx>{`
+        .cash-flow-summary {
+          align-items: center;
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.45rem;
+          justify-content: flex-end;
+        }
+
+        .cash-flow-summary__chip {
+          align-items: center;
+          background: rgba(255, 255, 255, 0.035);
+          border: 1px solid rgba(140, 162, 189, 0.16);
+          border-radius: 999px;
+          color: #d8e2ef;
+          display: inline-flex;
+          gap: 0.38rem;
+          min-height: 26px;
+          padding: 0.24rem 0.56rem;
+          white-space: nowrap;
+        }
+
+        .cash-flow-summary__dot {
+          border-radius: 999px;
+          flex: 0 0 7px;
+          height: 7px;
+          opacity: 0.9;
+          width: 7px;
+        }
+
+        .cash-flow-summary__label {
+          color: #8ca2bd;
+          font-size: 0.69rem;
+          font-weight: 600;
+          letter-spacing: 0;
+        }
+
+        .cash-flow-summary__value {
+          color: #eef4fb;
+          font-size: 0.72rem;
+          font-weight: 700;
+        }
+
+        .cash-flow-summary__gross {
+          align-items: baseline;
+          color: #6e829f;
+          display: inline-flex;
+          font-size: 0.72rem;
+          gap: 0.32rem;
+          padding-left: 0.15rem;
+          white-space: nowrap;
+        }
+
+        .cash-flow-summary__gross strong {
+          color: #d8e2ef;
+          font-size: 0.74rem;
+          font-weight: 700;
+        }
+
+        @media (max-width: 575.98px) {
+          .cash-flow-summary {
+            justify-content: flex-start;
+            width: 100%;
+          }
+        }
+      `}</style>
     </Card>
   );
 };

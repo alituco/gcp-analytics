@@ -681,7 +681,7 @@ const Page = () => {
           }
 
           .gcp-login-brand-area {
-            padding-top: 0.6rem;
+            padding-top: 1.2rem;
           }
 
           .gcp-login-brand-lockup {
@@ -708,7 +708,7 @@ const Page = () => {
           }
 
           .gcp-login-brand-area {
-            padding-top: 1.2rem;
+            padding-top: 2.4rem;
           }
 
           .gcp-login-brand-wordmark {

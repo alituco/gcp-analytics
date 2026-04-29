@@ -934,8 +934,14 @@ export async function getStoreWeeklyHistory(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(req, res, [storeId]);
+    const scoped = await resolveRustyScopedStoreIds(req, res);
     if (!scoped) return;
+    if (!scoped.storeIds.includes(storeId)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: `unauthorized storeId for brand ${RUSTY_BRAND_KEY}: ${storeId}`,
+      });
+    }
 
     const data = await getRustyStoreWeeklyHistory({
       storeId,

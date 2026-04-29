@@ -177,6 +177,7 @@ export interface DunnWeeklyStore {
   latitude: number;
   longitude: number;
   weeklySales: number;
+  lastYearWeeklySales?: number;
   yesterdaySales?: number;
   salesChangePercent: number;
   weeklyTraffic: number;
@@ -204,17 +205,19 @@ interface DunnWeeklyStoresResponse {
 export async function fetchDunnWeeklySummary(
   weeks = 12,
   asOf?: string,
+  storeIds?: number[],
 ): Promise<DunnWeeklySummaryResponse> {
   return get<DunnWeeklySummaryResponse>(
-    `/api/rusty/weekly-summary${qs({ weeks, asOf })}`,
+    `/api/rusty/weekly-summary${qs({ weeks, asOf, storeIds: storeIds?.join(",") })}`,
   );
 }
 
 export async function fetchDunnWeeklyStores(
   asOf?: string,
+  storeIds?: number[],
 ): Promise<DunnWeeklyStoresResponse> {
   return get<DunnWeeklyStoresResponse>(
-    `/api/rusty/weekly-stores${qs({ asOf })}`,
+    `/api/rusty/weekly-stores${qs({ asOf, storeIds: storeIds?.join(",") })}`,
   );
 }
 
@@ -236,9 +239,10 @@ export interface WeeklyChannelMixResponse {
 export async function fetchWeeklyChannelMix(
   weeks = 12,
   asOf?: string,
+  storeIds?: number[],
 ): Promise<WeeklyChannelMixResponse> {
   return get<WeeklyChannelMixResponse>(
-    `/api/rusty/weekly-channel-mix${qs({ weeks, asOf })}`,
+    `/api/rusty/weekly-channel-mix${qs({ weeks, asOf, storeIds: storeIds?.join(",") })}`,
   );
 }
 
