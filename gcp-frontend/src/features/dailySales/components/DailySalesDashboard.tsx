@@ -813,40 +813,27 @@ export default function DailySalesDashboard() {
               </Form.Select>
             ) : null}
 
-            <Dropdown className="daily-sales-store-dropdown" drop="down">
-              <Dropdown.Toggle
-                variant="light"
-                className="daily-sales-store-dropdown__toggle"
-                disabled={loadingStores || filteredStores.length === 0}
-              >
-                <span className="daily-sales-store-dropdown__label">
-                  {loadingStores ? "Loading..." : selectedStoreLabel}
-                </span>
-                <i className="ri-arrow-down-s-line daily-sales-store-dropdown__chevron" />
-              </Dropdown.Toggle>
-              <Dropdown.Menu
-                className="daily-sales-store-dropdown__menu"
-                popperConfig={{
-                  modifiers: [{ name: "flip", enabled: false }],
-                }}
-              >
-                <Dropdown.Item
-                  active={selectedStores.length === 0}
-                  onClick={() => setSelectedStores([])}
+            <Form.Select
+              size="sm"
+              value={selectedStores[0] ?? ""}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedStores(val ? [val] : []);
+              }}
+              style={{ width: "220px" }}
+              className="daily-sales-header__store-select"
+              disabled={loadingStores || filteredStores.length === 0}
+            >
+              <option value="">All Stores</option>
+              {filteredStores.map((store) => (
+                <option
+                  key={`${store.brand_key}:${store.id}`}
+                  value={store.store_key}
                 >
-                  All Stores
-                </Dropdown.Item>
-                {filteredStores.map((store) => (
-                  <Dropdown.Item
-                    key={`${store.brand_key}:${store.id}`}
-                    active={selectedStores[0] === store.store_key}
-                    onClick={() => setSelectedStores([store.store_key])}
-                  >
-                    {store.display_name} ({store.store_key})
-                  </Dropdown.Item>
-                ))}
-              </Dropdown.Menu>
-            </Dropdown>
+                  {store.display_name} ({store.store_key})
+                </option>
+              ))}
+            </Form.Select>
           </div>
         </div>
       </div>
@@ -1102,115 +1089,12 @@ export default function DailySalesDashboard() {
           gap: 0.75rem;
         }
 
-        .daily-sales-store-dropdown {
-          width: 280px;
-        }
-
-        .daily-sales-store-dropdown__toggle.btn {
-          align-items: center;
-          background:
-            var(--bs-form-select-bg-img),
-            linear-gradient(
-              180deg,
-              var(--gcp-pill-select-bg-start) 0%,
-              var(--gcp-pill-select-bg-end) 100%
-            ) !important;
-          background-position:
-            right 0.75rem center,
-            center !important;
-          background-repeat: no-repeat;
-          background-size:
-            16px 12px,
-            100% 100% !important;
-          border: 1px solid rgba(137, 160, 187, 0.22) !important;
-          border-radius: 999px;
-          color: var(--gcp-pill-select-text) !important;
-          display: flex;
-          font-size: 0.8125rem;
-          font-weight: 500;
-          height: 2rem;
-          justify-content: space-between;
-          max-width: 100%;
-          padding: 0.25rem 2rem 0.25rem 0.85rem;
-          text-align: left;
-          width: 100%;
-        }
-
-        .daily-sales-store-dropdown__toggle.btn::after {
-          display: none;
-        }
-
-        .daily-sales-store-dropdown__toggle.btn:hover,
-        .daily-sales-store-dropdown__toggle.btn:focus,
-        .daily-sales-store-dropdown__toggle.btn:active,
-        .show > .daily-sales-store-dropdown__toggle.btn {
-          border-color: rgba(90, 200, 250, 0.34);
-          color: var(--gcp-pill-select-text);
-          box-shadow: 0 0 0 2px rgba(90, 200, 250, 0.08);
-        }
-
-        .daily-sales-store-dropdown__toggle.btn:disabled {
-          color: var(--gcp-pill-select-text-muted);
-          opacity: 0.74;
-        }
-
-        .daily-sales-store-dropdown__label {
-          display: block;
-          min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-
-        .daily-sales-store-dropdown__chevron {
-          display: none;
-        }
-
-        .daily-sales-store-dropdown__menu {
-          background: var(--custom-white);
-          border: 1px solid rgba(137, 160, 187, 0.18);
-          border-radius: 8px;
-          box-shadow: 0 18px 42px rgba(0, 0, 0, 0.24);
-          margin-top: 0.35rem;
-          max-height: 320px;
-          overflow-y: auto;
-          padding: 0.35rem;
-          width: 280px;
-        }
-
-        .daily-sales-store-dropdown__menu .dropdown-item {
-          border-radius: 6px;
-          color: var(--default-text-color);
-          font-size: 0.8125rem;
-          line-height: 1.25rem;
-          overflow: hidden;
-          padding: 0.48rem 0.65rem;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-
-        .daily-sales-store-dropdown__menu .dropdown-item:hover,
-        .daily-sales-store-dropdown__menu .dropdown-item:focus {
-          background: rgba(90, 200, 250, 0.1);
-        }
-
-        .daily-sales-store-dropdown__menu .dropdown-item.active,
-        .daily-sales-store-dropdown__menu .dropdown-item:active {
-          background: rgba(90, 200, 250, 0.16) !important;
-          color: var(--default-text-color) !important;
-          font-weight: 700;
-        }
-
         @media (max-width: 575.98px) {
           .daily-sales-header__selectors,
           .daily-sales-header__brand-select,
           .daily-sales-header__franchisee-select,
-          .daily-sales-store-dropdown {
+          .daily-sales-header__store-select {
             width: 100% !important;
-          }
-
-          .daily-sales-store-dropdown__menu {
-            width: 100%;
           }
         }
       `}</style>
