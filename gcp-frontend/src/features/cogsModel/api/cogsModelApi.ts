@@ -2,6 +2,15 @@ import { withBase } from "@/src/lib/api/client";
 import { fetchStores } from "@/src/lib/api/stores";
 
 import type {
+  CogsAttributionExclusionDeleteResponse,
+  CogsAttributionExclusionPayload,
+  CogsAttributionExclusionResponse,
+  CogsAttributionExclusionsResponse,
+  CogsComboParentDeleteResponse,
+  CogsComboParentPayload,
+  CogsComboParentResponse,
+  CogsComboParentsResponse,
+  CogsComboItemReceiptExamplesResponse,
   CogsCostPayload,
   CogsCostResponse,
   CogsItemSummaryResponse,
@@ -352,6 +361,56 @@ export async function fetchCogsMappingNotes(input: {
   return (await res.json()) as CogsMappingNotesResponse;
 }
 
+export async function fetchCogsAttributionExclusions(input: {
+  brandKey: string;
+  sourceSystem: string;
+  limit?: number;
+}): Promise<CogsAttributionExclusionsResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/attribution-exclusions${queryString(
+    {
+      sourceSystem: input.sourceSystem,
+      limit:
+        input.limit && input.limit > 0
+          ? String(Math.trunc(input.limit))
+          : undefined,
+    },
+  )}`;
+
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    await readError(res, "GET", path);
+  }
+  return (await res.json()) as CogsAttributionExclusionsResponse;
+}
+
+export async function fetchCogsComboParents(input: {
+  brandKey: string;
+  sourceSystem: string;
+  limit?: number;
+}): Promise<CogsComboParentsResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/combo-parents${queryString(
+    {
+      sourceSystem: input.sourceSystem,
+      limit:
+        input.limit && input.limit > 0
+          ? String(Math.trunc(input.limit))
+          : undefined,
+    },
+  )}`;
+
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    await readError(res, "GET", path);
+  }
+  return (await res.json()) as CogsComboParentsResponse;
+}
+
 export async function fetchCogsMappingReceiptExamples(input: {
   brandKey: string;
   startDate: string;
@@ -393,6 +452,47 @@ export async function fetchCogsMappingReceiptExamples(input: {
     await readError(res, "GET", path);
   }
   return (await res.json()) as CogsMappingReceiptExamplesResponse;
+}
+
+export async function fetchCogsComboItemReceiptExamples(input: {
+  brandKey: string;
+  startDate: string;
+  endDate: string;
+  sourceSystem: string;
+  cogsItemId: number;
+  limit?: number;
+  offset?: number;
+  storeIdNum?: number | null;
+}): Promise<CogsComboItemReceiptExamplesResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/combo-item-receipts${queryString(
+    {
+      startDate: input.startDate,
+      endDate: input.endDate,
+      sourceSystem: input.sourceSystem,
+      cogsItemId: String(input.cogsItemId),
+      limit:
+        input.limit && input.limit > 0
+          ? String(Math.trunc(input.limit))
+          : undefined,
+      offset:
+        input.offset && input.offset > 0
+          ? String(Math.trunc(input.offset))
+          : undefined,
+      storeIds:
+        input.storeIdNum && input.storeIdNum > 0
+          ? String(input.storeIdNum)
+          : undefined,
+    },
+  )}`;
+
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    await readError(res, "GET", path);
+  }
+  return (await res.json()) as CogsComboItemReceiptExamplesResponse;
 }
 
 export async function fetchCogsReceiptDetails(input: {
@@ -485,6 +585,88 @@ export async function saveCogsMappingNote(input: {
     await readError(res, "POST", path);
   }
   return (await res.json()) as CogsMappingNoteResponse;
+}
+
+export async function createCogsAttributionExclusion(input: {
+  brandKey: string;
+  payload: CogsAttributionExclusionPayload;
+}): Promise<CogsAttributionExclusionResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/attribution-exclusions`;
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input.payload),
+  });
+  if (!res.ok) {
+    await readError(res, "POST", path);
+  }
+  return (await res.json()) as CogsAttributionExclusionResponse;
+}
+
+export async function deleteCogsAttributionExclusion(input: {
+  brandKey: string;
+  payload: Pick<
+    CogsAttributionExclusionPayload,
+    "sourceSystem" | "itemId" | "buttonName"
+  >;
+}): Promise<CogsAttributionExclusionDeleteResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/attribution-exclusions`;
+  const res = await fetch(withBase(path), {
+    method: "DELETE",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input.payload),
+  });
+  if (!res.ok) {
+    await readError(res, "DELETE", path);
+  }
+  return (await res.json()) as CogsAttributionExclusionDeleteResponse;
+}
+
+export async function createCogsComboParent(input: {
+  brandKey: string;
+  payload: CogsComboParentPayload;
+}): Promise<CogsComboParentResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/combo-parents`;
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input.payload),
+  });
+  if (!res.ok) {
+    await readError(res, "POST", path);
+  }
+  return (await res.json()) as CogsComboParentResponse;
+}
+
+export async function deleteCogsComboParent(input: {
+  brandKey: string;
+  payload: Pick<
+    CogsComboParentPayload,
+    "sourceSystem" | "itemId" | "buttonName"
+  >;
+}): Promise<CogsComboParentDeleteResponse> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/combo-parents`;
+  const res = await fetch(withBase(path), {
+    method: "DELETE",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input.payload),
+  });
+  if (!res.ok) {
+    await readError(res, "DELETE", path);
+  }
+  return (await res.json()) as CogsComboParentDeleteResponse;
 }
 
 export async function resetCogsMappings(input: {

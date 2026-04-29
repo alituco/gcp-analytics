@@ -1,7 +1,12 @@
 import type { Request, Response } from "express";
 
 import {
+  getCogsAttributionExclusions as getCogsAttributionExclusionsService,
+  getCogsComboParents as getCogsComboParentsService,
+  getCogsComboItemReceiptExamples as getCogsComboItemReceiptExamplesService,
   getCogsItems,
+  removeCogsAttributionExclusion,
+  removeCogsComboParent,
   getCogsMappingNotes,
   getCogsMappingReceiptExamples as getCogsMappingReceiptExamplesService,
   getCogsMappingsForReview,
@@ -13,6 +18,8 @@ import {
   getCogsUnmappedItems,
   linkCogsMappingsFromItem,
   resetCogsMappings,
+  saveCogsAttributionExclusion,
+  saveCogsComboParent,
   saveCogsCostVersion,
   saveCogsMappingNote,
   saveCogsMapping,
@@ -310,6 +317,219 @@ export async function getCogsMappingNotesList(req: Request, res: Response) {
   }
 }
 
+export async function getCogsAttributionExclusionsList(
+  req: Request,
+  res: Response,
+) {
+  try {
+    const scoped = await resolveBrandAndStoreScope(req, res);
+    if (!scoped) return;
+
+    const limitRaw = parseOptionalNumber(req.query.limit);
+    const result = await getCogsAttributionExclusionsService({
+      brandKey: scoped.brandKey,
+      sourceSystem: parseOptionalString(req.query.sourceSystem),
+      limit: limitRaw,
+    });
+
+    return res.status(200).json({
+      brand: result.brandKey,
+      sourceSystem: result.sourceSystem,
+      rows: result.rows,
+    });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/attribution-exclusions:list]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function getCogsComboParentsList(req: Request, res: Response) {
+  try {
+    const scoped = await resolveBrandAndStoreScope(req, res);
+    if (!scoped) return;
+
+    const limitRaw = parseOptionalNumber(req.query.limit);
+    const result = await getCogsComboParentsService({
+      brandKey: scoped.brandKey,
+      sourceSystem: parseOptionalString(req.query.sourceSystem),
+      limit: limitRaw,
+    });
+
+    return res.status(200).json({
+      brand: result.brandKey,
+      sourceSystem: result.sourceSystem,
+      rows: result.rows,
+    });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/combo-parents:list]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function postCogsAttributionExclusion(
+  req: Request,
+  res: Response,
+) {
+  try {
+    const scoped = await resolveBrandAndStoreScope(req, res);
+    if (!scoped) return;
+
+    const cap = requireCapability(scoped.authz, "rusty.plum.admin");
+    if (!cap.ok) {
+      return res.status(cap.status).json({
+        error: cap.error,
+        detail: cap.detail,
+      });
+    }
+
+    const body = parseBody(req);
+    const saved = await saveCogsAttributionExclusion({
+      brandKey: scoped.brandKey,
+      sourceSystem: parseOptionalString(body.sourceSystem),
+      itemId: parseOptionalString(body.itemId),
+      buttonName: String(body.buttonName ?? "").trim(),
+      reason: parseOptionalString(body.reason),
+      updatedByUserId: scoped.authz.user.id,
+    });
+
+    return res.status(200).json({ ok: true, exclusion: saved });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/attribution-exclusions:save]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function postCogsComboParent(req: Request, res: Response) {
+  try {
+    const scoped = await resolveBrandAndStoreScope(req, res);
+    if (!scoped) return;
+
+    const cap = requireCapability(scoped.authz, "rusty.plum.admin");
+    if (!cap.ok) {
+      return res.status(cap.status).json({
+        error: cap.error,
+        detail: cap.detail,
+      });
+    }
+
+    const body = parseBody(req);
+    const saved = await saveCogsComboParent({
+      brandKey: scoped.brandKey,
+      sourceSystem: parseOptionalString(body.sourceSystem),
+      itemId: parseOptionalString(body.itemId),
+      buttonName: String(body.buttonName ?? "").trim(),
+      reason: parseOptionalString(body.reason),
+      updatedByUserId: scoped.authz.user.id,
+    });
+
+    return res.status(200).json({ ok: true, comboParent: saved });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/combo-parents:save]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function deleteCogsAttributionExclusionEntry(
+  req: Request,
+  res: Response,
+) {
+  try {
+    const scoped = await resolveBrandAndStoreScope(req, res);
+    if (!scoped) return;
+
+    const cap = requireCapability(scoped.authz, "rusty.plum.admin");
+    if (!cap.ok) {
+      return res.status(cap.status).json({
+        error: cap.error,
+        detail: cap.detail,
+      });
+    }
+
+    const body = parseBody(req);
+    const deleted = await removeCogsAttributionExclusion({
+      brandKey: scoped.brandKey,
+      sourceSystem: parseOptionalString(body.sourceSystem),
+      itemId: parseOptionalString(body.itemId),
+      buttonName: String(body.buttonName ?? "").trim(),
+    });
+
+    return res.status(200).json({
+      ok: true,
+      deleted,
+    });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/attribution-exclusions:delete]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function deleteCogsComboParentEntry(req: Request, res: Response) {
+  try {
+    const scoped = await resolveBrandAndStoreScope(req, res);
+    if (!scoped) return;
+
+    const cap = requireCapability(scoped.authz, "rusty.plum.admin");
+    if (!cap.ok) {
+      return res.status(cap.status).json({
+        error: cap.error,
+        detail: cap.detail,
+      });
+    }
+
+    const body = parseBody(req);
+    const deleted = await removeCogsComboParent({
+      brandKey: scoped.brandKey,
+      sourceSystem: parseOptionalString(body.sourceSystem),
+      itemId: parseOptionalString(body.itemId),
+      buttonName: String(body.buttonName ?? "").trim(),
+    });
+
+    return res.status(200).json({
+      ok: true,
+      deleted,
+    });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/combo-parents:delete]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
 export async function postCogsMappingNote(req: Request, res: Response) {
   try {
     const scoped = await resolveBrandAndStoreScope(req, res);
@@ -389,6 +609,57 @@ export async function getCogsMappingReceiptExamples(
       });
     }
     console.error("[cogs/mapping-receipts]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function getCogsComboItemReceiptExamples(
+  req: Request,
+  res: Response,
+) {
+  try {
+    const requestedStoreIds = parseStoreIds(req.query.storeIds);
+    const scoped = await resolveBrandAndStoreScope(req, res, requestedStoreIds);
+    if (!scoped) return;
+
+    const cogsItemId = parsePositiveInt(req.query.cogsItemId);
+    if (!cogsItemId) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "cogsItemId query parameter is required",
+      });
+    }
+
+    const limitRaw = parseOptionalNumber(req.query.limit);
+    const offsetRaw = parseOptionalNumber(req.query.offset);
+    const result = await getCogsComboItemReceiptExamplesService({
+      brandKey: scoped.brandKey,
+      storeIdNums: scoped.storeIdNums,
+      sourceSystem: parseOptionalString(req.query.sourceSystem),
+      startDate: parseRequiredYmd(req.query.startDate, "startDate"),
+      endDate: parseRequiredYmd(req.query.endDate, "endDate"),
+      cogsItemId,
+      limit: limitRaw,
+      offset: offsetRaw,
+    });
+
+    return res.status(200).json({
+      brand: result.brandKey,
+      sourceSystem: result.sourceSystem,
+      startDate: result.startDate,
+      endDate: result.endDate,
+      cogsItemId: result.cogsItemId,
+      storeIds: scoped.storeIdNums,
+      rows: result.rows,
+    });
+  } catch (error) {
+    if (error instanceof CogsValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[cogs/combo-item-receipts]", error);
     return res.status(500).json({ error: "internal_error" });
   }
 }

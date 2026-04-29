@@ -1,11 +1,15 @@
 import {
   createCogsItemCostVersion,
+  deleteCogsAttributionExclusion,
+  deleteCogsComboParent,
   deleteCogsMappingNote,
   getBrandStoreByIdNum,
   getBrandStoresByIdNums,
   getCogsItemDbPricing,
   getCogsItemMetricSummary,
   getCogsItemById,
+  listCogsAttributionExclusions,
+  listCogsComboParents,
   listMappingsByCogsItem,
   listCogsMappingNotes,
   listCogsItems,
@@ -18,9 +22,14 @@ import {
   normalizeItemId,
   resetMappingsAndCogsFact,
   rebuildFactStoreDayItemCogs,
+  resolveMappedStandalonePricesForSales,
+  upsertCogsAttributionExclusion,
+  upsertCogsComboParent,
   upsertCogsMappingNote,
   upsertCogsPosItemMapping,
   type CogsMappingStatus,
+  type DbCogsAttributionExclusion,
+  type DbCogsComboParent,
   type DbCogsItemListRow,
   type DbCogsItemCost,
   type DbCogsItemDbPricingRow,
@@ -36,11 +45,16 @@ import {
   type DbCogsUnmappedItemRow,
 } from "../../repositories/cogs.repo";
 import { runAthenaQuery } from "../athena/athena.service";
+import {
+  allocateLargestRemainder,
+  allocateMappedWeightedCombo,
+  allocatePartiallyMappedWeightedCombo,
+} from "./comboAttribution";
 
 const DEFAULT_SOURCE_SYSTEM =
-  process.env.COGS_DEFAULT_SOURCE_SYSTEM ?? "plum_items_latest";
+  process.env.COGS_DEFAULT_SOURCE_SYSTEM ?? "plum_items_latest_v2";
 const DEFAULT_CATALOG_VERSION = (
-  process.env.COGS_DEFAULT_CATALOG_VERSION ?? "v1"
+  process.env.COGS_DEFAULT_CATALOG_VERSION ?? "v2"
 )
   .trim()
   .toLowerCase();
@@ -75,6 +89,32 @@ const DEFAULT_MAPPING_NOTES_LIMIT = Number.parseInt(
   process.env.COGS_MAPPING_NOTES_LIMIT ?? "2000",
   10,
 );
+const DEFAULT_ATTRIBUTION_EXCLUSION_LIMIT = Number.parseInt(
+  process.env.COGS_ATTRIBUTION_EXCLUSION_LIMIT ?? "5000",
+  10,
+);
+const COMBO_LOOKUP_CHUNK_SIZE = Number.parseInt(
+  process.env.COGS_SALES_SYNC_CHUNK_SIZE ?? "5000",
+  10,
+);
+
+type ComboAttributionMode =
+  | "legacy_even_split"
+  | "mapped_weighted"
+  | "partial_weighted_keep_parent";
+
+const COMBO_ATTRIBUTION_MODE_RAW = String(
+  process.env.COGS_COMBO_ATTRIBUTION_MODE ?? "legacy_even_split",
+)
+  .trim()
+  .toLowerCase();
+
+const COMBO_ATTRIBUTION_MODE: ComboAttributionMode =
+  COMBO_ATTRIBUTION_MODE_RAW === "mapped_weighted"
+    ? "mapped_weighted"
+    : COMBO_ATTRIBUTION_MODE_RAW === "partial_weighted_keep_parent"
+      ? "partial_weighted_keep_parent"
+      : "legacy_even_split";
 
 export type CogsUnmappedItem = {
   brandKey: string;
@@ -106,14 +146,20 @@ export type CogsReviewCandidate = {
   lastSeenDate: string;
   totalQtySold: number;
   totalNetSalesCents: number;
+  totalRawNetSalesCents: number;
+  totalAttributedNetSalesCents: number;
   rowCount: number;
   distinctButtonCountForItemId: number;
   isZeroSales: boolean;
+  isStandalone: boolean;
 };
 
 export type CogsMappedReviewRow = SavedCogsMapping & {
   totalQtySold: number;
   totalNetSalesCents: number;
+  totalRawNetSalesCents: number;
+  totalAttributedNetSalesCents: number;
+  isStandalone: boolean;
 };
 
 export type CogsMappingNote = {
@@ -128,6 +174,30 @@ export type CogsMappingNote = {
   createdAt: string;
 };
 
+export type CogsAttributionExclusion = {
+  id: number;
+  brandKey: string;
+  sourceSystem: string;
+  itemId: string | null;
+  buttonNameNorm: string;
+  reason: string | null;
+  updatedBy: number | null;
+  updatedAt: string;
+  createdAt: string;
+};
+
+export type CogsComboParent = {
+  id: number;
+  brandKey: string;
+  sourceSystem: string;
+  itemId: string | null;
+  buttonNameNorm: string;
+  reason: string | null;
+  updatedBy: number | null;
+  updatedAt: string;
+  createdAt: string;
+};
+
 export type CogsMappingReceiptExample = {
   receiptKey: string;
   businessDate: string;
@@ -135,6 +205,9 @@ export type CogsMappingReceiptExample = {
   storeName: string | null;
   matchedQty: number;
   matchedNetSalesCents: number;
+  matchedAttributedNetSalesCents: number;
+  matchedComboParentNetSalesCents?: number | null;
+  matchedComboSharePct?: number | null;
   orderType: string | null;
   checkTs: string | null;
 };
@@ -206,6 +279,11 @@ export type CogsStoreItemBreakdownRow = {
   cogsItemCategory: string | null;
   qtySold: number;
   salesCents: number;
+  rawNetSalesCents: number;
+  attributedNetSalesCents: number;
+  comboQtySold: number;
+  comboAttributedNetSalesCents: number;
+  comboAvgSalesCents: number | null;
   cogsCents: number;
   foodCostPct: number | null;
   avgSalesCents: number | null;
@@ -380,7 +458,7 @@ function normalizeSalesSourceSystem(
 function sourceSystemToCatalogVersion(sourceSystem: string): string {
   const normalized = sourceSystem.trim().toLowerCase();
   if (normalized.endsWith("_v2") || normalized.includes("v2")) return "v2";
-  return "v1";
+  return "v2";
 }
 
 function normalizeCatalogVersion(
@@ -406,7 +484,7 @@ function normalizeCatalogVersion(
     return DEFAULT_CATALOG_VERSION;
   }
 
-  return "v1";
+  return "v2";
 }
 
 function toDisplayCogsItemName(
@@ -493,6 +571,24 @@ function coerceMappingNotesLimit(limit: number | null | undefined): number {
   return Math.min(normalized, 10000);
 }
 
+function coerceAttributionExclusionLimit(
+  limit: number | null | undefined,
+): number {
+  const fallback =
+    Number.isFinite(DEFAULT_ATTRIBUTION_EXCLUSION_LIMIT) &&
+    DEFAULT_ATTRIBUTION_EXCLUSION_LIMIT > 0
+      ? DEFAULT_ATTRIBUTION_EXCLUSION_LIMIT
+      : 5000;
+
+  if (limit === null || limit === undefined || !Number.isFinite(limit)) {
+    return fallback;
+  }
+
+  const normalized = Math.trunc(limit);
+  if (normalized <= 0) return fallback;
+  return Math.min(normalized, 20000);
+}
+
 type AthenaReceiptSourceConfig = {
   tableSql: string;
   brandExpr: string | null;
@@ -505,6 +601,8 @@ type AthenaReceiptSourceConfig = {
   buttonNameNormExpr: string;
   qtyExpr: string;
   netSalesCentsExpr: string;
+  jnExpr: string;
+  pjnExpr: string;
   orderTypeExpr: string;
   checkTsExpr: string;
 };
@@ -606,6 +704,14 @@ function toAthenaNullableString(
   if (value === null || value === undefined) return null;
   const trimmed = String(value).trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function toAthenaNullableNumber(
+  value: string | null | undefined,
+): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
 }
 
 function pickFirstColumn(
@@ -718,15 +824,18 @@ WHERE table_schema = ${sqlString(tableRef.schema)}
   const yyyymmCol = pickFirstColumn(columns, ["yyyymm"]);
   const orderTypeCol = pickFirstColumn(columns, ["order_type"]);
   const checkTsCol = pickFirstColumn(columns, ["check_ts", "opened_time"]);
-  const receiptKeyCols = [
+  const itemJnCol = pickFirstColumn(columns, ["item_jn", "jn"]);
+  const pjnCol = pickFirstColumn(columns, ["pjn"]);
+  const itemJsonCol = pickFirstColumn(columns, ["item_json"]);
+  const checkIdCol = pickFirstColumn(columns, [
     "check_id",
     "checkidenno",
     "check_iden_no",
-    "check_num",
-    "checknum",
-    "order_num",
-    "order_id",
-  ].filter((candidate) => columns.has(candidate));
+  ]);
+  const checkNumCol = pickFirstColumn(columns, ["check_num", "checknum"]);
+  const orderNumCol = pickFirstColumn(columns, ["order_num"]);
+  const orderIdCol = pickFirstColumn(columns, ["order_id"]);
+  const timeslipCol = pickFirstColumn(columns, ["timeslip_id", "timeslip"]);
 
   if (!dateCol) {
     throw new CogsValidationError(
@@ -748,9 +857,50 @@ WHERE table_schema = ${sqlString(tableRef.schema)}
       `Athena table ${tableRef.tableSql} is missing qty/amount columns needed for receipt examples`,
     );
   }
-  if (receiptKeyCols.length === 0) {
+  if (
+    !checkIdCol &&
+    !checkNumCol &&
+    !orderNumCol &&
+    !orderIdCol &&
+    !timeslipCol
+  ) {
     throw new CogsValidationError(
       `Athena table ${tableRef.tableSql} does not expose a check/receipt identifier column`,
+    );
+  }
+
+  const receiptKeyExprParts: string[] = [];
+  if (checkIdCol) {
+    receiptKeyExprParts.push(
+      `NULLIF(TRIM(CAST(${checkIdCol} AS varchar)), '')`,
+    );
+  }
+  if (checkNumCol) {
+    receiptKeyExprParts.push(
+      `NULLIF(TRIM(CAST(${checkNumCol} AS varchar)), '')`,
+    );
+  }
+  if (orderNumCol) {
+    receiptKeyExprParts.push(
+      `NULLIF(TRIM(CAST(${orderNumCol} AS varchar)), '')`,
+    );
+  }
+  if (orderIdCol) {
+    receiptKeyExprParts.push(
+      `NULLIF(TRIM(CAST(${orderIdCol} AS varchar)), '')`,
+    );
+  }
+  if (timeslipCol) {
+    receiptKeyExprParts.push(
+      `CASE WHEN NULLIF(TRIM(CAST(${timeslipCol} AS varchar)), '') IS NOT NULL
+        THEN CONCAT(
+          COALESCE(NULLIF(TRIM(CAST(${storeCol} AS varchar)), ''), '0'),
+          '|',
+          CAST(CAST(${dateCol} AS date) AS varchar),
+          '|timeslip|',
+          TRIM(CAST(${timeslipCol} AS varchar))
+        )
+      END`,
     );
   }
 
@@ -760,9 +910,7 @@ WHERE table_schema = ${sqlString(tableRef.schema)}
     partitionYyyymmExpr: yyyymmCol ? `CAST(${yyyymmCol} AS varchar)` : null,
     businessDateExpr: `CAST(${dateCol} AS date)`,
     storeIdNumExpr: `TRY_CAST(COALESCE(NULLIF(REGEXP_REPLACE(CAST(${storeCol} AS varchar), '^0+', ''), ''), '0') AS integer)`,
-    receiptKeyExpr: `COALESCE(${receiptKeyCols
-      .map((column) => `NULLIF(TRIM(CAST(${column} AS varchar)), '')`)
-      .join(", ")})`,
+    receiptKeyExpr: `COALESCE(${receiptKeyExprParts.join(", ")})`,
     itemIdExpr: itemIdCol
       ? `COALESCE(NULLIF(TRIM(CAST(${itemIdCol} AS varchar)), ''), '')`
       : "''",
@@ -772,6 +920,16 @@ WHERE table_schema = ${sqlString(tableRef.schema)}
       : `LOWER(TRIM(COALESCE(CAST(${buttonCol} AS varchar), '')))`,
     qtyExpr: `COALESCE(TRY_CAST(${qtyCol} AS bigint), 0)`,
     netSalesCentsExpr: `COALESCE(TRY_CAST(${amountCol} AS bigint), 0)`,
+    jnExpr: itemJnCol
+      ? `TRY_CAST(${itemJnCol} AS integer)`
+      : itemJsonCol
+        ? `TRY_CAST(json_extract_scalar(${itemJsonCol}, '$.jn') AS integer)`
+        : "NULL",
+    pjnExpr: pjnCol
+      ? `TRY_CAST(${pjnCol} AS integer)`
+      : itemJsonCol
+        ? `TRY_CAST(json_extract_scalar(${itemJsonCol}, '$.pjn') AS integer)`
+        : "NULL",
     orderTypeExpr: orderTypeCol
       ? `NULLIF(TRIM(CAST(${orderTypeCol} AS varchar)), '')`
       : "NULL",
@@ -784,6 +942,137 @@ WHERE table_schema = ${sqlString(tableRef.schema)}
   };
 
   return config;
+}
+
+function buildComboReceiptMappingPredicateSql(input: {
+  mappings: DbCogsPosItemMap[];
+  storeIdNumByStoreId: Map<number, number>;
+}): string {
+  const clauses: string[] = [];
+  const seen = new Set<string>();
+
+  for (const mapping of input.mappings) {
+    const buttonNameNorm = normalizeButtonName(
+      mapping.button_name_norm || mapping.button_name,
+    );
+    if (!buttonNameNorm) continue;
+
+    const normalizedItemId = normalizeItemId(mapping.item_id);
+    let storeScopeSql = "1 = 1";
+    if (mapping.store_id !== null && mapping.store_id !== undefined) {
+      const storeIdNum = input.storeIdNumByStoreId.get(
+        Number(mapping.store_id),
+      );
+      if (!storeIdNum || storeIdNum <= 0) continue;
+      storeScopeSql = `b.store_id_num = ${Math.trunc(storeIdNum)}`;
+    }
+
+    const pairSql = normalizedItemId
+      ? `(b.item_id = ${sqlString(normalizedItemId)} AND b.button_name_norm = ${sqlString(buttonNameNorm)})`
+      : `(b.button_name_norm = ${sqlString(buttonNameNorm)})`;
+
+    const clause = `(${storeScopeSql} AND ${pairSql})`;
+    if (seen.has(clause)) continue;
+    seen.add(clause);
+    clauses.push(clause);
+  }
+
+  if (clauses.length === 0) return "FALSE";
+  return clauses.join("\n    OR ");
+}
+
+function chunkArray<T>(rows: T[], size: number): T[][] {
+  if (size <= 0) return [rows];
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += size) {
+    out.push(rows.slice(i, i + size));
+  }
+  return out;
+}
+
+function comboReceiptGroupKey(input: {
+  storeId: number;
+  businessDate: string;
+  receiptKey: string;
+  parentJn: number;
+}): string {
+  return `${input.storeId}|${input.businessDate}|${input.receiptKey}|${input.parentJn}`;
+}
+
+function comboReceiptParentKey(input: {
+  storeId: number;
+  businessDate: string;
+  receiptKey: string;
+  jn: number;
+}): string {
+  return `${input.storeId}|${input.businessDate}|${input.receiptKey}|${input.jn}`;
+}
+
+function comboReceiptLineLookupKey(input: {
+  storeId: number;
+  businessDate: string;
+  itemId: string;
+  buttonNameNorm: string;
+}): string {
+  return `${input.storeId}|${input.businessDate}|${input.itemId}|${input.buttonNameNorm}`;
+}
+
+function isExcludedAttributionPair(input: {
+  itemId: string;
+  buttonNameNorm: string;
+  exclusionPairs: Set<string>;
+}): boolean {
+  const exact = `${input.itemId}|${input.buttonNameNorm}`;
+  const wildcard = `|${input.buttonNameNorm}`;
+  return input.exclusionPairs.has(exact) || input.exclusionPairs.has(wildcard);
+}
+
+function applyParentAttributedCentsForComboReceipts(input: {
+  lineRows: Array<{
+    rawNetSalesCents: number;
+    attributedNetSalesCents: number;
+  }>;
+  parentIndexes: number[];
+  totalAttributedCents: number;
+}) {
+  const totalAttributedCents = Math.max(
+    0,
+    Math.trunc(input.totalAttributedCents),
+  );
+  if (input.parentIndexes.length === 0) return;
+
+  if (totalAttributedCents <= 0) {
+    for (const index of input.parentIndexes) {
+      input.lineRows[index].attributedNetSalesCents = 0;
+    }
+    return;
+  }
+
+  const allocations = allocateLargestRemainder({
+    totalCents: totalAttributedCents,
+    weightedValues: input.parentIndexes.map((index, idx) => ({
+      lineId: String(idx),
+      weightedValue: Math.max(
+        1,
+        Math.trunc(input.lineRows[index].rawNetSalesCents),
+      ),
+    })),
+  });
+
+  if (!allocations) {
+    for (const index of input.parentIndexes) {
+      input.lineRows[index].attributedNetSalesCents = 0;
+    }
+    input.lineRows[input.parentIndexes[0]].attributedNetSalesCents =
+      totalAttributedCents;
+    return;
+  }
+
+  for (let idx = 0; idx < input.parentIndexes.length; idx += 1) {
+    const index = input.parentIndexes[idx];
+    input.lineRows[index].attributedNetSalesCents =
+      allocations.get(String(idx)) ?? 0;
+  }
 }
 
 function mapUnmappedRow(row: DbCogsUnmappedItemRow): CogsUnmappedItem {
@@ -804,7 +1093,7 @@ function mapUnmappedRow(row: DbCogsUnmappedItemRow): CogsUnmappedItem {
 }
 
 function mapCogsItemRow(row: DbCogsItemListRow): CogsItemOption {
-  const catalogVersion = row.catalog_version || "v1";
+  const catalogVersion = row.catalog_version || "v2";
   return {
     id: Number(row.id),
     canonicalName: toDisplayCogsItemName(row.canonical_name, catalogVersion),
@@ -817,16 +1106,23 @@ function mapCogsItemRow(row: DbCogsItemListRow): CogsItemOption {
 function mapReviewCandidateRow(
   row: DbCogsReviewCandidateRow,
 ): CogsReviewCandidate {
+  const totalAttributedNetSalesCents = Number(
+    row.total_attributed_net_sales_cents,
+  );
+
   return {
     itemId: row.item_id,
     buttonNameNorm: row.button_name_norm,
     firstSeenDate: row.first_seen_date,
     lastSeenDate: row.last_seen_date,
     totalQtySold: Number(row.total_qty_sold),
-    totalNetSalesCents: Number(row.total_net_sales_cents),
+    totalNetSalesCents: totalAttributedNetSalesCents,
+    totalRawNetSalesCents: Number(row.total_raw_net_sales_cents),
+    totalAttributedNetSalesCents,
     rowCount: Number(row.row_count),
     distinctButtonCountForItemId: Number(row.distinct_button_count_for_item_id),
     isZeroSales: Boolean(row.is_zero_sales),
+    isStandalone: Boolean(row.is_standalone),
   };
 }
 
@@ -855,10 +1151,17 @@ function mapMappingRow(row: DbCogsPosItemMap): SavedCogsMapping {
 }
 
 function mapMappedReviewRow(row: DbCogsMappedReviewRow): CogsMappedReviewRow {
+  const totalAttributedNetSalesCents = Number(
+    row.total_attributed_net_sales_cents,
+  );
+
   return {
     ...mapMappingRow(row),
     totalQtySold: Number(row.total_qty_sold),
-    totalNetSalesCents: Number(row.total_net_sales_cents),
+    totalNetSalesCents: totalAttributedNetSalesCents,
+    totalRawNetSalesCents: Number(row.total_raw_net_sales_cents),
+    totalAttributedNetSalesCents,
+    isStandalone: Boolean(row.is_standalone),
   };
 }
 
@@ -871,6 +1174,48 @@ function mapCogsMappingNoteRow(row: DbCogsMappingNote): CogsMappingNote {
     itemId,
     buttonNameNorm: row.button_name_norm,
     note: row.note,
+    updatedBy:
+      row.updated_by === null || row.updated_by === undefined
+        ? null
+        : Number(row.updated_by),
+    updatedAt: row.updated_at,
+    createdAt: row.created_at,
+  };
+}
+
+function mapCogsAttributionExclusionRow(
+  row: DbCogsAttributionExclusion,
+): CogsAttributionExclusion {
+  return {
+    id: Number(row.id),
+    brandKey: row.brand_key,
+    sourceSystem: row.source_system,
+    itemId: normalizeItemId(row.item_id),
+    buttonNameNorm: row.button_name_norm,
+    reason:
+      row.reason === null || row.reason === undefined
+        ? null
+        : String(row.reason),
+    updatedBy:
+      row.updated_by === null || row.updated_by === undefined
+        ? null
+        : Number(row.updated_by),
+    updatedAt: row.updated_at,
+    createdAt: row.created_at,
+  };
+}
+
+function mapCogsComboParentRow(row: DbCogsComboParent): CogsComboParent {
+  return {
+    id: Number(row.id),
+    brandKey: row.brand_key,
+    sourceSystem: row.source_system,
+    itemId: normalizeItemId(row.item_id),
+    buttonNameNorm: row.button_name_norm,
+    reason:
+      row.reason === null || row.reason === undefined
+        ? null
+        : String(row.reason),
     updatedBy:
       row.updated_by === null || row.updated_by === undefined
         ? null
@@ -946,6 +1291,11 @@ function mapStoreItemBreakdownRow(
     cogsItemCategory: row.cogs_item_category,
     qtySold: Number(row.qty_sold),
     salesCents: Number(row.sales_cents),
+    rawNetSalesCents: Number(row.raw_net_sales_cents),
+    attributedNetSalesCents: Number(row.attributed_net_sales_cents),
+    comboQtySold: Number(row.combo_qty_sold),
+    comboAttributedNetSalesCents: Number(row.combo_attributed_net_sales_cents),
+    comboAvgSalesCents: toNullableDecimal(row.combo_avg_sales_cents),
     cogsCents: Number(row.cogs_cents),
     foodCostPct: toNullablePct(row.food_cost_pct),
     avgSalesCents: toNullableDecimal(row.avg_sales_cents),
@@ -1215,6 +1565,162 @@ export async function saveCogsMappingNote(input: {
   return mapCogsMappingNoteRow(saved);
 }
 
+export async function getCogsAttributionExclusions(input: {
+  brandKey: string;
+  sourceSystem?: string | null;
+  limit?: number | null;
+}): Promise<{
+  brandKey: string;
+  sourceSystem: string;
+  rows: CogsAttributionExclusion[];
+}> {
+  const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const rows = await listCogsAttributionExclusions({
+    brandKey: input.brandKey,
+    sourceSystem,
+    limit: coerceAttributionExclusionLimit(input.limit ?? null),
+  });
+
+  return {
+    brandKey: input.brandKey,
+    sourceSystem,
+    rows: rows.map(mapCogsAttributionExclusionRow),
+  };
+}
+
+export async function saveCogsAttributionExclusion(input: {
+  brandKey: string;
+  sourceSystem?: string | null;
+  itemId?: string | null;
+  buttonName: string;
+  reason?: string | null;
+  updatedByUserId: number | null;
+}): Promise<CogsAttributionExclusion> {
+  const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const itemId = normalizeItemId(input.itemId ?? null);
+  const itemIdKey = itemId ?? "";
+  const buttonNameNorm = normalizeButtonName(String(input.buttonName ?? ""));
+  if (!buttonNameNorm) {
+    throw new CogsValidationError("buttonName is required");
+  }
+
+  const reason =
+    input.reason === null || input.reason === undefined
+      ? null
+      : String(input.reason).trim() || null;
+
+  const saved = await upsertCogsAttributionExclusion({
+    brandKey: input.brandKey,
+    sourceSystem,
+    itemIdKey,
+    buttonNameNorm,
+    reason,
+    updatedByUserId: input.updatedByUserId,
+  });
+
+  return mapCogsAttributionExclusionRow(saved);
+}
+
+export async function removeCogsAttributionExclusion(input: {
+  brandKey: string;
+  sourceSystem?: string | null;
+  itemId?: string | null;
+  buttonName: string;
+}): Promise<number> {
+  const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const itemId = normalizeItemId(input.itemId ?? null);
+  const itemIdKey = itemId ?? "";
+  const buttonNameNorm = normalizeButtonName(String(input.buttonName ?? ""));
+  if (!buttonNameNorm) {
+    throw new CogsValidationError("buttonName is required");
+  }
+
+  return deleteCogsAttributionExclusion({
+    brandKey: input.brandKey,
+    sourceSystem,
+    itemIdKey,
+    buttonNameNorm,
+  });
+}
+
+export async function getCogsComboParents(input: {
+  brandKey: string;
+  sourceSystem?: string | null;
+  limit?: number | null;
+}): Promise<{
+  brandKey: string;
+  sourceSystem: string;
+  rows: CogsComboParent[];
+}> {
+  const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const rows = await listCogsComboParents({
+    brandKey: input.brandKey,
+    sourceSystem,
+    limit: coerceAttributionExclusionLimit(input.limit ?? null),
+  });
+
+  return {
+    brandKey: input.brandKey,
+    sourceSystem,
+    rows: rows.map(mapCogsComboParentRow),
+  };
+}
+
+export async function saveCogsComboParent(input: {
+  brandKey: string;
+  sourceSystem?: string | null;
+  itemId?: string | null;
+  buttonName: string;
+  reason?: string | null;
+  updatedByUserId: number | null;
+}): Promise<CogsComboParent> {
+  const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const itemId = normalizeItemId(input.itemId ?? null);
+  const itemIdKey = itemId ?? "";
+  const buttonNameNorm = normalizeButtonName(String(input.buttonName ?? ""));
+  if (!buttonNameNorm) {
+    throw new CogsValidationError("buttonName is required");
+  }
+
+  const reason =
+    input.reason === null || input.reason === undefined
+      ? null
+      : String(input.reason).trim() || null;
+
+  const saved = await upsertCogsComboParent({
+    brandKey: input.brandKey,
+    sourceSystem,
+    itemIdKey,
+    buttonNameNorm,
+    reason,
+    updatedByUserId: input.updatedByUserId,
+  });
+
+  return mapCogsComboParentRow(saved);
+}
+
+export async function removeCogsComboParent(input: {
+  brandKey: string;
+  sourceSystem?: string | null;
+  itemId?: string | null;
+  buttonName: string;
+}): Promise<number> {
+  const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const itemId = normalizeItemId(input.itemId ?? null);
+  const itemIdKey = itemId ?? "";
+  const buttonNameNorm = normalizeButtonName(String(input.buttonName ?? ""));
+  if (!buttonNameNorm) {
+    throw new CogsValidationError("buttonName is required");
+  }
+
+  return deleteCogsComboParent({
+    brandKey: input.brandKey,
+    sourceSystem,
+    itemIdKey,
+    buttonNameNorm,
+  });
+}
+
 export async function getCogsMappingsForReview(input: {
   brandKey: string;
   storeIdNums: number[];
@@ -1343,7 +1849,7 @@ export async function getCogsMappingReceiptExamples(input: {
   const brandFilterSql = source.brandExpr
     ? `AND ${source.brandExpr} = ${sqlString(input.brandKey.toLowerCase())}`
     : "";
-  const itemFilterSql = itemId ? `AND item_id = ${sqlString(itemId)}` : "";
+  const itemFilterSql = itemId ? `AND b.item_id = ${sqlString(itemId)}` : "";
 
   const sql = `
 WITH base AS (
@@ -1355,6 +1861,8 @@ WITH base AS (
     ${source.buttonNameNormExpr} AS button_name_norm,
     ${source.qtyExpr} AS line_qty,
     ${source.netSalesCentsExpr} AS line_net_sales_cents,
+    ${source.jnExpr} AS jn,
+    ${source.pjnExpr} AS pjn,
     ${source.orderTypeExpr} AS order_type,
     ${source.checkTsExpr} AS check_ts
   FROM ${source.tableSql}
@@ -1363,20 +1871,74 @@ WITH base AS (
     ${partitionFilterSql}
     ${brandFilterSql}
 ),
-aggregated AS (
+parent_amounts AS (
   SELECT
-    CAST(store_id_num AS integer) AS store_id_num,
-    CAST(business_date AS varchar) AS business_date,
-    CAST(receipt_key AS varchar) AS receipt_key,
-    MAX(order_type) AS order_type,
-    MAX(check_ts) AS check_ts,
-    COALESCE(SUM(line_qty), 0) AS matched_qty,
-    COALESCE(SUM(line_net_sales_cents), 0) AS matched_net_sales_cents
+    store_id_num,
+    business_date,
+    receipt_key,
+    jn,
+    line_net_sales_cents AS parent_amount_cents
   FROM base
   WHERE receipt_key IS NOT NULL
-    AND button_name_norm = ${sqlString(buttonNameNorm)}
+    AND jn IS NOT NULL
+),
+parent_child_units AS (
+  SELECT
+    store_id_num,
+    business_date,
+    receipt_key,
+    pjn AS parent_jn,
+    SUM(CASE WHEN line_qty > 0 THEN line_qty ELSE 1 END) AS total_child_units
+  FROM base
+  WHERE receipt_key IS NOT NULL
+    AND pjn IS NOT NULL
+  GROUP BY 1, 2, 3, 4
+),
+aggregated AS (
+  SELECT
+    CAST(b.store_id_num AS integer) AS store_id_num,
+    CAST(b.business_date AS varchar) AS business_date,
+    CAST(b.receipt_key AS varchar) AS receipt_key,
+    MAX(b.order_type) AS order_type,
+    MAX(b.check_ts) AS check_ts,
+    COALESCE(SUM(b.line_qty), 0) AS matched_qty,
+    COALESCE(SUM(b.line_net_sales_cents), 0) AS matched_net_sales_cents,
+    COALESCE(
+      CAST(
+        ROUND(
+          SUM(
+            CASE
+              WHEN b.line_net_sales_cents > 0 THEN CAST(b.line_net_sales_cents AS double)
+              WHEN b.pjn IS NOT NULL
+                AND COALESCE(pa.parent_amount_cents, 0) > 0
+                AND COALESCE(pcu.total_child_units, 0) > 0
+              THEN
+                CAST(pa.parent_amount_cents AS double)
+                * CAST(CASE WHEN b.line_qty > 0 THEN b.line_qty ELSE 1 END AS double)
+                / CAST(pcu.total_child_units AS double)
+              ELSE CAST(b.line_net_sales_cents AS double)
+            END
+          ),
+          0
+        ) AS bigint
+      ),
+      0
+    ) AS matched_attributed_net_sales_cents
+  FROM base b
+  LEFT JOIN parent_amounts pa
+    ON pa.store_id_num = b.store_id_num
+   AND pa.business_date = b.business_date
+   AND pa.receipt_key = b.receipt_key
+   AND pa.jn = b.pjn
+  LEFT JOIN parent_child_units pcu
+    ON pcu.store_id_num = b.store_id_num
+   AND pcu.business_date = b.business_date
+   AND pcu.receipt_key = b.receipt_key
+   AND pcu.parent_jn = b.pjn
+  WHERE b.receipt_key IS NOT NULL
+    AND b.button_name_norm = ${sqlString(buttonNameNorm)}
     ${itemFilterSql}
-  GROUP BY store_id_num, business_date, receipt_key
+  GROUP BY b.store_id_num, b.business_date, b.receipt_key
 ),
 ranked AS (
   SELECT
@@ -1387,6 +1949,7 @@ ranked AS (
     check_ts,
     matched_qty,
     matched_net_sales_cents,
+    matched_attributed_net_sales_cents,
     ROW_NUMBER() OVER (
       ORDER BY
         matched_net_sales_cents DESC,
@@ -1403,7 +1966,8 @@ SELECT
   order_type,
   check_ts,
   matched_qty,
-  matched_net_sales_cents
+  matched_net_sales_cents,
+  matched_attributed_net_sales_cents
 FROM ranked
 WHERE row_num > ${offset}
   AND row_num <= ${offset + limit}
@@ -1417,7 +1981,7 @@ ORDER BY row_num ASC
   );
 
   const rows: CogsMappingReceiptExample[] = rawRows
-    .map((row) => {
+    .map((row): CogsMappingReceiptExample | null => {
       const storeIdNum = toAthenaInt(row.store_id_num);
       const receiptKey = toAthenaNullableString(row.receipt_key);
       const businessDate = toAthenaNullableString(row.business_date);
@@ -1430,6 +1994,15 @@ ORDER BY row_num ASC
         storeName: storeNameByIdNum.get(storeIdNum) ?? null,
         matchedQty: toAthenaInt(row.matched_qty),
         matchedNetSalesCents: toAthenaInt(row.matched_net_sales_cents),
+        matchedAttributedNetSalesCents: toAthenaInt(
+          row.matched_attributed_net_sales_cents,
+        ),
+        matchedComboParentNetSalesCents: toAthenaNullableNumber(
+          row.matched_combo_parent_net_sales_cents,
+        ),
+        matchedComboSharePct: toAthenaNullableNumber(
+          row.matched_combo_share_pct,
+        ),
         orderType: toAthenaNullableString(row.order_type),
         checkTs: toAthenaNullableString(row.check_ts),
       };
@@ -1443,6 +2016,830 @@ ORDER BY row_num ASC
     endDate: input.endDate,
     itemId,
     buttonNameNorm,
+    rows,
+  };
+}
+
+export async function getCogsComboItemReceiptExamples(input: {
+  brandKey: string;
+  storeIdNums: number[];
+  startDate: string;
+  endDate: string;
+  sourceSystem?: string | null;
+  cogsItemId: number;
+  limit?: number | null;
+  offset?: number | null;
+}): Promise<{
+  brandKey: string;
+  sourceSystem: string;
+  startDate: string;
+  endDate: string;
+  cogsItemId: number;
+  rows: CogsMappingReceiptExample[];
+}> {
+  assertYmd(input.startDate, "startDate");
+  assertYmd(input.endDate, "endDate");
+  if (input.startDate > input.endDate) {
+    throw new CogsValidationError("startDate cannot be greater than endDate");
+  }
+
+  const sourceSystem = normalizeSourceSystem(input.sourceSystem);
+  const storeIdNums = normalizeStoreIdNumsForSql(input.storeIdNums);
+  const cogsItemId = parseNullableInt(input.cogsItemId);
+  if (!cogsItemId || cogsItemId <= 0) {
+    throw new CogsValidationError("cogsItemId must be a positive integer");
+  }
+
+  if (storeIdNums.length === 0) {
+    return {
+      brandKey: input.brandKey,
+      sourceSystem,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      cogsItemId,
+      rows: [],
+    };
+  }
+
+  const cogsItem = await getCogsItemById(cogsItemId);
+  if (!cogsItem || cogsItem.brand_key !== input.brandKey) {
+    throw new CogsValidationError("cogsItemId does not exist for the brand");
+  }
+
+  const [mappings, stores] = await Promise.all([
+    listMappingsByCogsItem({
+      brandKey: input.brandKey,
+      sourceSystem,
+      cogsItemId,
+      status: "approved",
+    }),
+    getBrandStoresByIdNums(input.brandKey, storeIdNums),
+  ]);
+
+  const storeIdNumByStoreId = new Map<number, number>(
+    stores.map((store) => [store.store_id, store.store_id_num]),
+  );
+  const storeIdByStoreIdNum = new Map<number, number>(
+    stores.map((store) => [store.store_id_num, store.store_id]),
+  );
+  const storeNameByIdNum = new Map<number, string>(
+    stores.map((store) => [store.store_id_num, store.store_name]),
+  );
+
+  const inScopeMappings = mappings.filter((mapping) => {
+    if (mapping.store_id === null || mapping.store_id === undefined) {
+      return true;
+    }
+    return storeIdNumByStoreId.has(Number(mapping.store_id));
+  });
+  if (inScopeMappings.length === 0) {
+    return {
+      brandKey: input.brandKey,
+      sourceSystem,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      cogsItemId,
+      rows: [],
+    };
+  }
+
+  const mappingPredicateSql = buildComboReceiptMappingPredicateSql({
+    mappings: inScopeMappings,
+    storeIdNumByStoreId,
+  });
+  if (!mappingPredicateSql || mappingPredicateSql === "FALSE") {
+    return {
+      brandKey: input.brandKey,
+      sourceSystem,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      cogsItemId,
+      rows: [],
+    };
+  }
+
+  const limit = coerceReceiptExampleLimit(input.limit ?? null);
+  const offset = coerceReceiptExampleOffset(input.offset ?? null);
+  const source = await resolveAthenaReceiptSourceConfig();
+  const storeIdsSql = storeIdNums.join(", ");
+  const partitionValues = yyyymmRange(input.startDate, input.endDate);
+  const partitionFilterSql =
+    source.partitionYyyymmExpr && partitionValues.length > 0
+      ? `AND ${source.partitionYyyymmExpr} IN (${partitionValues
+          .map(sqlString)
+          .join(", ")})`
+      : "";
+  const brandFilterSql = source.brandExpr
+    ? `AND ${source.brandExpr} = ${sqlString(input.brandKey.toLowerCase())}`
+    : "";
+
+  if (COMBO_ATTRIBUTION_MODE === "legacy_even_split") {
+    const sql = `
+WITH base AS (
+  SELECT
+    ${source.storeIdNumExpr} AS store_id_num,
+    ${source.businessDateExpr} AS business_date,
+    ${source.receiptKeyExpr} AS receipt_key,
+    ${source.itemIdExpr} AS item_id,
+    ${source.buttonNameNormExpr} AS button_name_norm,
+    ${source.qtyExpr} AS line_qty,
+    ${source.netSalesCentsExpr} AS line_net_sales_cents,
+    ${source.jnExpr} AS jn,
+    ${source.pjnExpr} AS pjn,
+    ${source.orderTypeExpr} AS order_type,
+    ${source.checkTsExpr} AS check_ts
+  FROM ${source.tableSql}
+  WHERE ${source.businessDateExpr} BETWEEN DATE ${sqlString(input.startDate)} AND DATE ${sqlString(input.endDate)}
+    AND ${source.storeIdNumExpr} IN (${storeIdsSql})
+    ${partitionFilterSql}
+    ${brandFilterSql}
+),
+parent_amounts AS (
+  SELECT
+    store_id_num,
+    business_date,
+    receipt_key,
+    jn,
+    line_net_sales_cents AS parent_amount_cents
+  FROM base
+  WHERE receipt_key IS NOT NULL
+    AND jn IS NOT NULL
+),
+parent_child_units AS (
+  SELECT
+    store_id_num,
+    business_date,
+    receipt_key,
+    pjn AS parent_jn,
+    SUM(CASE WHEN line_qty > 0 THEN line_qty ELSE 1 END) AS total_child_units
+  FROM base
+  WHERE receipt_key IS NOT NULL
+    AND pjn IS NOT NULL
+  GROUP BY 1, 2, 3, 4
+),
+matched_lines AS (
+  SELECT
+    CAST(b.store_id_num AS integer) AS store_id_num,
+    CAST(b.business_date AS varchar) AS business_date,
+    CAST(b.receipt_key AS varchar) AS receipt_key,
+    b.pjn,
+    b.order_type,
+    b.check_ts,
+    b.line_qty,
+    b.line_net_sales_cents,
+    COALESCE(pa.parent_amount_cents, 0) AS combo_parent_amount_cents,
+    CASE
+      WHEN b.line_net_sales_cents > 0 THEN CAST(b.line_net_sales_cents AS double)
+      WHEN b.pjn IS NOT NULL
+        AND COALESCE(pa.parent_amount_cents, 0) > 0
+        AND COALESCE(pcu.total_child_units, 0) > 0
+      THEN
+        CAST(pa.parent_amount_cents AS double)
+        * CAST(CASE WHEN b.line_qty > 0 THEN b.line_qty ELSE 1 END AS double)
+        / CAST(pcu.total_child_units AS double)
+      ELSE CAST(b.line_net_sales_cents AS double)
+    END AS attributed_sales_cents_line
+  FROM base b
+  LEFT JOIN parent_amounts pa
+    ON pa.store_id_num = b.store_id_num
+   AND pa.business_date = b.business_date
+   AND pa.receipt_key = b.receipt_key
+   AND pa.jn = b.pjn
+  LEFT JOIN parent_child_units pcu
+    ON pcu.store_id_num = b.store_id_num
+   AND pcu.business_date = b.business_date
+   AND pcu.receipt_key = b.receipt_key
+   AND pcu.parent_jn = b.pjn
+  WHERE b.receipt_key IS NOT NULL
+    AND (
+      ${mappingPredicateSql}
+    )
+),
+matched_combo_lines AS (
+  SELECT
+    store_id_num,
+    business_date,
+    receipt_key,
+    pjn,
+    order_type,
+    check_ts,
+    line_qty,
+    line_net_sales_cents,
+    combo_parent_amount_cents,
+    attributed_sales_cents_line
+  FROM matched_lines
+  WHERE line_net_sales_cents <= 0
+    AND attributed_sales_cents_line > 0
+),
+matched_combo_parents AS (
+  SELECT DISTINCT
+    store_id_num,
+    business_date,
+    receipt_key,
+    pjn,
+    combo_parent_amount_cents
+  FROM matched_combo_lines
+  WHERE pjn IS NOT NULL
+    AND combo_parent_amount_cents > 0
+),
+parent_totals AS (
+  SELECT
+    store_id_num,
+    business_date,
+    receipt_key,
+    COALESCE(SUM(combo_parent_amount_cents), 0) AS matched_combo_parent_net_sales_cents
+  FROM matched_combo_parents
+  GROUP BY 1, 2, 3
+),
+aggregated AS (
+  SELECT
+    mcl.store_id_num,
+    mcl.business_date,
+    mcl.receipt_key,
+    MAX(mcl.order_type) AS order_type,
+    MAX(mcl.check_ts) AS check_ts,
+    COALESCE(SUM(CASE WHEN mcl.line_qty > 0 THEN mcl.line_qty ELSE 0 END), 0) AS matched_qty,
+    COALESCE(SUM(mcl.line_net_sales_cents), 0) AS matched_net_sales_cents,
+    COALESCE(
+      CAST(
+        ROUND(
+          SUM(mcl.attributed_sales_cents_line),
+          0
+        ) AS bigint
+      ),
+      0
+    ) AS matched_attributed_net_sales_cents,
+    COALESCE(pt.matched_combo_parent_net_sales_cents, 0) AS matched_combo_parent_net_sales_cents
+  FROM matched_combo_lines mcl
+  LEFT JOIN parent_totals pt
+    ON pt.store_id_num = mcl.store_id_num
+   AND pt.business_date = mcl.business_date
+   AND pt.receipt_key = mcl.receipt_key
+  GROUP BY
+    mcl.store_id_num,
+    mcl.business_date,
+    mcl.receipt_key,
+    pt.matched_combo_parent_net_sales_cents
+),
+ranked AS (
+  SELECT
+    store_id_num,
+    business_date,
+    receipt_key,
+    order_type,
+    check_ts,
+    matched_qty,
+    matched_net_sales_cents,
+    matched_attributed_net_sales_cents,
+    matched_combo_parent_net_sales_cents,
+    CASE
+      WHEN matched_combo_parent_net_sales_cents > 0
+      THEN ROUND(
+        (
+          CAST(matched_attributed_net_sales_cents AS double)
+          / CAST(matched_combo_parent_net_sales_cents AS double)
+        ) * 100,
+        2
+      )
+      ELSE NULL
+    END AS matched_combo_share_pct,
+    ROW_NUMBER() OVER (
+      ORDER BY
+        matched_attributed_net_sales_cents DESC,
+        matched_qty DESC,
+        business_date DESC,
+        receipt_key ASC
+    ) AS row_num
+  FROM aggregated
+  WHERE matched_attributed_net_sales_cents > 0
+)
+SELECT
+  store_id_num,
+  business_date,
+  receipt_key,
+  order_type,
+  check_ts,
+  matched_qty,
+  matched_net_sales_cents,
+  matched_attributed_net_sales_cents,
+  matched_combo_parent_net_sales_cents,
+  matched_combo_share_pct
+FROM ranked
+WHERE row_num > ${offset}
+  AND row_num <= ${offset + limit}
+ORDER BY row_num ASC
+`.trim();
+
+    const rawRows = await runAthenaQuery(sql);
+    const rows: CogsMappingReceiptExample[] = rawRows
+      .map((row): CogsMappingReceiptExample | null => {
+        const storeIdNum = toAthenaInt(row.store_id_num);
+        const receiptKey = toAthenaNullableString(row.receipt_key);
+        const businessDate = toAthenaNullableString(row.business_date);
+        if (!receiptKey || !businessDate || storeIdNum <= 0) return null;
+
+        return {
+          receiptKey,
+          businessDate,
+          storeIdNum,
+          storeName: storeNameByIdNum.get(storeIdNum) ?? null,
+          matchedQty: toAthenaInt(row.matched_qty),
+          matchedNetSalesCents: toAthenaInt(row.matched_net_sales_cents),
+          matchedAttributedNetSalesCents: toAthenaInt(
+            row.matched_attributed_net_sales_cents,
+          ),
+          matchedComboParentNetSalesCents: toAthenaNullableNumber(
+            row.matched_combo_parent_net_sales_cents,
+          ),
+          matchedComboSharePct: toAthenaNullableNumber(
+            row.matched_combo_share_pct,
+          ),
+          orderType: toAthenaNullableString(row.order_type),
+          checkTs: toAthenaNullableString(row.check_ts),
+        };
+      })
+      .filter((row): row is CogsMappingReceiptExample => row !== null);
+
+    return {
+      brandKey: input.brandKey,
+      sourceSystem,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      cogsItemId,
+      rows,
+    };
+  }
+
+  const lineSql = `
+WITH base AS (
+  SELECT
+    ${source.storeIdNumExpr} AS store_id_num,
+    ${source.businessDateExpr} AS business_date,
+    ${source.receiptKeyExpr} AS receipt_key,
+    ${source.itemIdExpr} AS item_id,
+    ${source.buttonNameNormExpr} AS button_name_norm,
+    ${source.qtyExpr} AS line_qty,
+    ${source.netSalesCentsExpr} AS line_net_sales_cents,
+    ${source.jnExpr} AS jn,
+    ${source.pjnExpr} AS pjn,
+    ${source.orderTypeExpr} AS order_type,
+    ${source.checkTsExpr} AS check_ts
+  FROM ${source.tableSql}
+  WHERE ${source.businessDateExpr} BETWEEN DATE ${sqlString(input.startDate)} AND DATE ${sqlString(input.endDate)}
+    AND ${source.storeIdNumExpr} IN (${storeIdsSql})
+    ${partitionFilterSql}
+    ${brandFilterSql}
+),
+target_receipts AS (
+  SELECT DISTINCT
+    CAST(b.store_id_num AS integer) AS store_id_num,
+    CAST(b.business_date AS varchar) AS business_date,
+    CAST(b.receipt_key AS varchar) AS receipt_key
+  FROM base b
+  WHERE b.receipt_key IS NOT NULL
+    AND b.pjn IS NOT NULL
+    AND b.line_net_sales_cents <= 0
+    AND (
+      ${mappingPredicateSql}
+    )
+),
+scoped AS (
+  SELECT
+    CAST(b.store_id_num AS integer) AS store_id_num,
+    CAST(b.business_date AS varchar) AS business_date,
+    CAST(b.receipt_key AS varchar) AS receipt_key,
+    b.item_id,
+    b.button_name_norm,
+    b.line_qty,
+    b.line_net_sales_cents,
+    b.jn,
+    b.pjn,
+    b.order_type,
+    b.check_ts,
+    CASE WHEN (
+      ${mappingPredicateSql}
+    ) THEN 1 ELSE 0 END AS is_target_line_int
+  FROM base b
+  JOIN target_receipts tr
+    ON tr.store_id_num = CAST(b.store_id_num AS integer)
+   AND tr.business_date = CAST(b.business_date AS varchar)
+   AND tr.receipt_key = CAST(b.receipt_key AS varchar)
+  WHERE b.receipt_key IS NOT NULL
+),
+parent_amounts AS (
+  SELECT
+    store_id_num,
+    business_date,
+    receipt_key,
+    jn,
+    SUM(line_net_sales_cents) AS parent_amount_cents
+  FROM scoped
+  WHERE jn IS NOT NULL
+    AND pjn IS NULL
+  GROUP BY 1, 2, 3, 4
+)
+SELECT
+  s.store_id_num,
+  s.business_date,
+  s.receipt_key,
+  s.item_id,
+  s.button_name_norm,
+  s.line_qty,
+  s.line_net_sales_cents,
+  s.jn,
+  s.pjn,
+  s.order_type,
+  s.check_ts,
+  s.is_target_line_int,
+  COALESCE(pa.parent_amount_cents, 0) AS parent_amount_cents
+FROM scoped s
+LEFT JOIN parent_amounts pa
+  ON pa.store_id_num = s.store_id_num
+ AND pa.business_date = s.business_date
+ AND pa.receipt_key = s.receipt_key
+ AND pa.jn = s.pjn
+ORDER BY
+  s.business_date DESC,
+  s.store_id_num ASC,
+  s.receipt_key ASC,
+  COALESCE(s.pjn, s.jn) ASC,
+  s.jn ASC
+`.trim();
+
+  const [rawLineRows, attributionExclusions] = await Promise.all([
+    runAthenaQuery(lineSql),
+    listCogsAttributionExclusions({
+      brandKey: input.brandKey,
+      sourceSystem,
+      limit: 20000,
+    }),
+  ]);
+
+  type ComboReceiptLine = {
+    storeId: number;
+    storeIdNum: number;
+    businessDate: string;
+    receiptKey: string;
+    itemId: string;
+    buttonNameNorm: string;
+    qty: number;
+    rawNetSalesCents: number;
+    attributedNetSalesCents: number;
+    jn: number | null;
+    pjn: number | null;
+    orderType: string | null;
+    checkTs: string | null;
+    isTargetLine: boolean;
+    resolvedCogsItemId: number | null;
+    parentAmountCents: number;
+  };
+
+  const exclusionPairs = new Set<string>(
+    attributionExclusions
+      .map((row) => ({
+        itemId: normalizeItemId(row.item_id) ?? "",
+        buttonNameNorm: normalizeButtonName(row.button_name_norm),
+      }))
+      .filter((row) => row.buttonNameNorm.length > 0)
+      .map((row) => `${row.itemId}|${row.buttonNameNorm}`),
+  );
+
+  const lineRows: ComboReceiptLine[] = rawLineRows
+    .map((row): ComboReceiptLine | null => {
+      const storeIdNum = toAthenaInt(row.store_id_num);
+      const businessDate = toAthenaNullableString(row.business_date);
+      const receiptKey = toAthenaNullableString(row.receipt_key);
+      if (!businessDate || !receiptKey || storeIdNum <= 0) return null;
+
+      const storeId = storeIdByStoreIdNum.get(storeIdNum);
+      if (!storeId) return null;
+
+      const itemId = normalizeItemId(row.item_id) ?? "";
+      const buttonNameNorm = normalizeButtonName(
+        String(row.button_name_norm ?? ""),
+      );
+      if (!buttonNameNorm) return null;
+
+      if (
+        isExcludedAttributionPair({
+          itemId,
+          buttonNameNorm,
+          exclusionPairs,
+        })
+      ) {
+        return null;
+      }
+
+      return {
+        storeId,
+        storeIdNum,
+        businessDate,
+        receiptKey,
+        itemId,
+        buttonNameNorm,
+        qty: toAthenaInt(row.line_qty),
+        rawNetSalesCents: toAthenaInt(row.line_net_sales_cents),
+        attributedNetSalesCents: toAthenaInt(row.line_net_sales_cents),
+        jn: parseNullableInt(toAthenaNullableString(row.jn)),
+        pjn: parseNullableInt(toAthenaNullableString(row.pjn)),
+        orderType: toAthenaNullableString(row.order_type),
+        checkTs: toAthenaNullableString(row.check_ts),
+        isTargetLine: toAthenaInt(row.is_target_line_int) > 0,
+        resolvedCogsItemId: null,
+        parentAmountCents: toAthenaInt(row.parent_amount_cents),
+      };
+    })
+    .filter((row): row is ComboReceiptLine => row !== null);
+
+  if (lineRows.length === 0) {
+    return {
+      brandKey: input.brandKey,
+      sourceSystem,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      cogsItemId,
+      rows: [],
+    };
+  }
+
+  const comboChildrenByGroup = new Map<string, number[]>();
+  const parentIndexesByKey = new Map<string, number[]>();
+  for (let index = 0; index < lineRows.length; index += 1) {
+    const row = lineRows[index];
+    if (row.jn !== null && row.pjn === null) {
+      const parentKey = comboReceiptParentKey({
+        storeId: row.storeId,
+        businessDate: row.businessDate,
+        receiptKey: row.receiptKey,
+        jn: row.jn,
+      });
+      const current = parentIndexesByKey.get(parentKey) ?? [];
+      current.push(index);
+      parentIndexesByKey.set(parentKey, current);
+    }
+    if (row.pjn !== null) {
+      const groupKey = comboReceiptGroupKey({
+        storeId: row.storeId,
+        businessDate: row.businessDate,
+        receiptKey: row.receiptKey,
+        parentJn: row.pjn,
+      });
+      const current = comboChildrenByGroup.get(groupKey) ?? [];
+      current.push(index);
+      comboChildrenByGroup.set(groupKey, current);
+    }
+  }
+
+  const comboLookupRows = new Map<
+    string,
+    {
+      storeId: number;
+      businessDate: string;
+      itemId: string;
+      buttonNameNorm: string;
+    }
+  >();
+  for (const indexes of comboChildrenByGroup.values()) {
+    for (const index of indexes) {
+      const row = lineRows[index];
+      const lookupKey = comboReceiptLineLookupKey({
+        storeId: row.storeId,
+        businessDate: row.businessDate,
+        itemId: row.itemId,
+        buttonNameNorm: row.buttonNameNorm,
+      });
+      if (!comboLookupRows.has(lookupKey)) {
+        comboLookupRows.set(lookupKey, {
+          storeId: row.storeId,
+          businessDate: row.businessDate,
+          itemId: row.itemId,
+          buttonNameNorm: row.buttonNameNorm,
+        });
+      }
+    }
+  }
+
+  const resolvedByLookupKey = new Map<
+    string,
+    { cogsItemId: number | null; sellingPriceCents: number | null }
+  >();
+  const lookupBatches = chunkArray(
+    [...comboLookupRows.values()],
+    Math.max(1, COMBO_LOOKUP_CHUNK_SIZE),
+  );
+  for (const lookupBatch of lookupBatches) {
+    const resolvedBatch = await resolveMappedStandalonePricesForSales({
+      brandKey: input.brandKey,
+      sourceSystem,
+      rows: lookupBatch,
+    });
+    for (const resolved of resolvedBatch) {
+      const lookupKey = comboReceiptLineLookupKey({
+        storeId: resolved.store_id,
+        businessDate: resolved.business_date,
+        itemId: resolved.item_id,
+        buttonNameNorm: resolved.button_name_norm,
+      });
+      resolvedByLookupKey.set(lookupKey, {
+        cogsItemId: resolved.cogs_item_id,
+        sellingPriceCents: resolved.selling_price_cents,
+      });
+    }
+  }
+
+  for (const row of lineRows) {
+    const lookupKey = comboReceiptLineLookupKey({
+      storeId: row.storeId,
+      businessDate: row.businessDate,
+      itemId: row.itemId,
+      buttonNameNorm: row.buttonNameNorm,
+    });
+    row.resolvedCogsItemId =
+      resolvedByLookupKey.get(lookupKey)?.cogsItemId ?? null;
+  }
+
+  for (const [groupKey, indexes] of comboChildrenByGroup.entries()) {
+    const children = indexes.map((index) => lineRows[index]);
+    const parentAmountCents = children.reduce(
+      (max, row) => Math.max(max, row.parentAmountCents),
+      0,
+    );
+
+    const childInputs = children.map((row, idx) => {
+      const lookupKey = comboReceiptLineLookupKey({
+        storeId: row.storeId,
+        businessDate: row.businessDate,
+        itemId: row.itemId,
+        buttonNameNorm: row.buttonNameNorm,
+      });
+      const resolved = resolvedByLookupKey.get(lookupKey);
+      return {
+        lineId: String(idx),
+        qtySold: row.qty,
+        isMapped: (resolved?.cogsItemId ?? null) !== null,
+        standalonePriceCents: resolved?.sellingPriceCents ?? null,
+      };
+    });
+
+    const strictAllocations =
+      COMBO_ATTRIBUTION_MODE === "mapped_weighted"
+        ? allocateMappedWeightedCombo({
+            parentAmountCents,
+            children: childInputs,
+          })
+        : null;
+
+    const partialAllocations =
+      COMBO_ATTRIBUTION_MODE === "partial_weighted_keep_parent"
+        ? allocatePartiallyMappedWeightedCombo({
+            parentAmountCents,
+            children: childInputs,
+          })
+        : null;
+
+    const childAllocations =
+      COMBO_ATTRIBUTION_MODE === "mapped_weighted"
+        ? strictAllocations
+        : (partialAllocations?.childAllocations ?? null);
+
+    if (!childAllocations) continue;
+
+    for (let idx = 0; idx < children.length; idx += 1) {
+      const allocated = childAllocations.get(String(idx));
+      if (allocated !== undefined) {
+        lineRows[indexes[idx]].attributedNetSalesCents = allocated;
+      }
+    }
+
+    const parts = groupKey.split("|");
+    const parentJn = Number.parseInt(parts[parts.length - 1] ?? "", 10);
+    if (!Number.isFinite(parentJn)) continue;
+
+    const parentKey = comboReceiptParentKey({
+      storeId: children[0].storeId,
+      businessDate: children[0].businessDate,
+      receiptKey: children[0].receiptKey,
+      jn: parentJn,
+    });
+    const parentIndexes = parentIndexesByKey.get(parentKey) ?? [];
+    const parentAttributedCents =
+      COMBO_ATTRIBUTION_MODE === "mapped_weighted"
+        ? 0
+        : (partialAllocations?.parentRemainderCents ?? 0);
+    applyParentAttributedCentsForComboReceipts({
+      lineRows,
+      parentIndexes,
+      totalAttributedCents: parentAttributedCents,
+    });
+  }
+
+  const receiptAgg = new Map<
+    string,
+    {
+      storeIdNum: number;
+      businessDate: string;
+      receiptKey: string;
+      orderType: string | null;
+      checkTs: string | null;
+      matchedQty: number;
+      matchedNetSalesCents: number;
+      matchedAttributedNetSalesCents: number;
+      parentTotals: Map<string, number>;
+    }
+  >();
+
+  for (const row of lineRows) {
+    if (!row.isTargetLine) continue;
+    if (row.resolvedCogsItemId !== cogsItemId) continue;
+    if (row.pjn === null) continue;
+    if (row.rawNetSalesCents > 0) continue;
+    if (row.attributedNetSalesCents <= 0) continue;
+
+    const receiptKey = `${row.storeIdNum}|${row.businessDate}|${row.receiptKey}`;
+    const current = receiptAgg.get(receiptKey) ?? {
+      storeIdNum: row.storeIdNum,
+      businessDate: row.businessDate,
+      receiptKey: row.receiptKey,
+      orderType: row.orderType,
+      checkTs: row.checkTs,
+      matchedQty: 0,
+      matchedNetSalesCents: 0,
+      matchedAttributedNetSalesCents: 0,
+      parentTotals: new Map<string, number>(),
+    };
+
+    current.orderType = current.orderType ?? row.orderType;
+    current.checkTs = current.checkTs ?? row.checkTs;
+    current.matchedQty += row.qty > 0 ? row.qty : 0;
+    current.matchedNetSalesCents += row.rawNetSalesCents;
+    current.matchedAttributedNetSalesCents += row.attributedNetSalesCents;
+
+    if (row.parentAmountCents > 0) {
+      const parentKey = comboReceiptParentKey({
+        storeId: row.storeId,
+        businessDate: row.businessDate,
+        receiptKey: row.receiptKey,
+        jn: row.pjn,
+      });
+      if (!current.parentTotals.has(parentKey)) {
+        current.parentTotals.set(parentKey, row.parentAmountCents);
+      }
+    }
+
+    receiptAgg.set(receiptKey, current);
+  }
+
+  const rows: CogsMappingReceiptExample[] = [...receiptAgg.values()]
+    .map((entry) => {
+      const matchedComboParentNetSalesCents = [
+        ...entry.parentTotals.values(),
+      ].reduce((sum, value) => sum + value, 0);
+      const matchedComboSharePct =
+        matchedComboParentNetSalesCents > 0
+          ? Math.round(
+              (entry.matchedAttributedNetSalesCents /
+                matchedComboParentNetSalesCents) *
+                10000,
+            ) / 100
+          : null;
+
+      return {
+        receiptKey: entry.receiptKey,
+        businessDate: entry.businessDate,
+        storeIdNum: entry.storeIdNum,
+        storeName: storeNameByIdNum.get(entry.storeIdNum) ?? null,
+        matchedQty: entry.matchedQty,
+        matchedNetSalesCents: entry.matchedNetSalesCents,
+        matchedAttributedNetSalesCents: entry.matchedAttributedNetSalesCents,
+        matchedComboParentNetSalesCents,
+        matchedComboSharePct,
+        orderType: entry.orderType,
+        checkTs: entry.checkTs,
+      };
+    })
+    .filter((row) => row.matchedAttributedNetSalesCents > 0)
+    .sort((a, b) => {
+      if (
+        b.matchedAttributedNetSalesCents !== a.matchedAttributedNetSalesCents
+      ) {
+        return (
+          b.matchedAttributedNetSalesCents - a.matchedAttributedNetSalesCents
+        );
+      }
+      if (b.matchedQty !== a.matchedQty) return b.matchedQty - a.matchedQty;
+      if (b.businessDate !== a.businessDate) {
+        return b.businessDate.localeCompare(a.businessDate);
+      }
+      return a.receiptKey.localeCompare(b.receiptKey);
+    })
+    .slice(offset, offset + limit);
+
+  return {
+    brandKey: input.brandKey,
+    sourceSystem,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    cogsItemId,
     rows,
   };
 }

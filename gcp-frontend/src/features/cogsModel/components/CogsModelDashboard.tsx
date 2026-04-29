@@ -1,4 +1,10 @@
-import React, { Fragment, useEffect, useMemo, useState } from "react";
+import React, {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   Alert,
   Badge,
@@ -16,12 +22,20 @@ import Seo from "@/shared/layouts-components/seo/seo";
 import { getBrandName } from "@/src/lib/auth/brandSelection";
 
 import {
+  createCogsAttributionExclusion,
+  createCogsComboParent,
+  deleteCogsAttributionExclusion,
+  deleteCogsComboParent,
+  fetchCogsAttributionExclusions,
+  fetchCogsComboParents,
   fetchCogsMappingNotes,
   fetchCogsMappingReceiptExamples,
   fetchCogsReceiptDetails,
   saveCogsMappingNote,
 } from "../api/cogsModelApi";
 import type {
+  CogsAttributionExclusion,
+  CogsComboParent,
   CogsMappingReceiptExample,
   CogsReceiptDetail,
   CogsStoreItemRow,
@@ -60,6 +74,14 @@ function formatAveragePrice(
   return formatCurrencyCents(totalNetSalesCents / totalQty);
 }
 
+function computeAverageCents(
+  totalNetSalesCents: number,
+  totalQty: number,
+): number | null {
+  if (!Number.isFinite(totalQty) || totalQty <= 0) return null;
+  return totalNetSalesCents / totalQty;
+}
+
 type ItemSortKey =
   | "cogsItemName"
   | "cogsItemCategory"
@@ -85,6 +107,14 @@ const ITEM_SORT_DEFAULT_DIRECTION: Record<ItemSortKey, "asc" | "desc"> = {
   grossMarginPct: "desc",
 };
 const RECEIPT_PAGE_SIZE = 3;
+
+type CandidateSortKey =
+  | "default"
+  | "qtySold"
+  | "avgRawCents"
+  | "avgAttributedCents";
+type CandidateMetricSortKey = Exclude<CandidateSortKey, "default">;
+type AttributionListMode = "exclusions" | "comboParents";
 
 function compareNullableNumber(a: number | null, b: number | null): number {
   if (a === null && b === null) return 0;
@@ -130,6 +160,7 @@ export default function CogsModelDashboard() {
     startDate,
     endDate,
     sourceSystem,
+    salesSourceSystem,
     storeDay,
     detailStoreIdNum,
     storeItems,
@@ -175,6 +206,11 @@ export default function CogsModelDashboard() {
   );
   const [reviewTab, setReviewTab] = useState<"revenue" | "zero">("revenue");
   const [candidateSearch, setCandidateSearch] = useState("");
+  const [candidateSortKey, setCandidateSortKey] =
+    useState<CandidateSortKey>("default");
+  const [candidateSortDirection, setCandidateSortDirection] = useState<
+    "asc" | "desc"
+  >("desc");
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [receiptTargetRow, setReceiptTargetRow] =
     useState<ReceiptTarget | null>(null);
@@ -210,6 +246,43 @@ export default function CogsModelDashboard() {
   const [mappingNotesError, setMappingNotesError] = useState<string | null>(
     null,
   );
+  const [attributionExclusions, setAttributionExclusions] = useState<
+    CogsAttributionExclusion[]
+  >([]);
+  const [loadingAttributionExclusions, setLoadingAttributionExclusions] =
+    useState(false);
+  const [savingAttributionExclusion, setSavingAttributionExclusion] =
+    useState(false);
+  const [deletingAttributionExclusionKey, setDeletingAttributionExclusionKey] =
+    useState<string | null>(null);
+  const [attributionExclusionError, setAttributionExclusionError] = useState<
+    string | null
+  >(null);
+  const [attributionExclusionMessage, setAttributionExclusionMessage] =
+    useState<string | null>(null);
+  const [comboParents, setComboParents] = useState<CogsComboParent[]>([]);
+  const [loadingComboParents, setLoadingComboParents] = useState(false);
+  const [savingComboParent, setSavingComboParent] = useState(false);
+  const [deletingComboParentKey, setDeletingComboParentKey] = useState<
+    string | null
+  >(null);
+  const [comboParentError, setComboParentError] = useState<string | null>(null);
+  const [comboParentMessage, setComboParentMessage] = useState<string | null>(
+    null,
+  );
+  const [attributionListMode, setAttributionListMode] =
+    useState<AttributionListMode>("exclusions");
+  const [showAttributionExclusions, setShowAttributionExclusions] =
+    useState(true);
+  const [attributionExclusionDraft, setAttributionExclusionDraft] = useState<{
+    itemId: string;
+    buttonName: string;
+    reason: string;
+  }>({
+    itemId: "",
+    buttonName: "",
+    reason: "",
+  });
 
   const sortedStoreItemRows = useMemo(() => {
     const rows = [...(storeItems?.rows ?? [])];
@@ -317,6 +390,148 @@ export default function CogsModelDashboard() {
     });
   }, [candidateSearch, prioritizedActiveReviewRows]);
 
+  const sortedActiveReviewRows = useMemo(() => {
+    if (candidateSortKey === "default") {
+      return searchedActiveReviewRows;
+    }
+
+    const rows = searchedActiveReviewRows.map((row, index) => ({
+      row,
+      index,
+      avgRawCents: computeAverageCents(
+        row.totalRawNetSalesCents,
+        row.totalQtySold,
+      ),
+      avgAttributedCents: computeAverageCents(
+        row.totalAttributedNetSalesCents,
+        row.totalQtySold,
+      ),
+    }));
+
+    rows.sort((a, b) => {
+      if (candidateSortKey === "qtySold") {
+        const qtyComparison = a.row.totalQtySold - b.row.totalQtySold;
+        if (qtyComparison !== 0) {
+          return candidateSortDirection === "asc"
+            ? qtyComparison
+            : qtyComparison * -1;
+        }
+
+        const salesTieBreak =
+          b.row.totalAttributedNetSalesCents -
+          a.row.totalAttributedNetSalesCents;
+        if (salesTieBreak !== 0) return salesTieBreak;
+
+        return a.index - b.index;
+      }
+
+      const aMetric =
+        candidateSortKey === "avgRawCents"
+          ? a.avgRawCents
+          : a.avgAttributedCents;
+      const bMetric =
+        candidateSortKey === "avgRawCents"
+          ? b.avgRawCents
+          : b.avgAttributedCents;
+
+      // Keep rows without a computable average at the bottom in either direction.
+      if (aMetric === null && bMetric !== null) return 1;
+      if (bMetric === null && aMetric !== null) return -1;
+
+      const metricComparison = compareNullableNumber(aMetric, bMetric);
+      if (metricComparison !== 0 && aMetric !== null && bMetric !== null) {
+        return candidateSortDirection === "asc"
+          ? metricComparison
+          : metricComparison * -1;
+      }
+
+      const salesTieBreak =
+        b.row.totalAttributedNetSalesCents - a.row.totalAttributedNetSalesCents;
+      if (salesTieBreak !== 0) return salesTieBreak;
+
+      const qtyTieBreak = b.row.totalQtySold - a.row.totalQtySold;
+      if (qtyTieBreak !== 0) return qtyTieBreak;
+
+      return a.index - b.index;
+    });
+
+    return rows.map((entry) => entry.row);
+  }, [candidateSortDirection, candidateSortKey, searchedActiveReviewRows]);
+
+  const onSortCandidates = (key: CandidateMetricSortKey) => {
+    if (candidateSortKey === key) {
+      setCandidateSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setCandidateSortKey(key);
+    setCandidateSortDirection("desc");
+  };
+
+  const candidateSortIndicator = (key: CandidateMetricSortKey): string => {
+    if (candidateSortKey !== key) return "";
+    return candidateSortDirection === "asc" ? " ↑" : " ↓";
+  };
+
+  const loadAttributionExclusions = useCallback(async () => {
+    if (!selectedBrandKey) {
+      setAttributionExclusions([]);
+      setAttributionExclusionError(null);
+      return;
+    }
+
+    try {
+      setLoadingAttributionExclusions(true);
+      setAttributionExclusionError(null);
+      const payload = await fetchCogsAttributionExclusions({
+        brandKey: selectedBrandKey,
+        sourceSystem: salesSourceSystem,
+        limit: 10000,
+      });
+      setAttributionExclusions(payload.rows);
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Failed to load attribution exclusions";
+      setAttributionExclusionError(detail);
+    } finally {
+      setLoadingAttributionExclusions(false);
+    }
+  }, [selectedBrandKey, salesSourceSystem]);
+
+  useEffect(() => {
+    void loadAttributionExclusions();
+  }, [loadAttributionExclusions]);
+
+  const loadComboParents = useCallback(async () => {
+    if (!selectedBrandKey) {
+      setComboParents([]);
+      setComboParentError(null);
+      return;
+    }
+
+    try {
+      setLoadingComboParents(true);
+      setComboParentError(null);
+      const payload = await fetchCogsComboParents({
+        brandKey: selectedBrandKey,
+        sourceSystem: salesSourceSystem,
+        limit: 10000,
+      });
+      setComboParents(payload.rows);
+    } catch (error) {
+      const detail =
+        error instanceof Error ? error.message : "Failed to load combo parents";
+      setComboParentError(detail);
+    } finally {
+      setLoadingComboParents(false);
+    }
+  }, [selectedBrandKey, salesSourceSystem]);
+
+  useEffect(() => {
+    void loadComboParents();
+  }, [loadComboParents]);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -422,6 +637,182 @@ export default function CogsModelDashboard() {
       setSavingNotePairKey(null);
     }
   };
+
+  const onCreateAttributionExclusion = async (input: {
+    itemId?: string | null;
+    buttonName: string;
+    reason?: string | null;
+    clearDraft?: boolean;
+  }) => {
+    if (!selectedBrandKey) return;
+
+    const buttonName = input.buttonName.trim();
+    if (!buttonName) {
+      setAttributionExclusionError("Button name is required for exclusion.");
+      return;
+    }
+
+    try {
+      setSavingAttributionExclusion(true);
+      setAttributionExclusionError(null);
+      setAttributionExclusionMessage(null);
+
+      await createCogsAttributionExclusion({
+        brandKey: selectedBrandKey,
+        payload: {
+          sourceSystem: salesSourceSystem,
+          itemId: input.itemId?.trim() || undefined,
+          buttonName,
+          reason: input.reason?.trim() || undefined,
+        },
+      });
+
+      setAttributionExclusionMessage(
+        `Excluded ${buttonName} from attribution calculations. Re-run cogs:sync-sales for historical refresh.`,
+      );
+      if (input.clearDraft) {
+        setAttributionExclusionDraft({
+          itemId: "",
+          buttonName: "",
+          reason: "",
+        });
+      }
+      await loadAttributionExclusions();
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Failed to save attribution exclusion";
+      setAttributionExclusionError(detail);
+    } finally {
+      setSavingAttributionExclusion(false);
+    }
+  };
+
+  const onDeleteAttributionExclusion = async (
+    row: CogsAttributionExclusion,
+  ) => {
+    if (!selectedBrandKey) return;
+    const rowKey = mappingPairKey(row.itemId, row.buttonNameNorm);
+
+    try {
+      setDeletingAttributionExclusionKey(rowKey);
+      setAttributionExclusionError(null);
+      setAttributionExclusionMessage(null);
+
+      await deleteCogsAttributionExclusion({
+        brandKey: selectedBrandKey,
+        payload: {
+          sourceSystem: salesSourceSystem,
+          itemId: row.itemId ?? undefined,
+          buttonName: row.buttonNameNorm,
+        },
+      });
+
+      setAttributionExclusionMessage(
+        `Removed exclusion for ${row.buttonNameNorm}. Re-run cogs:sync-sales for historical refresh.`,
+      );
+      await loadAttributionExclusions();
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Failed to delete attribution exclusion";
+      setAttributionExclusionError(detail);
+    } finally {
+      setDeletingAttributionExclusionKey(null);
+    }
+  };
+
+  const onCreateComboParent = async (input: {
+    itemId?: string | null;
+    buttonName: string;
+    reason?: string | null;
+    clearDraft?: boolean;
+  }) => {
+    if (!selectedBrandKey) return;
+
+    const buttonName = input.buttonName.trim();
+    if (!buttonName) {
+      setComboParentError("Button name is required for combo parent.");
+      return;
+    }
+
+    try {
+      setSavingComboParent(true);
+      setComboParentError(null);
+      setComboParentMessage(null);
+
+      await createCogsComboParent({
+        brandKey: selectedBrandKey,
+        payload: {
+          sourceSystem: salesSourceSystem,
+          itemId: input.itemId?.trim() || undefined,
+          buttonName,
+          reason: input.reason?.trim() || undefined,
+        },
+      });
+
+      setComboParentMessage(
+        `Marked ${buttonName} as combo parent. This pair is now removed from review candidates.`,
+      );
+      if (input.clearDraft) {
+        setAttributionExclusionDraft({
+          itemId: "",
+          buttonName: "",
+          reason: "",
+        });
+      }
+      await loadComboParents();
+    } catch (error) {
+      const detail =
+        error instanceof Error ? error.message : "Failed to save combo parent";
+      setComboParentError(detail);
+    } finally {
+      setSavingComboParent(false);
+    }
+  };
+
+  const onDeleteComboParent = async (row: CogsComboParent) => {
+    if (!selectedBrandKey) return;
+    const rowKey = mappingPairKey(row.itemId, row.buttonNameNorm);
+
+    try {
+      setDeletingComboParentKey(rowKey);
+      setComboParentError(null);
+      setComboParentMessage(null);
+
+      await deleteCogsComboParent({
+        brandKey: selectedBrandKey,
+        payload: {
+          sourceSystem: salesSourceSystem,
+          itemId: row.itemId ?? undefined,
+          buttonName: row.buttonNameNorm,
+        },
+      });
+
+      setComboParentMessage(
+        `Removed combo parent marker for ${row.buttonNameNorm}.`,
+      );
+      await loadComboParents();
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Failed to delete combo parent";
+      setComboParentError(detail);
+    } finally {
+      setDeletingComboParentKey(null);
+    }
+  };
+
+  const isExclusionMode = attributionListMode === "exclusions";
+  const activeAttributionRulesCount = isExclusionMode
+    ? attributionExclusions.length
+    : comboParents.length;
+  const isLoadingAttributionRules = isExclusionMode
+    ? loadingAttributionExclusions
+    : loadingComboParents;
 
   const mappedSalesTotals = useMemo(() => {
     return mappedRows.reduce(
@@ -727,8 +1118,20 @@ export default function CogsModelDashboard() {
       {mappingNotesError ? (
         <Alert variant="danger">{mappingNotesError}</Alert>
       ) : null}
+      {attributionExclusionError ? (
+        <Alert variant="danger">{attributionExclusionError}</Alert>
+      ) : null}
+      {comboParentError ? (
+        <Alert variant="danger">{comboParentError}</Alert>
+      ) : null}
       {actionError ? <Alert variant="danger">{actionError}</Alert> : null}
       {actionMessage ? <Alert variant="success">{actionMessage}</Alert> : null}
+      {attributionExclusionMessage ? (
+        <Alert variant="success">{attributionExclusionMessage}</Alert>
+      ) : null}
+      {comboParentMessage ? (
+        <Alert variant="success">{comboParentMessage}</Alert>
+      ) : null}
 
       {loadingData ? (
         <Card className="custom-card mb-4">
@@ -738,6 +1141,241 @@ export default function CogsModelDashboard() {
           </Card.Body>
         </Card>
       ) : null}
+
+      <Card className="custom-card mb-4">
+        <Card.Header className="d-flex align-items-center justify-content-between gap-2">
+          <Card.Title className="mb-0">Attribution Controls</Card.Title>
+          <div className="d-flex align-items-center gap-2">
+            <Form.Select
+              size="sm"
+              value={attributionListMode}
+              onChange={(e) =>
+                setAttributionListMode(e.target.value as AttributionListMode)
+              }
+              style={{ minWidth: 220 }}
+            >
+              <option value="exclusions">Exclusions</option>
+              <option value="comboParents">Combo Parents</option>
+            </Form.Select>
+            <Badge bg="light" text="dark">
+              {isLoadingAttributionRules
+                ? "..."
+                : `${activeAttributionRulesCount} total`}
+            </Badge>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline-secondary"
+              onClick={() =>
+                setShowAttributionExclusions((previous) => !previous)
+              }
+              aria-expanded={showAttributionExclusions}
+            >
+              {showAttributionExclusions ? "Minimize" : "Expand"}
+            </Button>
+          </div>
+        </Card.Header>
+        {showAttributionExclusions ? (
+          <Card.Body>
+            {isExclusionMode ? (
+              <div className="text-muted mb-3">
+                Excluded pairs are removed from combo attribution calculations
+                in
+                <code className="ms-1">cogs:sync-sales</code>. Re-run sync to
+                apply changes to historical periods.
+              </div>
+            ) : (
+              <div className="text-muted mb-3">
+                Combo parent markers keep parent buttons out of review
+                candidates, so mapping effort stays focused on child items.
+              </div>
+            )}
+
+            <Row className="g-2 align-items-end mb-3">
+              <Col md={2}>
+                <Form.Label className="mb-1">Item ID (optional)</Form.Label>
+                <Form.Control
+                  value={attributionExclusionDraft.itemId}
+                  onChange={(e) =>
+                    setAttributionExclusionDraft((prev) => ({
+                      ...prev,
+                      itemId: e.target.value,
+                    }))
+                  }
+                  placeholder="e.g. 8962"
+                />
+              </Col>
+              <Col md={4}>
+                <Form.Label className="mb-1">Button Name (required)</Form.Label>
+                <Form.Control
+                  value={attributionExclusionDraft.buttonName}
+                  onChange={(e) =>
+                    setAttributionExclusionDraft((prev) => ({
+                      ...prev,
+                      buttonName: e.target.value,
+                    }))
+                  }
+                  placeholder="e.g. therustycombo"
+                />
+              </Col>
+              <Col md={4}>
+                <Form.Label className="mb-1">Reason (optional)</Form.Label>
+                <Form.Control
+                  value={attributionExclusionDraft.reason}
+                  onChange={(e) =>
+                    setAttributionExclusionDraft((prev) => ({
+                      ...prev,
+                      reason: e.target.value,
+                    }))
+                  }
+                  placeholder={
+                    isExclusionMode
+                      ? "e.g. packaging / non-food"
+                      : "e.g. combo parent header"
+                  }
+                />
+              </Col>
+              <Col md={2} className="d-grid">
+                <Button
+                  type="button"
+                  variant={
+                    isExclusionMode ? "outline-warning" : "outline-secondary"
+                  }
+                  onClick={() => {
+                    if (isExclusionMode) {
+                      void onCreateAttributionExclusion({
+                        itemId: attributionExclusionDraft.itemId,
+                        buttonName: attributionExclusionDraft.buttonName,
+                        reason: attributionExclusionDraft.reason,
+                        clearDraft: true,
+                      });
+                      return;
+                    }
+
+                    void onCreateComboParent({
+                      itemId: attributionExclusionDraft.itemId,
+                      buttonName: attributionExclusionDraft.buttonName,
+                      reason: attributionExclusionDraft.reason,
+                      clearDraft: true,
+                    });
+                  }}
+                  disabled={
+                    savingAttributionExclusion ||
+                    savingComboParent ||
+                    !attributionExclusionDraft.buttonName.trim()
+                  }
+                >
+                  {isExclusionMode
+                    ? savingAttributionExclusion
+                      ? "Saving..."
+                      : "Add Exclusion"
+                    : savingComboParent
+                      ? "Saving..."
+                      : "Add Combo Parent"}
+                </Button>
+              </Col>
+            </Row>
+
+            {isLoadingAttributionRules ? (
+              <div className="text-center py-3">
+                <Spinner animation="border" size="sm" />
+                <div className="text-muted mt-2">
+                  {isExclusionMode
+                    ? "Loading exclusions..."
+                    : "Loading combo parents..."}
+                </div>
+              </div>
+            ) : (
+              <Table responsive hover className="mb-0">
+                <thead>
+                  <tr>
+                    <th>Item ID</th>
+                    <th>Button Name</th>
+                    <th>Reason</th>
+                    <th>Updated</th>
+                    <th className="text-end">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {isExclusionMode
+                    ? attributionExclusions.map((row) => {
+                        const rowKey = mappingPairKey(
+                          row.itemId,
+                          row.buttonNameNorm,
+                        );
+                        return (
+                          <tr key={row.id}>
+                            <td>{row.itemId || "(any item id)"}</td>
+                            <td>{row.buttonNameNorm}</td>
+                            <td>{row.reason || "-"}</td>
+                            <td>{row.updatedAt}</td>
+                            <td className="text-end">
+                              <Button
+                                size="sm"
+                                variant="outline-danger"
+                                onClick={() =>
+                                  void onDeleteAttributionExclusion(row)
+                                }
+                                disabled={
+                                  deletingAttributionExclusionKey === rowKey
+                                }
+                              >
+                                {deletingAttributionExclusionKey === rowKey
+                                  ? "Removing..."
+                                  : "Remove"}
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    : comboParents.map((row) => {
+                        const rowKey = mappingPairKey(
+                          row.itemId,
+                          row.buttonNameNorm,
+                        );
+                        return (
+                          <tr key={row.id}>
+                            <td>{row.itemId || "(any item id)"}</td>
+                            <td>{row.buttonNameNorm}</td>
+                            <td>{row.reason || "-"}</td>
+                            <td>{row.updatedAt}</td>
+                            <td className="text-end">
+                              <Button
+                                size="sm"
+                                variant="outline-danger"
+                                onClick={() => void onDeleteComboParent(row)}
+                                disabled={deletingComboParentKey === rowKey}
+                              >
+                                {deletingComboParentKey === rowKey
+                                  ? "Removing..."
+                                  : "Remove"}
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  {activeAttributionRulesCount === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="text-center text-muted py-3">
+                        {isExclusionMode
+                          ? "No exclusions configured."
+                          : "No combo parents configured."}
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </Table>
+            )}
+          </Card.Body>
+        ) : (
+          <Card.Body className="py-2">
+            <div className="text-muted small">
+              Section minimized. Click <strong>Expand</strong> to manage
+              exclusions and combo parents.
+            </div>
+          </Card.Body>
+        )}
+      </Card>
 
       <Card className="custom-card mb-4">
         <Card.Header>
@@ -888,9 +1526,11 @@ export default function CogsModelDashboard() {
                   <tr>
                     <th>Item ID</th>
                     <th>Button Name</th>
+                    <th className="text-center">Standalone</th>
                     <th className="text-end">Qty</th>
                     <th className="text-end">Net Sales</th>
-                    <th className="text-end">Avg Price</th>
+                    <th className="text-end">Avg Price (Raw)</th>
+                    <th className="text-end">Avg Price (Attributed)</th>
                     <th>Notes</th>
                     <th>Updated</th>
                     <th className="text-end">Actions</th>
@@ -916,15 +1556,26 @@ export default function CogsModelDashboard() {
                       <tr key={row.id}>
                         <td>{row.itemId ?? "-"}</td>
                         <td>{row.buttonNameNorm}</td>
+                        <td className="text-center">
+                          <Badge bg={row.isStandalone ? "success" : "warning"}>
+                            {row.isStandalone ? "true" : "false"}
+                          </Badge>
+                        </td>
                         <td className="text-end">
                           {row.totalQtySold.toLocaleString("en-US")}
                         </td>
                         <td className="text-end">
-                          {formatCurrencyCents(row.totalNetSalesCents)}
+                          {formatCurrencyCents(row.totalRawNetSalesCents)}
                         </td>
                         <td className="text-end">
                           {formatAveragePrice(
-                            row.totalNetSalesCents,
+                            row.totalRawNetSalesCents,
+                            row.totalQtySold,
+                          )}
+                        </td>
+                        <td className="text-end">
+                          {formatAveragePrice(
+                            row.totalAttributedNetSalesCents,
                             row.totalQtySold,
                           )}
                         </td>
@@ -998,6 +1649,38 @@ export default function CogsModelDashboard() {
                             </Button>
                             <Button
                               size="sm"
+                              variant="outline-warning"
+                              onClick={() =>
+                                void onCreateAttributionExclusion({
+                                  itemId: row.itemId,
+                                  buttonName: row.buttonNameNorm,
+                                  reason: "Excluded from COGS attribution",
+                                })
+                              }
+                              disabled={
+                                savingAttributionExclusion || savingComboParent
+                              }
+                            >
+                              Exclude
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline-secondary"
+                              onClick={() =>
+                                void onCreateComboParent({
+                                  itemId: row.itemId,
+                                  buttonName: row.buttonNameNorm,
+                                  reason: "Marked as combo parent",
+                                })
+                              }
+                              disabled={
+                                savingAttributionExclusion || savingComboParent
+                              }
+                            >
+                              Combo Parent
+                            </Button>
+                            <Button
+                              size="sm"
                               variant="outline-danger"
                               onClick={() => void onDisapproveMapping(row)}
                               disabled={savingMappingDecision}
@@ -1011,7 +1694,7 @@ export default function CogsModelDashboard() {
                   })}
                   {mappedRows.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="text-center text-muted py-3">
+                      <td colSpan={10} className="text-center text-muted py-3">
                         {selectedCogsItemId
                           ? "No approved mappings for selected recipe item."
                           : "Select a recipe item to view current mappings."}
@@ -1049,8 +1732,17 @@ export default function CogsModelDashboard() {
             </Col>
             <Col>
               <div className="text-muted fs-12">
-                Showing {searchedActiveReviewRows.length} of{" "}
+                Showing {sortedActiveReviewRows.length} of{" "}
                 {prioritizedActiveReviewRows.length} candidates in this tab.
+                {candidateSortKey === "default"
+                  ? " Click Qty or Avg Price column headers to sort."
+                  : ` Sorted by ${
+                      candidateSortKey === "qtySold"
+                        ? "Qty"
+                        : candidateSortKey === "avgRawCents"
+                          ? "Avg Price (Raw)"
+                          : "Avg Price (Attributed)"
+                    } (${candidateSortDirection === "asc" ? "Low to High" : "High to Low"}).`}
               </div>
             </Col>
           </Row>
@@ -1060,9 +1752,39 @@ export default function CogsModelDashboard() {
               <tr>
                 <th>Item ID</th>
                 <th>Button Name</th>
-                <th className="text-end">Qty</th>
+                <th className="text-center">Standalone</th>
+                <th className="text-end">
+                  <button
+                    type="button"
+                    className="btn btn-link p-0 text-decoration-none fw-semibold w-100 text-end"
+                    onClick={() => onSortCandidates("qtySold")}
+                  >
+                    Qty
+                    {candidateSortIndicator("qtySold")}
+                  </button>
+                </th>
                 <th className="text-end">Net Sales</th>
-                <th className="text-end">Avg Price</th>
+                <th className="text-end">Attributed Sales</th>
+                <th className="text-end">
+                  <button
+                    type="button"
+                    className="btn btn-link p-0 text-decoration-none fw-semibold w-100 text-end"
+                    onClick={() => onSortCandidates("avgRawCents")}
+                  >
+                    Avg Price (Raw)
+                    {candidateSortIndicator("avgRawCents")}
+                  </button>
+                </th>
+                <th className="text-end">
+                  <button
+                    type="button"
+                    className="btn btn-link p-0 text-decoration-none fw-semibold w-100 text-end"
+                    onClick={() => onSortCandidates("avgAttributedCents")}
+                  >
+                    Avg Price (Attributed)
+                    {candidateSortIndicator("avgAttributedCents")}
+                  </button>
+                </th>
                 <th>Seen Window</th>
                 <th>ID Reuse Risk</th>
                 <th>Notes</th>
@@ -1070,7 +1792,7 @@ export default function CogsModelDashboard() {
               </tr>
             </thead>
             <tbody>
-              {searchedActiveReviewRows.map((row) => {
+              {sortedActiveReviewRows.map((row) => {
                 const pairKey = mappingPairKey(row.itemId, row.buttonNameNorm);
                 const savedNote = getSavedNoteValue(
                   row.itemId,
@@ -1086,15 +1808,29 @@ export default function CogsModelDashboard() {
                   <tr key={`${row.itemId}-${row.buttonNameNorm}`}>
                     <td>{row.itemId}</td>
                     <td>{row.buttonNameNorm}</td>
+                    <td className="text-center">
+                      <Badge bg={row.isStandalone ? "success" : "warning"}>
+                        {row.isStandalone ? "true" : "false"}
+                      </Badge>
+                    </td>
                     <td className="text-end">
                       {row.totalQtySold.toLocaleString("en-US")}
                     </td>
                     <td className="text-end">
-                      {formatCurrencyCents(row.totalNetSalesCents)}
+                      {formatCurrencyCents(row.totalRawNetSalesCents)}
+                    </td>
+                    <td className="text-end">
+                      {formatCurrencyCents(row.totalAttributedNetSalesCents)}
                     </td>
                     <td className="text-end">
                       {formatAveragePrice(
-                        row.totalNetSalesCents,
+                        row.totalRawNetSalesCents,
+                        row.totalQtySold,
+                      )}
+                    </td>
+                    <td className="text-end">
+                      {formatAveragePrice(
+                        row.totalAttributedNetSalesCents,
                         row.totalQtySold,
                       )}
                     </td>
@@ -1180,6 +1916,38 @@ export default function CogsModelDashboard() {
                         </Button>
                         <Button
                           size="sm"
+                          variant="outline-warning"
+                          onClick={() =>
+                            void onCreateAttributionExclusion({
+                              itemId: row.itemId,
+                              buttonName: row.buttonNameNorm,
+                              reason: "Excluded from COGS attribution",
+                            })
+                          }
+                          disabled={
+                            savingAttributionExclusion || savingComboParent
+                          }
+                        >
+                          Exclude
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline-secondary"
+                          onClick={() =>
+                            void onCreateComboParent({
+                              itemId: row.itemId,
+                              buttonName: row.buttonNameNorm,
+                              reason: "Marked as combo parent",
+                            })
+                          }
+                          disabled={
+                            savingAttributionExclusion || savingComboParent
+                          }
+                        >
+                          Combo Parent
+                        </Button>
+                        <Button
+                          size="sm"
                           onClick={() => void onApproveCandidate(row)}
                           disabled={
                             savingMappingDecision || !selectedCogsItemId
@@ -1200,9 +1968,9 @@ export default function CogsModelDashboard() {
                   </tr>
                 );
               })}
-              {searchedActiveReviewRows.length === 0 ? (
+              {sortedActiveReviewRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="text-center text-muted py-3">
+                  <td colSpan={12} className="text-center text-muted py-3">
                     {candidateSearch.trim()
                       ? "No candidates match your search in this tab."
                       : "No candidates in this tab for current filters."}
@@ -1262,7 +2030,9 @@ export default function CogsModelDashboard() {
                     <th>Receipt Key</th>
                     <th className="text-end">Qty</th>
                     <th className="text-end">Net Sales</th>
-                    <th className="text-end">Avg Price</th>
+                    <th className="text-end">Attributed Sales</th>
+                    <th className="text-end">Avg Price (Raw)</th>
+                    <th className="text-end">Avg Price (Attributed)</th>
                     <th className="text-end">Actions</th>
                   </tr>
                 </thead>
@@ -1285,8 +2055,19 @@ export default function CogsModelDashboard() {
                         {formatCurrencyCents(example.matchedNetSalesCents)}
                       </td>
                       <td className="text-end">
+                        {formatCurrencyCents(
+                          example.matchedAttributedNetSalesCents,
+                        )}
+                      </td>
+                      <td className="text-end">
                         {formatAveragePrice(
                           example.matchedNetSalesCents,
+                          example.matchedQty,
+                        )}
+                      </td>
+                      <td className="text-end">
+                        {formatAveragePrice(
+                          example.matchedAttributedNetSalesCents,
                           example.matchedQty,
                         )}
                       </td>
@@ -1316,7 +2097,7 @@ export default function CogsModelDashboard() {
                   ))}
                   {receiptExamples.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="text-center text-muted py-3">
+                      <td colSpan={9} className="text-center text-muted py-3">
                         No receipt examples found for this mapping in the
                         selected date/store filters.
                       </td>
