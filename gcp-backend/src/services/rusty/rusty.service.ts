@@ -18,6 +18,7 @@ import type {
   SalesChannelResponse,
   QuartileResponse,
   SegmentResponse,
+  DaypartSalesResponse,
   RustyDashboardResponse,
 } from "../../models/rusty.types";
 
@@ -427,6 +428,14 @@ export async function getRustySegments(
   storeIds?: number[],
 ): Promise<SegmentResponse[]> {
   return fetchSegments(asOf, range, storeIds);
+}
+
+export async function getRustyDaypartSales(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<DaypartSalesResponse[]> {
+  return fetchDaypartSales(asOf, range, storeIds);
 }
 
 export async function getRustyStores(asOf: string) {
@@ -934,7 +943,7 @@ function parseCityStateFromAddress(
   if (commaDelimited) {
     return {
       city: commaDelimited[1].trim(),
-      state: commaDelimited[2].toUpperCase(),
+      state: normalizeStateName(commaDelimited[2]),
     };
   }
 
@@ -944,7 +953,7 @@ function parseCityStateFromAddress(
   if (noCommaState) {
     return {
       city: noCommaState[1].trim(),
-      state: noCommaState[2].toUpperCase(),
+      state: normalizeStateName(noCommaState[2]),
     };
   }
 
@@ -1239,6 +1248,36 @@ type RustyHourlyTotals = {
   orders_count: number;
 };
 
+type DaypartDefinition = {
+  daypart: string;
+  window: string;
+  startHour: number;
+  endHour: number;
+};
+
+const DAYPART_DEFINITIONS: DaypartDefinition[] = [
+  {
+    daypart: "Breakfast",
+    window: "5:00am - 10:00am",
+    startHour: 5,
+    endHour: 10,
+  },
+  { daypart: "Lunch", window: "10:00am - 2:00pm", startHour: 10, endHour: 14 },
+  {
+    daypart: "Afternoon",
+    window: "2:00pm - 5:00pm",
+    startHour: 14,
+    endHour: 17,
+  },
+  { daypart: "Dinner", window: "5:00pm - 9:00pm", startHour: 17, endHour: 21 },
+  {
+    daypart: "Late Night",
+    window: "9:00pm - 5:00am",
+    startHour: 21,
+    endHour: 5,
+  },
+];
+
 function hourlyAggSql() {
   return `
 SELECT
@@ -1306,6 +1345,110 @@ async function queryHourlyAgg(input: {
   );
 
   return { hourly, totals };
+}
+
+function getDaypartForHour(hour: number): DaypartDefinition | null {
+  const normalizedHour = ((Math.trunc(hour) % 24) + 24) % 24;
+  return (
+    DAYPART_DEFINITIONS.find((part) => {
+      if (part.startHour < part.endHour) {
+        return (
+          normalizedHour >= part.startHour && normalizedHour < part.endHour
+        );
+      }
+      return normalizedHour >= part.startHour || normalizedHour < part.endHour;
+    }) ?? null
+  );
+}
+
+function aggregateHourlyToDayparts(input: {
+  current: RustyHourlyRow[];
+  lastYear: RustyHourlyRow[];
+}): DaypartSalesResponse[] {
+  const seed = () =>
+    new Map(
+      DAYPART_DEFINITIONS.map((part) => [
+        part.daypart,
+        {
+          ...part,
+          sales: 0,
+          traffic: 0,
+          lastYearSales: 0,
+        },
+      ]),
+    );
+
+  const daypartMap = seed();
+  for (const row of input.current) {
+    const part = getDaypartForHour(row.hour);
+    if (!part) continue;
+    const bucket = daypartMap.get(part.daypart);
+    if (!bucket) continue;
+    bucket.sales += row.net_sales;
+    bucket.traffic += row.orders_count;
+  }
+
+  for (const row of input.lastYear) {
+    const part = getDaypartForHour(row.hour);
+    if (!part) continue;
+    const bucket = daypartMap.get(part.daypart);
+    if (!bucket) continue;
+    bucket.lastYearSales += row.net_sales;
+  }
+
+  const totalSales = [...daypartMap.values()].reduce(
+    (sum, row) => sum + row.sales,
+    0,
+  );
+
+  return DAYPART_DEFINITIONS.map((part) => {
+    const row = daypartMap.get(part.daypart);
+    const sales = round2(row?.sales ?? 0);
+    const traffic = Math.round(row?.traffic ?? 0);
+    const lastYearSales = round2(row?.lastYearSales ?? 0);
+    return {
+      daypart: part.daypart,
+      window: part.window,
+      sales,
+      traffic,
+      avgCheck: traffic > 0 ? round2(sales / traffic) : 0,
+      salesMixPercent:
+        totalSales > 0 ? Math.round((sales / totalSales) * 1000) / 10 : 0,
+      lastYearSales,
+      salesChangePercent: pctChange(sales, lastYearSales),
+    };
+  });
+}
+
+async function fetchDaypartSales(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<DaypartSalesResponse[]> {
+  const { startDate, endDate } = resolveRange(asOf, range);
+  const lyStart = shiftWeeks(startDate, -52);
+  const lyEnd = shiftWeeks(endDate, -52);
+  const allowedStoreIdNums = storeIdsParam(storeIds) ?? [];
+
+  const [current, lastYear] = await Promise.all([
+    queryHourlyAgg({
+      startDate,
+      endDate,
+      allowedStoreIdNums,
+      selectedStoreIdNum: null,
+    }),
+    queryHourlyAgg({
+      startDate: lyStart,
+      endDate: lyEnd,
+      allowedStoreIdNums,
+      selectedStoreIdNum: null,
+    }),
+  ]);
+
+  return aggregateHourlyToDayparts({
+    current: current.hourly,
+    lastYear: lastYear.hourly,
+  });
 }
 
 function startOfWeekMonday(ymd: string): string {
@@ -1423,6 +1566,7 @@ export interface RustyWeeklyStore {
   latitude: number;
   longitude: number;
   weeklySales: number;
+  lastYearWeeklySales: number;
   yesterdaySales: number;
   salesChangePercent: number;
   weeklyTraffic: number;
@@ -1495,6 +1639,67 @@ const WEEK_LABEL_FORMATTER = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
+const US_STATE_NAMES: Record<string, string> = {
+  AL: "Alabama",
+  AK: "Alaska",
+  AZ: "Arizona",
+  AR: "Arkansas",
+  CA: "California",
+  CO: "Colorado",
+  CT: "Connecticut",
+  DE: "Delaware",
+  FL: "Florida",
+  GA: "Georgia",
+  HI: "Hawaii",
+  ID: "Idaho",
+  IL: "Illinois",
+  IN: "Indiana",
+  IA: "Iowa",
+  KS: "Kansas",
+  KY: "Kentucky",
+  LA: "Louisiana",
+  ME: "Maine",
+  MD: "Maryland",
+  MA: "Massachusetts",
+  MI: "Michigan",
+  MN: "Minnesota",
+  MS: "Mississippi",
+  MO: "Missouri",
+  MT: "Montana",
+  NE: "Nebraska",
+  NV: "Nevada",
+  NH: "New Hampshire",
+  NJ: "New Jersey",
+  NM: "New Mexico",
+  NY: "New York",
+  NC: "North Carolina",
+  ND: "North Dakota",
+  OH: "Ohio",
+  OK: "Oklahoma",
+  OR: "Oregon",
+  PA: "Pennsylvania",
+  RI: "Rhode Island",
+  SC: "South Carolina",
+  SD: "South Dakota",
+  TN: "Tennessee",
+  TX: "Texas",
+  UT: "Utah",
+  VT: "Vermont",
+  VA: "Virginia",
+  WA: "Washington",
+  WV: "West Virginia",
+  WI: "Wisconsin",
+  WY: "Wyoming",
+  DC: "District of Columbia",
+};
+
+function normalizeStateName(value: string): string {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  const upper = raw.toUpperCase();
+  return US_STATE_NAMES[upper] ?? raw;
+}
+
 function clampWeeks(raw: number | undefined, fallback = 12): number {
   const value = Number.isFinite(raw) ? Math.trunc(raw as number) : fallback;
   if (value < 1) return 1;
@@ -1546,6 +1751,35 @@ function salesBandFromWeeklySales(salesDollars: number): string {
   return "$75K+";
 }
 
+const LY_SALES_QUARTILES = [
+  "Q1 - Top 25% LY Sales",
+  "Q2 - 50-75% LY Sales",
+  "Q3 - 25-50% LY Sales",
+  "Q4 - Bottom 25% LY Sales",
+] as const;
+
+function buildLastYearSalesQuartileMap(
+  rows: WeeklyStoreAggRow[],
+): Map<string, string> {
+  const ranked = rows
+    .map((row) => ({
+      storeId: row.storeId,
+      lyNetSalesCents: row.lyNetSalesCents,
+    }))
+    .sort((a, b) => b.lyNetSalesCents - a.lyNetSalesCents);
+
+  const quartileByStoreId = new Map<string, string>();
+  ranked.forEach((row, rank) => {
+    const quartileIndex = Math.min(
+      LY_SALES_QUARTILES.length - 1,
+      Math.floor((rank * LY_SALES_QUARTILES.length) / ranked.length),
+    );
+    quartileByStoreId.set(row.storeId, LY_SALES_QUARTILES[quartileIndex]);
+  });
+
+  return quartileByStoreId;
+}
+
 function escapeRegex(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -1578,6 +1812,14 @@ function sanitizeStoreDisplayName(name: string, storeKey: string): string {
 function deriveCityState(storeName: string): { city: string; state: string } {
   const clean = String(storeName ?? "").trim();
   if (!clean) return { city: "", state: "" };
+  const normalized = clean.toLowerCase();
+
+  if (normalized === "dulles iad") {
+    return { city: clean, state: "Virginia" };
+  }
+  if (normalized === "greenville") {
+    return { city: clean, state: "Texas" };
+  }
 
   const commaStateMatch = clean.match(
     /^(.+?),\s*([A-Za-z]{2})(?:\b|[^A-Za-z]|$)/u,
@@ -1585,7 +1827,7 @@ function deriveCityState(storeName: string): { city: string; state: string } {
   if (commaStateMatch) {
     return {
       city: commaStateMatch[1].trim(),
-      state: commaStateMatch[2].toUpperCase(),
+      state: normalizeStateName(commaStateMatch[2]),
     };
   }
 
@@ -1593,7 +1835,7 @@ function deriveCityState(storeName: string): { city: string; state: string } {
   if (trailingStateMatch) {
     return {
       city: trailingStateMatch[1].trim(),
-      state: trailingStateMatch[2].toUpperCase(),
+      state: normalizeStateName(trailingStateMatch[2]),
     };
   }
 
@@ -1865,7 +2107,10 @@ async function queryWeeklyStoreAgg(input: {
   );
 }
 
-function mapWeeklyStoreAggToDto(row: WeeklyStoreAggRow): RustyWeeklyStore {
+function mapWeeklyStoreAggToDto(
+  row: WeeklyStoreAggRow,
+  salesBandOverride?: string,
+): RustyWeeklyStore {
   const storeIdNum = normalizeStoreIdNum(row.storeId);
   const cleanName = sanitizeStoreDisplayName(row.storeName, row.storeId);
   const location = deriveCityState(cleanName);
@@ -1877,13 +2122,14 @@ function mapWeeklyStoreAggToDto(row: WeeklyStoreAggRow): RustyWeeklyStore {
     type: storeIdNum === CORPORATE_STORE_ID ? "corporate" : "franchise",
     franchisee_name: row.franchiseeName,
     region: location.state || "Unknown",
-    salesBand: salesBandFromWeeklySales(weeklySales),
+    salesBand: salesBandOverride ?? salesBandFromWeeklySales(weeklySales),
     geography: "Unknown",
     state: location.state,
     city: location.city,
     latitude: 0,
     longitude: 0,
     weeklySales,
+    lastYearWeeklySales: c2d(row.lyNetSalesCents),
     yesterdaySales: c2d(row.yesterdayNetSalesCents),
     salesChangePercent: pctChange(row.curNetSalesCents, row.lyNetSalesCents),
     weeklyTraffic: row.curCheckCount,
@@ -1934,15 +2180,17 @@ export async function getRustyWeeklyStores(input: {
     storeIds: input.storeIds,
   });
 
-  const stores = rows
-    .filter(
-      (row) =>
-        row.curNetSalesCents > 0 ||
-        row.lyNetSalesCents > 0 ||
-        row.curCheckCount > 0 ||
-        row.lyCheckCount > 0,
-    )
-    .map(mapWeeklyStoreAggToDto);
+  const activeRows = rows.filter(
+    (row) =>
+      row.curNetSalesCents > 0 ||
+      row.lyNetSalesCents > 0 ||
+      row.curCheckCount > 0 ||
+      row.lyCheckCount > 0,
+  );
+  const quartileByStoreId = buildLastYearSalesQuartileMap(activeRows);
+  const stores = activeRows.map((row) =>
+    mapWeeklyStoreAggToDto(row, quartileByStoreId.get(row.storeId)),
+  );
 
   return {
     brand: BRAND_KEY,
@@ -2002,15 +2250,26 @@ export async function getRustyStoreWeeklyHistory(input: {
   const weeks = clampWeeks(input.weeks, 12);
   const asOf = await resolveWeeklyAsOf(input.asOf, input.storeIds);
   const window = resolveCurrentWeekWindow(asOf);
-  const [storeRow] = await queryWeeklyStoreAgg({
+  const allStoreRows = await queryWeeklyStoreAgg({
     weekStart: window.weekStart,
     weekEnd: window.weekEnd,
     lyWeekStart: window.lyWeekStart,
     lyWeekEnd: window.lyWeekEnd,
-    storeIds: [input.storeId],
+    storeIds: input.storeIds,
   });
+  const storeRow = allStoreRows.find(
+    (row) => normalizeStoreIdNum(row.storeId) === input.storeId,
+  );
 
   if (!storeRow) return null;
+  const quartileRows = allStoreRows.filter(
+    (row) =>
+      row.curNetSalesCents > 0 ||
+      row.lyNetSalesCents > 0 ||
+      row.curCheckCount > 0 ||
+      row.lyCheckCount > 0,
+  );
+  const quartileByStoreId = buildLastYearSalesQuartileMap(quartileRows);
 
   const lookback = resolveWeeklyLookbackWindow(asOf, weeks);
   const detailedRows = await queryDailyAggDetailed(
@@ -2030,7 +2289,10 @@ export async function getRustyStoreWeeklyHistory(input: {
     asOf,
     weeks,
     store: {
-      ...mapWeeklyStoreAggToDto(storeRow),
+      ...mapWeeklyStoreAggToDto(
+        storeRow,
+        quartileByStoreId.get(storeRow.storeId),
+      ),
       weeklyHistory,
     },
   };

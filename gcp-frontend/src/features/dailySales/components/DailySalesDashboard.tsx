@@ -1,12 +1,21 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
-import { Card, Col, Row, ButtonGroup, Button, Form } from "react-bootstrap";
+import {
+  Card,
+  Col,
+  Row,
+  ButtonGroup,
+  Button,
+  Dropdown,
+  Form,
+} from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
 
 import KPICard from "./KPICard";
 import TimeHorizonGrid from "./TimeHorizonGrid";
 import SegmentTable from "./SegmentTable";
+import DaypartSalesCard from "./DaypartSalesCard";
 import Leaderboard from "./Leaderboard";
 import QuartileTable from "./QuartileTable";
 import {
@@ -22,6 +31,7 @@ import type {
   StorePerformance,
   SalesChannelDatum,
   SegmentRow,
+  DaypartSalesDatum,
 } from "../types";
 import { fetchStores, type Store } from "../../../lib/api/stores";
 import { getSelectedBrand } from "../../../lib/auth/brandSelection";
@@ -33,6 +43,7 @@ import {
   fetchDunnSalesChannels,
   fetchDunnQuartiles,
   fetchDunnSegments,
+  fetchDunnDaypartSales,
 } from "../../../lib/api/dunn";
 import {
   fetchRustyKpis,
@@ -42,6 +53,7 @@ import {
   fetchRustySalesChannels,
   fetchRustyQuartiles,
   fetchRustySegments,
+  fetchRustyDaypartSales,
 } from "../../../lib/api/rusty";
 
 // Dynamic imports for chart components to avoid SSR issues
@@ -209,6 +221,7 @@ export default function DailySalesDashboard() {
 
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
+  const [selectedFranchiseeId, setSelectedFranchiseeId] = useState("");
   const [loadingStores, setLoadingStores] = useState(true);
 
   const [accessibleBrands, setAccessibleBrands] = useState<string[]>([]);
@@ -259,23 +272,65 @@ export default function DailySalesDashboard() {
   const [loadingSegments, setLoadingSegments] = useState(false);
   const [segmentsError, setSegmentsError] = useState<string | null>(null);
 
+  const [liveDaypartSales, setLiveDaypartSales] = useState<DaypartSalesDatum[]>(
+    [],
+  );
+  const [loadingDaypartSales, setLoadingDaypartSales] = useState(false);
+  const [daypartSalesError, setDaypartSalesError] = useState<string | null>(
+    null,
+  );
+
   const mobileDateInputRef = useRef<HTMLInputElement | null>(null);
 
+  const franchiseeOptions = useMemo(() => {
+    const byId = new Map<string, string>();
+    stores.forEach((store) => {
+      const id = String(store.owner_franchisee_id ?? "").trim();
+      if (!id) return;
+      const name = store.franchisee_name?.trim() || `Franchisee ${id}`;
+      byId.set(id, name);
+    });
+    return Array.from(byId.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [stores]);
+
+  const filteredStores = useMemo(() => {
+    if (!selectedFranchiseeId) return stores;
+    return stores.filter(
+      (store) => String(store.owner_franchisee_id) === selectedFranchiseeId,
+    );
+  }, [selectedFranchiseeId, stores]);
+
+  const selectedStoreLabel = useMemo(() => {
+    if (selectedStores.length !== 1) return "All Stores";
+    const selectedStore = stores.find(
+      (store) => store.store_key === selectedStores[0],
+    );
+    return selectedStore
+      ? `${selectedStore.display_name} (${selectedStore.store_key})`
+      : "All Stores";
+  }, [selectedStores, stores]);
+
   // Derive storeIds for the API queries.
-  // When a specific store is selected -> filter to just that store.
-  // When "All Stores" is selected -> omit storeIds so backend auth scope is used.
+  // Specific store wins; otherwise franchisee filters scope to that franchisee.
   const selectedStoreIds: number[] | undefined = useMemo(() => {
     if (selectedStores.length > 0) {
-      // User picked a specific store from the dropdown
       const ids = selectedStores
         .map((key) => parseInt(key, 10))
         .filter((n) => !isNaN(n) && n > 0);
       return ids.length > 0 ? ids : undefined;
     }
 
-    // "All Stores"
+    if (selectedFranchiseeId) {
+      const ids = filteredStores
+        .map((store) => parseInt(store.store_key, 10))
+        .filter((n) => !isNaN(n) && n > 0);
+      return ids.length > 0 ? ids : undefined;
+    }
+
     return undefined;
-  }, [selectedStores]);
+  }, [filteredStores, selectedFranchiseeId, selectedStores]);
 
   const asOf = useMemo(() => toYMDUtc(selectedDate), [selectedDate]);
   const isDunn = selectedBrandFilter === "dunn_brothers";
@@ -333,6 +388,7 @@ export default function DailySalesDashboard() {
         const storesList = await fetchStores(effectiveBrandKeys);
         setStores(storesList);
         setSelectedStores([]);
+        setSelectedFranchiseeId("");
       } catch (err) {
         console.error("Failed to load stores:", err);
       } finally {
@@ -340,6 +396,28 @@ export default function DailySalesDashboard() {
       }
     })();
   }, [selectedBrandFilter, accessibleBrands]);
+
+  useEffect(() => {
+    if (
+      selectedFranchiseeId &&
+      !franchiseeOptions.some((option) => option.id === selectedFranchiseeId)
+    ) {
+      setSelectedFranchiseeId("");
+    }
+  }, [franchiseeOptions, selectedFranchiseeId]);
+
+  useEffect(() => {
+    if (selectedStores.length === 0) return;
+    const visibleStoreKeys = new Set(
+      filteredStores.map((store) => store.store_key),
+    );
+    const nextSelectedStores = selectedStores.filter((storeKey) =>
+      visibleStoreKeys.has(storeKey),
+    );
+    if (nextSelectedStores.length !== selectedStores.length) {
+      setSelectedStores(nextSelectedStores);
+    }
+  }, [filteredStores, selectedStores]);
 
   // ── Fetch KPIs from backend ─────────────────────────────────────────────
   useEffect(() => {
@@ -600,6 +678,39 @@ export default function DailySalesDashboard() {
     };
   }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores, isDunn]);
 
+  // ── Fetch daypart sales from backend ────────────────────────────────────
+  useEffect(() => {
+    if (loadingStores) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingDaypartSales(true);
+        setDaypartSalesError(null);
+        const resp = isDunn
+          ? await fetchDunnDaypartSales({
+              asOf,
+              range: kpiTimeRange,
+              storeIds: selectedStoreIds,
+            })
+          : await fetchRustyDaypartSales({
+              asOf,
+              range: kpiTimeRange,
+              storeIds: selectedStoreIds,
+            });
+        if (!cancelled) setLiveDaypartSales(resp.daypartSales);
+      } catch (err: any) {
+        console.error("[DaypartSales fetch]", err);
+        if (!cancelled)
+          setDaypartSalesError(err.message ?? "Failed to load daypart sales");
+      } finally {
+        if (!cancelled) setLoadingDaypartSales(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores, isDunn]);
+
   const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
 
   return (
@@ -662,11 +773,13 @@ export default function DailySalesDashboard() {
               <Form.Select
                 size="sm"
                 value={selectedBrandFilter}
-                onChange={(e) =>
+                onChange={(e) => {
                   setSelectedBrandFilter(
                     e.target.value as "rusty_taco" | "dunn_brothers",
-                  )
-                }
+                  );
+                  setSelectedFranchiseeId("");
+                  setSelectedStores([]);
+                }}
                 style={{ width: "200px" }}
                 className="daily-sales-header__brand-select"
               >
@@ -679,26 +792,40 @@ export default function DailySalesDashboard() {
               </Form.Select>
             ) : null}
 
-            {/* Store Dropdown */}
+            {franchiseeOptions.length > 1 ? (
+              <Form.Select
+                size="sm"
+                value={selectedFranchiseeId}
+                onChange={(e) => {
+                  setSelectedFranchiseeId(e.target.value);
+                  setSelectedStores([]);
+                }}
+                style={{ width: "220px" }}
+                className="daily-sales-header__franchisee-select"
+                disabled={loadingStores}
+              >
+                <option value="">All Franchisees</option>
+                {franchiseeOptions.map((franchisee) => (
+                  <option key={franchisee.id} value={franchisee.id}>
+                    {franchisee.name}
+                  </option>
+                ))}
+              </Form.Select>
+            ) : null}
+
             <Form.Select
               size="sm"
-              value={selectedStores.length === 1 ? selectedStores[0] : ""}
+              value={selectedStores[0] ?? ""}
               onChange={(e) => {
-                const value = e.target.value;
-                if (value === "") {
-                  setSelectedStores([]);
-                } else {
-                  setSelectedStores([value]);
-                }
+                const val = e.target.value;
+                setSelectedStores(val ? [val] : []);
               }}
-              style={{ width: "280px" }}
+              style={{ width: "220px" }}
               className="daily-sales-header__store-select"
-              disabled={loadingStores || stores.length === 0}
+              disabled={loadingStores || filteredStores.length === 0}
             >
-              <option value="">
-                {loadingStores ? "Loading..." : "All Stores"}
-              </option>
-              {stores.map((store) => (
+              <option value="">All Stores</option>
+              {filteredStores.map((store) => (
                 <option
                   key={`${store.brand_key}:${store.id}`}
                   value={store.store_key}
@@ -820,6 +947,27 @@ export default function DailySalesDashboard() {
             </Col>
           </Row>
 
+          {/* Daypart Sales — live from backend */}
+          <Row className="mb-4">
+            <Col xs={12}>
+              {daypartSalesError ? (
+                <Card className="custom-card">
+                  <Card.Body>
+                    <div className="alert alert-danger mb-0" role="alert">
+                      <i className="ri-error-warning-line me-2"></i>
+                      Failed to load daypart sales: {daypartSalesError}
+                    </div>
+                  </Card.Body>
+                </Card>
+              ) : (
+                <DaypartSalesCard
+                  data={liveDaypartSales}
+                  loading={loadingDaypartSales}
+                />
+              )}
+            </Col>
+          </Row>
+
           {/* Segment Table — live from backend */}
           <Row className="mb-4">
             <Col xs={12}>
@@ -932,6 +1080,24 @@ export default function DailySalesDashboard() {
           </div>
         </Col>
       </Row>
+
+      <style jsx global>{`
+        .daily-sales-header__selectors {
+          align-items: center;
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.75rem;
+        }
+
+        @media (max-width: 575.98px) {
+          .daily-sales-header__selectors,
+          .daily-sales-header__brand-select,
+          .daily-sales-header__franchisee-select,
+          .daily-sales-header__store-select {
+            width: 100% !important;
+          }
+        }
+      `}</style>
     </div>
   );
 }

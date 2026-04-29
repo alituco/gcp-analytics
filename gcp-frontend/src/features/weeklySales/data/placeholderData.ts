@@ -97,7 +97,12 @@ const franchisees = [
   "Mountain View LLC",
 ];
 
-const salesBands = ["$0-25K", "$25K-50K", "$50K-75K", "$75K+"];
+const salesBands = [
+  "Q1 - Top 25% LY Sales",
+  "Q2 - 50-75% LY Sales",
+  "Q3 - 25-50% LY Sales",
+  "Q4 - Bottom 25% LY Sales",
+];
 const geographies = ["Urban", "Suburban", "Rural"];
 const regions = ["West", "Southwest", "Midwest", "Southeast", "Northeast"];
 
@@ -373,6 +378,5 @@ export const sampleCustomFilters: CustomFilter[] = [
 export const filterOptions = {
   regions: ["All Regions", ...regions],
   franchisees: ["All Franchisees", ...franchisees],
-  salesBands: ["All Sales Bands", ...salesBands],
-  geographies: ["All Geographies", ...geographies],
+  salesBands: ["All Sales Quartiles", ...salesBands],
 };

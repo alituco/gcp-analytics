@@ -12,6 +12,7 @@ import type {
   StorePerformance,
   SalesChannelDatum,
   SegmentRow,
+  DaypartSalesDatum,
 } from "../../features/dailySales/types";
 
 // ── response shapes from the backend ────────────────────────────────────────
@@ -90,6 +91,13 @@ interface RustySegmentsResponse {
   asOf: string;
   range: string;
   segments: SegmentRow[];
+}
+
+interface RustyDaypartSalesResponse {
+  brand: "rusty_taco";
+  asOf: string;
+  range: string;
+  daypartSales: DaypartSalesDatum[];
 }
 
 export interface RustyPlumDailySalesReportResponse {
@@ -254,6 +262,19 @@ export async function fetchRustySegments(opts: {
 }): Promise<RustySegmentsResponse> {
   return get<RustySegmentsResponse>(
     `/api/rusty/segments${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+  );
+}
+
+/**
+ * Fetch daypart sales breakdown.
+ */
+export async function fetchRustyDaypartSales(opts: {
+  asOf: string;
+  range?: string;
+  storeIds?: number[];
+}): Promise<RustyDaypartSalesResponse> {
+  return get<RustyDaypartSalesResponse>(
+    `/api/rusty/daypart-sales${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
   );
 }
 

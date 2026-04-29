@@ -78,6 +78,17 @@ export interface SegmentResponse {
   compSales: number;
 }
 
+export interface DaypartSalesResponse {
+  daypart: string;
+  window: string;
+  sales: number;
+  traffic: number;
+  avgCheck: number;
+  salesMixPercent: number;
+  lastYearSales: number;
+  salesChangePercent: number;
+}
+
 export interface QuartileResponse {
   quartile: string;
   auv: number;

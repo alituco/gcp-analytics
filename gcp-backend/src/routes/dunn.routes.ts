@@ -9,6 +9,7 @@ import {
   getTimeHorizons,
   getLeaderboard,
   getSalesChannels,
+  getDaypartSales,
   getQuartiles,
   getSegments,
 } from "../controllers/dunn.controller";
@@ -30,5 +31,6 @@ dunnRoutes.get("/dunn/daily-trend", requireAuth, getDailyTrend);
 dunnRoutes.get("/dunn/time-horizons", requireAuth, getTimeHorizons);
 dunnRoutes.get("/dunn/leaderboard", requireAuth, getLeaderboard);
 dunnRoutes.get("/dunn/sales-channels", requireAuth, getSalesChannels);
+dunnRoutes.get("/dunn/daypart-sales", requireAuth, getDaypartSales);
 dunnRoutes.get("/dunn/quartiles", requireAuth, getQuartiles);
 dunnRoutes.get("/dunn/segments", requireAuth, getSegments);

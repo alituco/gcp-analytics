@@ -11,10 +11,14 @@ const SpkApexcharts = dynamic(
 
 interface WeeklyTrendChartProps {
   data: WeeklyDataPoint[];
+  loading?: boolean;
   title?: string;
 }
 
-export default function WeeklyTrendChart({ data }: WeeklyTrendChartProps) {
+export default function WeeklyTrendChart({
+  data,
+  loading = false,
+}: WeeklyTrendChartProps) {
   const [chartKey, setChartKey] = useState(0);
 
   // Force chart re-render after mount to fix ApexCharts dashArray bug with mixed series
@@ -108,6 +112,7 @@ export default function WeeklyTrendChart({ data }: WeeklyTrendChartProps) {
         },
       },
       tooltip: {
+        enabled: !loading,
         theme: "dark",
         shared: true,
         intersect: false,
@@ -126,7 +131,7 @@ export default function WeeklyTrendChart({ data }: WeeklyTrendChartProps) {
         },
       },
     };
-  }, [data]);
+  }, [data, loading]);
 
   const series = useMemo(
     () => [
@@ -168,14 +173,109 @@ export default function WeeklyTrendChart({ data }: WeeklyTrendChartProps) {
         </div>
       </Card.Header>
       <Card.Body>
-        <SpkApexcharts
-          key={chartKey}
-          chartOptions={salesTrafficOptions}
-          chartSeries={series}
-          type="line"
-          width="100%"
-          height={300}
-        />
+        <div
+          className={`weekly-trend-chart${loading ? " weekly-trend-chart--loading" : ""}`}
+          aria-busy={loading}
+        >
+          <SpkApexcharts
+            key={chartKey}
+            chartOptions={salesTrafficOptions}
+            chartSeries={series}
+            type="line"
+            width="100%"
+            height={300}
+          />
+
+          {loading && (
+            <div className="weekly-trend-chart__plot-loader">
+              <div className="weekly-trend-chart__pulse weekly-trend-chart__pulse--sales" />
+              <div className="weekly-trend-chart__pulse weekly-trend-chart__pulse--traffic" />
+              <span className="weekly-trend-chart__loading-text">
+                Updating trend
+              </span>
+            </div>
+          )}
+        </div>
+
+        <style jsx>{`
+          .weekly-trend-chart {
+            position: relative;
+          }
+
+          .weekly-trend-chart--loading :global(.apexcharts-series),
+          .weekly-trend-chart--loading :global(.apexcharts-marker),
+          .weekly-trend-chart--loading :global(.apexcharts-area) {
+            opacity: 0.18;
+            transition: opacity 0.18s ease;
+          }
+
+          .weekly-trend-chart__plot-loader {
+            align-items: center;
+            background: linear-gradient(
+              90deg,
+              rgba(16, 185, 129, 0.03),
+              rgba(59, 130, 246, 0.08),
+              rgba(16, 185, 129, 0.03)
+            );
+            border-radius: 6px;
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+            justify-content: center;
+            left: 56px;
+            min-height: 194px;
+            pointer-events: none;
+            position: absolute;
+            right: 56px;
+            top: 34px;
+            z-index: 2;
+          }
+
+          .weekly-trend-chart__pulse {
+            border-radius: 999px;
+            height: 3px;
+            opacity: 0.8;
+            transform-origin: center;
+            width: min(72%, 360px);
+            animation: weeklyTrendPulse 1.1s ease-in-out infinite;
+          }
+
+          .weekly-trend-chart__pulse--sales {
+            background: rgba(16, 185, 129, 0.75);
+          }
+
+          .weekly-trend-chart__pulse--traffic {
+            animation-delay: 0.18s;
+            background: rgba(59, 130, 246, 0.72);
+            width: min(58%, 290px);
+          }
+
+          .weekly-trend-chart__loading-text {
+            color: #8ca2bd;
+            font-size: 0.74rem;
+            font-weight: 600;
+            letter-spacing: 0;
+          }
+
+          @keyframes weeklyTrendPulse {
+            0%,
+            100% {
+              opacity: 0.32;
+              transform: scaleX(0.82);
+            }
+            50% {
+              opacity: 0.9;
+              transform: scaleX(1);
+            }
+          }
+
+          @media (max-width: 575.98px) {
+            .weekly-trend-chart__plot-loader {
+              left: 44px;
+              right: 42px;
+            }
+          }
+        `}</style>
       </Card.Body>
     </Card>
   );

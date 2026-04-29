@@ -29,6 +29,7 @@ import {
 } from "../../dailySales/revCenters";
 import type { SalesChannelDatum } from "../../dailySales/types";
 import type { Store, FilterState, WeeklyDataPoint } from "../types";
+import { normalizeStoreState } from "../stateNames";
 import {
   fetchCateringFees,
   type BackendFeeRow,
@@ -97,18 +98,31 @@ const SalesChannelChart = dynamic(
   },
 );
 
+const ALL_REGIONS = "All Regions";
+const ALL_FRANCHISEES = "All Franchisees";
+const ALL_SALES_QUARTILES = "All Sales Quartiles";
+const ALL_STORES = "All Stores";
+const ALL_TAGS = "All Tags";
+
+const SALES_QUARTILES = [
+  "Q1 - Top 25% LY Sales",
+  "Q2 - 50-75% LY Sales",
+  "Q3 - 25-50% LY Sales",
+  "Q4 - Bottom 25% LY Sales",
+] as const;
+
 const initialFilters: FilterState = {
-  region: "All Regions",
-  franchisee: "All Franchisees",
-  salesBand: "All Sales Bands",
-  geography: "All Geographies",
-  store: "All Stores",
-  tag: "All Tags",
+  region: ALL_REGIONS,
+  franchisee: ALL_FRANCHISEES,
+  salesBand: ALL_SALES_QUARTILES,
+  store: ALL_STORES,
+  tag: ALL_TAGS,
   customFilterId: null,
 };
 
 const WEEK_OPTIONS = [4, 8, 12] as const;
 type WeekOption = (typeof WEEK_OPTIONS)[number];
+const DEFAULT_WEEKS: WeekOption = 12;
 
 function SummaryTileSkeleton() {
   return (
@@ -144,9 +158,63 @@ function PanelSkeleton({ height }: { height: number }) {
   );
 }
 
+function mapWeeklyPoint(w: DunnWeeklyPoint): WeeklyDataPoint {
+  return {
+    week: w.week,
+    weekLabel: w.weekLabel,
+    sales: w.sales,
+    grossSales: w.grossSales ?? w.sales,
+    tax: w.tax ?? 0,
+    traffic: w.traffic,
+    salesGrowthPercent: w.salesGrowthPercent,
+  };
+}
+
+function uniqueSorted(values: string[]): string[] {
+  return Array.from(new Set(values.filter(Boolean))).sort();
+}
+
+function estimateLastYearWeeklySales(store: Store): number {
+  if (typeof store.lastYearWeeklySales === "number") {
+    return store.lastYearWeeklySales;
+  }
+
+  const divisor = 1 + store.salesChangePercent / 100;
+  if (store.salesChangePercent === 100) return 0;
+  if (!Number.isFinite(divisor) || Math.abs(divisor) < 0.01) {
+    return store.weeklySales;
+  }
+  return store.weeklySales / divisor;
+}
+
+function applyLastYearSalesQuartiles(stores: Store[]): Store[] {
+  if (stores.length === 0) return stores;
+
+  const ranked = stores
+    .map((store, index) => ({
+      index,
+      lastYearSales: estimateLastYearWeeklySales(store),
+    }))
+    .sort((a, b) => b.lastYearSales - a.lastYearSales);
+
+  const quartileByIndex = new Map<number, string>();
+  ranked.forEach((row, rank) => {
+    const quartileIndex = Math.min(
+      SALES_QUARTILES.length - 1,
+      Math.floor((rank * SALES_QUARTILES.length) / ranked.length),
+    );
+    quartileByIndex.set(row.index, SALES_QUARTILES[quartileIndex]);
+  });
+
+  return stores.map((store, index) => ({
+    ...store,
+    salesBand: quartileByIndex.get(index) ?? SALES_QUARTILES[3],
+  }));
+}
+
 export default function WeeklySalesDashboard() {
   const [filters, setFilters] = useState<FilterState>(initialFilters);
-  const [weeks, setWeeks] = useState<WeekOption>(12);
+  const [weeks, setWeeks] = useState<WeekOption>(DEFAULT_WEEKS);
 
   // ── Real data state ──────────────────────────────────────────────────────
   const [liveStores, setLiveStores] = useState<Store[]>([]);
@@ -157,6 +225,7 @@ export default function WeeklySalesDashboard() {
   const [cateringFees, setCateringFees] = useState<BackendFeeRow[]>([]);
   const [weeklyAsOf, setWeeklyAsOf] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [loadingScopedVisuals, setLoadingScopedVisuals] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -164,119 +233,162 @@ export default function WeeklySalesDashboard() {
         setLoading(true);
         const [storesResp, summaryResp] = await Promise.all([
           fetchDunnWeeklyStores(),
-          fetchDunnWeeklySummary(weeks),
+          fetchDunnWeeklySummary(DEFAULT_WEEKS),
         ]);
 
         // Map backend stores to frontend Store type
-        const mapped: Store[] = storesResp.stores.map((s: DunnWeeklyStore) => ({
-          storeId: s.storeId,
-          storeName: s.storeName,
-          type: s.type ?? "franchise",
-          franchisee: s.franchisee_name ?? undefined,
-          region: s.region || "Unknown",
-          salesBand: s.salesBand || "Unknown",
-          geography: s.geography || "Unknown",
-          state: s.state || "",
-          city: s.city || "",
-          latitude: s.latitude || 0,
-          longitude: s.longitude || 0,
-          weeklySales: s.weeklySales,
-          yesterdaySales: s.yesterdaySales ?? 0,
-          salesChangePercent: s.salesChangePercent,
-          weeklyTraffic: s.weeklyTraffic,
-          yesterdayTraffic: s.yesterdayTraffic ?? 0,
-          trafficChangePercent: s.trafficChangePercent,
-          isComp: s.isComp,
-          tags: s.tags ?? [],
-          weeklyHistory: summaryResp.weeklyData.map((w: DunnWeeklyPoint) => ({
-            week: w.week,
-            weekLabel: w.weekLabel,
-            sales: w.sales,
-            grossSales: w.grossSales ?? w.sales,
-            tax: w.tax ?? 0,
-            traffic: w.traffic,
-            salesGrowthPercent: w.salesGrowthPercent,
-          })),
-        }));
-        setLiveStores(mapped);
-        setLiveChartData(summaryResp.weeklyData);
-        setWeeklyAsOf(summaryResp.asOf ?? "");
+        const mapped: Store[] = storesResp.stores.map((s: DunnWeeklyStore) => {
+          const region = normalizeStoreState(
+            s.storeName,
+            s.region || "Unknown",
+          );
+          const state = normalizeStoreState(s.storeName, s.state || "");
 
-        // Fetch channel mix (non-blocking)
-        fetchWeeklyChannelMix(weeks)
-          .then((r) => setChannelMixData(r.channels))
-          .catch((err) => console.error("[WeeklySales] channel mix:", err));
+          return {
+            storeId: s.storeId,
+            storeName: s.storeName,
+            type: s.type ?? "franchise",
+            franchisee: s.franchisee_name ?? undefined,
+            region,
+            salesBand: s.salesBand || "Unknown",
+            geography: s.geography || "Unknown",
+            state,
+            city: s.city || "",
+            latitude: s.latitude || 0,
+            longitude: s.longitude || 0,
+            weeklySales: s.weeklySales,
+            lastYearWeeklySales: s.lastYearWeeklySales,
+            yesterdaySales: s.yesterdaySales ?? 0,
+            salesChangePercent: s.salesChangePercent,
+            weeklyTraffic: s.weeklyTraffic,
+            yesterdayTraffic: s.yesterdayTraffic ?? 0,
+            trafficChangePercent: s.trafficChangePercent,
+            isComp: s.isComp,
+            tags: s.tags ?? [],
+            weeklyHistory: (s.weeklyHistory ?? []).map(mapWeeklyPoint),
+          };
+        });
+        setLiveStores(applyLastYearSalesQuartiles(mapped));
+        setLiveChartData(summaryResp.weeklyData.map(mapWeeklyPoint));
+        setWeeklyAsOf(summaryResp.asOf ?? "");
       } catch (err) {
         console.error("[WeeklySales] Failed to load:", err);
       } finally {
         setLoading(false);
       }
     })();
-  }, [weeks]);
+  }, []);
 
   // Derive filter options dynamically from loaded stores
   const filterOptions = useMemo(() => {
-    const regions = [
-      "All Regions",
-      ...Array.from(
-        new Set(liveStores.map((s) => s.region).filter(Boolean)),
-      ).sort(),
-    ];
-    const salesBands = [
-      "All Sales Bands",
-      "$0-25K",
-      "$25K-50K",
-      "$50K-75K",
-      "$75K+",
-    ];
-    const geographies = [
-      "All Geographies",
-      ...Array.from(
-        new Set(liveStores.map((s) => s.state ?? "").filter(Boolean)),
-      ).sort(),
-    ];
-    const franchiseeNames = Array.from(
-      new Set(
-        liveStores.map((s) => s.franchisee).filter((f): f is string => !!f),
-      ),
-    ).sort();
-    const franchisees = ["All Franchisees", ...franchiseeNames];
-    return { regions, franchisees, salesBands, geographies };
-  }, [liveStores]);
+    const storesInRegion =
+      filters.region === ALL_REGIONS
+        ? liveStores
+        : liveStores.filter((s) => s.region === filters.region);
 
-  const storeOptions = useMemo(
-    () => ["All Stores", ...liveStores.map((s) => s.storeName).sort()],
-    [liveStores],
-  );
+    const storesInRegionAndFranchisee =
+      filters.franchisee === ALL_FRANCHISEES
+        ? storesInRegion
+        : storesInRegion.filter((s) => s.franchisee === filters.franchisee);
+
+    const availableSalesQuartiles = SALES_QUARTILES.filter((quartile) =>
+      storesInRegionAndFranchisee.some((s) => s.salesBand === quartile),
+    );
+
+    return {
+      regions: [ALL_REGIONS, ...uniqueSorted(liveStores.map((s) => s.region))],
+      franchisees: [
+        ALL_FRANCHISEES,
+        ...uniqueSorted(
+          storesInRegion
+            .map((s) => s.franchisee)
+            .filter((f): f is string => !!f),
+        ),
+      ],
+      salesBands: [ALL_SALES_QUARTILES, ...availableSalesQuartiles],
+    };
+  }, [filters.franchisee, filters.region, liveStores]);
+
+  const storeOptions = useMemo(() => {
+    let stores = liveStores;
+
+    if (filters.region !== ALL_REGIONS) {
+      stores = stores.filter((s) => s.region === filters.region);
+    }
+    if (filters.franchisee !== ALL_FRANCHISEES) {
+      stores = stores.filter((s) => s.franchisee === filters.franchisee);
+    }
+    if (filters.salesBand !== ALL_SALES_QUARTILES) {
+      stores = stores.filter((s) => s.salesBand === filters.salesBand);
+    }
+    if (filters.tag && filters.tag !== ALL_TAGS) {
+      stores = stores.filter((s) => s.tags?.includes(filters.tag));
+    }
+
+    return [ALL_STORES, ...uniqueSorted(stores.map((s) => s.storeName))];
+  }, [
+    filters.franchisee,
+    filters.region,
+    filters.salesBand,
+    filters.tag,
+    liveStores,
+  ]);
 
   // Derive tag options from all stores that have tags
   const tagOptions = useMemo(() => {
     const allTags = liveStores.flatMap((s) => s.tags ?? []);
     const unique = Array.from(new Set(allTags)).sort();
-    return ["All Tags", ...unique];
+    return [ALL_TAGS, ...unique];
   }, [liveStores]);
+
+  useEffect(() => {
+    setFilters((current) => {
+      const next = { ...current };
+      let changed = false;
+
+      if (!filterOptions.regions.includes(next.region)) {
+        next.region = ALL_REGIONS;
+        changed = true;
+      }
+      if (!filterOptions.franchisees.includes(next.franchisee)) {
+        next.franchisee = ALL_FRANCHISEES;
+        changed = true;
+      }
+      if (!filterOptions.salesBands.includes(next.salesBand)) {
+        next.salesBand = ALL_SALES_QUARTILES;
+        changed = true;
+      }
+      if (!storeOptions.includes(next.store)) {
+        next.store = ALL_STORES;
+        changed = true;
+      }
+      if (!tagOptions.includes(next.tag)) {
+        next.tag = ALL_TAGS;
+        changed = true;
+      }
+
+      return changed ? next : current;
+    });
+  }, [filterOptions, storeOptions, tagOptions]);
 
   // Filter stores based on current filter state
   const filteredStores = useMemo(() => {
     let stores = liveStores.length > 0 ? [...liveStores] : [];
 
     // Apply standard filters
-    if (filters.region !== "All Regions") {
+    if (filters.region !== ALL_REGIONS) {
       stores = stores.filter((s) => s.region === filters.region);
     }
-    if (filters.franchisee !== "All Franchisees") {
+    if (filters.franchisee !== ALL_FRANCHISEES) {
       stores = stores.filter((s) => s.franchisee === filters.franchisee);
     }
-    if (filters.salesBand !== "All Sales Bands") {
+    if (filters.salesBand !== ALL_SALES_QUARTILES) {
       stores = stores.filter((s) => s.salesBand === filters.salesBand);
     }
-    if (filters.geography !== "All Geographies") {
-      stores = stores.filter((s) => s.state === filters.geography);
-    }
-    if (filters.store && filters.store !== "All Stores") {
+    if (filters.store && filters.store !== ALL_STORES) {
       stores = stores.filter((s) => s.storeName === filters.store);
     }
-    if (filters.tag && filters.tag !== "All Tags") {
+    if (filters.tag && filters.tag !== ALL_TAGS) {
       stores = stores.filter((s) => s.tags?.includes(filters.tag));
     }
 
@@ -292,7 +404,57 @@ export default function WeeklySalesDashboard() {
     [filteredStores],
   );
 
-  // Use live chart data from summary endpoint
+  // Store scope for visuals and fee composition (current filtered set)
+  const filteredStoreIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          filteredStores
+            .map((s) => Number.parseInt(s.storeId, 10))
+            .filter((n) => Number.isFinite(n) && n > 0),
+        ),
+      ),
+    [filteredStores],
+  );
+
+  useEffect(() => {
+    if (loading || !weeklyAsOf) return;
+
+    if (filteredStoreIds.length === 0) {
+      setLiveChartData([]);
+      setChannelMixData([]);
+      setLoadingScopedVisuals(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingScopedVisuals(true);
+
+    Promise.all([
+      fetchDunnWeeklySummary(weeks, weeklyAsOf, filteredStoreIds),
+      fetchWeeklyChannelMix(weeks, weeklyAsOf, filteredStoreIds),
+    ])
+      .then(([summaryResp, channelResp]) => {
+        if (cancelled) return;
+        setLiveChartData(summaryResp.weeklyData.map(mapWeeklyPoint));
+        setChannelMixData(channelResp.channels);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error("[WeeklySales] scoped visuals:", err);
+        setLiveChartData([]);
+        setChannelMixData([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingScopedVisuals(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [filteredStoreIds, loading, weeklyAsOf, weeks]);
+
+  // Use live chart data from the summary endpoint scoped to the current filters
   const chartData = liveChartData;
 
   // Map channel mix to SalesChannelDatum for the pie chart
@@ -306,18 +468,6 @@ export default function WeeklySalesDashboard() {
     }));
   }, [channelMixData]);
 
-  // Store scope for fee composition (current filtered set)
-  const filteredStoreIds = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          filteredStores
-            .map((s) => Number.parseInt(s.storeId, 10))
-            .filter((n) => Number.isFinite(n) && n > 0),
-        ),
-      ),
-    [filteredStores],
-  );
   const feeScopeLabel =
     filteredStoreIds.length === 1 ? "this store" : "selected stores";
 
@@ -472,14 +622,18 @@ export default function WeeklySalesDashboard() {
           {loading ? (
             <PanelSkeleton height={340} />
           ) : (
-            <WeeklyTrendChart data={chartData} />
+            <WeeklyTrendChart data={chartData} loading={loadingScopedVisuals} />
           )}
         </Col>
         <Col xl={4}>
           {loading ? (
             <PanelSkeleton height={340} />
           ) : (
-            <SalesChannelChart data={channelSlices} title="Channel Mix" />
+            <SalesChannelChart
+              data={channelSlices}
+              title="Channel Mix"
+              loading={loadingScopedVisuals}
+            />
           )}
         </Col>
       </Row>
