@@ -1,5 +1,5 @@
-export type AiCopilotFilterMode = "fiscal" | "custom";
-export type AiCopilotFiscalPeriod = "PTD" | "QTD" | "YTD";
+export type AiCopilotFilterMode = "fiscal" | "custom" | "inferred";
+export type AiCopilotFiscalPeriod = "WTD" | "PTD" | "QTD" | "YTD";
 
 export type AiCopilotFilters = {
   storeIds: number[];

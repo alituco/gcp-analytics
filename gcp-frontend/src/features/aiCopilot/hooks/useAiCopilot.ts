@@ -10,8 +10,6 @@ import {
   updateAiCopilotSession,
 } from "../api/aiCopilotApi";
 import type {
-  AiCopilotFilterMode,
-  AiCopilotFiscalPeriod,
   AiCopilotFilters,
   AiCopilotQueryResponse,
   AiCopilotSessionDetail,
@@ -35,16 +33,6 @@ function normalizeStoreIdNum(storeKey: unknown): number | null {
   return parsed;
 }
 
-function defaultAsOf(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function defaultStart(): string {
-  const now = new Date();
-  now.setDate(now.getDate() - 6);
-  return now.toISOString().slice(0, 10);
-}
-
 function toTurnFromQueryResponse(
   resp: AiCopilotQueryResponse,
 ): AiCopilotSessionTurn {
@@ -65,12 +53,6 @@ function toTurnFromQueryResponse(
 export function useAiCopilot() {
   const [stores, setStores] = useState<AiCopilotStoreOption[]>([]);
   const [selectedStoreIds, setSelectedStoreIds] = useState<number[]>([]);
-  const [mode, setMode] = useState<AiCopilotFilterMode>("fiscal");
-  const [fiscalPeriod, setFiscalPeriod] =
-    useState<AiCopilotFiscalPeriod>("PTD");
-  const [asOf, setAsOf] = useState<string>(defaultAsOf());
-  const [startDate, setStartDate] = useState<string>(defaultStart());
-  const [endDate, setEndDate] = useState<string>(defaultAsOf());
 
   const [sessions, setSessions] = useState<AiCopilotSessionSummary[]>([]);
   const [activeSession, setActiveSession] =
@@ -121,8 +103,11 @@ export function useAiCopilot() {
     );
 
     const parsed = parsedAll.filter((row) => allowed.has(row.storeId));
+    const defaultStoreIds = parsed
+      .filter((row) => row.comp)
+      .map((row) => row.storeId);
     setStores(parsed);
-    setSelectedStoreIds(parsed.map((row) => row.storeId));
+    setSelectedStoreIds(defaultStoreIds);
   }, []);
 
   const refreshSessions = useCallback(async () => {
@@ -154,21 +139,11 @@ export function useAiCopilot() {
   }, [loadStores, refreshSessions]);
 
   const filters = useMemo<AiCopilotFilters>(() => {
-    if (mode === "fiscal") {
-      return {
-        storeIds: selectedStoreIds,
-        mode: "fiscal",
-        fiscalPeriod,
-        asOf,
-      };
-    }
     return {
       storeIds: selectedStoreIds,
-      mode: "custom",
-      startDate,
-      endDate,
+      mode: "inferred",
     };
-  }, [asOf, endDate, fiscalPeriod, mode, selectedStoreIds, startDate]);
+  }, [selectedStoreIds]);
 
   const submitQuestion = useCallback(
     async (question: string) => {
@@ -276,16 +251,6 @@ export function useAiCopilot() {
     activeSessionId,
     draftQuestion,
     setDraftQuestion,
-    mode,
-    setMode,
-    fiscalPeriod,
-    setFiscalPeriod,
-    asOf,
-    setAsOf,
-    startDate,
-    setStartDate,
-    endDate,
-    setEndDate,
     selectedStoreIds,
     setSelectedStoreIds,
     filters,

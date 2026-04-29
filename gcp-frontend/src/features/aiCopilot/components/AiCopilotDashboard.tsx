@@ -29,11 +29,11 @@ const SpkApexcharts = dynamic(
 );
 
 const STARTER_PROMPTS = [
-  "Why were invoices more expensive this period compared to last period?",
-  "Which categories drove the largest invoice cost increase?",
-  "Since labor % net sales was high, what hours wasted the most labor?",
-  "Show top labor waste hours by store for this period.",
-  "Which stores had the highest labor % of net sales this week?",
+  "Why were invoices more expensive PTD compared to last year?",
+  "Which categories drove the largest invoice cost increase PTD?",
+  "Since labor % net sales was high WTD, what hours wasted the most labor?",
+  "Show top labor waste hours by store WTD.",
+  "Which stores had the highest labor % of net sales WTD?",
 ];
 
 function formatCell(value: unknown): string {
@@ -100,18 +100,8 @@ function chartConfigForTurn(turn: AiCopilotSessionTurn) {
   };
 }
 
-function formatScopeSummary(
-  mode: "fiscal" | "custom",
-  fiscalPeriod: "PTD" | "QTD" | "YTD",
-  asOf: string,
-  startDate: string,
-  endDate: string,
-  storesCount: number,
-): string {
-  if (mode === "fiscal") {
-    return `${storesCount} stores • ${fiscalPeriod} as of ${asOf}`;
-  }
-  return `${storesCount} stores • ${startDate} to ${endDate}`;
+function formatScopeSummary(storesCount: number): string {
+  return `${storesCount} active stores • period inferred from prompt`;
 }
 
 export default function AiCopilotDashboard() {
@@ -121,16 +111,6 @@ export default function AiCopilotDashboard() {
     activeSession,
     draftQuestion,
     setDraftQuestion,
-    mode,
-    setMode,
-    fiscalPeriod,
-    setFiscalPeriod,
-    asOf,
-    setAsOf,
-    startDate,
-    setStartDate,
-    endDate,
-    setEndDate,
     selectedStoreIds,
     setSelectedStoreIds,
     isBootstrapping,
@@ -157,16 +137,8 @@ export default function AiCopilotDashboard() {
   }, [lastTurn]);
 
   const scopeSummary = useMemo(
-    () =>
-      formatScopeSummary(
-        mode,
-        fiscalPeriod,
-        asOf,
-        startDate,
-        endDate,
-        selectedStoreIds.length,
-      ),
-    [asOf, endDate, fiscalPeriod, mode, selectedStoreIds.length, startDate],
+    () => formatScopeSummary(selectedStoreIds.length),
+    [selectedStoreIds.length],
   );
 
   const toggleStore = (storeId: number, checked: boolean) => {
@@ -377,56 +349,6 @@ export default function AiCopilotDashboard() {
           <details className="ai-copilot-v2__filters">
             <summary>{scopeSummary}</summary>
             <div className="ai-copilot-v2__filters-panel">
-              <div className="ai-copilot-v2__filters-row">
-                <Form.Select
-                  value={mode}
-                  onChange={(e) =>
-                    setMode(e.target.value as "fiscal" | "custom")
-                  }
-                  aria-label="Scope mode"
-                >
-                  <option value="fiscal">Fiscal</option>
-                  <option value="custom">Custom</option>
-                </Form.Select>
-
-                {mode === "fiscal" ? (
-                  <Fragment>
-                    <Form.Select
-                      value={fiscalPeriod}
-                      onChange={(e) =>
-                        setFiscalPeriod(e.target.value as "PTD" | "QTD" | "YTD")
-                      }
-                      aria-label="Fiscal period"
-                    >
-                      <option value="PTD">PTD</option>
-                      <option value="QTD">QTD</option>
-                      <option value="YTD">YTD</option>
-                    </Form.Select>
-                    <Form.Control
-                      type="date"
-                      value={asOf}
-                      onChange={(e) => setAsOf(e.target.value)}
-                      aria-label="As of date"
-                    />
-                  </Fragment>
-                ) : (
-                  <Fragment>
-                    <Form.Control
-                      type="date"
-                      value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
-                      aria-label="Start date"
-                    />
-                    <Form.Control
-                      type="date"
-                      value={endDate}
-                      onChange={(e) => setEndDate(e.target.value)}
-                      aria-label="End date"
-                    />
-                  </Fragment>
-                )}
-              </div>
-
               <div className="ai-copilot-v2__store-actions">
                 <Button
                   size="sm"

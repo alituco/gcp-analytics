@@ -12,6 +12,7 @@ import {
   updateRustyAiCopilotSession,
   type CopilotFilters,
 } from "../services/rusty/rustyCopilot.service";
+import { getRustyPlumSettings } from "../services/rusty/rustyPlumSettings.service";
 
 const RUSTY_BRAND_KEY = "rusty_taco";
 
@@ -55,12 +56,12 @@ function parseFilters(value: unknown): CopilotFilters {
     throw new CopilotValidationError("filters object is required");
   }
   const raw = value as Record<string, unknown>;
-  const modeRaw = String(raw.mode ?? "")
+  const modeRaw = String(raw.mode ?? "inferred")
     .trim()
     .toLowerCase();
-  if (modeRaw !== "fiscal" && modeRaw !== "custom") {
+  if (modeRaw !== "fiscal" && modeRaw !== "custom" && modeRaw !== "inferred") {
     throw new CopilotValidationError(
-      "filters.mode must be one of: fiscal, custom",
+      "filters.mode must be one of: fiscal, custom, inferred",
     );
   }
 
@@ -76,6 +77,7 @@ function parseFilters(value: unknown): CopilotFilters {
       raw.fiscalPeriod === undefined || raw.fiscalPeriod === null
         ? undefined
         : (String(raw.fiscalPeriod).trim().toUpperCase() as
+            | "WTD"
             | "PTD"
             | "QTD"
             | "YTD"),
@@ -92,6 +94,41 @@ function parseFilters(value: unknown): CopilotFilters {
         ? undefined
         : String(raw.endDate).trim(),
   };
+}
+
+function uniqueSortedPositiveInts(values: number[]): number[] {
+  return [...new Set(values)]
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .map((n) => Math.trunc(n))
+    .sort((a, b) => a - b);
+}
+
+function resolveEffectiveChecklistStoreIds(input: {
+  availableStoreIds: number[];
+  storeMode: "include" | "exclude";
+  selectedStoreIds: number[];
+}): number[] {
+  const available = uniqueSortedPositiveInts(input.availableStoreIds);
+  const availableSet = new Set(available);
+  const selected = uniqueSortedPositiveInts(input.selectedStoreIds).filter(
+    (id) => availableSet.has(id),
+  );
+
+  if (input.storeMode === "exclude") {
+    const excluded = new Set(selected);
+    return available.filter((id) => !excluded.has(id));
+  }
+
+  return selected;
+}
+
+async function restrictToPlumChecklist(storeIds: number[]): Promise<number[]> {
+  const settings = await getRustyPlumSettings();
+  return resolveEffectiveChecklistStoreIds({
+    availableStoreIds: storeIds,
+    storeMode: settings.storeMode,
+    selectedStoreIds: settings.selectedStoreIds,
+  });
 }
 
 export async function postRustyCopilotQuery(req: Request, res: Response) {
@@ -145,11 +182,20 @@ export async function postRustyCopilotQuery(req: Request, res: Response) {
         ? undefined
         : Boolean(body.forceAgentic);
 
+    const checklistStoreIds = await restrictToPlumChecklist(scoped.storeIds);
+    if (checklistStoreIds.length < 1) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail:
+          "No stores in this Copilot scope are selected in the Rusty Plum Daily Sales Report checklist.",
+      });
+    }
+
     const result = await queryRustyAiCopilot({
       userId: authz.user.id,
       brandKey: RUSTY_BRAND_KEY,
       question,
-      filters: { ...filters, storeIds: scoped.storeIds },
+      filters: { ...filters, storeIds: checklistStoreIds },
       sessionId: sessionId ?? undefined,
       forceAgentic,
     });
@@ -346,9 +392,11 @@ export async function getRustyCopilotScopedStores(req: Request, res: Response) {
       });
     }
 
+    const checklistStoreIds = await restrictToPlumChecklist(scoped.storeIds);
+
     return res.status(200).json({
       brand: RUSTY_BRAND_KEY,
-      storeIds: scoped.storeIds,
+      storeIds: checklistStoreIds,
     });
   } catch (error) {
     console.error("[rusty/copilot/scoped-stores]", error);
