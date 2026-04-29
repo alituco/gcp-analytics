@@ -18,6 +18,7 @@ import type {
   SalesChannelResponse,
   QuartileResponse,
   SegmentResponse,
+  DaypartSalesResponse,
   RustyDashboardResponse,
 } from "../../models/rusty.types";
 
@@ -427,6 +428,14 @@ export async function getRustySegments(
   storeIds?: number[],
 ): Promise<SegmentResponse[]> {
   return fetchSegments(asOf, range, storeIds);
+}
+
+export async function getRustyDaypartSales(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<DaypartSalesResponse[]> {
+  return fetchDaypartSales(asOf, range, storeIds);
 }
 
 export async function getRustyStores(asOf: string) {
@@ -1239,6 +1248,36 @@ type RustyHourlyTotals = {
   orders_count: number;
 };
 
+type DaypartDefinition = {
+  daypart: string;
+  window: string;
+  startHour: number;
+  endHour: number;
+};
+
+const DAYPART_DEFINITIONS: DaypartDefinition[] = [
+  {
+    daypart: "Breakfast",
+    window: "5:00am - 10:00am",
+    startHour: 5,
+    endHour: 10,
+  },
+  { daypart: "Lunch", window: "10:00am - 2:00pm", startHour: 10, endHour: 14 },
+  {
+    daypart: "Afternoon",
+    window: "2:00pm - 5:00pm",
+    startHour: 14,
+    endHour: 17,
+  },
+  { daypart: "Dinner", window: "5:00pm - 9:00pm", startHour: 17, endHour: 21 },
+  {
+    daypart: "Late Night",
+    window: "9:00pm - 5:00am",
+    startHour: 21,
+    endHour: 5,
+  },
+];
+
 function hourlyAggSql() {
   return `
 SELECT
@@ -1306,6 +1345,110 @@ async function queryHourlyAgg(input: {
   );
 
   return { hourly, totals };
+}
+
+function getDaypartForHour(hour: number): DaypartDefinition | null {
+  const normalizedHour = ((Math.trunc(hour) % 24) + 24) % 24;
+  return (
+    DAYPART_DEFINITIONS.find((part) => {
+      if (part.startHour < part.endHour) {
+        return (
+          normalizedHour >= part.startHour && normalizedHour < part.endHour
+        );
+      }
+      return normalizedHour >= part.startHour || normalizedHour < part.endHour;
+    }) ?? null
+  );
+}
+
+function aggregateHourlyToDayparts(input: {
+  current: RustyHourlyRow[];
+  lastYear: RustyHourlyRow[];
+}): DaypartSalesResponse[] {
+  const seed = () =>
+    new Map(
+      DAYPART_DEFINITIONS.map((part) => [
+        part.daypart,
+        {
+          ...part,
+          sales: 0,
+          traffic: 0,
+          lastYearSales: 0,
+        },
+      ]),
+    );
+
+  const daypartMap = seed();
+  for (const row of input.current) {
+    const part = getDaypartForHour(row.hour);
+    if (!part) continue;
+    const bucket = daypartMap.get(part.daypart);
+    if (!bucket) continue;
+    bucket.sales += row.net_sales;
+    bucket.traffic += row.orders_count;
+  }
+
+  for (const row of input.lastYear) {
+    const part = getDaypartForHour(row.hour);
+    if (!part) continue;
+    const bucket = daypartMap.get(part.daypart);
+    if (!bucket) continue;
+    bucket.lastYearSales += row.net_sales;
+  }
+
+  const totalSales = [...daypartMap.values()].reduce(
+    (sum, row) => sum + row.sales,
+    0,
+  );
+
+  return DAYPART_DEFINITIONS.map((part) => {
+    const row = daypartMap.get(part.daypart);
+    const sales = round2(row?.sales ?? 0);
+    const traffic = Math.round(row?.traffic ?? 0);
+    const lastYearSales = round2(row?.lastYearSales ?? 0);
+    return {
+      daypart: part.daypart,
+      window: part.window,
+      sales,
+      traffic,
+      avgCheck: traffic > 0 ? round2(sales / traffic) : 0,
+      salesMixPercent:
+        totalSales > 0 ? Math.round((sales / totalSales) * 1000) / 10 : 0,
+      lastYearSales,
+      salesChangePercent: pctChange(sales, lastYearSales),
+    };
+  });
+}
+
+async function fetchDaypartSales(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<DaypartSalesResponse[]> {
+  const { startDate, endDate } = resolveRange(asOf, range);
+  const lyStart = shiftWeeks(startDate, -52);
+  const lyEnd = shiftWeeks(endDate, -52);
+  const allowedStoreIdNums = storeIdsParam(storeIds) ?? [];
+
+  const [current, lastYear] = await Promise.all([
+    queryHourlyAgg({
+      startDate,
+      endDate,
+      allowedStoreIdNums,
+      selectedStoreIdNum: null,
+    }),
+    queryHourlyAgg({
+      startDate: lyStart,
+      endDate: lyEnd,
+      allowedStoreIdNums,
+      selectedStoreIdNum: null,
+    }),
+  ]);
+
+  return aggregateHourlyToDayparts({
+    current: current.hourly,
+    lastYear: lastYear.hourly,
+  });
 }
 
 function startOfWeekMonday(ymd: string): string {

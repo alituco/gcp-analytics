@@ -11,6 +11,7 @@ import type {
   StorePerformance,
   SalesChannelDatum,
   SegmentRow,
+  DaypartSalesDatum,
 } from "../../features/dailySales/types";
 
 interface DunnKpisResponse {
@@ -64,6 +65,13 @@ interface DunnSegmentsResponse {
   asOf: string;
   range: string;
   segments: SegmentRow[];
+}
+
+interface DunnDaypartSalesResponse {
+  brand: "dunn_brothers";
+  asOf: string;
+  range: string;
+  daypartSales: DaypartSalesDatum[];
 }
 
 function qs(params: Record<string, string | number | undefined>): string {
@@ -149,6 +157,16 @@ export async function fetchDunnSegments(opts: {
 }): Promise<DunnSegmentsResponse> {
   return get<DunnSegmentsResponse>(
     `/api/dunn/segments${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+  );
+}
+
+export async function fetchDunnDaypartSales(opts: {
+  asOf: string;
+  range?: string;
+  storeIds?: number[];
+}): Promise<DunnDaypartSalesResponse> {
+  return get<DunnDaypartSalesResponse>(
+    `/api/dunn/daypart-sales${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
   );
 }
 

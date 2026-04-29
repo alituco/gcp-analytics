@@ -11,6 +11,7 @@ import {
   getSalesChannels,
   getQuartiles,
   getSegments,
+  getDaypartSales,
   getRoyalty,
   getWeeklySummary,
   getWeeklyStores,
@@ -66,6 +67,7 @@ rustyRoutes.get("/rusty/daily-trend", requireAuth, getDailyTrend);
 rustyRoutes.get("/rusty/time-horizons", requireAuth, getTimeHorizons);
 rustyRoutes.get("/rusty/leaderboard", requireAuth, getLeaderboard);
 rustyRoutes.get("/rusty/sales-channels", requireAuth, getSalesChannels);
+rustyRoutes.get("/rusty/daypart-sales", requireAuth, getDaypartSales);
 rustyRoutes.get("/rusty/quartiles", requireAuth, getQuartiles);
 rustyRoutes.get("/rusty/segments", requireAuth, getSegments);
 rustyRoutes.get("/rusty/royalty", requireAuth, getRoyalty);
