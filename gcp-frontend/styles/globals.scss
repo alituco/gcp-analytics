@@ -2806,7 +2806,7 @@ html[data-theme-variant="robinhood"] .page {
   margin-left: -1px;
   position: absolute;
   top: 7px;
-  transition: left 320ms ease;
+  transition: left 420ms cubic-bezier(0.4, 0, 0.2, 1);
   width: 2px;
   z-index: 2;
 }
@@ -2822,7 +2822,7 @@ html[data-theme-variant="robinhood"] .page {
   height: 12px;
   margin-left: -6px;
   position: absolute;
-  transition: left 320ms ease;
+  transition: left 420ms cubic-bezier(0.4, 0, 0.2, 1);
   transform: rotate(45deg);
   width: 12px;
   z-index: 3;
@@ -2849,7 +2849,7 @@ html[data-theme-variant="robinhood"] .page {
   height: 20px;
   position: absolute;
   top: 50%;
-  transition: left 320ms ease;
+  transition: left 420ms cubic-bezier(0.4, 0, 0.2, 1);
   transform: translate(-50%, -50%) rotate(45deg);
   width: 20px;
   z-index: 4;
@@ -2920,7 +2920,7 @@ html[data-theme-variant="robinhood"] .page {
   position: absolute;
   top: 1px;
   transition:
-    left 320ms ease,
+    left 420ms cubic-bezier(0.4, 0, 0.2, 1),
     top 220ms ease,
     transform 320ms ease;
   transform: translateX(-50%);
@@ -3267,7 +3267,7 @@ html[data-theme-variant="robinhood"] .page {
     align-items: center;
     display: inline-flex;
     gap: 0.56rem;
-    margin: 1.62rem 0 0.8rem 0;
+    margin: 3.24rem 0 0.8rem 0;
     padding: 0;
   }
 

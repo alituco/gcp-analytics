@@ -7,6 +7,7 @@ export type DbStore = {
   brand_key: string;
   display_name: string;
   owner_franchisee_id: number;
+  franchisee_name?: string | null;
   is_active: boolean;
   comp: boolean;
 };
@@ -55,17 +56,19 @@ export async function getUserAccessibleStores(
 ): Promise<DbStore[]> {
   const { rows } = await pool.query(
     `
-    SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, s.is_active, s.comp
+    SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, f.name AS franchisee_name, s.is_active, s.comp
     FROM stores s
+    LEFT JOIN franchisees f ON f.id = s.owner_franchisee_id
     WHERE s.owner_franchisee_id = $1 
       AND s.brand_key = $2 
       AND ($3::boolean OR s.is_active = true)
 
     UNION
 
-    SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, s.is_active, s.comp
+    SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, f.name AS franchisee_name, s.is_active, s.comp
     FROM franchisee_store_access fsa
     JOIN stores s ON s.id = fsa.store_id
+    LEFT JOIN franchisees f ON f.id = s.owner_franchisee_id
     WHERE fsa.franchisee_id = $1
       AND s.brand_key = $2
       AND ($3::boolean OR s.is_active = true)

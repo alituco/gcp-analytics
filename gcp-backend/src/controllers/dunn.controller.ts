@@ -13,6 +13,7 @@ import {
   requireRequestAuthContext,
   resolveScopedStoreIdNums,
 } from "../services/auth/authorization.service";
+import type { DaypartSalesResponse } from "../models/dunn.types";
 
 const DUNN_BRAND_KEY = "dunn_brothers";
 
@@ -131,6 +132,45 @@ type HourlyRow = {
   orders_count?: number;
 };
 
+type DaypartDefinition = {
+  daypart: string;
+  window: string;
+  startHour: number;
+  endHour: number;
+};
+
+const DAYPART_DEFINITIONS: DaypartDefinition[] = [
+  {
+    daypart: "Breakfast",
+    window: "5:00am - 10:00am",
+    startHour: 5,
+    endHour: 10,
+  },
+  { daypart: "Lunch", window: "10:00am - 2:00pm", startHour: 10, endHour: 14 },
+  {
+    daypart: "Afternoon",
+    window: "2:00pm - 5:00pm",
+    startHour: 14,
+    endHour: 17,
+  },
+  { daypart: "Dinner", window: "5:00pm - 9:00pm", startHour: 17, endHour: 21 },
+  {
+    daypart: "Late Night",
+    window: "9:00pm - 5:00am",
+    startHour: 21,
+    endHour: 5,
+  },
+];
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function pctChange(cur: number, prev: number): number {
+  if (prev === 0) return cur === 0 ? 0 : 100;
+  return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
+}
+
 async function queryHourly(params: {
   brand: string;
   store: string;
@@ -176,6 +216,134 @@ async function queryHourly(params: {
     totals.net_sales = Math.round(totals.net_sales * 100) / 100;
 
   return { rows: result.rows as HourlyRow[], totals };
+}
+
+function resolveDailySalesRange(
+  asOf: string,
+  range: string,
+): { start: string; end: string } {
+  const endDateUTC = toUtcDate(asOf);
+  switch (range) {
+    case "1D":
+      return { start: asOf, end: asOf };
+    case "1W":
+      return { start: toYMD(addDaysUTC(endDateUTC, -6)), end: asOf };
+    case "1M":
+      return { start: toYMD(addDaysUTC(endDateUTC, -29)), end: asOf };
+    case "3M":
+      return { start: toYMD(addDaysUTC(endDateUTC, -89)), end: asOf };
+    case "YTD":
+      return { start: `${asOf.slice(0, 5)}01-01`, end: asOf };
+    case "1Y":
+      return { start: toYMD(addDaysUTC(endDateUTC, -364)), end: asOf };
+    default:
+      return { start: toYMD(addDaysUTC(endDateUTC, -29)), end: asOf };
+  }
+}
+
+async function queryDaypartHourly(params: {
+  brand: string;
+  start: string;
+  end: string;
+  allowedStoreIds: number[];
+}): Promise<HourlyRow[]> {
+  const sql = `
+    SELECT
+      EXTRACT(HOUR FROM hour)::int AS hour,
+      SUM(net_sales)::float8 AS net_sales,
+      SUM(orders_count)::int AS orders_count
+    FROM hourly_store_metrics
+    WHERE brand = $1
+      AND hour >= ($2::date)::timestamptz
+      AND hour < (($3::date + 1)::timestamptz)
+      AND CASE
+            WHEN split_part(store_name, ' ', 1) ~ '^[0-9]+$'
+              THEN COALESCE(NULLIF(ltrim(split_part(store_name, ' ', 1), '0'), ''), '0')::int
+            ELSE NULL
+          END = ANY($4::int[])
+    GROUP BY 1
+    ORDER BY 1 ASC
+  `;
+
+  const result = await pool.query(sql, [
+    params.brand,
+    params.start,
+    params.end,
+    params.allowedStoreIds,
+  ]);
+
+  return result.rows as HourlyRow[];
+}
+
+function getDaypartForHour(hour: number): DaypartDefinition | null {
+  const normalizedHour = ((Math.trunc(hour) % 24) + 24) % 24;
+  return (
+    DAYPART_DEFINITIONS.find((part) => {
+      if (part.startHour < part.endHour) {
+        return (
+          normalizedHour >= part.startHour && normalizedHour < part.endHour
+        );
+      }
+      return normalizedHour >= part.startHour || normalizedHour < part.endHour;
+    }) ?? null
+  );
+}
+
+function aggregateHourlyToDayparts(input: {
+  current: HourlyRow[];
+  lastYear: HourlyRow[];
+}): DaypartSalesResponse[] {
+  const daypartMap = new Map(
+    DAYPART_DEFINITIONS.map((part) => [
+      part.daypart,
+      {
+        ...part,
+        sales: 0,
+        traffic: 0,
+        lastYearSales: 0,
+      },
+    ]),
+  );
+
+  for (const row of input.current) {
+    const part = getDaypartForHour(Number(row.hour));
+    if (!part) continue;
+    const bucket = daypartMap.get(part.daypart);
+    if (!bucket) continue;
+    bucket.sales += Number(row.net_sales ?? 0);
+    bucket.traffic += Number(row.orders_count ?? 0);
+  }
+
+  for (const row of input.lastYear) {
+    const part = getDaypartForHour(Number(row.hour));
+    if (!part) continue;
+    const bucket = daypartMap.get(part.daypart);
+    if (!bucket) continue;
+    bucket.lastYearSales += Number(row.net_sales ?? 0);
+  }
+
+  const totalSales = [...daypartMap.values()].reduce(
+    (sum, row) => sum + row.sales,
+    0,
+  );
+
+  return DAYPART_DEFINITIONS.map((part) => {
+    const row = daypartMap.get(part.daypart);
+    const sales = round2(row?.sales ?? 0);
+    const traffic = Math.round(row?.traffic ?? 0);
+    const lastYearSales = round2(row?.lastYearSales ?? 0);
+    return {
+      daypart: part.daypart,
+      window: part.window,
+      sales,
+      traffic,
+      avgCheck: traffic > 0 ? round2(sales / traffic) : 0,
+      salesMixPercent:
+        totalSales > 0 ? Math.round((sales / totalSales) * 1000) / 10 : 0,
+      lastYearSales,
+      salesChangePercent: pctChange(sales, lastYearSales),
+    };
+  });
 }
 
 export async function listStores(req: Request, res: Response) {
@@ -306,6 +474,46 @@ export async function getSalesChannels(req: Request, res: Response) {
     return res.json({ brand: "dunn_brothers", asOf, salesChannels });
   } catch (err) {
     console.error("[dunn/sales-channels]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/** GET /dunn/daypart-sales */
+export async function getDaypartSales(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+    const range = String(req.query.range ?? "1D");
+    const storeIds = await resolveDunnScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
+
+    const { start, end } = resolveDailySalesRange(asOf, range);
+    const lyStart = toYMD(addDaysUTC(toUtcDate(start), -364));
+    const lyEnd = toYMD(addDaysUTC(toUtcDate(end), -364));
+
+    const [current, lastYear] = await Promise.all([
+      queryDaypartHourly({
+        brand: DUNN_BRAND_KEY,
+        start,
+        end,
+        allowedStoreIds: storeIds,
+      }),
+      queryDaypartHourly({
+        brand: DUNN_BRAND_KEY,
+        start: lyStart,
+        end: lyEnd,
+        allowedStoreIds: storeIds,
+      }),
+    ]);
+
+    const daypartSales = aggregateHourlyToDayparts({ current, lastYear });
+    return res.json({ brand: "dunn_brothers", asOf, range, daypartSales });
+  } catch (err) {
+    console.error("[dunn/daypart-sales]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }

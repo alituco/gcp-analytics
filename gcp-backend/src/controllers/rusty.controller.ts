@@ -20,6 +20,7 @@ import {
   getRustySalesChannels,
   getRustyQuartiles,
   getRustySegments,
+  getRustyDaypartSales,
   getRustyRoyalty,
   getRustyHourlySales,
   getRustyStores,
@@ -630,6 +631,35 @@ export async function getSalesChannels(req: Request, res: Response) {
 }
 
 /**
+ * GET /rusty/daypart-sales
+ *
+ * Query params: asOf, range (1D|1W|1M|3M), storeIds
+ */
+export async function getDaypartSales(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+    const range = String(req.query.range ?? "1D");
+    const scoped = await resolveRustyScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!scoped) return;
+
+    const daypartSales = await getRustyDaypartSales(
+      asOf,
+      range,
+      scoped.storeIds,
+    );
+    return res.json({ brand: "rusty_taco", asOf, range, daypartSales });
+  } catch (err) {
+    console.error("[rusty/daypart-sales]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
  * GET /rusty/annual
  *
  * Query params:
@@ -934,8 +964,14 @@ export async function getStoreWeeklyHistory(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(req, res, [storeId]);
+    const scoped = await resolveRustyScopedStoreIds(req, res);
     if (!scoped) return;
+    if (!scoped.storeIds.includes(storeId)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: `unauthorized storeId for brand ${RUSTY_BRAND_KEY}: ${storeId}`,
+      });
+    }
 
     const data = await getRustyStoreWeeklyHistory({
       storeId,

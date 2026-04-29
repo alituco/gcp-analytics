@@ -42,6 +42,17 @@ export interface SegmentRow {
   compSales: number;
 }
 
+export interface DaypartSalesDatum {
+  daypart: string;
+  window: string;
+  sales: number;
+  traffic: number;
+  avgCheck: number;
+  salesMixPercent: number;
+  lastYearSales: number;
+  salesChangePercent: number;
+}
+
 export interface StorePerformance {
   storeId: string;
   storeName: string;

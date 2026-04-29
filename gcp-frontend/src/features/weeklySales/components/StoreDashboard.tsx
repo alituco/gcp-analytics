@@ -4,6 +4,7 @@ import { Card, Col, Row, Badge, Button } from "react-bootstrap";
 import Link from "next/link";
 import Seo from "@/shared/layouts-components/seo/seo";
 import type { Store, WeeklyDataPoint } from "../types";
+import { normalizeStoreState } from "../stateNames";
 import {
   fetchCateringFees,
   type BackendFeeRow,
@@ -137,6 +138,8 @@ export default function StoreDashboard({
   store,
   deliveries = [],
 }: StoreDashboardProps) {
+  const displayRegion = normalizeStoreState(store.storeName, store.region);
+
   // Catering fee breakdown
   const [fees, setFees] = useState<BackendFeeRow[]>([]);
   useEffect(() => {
@@ -455,12 +458,12 @@ export default function StoreDashboard({
               <span className="text-muted fs-13 d-block mb-2">Store Info</span>
               <div className="d-flex flex-column gap-1">
                 <div className="d-flex justify-content-between">
-                  <span className="text-muted fs-12">Sales Band:</span>
+                  <span className="text-muted fs-12">LY Sales Quartile:</span>
                   <span className="fs-12 fw-medium">{store.salesBand}</span>
                 </div>
                 <div className="d-flex justify-content-between">
-                  <span className="text-muted fs-12">Geography:</span>
-                  <span className="fs-12 fw-medium">{store.geography}</span>
+                  <span className="text-muted fs-12">Region:</span>
+                  <span className="fs-12 fw-medium">{displayRegion}</span>
                 </div>
                 {store.franchisee && (
                   <div className="d-flex justify-content-between">
