@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   fetchRustyFranchiseeScorecard,
@@ -21,6 +21,17 @@ const PEER_TYPE_OPTIONS: Array<{
   { value: "net_sales_quartile", label: "Net Sales Quartile" },
   { value: "labor_hours_quartile", label: "Labor Hours Quartile" },
   { value: "cogs_quartile", label: "COGS (Food + Bev) Peers" },
+];
+
+// All peer types we prefetch in parallel so cohort-tab switching is instant.
+const ALL_PEER_TYPES: ScorecardPeerType[] = [
+  "system_avg",
+  "all_comp",
+  "similar_sqft",
+  "net_sales_quartile",
+  "labor_hours_quartile",
+  "cogs_quartile",
+  "invoice_quartile",
 ];
 const SCORECARD_AS_OF_TIMEZONE = "America/Los_Angeles";
 const SCORECARD_AS_OF_UNLOCK_HOUR = 9;
@@ -83,24 +94,32 @@ export function useFranchiseeScorecard() {
     useState<ScorecardPeerType>("system_avg");
   const [storeOptions, setStoreOptions] = useState<StoreOption[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<number | null>(null);
-  const [scorecard, setScorecard] =
-    useState<RustyFranchiseeScorecardResponse | null>(null);
+
+  // Cache: one entry per (asOf + storeId + period) → map of peerType → response
+  const [scorecardCache, setScorecardCache] = useState<
+    Map<string, Map<ScorecardPeerType, RustyFranchiseeScorecardResponse>>
+  >(() => new Map());
 
   const [loadingStores, setLoadingStores] = useState(true);
+  // True only while the initial parallel prefetch for a store/period/asOf is in-flight
   const [loadingScorecard, setLoadingScorecard] = useState(false);
   const [loadingScorecardMode, setLoadingScorecardMode] = useState<
     "full" | "benchmark" | "idle"
   >("idle");
   const [error, setError] = useState<string | null>(null);
-  const previousQueryRef = useRef<{
-    asOf: string;
-    selectedPeriod: ScorecardPeriod;
-    selectedPeerType: ScorecardPeerType;
-    selectedStoreId: number;
-  } | null>(null);
 
   const asOf = useMemo(() => toYMDLocal(selectedDate), [selectedDate]);
 
+  // Derived: the currently-visible scorecard (instant from cache once loaded)
+  const cacheKey = selectedStoreId
+    ? `${asOf}|${selectedStoreId}|${selectedPeriod}`
+    : null;
+  const scorecard: RustyFranchiseeScorecardResponse | null = useMemo(() => {
+    if (!cacheKey) return null;
+    return scorecardCache.get(cacheKey)?.get(selectedPeerType) ?? null;
+  }, [cacheKey, scorecardCache, selectedPeerType]);
+
+  // Load store list once
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -130,41 +149,52 @@ export function useFranchiseeScorecard() {
     };
   }, []);
 
+  // Prefetch ALL peer types in parallel whenever store / period / asOf changes
   useEffect(() => {
     if (!selectedStoreId) {
-      setScorecard(null);
       setLoadingScorecardMode("idle");
       return;
     }
 
+    const key = `${asOf}|${selectedStoreId}|${selectedPeriod}`;
+
+    // Already cached — nothing to do
+    if (scorecardCache.has(key)) return;
+
     let cancelled = false;
     (async () => {
       try {
-        const previousQuery = previousQueryRef.current;
-        const isBenchmarkOnlyRefresh =
-          previousQuery !== null &&
-          previousQuery.asOf === asOf &&
-          previousQuery.selectedPeriod === selectedPeriod &&
-          previousQuery.selectedStoreId === selectedStoreId &&
-          previousQuery.selectedPeerType !== selectedPeerType;
-
-        setLoadingScorecardMode(isBenchmarkOnlyRefresh ? "benchmark" : "full");
         setLoadingScorecard(true);
+        setLoadingScorecardMode("full");
         setError(null);
-        const payload = await fetchRustyFranchiseeScorecard({
-          asOf,
-          storeId: selectedStoreId,
-          period: selectedPeriod,
-          peerType: selectedPeerType,
-        });
+
+        // Fire all peer-type requests simultaneously
+        const results = await Promise.all(
+          ALL_PEER_TYPES.map((peerType) =>
+            fetchRustyFranchiseeScorecard({
+              asOf,
+              storeId: selectedStoreId,
+              period: selectedPeriod,
+              peerType,
+            }).then((data) => ({ peerType, data })),
+          ),
+        );
+
         if (cancelled) return;
-        setScorecard(payload);
-        previousQueryRef.current = {
-          asOf,
-          selectedPeriod,
-          selectedPeerType,
-          selectedStoreId,
-        };
+
+        const peerMap = new Map<
+          ScorecardPeerType,
+          RustyFranchiseeScorecardResponse
+        >();
+        for (const { peerType, data } of results) {
+          peerMap.set(peerType, data);
+        }
+
+        setScorecardCache((prev) => {
+          const next = new Map(prev);
+          next.set(key, peerMap);
+          return next;
+        });
       } catch (err) {
         if (cancelled) return;
         const detail =
@@ -181,7 +211,10 @@ export function useFranchiseeScorecard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, selectedPeriod, selectedPeerType, selectedStoreId]);
+    // scorecardCache intentionally omitted — we only want this to re-run when
+    // the "identity" of the query changes, not when the cache itself updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asOf, selectedPeriod, selectedStoreId]);
 
   return {
     selectedDate,
