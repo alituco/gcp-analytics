@@ -5,6 +5,7 @@ interface QuartileRow {
   quartile: string;
   auv: number;
   delta: number;
+  isHighlighted?: boolean;
 }
 
 interface QuartileTableProps {
@@ -29,10 +30,23 @@ export default function QuartileTable({ data }: QuartileTableProps) {
           <tbody>
             {data.map((row, idx) => {
               const isTotal = row.quartile === "Total";
+              const isHighlighted = Boolean(row.isHighlighted) && !isTotal;
               const isPositive = row.delta >= 0;
               return (
-                <tr key={idx} className={isTotal ? "fw-semibold bg-light" : ""}>
-                  <td>{row.quartile}</td>
+                <tr
+                  key={idx}
+                  className={`${isTotal ? "fw-semibold bg-light" : ""} ${isHighlighted ? "daily-sales-quartile-table__highlight" : ""}`}
+                >
+                  <td>
+                    <div className="d-flex align-items-center justify-content-between gap-2">
+                      <span>{row.quartile}</span>
+                      {isHighlighted ? (
+                        <span className="daily-sales-quartile-table__badge">
+                          Your Store
+                        </span>
+                      ) : null}
+                    </div>
+                  </td>
                   <td className="text-end">{row.auv.toLocaleString()}</td>
                   <td
                     className={`text-end ${isPositive ? "text-success" : "text-danger"}`}

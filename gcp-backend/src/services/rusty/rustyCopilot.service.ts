@@ -45,36 +45,45 @@ const ALLOWLISTED_TABLES: string[] = [
   "public.stores",
   "public.fiscal_periods",
 ];
-const ALLOWLISTED_SHORT_TO_FULL_TABLE: Record<string, string> =
-  ALLOWLISTED_TABLES.reduce(
+const ALLOWLISTED_SHORT_TO_FULL_TABLE: Record<string, string> = {
+  ...ALLOWLISTED_TABLES.reduce(
     (acc, fullName) => {
       const short = fullName.split(".")[1] ?? "";
       if (short) acc[short.toLowerCase()] = fullName;
       return acc;
     },
     {} as Record<string, string>,
-  );
+  ),
+  plum_daily_sales: "public.plum_daily_store_sales",
+};
 
 const AGENT_SCHEMA_GUIDE = [
   "public.stores columns: id (internal PK), brand_key, store_key (external store key), display_name (store name), is_active, comp",
   "comp store means stores.comp = true (not just is_active = true).",
   "IMPORTANT: Always scope stores by numeric(store_key). Do not filter by stores.id directly.",
   "For fact tables, join to public.stores and scope by numeric(store_key) to keep store-key semantics.",
+  "CANONICAL NET SALES SOURCE: use public.plum_daily_store_sales.net_sales for all store/day net sales, revenue, average check, and percentage-of-net-sales denominators.",
+  "CANONICAL CHECKS / TRAFFIC SOURCE: use public.plum_daily_store_sales.trans_count for checks, transactions, and traffic.",
+  "If the user says plum_daily_sales, they mean public.plum_daily_store_sales.",
   "public.plum_daily_store_sales columns: brand_key, store_id, business_date, trans_count, net_sales, no_data",
   "public.plum_daily_store_labor columns: brand_key, store_id, business_date, labor_hours, ideal_hours, labor_cost, no_data",
   "public.plum_hourly_store_labor columns: brand_key, store_id, business_date, hour_index, labor_hours, ideal_hours, labor_cost, sales_cents, no_data",
   "public.plum_daily_store_invoices columns: brand_key, store_id, business_date, invoice_pk, supplier_name, no_data",
   "public.plum_daily_store_invoice_items columns: brand_key, store_id, business_date, invoice_pk, item_name, cust_ing_catgry_name, quantity, total_price, no_data",
   "serving.fact_store_day_item_cogs columns: brand_key, store_id, business_date, cogs_item_id, qty_sold, sales_cents, cogs_cents, source_system",
+  "IMPORTANT: serving.fact_store_day_item_cogs.sales_cents is item-level matched sales, not total store net sales. Do not use it for net sales totals.",
   "public.fiscal_periods columns: brand_key, period_type, start_date, end_date, fiscal_year, fiscal_quarter",
 ].join("\n");
 
-type CopilotFilterMode = "fiscal" | "custom";
-type CopilotFiscalPeriod = "PTD" | "QTD" | "YTD";
+type CopilotFilterMode = "fiscal" | "custom" | "inferred";
+type CopilotFiscalPeriod = "WTD" | "PTD" | "QTD" | "YTD";
 type CopilotQuestionKind =
   | "invoice_expensive"
   | "invoice_item_weekly_trend"
   | "labor_waste"
+  | "store_labor_hourly_pay"
+  | "net_sales_summary"
+  | "checks_summary"
   | "top_store_labor"
   | "top_store_labor_pct"
   | "top_store_sales"
@@ -183,12 +192,83 @@ function shiftDays(ymd: string, delta: number): string {
   return toYmd(d);
 }
 
+function shiftWeeks(ymd: string, n: number): string {
+  return shiftDays(ymd, n * 7);
+}
+
+function startOfWeekMonday(ymd: string): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  const day = d.getUTCDay(); // 0=Sun..6=Sat
+  const daysSinceMonday = (day + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - daysSinceMonday);
+  return toYmd(d);
+}
+
 function diffDaysInclusive(start: string, end: string): number {
   const s = new Date(`${start}T00:00:00Z`);
   const e = new Date(`${end}T00:00:00Z`);
   const ms = e.getTime() - s.getTime();
   if (!Number.isFinite(ms)) return 0;
   return Math.floor(ms / (24 * 60 * 60 * 1000)) + 1;
+}
+
+function inferFiscalPeriodFromQuestion(
+  question: string,
+): CopilotFiscalPeriod | null {
+  const q = String(question ?? "").toLowerCase();
+  if (/\b(ytd|year\s*to\s*date|year-to-date|this\s+year)\b/.test(q)) {
+    return "YTD";
+  }
+  if (/\b(qtd|quarter\s*to\s*date|quarter-to-date|this\s+quarter)\b/.test(q)) {
+    return "QTD";
+  }
+  if (
+    /\b(wtd|week\s*to\s*date|week-to-date|this\s+week|current\s+week)\b/.test(q)
+  ) {
+    return "WTD";
+  }
+  if (
+    /\b(ptd|period\s*to\s*date|period-to-date|this\s+period|current\s+period|last\s+period|prior\s+period)\b/.test(
+      q,
+    )
+  ) {
+    return "PTD";
+  }
+  return null;
+}
+
+async function latestBusinessDateForStores(
+  scopedStoreKeys: number[],
+): Promise<string> {
+  if (scopedStoreKeys.length < 1) {
+    throw new CopilotValidationError("no scoped stores available");
+  }
+
+  const { rows } = await pool.query<{ as_of: string | null }>(
+    `
+    SELECT MAX(d.business_date)::text AS as_of
+    FROM public.plum_daily_store_sales d
+    JOIN public.stores s
+      ON s.id = d.store_id
+     AND s.brand_key = d.brand_key
+    WHERE d.brand_key = $1
+      AND CASE
+            WHEN s.store_key ~ '^[0-9]+$'
+              THEN COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::bigint
+            ELSE NULL
+          END = ANY($2::bigint[])
+      AND COALESCE(d.no_data, false) = false
+    `,
+    [BRAND_KEY, scopedStoreKeys],
+  );
+
+  const asOf = rows[0]?.as_of;
+  if (!asOf || !isYmd(asOf)) {
+    throw new CopilotValidationError(
+      "No available Plum sales dates for the selected store scope.",
+    );
+  }
+  return asOf;
 }
 
 async function resolveComparisonWindow(
@@ -198,12 +278,27 @@ async function resolveComparisonWindow(
     const period = String(filters.fiscalPeriod ?? "")
       .trim()
       .toUpperCase();
-    if (period !== "PTD" && period !== "QTD" && period !== "YTD") {
+    if (
+      period !== "WTD" &&
+      period !== "PTD" &&
+      period !== "QTD" &&
+      period !== "YTD"
+    ) {
       throw new CopilotValidationError(
-        "filters.fiscalPeriod must be one of: PTD, QTD, YTD",
+        "filters.fiscalPeriod must be one of: WTD, PTD, QTD, YTD",
       );
     }
     const asOf = assertYmd(filters.asOf, "filters.asOf");
+    if (period === "WTD") {
+      const startDate = startOfWeekMonday(asOf);
+      return {
+        current: { start: startDate, end: asOf },
+        prior: {
+          start: shiftWeeks(startDate, -52),
+          end: shiftWeeks(asOf, -52),
+        },
+      };
+    }
     const fiscal = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
     if (period === "PTD") {
       return {
@@ -289,6 +384,15 @@ function resolveQuestionKind(question: string): CopilotQuestionKind {
     q.includes("overstaff") ||
     q.includes("wasted") ||
     q.includes("inefficient");
+  const asksAvgLaborPay =
+    mentionsLabor &&
+    mentionsHour &&
+    (/\b(avg|average|mean)\b/.test(q) ||
+      /\b(pay|wage|rate)\b/.test(q) ||
+      q.includes("cost per labor hour") ||
+      q.includes("cost per hour") ||
+      q.includes("per labor hour"));
+  if (asksAvgLaborPay) return "store_labor_hourly_pay";
   if (mentionsLabor && (mentionsHour || mentionsWaste)) return "labor_waste";
 
   const asksTopStore =
@@ -326,6 +430,44 @@ function resolveQuestionKind(question: string): CopilotQuestionKind {
     q.includes("store") &&
     (q.includes("how many") || q.includes("count") || q.includes("number of"));
   if (asksCompStoreCount) return "comp_store_count";
+
+  const asksChecksTable =
+    (q.includes("total checks") ||
+      q.includes("checks") ||
+      q.includes("transactions") ||
+      q.includes("trans count") ||
+      q.includes("trans_count") ||
+      q.includes("traffic")) &&
+    !mentionsLabor &&
+    !mentionsInvoice &&
+    !q.includes("cogs") &&
+    !q.includes("food cost") &&
+    !q.includes("item") &&
+    !q.includes("combo") &&
+    !q.includes("channel") &&
+    !q.includes("rev center") &&
+    !q.includes("revenue center") &&
+    !q.includes("catering") &&
+    !q.includes("hour");
+  if (asksChecksTable) return "checks_summary";
+
+  const asksNetSalesTable =
+    (q.includes("net sales") ||
+      q.includes("plum_daily_sales") ||
+      q.includes("plum daily sales") ||
+      /\b(sales|revenue)\b/.test(q)) &&
+    !mentionsLabor &&
+    !mentionsInvoice &&
+    !q.includes("cogs") &&
+    !q.includes("food cost") &&
+    !q.includes("item") &&
+    !q.includes("combo") &&
+    !q.includes("channel") &&
+    !q.includes("rev center") &&
+    !q.includes("revenue center") &&
+    !q.includes("catering") &&
+    !q.includes("hour");
+  if (asksNetSalesTable) return "net_sales_summary";
 
   return "generic";
 }
@@ -371,12 +513,111 @@ function extractInvoiceTrendItemName(question: string): string | null {
   return null;
 }
 
+function extractLaborPayStoreSearchTerm(question: string): string | null {
+  const normalized = String(question ?? "")
+    .replace(/[?!.]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const candidates = [
+    /\b(?:what(?:'s|\s+is)?\s+)?([a-z0-9][a-z0-9\s&.'-]{1,80}?)'?s\s+(?:average|avg|mean)?\s*(?:pay|wage|rate|labor\s+cost|labour\s+cost)\b/i,
+    /\b(?:for|at|in)\s+([a-z0-9][a-z0-9\s&.'-]{1,80}?)(?:\s+(?:this|current|last|prior|ytd|qtd|ptd|wtd|year|quarter|period|week)\b|$)/i,
+  ];
+
+  for (const pattern of candidates) {
+    const match = normalized.match(pattern);
+    const raw = String(match?.[1] ?? "").trim();
+    if (!raw) continue;
+    const cleaned = raw
+      .replace(/^(what|is|the|a|an)\s+/i, "")
+      .replace(
+        /\b(avg|average|mean|pay|wage|rate|labor|labour|cost|per|hour|hours|this|current|last|prior|year|quarter|period|week|ytd|qtd|ptd|wtd)\b.*$/i,
+        "",
+      )
+      .replace(/'s$/i, "")
+      .replace(/[?!.]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (isAllScopedStoresTerm(cleaned)) return null;
+    if (cleaned.length >= 2) return cleaned;
+  }
+
+  return null;
+}
+
+function extractNetSalesStoreSearchTerms(question: string): string[] {
+  const normalized = String(question ?? "")
+    .replace(/[?!.]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const candidates = [
+    /\b(?:for|at|in)\s+(.+?)(?:\s+(?:this|current|last|prior|ytd|qtd|ptd|wtd|year|quarter|period|week)\b|\s+(?:compared|compare|vs|versus)\b|$)/i,
+    /\b(?:compare|show)\s+(.+?)\s+(?:net\s+sales|sales|revenue)\b/i,
+  ];
+
+  for (const pattern of candidates) {
+    const match = normalized.match(pattern);
+    const raw = String(match?.[1] ?? "").trim();
+    if (!raw) continue;
+    const cleaned = raw
+      .replace(/^(all|the|these|those)\s+/i, "")
+      .replace(/\b(stores|store|locations|location)\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (isAllScopedStoresTerm(cleaned)) return [];
+
+    const terms = cleaned
+      .split(/\s*(?:,|&|\band\b|\bvs\b|\bversus\b)\s*/i)
+      .map((term) =>
+        term
+          .replace(
+            /\b(net\s+sales|sales|revenue|compare|compared|this|current|last|prior|year|quarter|period|week|ytd|qtd|ptd|wtd)\b/gi,
+            "",
+          )
+          .replace(/['"]/g, "")
+          .replace(/\s+/g, " ")
+          .trim(),
+      )
+      .filter((term) => term.length >= 2 && !isAllScopedStoresTerm(term))
+      .slice(0, 8);
+    if (terms.length > 0) return [...new Set(terms)];
+  }
+
+  return [];
+}
+
+function extractChecksStoreSearchTerms(question: string): string[] {
+  return extractNetSalesStoreSearchTerms(question);
+}
+
+function isAllScopedStoresTerm(value: string): boolean {
+  const normalized = String(value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!normalized) return false;
+  return (
+    /^(all )?(scoped |selected |accessible |available )?(stores|locations)$/.test(
+      normalized,
+    ) || /^(current )?scope$/.test(normalized)
+  );
+}
+
 function toPgBigIntArray(storeIds: number[]): string {
   return `ARRAY[${storeIds.map((id) => Math.trunc(id)).join(",")}]::bigint[]`;
 }
 
 function sqlQuoteLiteral(value: string): string {
   return `'${String(value ?? "").replace(/'/g, "''")}'`;
+}
+
+function sqlLikeLiteral(value: string): string {
+  return sqlQuoteLiteral(
+    String(value ?? "")
+      .replace(/\\/g, "\\\\")
+      .replace(/%/g, "\\%")
+      .replace(/_/g, "\\_"),
+  );
 }
 
 function normalizeItemNameSqlExpr(columnExpr: string): string {
@@ -787,6 +1028,195 @@ LIMIT 10
   `.trim();
 }
 
+function buildNetSalesSummarySql(
+  scopedStoreKeys: number[],
+  window: CopilotComparisonWindow,
+  storeSearchTerms: string[] = [],
+): string {
+  const scopedStoreMapCte = buildScopedStoreMapCte(scopedStoreKeys);
+  const storeTermConditions = storeSearchTerms.map((term) => {
+    const numericTerm = Number.parseInt(term, 10);
+    const storeKeyMatch =
+      Number.isFinite(numericTerm) && numericTerm > 0
+        ? `sm.store_key_num = ${Math.trunc(numericTerm)}::bigint`
+        : "false";
+    return `(${storeKeyMatch} OR LOWER(COALESCE(sm.store_name, '')) LIKE '%' || LOWER(${sqlLikeLiteral(term)}) || '%' ESCAPE '\\')`;
+  });
+  const whereConditions = [
+    storeTermConditions.length > 0
+      ? `(${storeTermConditions.join(" OR ")})`
+      : "",
+    `(COALESCE(cur.net_sales, 0) <> 0
+    OR COALESCE(prv.net_sales, 0) <> 0
+    OR COALESCE(cur.checks, 0) > 0
+    OR COALESCE(prv.checks, 0) > 0)`,
+  ].filter(Boolean);
+  const whereClause =
+    whereConditions.length > 0
+      ? `WHERE ${whereConditions.join("\n  AND ")}`
+      : "";
+
+  return `
+WITH ${scopedStoreMapCte},
+cur AS (
+  SELECT
+    d.store_id::bigint AS store_id,
+    SUM(COALESCE(d.net_sales, 0))::numeric AS net_sales,
+    SUM(COALESCE(d.trans_count, 0))::bigint AS checks,
+    MIN(d.business_date)::text AS first_sales_date,
+    MAX(d.business_date)::text AS last_sales_date
+  FROM public.plum_daily_store_sales d
+  JOIN scoped_store_map sm
+    ON sm.fact_store_id = d.store_id
+  WHERE d.brand_key = '${BRAND_KEY}'
+    AND d.business_date BETWEEN '${window.current.start}'::date AND '${window.current.end}'::date
+    AND COALESCE(d.no_data, false) = false
+  GROUP BY d.store_id
+),
+prv AS (
+  SELECT
+    d.store_id::bigint AS store_id,
+    SUM(COALESCE(d.net_sales, 0))::numeric AS net_sales,
+    SUM(COALESCE(d.trans_count, 0))::bigint AS checks,
+    MIN(d.business_date)::text AS prior_first_sales_date,
+    MAX(d.business_date)::text AS prior_last_sales_date
+  FROM public.plum_daily_store_sales d
+  JOIN scoped_store_map sm
+    ON sm.fact_store_id = d.store_id
+  WHERE d.brand_key = '${BRAND_KEY}'
+    AND d.business_date BETWEEN '${window.prior.start}'::date AND '${window.prior.end}'::date
+    AND COALESCE(d.no_data, false) = false
+  GROUP BY d.store_id
+)
+SELECT
+  sm.store_key_num AS store_key,
+  COALESCE(sm.store_name, CONCAT('Store ', sm.store_key_num::text)) AS store_name,
+  ROUND(COALESCE(cur.net_sales, 0), 2) AS net_sales,
+  ROUND(COALESCE(prv.net_sales, 0), 2) AS prior_net_sales,
+  ROUND(COALESCE(cur.net_sales, 0) - COALESCE(prv.net_sales, 0), 2) AS net_sales_delta,
+  CASE
+    WHEN COALESCE(prv.net_sales, 0) = 0 THEN NULL
+    ELSE ROUND(
+      ((COALESCE(cur.net_sales, 0) - COALESCE(prv.net_sales, 0)) / NULLIF(ABS(prv.net_sales), 0)) * 100,
+      2
+    )
+  END AS net_sales_delta_pct,
+  COALESCE(cur.checks, 0)::bigint AS checks,
+  COALESCE(prv.checks, 0)::bigint AS prior_checks,
+  CASE
+    WHEN COALESCE(cur.checks, 0) = 0 THEN NULL
+    ELSE ROUND((COALESCE(cur.net_sales, 0) / NULLIF(cur.checks, 0))::numeric, 2)
+  END AS avg_ticket,
+  CASE
+    WHEN COALESCE(prv.checks, 0) = 0 THEN NULL
+    ELSE ROUND((COALESCE(prv.net_sales, 0) / NULLIF(prv.checks, 0))::numeric, 2)
+  END AS prior_avg_ticket,
+  cur.first_sales_date,
+  cur.last_sales_date,
+  prv.prior_first_sales_date,
+  prv.prior_last_sales_date
+FROM scoped_store_map sm
+LEFT JOIN cur ON cur.store_id = sm.fact_store_id
+LEFT JOIN prv ON prv.store_id = sm.fact_store_id
+${whereClause}
+ORDER BY net_sales DESC, prior_net_sales DESC, sm.store_key_num ASC
+LIMIT 100
+  `.trim();
+}
+
+function buildChecksSummarySql(
+  scopedStoreKeys: number[],
+  window: CopilotComparisonWindow,
+  storeSearchTerms: string[] = [],
+): string {
+  const scopedStoreMapCte = buildScopedStoreMapCte(scopedStoreKeys);
+  const storeTermConditions = storeSearchTerms.map((term) => {
+    const numericTerm = Number.parseInt(term, 10);
+    const storeKeyMatch =
+      Number.isFinite(numericTerm) && numericTerm > 0
+        ? `sm.store_key_num = ${Math.trunc(numericTerm)}::bigint`
+        : "false";
+    return `(${storeKeyMatch} OR LOWER(COALESCE(sm.store_name, '')) LIKE '%' || LOWER(${sqlLikeLiteral(term)}) || '%' ESCAPE '\\')`;
+  });
+  const whereConditions = [
+    storeTermConditions.length > 0
+      ? `(${storeTermConditions.join(" OR ")})`
+      : "",
+    `(COALESCE(cur.checks, 0) > 0 OR COALESCE(prv.checks, 0) > 0)`,
+  ].filter(Boolean);
+  const whereClause =
+    whereConditions.length > 0
+      ? `WHERE ${whereConditions.join("\n  AND ")}`
+      : "";
+
+  return `
+WITH ${scopedStoreMapCte},
+cur AS (
+  SELECT
+    d.store_id::bigint AS store_id,
+    SUM(COALESCE(d.trans_count, 0))::bigint AS checks,
+    SUM(COALESCE(d.net_sales, 0))::numeric AS net_sales,
+    MIN(d.business_date)::text AS first_sales_date,
+    MAX(d.business_date)::text AS last_sales_date
+  FROM public.plum_daily_store_sales d
+  JOIN scoped_store_map sm
+    ON sm.fact_store_id = d.store_id
+  WHERE d.brand_key = '${BRAND_KEY}'
+    AND d.business_date BETWEEN '${window.current.start}'::date AND '${window.current.end}'::date
+    AND COALESCE(d.no_data, false) = false
+  GROUP BY d.store_id
+),
+prv AS (
+  SELECT
+    d.store_id::bigint AS store_id,
+    SUM(COALESCE(d.trans_count, 0))::bigint AS checks,
+    SUM(COALESCE(d.net_sales, 0))::numeric AS net_sales,
+    MIN(d.business_date)::text AS prior_first_sales_date,
+    MAX(d.business_date)::text AS prior_last_sales_date
+  FROM public.plum_daily_store_sales d
+  JOIN scoped_store_map sm
+    ON sm.fact_store_id = d.store_id
+  WHERE d.brand_key = '${BRAND_KEY}'
+    AND d.business_date BETWEEN '${window.prior.start}'::date AND '${window.prior.end}'::date
+    AND COALESCE(d.no_data, false) = false
+  GROUP BY d.store_id
+)
+SELECT
+  sm.store_key_num AS store_key,
+  COALESCE(sm.store_name, CONCAT('Store ', sm.store_key_num::text)) AS store_name,
+  COALESCE(cur.checks, 0)::bigint AS checks,
+  COALESCE(prv.checks, 0)::bigint AS prior_checks,
+  (COALESCE(cur.checks, 0) - COALESCE(prv.checks, 0))::bigint AS checks_delta,
+  CASE
+    WHEN COALESCE(prv.checks, 0) = 0 THEN NULL
+    ELSE ROUND(
+      ((COALESCE(cur.checks, 0) - COALESCE(prv.checks, 0))::numeric / NULLIF(ABS(prv.checks), 0)) * 100,
+      2
+    )
+  END AS checks_delta_pct,
+  ROUND(COALESCE(cur.net_sales, 0), 2) AS net_sales,
+  ROUND(COALESCE(prv.net_sales, 0), 2) AS prior_net_sales,
+  CASE
+    WHEN COALESCE(cur.checks, 0) = 0 THEN NULL
+    ELSE ROUND((COALESCE(cur.net_sales, 0) / NULLIF(cur.checks, 0))::numeric, 2)
+  END AS avg_ticket,
+  CASE
+    WHEN COALESCE(prv.checks, 0) = 0 THEN NULL
+    ELSE ROUND((COALESCE(prv.net_sales, 0) / NULLIF(prv.checks, 0))::numeric, 2)
+  END AS prior_avg_ticket,
+  cur.first_sales_date,
+  cur.last_sales_date,
+  prv.prior_first_sales_date,
+  prv.prior_last_sales_date
+FROM scoped_store_map sm
+LEFT JOIN cur ON cur.store_id = sm.fact_store_id
+LEFT JOIN prv ON prv.store_id = sm.fact_store_id
+${whereClause}
+ORDER BY checks DESC, prior_checks DESC, sm.store_key_num ASC
+LIMIT 100
+  `.trim();
+}
+
 function buildTopStoreLaborSql(
   scopedStoreKeys: number[],
   window: CopilotComparisonWindow,
@@ -858,6 +1288,50 @@ WHERE COALESCE(lb.total_labor_cost, 0) > 0
    OR COALESCE(sb.total_net_sales, 0) > 0
 ORDER BY labor_pct_net_sales DESC NULLS LAST, total_labor_cost DESC, sm.store_key_num ASC
 LIMIT 10
+  `.trim();
+}
+
+function buildStoreLaborHourlyPaySql(input: {
+  scopedStoreKeys: number[];
+  window: CopilotComparisonWindow;
+  storeSearchTerm: string | null;
+}): string {
+  const scopedStoreMapCte = buildScopedStoreMapCte(input.scopedStoreKeys);
+  const storeNameFilter = input.storeSearchTerm
+    ? `
+WHERE LOWER(COALESCE(sm.store_name, '')) LIKE '%' || LOWER(${sqlLikeLiteral(input.storeSearchTerm)}) || '%' ESCAPE '\\'
+`
+    : "";
+  const havingClause = input.storeSearchTerm
+    ? ""
+    : `
+HAVING COALESCE(SUM(l.labor_cost), 0) > 0
+    OR COALESCE(SUM(l.labor_hours), 0) > 0
+`;
+
+  return `
+WITH ${scopedStoreMapCte}
+SELECT
+  sm.store_key_num AS store_key,
+  COALESCE(sm.store_name, CONCAT('Store ', sm.store_key_num::text)) AS store_name,
+  ROUND(COALESCE(SUM(l.labor_cost), 0)::numeric, 2) AS total_labor_cost,
+  ROUND(COALESCE(SUM(l.labor_hours), 0)::numeric, 2) AS total_labor_hours,
+  CASE
+    WHEN COALESCE(SUM(l.labor_hours), 0) = 0 THEN NULL
+    ELSE ROUND(
+      (COALESCE(SUM(l.labor_cost), 0) / NULLIF(COALESCE(SUM(l.labor_hours), 0), 0))::numeric,
+      2
+    )
+  END AS avg_pay_per_labor_hour
+FROM scoped_store_map sm
+LEFT JOIN public.plum_daily_store_labor l
+  ON l.store_id = sm.fact_store_id
+ AND l.brand_key = '${BRAND_KEY}'
+ AND l.business_date BETWEEN '${input.window.current.start}'::date AND '${input.window.current.end}'::date
+ AND COALESCE(l.no_data, false) = false
+${storeNameFilter}GROUP BY sm.store_key_num, COALESCE(sm.store_name, CONCAT('Store ', sm.store_key_num::text))
+${havingClause}ORDER BY avg_pay_per_labor_hour DESC NULLS LAST, total_labor_cost DESC, sm.store_key_num ASC
+LIMIT ${input.storeSearchTerm ? 10 : 25}
   `.trim();
 }
 
@@ -943,6 +1417,13 @@ function normalizeAllowlistedTableRefs(sql: string): string {
   );
 }
 
+function normalizeLegacyNetSalesTableRefs(sql: string): string {
+  return sql.replace(
+    /\bpublic\.plum_daily_sales\b/gi,
+    "public.plum_daily_store_sales",
+  );
+}
+
 function normalizeCommonStoreColumnRefs(sql: string): string {
   let out = sql;
   // Only normalize explicit table references to avoid mutating similarly named aliases
@@ -1019,7 +1500,9 @@ async function runReadonlyQuery(sql: string): Promise<{
   durationMs: number;
 }> {
   const executedSql = normalizeSqlForExecution(
-    normalizeCommonStoreColumnRefs(normalizeAllowlistedTableRefs(sql)),
+    normalizeCommonStoreColumnRefs(
+      normalizeAllowlistedTableRefs(normalizeLegacyNetSalesTableRefs(sql)),
+    ),
   );
   assertReadonlySafeSql(executedSql);
   const wrappedSql = `SELECT * FROM (${executedSql}) aiq LIMIT ${Math.max(
@@ -1057,8 +1540,12 @@ async function runReadonlyQuery(sql: string): Promise<{
 
 function toNum(value: unknown): number | null {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  const parsed = Number(String(value ?? "").trim());
-  return Number.isFinite(parsed) ? parsed : null;
+  const raw = String(value ?? "").trim();
+  const isAccountingNegative = /^\(.*\)$/.test(raw);
+  const cleaned = raw.replace(/[,$\s]/g, "").replace(/^\((.*)\)$/, "$1");
+  const parsed = Number(cleaned);
+  if (!Number.isFinite(parsed)) return null;
+  return isAccountingNegative ? -parsed : parsed;
 }
 
 function formatMoney(value: number | null): string {
@@ -1085,6 +1572,9 @@ function fallbackSummary(input: {
   invoiceTrendStoreKey?: number | null;
   invoiceTrendMatchMode?: "exact" | "likely" | "none";
   invoiceTrendLikelyMatches?: Array<Record<string, unknown>>;
+  laborPayStoreSearchTerm?: string | null;
+  netSalesStoreSearchTerms?: string[];
+  checksStoreSearchTerms?: string[];
 }): AiCopilotSummary {
   if (input.kind === "invoice_expensive") {
     const summary = input.invoiceSummaryRow ?? null;
@@ -1123,6 +1613,154 @@ function fallbackSummary(input: {
         "Compare waste hours by store",
         "Show labor waste trend by day of week",
         "Show hours with highest labor % of net sales",
+      ],
+    };
+  }
+
+  if (input.kind === "store_labor_hourly_pay") {
+    const isSingleStoreQuery = Boolean(input.laborPayStoreSearchTerm);
+    const row = input.rows[0] ?? null;
+    const storeName = String(row?.store_name ?? "that store").trim();
+    const avgPay = toNum(row?.avg_pay_per_labor_hour);
+    const totalLaborCost = toNum(row?.total_labor_cost);
+    const totalLaborHours = toNum(row?.total_labor_hours);
+    const formattedHours =
+      totalLaborHours === null
+        ? "N/A"
+        : totalLaborHours.toLocaleString("en-US", {
+            maximumFractionDigits: 2,
+          });
+
+    if (!row) {
+      return {
+        answer: isSingleStoreQuery
+          ? "I couldn't find labor rows for that store in the selected period."
+          : "I couldn't find labor rows for the scoped stores in the selected period.",
+        insights: [
+          "Average pay per labor hour is calculated as total labor cost divided by total labor hours.",
+          isSingleStoreQuery
+            ? "This can be empty if the store name did not match the accessible store list or labor is missing for the period."
+            : "This can be empty if labor is missing for the selected period or scoped stores.",
+        ],
+        followUps: [
+          isSingleStoreQuery
+            ? "List matching stores by name"
+            : "Show scoped stores with any labor records",
+          "Show labor cost and labor hours by store",
+          "Try the same question with a store key",
+        ],
+      };
+    }
+
+    if (!isSingleStoreQuery && input.rows.length > 1) {
+      return {
+        answer: `Showing average pay per labor hour for ${input.rows.length.toLocaleString("en-US")} scoped stores. Highest in the returned set is ${storeName} at ${formatMoney(avgPay)}.`,
+        insights: [
+          `Top row calculation: ${formatMoney(totalLaborCost)} total labor cost / ${formattedHours} labor hours.`,
+          "Average pay per labor hour is calculated as total labor cost divided by total labor hours.",
+          "Rows are ranked by average pay per labor hour, then total labor cost.",
+        ],
+        followUps: [
+          "Show this by region",
+          "Compare average pay per labor hour to labor % of net sales",
+          "Show labor cost and labor hours by week",
+        ],
+      };
+    }
+
+    return {
+      answer:
+        avgPay === null
+          ? `No average pay per labor hour is available for ${storeName} because total labor hours are zero or missing.`
+          : `${storeName}'s average pay per labor hour was ${formatMoney(avgPay)}.`,
+      insights: [
+        `Calculation: ${formatMoney(totalLaborCost)} total labor cost / ${formattedHours} labor hours.`,
+        "Uses public.plum_daily_store_labor labor_cost and labor_hours for the inferred period.",
+      ],
+      followUps: [
+        `Show ${storeName}'s labor cost by week`,
+        `Compare ${storeName}'s labor hours vs ideal hours`,
+        "Show average pay per labor hour for all scoped stores",
+      ],
+    };
+  }
+
+  if (input.kind === "net_sales_summary") {
+    const totalNetSales = input.rows.reduce(
+      (sum, row) => sum + (toNum(row?.net_sales) ?? 0),
+      0,
+    );
+    const totalPriorNetSales = input.rows.reduce(
+      (sum, row) => sum + (toNum(row?.prior_net_sales) ?? 0),
+      0,
+    );
+    const totalDelta = totalNetSales - totalPriorNetSales;
+    const totalDeltaPct =
+      totalPriorNetSales === 0
+        ? null
+        : (totalDelta / Math.abs(totalPriorNetSales)) * 100;
+    const totalChecks = input.rows.reduce(
+      (sum, row) => sum + (toNum(row?.checks) ?? 0),
+      0,
+    );
+    const avgTicket = totalChecks > 0 ? totalNetSales / totalChecks : null;
+    const scopeLabel =
+      input.netSalesStoreSearchTerms &&
+      input.netSalesStoreSearchTerms.length > 0
+        ? input.netSalesStoreSearchTerms.join(" + ")
+        : `${input.rows.length.toLocaleString("en-US")} scoped stores`;
+
+    return {
+      answer:
+        input.rows.length > 0
+          ? `Returned Plum daily net sales for ${scopeLabel}: ${formatMoney(totalNetSales)} vs ${formatMoney(totalPriorNetSales)} last year (${formatMoney(totalDelta)}, ${formatPct(totalDeltaPct)}).`
+          : "No Plum daily net sales rows matched the selected stores and period.",
+      insights: [
+        "Source: public.plum_daily_store_sales.net_sales for both current and prior-year comparison windows.",
+        `Checks from public.plum_daily_store_sales.trans_count: ${Math.trunc(totalChecks).toLocaleString("en-US")}.`,
+        `Average ticket: ${formatMoney(avgTicket)}.`,
+      ],
+      followUps: [
+        "Show the same net sales table for WTD",
+        "Compare these stores to last year",
+        "Show net sales by day instead of by store",
+      ],
+    };
+  }
+
+  if (input.kind === "checks_summary") {
+    const totalChecks = input.rows.reduce(
+      (sum, row) => sum + (toNum(row?.checks) ?? 0),
+      0,
+    );
+    const totalPriorChecks = input.rows.reduce(
+      (sum, row) => sum + (toNum(row?.prior_checks) ?? 0),
+      0,
+    );
+    const totalDelta = totalChecks - totalPriorChecks;
+    const totalDeltaPct =
+      totalPriorChecks === 0
+        ? null
+        : (totalDelta / Math.abs(totalPriorChecks)) * 100;
+    const scopeLabel =
+      input.checksStoreSearchTerms && input.checksStoreSearchTerms.length > 0
+        ? input.checksStoreSearchTerms.join(" + ")
+        : `${input.rows.length.toLocaleString("en-US")} scoped stores`;
+
+    return {
+      answer:
+        input.rows.length > 0
+          ? `Returned Plum daily total checks for ${scopeLabel}: ${Math.trunc(totalChecks).toLocaleString("en-US")} vs ${Math.trunc(totalPriorChecks).toLocaleString("en-US")} last year (${Math.trunc(totalDelta).toLocaleString("en-US")}, ${formatPct(totalDeltaPct)}).`
+          : "No Plum daily check rows matched the selected stores and period.",
+      insights: [
+        "Source: public.plum_daily_store_sales.trans_count for both current and prior-year comparison windows.",
+        "The query compares only the current period window against the matching prior-year period window.",
+        "Net sales columns are included only as supporting context for average ticket.",
+      ],
+      followUps: [
+        "Show the same checks comparison WTD",
+        "Compare checks and net sales together",
+        "Show checks by day instead of by store",
       ],
     };
   }
@@ -1323,6 +1961,9 @@ function buildAgentPlannerQuestion(input: {
     `You are on step ${input.step} of ${input.maxSteps}.`,
     "Never filter stores by stores.id or alias.id. Scope by numeric(store_key).",
     "When querying fact tables, join public.stores first to map scoped store_key -> fact store_id.",
+    "For net sales, revenue, average check, and % of net sales, use public.plum_daily_store_sales.net_sales as the source of truth.",
+    "For checks, transactions, and traffic, use public.plum_daily_store_sales.trans_count as the source of truth.",
+    "Do not use serving.fact_store_day_item_cogs.sales_cents as total net sales; it is item-level matched sales only.",
     "Prior steps already executed:",
     prev,
     "Write the next SQL query only if it materially improves confidence or drills into the driver.",
@@ -1498,28 +2139,70 @@ function combineAgentSql(steps: AgentQueryStep[]): string {
   return steps.map((s) => `-- Step ${s.step}\n${s.sql}`).join("\n\n");
 }
 
+function topStoreSalesValue(
+  row: Record<string, unknown>,
+  preferredKeys: string[] = [],
+): number | null {
+  const dollarKeys = [
+    "total_net_sales",
+    "net_sales",
+    "sales",
+    "total_sales",
+    "revenue",
+    "total_revenue",
+    "net_sales_dollars",
+    "sales_dollars",
+    "total_sales_dollars",
+    "net_sales_amount",
+    "total_net_sales_amount",
+  ];
+  const centsKeys = [
+    "total_net_sales_cents",
+    "net_sales_cents",
+    "sales_cents",
+    "total_sales_cents",
+    "revenue_cents",
+    "total_revenue_cents",
+  ];
+
+  const candidateKeys = [
+    ...new Set(
+      [...preferredKeys, ...dollarKeys, ...centsKeys]
+        .map((key) => String(key ?? "").trim())
+        .filter(Boolean),
+    ),
+  ];
+  let zeroValue: number | null = null;
+  for (const key of candidateKeys) {
+    const value = toNum(row[key]);
+    if (value === null) continue;
+    const dollars = key.toLowerCase().includes("cents") ? value / 100 : value;
+    if (dollars !== 0) return dollars;
+    zeroValue = 0;
+  }
+
+  return zeroValue;
+}
+
 function maybeDeterministicTopStoreSummary(input: {
   question: string;
   rows: Array<Record<string, unknown>>;
+  chart?: AiCopilotChartSpec | null;
 }): AiCopilotSummary | null {
   const q = input.question.toLowerCase();
   const asksTopStore =
     /(top|most|highest|largest|best|made the most)/.test(q) &&
     /(store|location)/.test(q);
+  const asksSales = /\b(sales|net sales|revenue|made|gross|topline)\b/.test(q);
   if (!asksTopStore) return null;
+  if (!asksSales) return null;
   if (input.rows.length < 1) return null;
 
   const first = input.rows[0];
   const storeName = String(
     first?.store_name ?? first?.display_name ?? first?.store ?? "",
   ).trim();
-  const sales = toNum(
-    first?.total_net_sales ??
-      first?.net_sales ??
-      first?.sales ??
-      first?.total_sales ??
-      first?.revenue,
-  );
+  const sales = topStoreSalesValue(first, input.chart?.yKeys ?? []);
 
   if (!storeName || sales === null) return null;
 
@@ -1568,6 +2251,9 @@ export async function queryRustyAiCopilot(input: {
   const shouldUseStoreLookupTemplate = kind === "store_lookup";
   const shouldUseInvoiceTemplate =
     kind === "invoice_expensive" || kind === "invoice_item_weekly_trend";
+  const shouldUseStoreLaborPayTemplate = kind === "store_labor_hourly_pay";
+  const shouldUseNetSalesTemplate = kind === "net_sales_summary";
+  const shouldUseChecksTemplate = kind === "checks_summary";
   const shouldUseTopStoreLaborTemplate =
     kind === "top_store_labor" || kind === "top_store_labor_pct";
   const shouldUseTopStoreTemplate = kind === "top_store_sales";
@@ -1575,6 +2261,9 @@ export async function queryRustyAiCopilot(input: {
   const useTemplatePaths =
     shouldUseInvoiceTemplate ||
     shouldUseStoreLookupTemplate ||
+    shouldUseStoreLaborPayTemplate ||
+    shouldUseNetSalesTemplate ||
+    shouldUseChecksTemplate ||
     shouldUseTopStoreLaborTemplate ||
     shouldUseTopStoreTemplate ||
     shouldUseCompStoreTemplate ||
@@ -1591,6 +2280,15 @@ export async function queryRustyAiCopilot(input: {
     kind === "invoice_item_weekly_trend"
       ? extractStoreLookupKey(question)
       : null;
+  const laborPayStoreSearchTerm = shouldUseStoreLaborPayTemplate
+    ? extractLaborPayStoreSearchTerm(question)
+    : null;
+  const netSalesStoreSearchTerms = shouldUseNetSalesTemplate
+    ? extractNetSalesStoreSearchTerms(question)
+    : [];
+  const checksStoreSearchTerms = shouldUseChecksTemplate
+    ? extractChecksStoreSearchTerms(question)
+    : [];
   if (shouldUseStoreLookupTemplate && !storeLookupKey) {
     throw new CopilotValidationError(
       "Couldn't parse store key from question. Try: store with key '536'.",
@@ -1601,9 +2299,6 @@ export async function queryRustyAiCopilot(input: {
       "Couldn't parse invoice item name. Try: trend of 'ITEM NAME' week by week.",
     );
   }
-  const window = shouldUseStoreLookupTemplate
-    ? null
-    : await resolveComparisonWindow(input.filters);
 
   let sessionId = input.sessionId ?? null;
   if (sessionId !== null) {
@@ -1625,13 +2320,90 @@ export async function queryRustyAiCopilot(input: {
   }
 
   const scopedStoreKeys = [...input.filters.storeIds];
+  const requiresWindow =
+    !isGreeting && !shouldUseStoreLookupTemplate && !shouldUseCompStoreTemplate;
+  const inferredFiscalPeriod =
+    input.filters.mode === "inferred" && requiresWindow
+      ? inferFiscalPeriodFromQuestion(question)
+      : null;
+
+  if (input.filters.mode === "inferred" && requiresWindow) {
+    if (!inferredFiscalPeriod) {
+      const clarificationSummary: AiCopilotSummary = {
+        answer: "Which time horizon should I use for that: WTD, PTD, or YTD?",
+        insights: [
+          "I need a time horizon before I query sales, labor, invoices, or COGS.",
+          "Try adding WTD, PTD, or YTD to the question.",
+        ],
+        followUps: [`${question} WTD`, `${question} PTD`, `${question} YTD`],
+      };
+      const table = {
+        columns: [] as string[],
+        rows: [] as Array<Record<string, unknown>>,
+      };
+      const chart: AiCopilotChartSpec | null = null;
+      const sql = "";
+      const savedTurn = await appendAiCopilotTurn({
+        sessionId,
+        userQuestion: question,
+        assistantAnswer: clarificationSummary.answer,
+        insights: clarificationSummary.insights,
+        chart,
+        table,
+        sqlText: sql,
+        followUps: clarificationSummary.followUps,
+      });
+      await logAiCopilotSqlExecution({
+        sessionId,
+        turnId: savedTurn.id,
+        sqlText: "-- clarification requested: no SQL executed",
+        rowCount: 0,
+        durationMs: 0,
+        model: "none:clarification",
+        errorText: null,
+      });
+      return {
+        sessionId,
+        answer: clarificationSummary.answer,
+        insights: clarificationSummary.insights,
+        followUps: clarificationSummary.followUps,
+        chart,
+        table,
+        sql,
+        meta: {
+          model: "none:clarification",
+          durationMs: 0,
+          rowCount: 0,
+        },
+      };
+    }
+  }
+
+  const effectiveFilters: CopilotFilters = { ...input.filters };
+  if (requiresWindow && input.filters.mode === "inferred") {
+    effectiveFilters.mode = "fiscal";
+    effectiveFilters.fiscalPeriod = inferredFiscalPeriod ?? "PTD";
+    effectiveFilters.asOf =
+      input.filters.asOf ??
+      (await latestBusinessDateForStores(scopedStoreKeys));
+  } else if (
+    requiresWindow &&
+    input.filters.mode === "fiscal" &&
+    !input.filters.asOf
+  ) {
+    effectiveFilters.asOf = await latestBusinessDateForStores(scopedStoreKeys);
+  }
+
+  const window = requiresWindow
+    ? await resolveComparisonWindow(effectiveFilters)
+    : null;
 
   const filtersSummary = filtersSummaryText({
     scopedStoreKeys,
     window,
-    mode: input.filters.mode,
-    fiscalPeriod: input.filters.fiscalPeriod,
-    asOf: input.filters.asOf,
+    mode: effectiveFilters.mode,
+    fiscalPeriod: effectiveFilters.fiscalPeriod,
+    asOf: effectiveFilters.asOf,
   });
 
   if (isGreeting) {
@@ -1835,6 +2607,48 @@ export async function queryRustyAiCopilot(input: {
       title: "Labor Waste Hours by Hour",
     };
     usedModel = "template:labor_waste";
+  } else if (useTemplatePaths && kind === "store_labor_hourly_pay") {
+    if (!window) throw new CopilotValidationError("comparison window required");
+    sql = buildStoreLaborHourlyPaySql({
+      scopedStoreKeys,
+      window,
+      storeSearchTerm: laborPayStoreSearchTerm,
+    });
+    chart = {
+      type: "bar",
+      xKey: "store_name",
+      yKeys: ["avg_pay_per_labor_hour"],
+      title: "Average Pay per Labor Hour",
+    };
+    usedModel = "template:store_labor_hourly_pay";
+  } else if (useTemplatePaths && kind === "net_sales_summary") {
+    if (!window) throw new CopilotValidationError("comparison window required");
+    sql = buildNetSalesSummarySql(
+      scopedStoreKeys,
+      window,
+      netSalesStoreSearchTerms,
+    );
+    chart = {
+      type: "bar",
+      xKey: "store_name",
+      yKeys: ["net_sales", "prior_net_sales"],
+      title: "Net Sales by Store",
+    };
+    usedModel = "template:net_sales_summary";
+  } else if (useTemplatePaths && kind === "checks_summary") {
+    if (!window) throw new CopilotValidationError("comparison window required");
+    sql = buildChecksSummarySql(
+      scopedStoreKeys,
+      window,
+      checksStoreSearchTerms,
+    );
+    chart = {
+      type: "bar",
+      xKey: "store_name",
+      yKeys: ["checks", "prior_checks"],
+      title: "Total Checks by Store",
+    };
+    usedModel = "template:checks_summary";
   } else if (shouldUseStoreLookupTemplate) {
     sql = buildStoreLookupSql(scopedStoreKeys, storeLookupKey as number);
     chart = null;
@@ -2035,12 +2849,20 @@ export async function queryRustyAiCopilot(input: {
 
   const previewRows = previewRowsPrecomputed ?? execResult.rows.slice(0, 12);
   let summary: AiCopilotSummary;
-  if (kind === "store_lookup") {
+  if (
+    kind === "store_lookup" ||
+    kind === "store_labor_hourly_pay" ||
+    kind === "net_sales_summary" ||
+    kind === "checks_summary"
+  ) {
     summary = fallbackSummary({
       question,
       rows: execResult.rows,
       kind,
       storeLookupKey,
+      laborPayStoreSearchTerm,
+      netSalesStoreSearchTerms,
+      checksStoreSearchTerms,
     });
   } else if (
     kind === "invoice_expensive" ||
@@ -2060,6 +2882,7 @@ export async function queryRustyAiCopilot(input: {
     const deterministic = maybeDeterministicTopStoreSummary({
       question,
       rows: execResult.rows,
+      chart,
     });
     if (deterministic) {
       summary = deterministic;
@@ -2086,6 +2909,13 @@ export async function queryRustyAiCopilot(input: {
         ];
       }
     }
+  }
+
+  if (input.filters.mode === "inferred" && inferredFiscalPeriod) {
+    summary.insights = [
+      `Period inferred from your prompt: ${inferredFiscalPeriod}.`,
+      ...summary.insights,
+    ];
   }
 
   const table = {

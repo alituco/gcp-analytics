@@ -25,18 +25,29 @@ const formatNumber = (value: number): string => {
 
 export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
   return (
-    <Card className="custom-card">
+    <Card className="custom-card time-horizon-grid-card">
       <Card.Header>
         <Card.Title className="mb-0">Time Horizon Comparison</Card.Title>
       </Card.Header>
       <Card.Body className="p-0">
-        <Table className="table mb-0 text-nowrap" responsive>
+        <Table
+          className="table table-sm mb-0 time-horizon-grid-table"
+          responsive
+        >
           <thead>
             <tr className="bg-light">
-              <th className="text-muted fw-medium">Period</th>
-              <th className="text-muted fw-medium text-end">Sales $</th>
-              <th className="text-muted fw-medium text-end">Traffic</th>
-              <th className="text-muted fw-medium text-end">Variance vs LY</th>
+              <th className="text-muted fw-medium time-horizon-grid-table__header">
+                Period
+              </th>
+              <th className="text-muted fw-medium text-end time-horizon-grid-table__header">
+                Sales $
+              </th>
+              <th className="text-muted fw-medium text-end time-horizon-grid-table__header">
+                Traffic
+              </th>
+              <th className="text-muted fw-medium text-end time-horizon-grid-table__header">
+                Variance vs LY
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -44,21 +55,29 @@ export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
               const isLYPositive = row.varianceToLY >= 0;
               return (
                 <tr key={row.horizon}>
-                  <td className="fw-semibold">{row.horizon}</td>
-                  <td className="text-end">{formatCurrency(row.sales)}</td>
-                  <td className="text-end">{formatNumber(row.trafficCount)}</td>
+                  <td className="fw-semibold text-nowrap time-horizon-grid-table__period">
+                    {row.horizon}
+                  </td>
+                  <td className="text-end text-nowrap time-horizon-grid-table__sales">
+                    {formatCurrency(row.sales)}
+                  </td>
+                  <td className="text-end text-nowrap time-horizon-grid-table__traffic">
+                    {formatNumber(row.trafficCount)}
+                  </td>
                   <td className="text-end">
                     <div
-                      className={`d-flex align-items-center justify-content-end ${isLYPositive ? "text-success" : "text-danger"}`}
+                      className={`d-flex align-items-center justify-content-end text-nowrap ${isLYPositive ? "text-success" : "text-danger"}`}
                     >
                       <i
-                        className={`ri-arrow-${isLYPositive ? "up" : "down"}-line fs-12 me-1`}
+                        className={`ri-arrow-${isLYPositive ? "up" : "down"}-line time-horizon-grid-table__variance-icon me-1`}
                       ></i>
-                      <span className="fw-medium fs-12">
+                      <span className="fw-medium time-horizon-grid-table__variance-value">
                         {isLYPositive ? "+" : ""}
                         {row.varianceToLY.toFixed(1)}%
                       </span>
-                      <span className="text-muted fs-10 ms-1">vs LY</span>
+                      <span className="text-muted time-horizon-grid-table__variance-label ms-1">
+                        vs LY
+                      </span>
                     </div>
                   </td>
                 </tr>

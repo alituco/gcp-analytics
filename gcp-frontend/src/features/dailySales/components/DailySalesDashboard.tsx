@@ -1,14 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
-import {
-  Card,
-  Col,
-  Row,
-  ButtonGroup,
-  Button,
-  Form,
-  Spinner,
-} from "react-bootstrap";
+import { Card, Col, Row, ButtonGroup, Button, Form } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
 
@@ -50,7 +42,6 @@ import {
   fetchRustySalesChannels,
   fetchRustyQuartiles,
   fetchRustySegments,
-  downloadDailyFlashPdf,
 } from "../../../lib/api/rusty";
 
 // Dynamic imports for chart components to avoid SSR issues
@@ -259,7 +250,7 @@ export default function DailySalesDashboard() {
   );
 
   const [liveQuartiles, setLiveQuartiles] = useState<
-    { quartile: string; auv: number; delta: number }[]
+    { quartile: string; auv: number; delta: number; isHighlighted?: boolean }[]
   >([]);
   const [loadingQuartiles, setLoadingQuartiles] = useState(false);
   const [quartilesError, setQuartilesError] = useState<string | null>(null);
@@ -268,8 +259,6 @@ export default function DailySalesDashboard() {
   const [loadingSegments, setLoadingSegments] = useState(false);
   const [segmentsError, setSegmentsError] = useState<string | null>(null);
 
-  // PDF download state
-  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const mobileDateInputRef = useRef<HTMLInputElement | null>(null);
 
   // Derive storeIds for the API queries.
@@ -645,24 +634,24 @@ export default function DailySalesDashboard() {
                   showPicker?: () => void;
                 };
                 if (typeof withPicker.showPicker === "function") {
+                  // Prevent duplicate picker invocations when the overlaid input
+                  // also receives the same tap.
+                  input.blur();
                   withPicker.showPicker();
-                  return;
                 }
-                input.click();
               }}
             >
               <i className="ri-calendar-line" />
+              <Form.Control
+                type="date"
+                ref={mobileDateInputRef}
+                value={toYMDUtc(selectedDate)}
+                max={maxSelectableDateYmd}
+                onChange={(e) => handleDateInput(e.target.value)}
+                className="daily-sales-header__date-input-mobile"
+                aria-label="Select date"
+              />
             </button>
-            <Form.Control
-              type="date"
-              ref={mobileDateInputRef}
-              value={toYMDUtc(selectedDate)}
-              max={maxSelectableDateYmd}
-              onChange={(e) => handleDateInput(e.target.value)}
-              className="daily-sales-header__date-input-mobile"
-              aria-hidden="true"
-              tabIndex={-1}
-            />
           </div>
         </div>
 
@@ -719,45 +708,6 @@ export default function DailySalesDashboard() {
               ))}
             </Form.Select>
           </div>
-
-          {/* Download Daily Flash PDF */}
-          {!isDunn ? (
-            <Button
-              size="sm"
-              variant="outline-primary"
-              className="daily-sales-header__pdf-btn"
-              disabled={downloadingPdf}
-              onClick={async () => {
-                try {
-                  setDownloadingPdf(true);
-                  await downloadDailyFlashPdf({
-                    asOf,
-                    storeIds: selectedStoreIds,
-                  });
-                } catch (err: any) {
-                  console.error("[PDF download]", err);
-                  alert(
-                    "Failed to generate PDF: " +
-                      (err.message ?? "Unknown error"),
-                  );
-                } finally {
-                  setDownloadingPdf(false);
-                }
-              }}
-            >
-              {downloadingPdf ? (
-                <>
-                  <Spinner animation="border" size="sm" className="me-1" />
-                  Generating…
-                </>
-              ) : (
-                <>
-                  <i className="ri-file-pdf-2-line me-1"></i>
-                  Daily Flash
-                </>
-              )}
-            </Button>
-          ) : null}
         </div>
       </div>
 

@@ -51,7 +51,12 @@ interface DunnQuartilesResponse {
   brand: "dunn_brothers";
   asOf: string;
   range: string;
-  quartiles: { quartile: string; auv: number; delta: number }[];
+  quartiles: {
+    quartile: string;
+    auv: number;
+    delta: number;
+    isHighlighted?: boolean;
+  }[];
 }
 
 interface DunnSegmentsResponse {
