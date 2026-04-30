@@ -156,128 +156,450 @@ export default function SegmentTable({
         <Card.Title className="mb-0">{title}</Card.Title>
       </Card.Header>
       <Card.Body className="p-0">
-        <Table
-          className="table mb-0 text-nowrap daily-sales-segment-table"
-          responsive
-        >
-          <thead>
-            <tr className="bg-light">
-              <th className="text-muted fw-medium">
-                {showRevCenter ? "Order Breakdown" : "Segment"}
-              </th>
-              <th className="text-muted fw-medium text-end">Sales</th>
-              <th className="text-muted fw-medium text-end">Traffic</th>
-              <th className="text-muted fw-medium text-end">Avg Check</th>
-              {showCompSalesColumn ? (
-                <th className="text-muted fw-medium text-end">Comp Sales %</th>
-              ) : null}
-            </tr>
-          </thead>
-          <tbody>
-            {showRevCenter
-              ? revCenterGroups.map((group) => {
-                  const isExpanded = expandedGroupIds.includes(group.id);
-                  return (
-                    <React.Fragment key={group.id}>
+        <div className="daily-sales-segment-table__desktop">
+          <Table
+            className="table mb-0 text-nowrap daily-sales-segment-table"
+            responsive
+          >
+            <thead>
+              <tr className="bg-light">
+                <th className="text-muted fw-medium">
+                  {showRevCenter ? "Order Breakdown" : "Segment"}
+                </th>
+                <th className="text-muted fw-medium text-end">Sales</th>
+                <th className="text-muted fw-medium text-end">Traffic</th>
+                <th className="text-muted fw-medium text-end">Avg Check</th>
+                {showCompSalesColumn ? (
+                  <th className="text-muted fw-medium text-end">
+                    Comp Sales %
+                  </th>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {showRevCenter
+                ? revCenterGroups.map((group) => {
+                    const isExpanded = expandedGroupIds.includes(group.id);
+                    return (
+                      <React.Fragment key={group.id}>
+                        <tr
+                          className="daily-sales-segment-table__group-row"
+                          style={{
+                            backgroundColor: withAlpha(group.color, 0.12),
+                          }}
+                          onClick={() => toggleGroup(group.id)}
+                        >
+                          <td className="fw-semibold">
+                            <div className="d-flex align-items-center">
+                              <i
+                                className={`ri-arrow-${isExpanded ? "down" : "right"}-s-line fs-18 me-2`}
+                                style={{ color: group.color }}
+                              ></i>
+                              <span
+                                className="daily-sales-segment-table__dot me-2"
+                                style={{ backgroundColor: group.color }}
+                              />
+                              <span>
+                                {group.label} ({group.children.length})
+                              </span>
+                            </div>
+                          </td>
+                          <td className="text-end fw-semibold">
+                            {formatCurrency(group.sales)}
+                          </td>
+                          <td className="text-end fw-semibold">
+                            {formatNumber(group.traffic)}
+                          </td>
+                          <td className="text-end fw-semibold">
+                            ${group.avgCheck.toFixed(2)}
+                          </td>
+                        </tr>
+                        {isExpanded
+                          ? group.children.map((child) => (
+                              <tr
+                                className="daily-sales-segment-table__child-row"
+                                key={`${group.id}-${child.revCenterId}`}
+                              >
+                                <td className="ps-4">
+                                  <div className="d-flex align-items-center">
+                                    <span
+                                      className="daily-sales-segment-table__child-dot me-2"
+                                      style={{ backgroundColor: group.color }}
+                                    />
+                                    <span className="fw-medium">
+                                      {child.label}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="text-end">
+                                  {formatCurrency(child.sales)}
+                                </td>
+                                <td className="text-end">
+                                  {formatNumber(child.traffic)}
+                                </td>
+                                <td className="text-end">
+                                  ${child.avgCheck.toFixed(2)}
+                                </td>
+                              </tr>
+                            ))
+                          : null}
+                      </React.Fragment>
+                    );
+                  })
+                : data.map((row) => {
+                    const isPositive = row.compSales >= 0;
+                    const showComp =
+                      row.compSales !== null && !isNaN(row.compSales);
+                    const label = formatRevCenterLabel(
+                      row.revCenterId,
+                      row.segment,
+                    );
+                    return (
                       <tr
-                        className="daily-sales-segment-table__group-row"
-                        style={{
-                          backgroundColor: withAlpha(group.color, 0.12),
-                        }}
-                        onClick={() => toggleGroup(group.id)}
+                        key={`${row.segment}-${row.revCenterId ?? "unknown"}`}
                       >
-                        <td className="fw-semibold">
-                          <div className="d-flex align-items-center">
-                            <i
-                              className={`ri-arrow-${isExpanded ? "down" : "right"}-s-line fs-18 me-2`}
-                              style={{ color: group.color }}
-                            ></i>
-                            <span
-                              className="daily-sales-segment-table__dot me-2"
-                              style={{ backgroundColor: group.color }}
-                            />
-                            <span>
-                              {group.label} ({group.children.length})
-                            </span>
-                          </div>
+                        <td className="fw-semibold">{label}</td>
+                        <td className="text-end">
+                          {formatCurrency(row.sales)}
                         </td>
-                        <td className="text-end fw-semibold">
-                          {formatCurrency(group.sales)}
+                        <td className="text-end">
+                          {formatNumber(row.traffic)}
                         </td>
-                        <td className="text-end fw-semibold">
-                          {formatNumber(group.traffic)}
-                        </td>
-                        <td className="text-end fw-semibold">
-                          ${group.avgCheck.toFixed(2)}
-                        </td>
+                        <td className="text-end">${row.avgCheck.toFixed(2)}</td>
+                        {showCompSalesColumn ? (
+                          <td
+                            className={`text-end fw-medium ${showComp ? (isPositive ? "text-success" : "text-danger") : "text-muted"}`}
+                          >
+                            {showComp
+                              ? `${isPositive ? "+" : ""}${row.compSales.toFixed(1)}%`
+                              : "N/A"}
+                          </td>
+                        ) : null}
                       </tr>
-                      {isExpanded
-                        ? group.children.map((child) => (
-                            <tr
-                              className="daily-sales-segment-table__child-row"
-                              key={`${group.id}-${child.revCenterId}`}
-                            >
-                              <td className="ps-4">
-                                <div className="d-flex align-items-center">
-                                  <span
-                                    className="daily-sales-segment-table__child-dot me-2"
-                                    style={{ backgroundColor: group.color }}
-                                  />
-                                  <span className="fw-medium">
-                                    {child.label}
-                                  </span>
-                                </div>
-                              </td>
-                              <td className="text-end">
-                                {formatCurrency(child.sales)}
-                              </td>
-                              <td className="text-end">
-                                {formatNumber(child.traffic)}
-                              </td>
-                              <td className="text-end">
-                                ${child.avgCheck.toFixed(2)}
-                              </td>
-                            </tr>
-                          ))
-                        : null}
-                    </React.Fragment>
-                  );
-                })
-              : data.map((row) => {
-                  const isPositive = row.compSales >= 0;
-                  const showComp =
-                    row.compSales !== null && !isNaN(row.compSales);
-                  const label = formatRevCenterLabel(
-                    row.revCenterId,
-                    row.segment,
-                  );
-                  return (
-                    <tr key={`${row.segment}-${row.revCenterId ?? "unknown"}`}>
-                      <td className="fw-semibold">{label}</td>
-                      <td className="text-end">{formatCurrency(row.sales)}</td>
-                      <td className="text-end">{formatNumber(row.traffic)}</td>
-                      <td className="text-end">${row.avgCheck.toFixed(2)}</td>
+                    );
+                  })}
+              {showRevCenter && revCenterGroups.length === 0 ? (
+                <tr>
+                  <td className="text-muted" colSpan={4}>
+                    No rev center data for the selected filters.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </Table>
+        </div>
+
+        <div className="daily-sales-segment-mobile">
+          {showRevCenter
+            ? revCenterGroups.map((group) => {
+                const isExpanded = expandedGroupIds.includes(group.id);
+                return (
+                  <div
+                    className="daily-sales-segment-mobile__group"
+                    key={group.id}
+                  >
+                    <button
+                      type="button"
+                      className="daily-sales-segment-mobile__card daily-sales-segment-mobile__card--button"
+                      style={{
+                        borderColor: withAlpha(group.color, 0.26),
+                        backgroundColor: withAlpha(group.color, 0.08),
+                      }}
+                      onClick={() => toggleGroup(group.id)}
+                    >
+                      <span className="daily-sales-segment-mobile__topline">
+                        <span className="daily-sales-segment-mobile__name-wrap">
+                          <i
+                            className={`ri-arrow-${isExpanded ? "down" : "right"}-s-line`}
+                            style={{ color: group.color }}
+                          />
+                          <span
+                            className="daily-sales-segment-table__dot"
+                            style={{ backgroundColor: group.color }}
+                          />
+                          <span className="daily-sales-segment-mobile__name">
+                            {group.label}
+                          </span>
+                        </span>
+                        <span className="daily-sales-segment-mobile__count">
+                          {group.children.length}
+                        </span>
+                      </span>
+                      <span className="daily-sales-segment-mobile__metrics">
+                        <span>
+                          <small>Sales</small>
+                          <strong>{formatCurrency(group.sales)}</strong>
+                        </span>
+                        <span>
+                          <small>Traffic</small>
+                          <strong>{formatNumber(group.traffic)}</strong>
+                        </span>
+                        <span>
+                          <small>Avg Check</small>
+                          <strong>${group.avgCheck.toFixed(2)}</strong>
+                        </span>
+                      </span>
+                    </button>
+
+                    {isExpanded ? (
+                      <div className="daily-sales-segment-mobile__children">
+                        {group.children.map((child) => (
+                          <div
+                            className="daily-sales-segment-mobile__child"
+                            key={`${group.id}-${child.revCenterId}`}
+                          >
+                            <div className="daily-sales-segment-mobile__child-name">
+                              <span
+                                className="daily-sales-segment-table__child-dot"
+                                style={{ backgroundColor: group.color }}
+                              />
+                              <span>{child.label}</span>
+                            </div>
+                            <div className="daily-sales-segment-mobile__metrics">
+                              <span>
+                                <small>Sales</small>
+                                <strong>{formatCurrency(child.sales)}</strong>
+                              </span>
+                              <span>
+                                <small>Traffic</small>
+                                <strong>{formatNumber(child.traffic)}</strong>
+                              </span>
+                              <span>
+                                <small>Avg Check</small>
+                                <strong>${child.avgCheck.toFixed(2)}</strong>
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })
+            : data.map((row) => {
+                const isPositive = row.compSales >= 0;
+                const showComp =
+                  row.compSales !== null && !isNaN(row.compSales);
+                const label = formatRevCenterLabel(
+                  row.revCenterId,
+                  row.segment,
+                );
+                return (
+                  <div
+                    className="daily-sales-segment-mobile__card"
+                    key={`${row.segment}-${row.revCenterId ?? "unknown"}`}
+                  >
+                    <span className="daily-sales-segment-mobile__topline">
+                      <span className="daily-sales-segment-mobile__name">
+                        {label}
+                      </span>
                       {showCompSalesColumn ? (
-                        <td
-                          className={`text-end fw-medium ${showComp ? (isPositive ? "text-success" : "text-danger") : "text-muted"}`}
+                        <span
+                          className={`daily-sales-segment-mobile__comp ${showComp ? (isPositive ? "is-positive" : "is-negative") : "is-muted"}`}
                         >
                           {showComp
                             ? `${isPositive ? "+" : ""}${row.compSales.toFixed(1)}%`
                             : "N/A"}
-                        </td>
+                        </span>
                       ) : null}
-                    </tr>
-                  );
-                })}
-            {showRevCenter && revCenterGroups.length === 0 ? (
-              <tr>
-                <td className="text-muted" colSpan={4}>
-                  No rev center data for the selected filters.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </Table>
+                    </span>
+                    <span className="daily-sales-segment-mobile__metrics">
+                      <span>
+                        <small>Sales</small>
+                        <strong>{formatCurrency(row.sales)}</strong>
+                      </span>
+                      <span>
+                        <small>Traffic</small>
+                        <strong>{formatNumber(row.traffic)}</strong>
+                      </span>
+                      <span>
+                        <small>Avg Check</small>
+                        <strong>${row.avgCheck.toFixed(2)}</strong>
+                      </span>
+                    </span>
+                  </div>
+                );
+              })}
+          {showRevCenter && revCenterGroups.length === 0 ? (
+            <div className="daily-sales-segment-mobile__empty">
+              No rev center data for the selected filters.
+            </div>
+          ) : null}
+        </div>
+
+        <style jsx global>{`
+          .daily-sales-segment-mobile {
+            display: none;
+          }
+
+          @media (max-width: 767.98px) {
+            .daily-sales-segment-table__desktop {
+              display: none;
+            }
+
+            .daily-sales-segment-mobile {
+              display: flex;
+              flex-direction: column;
+              gap: 0.75rem;
+              padding: 0.85rem;
+            }
+
+            .daily-sales-segment-mobile__group {
+              display: flex;
+              flex-direction: column;
+              gap: 0.5rem;
+            }
+
+            .daily-sales-segment-mobile__card,
+            .daily-sales-segment-mobile__child {
+              background: rgba(255, 255, 255, 0.025);
+              border: 1px solid rgba(255, 255, 255, 0.07);
+              border-radius: 12px;
+              color: inherit;
+              display: flex;
+              flex-direction: column;
+              gap: 0.75rem;
+              min-width: 0;
+              padding: 0.85rem;
+              text-align: left;
+              width: 100%;
+            }
+
+            .daily-sales-segment-mobile__card--button {
+              cursor: pointer;
+            }
+
+            .daily-sales-segment-mobile__card--button:focus-visible {
+              outline: 2px solid rgba(0, 220, 90, 0.52);
+              outline-offset: 2px;
+            }
+
+            .daily-sales-segment-mobile__children {
+              display: flex;
+              flex-direction: column;
+              gap: 0.45rem;
+              padding-left: 0.45rem;
+            }
+
+            .daily-sales-segment-mobile__child {
+              background: rgba(15, 23, 42, 0.34);
+              gap: 0.62rem;
+              padding: 0.72rem 0.78rem;
+            }
+
+            .daily-sales-segment-mobile__topline,
+            .daily-sales-segment-mobile__name-wrap,
+            .daily-sales-segment-mobile__child-name {
+              align-items: center;
+              display: flex;
+              gap: 0.5rem;
+              min-width: 0;
+            }
+
+            .daily-sales-segment-mobile__topline {
+              justify-content: space-between;
+            }
+
+            .daily-sales-segment-mobile__name,
+            .daily-sales-segment-mobile__child-name span:last-child {
+              color: #e9eff7;
+              font-size: 0.86rem;
+              font-weight: 700;
+              letter-spacing: 0;
+              line-height: 1.25;
+              min-width: 0;
+              overflow: hidden;
+              text-overflow: ellipsis;
+              white-space: nowrap;
+            }
+
+            .daily-sales-segment-mobile__count,
+            .daily-sales-segment-mobile__comp {
+              align-items: center;
+              background: rgba(255, 255, 255, 0.055);
+              border: 1px solid rgba(255, 255, 255, 0.08);
+              border-radius: 999px;
+              color: #8ca2bd;
+              display: inline-flex;
+              flex: 0 0 auto;
+              font-size: 0.68rem;
+              font-weight: 700;
+              height: 1.35rem;
+              justify-content: center;
+              min-width: 1.35rem;
+              padding: 0 0.45rem;
+            }
+
+            .daily-sales-segment-mobile__comp.is-positive {
+              background: rgba(0, 220, 90, 0.1);
+              border-color: rgba(0, 220, 90, 0.22);
+              color: #00dc5a;
+            }
+
+            .daily-sales-segment-mobile__comp.is-negative {
+              background: rgba(255, 90, 90, 0.1);
+              border-color: rgba(255, 90, 90, 0.22);
+              color: #ff6b6b;
+            }
+
+            .daily-sales-segment-mobile__metrics {
+              display: grid;
+              gap: 0.55rem;
+              grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+
+            .daily-sales-segment-mobile__metrics span {
+              background: rgba(255, 255, 255, 0.025);
+              border: 1px solid rgba(255, 255, 255, 0.055);
+              border-radius: 10px;
+              display: flex;
+              flex-direction: column;
+              gap: 0.12rem;
+              min-width: 0;
+              padding: 0.45rem 0.5rem;
+            }
+
+            .daily-sales-segment-mobile__metrics small {
+              color: #6e829f;
+              font-size: 0.62rem;
+              font-weight: 600;
+              letter-spacing: 0.02em;
+              line-height: 1;
+              text-transform: uppercase;
+            }
+
+            .daily-sales-segment-mobile__metrics strong {
+              color: #f4f8ff;
+              font-size: 0.82rem;
+              font-weight: 700;
+              letter-spacing: 0;
+              line-height: 1.22;
+              overflow: hidden;
+              text-overflow: ellipsis;
+              white-space: nowrap;
+            }
+
+            .daily-sales-segment-mobile__empty {
+              color: #8ca2bd;
+              font-size: 0.82rem;
+              padding: 0.5rem;
+            }
+          }
+
+          @media (max-width: 380px) {
+            .daily-sales-segment-mobile__metrics {
+              gap: 0.42rem;
+            }
+
+            .daily-sales-segment-mobile__metrics span {
+              padding: 0.42rem;
+            }
+
+            .daily-sales-segment-mobile__metrics strong {
+              font-size: 0.76rem;
+            }
+          }
+        `}</style>
       </Card.Body>
     </Card>
   );
