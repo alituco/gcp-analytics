@@ -222,6 +222,7 @@ export default function DailySalesDashboard() {
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
   const [selectedFranchiseeId, setSelectedFranchiseeId] = useState("");
+  const [isMobileFilterView, setIsMobileFilterView] = useState(false);
   const [loadingStores, setLoadingStores] = useState(true);
 
   const [accessibleBrands, setAccessibleBrands] = useState<string[]>([]);
@@ -296,11 +297,11 @@ export default function DailySalesDashboard() {
   }, [stores]);
 
   const filteredStores = useMemo(() => {
-    if (!selectedFranchiseeId) return stores;
+    if (isMobileFilterView || !selectedFranchiseeId) return stores;
     return stores.filter(
       (store) => String(store.owner_franchisee_id) === selectedFranchiseeId,
     );
-  }, [selectedFranchiseeId, stores]);
+  }, [isMobileFilterView, selectedFranchiseeId, stores]);
 
   const selectedStoreLabel = useMemo(() => {
     if (selectedStores.length !== 1) return "All Stores";
@@ -322,7 +323,7 @@ export default function DailySalesDashboard() {
       return ids.length > 0 ? ids : undefined;
     }
 
-    if (selectedFranchiseeId) {
+    if (!isMobileFilterView && selectedFranchiseeId) {
       const ids = filteredStores
         .map((store) => parseInt(store.store_key, 10))
         .filter((n) => !isNaN(n) && n > 0);
@@ -330,12 +331,32 @@ export default function DailySalesDashboard() {
     }
 
     return undefined;
-  }, [filteredStores, selectedFranchiseeId, selectedStores]);
+  }, [
+    filteredStores,
+    isMobileFilterView,
+    selectedFranchiseeId,
+    selectedStores,
+  ]);
 
   const asOf = useMemo(() => toYMDUtc(selectedDate), [selectedDate]);
   const isDunn = selectedBrandFilter === "dunn_brothers";
 
   // ── Load accessible brands ──────────────────────────────────────────────
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const query = window.matchMedia("(max-width: 767.98px)");
+    const update = () => setIsMobileFilterView(query.matches);
+    update();
+
+    if (typeof query.addEventListener === "function") {
+      query.addEventListener("change", update);
+      return () => query.removeEventListener("change", update);
+    }
+
+    query.addListener(update);
+    return () => query.removeListener(update);
+  }, []);
+
   useEffect(() => {
     (async () => {
       try {
@@ -792,7 +813,7 @@ export default function DailySalesDashboard() {
               </Form.Select>
             ) : null}
 
-            {franchiseeOptions.length > 1 ? (
+            {!isMobileFilterView && franchiseeOptions.length > 1 ? (
               <Form.Select
                 size="sm"
                 value={selectedFranchiseeId}
@@ -1090,10 +1111,7 @@ export default function DailySalesDashboard() {
         }
 
         @media (max-width: 575.98px) {
-          .daily-sales-header__selectors,
-          .daily-sales-header__brand-select,
-          .daily-sales-header__franchisee-select,
-          .daily-sales-header__store-select {
+          .daily-sales-header__selectors {
             width: 100% !important;
           }
         }
