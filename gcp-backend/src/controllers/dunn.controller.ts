@@ -334,6 +334,7 @@ export async function getDaypartSales(req: Request, res: Response) {
 
 /**
  * GET /dunn/quartiles
+ * - AUV quartiles are based on current quarter-to-date ending on asOf.
  * - Quartile aggregates are computed brand-wide.
  * - storeIds is used only to identify a focus store for row highlighting.
  */
@@ -341,7 +342,7 @@ export async function getQuartiles(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
-    const range = String(req.query.range ?? "1M");
+    const range = "QTD";
     const requestedStoreIds = parseStoreIds(req.query.storeIds);
     const storeIds = await resolveDunnScopedStoreIds(
       req,

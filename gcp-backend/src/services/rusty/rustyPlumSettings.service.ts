@@ -3,6 +3,7 @@ import {
   upsertReportDeliveryConfig,
   type UpsertReportDeliveryConfigInput,
 } from "../../repositories/reportDelivery.repo";
+import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 
 const BRAND_KEY = "rusty_taco";
 const REPORT_KEY = "plum_daily_sales";
@@ -70,6 +71,55 @@ function defaults(): RustyPlumSettings {
     },
     updatedAt: null,
   };
+}
+
+function normalizeStoreIdNum(storeKey: string): number | null {
+  const raw = String(storeKey ?? "").trim();
+  if (!/^\d+$/.test(raw)) return null;
+  const normalized = raw.replace(/^0+/, "") || "0";
+  const parsed = Number.parseInt(normalized, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+export function resolveEffectiveRustyPlumStoreIds(input: {
+  availableStoreIds: number[];
+  storeMode: StoreMode;
+  selectedStoreIds: number[];
+}): number[] {
+  const available = [...new Set(input.availableStoreIds)]
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .map((n) => Math.trunc(n))
+    .sort((a, b) => a - b);
+  const availableSet = new Set(available);
+  const selected = [...new Set(input.selectedStoreIds)]
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .map((n) => Math.trunc(n))
+    .filter((n) => availableSet.has(n))
+    .sort((a, b) => a - b);
+
+  if (input.storeMode === "exclude") {
+    const excluded = new Set(selected);
+    return available.filter((id) => !excluded.has(id));
+  }
+
+  return selected;
+}
+
+export async function getActiveRustyPlumStoreIds(): Promise<number[]> {
+  const [settings, brandStores] = await Promise.all([
+    getRustyPlumSettings(),
+    getBrandStoreMetadata(BRAND_KEY),
+  ]);
+  const activeStoreIds = brandStores
+    .map((store) => normalizeStoreIdNum(store.store_key))
+    .filter((storeId): storeId is number => storeId !== null);
+
+  return resolveEffectiveRustyPlumStoreIds({
+    availableStoreIds: activeStoreIds,
+    storeMode: settings.storeMode,
+    selectedStoreIds: settings.selectedStoreIds,
+  });
 }
 
 function asPositiveInt(value: unknown): number | null {

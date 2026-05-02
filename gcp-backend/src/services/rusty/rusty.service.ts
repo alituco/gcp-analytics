@@ -340,17 +340,21 @@ export async function getRustyDashboard(
   ]);
 
   // Run all independent queries in parallel
-  const [kpis, dailyTrend, timeHorizons, leaderboard, salesChannels] =
-    await Promise.all([
-      fetchKpis(asOf, kpiRange, storeIds, compStoreIds),
-      fetchDailyTrend(asOf, chartRange, storeIds),
-      fetchTimeHorizons(asOf, storeIds),
-      fetchLeaderboard(asOf, leaderboardRange, storeIds, compOnlyStoreIds),
-      fetchSalesChannels(asOf, storeIds),
-    ]);
-
-  // Quartiles are derived from the leaderboard store data
-  const quartiles = computeQuartiles(leaderboard.allStores);
+  const [
+    kpis,
+    dailyTrend,
+    timeHorizons,
+    leaderboard,
+    salesChannels,
+    quartiles,
+  ] = await Promise.all([
+    fetchKpis(asOf, kpiRange, storeIds, compStoreIds),
+    fetchDailyTrend(asOf, chartRange, storeIds),
+    fetchTimeHorizons(asOf, storeIds),
+    fetchLeaderboard(asOf, leaderboardRange, storeIds, compOnlyStoreIds),
+    fetchSalesChannels(asOf, storeIds),
+    fetchQuartiles(asOf, storeIds),
+  ]);
 
   return {
     brand: "rusty_taco",
@@ -418,8 +422,8 @@ export async function getRustyQuartiles(
   storeIds?: number[],
   focusStoreId?: number,
 ): Promise<QuartileResponse[]> {
-  const lb = await fetchLeaderboard(asOf, range, storeIds);
-  return computeQuartiles(lb.allStores, focusStoreId);
+  void range;
+  return fetchQuartiles(asOf, storeIds, focusStoreId);
 }
 
 export async function getRustySegments(
@@ -1449,6 +1453,51 @@ async function fetchDaypartSales(
     current: current.hourly,
     lastYear: lastYear.hourly,
   });
+}
+
+async function fetchQuartiles(
+  asOf: string,
+  storeIds?: number[],
+  focusStoreId?: number,
+): Promise<QuartileResponse[]> {
+  if (storeIds && storeIds.length === 0) {
+    return computeQuartiles([], focusStoreId);
+  }
+
+  const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
+  const [curRows, lyRows] = await Promise.all([
+    queryStorePeriodAgg(
+      fiscalBounds.qtd.startDate,
+      fiscalBounds.qtd.endDate,
+      storeIds,
+    ),
+    queryStorePeriodAgg(
+      fiscalBounds.lyQtd.startDate,
+      fiscalBounds.lyQtd.endDate,
+      storeIds,
+    ),
+  ]);
+
+  const lyMap = new Map<number, number>();
+  for (const r of lyRows) {
+    lyMap.set(
+      num(r.store_id as string | number | null),
+      num(r.net_sales_cents as string | number | null),
+    );
+  }
+
+  const allStores: StoreWithSales[] = curRows.map((r) => {
+    const storeId = (r.store_id as string | null) ?? "";
+    const storeNum = num(storeId);
+    return {
+      storeId,
+      storeName: (r.store_name as string | null) ?? storeId,
+      netSalesCur: num(r.net_sales_cents as string | number | null),
+      netSalesLy: lyMap.get(storeNum) ?? 0,
+    };
+  });
+
+  return computeQuartiles(allStores, focusStoreId);
 }
 
 function startOfWeekMonday(ymd: string): string {

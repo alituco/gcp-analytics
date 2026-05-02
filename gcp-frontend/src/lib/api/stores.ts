@@ -11,13 +11,24 @@ export type Store = {
   comp?: boolean;
 };
 
-function buildBrandQuery(brandKeys: string | string[]) {
+export type FetchStoresOptions = {
+  rustyPlumChecklistOnly?: boolean;
+};
+
+function buildBrandQuery(
+  brandKeys: string | string[],
+  options: FetchStoresOptions = {},
+) {
   const keys = Array.isArray(brandKeys) ? brandKeys : [brandKeys];
   const csv = keys
     .map((k) => k.trim())
     .filter(Boolean)
     .join(",");
-  return `brand=${encodeURIComponent(csv)}`;
+  const params = new URLSearchParams({ brand: csv });
+  if (options.rustyPlumChecklistOnly) {
+    params.set("rustyPlumChecklistOnly", "true");
+  }
+  return params.toString();
 }
 
 /**
@@ -25,8 +36,9 @@ function buildBrandQuery(brandKeys: string | string[]) {
  */
 export async function fetchStores(
   brandKeys: string | string[],
+  options: FetchStoresOptions = {},
 ): Promise<Store[]> {
-  const url = withBase(`/api/stores?${buildBrandQuery(brandKeys)}`);
+  const url = withBase(`/api/stores?${buildBrandQuery(brandKeys, options)}`);
 
   const res = await fetch(url, {
     credentials: "include",

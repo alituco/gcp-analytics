@@ -59,7 +59,9 @@ import {
   getPlumDailySalesForDates,
 } from "../repositories/plumIngestion.repo";
 import {
+  getActiveRustyPlumStoreIds,
   getRustyPlumSettings,
+  resolveEffectiveRustyPlumStoreIds,
   RustyPlumSettingsValidationError,
   saveRustyPlumSettings,
 } from "../services/rusty/rustyPlumSettings.service";
@@ -350,30 +352,6 @@ function normalizeStoreIdNum(storeKey: string): number | null {
   const parsed = Number.parseInt(normalized, 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
   return parsed;
-}
-
-function resolveEffectiveChecklistStoreIds(input: {
-  availableStoreIds: number[];
-  storeMode: "include" | "exclude";
-  selectedStoreIds: number[];
-}): number[] {
-  const available = [...new Set(input.availableStoreIds)]
-    .filter((n) => Number.isFinite(n) && n > 0)
-    .map((n) => Math.trunc(n))
-    .sort((a, b) => a - b);
-  const availableSet = new Set(available);
-  const selected = [...new Set(input.selectedStoreIds)]
-    .filter((n) => Number.isFinite(n) && n > 0)
-    .map((n) => Math.trunc(n))
-    .filter((n) => availableSet.has(n))
-    .sort((a, b) => a - b);
-
-  if (input.storeMode === "exclude") {
-    const excluded = new Set(selected);
-    return available.filter((id) => !excluded.has(id));
-  }
-
-  return selected;
 }
 
 function parseFiniteNumber(value: unknown): number | null {
@@ -701,15 +679,16 @@ export async function getAnnual(req: Request, res: Response) {
 /**
  * GET /rusty/quartiles
  *
- * Query params: asOf, range (1D|1W|1M|3M), storeIds
- * - Quartile aggregates are computed brand-wide.
+ * Query params: asOf, storeIds
+ * - AUV quartiles are based on current quarter-to-date ending on asOf.
+ * - Quartile aggregates use active Rusty stores in the Plum report checklist.
  * - storeIds is used only to identify a focus store for row highlighting.
  */
 export async function getQuartiles(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
-    const range = String(req.query.range ?? "1M");
+    const range = "QTD";
     const requestedStoreIds = parseStoreIds(req.query.storeIds);
     const scoped = await resolveRustyScopedStoreIds(
       req,
@@ -725,11 +704,18 @@ export async function getQuartiles(req: Request, res: Response) {
           ? scoped.storeIds[0]
           : undefined;
 
+    const checklistStoreIds = await getActiveRustyPlumStoreIds();
+    const checklistStoreIdSet = new Set(checklistStoreIds);
+    const highlightedStoreId =
+      focusStoreId !== undefined && checklistStoreIdSet.has(focusStoreId)
+        ? focusStoreId
+        : undefined;
+
     const quartiles = await getRustyQuartiles(
       asOf,
       range,
-      undefined,
-      focusStoreId,
+      checklistStoreIds,
+      highlightedStoreId,
     );
     return res.json({ brand: "rusty_taco", asOf, range, quartiles });
   } catch (err) {
@@ -1308,7 +1294,7 @@ export async function listFranchiseeScorecardStores(
     if (!scoped) return;
 
     const settings = await getRustyPlumSettings();
-    const checklistStoreIds = resolveEffectiveChecklistStoreIds({
+    const checklistStoreIds = resolveEffectiveRustyPlumStoreIds({
       availableStoreIds: scoped.storeIds,
       storeMode: settings.storeMode,
       selectedStoreIds: settings.selectedStoreIds,

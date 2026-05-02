@@ -327,6 +327,9 @@ export default function DailySalesDashboard() {
     );
   }, [isMobileFilterView, selectedFranchiseeId, stores]);
 
+  const isRusty = selectedBrandFilter === "rusty_taco";
+  const isDunn = selectedBrandFilter === "dunn_brothers";
+
   const selectedStoreLabel = useMemo(() => {
     if (selectedStores.length !== 1) return "All Stores";
     const selectedStore = stores.find(
@@ -339,7 +342,15 @@ export default function DailySalesDashboard() {
 
   // Derive storeIds for the API queries.
   // Specific store wins; otherwise franchisee filters scope to that franchisee.
+  // Rusty "All Stores" is the active Plum report checklist loaded above.
   const selectedStoreIds: number[] | undefined = useMemo(() => {
+    const idsFromStores = (storeList: Store[]) => {
+      const ids = storeList
+        .map((store) => parseInt(store.store_key, 10))
+        .filter((n) => !isNaN(n) && n > 0);
+      return ids.length > 0 ? ids : undefined;
+    };
+
     if (selectedStores.length > 0) {
       const ids = selectedStores
         .map((key) => parseInt(key, 10))
@@ -354,15 +365,19 @@ export default function DailySalesDashboard() {
       return ids.length > 0 ? ids : undefined;
     }
 
+    if (isRusty) {
+      return idsFromStores(filteredStores);
+    }
+
     return undefined;
   }, [
     filteredStores,
     isMobileFilterView,
+    isRusty,
     selectedFranchiseeId,
     selectedStores,
   ]);
 
-  const isDunn = selectedBrandFilter === "dunn_brothers";
   const minSelectableDateYmd = isDunn
     ? DUNN_MIN_SELECTABLE_DATE_YMD
     : undefined;
@@ -385,6 +400,13 @@ export default function DailySalesDashboard() {
       maxDate: maxSelectableDateYmd,
       onDayCreate: (_dates, _dateString, _instance, dayElem) => {
         const day = dayElem as HTMLElement & { dateObj?: Date };
+        if (
+          day.classList.contains("today") &&
+          day.classList.contains("flatpickr-disabled")
+        ) {
+          day.classList.remove("today");
+        }
+
         if (
           minSelectableDateYmd &&
           day.dateObj &&
@@ -477,7 +499,9 @@ export default function DailySalesDashboard() {
     (async () => {
       try {
         setLoadingStores(true);
-        const storesList = await fetchStores(effectiveBrandKeys);
+        const storesList = await fetchStores(effectiveBrandKeys, {
+          rustyPlumChecklistOnly: effectiveBrandKeys.includes("rusty_taco"),
+        });
         setStores(storesList);
         setSelectedStores([]);
         setSelectedFranchiseeId("");
@@ -702,12 +726,10 @@ export default function DailySalesDashboard() {
         const resp = isDunn
           ? await fetchDunnQuartiles({
               asOf,
-              range: leaderboardTimeRange, // same range as leaderboard
               storeIds: selectedStoreIds,
             })
           : await fetchRustyQuartiles({
               asOf,
-              range: leaderboardTimeRange, // same range as leaderboard
               storeIds: selectedStoreIds,
             });
         if (!cancelled) setLiveQuartiles(resp.quartiles);
@@ -722,7 +744,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, leaderboardTimeRange, selectedStoreIds, loadingStores, isDunn]);
+  }, [asOf, selectedStoreIds, loadingStores, isDunn]);
 
   // ── Fetch segments from backend ─────────────────────────────────────────
   useEffect(() => {
@@ -1141,7 +1163,11 @@ export default function DailySalesDashboard() {
             ) : loadingQuartiles ? (
               <Card className="custom-card">
                 <Card.Header>
-                  <Card.Title className="mb-0">AUV by Quartile</Card.Title>
+                  <Card.Title className="mb-1">AUV by Quartile</Card.Title>
+                  <div className="text-muted fs-12">
+                    Based on current quarter-to-date ending on the selected
+                    date.
+                  </div>
                 </Card.Header>
                 <Card.Body style={{ height: 120 }}>
                   <div className="daily-sales-skeleton daily-sales-skeleton--table-row mb-2" />
