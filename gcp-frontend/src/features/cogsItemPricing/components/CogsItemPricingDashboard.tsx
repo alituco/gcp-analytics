@@ -72,6 +72,19 @@ function formatPercent(value: number | null): string {
   return `${value.toFixed(2)}%`;
 }
 
+function formatVariancePct(value: number | null): string {
+  if (value === null || value === undefined) return "N/A";
+  const prefix = value > 0 ? "+" : "";
+  return `${prefix}${value.toFixed(2)} pp`;
+}
+
+function varianceClassName(value: number | null): string {
+  if (value === null || value === undefined || value === 0) {
+    return "text-muted";
+  }
+  return value < 0 ? "text-success" : "text-danger";
+}
+
 function formatAveragePrice(
   totalCents: number | null,
   qty: number | null,
@@ -285,7 +298,8 @@ type SortKey =
   | "dbSelling"
   | "dbCost"
   | "dbFoodCostPct"
-  | "salesFoodCostPct";
+  | "salesFoodCostPct"
+  | "foodCostVariancePct";
 
 function compareNullableNumber(a: number | null, b: number | null): number {
   if (a === null && b === null) return 0;
@@ -517,6 +531,14 @@ export default function CogsItemPricingDashboard() {
       );
       const aSalesFoodCostPct = computePercent(a.dbCostCents, a.avgSalesCents);
       const bSalesFoodCostPct = computePercent(b.dbCostCents, b.avgSalesCents);
+      const aFoodCostVariancePct =
+        aSalesFoodCostPct === null || aDbFoodCostPct === null
+          ? null
+          : aSalesFoodCostPct - aDbFoodCostPct;
+      const bFoodCostVariancePct =
+        bSalesFoodCostPct === null || bDbFoodCostPct === null
+          ? null
+          : bSalesFoodCostPct - bDbFoodCostPct;
 
       let comparison = 0;
       switch (sortKey) {
@@ -550,6 +572,12 @@ export default function CogsItemPricingDashboard() {
           comparison = compareNullableNumber(
             aSalesFoodCostPct,
             bSalesFoodCostPct,
+          );
+          break;
+        case "foodCostVariancePct":
+          comparison = compareNullableNumber(
+            aFoodCostVariancePct,
+            bFoodCostVariancePct,
           );
           break;
       }
@@ -667,6 +695,9 @@ export default function CogsItemPricingDashboard() {
           <th className="text-end">
             {renderSortHeader("Actual Cost %", "salesFoodCostPct", "end")}
           </th>
+          <th className="text-end">
+            {renderSortHeader("Variance", "foodCostVariancePct", "end")}
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -679,6 +710,10 @@ export default function CogsItemPricingDashboard() {
             row.dbCostCents,
             row.avgSalesCents,
           );
+          const foodCostVariancePct =
+            salesFoodCostPct === null || dbFoodCostPct === null
+              ? null
+              : salesFoodCostPct - dbFoodCostPct;
 
           return (
             <tr key={`${row.storeId}-${row.cogsItemId}`}>
@@ -705,12 +740,19 @@ export default function CogsItemPricingDashboard() {
               </td>
               <td className="text-end">{formatPercent(dbFoodCostPct)}</td>
               <td className="text-end">{formatPercent(salesFoodCostPct)}</td>
+              <td
+                className={`text-end fw-semibold ${varianceClassName(
+                  foodCostVariancePct,
+                )}`}
+              >
+                {formatVariancePct(foodCostVariancePct)}
+              </td>
             </tr>
           );
         })}
         {sectionRows.length === 0 ? (
           <tr>
-            <td colSpan={8} className="text-center text-muted py-3">
+            <td colSpan={9} className="text-center text-muted py-3">
               {emptyMessage}
             </td>
           </tr>
