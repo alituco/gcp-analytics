@@ -29,6 +29,10 @@ import {
   fetchStoreOptions,
   type StoreOption,
 } from "../../cogsModel/api/cogsModelApi";
+import {
+  getCogsBrandDisabledMessage,
+  isCogsBrandEnabled,
+} from "../../cogsModel/cogsBrandSupport";
 import type {
   CogsMappingReceiptExample,
   CogsReceiptDetail,
@@ -359,13 +363,14 @@ export default function CogsItemPricingDashboard() {
         const accessible = await fetchAccessibleBrands();
         if (cancelled) return;
         setBrands(accessible);
-        if (accessible.length === 0) {
+        const enabledBrands = accessible.filter(isCogsBrandEnabled);
+        if (enabledBrands.length === 0) {
           setSelectedBrandKey("");
           return;
         }
-        const initial = accessible.includes("rusty_taco")
+        const initial = enabledBrands.includes("rusty_taco")
           ? "rusty_taco"
-          : accessible[0];
+          : enabledBrands[0];
         setSelectedBrandKey(initial);
         setSelectedBrand(initial);
       } catch (error) {
@@ -483,6 +488,9 @@ export default function CogsItemPricingDashboard() {
         ?.label ?? `Store #${selectedStoreIdNum}`
     );
   }, [selectedStoreIdNum, storeOptions]);
+
+  const showBrandSelect =
+    brands.length > 1 || brands.some((brand) => !isCogsBrandEnabled(brand));
 
   const filteredRows = useMemo(() => {
     const q = itemSearch.trim().toLowerCase();
@@ -654,14 +662,10 @@ export default function CogsItemPricingDashboard() {
             {renderSortHeader("Cost / Unit (USFoods DB)", "dbCost", "end")}
           </th>
           <th className="text-end">
-            {renderSortHeader(
-              "Food Cost % (USFoods DB)",
-              "dbFoodCostPct",
-              "end",
-            )}
+            {renderSortHeader("Theoretical Cost %", "dbFoodCostPct", "end")}
           </th>
           <th className="text-end">
-            {renderSortHeader("Food Cost % (Sales)", "salesFoodCostPct", "end")}
+            {renderSortHeader("Actual Cost %", "salesFoodCostPct", "end")}
           </th>
         </tr>
       </thead>
@@ -913,23 +917,39 @@ export default function CogsItemPricingDashboard() {
 
       <Card className="custom-card mb-4">
         <Card.Body className="d-flex flex-wrap align-items-end gap-3">
-          {brands.length > 1 ? (
+          {showBrandSelect ? (
             <div style={{ minWidth: 220 }}>
               <Form.Label className="text-muted mb-1">Brand</Form.Label>
               <Form.Select
                 value={selectedBrandKey}
                 onChange={(e) => {
                   const next = e.target.value;
+                  if (!isCogsBrandEnabled(next)) return;
                   setSelectedBrandKey(next);
                   setSelectedBrand(next);
                 }}
                 disabled={loadingBrands}
               >
-                {brands.map((brand) => (
-                  <option key={brand} value={brand}>
-                    {getBrandName(brand)}
+                {!selectedBrandKey ? (
+                  <option value="" disabled>
+                    Select brand
                   </option>
-                ))}
+                ) : null}
+                {brands.map((brand) => {
+                  const disabledMessage = getCogsBrandDisabledMessage(brand);
+                  return (
+                    <option
+                      key={brand}
+                      value={brand}
+                      disabled={disabledMessage !== null}
+                      title={disabledMessage ?? undefined}
+                    >
+                      {disabledMessage
+                        ? `${getBrandName(brand)} - ${disabledMessage}`
+                        : getBrandName(brand)}
+                    </option>
+                  );
+                })}
               </Form.Select>
             </div>
           ) : (

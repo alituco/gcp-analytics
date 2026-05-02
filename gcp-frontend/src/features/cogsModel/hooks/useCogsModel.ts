@@ -16,6 +16,7 @@ import {
   resetCogsMappings,
   type StoreOption,
 } from "../api/cogsModelApi";
+import { isCogsBrandEnabled } from "../cogsBrandSupport";
 import type {
   CogsItemSummary,
   CogsItemOption,
@@ -266,14 +267,15 @@ export function useCogsModel() {
         if (cancelled) return;
 
         setBrands(accessible);
-        if (accessible.length === 0) {
+        const enabledBrands = accessible.filter(isCogsBrandEnabled);
+        if (enabledBrands.length === 0) {
           setSelectedBrandKey("");
           return;
         }
 
-        const initial = accessible.includes("rusty_taco")
+        const initial = enabledBrands.includes("rusty_taco")
           ? "rusty_taco"
-          : accessible[0];
+          : enabledBrands[0];
         setSelectedBrandKey(initial);
         setSelectedBrand(initial);
       } catch (error) {
@@ -662,6 +664,7 @@ export function useCogsModel() {
   }, [costDraft, refreshData, selectedBrandKey]);
 
   const onSelectBrand = useCallback((brandKey: string) => {
+    if (!isCogsBrandEnabled(brandKey)) return;
     setSelectedBrandKey(brandKey);
     setSelectedBrand(brandKey);
   }, []);
