@@ -1,17 +1,10 @@
 /**
  * Dunn Brothers daily sales service layer.
  *
- * Queries Athena (via athena.service.ts + dunn.sql.ts) and shapes the raw
- * cent-based rows into the dollar-based JSON shapes the frontend expects.
+ * Reads from Postgres serving-layer tables and shapes cent-based rows into the
+ * dollar-based JSON shapes the frontend expects.
  */
-import { runAthenaQuery } from "../athena/athena.service";
-import {
-  dailyTotalsSql,
-  periodTotalsSql,
-  storePeriodTotalsSql,
-  salesByChannelSql,
-  segmentByChannelSql,
-} from "../athena/queries/dunn.sql";
+import { pool } from "../../config/db";
 import { getCachedDailyTotals } from "../athena/dailyTrendCache";
 
 import type {
@@ -22,14 +15,21 @@ import type {
   SalesChannelResponse,
   QuartileResponse,
   SegmentResponse,
+  DaypartSalesResponse,
   DunnDashboardResponse,
 } from "../../models/dunn.types";
+
+const BRAND_KEY = "dunn_brothers";
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
 /** cents → dollars, rounded to 2 decimals */
 function c2d(cents: number): number {
   return Math.round(cents) / 100;
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 function num(v: string | number | null | undefined): number {
@@ -43,6 +43,19 @@ function num(v: string | number | null | undefined): number {
 function pctChange(cur: number, prev: number): number {
   if (prev === 0) return cur === 0 ? 0 : 100;
   return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
+}
+
+function normalizedText(
+  v: string | number | null | undefined,
+  fallback = "Unknown",
+): string {
+  const s = String(v ?? "").trim();
+  return s === "" ? fallback : s;
+}
+
+function storeIdsParam(storeIds?: number[]): number[] | null {
+  if (!storeIds || storeIds.length === 0) return null;
+  return [...new Set(storeIds.filter((n) => Number.isFinite(n) && n > 0))];
 }
 
 // ── date math (UTC-safe) ────────────────────────────────────────────────────
@@ -103,6 +116,216 @@ function resolveRange(
     default:
       return { startDate: addDays(endDate, -29), endDate };
   }
+}
+
+// ── sql helpers ─────────────────────────────────────────────────────────────
+
+function periodAggSql() {
+  return `
+SELECT
+  COALESCE(SUM(d.check_count), 0)       AS check_count,
+  COALESCE(SUM(d.guest_count), 0)       AS guest_count,
+  COALESCE(SUM(d.net_sales_cents), 0)   AS net_sales_cents,
+  COALESCE(SUM(d.gross_sales_cents), 0) AS gross_sales_cents,
+  COALESCE(SUM(d.taxes_cents), 0)       AS taxes_cents,
+  COALESCE(SUM(d.total_cents), 0)       AS total_cents,
+  COALESCE(SUM(d.tips_cents), 0)        AS tips_cents,
+  COALESCE(SUM(d.discounts_cents), 0)   AS discounts_cents
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+  `.trim();
+}
+
+function dailyAggSql() {
+  return `
+SELECT
+  d.business_date::text               AS busi_date,
+  COALESCE(SUM(d.net_sales_cents), 0) AS net_sales_cents,
+  COALESCE(SUM(d.check_count), 0)     AS check_count
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY d.business_date
+ORDER BY d.business_date ASC
+  `.trim();
+}
+
+function storePeriodAggSql() {
+  return `
+SELECT
+  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id,
+  CASE
+    WHEN s.store_key ~ '^[0-9]+$'
+      THEN COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
+    ELSE NULL
+  END AS store_id_num,
+  COALESCE(
+    NULLIF(s.display_name, ''),
+    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
+  ) AS store_name,
+  COALESCE(SUM(d.check_count), 0)       AS check_count,
+  COALESCE(SUM(d.guest_count), 0)       AS guest_count,
+  COALESCE(SUM(d.net_sales_cents), 0)   AS net_sales_cents,
+  COALESCE(SUM(d.gross_sales_cents), 0) AS gross_sales_cents,
+  COALESCE(SUM(d.taxes_cents), 0)       AS taxes_cents,
+  COALESCE(SUM(d.total_cents), 0)       AS total_cents
+FROM serving.fact_store_day d
+JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY 1, 2, 3, s.store_key
+ORDER BY net_sales_cents DESC
+  `.trim();
+}
+
+function channelAggSql() {
+  return `
+SELECT
+  COALESCE(NULLIF(d.order_type, ''), 'Unknown') AS order_type,
+  COALESCE(SUM(d.check_count), 0)               AS check_count,
+  COALESCE(SUM(d.guest_count), 0)               AS guest_count,
+  COALESCE(SUM(d.net_sales_cents), 0)           AS net_sales_cents,
+  COALESCE(SUM(d.gross_sales_cents), 0)         AS gross_sales_cents
+FROM serving.fact_store_day_channel d
+JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY COALESCE(NULLIF(d.order_type, ''), 'Unknown')
+ORDER BY net_sales_cents DESC
+  `.trim();
+}
+
+function hourlyAggSql() {
+  return `
+SELECT
+  h.hour_of_day::int                    AS hour,
+  COALESCE(SUM(h.net_sales_cents), 0)   AS net_sales_cents,
+  COALESCE(SUM(h.check_count), 0)       AS orders_count
+FROM serving.fact_store_hour h
+JOIN public.stores s ON s.id = h.store_id AND s.brand_key = h.brand_key
+WHERE h.brand_key = $1
+  AND h.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY h.hour_of_day
+ORDER BY h.hour_of_day ASC
+  `.trim();
+}
+
+async function queryPeriodAgg(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+) {
+  const { rows } = await pool.query(periodAggSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return (rows[0] ?? {}) as Record<string, string | number | null>;
+}
+
+async function queryDailyAgg(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+) {
+  const { rows } = await pool.query(dailyAggSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return rows as Array<Record<string, string | number | null>>;
+}
+
+async function queryStorePeriodAgg(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+) {
+  const { rows } = await pool.query(storePeriodAggSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return rows as Array<Record<string, string | number | null>>;
+}
+
+async function queryChannelAgg(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+) {
+  const { rows } = await pool.query(channelAggSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return rows as Array<Record<string, string | number | null>>;
+}
+
+type HourlyRow = {
+  hour: number;
+  netSalesCents: number;
+  ordersCount: number;
+};
+
+async function queryHourlyAgg(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+): Promise<HourlyRow[]> {
+  const { rows } = await pool.query(hourlyAggSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return (rows as Array<Record<string, string | number | null>>).map((r) => ({
+    hour: num(r.hour),
+    netSalesCents: num(r.net_sales_cents),
+    ordersCount: num(r.orders_count),
+  }));
 }
 
 // ── public: full dashboard endpoint ─────────────────────────────────────────
@@ -217,6 +440,14 @@ export async function getDunnSegments(
   return fetchSegments(asOf, range, storeIds);
 }
 
+export async function getDunnDaypartSales(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<DaypartSalesResponse[]> {
+  return fetchDaypartSales(asOf, range, storeIds);
+}
+
 // ── internal: KPIs ──────────────────────────────────────────────────────────
 
 async function fetchKpis(
@@ -230,15 +461,10 @@ async function fetchKpis(
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
 
-  const [curRows, lyRows] = await Promise.all([
-    runAthenaQuery(periodTotalsSql({ startDate, endDate, storeIds })),
-    runAthenaQuery(
-      periodTotalsSql({ startDate: lyStart, endDate: lyEnd, storeIds }),
-    ),
+  const [cur, ly] = await Promise.all([
+    queryPeriodAgg(startDate, endDate, storeIds),
+    queryPeriodAgg(lyStart, lyEnd, storeIds),
   ]);
-
-  const cur = curRows[0] ?? {};
-  const ly = lyRows[0] ?? {};
 
   const netSales = c2d(num(cur.net_sales_cents));
   const lyNetSales = c2d(num(ly.net_sales_cents));
@@ -297,10 +523,9 @@ async function fetchDailyTrend(
     startDate,
     endDate,
     fetchRange: async (s, e) => {
-      const sql = dailyTotalsSql({ startDate: s, endDate: e, storeIds });
-      const res = await runAthenaQuery(sql);
+      const res = await queryDailyAgg(s, e, storeIds);
       return res.map((r) => ({
-        busi_date: r.busi_date ?? "",
+        busi_date: (r.busi_date as string | null) ?? "",
         net_sales_cents: num(r.net_sales_cents),
         check_count: num(r.check_count),
       }));
@@ -331,21 +556,10 @@ async function fetchTimeHorizons(
       const lyStart = shiftWeeks(h.startDate, -52);
       const lyEnd = shiftWeeks(h.endDate, -52);
 
-      const [curRows, lyRows] = await Promise.all([
-        runAthenaQuery(
-          periodTotalsSql({
-            startDate: h.startDate,
-            endDate: h.endDate,
-            storeIds,
-          }),
-        ),
-        runAthenaQuery(
-          periodTotalsSql({ startDate: lyStart, endDate: lyEnd, storeIds }),
-        ),
+      const [cur, ly] = await Promise.all([
+        queryPeriodAgg(h.startDate, h.endDate, storeIds),
+        queryPeriodAgg(lyStart, lyEnd, storeIds),
       ]);
-
-      const cur = curRows[0] ?? {};
-      const ly = lyRows[0] ?? {};
 
       const sales = c2d(num(cur.net_sales_cents));
       const lySales = c2d(num(ly.net_sales_cents));
@@ -387,10 +601,8 @@ async function fetchLeaderboard(
   const lyEnd = shiftWeeks(endDate, -52);
 
   const [curRows, lyRows] = await Promise.all([
-    runAthenaQuery(storePeriodTotalsSql({ startDate, endDate, storeIds })),
-    runAthenaQuery(
-      storePeriodTotalsSql({ startDate: lyStart, endDate: lyEnd, storeIds }),
-    ),
+    queryStorePeriodAgg(startDate, endDate, storeIds),
+    queryStorePeriodAgg(lyStart, lyEnd, storeIds),
   ]);
 
   const lyMap = new Map<number, number>();
@@ -400,9 +612,10 @@ async function fetchLeaderboard(
 
   const allStores: StoreWithSales[] = curRows.map((r) => {
     const storeNum = num(r.store_id_num);
+    const storeId = normalizedText(r.store_id, String(storeNum));
     return {
-      storeId: r.store_id ?? String(storeNum),
-      storeName: r.store_name ?? r.store_id ?? String(storeNum),
+      storeId,
+      storeName: normalizedText(r.store_name, storeId),
       netSalesCur: num(r.net_sales_cents),
       netSalesLy: lyMap.get(storeNum) ?? 0,
     };
@@ -443,6 +656,10 @@ const CHANNEL_COLORS: Record<string, string> = {
   "To-Go": "#ef4444",
   Catering: "#1e40af",
   Delivery: "#f59e0b",
+  Kiosk: "#8b5cf6",
+  plum: "#14b8a6",
+  QuickSale: "#f59e0b",
+  Refund: "#6b7280",
   Unknown: "#6b7280",
 };
 
@@ -451,8 +668,7 @@ async function fetchSalesChannels(
   storeIds?: number[],
 ): Promise<SalesChannelResponse[]> {
   const startDate = addDays(asOf, -29);
-  const sql = salesByChannelSql({ startDate, endDate: asOf, storeIds });
-  const rows = await runAthenaQuery(sql);
+  const rows = await queryChannelAgg(startDate, asOf, storeIds);
 
   const totalCents = rows.reduce((s, r) => s + num(r.net_sales_cents), 0);
   if (totalCents === 0) return [];
@@ -461,7 +677,7 @@ async function fetchSalesChannels(
   let colorIdx = 0;
 
   return rows.map((r) => {
-    const channel = r.order_type ?? "Unknown";
+    const channel = normalizedText(r.order_type);
     const color =
       CHANNEL_COLORS[channel] ??
       fallbackColors[colorIdx++ % fallbackColors.length];
@@ -485,19 +701,17 @@ async function fetchSegments(
   const lyEnd = shiftWeeks(endDate, -52);
 
   const [curRows, lyRows] = await Promise.all([
-    runAthenaQuery(segmentByChannelSql({ startDate, endDate, storeIds })),
-    runAthenaQuery(
-      segmentByChannelSql({ startDate: lyStart, endDate: lyEnd, storeIds }),
-    ),
+    queryChannelAgg(startDate, endDate, storeIds),
+    queryChannelAgg(lyStart, lyEnd, storeIds),
   ]);
 
   const lyMap = new Map<string, number>();
   for (const r of lyRows) {
-    lyMap.set(r.order_type ?? "Unknown", num(r.net_sales_cents));
+    lyMap.set(normalizedText(r.order_type), num(r.net_sales_cents));
   }
 
   return curRows.map((r) => {
-    const channel = r.order_type ?? "Unknown";
+    const channel = normalizedText(r.order_type);
     const salesCents = num(r.net_sales_cents);
     const checks = num(r.check_count);
     const sales = c2d(salesCents);
@@ -513,6 +727,126 @@ async function fetchSegments(
       compSales,
     };
   });
+}
+
+// ── internal: daypart sales ─────────────────────────────────────────────────
+
+type DaypartDefinition = {
+  daypart: string;
+  window: string;
+  startHour: number;
+  endHour: number;
+};
+
+const DAYPART_DEFINITIONS: DaypartDefinition[] = [
+  {
+    daypart: "Breakfast",
+    window: "5:00am - 10:00am",
+    startHour: 5,
+    endHour: 10,
+  },
+  { daypart: "Lunch", window: "10:00am - 2:00pm", startHour: 10, endHour: 14 },
+  {
+    daypart: "Afternoon",
+    window: "2:00pm - 5:00pm",
+    startHour: 14,
+    endHour: 17,
+  },
+  { daypart: "Dinner", window: "5:00pm - 9:00pm", startHour: 17, endHour: 21 },
+  {
+    daypart: "Late Night",
+    window: "9:00pm - 5:00am",
+    startHour: 21,
+    endHour: 5,
+  },
+];
+
+function getDaypartForHour(hour: number): DaypartDefinition | null {
+  const normalizedHour = ((Math.trunc(hour) % 24) + 24) % 24;
+  return (
+    DAYPART_DEFINITIONS.find((part) => {
+      if (part.startHour < part.endHour) {
+        return (
+          normalizedHour >= part.startHour && normalizedHour < part.endHour
+        );
+      }
+      return normalizedHour >= part.startHour || normalizedHour < part.endHour;
+    }) ?? null
+  );
+}
+
+function aggregateHourlyToDayparts(input: {
+  current: HourlyRow[];
+  lastYear: HourlyRow[];
+}): DaypartSalesResponse[] {
+  const daypartMap = new Map(
+    DAYPART_DEFINITIONS.map((part) => [
+      part.daypart,
+      {
+        ...part,
+        sales: 0,
+        traffic: 0,
+        lastYearSales: 0,
+      },
+    ]),
+  );
+
+  for (const row of input.current) {
+    const part = getDaypartForHour(row.hour);
+    if (!part) continue;
+    const bucket = daypartMap.get(part.daypart);
+    if (!bucket) continue;
+    bucket.sales += c2d(row.netSalesCents);
+    bucket.traffic += row.ordersCount;
+  }
+
+  for (const row of input.lastYear) {
+    const part = getDaypartForHour(row.hour);
+    if (!part) continue;
+    const bucket = daypartMap.get(part.daypart);
+    if (!bucket) continue;
+    bucket.lastYearSales += c2d(row.netSalesCents);
+  }
+
+  const totalSales = [...daypartMap.values()].reduce(
+    (sum, row) => sum + row.sales,
+    0,
+  );
+
+  return DAYPART_DEFINITIONS.map((part) => {
+    const row = daypartMap.get(part.daypart);
+    const sales = round2(row?.sales ?? 0);
+    const traffic = Math.round(row?.traffic ?? 0);
+    const lastYearSales = round2(row?.lastYearSales ?? 0);
+    return {
+      daypart: part.daypart,
+      window: part.window,
+      sales,
+      traffic,
+      avgCheck: traffic > 0 ? round2(sales / traffic) : 0,
+      salesMixPercent:
+        totalSales > 0 ? Math.round((sales / totalSales) * 1000) / 10 : 0,
+      lastYearSales,
+      salesChangePercent: pctChange(sales, lastYearSales),
+    };
+  });
+}
+
+async function fetchDaypartSales(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<DaypartSalesResponse[]> {
+  const { startDate, endDate } = resolveRange(asOf, range);
+  const lyStart = shiftWeeks(startDate, -52);
+  const lyEnd = shiftWeeks(endDate, -52);
+
+  const [current, lastYear] = await Promise.all([
+    queryHourlyAgg(startDate, endDate, storeIds),
+    queryHourlyAgg(lyStart, lyEnd, storeIds),
+  ]);
+
+  return aggregateHourlyToDayparts({ current, lastYear });
 }
 
 // ── internal: quartiles ─────────────────────────────────────────────────────

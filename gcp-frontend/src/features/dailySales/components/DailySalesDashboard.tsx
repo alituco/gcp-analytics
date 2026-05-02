@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
+import Flatpickr from "react-flatpickr";
+import type { Options } from "flatpickr/dist/types/options";
 import {
   Card,
   Col,
@@ -83,12 +85,21 @@ const SalesChannelChart = dynamic(() => import("./SalesChannelChart"), {
 
 const AS_OF_LOCK_TIMEZONE = "America/Los_Angeles";
 const AS_OF_UNLOCK_HOUR = 9;
+const DUNN_MIN_SELECTABLE_DATE_YMD = "2026-01-19";
+const DUNN_DISABLED_DATE_TOOLTIP = "normalization of data needed.";
 
 /** Convert a Date to UTC YYYY-MM-DD */
 function toYMDUtc(d: Date): string {
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, "0");
   const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function toYMDLocal(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
@@ -135,6 +146,19 @@ function defaultAsOfDate(): Date {
   const nowLa = ymdAndHourInTimezone(AS_OF_LOCK_TIMEZONE);
   const shiftDays = nowLa.hour >= AS_OF_UNLOCK_HOUR ? -1 : -2;
   return ymdToLocalDate(shiftYmdDays(nowLa.ymd, shiftDays));
+}
+
+function clampSelectableDate(date: Date, minDateYmd?: string): Date {
+  const maxDate = defaultAsOfDate();
+  const minDate = minDateYmd ? ymdToLocalDate(minDateYmd) : null;
+
+  if (minDate && date < minDate) {
+    return minDate > maxDate ? maxDate : minDate;
+  }
+  if (date > maxDate) {
+    return maxDate;
+  }
+  return date;
 }
 
 function aggregateRustySalesChannels(
@@ -281,7 +305,7 @@ export default function DailySalesDashboard() {
     null,
   );
 
-  const mobileDateInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileDateInputRef = useRef<Flatpickr | null>(null);
 
   const franchiseeOptions = useMemo(() => {
     const byId = new Map<string, string>();
@@ -338,8 +362,55 @@ export default function DailySalesDashboard() {
     selectedStores,
   ]);
 
-  const asOf = useMemo(() => toYMDUtc(selectedDate), [selectedDate]);
   const isDunn = selectedBrandFilter === "dunn_brothers";
+  const minSelectableDateYmd = isDunn
+    ? DUNN_MIN_SELECTABLE_DATE_YMD
+    : undefined;
+  const effectiveSelectedDate = useMemo(
+    () => clampSelectableDate(selectedDate, minSelectableDateYmd),
+    [minSelectableDateYmd, selectedDate],
+  );
+  const asOf = useMemo(
+    () => toYMDUtc(effectiveSelectedDate),
+    [effectiveSelectedDate],
+  );
+  const maxSelectableDateYmd = toYMDUtc(defaultAsOfDate());
+  const datePickerOptions = useMemo<Options>(
+    () => ({
+      mode: "single",
+      dateFormat: "Y-m-d",
+      allowInput: true,
+      disableMobile: true,
+      minDate: minSelectableDateYmd,
+      maxDate: maxSelectableDateYmd,
+      onDayCreate: (_dates, _dateString, _instance, dayElem) => {
+        const day = dayElem as HTMLElement & { dateObj?: Date };
+        if (
+          minSelectableDateYmd &&
+          day.dateObj &&
+          toYMDLocal(day.dateObj) < minSelectableDateYmd
+        ) {
+          day.title = DUNN_DISABLED_DATE_TOOLTIP;
+          day.setAttribute(
+            "aria-label",
+            `${day.getAttribute("aria-label") ?? "Disabled date"} - ${DUNN_DISABLED_DATE_TOOLTIP}`,
+          );
+        }
+      },
+    }),
+    [maxSelectableDateYmd, minSelectableDateYmd],
+  );
+
+  const handleDateInput = (dates: Date[]) => {
+    const next = dates[0];
+    if (!next) return;
+    setSelectedDate(
+      clampSelectableDate(
+        ymdToLocalDate(toYMDLocal(next)),
+        minSelectableDateYmd,
+      ),
+    );
+  };
 
   // ── Load accessible brands ──────────────────────────────────────────────
   useEffect(() => {
@@ -506,21 +577,12 @@ export default function DailySalesDashboard() {
     };
   }, [asOf, chartTimeRange, selectedStoreIds, loadingStores, isDunn]);
 
-  const formattedDate = selectedDate.toLocaleDateString("en-US", {
+  const formattedDate = effectiveSelectedDate.toLocaleDateString("en-US", {
     weekday: "long",
     year: "numeric",
     month: "long",
     day: "numeric",
   });
-  const maxSelectableDateYmd = toYMDUtc(defaultAsOfDate());
-
-  const handleDateInput = (value: string) => {
-    if (!value) return;
-    const [y, m, d] = value.split("-").map(Number);
-    const next = new Date(y, m - 1, d);
-    const max = defaultAsOfDate();
-    setSelectedDate(next > max ? max : next);
-  };
 
   // ── Fetch time horizons (PTD/QTD/YTD) from backend ─────────────────────
   useEffect(() => {
@@ -746,42 +808,33 @@ export default function DailySalesDashboard() {
             <span className="daily-sales-header__date-label text-muted fs-13">
               {formattedDate}
             </span>
-            <Form.Control
-              type="date"
-              size="sm"
-              value={toYMDUtc(selectedDate)}
-              max={maxSelectableDateYmd}
-              onChange={(e) => handleDateInput(e.target.value)}
+            <Flatpickr
+              value={asOf}
+              options={datePickerOptions}
+              onChange={handleDateInput}
               style={{ width: "150px" }}
-              className="daily-sales-header__date-input border-opacity-50"
+              className="form-control form-control-sm daily-sales-header__date-input border-opacity-50"
+              aria-label="Select date"
+              title={isDunn ? DUNN_DISABLED_DATE_TOOLTIP : undefined}
             />
             <button
               type="button"
               className="daily-sales-header__date-icon-btn"
               aria-label="Select date"
+              title={isDunn ? DUNN_DISABLED_DATE_TOOLTIP : undefined}
               onClick={() => {
-                const input = mobileDateInputRef.current;
-                if (!input) return;
-                const withPicker = input as HTMLInputElement & {
-                  showPicker?: () => void;
-                };
-                if (typeof withPicker.showPicker === "function") {
-                  // Prevent duplicate picker invocations when the overlaid input
-                  // also receives the same tap.
-                  input.blur();
-                  withPicker.showPicker();
-                }
+                mobileDateInputRef.current?.flatpickr.open();
               }}
             >
               <i className="ri-calendar-line" />
-              <Form.Control
-                type="date"
+              <Flatpickr
                 ref={mobileDateInputRef}
-                value={toYMDUtc(selectedDate)}
-                max={maxSelectableDateYmd}
-                onChange={(e) => handleDateInput(e.target.value)}
+                value={asOf}
+                options={datePickerOptions}
+                onChange={handleDateInput}
                 className="daily-sales-header__date-input-mobile"
                 aria-label="Select date"
+                title={isDunn ? DUNN_DISABLED_DATE_TOOLTIP : undefined}
               />
             </button>
           </div>
