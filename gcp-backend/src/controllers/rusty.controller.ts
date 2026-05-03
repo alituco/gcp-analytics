@@ -238,10 +238,15 @@ function parseRustyHourlyPeriod(raw: unknown): RustyHourlyPeriod | null {
 }
 
 function parseRoyaltyPeriod(raw: unknown): RustyRoyaltyPeriod | null {
-  const value = String(Array.isArray(raw) ? raw[0] : (raw ?? "MTD"))
+  const rawValue = String(Array.isArray(raw) ? raw[0] : (raw ?? "MTD"))
     .trim()
     .toUpperCase();
+  const value =
+    rawValue === "LAST_WEEK" || rawValue === "LASTWEEK" || rawValue === "LW"
+      ? "LAST_WEEK"
+      : rawValue;
   if (
+    value === "LAST_WEEK" ||
     value === "WTD" ||
     value === "MTD" ||
     value === "QTD" ||
@@ -771,7 +776,7 @@ export async function getSegments(req: Request, res: Response) {
  * GET /rusty/royalty
  *
  * Query params:
- *   period (WTD|MTD|QTD|YTD|4W|13W, optional default MTD)
+ *   period (LAST_WEEK|WTD|MTD|QTD|YTD|4W|13W, optional default MTD)
  *   asOf (optional, YYYY-MM-DD; defaults to latest available business date)
  *   storeIds (optional, comma-separated store_id_num values)
  */
@@ -781,7 +786,7 @@ export async function getRoyalty(req: Request, res: Response) {
     if (!period) {
       return res.status(400).json({
         error: "bad_request",
-        detail: "period must be one of: WTD, MTD, QTD, YTD, 4W, 13W",
+        detail: "period must be one of: LAST_WEEK, WTD, MTD, QTD, YTD, 4W, 13W",
       });
     }
 

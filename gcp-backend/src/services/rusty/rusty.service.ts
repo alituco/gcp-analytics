@@ -830,7 +830,14 @@ export async function getRustyAnnual(input: {
   };
 }
 
-export type RustyRoyaltyPeriod = "WTD" | "MTD" | "QTD" | "YTD" | "4W" | "13W";
+export type RustyRoyaltyPeriod =
+  | "LAST_WEEK"
+  | "WTD"
+  | "MTD"
+  | "QTD"
+  | "YTD"
+  | "4W"
+  | "13W";
 
 export interface RustyRoyaltyStore {
   storeId: string;
@@ -918,6 +925,13 @@ function resolveRoyaltyWindow(input: {
 }): { startDate: string; endDate: string } {
   const { period, asOf } = input;
   switch (period) {
+    case "LAST_WEEK": {
+      const currentWeekStart = startOfRoyaltyWeekMonday(asOf);
+      return {
+        startDate: addDays(currentWeekStart, -7),
+        endDate: addDays(currentWeekStart, -1),
+      };
+    }
     case "WTD":
       return { startDate: startOfRoyaltyWeekMonday(asOf), endDate: asOf };
     case "MTD":
@@ -1113,13 +1127,13 @@ export async function getRustyRoyalty(input: {
     queryRoyaltyStoreAgg({
       startDate: current.startDate,
       endDate: current.endDate,
-      asOf,
+      asOf: current.endDate,
       storeIds: input.storeIds,
     }),
     queryRoyaltyStoreAgg({
       startDate: ly.startDate,
       endDate: ly.endDate,
-      asOf: shiftWeeks(asOf, -52),
+      asOf: ly.endDate,
       storeIds: input.storeIds,
     }),
   ]);
