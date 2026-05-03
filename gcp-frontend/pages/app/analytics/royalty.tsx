@@ -15,10 +15,10 @@ import Link from "next/link";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 import { withBase } from "@/src/lib/api/client";
 
-type Period = "WTD" | "MTD" | "QTD" | "YTD" | "4W" | "13W";
+type Period = "LAST_WEEK" | "MTD" | "QTD" | "YTD" | "4W" | "13W";
 
 const PERIOD_OPTIONS: { value: Period; label: string }[] = [
-  { value: "WTD", label: "WTD" },
+  { value: "LAST_WEEK", label: "Last Week" },
   { value: "MTD", label: "MTD" },
   { value: "QTD", label: "QTD" },
   { value: "YTD", label: "YTD" },
@@ -181,7 +181,7 @@ const RoyaltyPage = () => {
           </h1>
           <p className="text-muted fs-13 mb-0">
             {data
-              ? `${data.stores.length} stores · ${periodLabel} · ${data.start} – ${data.asOf} · Royalty ${(data.royaltyRate * 100).toFixed(0)}% · Ad Fund ${(data.adFundRate * 100).toFixed(0)}%`
+              ? `${data.stores.length} stores · ${periodLabel} · ${data.start} – ${data.end} · Royalty ${(data.royaltyRate * 100).toFixed(0)}% · Ad Fund ${(data.adFundRate * 100).toFixed(0)}%`
               : "Loading…"}
           </p>
         </div>

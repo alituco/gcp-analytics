@@ -830,7 +830,14 @@ export async function getRustyAnnual(input: {
   };
 }
 
-export type RustyRoyaltyPeriod = "WTD" | "MTD" | "QTD" | "YTD" | "4W" | "13W";
+export type RustyRoyaltyPeriod =
+  | "LAST_WEEK"
+  | "WTD"
+  | "MTD"
+  | "QTD"
+  | "YTD"
+  | "4W"
+  | "13W";
 
 export interface RustyRoyaltyStore {
   storeId: string;
@@ -918,6 +925,13 @@ function resolveRoyaltyWindow(input: {
 }): { startDate: string; endDate: string } {
   const { period, asOf } = input;
   switch (period) {
+    case "LAST_WEEK": {
+      const currentWeekStart = startOfRoyaltyWeekMonday(asOf);
+      return {
+        startDate: addDays(currentWeekStart, -7),
+        endDate: addDays(currentWeekStart, -1),
+      };
+    }
     case "WTD":
       return { startDate: startOfRoyaltyWeekMonday(asOf), endDate: asOf };
     case "MTD":
@@ -1113,13 +1127,13 @@ export async function getRustyRoyalty(input: {
     queryRoyaltyStoreAgg({
       startDate: current.startDate,
       endDate: current.endDate,
-      asOf,
+      asOf: current.endDate,
       storeIds: input.storeIds,
     }),
     queryRoyaltyStoreAgg({
       startDate: ly.startDate,
       endDate: ly.endDate,
-      asOf: shiftWeeks(asOf, -52),
+      asOf: ly.endDate,
       storeIds: input.storeIds,
     }),
   ]);
@@ -1789,6 +1803,10 @@ function resolveWeeklyLookbackWindow(
   };
 }
 
+function hasExplicitEmptyStoreScope(storeIds?: number[]): boolean {
+  return Array.isArray(storeIds) && storeIds.length === 0;
+}
+
 function formatWeekLabel(weekStart: string): string {
   return WEEK_LABEL_FORMATTER.format(new Date(`${weekStart}T00:00:00Z`));
 }
@@ -2197,6 +2215,19 @@ export async function getRustyWeeklySummary(input: {
 }): Promise<RustyWeeklySummaryResponse> {
   const weeks = clampWeeks(input.weeks, 12);
   const asOf = await resolveWeeklyAsOf(input.asOf, input.storeIds);
+  if (hasExplicitEmptyStoreScope(input.storeIds)) {
+    return {
+      brand: BRAND_KEY,
+      asOf,
+      weeks,
+      weeklyData: buildWeeklyPointsFromDailyMetrics({
+        asOf,
+        weeks,
+        byDate: new Map(),
+      }),
+    };
+  }
+
   const window = resolveWeeklyLookbackWindow(asOf, weeks);
   const rows = await queryDailyAggDetailed(
     window.lyStartDate,
@@ -2221,6 +2252,15 @@ export async function getRustyWeeklyStores(input: {
 }): Promise<RustyWeeklyStoresResponse> {
   const asOf = await resolveWeeklyAsOf(input.asOf, input.storeIds);
   const window = resolveCurrentWeekWindow(asOf);
+  if (hasExplicitEmptyStoreScope(input.storeIds)) {
+    return {
+      brand: BRAND_KEY,
+      weekStart: window.weekStart,
+      weekEnd: window.weekEnd,
+      stores: [],
+    };
+  }
+
   const rows = await queryWeeklyStoreAgg({
     weekStart: window.weekStart,
     weekEnd: window.weekEnd,
@@ -2257,6 +2297,16 @@ export async function getRustyWeeklyChannelMix(input: {
   const weeks = clampWeeks(input.weeks, 12);
   const asOf = await resolveWeeklyAsOf(input.asOf, input.storeIds);
   const start = addDays(asOf, -(weeks * 7 - 1));
+  if (hasExplicitEmptyStoreScope(input.storeIds)) {
+    return {
+      brand: BRAND_KEY,
+      asOf,
+      weeks,
+      start,
+      channels: [],
+    };
+  }
+
   const rows = await queryChannelAgg(start, asOf, input.storeIds);
   const totalCents = rows.reduce(
     (sum, row) => sum + num(row.net_sales_cents as string | number | null),
@@ -2298,6 +2348,8 @@ export async function getRustyStoreWeeklyHistory(input: {
 }): Promise<RustyStoreWeeklyHistoryResponse | null> {
   const weeks = clampWeeks(input.weeks, 12);
   const asOf = await resolveWeeklyAsOf(input.asOf, input.storeIds);
+  if (hasExplicitEmptyStoreScope(input.storeIds)) return null;
+
   const window = resolveCurrentWeekWindow(asOf);
   const allStoreRows = await queryWeeklyStoreAgg({
     weekStart: window.weekStart,
