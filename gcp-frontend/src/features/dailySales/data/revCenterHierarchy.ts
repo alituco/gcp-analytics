@@ -25,13 +25,16 @@ export const ROOT_NODES: HierarchyNode[] = [
     id: "on-premise",
     label: "On-Premise",
     color: "#10b981",
-    childIds: ["1", "2", "5", "8"],
+    childIds: ["1"],
   },
   {
     id: "off-premise",
     label: "Off-Premise",
     color: "#3b82f6",
     childIds: [
+      "2",
+      "5",
+      "8",
       "777780",
       "777782",
       "777784",

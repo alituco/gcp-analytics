@@ -25,7 +25,7 @@ dunnRoutes.get("/dunn/dashboard", requireAuth, getDashboard);
 
 dunnRoutes.get("/dunn/hourly-sales", requireAuth, getHourlySales);
 
-// Daily Sales (Athena bronze)
+// Daily Sales (serving layer)
 dunnRoutes.get("/dunn/kpis", requireAuth, getKpis);
 dunnRoutes.get("/dunn/daily-trend", requireAuth, getDailyTrend);
 dunnRoutes.get("/dunn/time-horizons", requireAuth, getTimeHorizons);

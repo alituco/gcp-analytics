@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
+import Flatpickr from "react-flatpickr";
+import type { Options } from "flatpickr/dist/types/options";
 import {
   Card,
   Col,
@@ -83,12 +85,21 @@ const SalesChannelChart = dynamic(() => import("./SalesChannelChart"), {
 
 const AS_OF_LOCK_TIMEZONE = "America/Los_Angeles";
 const AS_OF_UNLOCK_HOUR = 9;
+const DUNN_MIN_SELECTABLE_DATE_YMD = "2026-01-19";
+const DUNN_DISABLED_DATE_TOOLTIP = "normalization of data needed.";
 
 /** Convert a Date to UTC YYYY-MM-DD */
 function toYMDUtc(d: Date): string {
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, "0");
   const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function toYMDLocal(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
@@ -135,6 +146,19 @@ function defaultAsOfDate(): Date {
   const nowLa = ymdAndHourInTimezone(AS_OF_LOCK_TIMEZONE);
   const shiftDays = nowLa.hour >= AS_OF_UNLOCK_HOUR ? -1 : -2;
   return ymdToLocalDate(shiftYmdDays(nowLa.ymd, shiftDays));
+}
+
+function clampSelectableDate(date: Date, minDateYmd?: string): Date {
+  const maxDate = defaultAsOfDate();
+  const minDate = minDateYmd ? ymdToLocalDate(minDateYmd) : null;
+
+  if (minDate && date < minDate) {
+    return minDate > maxDate ? maxDate : minDate;
+  }
+  if (date > maxDate) {
+    return maxDate;
+  }
+  return date;
 }
 
 function aggregateRustySalesChannels(
@@ -281,7 +305,7 @@ export default function DailySalesDashboard() {
     null,
   );
 
-  const mobileDateInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileDateInputRef = useRef<Flatpickr | null>(null);
 
   const franchiseeOptions = useMemo(() => {
     const byId = new Map<string, string>();
@@ -303,6 +327,9 @@ export default function DailySalesDashboard() {
     );
   }, [isMobileFilterView, selectedFranchiseeId, stores]);
 
+  const isRusty = selectedBrandFilter === "rusty_taco";
+  const isDunn = selectedBrandFilter === "dunn_brothers";
+
   const selectedStoreLabel = useMemo(() => {
     if (selectedStores.length !== 1) return "All Stores";
     const selectedStore = stores.find(
@@ -315,7 +342,15 @@ export default function DailySalesDashboard() {
 
   // Derive storeIds for the API queries.
   // Specific store wins; otherwise franchisee filters scope to that franchisee.
+  // Rusty "All Stores" is the active Plum report checklist loaded above.
   const selectedStoreIds: number[] | undefined = useMemo(() => {
+    const idsFromStores = (storeList: Store[]) => {
+      const ids = storeList
+        .map((store) => parseInt(store.store_key, 10))
+        .filter((n) => !isNaN(n) && n > 0);
+      return ids.length > 0 ? ids : undefined;
+    };
+
     if (selectedStores.length > 0) {
       const ids = selectedStores
         .map((key) => parseInt(key, 10))
@@ -330,16 +365,74 @@ export default function DailySalesDashboard() {
       return ids.length > 0 ? ids : undefined;
     }
 
+    if (isRusty) {
+      return idsFromStores(filteredStores);
+    }
+
     return undefined;
   }, [
     filteredStores,
     isMobileFilterView,
+    isRusty,
     selectedFranchiseeId,
     selectedStores,
   ]);
 
-  const asOf = useMemo(() => toYMDUtc(selectedDate), [selectedDate]);
-  const isDunn = selectedBrandFilter === "dunn_brothers";
+  const minSelectableDateYmd = isDunn
+    ? DUNN_MIN_SELECTABLE_DATE_YMD
+    : undefined;
+  const effectiveSelectedDate = useMemo(
+    () => clampSelectableDate(selectedDate, minSelectableDateYmd),
+    [minSelectableDateYmd, selectedDate],
+  );
+  const asOf = useMemo(
+    () => toYMDUtc(effectiveSelectedDate),
+    [effectiveSelectedDate],
+  );
+  const maxSelectableDateYmd = toYMDUtc(defaultAsOfDate());
+  const datePickerOptions = useMemo<Options>(
+    () => ({
+      mode: "single",
+      dateFormat: "Y-m-d",
+      allowInput: true,
+      disableMobile: true,
+      minDate: minSelectableDateYmd,
+      maxDate: maxSelectableDateYmd,
+      onDayCreate: (_dates, _dateString, _instance, dayElem) => {
+        const day = dayElem as HTMLElement & { dateObj?: Date };
+        if (
+          day.classList.contains("today") &&
+          day.classList.contains("flatpickr-disabled")
+        ) {
+          day.classList.remove("today");
+        }
+
+        if (
+          minSelectableDateYmd &&
+          day.dateObj &&
+          toYMDLocal(day.dateObj) < minSelectableDateYmd
+        ) {
+          day.title = DUNN_DISABLED_DATE_TOOLTIP;
+          day.setAttribute(
+            "aria-label",
+            `${day.getAttribute("aria-label") ?? "Disabled date"} - ${DUNN_DISABLED_DATE_TOOLTIP}`,
+          );
+        }
+      },
+    }),
+    [maxSelectableDateYmd, minSelectableDateYmd],
+  );
+
+  const handleDateInput = (dates: Date[]) => {
+    const next = dates[0];
+    if (!next) return;
+    setSelectedDate(
+      clampSelectableDate(
+        ymdToLocalDate(toYMDLocal(next)),
+        minSelectableDateYmd,
+      ),
+    );
+  };
 
   // ── Load accessible brands ──────────────────────────────────────────────
   useEffect(() => {
@@ -406,7 +499,9 @@ export default function DailySalesDashboard() {
     (async () => {
       try {
         setLoadingStores(true);
-        const storesList = await fetchStores(effectiveBrandKeys);
+        const storesList = await fetchStores(effectiveBrandKeys, {
+          rustyPlumChecklistOnly: effectiveBrandKeys.includes("rusty_taco"),
+        });
         setStores(storesList);
         setSelectedStores([]);
         setSelectedFranchiseeId("");
@@ -506,21 +601,12 @@ export default function DailySalesDashboard() {
     };
   }, [asOf, chartTimeRange, selectedStoreIds, loadingStores, isDunn]);
 
-  const formattedDate = selectedDate.toLocaleDateString("en-US", {
+  const formattedDate = effectiveSelectedDate.toLocaleDateString("en-US", {
     weekday: "long",
     year: "numeric",
     month: "long",
     day: "numeric",
   });
-  const maxSelectableDateYmd = toYMDUtc(defaultAsOfDate());
-
-  const handleDateInput = (value: string) => {
-    if (!value) return;
-    const [y, m, d] = value.split("-").map(Number);
-    const next = new Date(y, m - 1, d);
-    const max = defaultAsOfDate();
-    setSelectedDate(next > max ? max : next);
-  };
 
   // ── Fetch time horizons (PTD/QTD/YTD) from backend ─────────────────────
   useEffect(() => {
@@ -640,12 +726,10 @@ export default function DailySalesDashboard() {
         const resp = isDunn
           ? await fetchDunnQuartiles({
               asOf,
-              range: leaderboardTimeRange, // same range as leaderboard
               storeIds: selectedStoreIds,
             })
           : await fetchRustyQuartiles({
               asOf,
-              range: leaderboardTimeRange, // same range as leaderboard
               storeIds: selectedStoreIds,
             });
         if (!cancelled) setLiveQuartiles(resp.quartiles);
@@ -660,7 +744,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, leaderboardTimeRange, selectedStoreIds, loadingStores, isDunn]);
+  }, [asOf, selectedStoreIds, loadingStores, isDunn]);
 
   // ── Fetch segments from backend ─────────────────────────────────────────
   useEffect(() => {
@@ -746,42 +830,33 @@ export default function DailySalesDashboard() {
             <span className="daily-sales-header__date-label text-muted fs-13">
               {formattedDate}
             </span>
-            <Form.Control
-              type="date"
-              size="sm"
-              value={toYMDUtc(selectedDate)}
-              max={maxSelectableDateYmd}
-              onChange={(e) => handleDateInput(e.target.value)}
+            <Flatpickr
+              value={asOf}
+              options={datePickerOptions}
+              onChange={handleDateInput}
               style={{ width: "150px" }}
-              className="daily-sales-header__date-input border-opacity-50"
+              className="form-control form-control-sm daily-sales-header__date-input border-opacity-50"
+              aria-label="Select date"
+              title={isDunn ? DUNN_DISABLED_DATE_TOOLTIP : undefined}
             />
             <button
               type="button"
               className="daily-sales-header__date-icon-btn"
               aria-label="Select date"
+              title={isDunn ? DUNN_DISABLED_DATE_TOOLTIP : undefined}
               onClick={() => {
-                const input = mobileDateInputRef.current;
-                if (!input) return;
-                const withPicker = input as HTMLInputElement & {
-                  showPicker?: () => void;
-                };
-                if (typeof withPicker.showPicker === "function") {
-                  // Prevent duplicate picker invocations when the overlaid input
-                  // also receives the same tap.
-                  input.blur();
-                  withPicker.showPicker();
-                }
+                mobileDateInputRef.current?.flatpickr.open();
               }}
             >
               <i className="ri-calendar-line" />
-              <Form.Control
-                type="date"
+              <Flatpickr
                 ref={mobileDateInputRef}
-                value={toYMDUtc(selectedDate)}
-                max={maxSelectableDateYmd}
-                onChange={(e) => handleDateInput(e.target.value)}
+                value={asOf}
+                options={datePickerOptions}
+                onChange={handleDateInput}
                 className="daily-sales-header__date-input-mobile"
                 aria-label="Select date"
+                title={isDunn ? DUNN_DISABLED_DATE_TOOLTIP : undefined}
               />
             </button>
           </div>
@@ -1088,7 +1163,11 @@ export default function DailySalesDashboard() {
             ) : loadingQuartiles ? (
               <Card className="custom-card">
                 <Card.Header>
-                  <Card.Title className="mb-0">AUV by Quartile</Card.Title>
+                  <Card.Title className="mb-1">AUV by Quartile</Card.Title>
+                  <div className="text-muted fs-12">
+                    Based on current quarter-to-date ending on the selected
+                    date.
+                  </div>
                 </Card.Header>
                 <Card.Body style={{ height: 120 }}>
                   <div className="daily-sales-skeleton daily-sales-skeleton--table-row mb-2" />

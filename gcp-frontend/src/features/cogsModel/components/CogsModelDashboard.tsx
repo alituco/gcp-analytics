@@ -40,6 +40,10 @@ import type {
   CogsReceiptDetail,
   CogsStoreItemRow,
 } from "../api/types";
+import {
+  getCogsBrandDisabledMessage,
+  isCogsBrandEnabled,
+} from "../cogsBrandSupport";
 import { useCogsModel } from "../hooks/useCogsModel";
 
 function formatCurrencyCents(value: number): string {
@@ -283,6 +287,8 @@ export default function CogsModelDashboard() {
     buttonName: "",
     reason: "",
   });
+  const showBrandSelect =
+    brands.length > 1 || brands.some((brand) => !isCogsBrandEnabled(brand));
 
   const sortedStoreItemRows = useMemo(() => {
     const rows = [...(storeItems?.rows ?? [])];
@@ -1028,7 +1034,7 @@ export default function CogsModelDashboard() {
 
       <Card className="custom-card mb-4">
         <Card.Body className="d-flex flex-wrap align-items-end gap-3">
-          {brands.length > 1 ? (
+          {showBrandSelect ? (
             <div style={{ minWidth: 220 }}>
               <Form.Label className="text-muted mb-1">Brand</Form.Label>
               <Form.Select
@@ -1036,11 +1042,26 @@ export default function CogsModelDashboard() {
                 onChange={(e) => onSelectBrand(e.target.value)}
                 disabled={loadingBrands}
               >
-                {brands.map((brand) => (
-                  <option key={brand} value={brand}>
-                    {getBrandName(brand)}
+                {!selectedBrandKey ? (
+                  <option value="" disabled>
+                    Select brand
                   </option>
-                ))}
+                ) : null}
+                {brands.map((brand) => {
+                  const disabledMessage = getCogsBrandDisabledMessage(brand);
+                  return (
+                    <option
+                      key={brand}
+                      value={brand}
+                      disabled={disabledMessage !== null}
+                      title={disabledMessage ?? undefined}
+                    >
+                      {disabledMessage
+                        ? `${getBrandName(brand)} - ${disabledMessage}`
+                        : getBrandName(brand)}
+                    </option>
+                  );
+                })}
               </Form.Select>
             </div>
           ) : (
@@ -1468,9 +1489,7 @@ export default function CogsModelDashboard() {
                   </div>
                 </div>
                 <div className="border rounded px-3 py-2 bg-light">
-                  <div className="text-muted fs-12">
-                    Food Cost % (USFoods DB Price Basis)
-                  </div>
+                  <div className="text-muted fs-12">Theoretical</div>
                   <div className="fw-semibold fs-6">
                     {formatPercent(usfoodsDbFoodCostPct)}
                   </div>
@@ -1479,9 +1498,7 @@ export default function CogsModelDashboard() {
                   </div>
                 </div>
                 <div className="border rounded px-3 py-2 bg-light">
-                  <div className="text-muted fs-12">
-                    Food Cost % (Using Actual Sales)
-                  </div>
+                  <div className="text-muted fs-12">Actual</div>
                   <div className="fw-semibold fs-6">
                     {formatPercent(salesBasedFoodCostPct)}
                   </div>

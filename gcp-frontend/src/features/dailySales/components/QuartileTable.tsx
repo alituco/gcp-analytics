@@ -12,19 +12,29 @@ interface QuartileTableProps {
   data: QuartileRow[];
 }
 
+const dollarFormatter = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 0,
+  minimumFractionDigits: 0,
+  style: "currency",
+  currency: "USD",
+});
+
 export default function QuartileTable({ data }: QuartileTableProps) {
   return (
     <Card className="custom-card">
       <Card.Header>
-        <Card.Title className="mb-0">AUV by Quartile</Card.Title>
+        <Card.Title className="mb-1">AUV by Quartile</Card.Title>
+        <div className="text-muted fs-12">
+          Based on current quarter-to-date ending on the selected date.
+        </div>
       </Card.Header>
       <Card.Body className="p-0">
         <Table className="table mb-0 text-nowrap" responsive>
           <thead>
             <tr className="bg-light">
               <th className="text-muted fw-medium">Quartile</th>
-              <th className="text-muted fw-medium text-end">AUV ($K)</th>
-              <th className="text-muted fw-medium text-end">Delta ($K)</th>
+              <th className="text-muted fw-medium text-end">AUV</th>
+              <th className="text-muted fw-medium text-end">Delta</th>
             </tr>
           </thead>
           <tbody>
@@ -47,11 +57,14 @@ export default function QuartileTable({ data }: QuartileTableProps) {
                       ) : null}
                     </div>
                   </td>
-                  <td className="text-end">{row.auv.toLocaleString()}</td>
+                  <td className="text-end">
+                    {dollarFormatter.format(row.auv)}
+                  </td>
                   <td
                     className={`text-end ${isPositive ? "text-success" : "text-danger"}`}
                   >
-                    {isPositive ? "+" : ""}${Math.abs(row.delta)}
+                    {isPositive ? "+" : ""}
+                    {dollarFormatter.format(Math.abs(row.delta))}
                   </td>
                 </tr>
               );
