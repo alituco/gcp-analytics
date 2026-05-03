@@ -238,10 +238,15 @@ function parseRustyHourlyPeriod(raw: unknown): RustyHourlyPeriod | null {
 }
 
 function parseRoyaltyPeriod(raw: unknown): RustyRoyaltyPeriod | null {
-  const value = String(Array.isArray(raw) ? raw[0] : (raw ?? "MTD"))
+  const rawValue = String(Array.isArray(raw) ? raw[0] : (raw ?? "MTD"))
     .trim()
     .toUpperCase();
+  const value =
+    rawValue === "LAST_WEEK" || rawValue === "LASTWEEK" || rawValue === "LW"
+      ? "LAST_WEEK"
+      : rawValue;
   if (
+    value === "LAST_WEEK" ||
     value === "WTD" ||
     value === "MTD" ||
     value === "QTD" ||
@@ -438,6 +443,24 @@ async function resolveRustyPlumAdminScope(
   }
 
   return scoped;
+}
+
+async function resolveRustyPlumReportStoreScope(
+  req: Request,
+  res: Response,
+  requestedStoreIds?: number[],
+): Promise<{ authz: RequestAuthContext; storeIds: number[] } | null> {
+  const scoped = await resolveRustyScopedStoreIds(req, res, requestedStoreIds);
+  if (!scoped) return null;
+
+  const activeReportStoreIds = await getActiveRustyPlumStoreIds();
+  const activeReportStoreIdSet = new Set(activeReportStoreIds);
+  return {
+    authz: scoped.authz,
+    storeIds: scoped.storeIds.filter((storeId) =>
+      activeReportStoreIdSet.has(storeId),
+    ),
+  };
 }
 
 // ── handlers ────────────────────────────────────────────────────────────────
@@ -753,7 +776,7 @@ export async function getSegments(req: Request, res: Response) {
  * GET /rusty/royalty
  *
  * Query params:
- *   period (WTD|MTD|QTD|YTD|4W|13W, optional default MTD)
+ *   period (LAST_WEEK|WTD|MTD|QTD|YTD|4W|13W, optional default MTD)
  *   asOf (optional, YYYY-MM-DD; defaults to latest available business date)
  *   storeIds (optional, comma-separated store_id_num values)
  */
@@ -763,7 +786,7 @@ export async function getRoyalty(req: Request, res: Response) {
     if (!period) {
       return res.status(400).json({
         error: "bad_request",
-        detail: "period must be one of: WTD, MTD, QTD, YTD, 4W, 13W",
+        detail: "period must be one of: LAST_WEEK, WTD, MTD, QTD, YTD, 4W, 13W",
       });
     }
 
@@ -819,7 +842,7 @@ export async function getWeeklySummary(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(
+    const scoped = await resolveRustyPlumReportStoreScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
@@ -854,7 +877,7 @@ export async function getWeeklyStores(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(
+    const scoped = await resolveRustyPlumReportStoreScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
@@ -897,7 +920,7 @@ export async function getWeeklyChannelMix(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(
+    const scoped = await resolveRustyPlumReportStoreScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
@@ -950,12 +973,12 @@ export async function getStoreWeeklyHistory(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(req, res);
+    const scoped = await resolveRustyPlumReportStoreScope(req, res);
     if (!scoped) return;
     if (!scoped.storeIds.includes(storeId)) {
       return res.status(403).json({
         error: "forbidden",
-        detail: `unauthorized storeId for brand ${RUSTY_BRAND_KEY}: ${storeId}`,
+        detail: `storeId is outside your active Rusty report store scope: ${storeId}`,
       });
     }
 
