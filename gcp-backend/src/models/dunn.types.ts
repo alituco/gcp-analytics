@@ -5,8 +5,8 @@
  * gcp-frontend/src/features/dailySales/types.ts
  */
 
-// ── raw Athena row shapes (cents) ───────────────────────────────────────────
-export interface AthenaAggRow {
+// ── raw serving-layer row shapes (cents) ────────────────────────────────────
+export interface ServingAggRow {
   check_count: number;
   guest_count: number;
   net_sales_cents: number;
@@ -17,11 +17,11 @@ export interface AthenaAggRow {
   discounts_cents: number;
 }
 
-export interface AthenaDailyRow extends AthenaAggRow {
+export interface ServingDailyRow extends ServingAggRow {
   busi_date: string; // YYYY-MM-DD
 }
 
-export interface AthenaStorePeriodRow extends AthenaAggRow {
+export interface ServingStorePeriodRow extends ServingAggRow {
   store_id: string;
   store_id_num: number;
   store_name: string | null;
