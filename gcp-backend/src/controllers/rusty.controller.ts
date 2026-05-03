@@ -440,6 +440,24 @@ async function resolveRustyPlumAdminScope(
   return scoped;
 }
 
+async function resolveRustyPlumReportStoreScope(
+  req: Request,
+  res: Response,
+  requestedStoreIds?: number[],
+): Promise<{ authz: RequestAuthContext; storeIds: number[] } | null> {
+  const scoped = await resolveRustyScopedStoreIds(req, res, requestedStoreIds);
+  if (!scoped) return null;
+
+  const activeReportStoreIds = await getActiveRustyPlumStoreIds();
+  const activeReportStoreIdSet = new Set(activeReportStoreIds);
+  return {
+    authz: scoped.authz,
+    storeIds: scoped.storeIds.filter((storeId) =>
+      activeReportStoreIdSet.has(storeId),
+    ),
+  };
+}
+
 // ── handlers ────────────────────────────────────────────────────────────────
 
 /** GET /rusty/hello — lightweight smoke-test */
@@ -819,7 +837,7 @@ export async function getWeeklySummary(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(
+    const scoped = await resolveRustyPlumReportStoreScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
@@ -854,7 +872,7 @@ export async function getWeeklyStores(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(
+    const scoped = await resolveRustyPlumReportStoreScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
@@ -897,7 +915,7 @@ export async function getWeeklyChannelMix(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(
+    const scoped = await resolveRustyPlumReportStoreScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
@@ -950,12 +968,12 @@ export async function getStoreWeeklyHistory(req: Request, res: Response) {
       });
     }
 
-    const scoped = await resolveRustyScopedStoreIds(req, res);
+    const scoped = await resolveRustyPlumReportStoreScope(req, res);
     if (!scoped) return;
     if (!scoped.storeIds.includes(storeId)) {
       return res.status(403).json({
         error: "forbidden",
-        detail: `unauthorized storeId for brand ${RUSTY_BRAND_KEY}: ${storeId}`,
+        detail: `storeId is outside your active Rusty report store scope: ${storeId}`,
       });
     }
 
