@@ -12,7 +12,6 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { RestaurantInfo, HeatmapPoint } from "../types";
 
-// Custom div icons — avoids Next.js/webpack default-icon asset issue
 const restaurantIcon = L.divIcon({
   className: "",
   html: `<div style="
@@ -29,11 +28,10 @@ const restaurantIcon = L.divIcon({
 interface Props {
   restaurant: RestaurantInfo;
   heatmapPoints: HeatmapPoint[];
-  showVehicle: boolean;
   showFoot: boolean;
+  showVehicle: boolean;
 }
 
-// Auto-fit map to restaurant location
 function MapFitter({ lat, lng }: { lat: number; lng: number }) {
   const map = useMap();
   useEffect(() => {
@@ -45,81 +43,80 @@ function MapFitter({ lat, lng }: { lat: number; lng: number }) {
 const TrafficMapInner: React.FC<Props> = ({
   restaurant,
   heatmapPoints,
-  showVehicle,
   showFoot,
-}) => {
-  return (
-    <MapContainer
+  showVehicle,
+}) => (
+  <MapContainer
+    center={[restaurant.lat, restaurant.lng]}
+    zoom={15}
+    style={{ height: "100%", width: "100%", borderRadius: "0 0 8px 8px" }}
+    zoomControl
+  >
+    <TileLayer
+      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+      url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+    />
+    <MapFitter lat={restaurant.lat} lng={restaurant.lng} />
+
+    <Marker position={[restaurant.lat, restaurant.lng]} icon={restaurantIcon}>
+      <Popup>
+        <div style={{ minWidth: 180 }}>
+          <strong>{restaurant.name}</strong>
+          {restaurant.address && (
+            <>
+              <br />
+              <small>{restaurant.address}</small>
+            </>
+          )}
+        </div>
+      </Popup>
+    </Marker>
+
+    {/* 0.5-mile trade area ring */}
+    <Circle
       center={[restaurant.lat, restaurant.lng]}
-      zoom={15}
-      style={{ height: "308px", width: "100%", borderRadius: "8px" }}
-      zoomControl={true}
-    >
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-      />
-      <MapFitter lat={restaurant.lat} lng={restaurant.lng} />
+      radius={800}
+      pathOptions={{
+        color: "#6366f1",
+        fillColor: "transparent",
+        weight: 1.5,
+        dashArray: "6 4",
+        opacity: 0.45,
+      }}
+    />
 
-      {/* Restaurant marker */}
-      <Marker position={[restaurant.lat, restaurant.lng]} icon={restaurantIcon}>
-        <Popup>
-          <div style={{ minWidth: 180 }}>
-            <strong>{restaurant.name}</strong>
-            <br />
-            <small>{restaurant.address}</small>
-            <br />
-            <small>Owner: {restaurant.owner}</small>
-          </div>
-        </Popup>
-      </Marker>
+    {/* Foot traffic heatmap — only when data is available */}
+    {showFoot &&
+      heatmapPoints.map((pt, i) => (
+        <Circle
+          key={`foot-${i}`}
+          center={[pt.lat, pt.lng]}
+          radius={40 + pt.intensity * 60}
+          pathOptions={{
+            color: "transparent",
+            fillColor: "#6366f1",
+            fillOpacity: Math.min(0.55, pt.intensity * 0.45),
+          }}
+        />
+      ))}
 
-      {/* Foot traffic heatmap simulation */}
-      {showFoot &&
-        heatmapPoints.map((pt, i) => (
+    {/* Vehicle traffic overlay */}
+    {showVehicle &&
+      heatmapPoints
+        .filter((_, i) => i % 2 === 0)
+        .map((pt, i) => (
           <Circle
-            key={`foot-${i}`}
+            key={`veh-${i}`}
             center={[pt.lat, pt.lng]}
-            radius={40 + pt.intensity * 60}
+            radius={80 + pt.intensity * 120}
             pathOptions={{
               color: "transparent",
-              fillColor: "#6366f1",
-              fillOpacity: Math.min(0.55, pt.intensity * 0.45),
+              fillColor: "#f59e0b",
+              fillOpacity: Math.min(0.35, pt.intensity * 0.28),
             }}
           />
         ))}
-
-      {/* Vehicle traffic overlay — wider circles */}
-      {showVehicle &&
-        heatmapPoints
-          .filter((_, i) => i % 2 === 0)
-          .map((pt, i) => (
-            <Circle
-              key={`veh-${i}`}
-              center={[pt.lat, pt.lng]}
-              radius={80 + pt.intensity * 120}
-              pathOptions={{
-                color: "transparent",
-                fillColor: "#f59e0b",
-                fillOpacity: Math.min(0.35, pt.intensity * 0.28),
-              }}
-            />
-          ))}
-
-      {/* Trade area ring */}
-      <Circle
-        center={[restaurant.lat, restaurant.lng]}
-        radius={400}
-        pathOptions={{
-          color: "#6366f1",
-          fillColor: "transparent",
-          weight: 1.5,
-          dashArray: "6 4",
-          opacity: 0.5,
-        }}
-      />
-    </MapContainer>
-  );
-};
+  </MapContainer>
+);
 
 export default TrafficMapInner;

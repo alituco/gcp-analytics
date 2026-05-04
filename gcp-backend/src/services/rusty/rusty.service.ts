@@ -2761,3 +2761,128 @@ function computeQuartiles(
     { quartile: "Total", ...total, isHighlighted: false },
   ];
 }
+
+// ── Franchisee Dashboard ────────────────────────────────────────────────────
+
+export interface FranchiseeDashboardStore {
+  storeId: number;
+  storeName: string;
+  address: string | null;
+  /** null until lat/lng columns are added to store_site_profile */
+  lat: number | null;
+  lng: number | null;
+}
+
+export interface FranchiseeDashboardKpi {
+  label: string;
+  value: number;
+  previousValue: number;
+  changePercent: number;
+  format: "currency" | "number" | "percent";
+}
+
+export interface FranchiseeDashboardResponse {
+  asOf: string;
+  dateRange: { start: string; end: string };
+  stores: FranchiseeDashboardStore[];
+  kpis: FranchiseeDashboardKpi[];
+  dailyTrend: DailyDataPointResponse[];
+}
+
+export async function getRustyFranchiseeDashboard(input: {
+  asOf: string;
+  range: string;
+  storeIds: number[];
+}): Promise<FranchiseeDashboardResponse> {
+  const { asOf, range, storeIds } = input;
+  const { startDate, endDate } = resolveRange(asOf, range);
+  const lyStart = shiftWeeks(startDate, -52);
+  const lyEnd = shiftWeeks(endDate, -52);
+
+  // Fetch KPI aggregates and daily trend in parallel
+  const [cur, ly, trend, storeMeta] = await Promise.all([
+    queryPeriodAgg(startDate, endDate, storeIds),
+    queryPeriodAgg(lyStart, lyEnd, storeIds),
+    fetchDailyTrend(asOf, range, storeIds),
+    // Store metadata: name + address from store_site_profile
+    // lat/lng columns don't exist yet — returns null until added
+    pool.query<{
+      store_id_num: number;
+      store_name: string;
+      address: string | null;
+    }>(
+      `
+      SELECT
+        CASE
+          WHEN s.store_key ~ '^[0-9]+$'
+            THEN COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
+          ELSE NULL
+        END AS store_id_num,
+        COALESCE(NULLIF(s.display_name, ''), s.store_key) AS store_name,
+        p.address
+      FROM public.stores s
+      LEFT JOIN public.store_site_profile p ON p.store_id = s.id
+      WHERE s.brand_key = $1
+        AND s.is_active = true
+        AND (
+          $2::int[] IS NULL
+          OR (
+            s.store_key ~ '^[0-9]+$'
+            AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($2::int[])
+          )
+        )
+      ORDER BY store_id_num ASC NULLS LAST, store_name ASC
+      `,
+      [BRAND_KEY, storeIdsParam(storeIds)],
+    ),
+  ]);
+
+  const netSales = c2d(num(cur.net_sales_cents as string | number | null));
+  const lyNetSales = c2d(num(ly.net_sales_cents as string | number | null));
+  const checks = num(cur.check_count as string | number | null);
+  const lyChecks = num(ly.check_count as string | number | null);
+  const avgCheck = checks > 0 ? round2(netSales / checks) : 0;
+  const lyAvgCheck = lyChecks > 0 ? round2(lyNetSales / lyChecks) : 0;
+
+  const kpis: FranchiseeDashboardKpi[] = [
+    {
+      label: "Net Sales",
+      value: netSales,
+      previousValue: lyNetSales,
+      changePercent: pctChange(netSales, lyNetSales),
+      format: "currency",
+    },
+    {
+      label: "Transactions",
+      value: checks,
+      previousValue: lyChecks,
+      changePercent: pctChange(checks, lyChecks),
+      format: "number",
+    },
+    {
+      label: "Avg Check",
+      value: avgCheck,
+      previousValue: lyAvgCheck,
+      changePercent: pctChange(avgCheck, lyAvgCheck),
+      format: "currency",
+    },
+  ];
+
+  const stores: FranchiseeDashboardStore[] = storeMeta.rows
+    .filter((r) => r.store_id_num != null)
+    .map((r) => ({
+      storeId: r.store_id_num,
+      storeName: r.store_name,
+      address: r.address ?? null,
+      lat: null, // populate after: ALTER TABLE store_site_profile ADD COLUMN lat numeric(9,6);
+      lng: null, // populate after: ALTER TABLE store_site_profile ADD COLUMN lng numeric(9,6);
+    }));
+
+  return {
+    asOf,
+    dateRange: { start: startDate, end: endDate },
+    stores,
+    kpis,
+    dailyTrend: trend,
+  };
+}

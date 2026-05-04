@@ -28,6 +28,7 @@ import {
   getRustyWeeklyStores,
   getRustyWeeklyChannelMix,
   getRustyStoreWeeklyHistory,
+  getRustyFranchiseeDashboard,
 } from "../services/rusty/rusty.service";
 import type {
   RustyHourlyPeriod,
@@ -2378,5 +2379,44 @@ export async function runPlumManualIngestion(req: Request, res: Response) {
     console.error("[rusty/plum/manual-ingestion/post]", err);
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+/**
+ * GET /rusty/franchisee-dashboard
+ *
+ * Query params:
+ *   asOf   (YYYY-MM-DD, defaults to latest business date)
+ *   range  (1W | 1M | 3M | YTD | 1Y, default: 1M)
+ *   storeId (optional single store filter)
+ */
+export async function getFranchiseeDashboard(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+
+    const range = String(req.query.range ?? "1M");
+    const requestedStoreId = parseSingleStoreId(req.query.storeId);
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    // If a specific store is requested, verify it's within scope
+    let storeIds = scoped.storeIds;
+    if (requestedStoreId !== null) {
+      if (!storeIds.includes(requestedStoreId)) {
+        return res.status(403).json({
+          error: "forbidden",
+          detail: "requested storeId is outside your store scope",
+        });
+      }
+      storeIds = [requestedStoreId];
+    }
+
+    const data = await getRustyFranchiseeDashboard({ asOf, range, storeIds });
+    return res.json(data);
+  } catch (err) {
+    console.error("[rusty/franchisee-dashboard]", err);
+    return res.status(500).json({ error: "internal error" });
   }
 }

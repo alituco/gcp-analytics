@@ -24,6 +24,7 @@ import {
   getCateringFlow,
   getCateringValidation,
   getCateringGeocoded,
+  getFranchiseeDashboard,
   getFranchiseeScorecard,
   listFranchiseeScorecardStores,
   listStores,
@@ -91,6 +92,11 @@ rustyRoutes.get(
 );
 rustyRoutes.get("/rusty/catering/geocoded", requireAuth, getCateringGeocoded);
 rustyRoutes.get("/rusty/catering/cohorts", requireAuth, getCateringCohorts);
+rustyRoutes.get(
+  "/rusty/franchisee-dashboard",
+  requireAuth,
+  getFranchiseeDashboard,
+);
 rustyRoutes.get(
   "/rusty/franchisee-scorecard",
   requireAuth,
