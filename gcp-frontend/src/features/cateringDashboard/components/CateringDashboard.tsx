@@ -359,9 +359,9 @@ const CateringDashboard: React.FC = () => {
           >
             <i
               className="ri-store-2-line"
-              style={{ color: "#6b7280", fontSize: "0.75rem" }}
+              style={{ color: "#9ca3af", fontSize: "0.75rem" }}
             />
-            <span style={{ fontSize: "0.73rem", color: "#6b7280" }}>
+            <span style={{ fontSize: "0.73rem", color: "#9ca3af" }}>
               Rusty Taco · {validation.length} locations
             </span>
             {highRisk > 0 && (
@@ -431,7 +431,7 @@ const CateringDashboard: React.FC = () => {
           marginBottom: 20,
         }}
       >
-        <span style={{ fontSize: "0.69rem", color: "#6b7280" }}>Tags:</span>
+        <span style={{ fontSize: "0.69rem", color: "#9ca3af" }}>Tags:</span>
         <button
           onClick={() => setActiveTags([])}
           style={{
@@ -440,7 +440,7 @@ const CateringDashboard: React.FC = () => {
                 ? "rgba(99,102,241,0.15)"
                 : "rgba(255,255,255,0.03)",
             border: `1px solid ${activeTags.length === 0 ? "rgba(99,102,241,0.5)" : "rgba(255,255,255,0.07)"}`,
-            color: activeTags.length === 0 ? "#818cf8" : "#6b7280",
+            color: activeTags.length === 0 ? "#818cf8" : "#9ca3af",
             borderRadius: 20,
             padding: "2px 10px",
             fontSize: "0.69rem",
@@ -474,7 +474,7 @@ const CateringDashboard: React.FC = () => {
           );
         })}
         {activeTags.length > 0 && (
-          <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>
+          <span style={{ fontSize: "0.67rem", color: "#9ca3af" }}>
             · {filteredCustomers.length} customers
           </span>
         )}
@@ -506,7 +506,7 @@ const CateringDashboard: React.FC = () => {
               <div
                 style={{
                   fontSize: "0.63rem",
-                  color: "#6b7280",
+                  color: "#9ca3af",
                   textTransform: "uppercase",
                   letterSpacing: "0.07em",
                   marginBottom: 6,
@@ -629,7 +629,7 @@ const CateringDashboard: React.FC = () => {
                 <span
                   style={{
                     fontSize: "0.65rem",
-                    color: "#6b7280",
+                    color: "#9ca3af",
                     marginLeft: 8,
                   }}
                 >

@@ -21,7 +21,7 @@ const FEE_COLORS: Record<string, string> = {
   "External Integration Fee": "#6366f1",
   "Misc Fees": "#ec4899",
   Rewards: "#10b981",
-  "Marketplace Fees Tax": "#6b7280",
+  "Marketplace Fees Tax": "#9ca3af",
 };
 
 const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
@@ -33,7 +33,7 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
       >
         <Card.Body
           className="p-3 text-center"
-          style={{ fontSize: "0.8rem", color: "#6b7280" }}
+          style={{ fontSize: "0.8rem", color: "#9ca3af" }}
         >
           No fee data available
         </Card.Body>
@@ -44,7 +44,7 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
   const sorted = [...fees].sort((a, b) => b.total_amount - a.total_amount);
   const labels = sorted.map((f) => f.fee_type);
   const amounts = sorted.map((f) => parseFloat(f.total_amount.toFixed(2)));
-  const colors = sorted.map((f) => FEE_COLORS[f.fee_type] ?? "#6b7280");
+  const colors = sorted.map((f) => FEE_COLORS[f.fee_type] ?? "#9ca3af");
   const totalFees = amounts.reduce((s, v) => s + v, 0);
   const orderCount = sorted.reduce(
     (max, row) => Math.max(max, row.order_count),
@@ -76,7 +76,7 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
     xaxis: {
       categories: labels,
       labels: {
-        style: { colors: "#6b7280", fontSize: "10px" },
+        style: { colors: "#9ca3af", fontSize: "10px" },
         formatter: (v: string) => {
           const n = Number(v);
           return n >= 1000 ? `$${(n / 1000).toFixed(0)}K` : `$${n.toFixed(0)}`;
@@ -112,9 +112,9 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
         return `
           <div style="background:#16161c;border:1px solid rgba(255,255,255,0.08);padding:10px 14px;border-radius:8px;font-size:12px;box-shadow:0 4px 20px rgba(0,0,0,0.5)">
             <div style="color:#e8eaf0;font-weight:600;margin-bottom:6px">${fee.fee_type}</div>
-            <div style="color:#6b7280">Total: <span style="color:#e8eaf0">$${fee.total_amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span></div>
-            <div style="color:#6b7280">% of food rev: <span style="color:#fbbf24">${fee.pct_of_food.toFixed(2)}%</span></div>
-            <div style="color:#6b7280">Avg/order: <span style="color:#e8eaf0">$${fee.avg_per_order.toFixed(2)}</span></div>
+            <div style="color:#9ca3af">Total: <span style="color:#e8eaf0">$${fee.total_amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span></div>
+            <div style="color:#9ca3af">% of food rev: <span style="color:#fbbf24">${fee.pct_of_food.toFixed(2)}%</span></div>
+            <div style="color:#9ca3af">Avg/order: <span style="color:#e8eaf0">$${fee.avg_per_order.toFixed(2)}</span></div>
           </div>
         `;
       },
@@ -141,11 +141,10 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
 
   return (
     <Card
-      className="custom-card d-flex flex-column"
+      className="custom-card"
       style={{
         border: "1px solid rgba(255,255,255,0.06)",
         overflow: "hidden",
-        height: "100%",
       }}
     >
       <Card.Header>
@@ -157,22 +156,22 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
           <i className="ri-pie-chart-2-line me-2 text-danger" />
           Breakdown of EzCater Fees
         </Card.Title>
-        <div style={{ fontSize: "0.71rem", color: "#6b7280", marginTop: 3 }}>
+        <div style={{ fontSize: "0.71rem", color: "#9ca3af", marginTop: 3 }}>
           {breakdownSummary}
         </div>
       </Card.Header>
-      <Card.Body className="p-3 d-flex flex-column" style={{ flex: 1 }}>
+      <Card.Body className="p-3">
         <SpkApexcharts
           chartOptions={chartOptions}
           chartSeries={[{ name: "Fee Amount ($)", data: amounts }]}
           type="bar"
-          height={210}
+          height={240}
         />
 
         {/* ── Fee summary stats ─────────────────────────────────────────── */}
         <div
           style={{
-            marginTop: "auto",
+            marginTop: 12,
             paddingTop: 12,
             borderTop: "1px solid rgba(255,255,255,0.05)",
             display: "grid",
@@ -192,7 +191,7 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
             <div
               style={{
                 fontSize: "0.58rem",
-                color: "#6b7280",
+                color: "#9ca3af",
                 textTransform: "uppercase",
                 letterSpacing: "0.07em",
                 marginBottom: 4,
@@ -220,7 +219,7 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
             <div
               style={{
                 fontSize: "0.58rem",
-                color: "#6b7280",
+                color: "#9ca3af",
                 textTransform: "uppercase",
                 letterSpacing: "0.07em",
                 marginBottom: 4,
@@ -246,7 +245,7 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
             <div
               style={{
                 fontSize: "0.58rem",
-                color: "#6b7280",
+                color: "#9ca3af",
                 textTransform: "uppercase",
                 letterSpacing: "0.07em",
                 marginBottom: 4,

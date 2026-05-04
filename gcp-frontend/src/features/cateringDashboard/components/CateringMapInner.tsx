@@ -192,7 +192,7 @@ const CateringMapInner: React.FC<Props> = ({
 
       {/* Store markers with 3-ring delivery radius visualisation */}
       {LOCATIONS.map((loc) => {
-        const color = STATE_COLOR[loc.state] ?? "#6b7280";
+        const color = STATE_COLOR[loc.state] ?? "#9ca3af";
         const val = getVal(loc.name);
         const isSelected = selectedStore === loc.name;
         const radii = storeRadii.get(loc.name) ?? {
@@ -263,7 +263,7 @@ const CateringMapInner: React.FC<Props> = ({
                   <strong style={{ fontSize: "13px" }}>🌮 {loc.name}</strong>
                   <div
                     style={{
-                      color: "#6b7280",
+                      color: "#9ca3af",
                       marginBottom: 6,
                       fontSize: "11px",
                     }}
@@ -296,7 +296,7 @@ const CateringMapInner: React.FC<Props> = ({
                       <div
                         style={{
                           marginTop: 4,
-                          color: "#6b7280",
+                          color: "#9ca3af",
                           fontSize: "10px",
                         }}
                       >
@@ -305,7 +305,7 @@ const CateringMapInner: React.FC<Props> = ({
                       </div>
                     </>
                   ) : (
-                    <div style={{ color: "#6b7280" }}>
+                    <div style={{ color: "#9ca3af" }}>
                       No catering data loaded
                     </div>
                   )}
@@ -339,7 +339,7 @@ const CateringMapInner: React.FC<Props> = ({
               </strong>
               <div
                 style={{
-                  color: "#6b7280",
+                  color: "#9ca3af",
                   marginBottom: 4,
                   fontSize: "11px",
                 }}

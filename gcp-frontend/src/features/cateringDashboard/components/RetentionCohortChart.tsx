@@ -60,7 +60,7 @@ const RetentionCohortChart: React.FC<Props> = ({ cohorts }) => {
         </Card.Header>
         <Card.Body
           className="p-3 text-center"
-          style={{ fontSize: "0.8rem", color: "#6b7280" }}
+          style={{ fontSize: "0.8rem", color: "#9ca3af" }}
         >
           Loading cohort data…
         </Card.Body>
@@ -88,7 +88,7 @@ const RetentionCohortChart: React.FC<Props> = ({ cohorts }) => {
           Cohort Retention
         </Card.Title>
         <div className="d-flex align-items-center gap-3 mt-1">
-          <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>
+          <span style={{ fontSize: "0.67rem", color: "#9ca3af" }}>
             % of cohort still ordering · hover a cell for explanation
           </span>
           <div className="d-flex align-items-center gap-2">
@@ -101,7 +101,7 @@ const RetentionCohortChart: React.FC<Props> = ({ cohorts }) => {
               <span
                 key={item.label}
                 className="d-flex align-items-center gap-1"
-                style={{ fontSize: "0.66rem", color: "#6b7280" }}
+                style={{ fontSize: "0.66rem", color: "#9ca3af" }}
               >
                 <span
                   style={{
@@ -134,7 +134,7 @@ const RetentionCohortChart: React.FC<Props> = ({ cohorts }) => {
             <tr>
               <th
                 style={{
-                  color: "#6b7280",
+                  color: "#9ca3af",
                   fontWeight: "normal",
                   textAlign: "left",
                   paddingRight: 12,
@@ -146,7 +146,7 @@ const RetentionCohortChart: React.FC<Props> = ({ cohorts }) => {
               </th>
               <th
                 style={{
-                  color: "#6b7280",
+                  color: "#9ca3af",
                   fontWeight: "normal",
                   textAlign: "center",
                   paddingBottom: 6,
@@ -160,7 +160,7 @@ const RetentionCohortChart: React.FC<Props> = ({ cohorts }) => {
                 <th
                   key={h}
                   style={{
-                    color: "#6b7280",
+                    color: "#9ca3af",
                     fontWeight: "normal",
                     textAlign: "center",
                     paddingBottom: 6,

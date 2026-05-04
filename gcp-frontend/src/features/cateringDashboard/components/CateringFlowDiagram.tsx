@@ -181,7 +181,7 @@ const FlowNode: React.FC<NodeProps> = ({
         <div
           style={{
             fontSize: "0.61rem",
-            color: "#6b7280",
+            color: "#9ca3af",
             marginBottom: details ? 7 : 0,
           }}
         >
@@ -209,7 +209,7 @@ const FlowNode: React.FC<NodeProps> = ({
               <span
                 style={{
                   fontSize: "0.61rem",
-                  color: "#6b7280",
+                  color: "#9ca3af",
                   whiteSpace: "nowrap",
                 }}
               >
@@ -288,7 +288,7 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
               fontSize: "0.62rem",
               textTransform: "uppercase",
               letterSpacing: "0.1em",
-              color: "#6b7280",
+              color: "#9ca3af",
               fontWeight: 600,
             }}
           >
@@ -300,13 +300,13 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           </span>
         </div>
         <div style={{ display: "flex", gap: 16, alignItems: "baseline" }}>
-          <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>
+          <span style={{ fontSize: "0.67rem", color: "#9ca3af" }}>
             EzCater take:{" "}
             <span style={{ color: "#f87171", fontWeight: 600 }}>
               −{fmt(ezcaterTake)} ({pct(ezcaterTake, flow.ezcater_food_total)})
             </span>
           </span>
-          <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>
+          <span style={{ fontSize: "0.67rem", color: "#9ca3af" }}>
             {syncedPct}% OLO sync
           </span>
         </div>
@@ -384,7 +384,7 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
             >
               {fmt(flow.ezcater_food_total)}
             </div>
-            <div style={{ fontSize: "0.6rem", color: "#6b7280" }}>
+            <div style={{ fontSize: "0.6rem", color: "#9ca3af" }}>
               {flow.ezcater_order_count} orders
             </div>
           </div>
@@ -438,7 +438,7 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
             >
               {fmt(flow.website_total)}
             </div>
-            <div style={{ fontSize: "0.6rem", color: "#6b7280" }}>
+            <div style={{ fontSize: "0.6rem", color: "#9ca3af" }}>
               {flow.website_order_count} orders
             </div>
           </div>
