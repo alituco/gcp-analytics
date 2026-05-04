@@ -9,6 +9,7 @@ export type Store = {
   franchisee_name?: string | null;
   is_active: boolean;
   comp?: boolean;
+  tags?: string[];
 };
 
 function buildBrandQuery(brandKeys: string | string[]) {

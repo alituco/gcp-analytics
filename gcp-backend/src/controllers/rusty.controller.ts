@@ -29,6 +29,7 @@ import {
   getRustyWeeklyChannelMix,
   getRustyStoreWeeklyHistory,
   getRustyFranchiseeDashboard,
+  getRustyFranchiseeTraffic,
 } from "../services/rusty/rusty.service";
 import type {
   RustyHourlyPeriod,
@@ -2417,6 +2418,45 @@ export async function getFranchiseeDashboard(req: Request, res: Response) {
     return res.json(data);
   } catch (err) {
     console.error("[rusty/franchisee-dashboard]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/franchisee-traffic
+ *
+ * Returns INRIX vehicle traffic tiles for a single store so the frontend
+ * can render the heatmap and switch between time periods without an extra
+ * round-trip.
+ *
+ * Query params:
+ *   storeId  (required — numeric store key)
+ */
+export async function getFranchiseeTraffic(req: Request, res: Response) {
+  try {
+    const requestedStoreId = parseSingleStoreId(req.query.storeId);
+    if (requestedStoreId === null) {
+      return res
+        .status(400)
+        .json({ error: "bad request", detail: "storeId is required" });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    if (!scoped.storeIds.includes(requestedStoreId)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: "requested storeId is outside your store scope",
+      });
+    }
+
+    const tiles = await getRustyFranchiseeTraffic({
+      storeId: requestedStoreId,
+    });
+    return res.json({ storeId: requestedStoreId, tiles });
+  } catch (err) {
+    console.error("[rusty/franchisee-traffic]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }

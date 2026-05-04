@@ -1625,6 +1625,7 @@ type WeeklyStoreAggRow = {
   storeName: string;
   franchiseeName: string | null;
   isComp: boolean;
+  tags: string[];
   curNetSalesCents: number;
   yesterdayNetSalesCents: number;
   curCheckCount: number;
@@ -2000,6 +2001,7 @@ SELECT
   ) AS store_name,
   f.name AS franchisee_name,
   s.comp AS is_comp,
+  COALESCE(p.tags, ARRAY[]::text[]) AS tags,
   COALESCE(
     SUM(d.net_sales_cents) FILTER (WHERE d.business_date BETWEEN $2::date AND $3::date),
     0
@@ -2027,6 +2029,8 @@ SELECT
 FROM public.stores s
 LEFT JOIN public.franchisees f
   ON f.id = s.owner_franchisee_id
+LEFT JOIN public.store_site_profile p
+  ON p.store_id = s.id
 LEFT JOIN serving.fact_store_day d
   ON d.store_id = s.id
  AND d.brand_key = $1
@@ -2040,7 +2044,7 @@ WHERE s.brand_key = $1
       AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($6::int[])
     )
   )
-GROUP BY 1, 2, 3, 4, s.store_key
+GROUP BY 1, 2, 3, 4, p.tags, s.store_key
 ORDER BY
   CASE
     WHEN s.store_key ~ '^[0-9]+$'
@@ -2082,6 +2086,11 @@ async function queryWeeklyStoreAgg(input: {
           ? franchiseeRaw.trim()
           : null;
 
+      const tagsRaw = row.tags;
+      const tags = Array.isArray(tagsRaw)
+        ? (tagsRaw as string[]).filter((t) => typeof t === "string" && t)
+        : [];
+
       return {
         storeId: normalizedText(row.store_id as string | number | null, "0"),
         storeName: normalizedText(
@@ -2090,6 +2099,7 @@ async function queryWeeklyStoreAgg(input: {
         ),
         franchiseeName,
         isComp,
+        tags,
         curNetSalesCents: num(
           row.cur_net_sales_cents as string | number | null,
         ),
@@ -2136,7 +2146,7 @@ function mapWeeklyStoreAggToDto(
     yesterdayTraffic: row.yesterdayCheckCount,
     trafficChangePercent: pctChange(row.curCheckCount, row.lyCheckCount),
     isComp: row.isComp,
-    tags: [],
+    tags: row.tags,
     weeklyHistory: [],
   };
 }
@@ -2781,12 +2791,36 @@ export interface FranchiseeDashboardKpi {
   format: "currency" | "number" | "percent";
 }
 
+export interface ZuestimateSummary {
+  storeId: number;
+  storeName: string;
+  predictedAuv: number;
+  actualAuv: number | null;
+  confidenceLow: number | null;
+  confidenceHigh: number | null;
+  /** (actual - predicted) / predicted * 100, null when actualAuv is null */
+  variancePct: number | null;
+  dataAsOf: string;
+}
+
+export interface TrafficTile {
+  lat: number;
+  lng: number;
+  avg_weekday: number | null;
+  avg_weekend: number | null;
+  early_morning: number | null;
+  morning: number | null;
+  midday: number | null;
+  afternoon: number | null;
+}
+
 export interface FranchiseeDashboardResponse {
   asOf: string;
   dateRange: { start: string; end: string };
   stores: FranchiseeDashboardStore[];
   kpis: FranchiseeDashboardKpi[];
   dailyTrend: DailyDataPointResponse[];
+  zeustimate: ZuestimateSummary[];
 }
 
 export async function getRustyFranchiseeDashboard(input: {
@@ -2799,17 +2833,18 @@ export async function getRustyFranchiseeDashboard(input: {
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
 
-  // Fetch KPI aggregates and daily trend in parallel
-  const [cur, ly, trend, storeMeta] = await Promise.all([
+  // Fetch KPI aggregates, daily trend, store metadata, and zeustimate in parallel
+  const [cur, ly, trend, storeMeta, zeusRows] = await Promise.all([
     queryPeriodAgg(startDate, endDate, storeIds),
     queryPeriodAgg(lyStart, lyEnd, storeIds),
     fetchDailyTrend(asOf, range, storeIds),
-    // Store metadata: name + address from store_site_profile
-    // lat/lng columns don't exist yet — returns null until added
+    // Store metadata: name + address + lat/lng from store_site_profile
     pool.query<{
       store_id_num: number;
       store_name: string;
       address: string | null;
+      lat: string | null;
+      lng: string | null;
     }>(
       `
       SELECT
@@ -2819,7 +2854,9 @@ export async function getRustyFranchiseeDashboard(input: {
           ELSE NULL
         END AS store_id_num,
         COALESCE(NULLIF(s.display_name, ''), s.store_key) AS store_name,
-        p.address
+        p.address,
+        p.lat::text  AS lat,
+        p.lng::text  AS lng
       FROM public.stores s
       LEFT JOIN public.store_site_profile p ON p.store_id = s.id
       WHERE s.brand_key = $1
@@ -2835,6 +2872,58 @@ export async function getRustyFranchiseeDashboard(input: {
       `,
       [BRAND_KEY, storeIdsParam(storeIds)],
     ),
+    // Zeustimate — gracefully returns [] when table doesn't exist yet
+    pool
+      .query<{
+        store_id_num: number;
+        store_name: string;
+        predicted_auv: string;
+        actual_auv: string | null;
+        confidence_low: string | null;
+        confidence_high: string | null;
+        data_as_of: string;
+      }>(
+        `
+        SELECT
+          CASE
+            WHEN s.store_key ~ '^[0-9]+$'
+              THEN COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
+            ELSE NULL
+          END AS store_id_num,
+          COALESCE(NULLIF(s.display_name, ''), s.store_key) AS store_name,
+          z.predicted_auv::text,
+          z.actual_auv::text,
+          z.confidence_low::text,
+          z.confidence_high::text,
+          z.data_as_of::text
+        FROM public.store_zeustimate z
+        JOIN public.stores s ON s.id = z.store_id
+        WHERE s.brand_key = $1
+          AND (
+            $2::int[] IS NULL
+            OR (
+              s.store_key ~ '^[0-9]+$'
+              AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($2::int[])
+            )
+          )
+        ORDER BY
+          -- most recent snapshot per store
+          z.data_as_of DESC,
+          store_id_num ASC NULLS LAST
+        `,
+        [BRAND_KEY, storeIdsParam(storeIds)],
+      )
+      .catch(() => ({
+        rows: [] as {
+          store_id_num: number;
+          store_name: string;
+          predicted_auv: string;
+          actual_auv: string | null;
+          confidence_low: string | null;
+          confidence_high: string | null;
+          data_as_of: string;
+        }[],
+      })),
   ]);
 
   const netSales = c2d(num(cur.net_sales_cents as string | number | null));
@@ -2874,9 +2963,36 @@ export async function getRustyFranchiseeDashboard(input: {
       storeId: r.store_id_num,
       storeName: r.store_name,
       address: r.address ?? null,
-      lat: null, // populate after: ALTER TABLE store_site_profile ADD COLUMN lat numeric(9,6);
-      lng: null, // populate after: ALTER TABLE store_site_profile ADD COLUMN lng numeric(9,6);
+      lat: nullableNum(r.lat),
+      lng: nullableNum(r.lng),
     }));
+
+  // Deduplicate zeustimate — keep the most recent snapshot per store
+  const seenZeus = new Set<number>();
+  const zeustimate: ZuestimateSummary[] = zeusRows.rows
+    .filter((r) => {
+      if (r.store_id_num == null || seenZeus.has(r.store_id_num)) return false;
+      seenZeus.add(r.store_id_num);
+      return true;
+    })
+    .map((r) => {
+      const predicted = num(r.predicted_auv);
+      const actual = nullableNum(r.actual_auv);
+      const variancePct =
+        actual != null && predicted > 0
+          ? round2(((actual - predicted) / predicted) * 100)
+          : null;
+      return {
+        storeId: r.store_id_num,
+        storeName: r.store_name,
+        predictedAuv: predicted,
+        actualAuv: actual,
+        confidenceLow: nullableNum(r.confidence_low),
+        confidenceHigh: nullableNum(r.confidence_high),
+        variancePct,
+        dataAsOf: r.data_as_of,
+      };
+    });
 
   return {
     asOf,
@@ -2884,5 +3000,85 @@ export async function getRustyFranchiseeDashboard(input: {
     stores,
     kpis,
     dailyTrend: trend,
+    zeustimate,
   };
+}
+
+// ── Franchisee Traffic ────────────────────────────────────────────────────────
+
+/**
+ * Returns INRIX vehicle traffic heatmap tiles for a single store.
+ * Returns [] when the table doesn't exist yet (pre-data-load).
+ *
+ * Raw vehicle counts are returned for all 6 periods so the frontend can
+ * normalize per-period intensity client-side (avoids a round-trip per period).
+ */
+export async function getRustyFranchiseeTraffic(input: {
+  storeId: number;
+}): Promise<TrafficTile[]> {
+  const { storeId } = input;
+
+  const result = await pool
+    .query<{
+      lat: string;
+      lng: string;
+      avg_weekday: string | null;
+      avg_weekend: string | null;
+      early_morning: string | null;
+      morning: string | null;
+      midday: string | null;
+      afternoon: string | null;
+    }>(
+      `
+      SELECT
+        h.lat::text,
+        h.lng::text,
+        h.avg_weekday::text,
+        h.avg_weekend::text,
+        h.early_morning::text,
+        h.morning::text,
+        h.midday::text,
+        h.afternoon::text
+      FROM public.store_traffic_heatmap h
+      JOIN public.stores s ON s.id = h.store_id
+      WHERE s.brand_key = $1
+        AND s.store_key ~ '^[0-9]+$'
+        AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = $2
+      ORDER BY h.data_as_of DESC, h.id ASC
+      `,
+      [BRAND_KEY, storeId],
+    )
+    .catch(() => ({
+      rows: [] as {
+        lat: string;
+        lng: string;
+        avg_weekday: string | null;
+        avg_weekend: string | null;
+        early_morning: string | null;
+        morning: string | null;
+        midday: string | null;
+        afternoon: string | null;
+      }[],
+    }));
+
+  // Deduplicate: keep the most recent snapshot only (ORDER BY data_as_of DESC above)
+  // A tile is identified by (lat, lng) — only the first occurrence after the sort is kept.
+  const seen = new Set<string>();
+  return result.rows
+    .filter((r) => {
+      const key = `${r.lat},${r.lng}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map((r) => ({
+      lat: parseFloat(r.lat),
+      lng: parseFloat(r.lng),
+      avg_weekday: nullableNum(r.avg_weekday),
+      avg_weekend: nullableNum(r.avg_weekend),
+      early_morning: nullableNum(r.early_morning),
+      morning: nullableNum(r.morning),
+      midday: nullableNum(r.midday),
+      afternoon: nullableNum(r.afternoon),
+    }));
 }

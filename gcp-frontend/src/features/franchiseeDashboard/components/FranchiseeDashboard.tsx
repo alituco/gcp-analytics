@@ -1,8 +1,9 @@
-import React, { Fragment, useEffect, useMemo, useState } from "react";
+import React, { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Badge, Card, Col, Form, Row, Spinner } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
 import AlertsPanel from "./AlertsPanel";
+import ZuestimatePanelComponent from "./ZuestimatePanelComponent";
 import { apiGet } from "@/src/lib/api/client";
 import type { AlertItem, HeatmapPoint } from "../types";
 
@@ -37,6 +38,22 @@ const TrafficMap = dynamic(() => import("./TrafficMapInner"), {
 
 // ── API types ─────────────────────────────────────────────────────────────────
 type TimeRange = "1W" | "1M" | "3M" | "YTD" | "1Y";
+type TrafficPeriod =
+  | "avg_weekday"
+  | "avg_weekend"
+  | "early_morning"
+  | "morning"
+  | "midday"
+  | "afternoon";
+
+const TRAFFIC_PERIOD_LABELS: Record<TrafficPeriod, string> = {
+  avg_weekday: "Avg Weekday",
+  avg_weekend: "Avg Weekend",
+  early_morning: "Early Morning (5–8am)",
+  morning: "Morning (8–11am)",
+  midday: "Midday (11am–2pm)",
+  afternoon: "Afternoon (2–5pm)",
+};
 
 interface DashboardStore {
   storeId: number;
@@ -60,12 +77,40 @@ interface DailyPoint {
   traffic: number;
 }
 
+export interface ZuestimateSummary {
+  storeId: number;
+  storeName: string;
+  predictedAuv: number;
+  actualAuv: number | null;
+  confidenceLow: number | null;
+  confidenceHigh: number | null;
+  variancePct: number | null;
+  dataAsOf: string;
+}
+
 interface DashboardResponse {
   asOf: string;
   dateRange: { start: string; end: string };
   stores: DashboardStore[];
   kpis: DashboardKpi[];
   dailyTrend: DailyPoint[];
+  zeustimate: ZuestimateSummary[];
+}
+
+interface TrafficTile {
+  lat: number;
+  lng: number;
+  avg_weekday: number | null;
+  avg_weekend: number | null;
+  early_morning: number | null;
+  morning: number | null;
+  midday: number | null;
+  afternoon: number | null;
+}
+
+interface TrafficResponse {
+  storeId: number;
+  tiles: TrafficTile[];
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -83,28 +128,231 @@ function fmtValue(value: number, format: DashboardKpi["format"]): string {
   return value.toLocaleString();
 }
 
+/**
+ * Normalize raw tile counts per selected period to 0–1 intensity.
+ * Done client-side so switching periods needs no API round-trip.
+ */
+function tilesToHeatmap(
+  tiles: TrafficTile[],
+  period: TrafficPeriod,
+): HeatmapPoint[] {
+  if (tiles.length === 0) return [];
+  const vals = tiles.map((t) => t[period] ?? 0);
+  const max = Math.max(...vals);
+  if (max === 0) return [];
+  return tiles
+    .filter((_, i) => vals[i] > 0)
+    .map((t, i) => ({
+      lat: t.lat,
+      lng: t.lng,
+      intensity: vals[i] / max,
+    }));
+}
+
+// ── KPI alert thresholds ──────────────────────────────────────────────────────
+function buildKpiAlerts(kpis: DashboardKpi[], storeName: string): AlertItem[] {
+  const alerts: AlertItem[] = [];
+  const now = new Date().toISOString().slice(0, 10);
+
+  for (const kpi of kpis) {
+    const { label, value, changePercent } = kpi;
+
+    if (label === "Net Sales") {
+      if (changePercent <= -20) {
+        alerts.push({
+          id: `kpi-sales-danger`,
+          severity: "danger",
+          title: "Revenue Alert",
+          message: `${storeName} net sales are down ${Math.abs(changePercent).toFixed(1)}% vs prior year. Immediate attention recommended.`,
+          metric: "Net Sales YoY",
+          current: changePercent,
+          threshold: -20,
+          timestamp: now,
+        });
+      } else if (changePercent <= -10) {
+        alerts.push({
+          id: `kpi-sales-warn`,
+          severity: "warning",
+          title: "Revenue Declining",
+          message: `${storeName} net sales are down ${Math.abs(changePercent).toFixed(1)}% vs prior year. Monitor closely.`,
+          metric: "Net Sales YoY",
+          current: changePercent,
+          threshold: -10,
+          timestamp: now,
+        });
+      } else if (changePercent >= 20) {
+        alerts.push({
+          id: `kpi-sales-success`,
+          severity: "success",
+          title: "Strong Revenue Growth",
+          message: `${storeName} net sales are up ${changePercent.toFixed(1)}% vs prior year. Great momentum.`,
+          metric: "Net Sales YoY",
+          current: changePercent,
+          threshold: 20,
+          timestamp: now,
+        });
+      }
+    }
+
+    if (label === "Avg Check") {
+      if (value < 10) {
+        alerts.push({
+          id: `kpi-check-danger`,
+          severity: "danger",
+          title: "Low Average Check",
+          message: `${storeName} average check ($${value.toFixed(2)}) is below the $10 floor. Check for discounting or product mix issues.`,
+          metric: "Avg Check",
+          current: value,
+          threshold: 10,
+          timestamp: now,
+        });
+      } else if (value < 13) {
+        alerts.push({
+          id: `kpi-check-warn`,
+          severity: "warning",
+          title: "Below-Target Check Size",
+          message: `${storeName} average check ($${value.toFixed(2)}) is below the $13 target. Consider upsell opportunities.`,
+          metric: "Avg Check",
+          current: value,
+          threshold: 13,
+          timestamp: now,
+        });
+      } else if (value >= 17) {
+        alerts.push({
+          id: `kpi-check-success`,
+          severity: "info",
+          title: "Strong Check Average",
+          message: `${storeName} average check ($${value.toFixed(2)}) is exceeding the $17 benchmark. Upsell execution is working.`,
+          metric: "Avg Check",
+          current: value,
+          threshold: 17,
+          timestamp: now,
+        });
+      }
+    }
+
+    if (label === "Transactions") {
+      if (changePercent <= -25) {
+        alerts.push({
+          id: `kpi-txn-danger`,
+          severity: "danger",
+          title: "Traffic Drop",
+          message: `${storeName} transactions are down ${Math.abs(changePercent).toFixed(1)}% vs prior year. Significant guest loss — investigate marketing and ops.`,
+          metric: "Transactions YoY",
+          current: changePercent,
+          threshold: -25,
+          timestamp: now,
+        });
+      } else if (changePercent <= -12) {
+        alerts.push({
+          id: `kpi-txn-warn`,
+          severity: "warning",
+          title: "Guest Traffic Declining",
+          message: `${storeName} transactions are down ${Math.abs(changePercent).toFixed(1)}% vs prior year.`,
+          metric: "Transactions YoY",
+          current: changePercent,
+          threshold: -12,
+          timestamp: now,
+        });
+      } else if (changePercent >= 15) {
+        alerts.push({
+          id: `kpi-txn-info`,
+          severity: "info",
+          title: "Guest Traffic Up",
+          message: `${storeName} transactions are up ${changePercent.toFixed(1)}% vs prior year. Sustained guest growth.`,
+          metric: "Transactions YoY",
+          current: changePercent,
+          threshold: 15,
+          timestamp: now,
+        });
+      }
+    }
+  }
+
+  return alerts;
+}
+
+// ── Zeustimate alerts ─────────────────────────────────────────────────────────
+function buildZeusAlerts(zeustimate: ZuestimateSummary[]): AlertItem[] {
+  return zeustimate
+    .filter((z) => z.variancePct != null)
+    .map((z): AlertItem | null => {
+      const v = z.variancePct!;
+      const abs = Math.abs(v).toFixed(1);
+      const direction = v >= 0 ? "above" : "below";
+      let severity: AlertItem["severity"];
+      let title: string;
+
+      if (v > 20) {
+        severity = "success";
+        title = "Strong Outperformance";
+      } else if (v >= 10) {
+        severity = "info";
+        title = "Tracking Ahead of Forecast";
+      } else if (v >= -10) {
+        return null;
+      } else if (v >= -20) {
+        severity = "warning";
+        title = "Tracking Below Forecast";
+      } else {
+        severity = "danger";
+        title = "Significant Underperformance";
+      }
+
+      return {
+        id: `zeus-${z.storeId}`,
+        severity,
+        title,
+        message: `${z.storeName} AUV is ${abs}% ${direction} SiteZeus prediction. Predicted: $${(z.predictedAuv / 1000).toFixed(0)}K${z.actualAuv != null ? ` · Actual: $${(z.actualAuv / 1000).toFixed(0)}K` : ""}.`,
+        metric: "AUV Variance",
+        current: v,
+        threshold: v >= 0 ? 10 : -10,
+        timestamp: z.dataAsOf,
+      };
+    })
+    .filter((a): a is AlertItem => a !== null);
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 const FranchiseeDashboard: React.FC = () => {
   const [timeRange, setTimeRange] = useState<TimeRange>("1M");
   const [selectedStoreId, setSelectedStoreId] = useState<number | null>(null);
+  const [trafficPeriod, setTrafficPeriod] =
+    useState<TrafficPeriod>("avg_weekday");
+
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Empty until traffic data is uploaded
-  const heatmapPoints: HeatmapPoint[] = [];
-  const alerts: AlertItem[] = [];
+  // storeList is set exactly once (on first successful load) so the dropdown
+  // always shows all stores even when a storeId filter is applied to the KPI fetch.
+  const [storeList, setStoreList] = useState<DashboardStore[]>([]);
+  const storeListInitialized = useRef(false);
 
+  const [trafficTiles, setTrafficTiles] = useState<TrafficTile[]>([]);
+  const [trafficLoading, setTrafficLoading] = useState(false);
+
+  // ── Dashboard fetch ────────────────────────────────────────────────────────
   useEffect(() => {
     setLoading(true);
     setError(null);
     const qs = new URLSearchParams({
       asOf: today(),
       range: timeRange,
+      // Always send storeId once initialized; first load has no filter so we
+      // get the full store list back to populate the dropdown.
       ...(selectedStoreId != null ? { storeId: String(selectedStoreId) } : {}),
     });
     apiGet<DashboardResponse>(`/api/rusty/franchisee-dashboard?${qs}`)
-      .then(setData)
+      .then((d) => {
+        setData(d);
+        // First successful load: lock in the full store list and pick first store
+        if (!storeListInitialized.current && d.stores.length > 0) {
+          storeListInitialized.current = true;
+          setStoreList(d.stores);
+          setSelectedStoreId(d.stores[0].storeId);
+        }
+      })
       .catch((e: unknown) => {
         console.error("[FranchiseeDashboard]", e);
         setError("Failed to load dashboard data.");
@@ -112,15 +360,29 @@ const FranchiseeDashboard: React.FC = () => {
       .finally(() => setLoading(false));
   }, [timeRange, selectedStoreId]);
 
+  // ── Traffic fetch — re-runs when the selected store changes ───────────────
+  useEffect(() => {
+    const storeId = selectedStoreId;
+    if (storeId == null) {
+      setTrafficTiles([]);
+      return;
+    }
+    setTrafficLoading(true);
+    apiGet<TrafficResponse>(`/api/rusty/franchisee-traffic?storeId=${storeId}`)
+      .then((r) => setTrafficTiles(r.tiles))
+      .catch(() => setTrafficTiles([]))
+      .finally(() => setTrafficLoading(false));
+  }, [selectedStoreId]);
+
+  // ── Derived store info ────────────────────────────────────────────────────
   const selectedStore = useMemo(
     () =>
-      data?.stores.find((s) => s.storeId === selectedStoreId) ??
-      data?.stores[0] ??
+      storeList.find((s) => s.storeId === selectedStoreId) ??
+      storeList[0] ??
       null,
-    [data, selectedStoreId],
+    [storeList, selectedStoreId],
   );
 
-  // Default Dallas coords until lat/lng is populated in store_site_profile
   const DEFAULT_LAT = 32.8278;
   const DEFAULT_LNG = -96.8289;
   const storeLat = selectedStore?.lat ?? DEFAULT_LAT;
@@ -140,7 +402,32 @@ const FranchiseeDashboard: React.FC = () => {
     [selectedStore, storeLat, storeLng],
   );
 
-  // Daily trend chart config
+  // ── Heatmap — client-side normalized per selected period ─────────────────
+  const heatmapPoints = useMemo(
+    () => tilesToHeatmap(trafficTiles, trafficPeriod),
+    [trafficTiles, trafficPeriod],
+  );
+  const hasTraffic = trafficTiles.length > 0;
+
+  // ── Alerts: KPI thresholds + Zeustimate ──────────────────────────────────
+  const alerts = useMemo<AlertItem[]>(() => {
+    const name = selectedStore?.storeName ?? "This store";
+    const kpiAlerts = data?.kpis ? buildKpiAlerts(data.kpis, name) : [];
+    const zeusAlerts = data?.zeustimate ? buildZeusAlerts(data.zeustimate) : [];
+
+    // Severity order: danger → warning → info → success
+    const order: Record<AlertItem["severity"], number> = {
+      danger: 0,
+      warning: 1,
+      info: 2,
+      success: 3,
+    };
+    return [...kpiAlerts, ...zeusAlerts].sort(
+      (a, b) => order[a.severity] - order[b.severity],
+    );
+  }, [data?.kpis, data?.zeustimate, selectedStore]);
+
+  // ── Daily trend chart ─────────────────────────────────────────────────────
   const trendDates = data?.dailyTrend.map((d) => d.date.slice(5)) ?? [];
   const trendSales = data?.dailyTrend.map((d) => Math.round(d.sales)) ?? [];
 
@@ -204,7 +491,7 @@ const FranchiseeDashboard: React.FC = () => {
     <Fragment>
       <Seo title="Franchisee Dashboard" />
 
-      {/* ── Header ─────────────────────────────────────────────────────────── */}
+      {/* ── Header ────────────────────────────────────────────────────────── */}
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
         <div>
           <h5 className="mb-0 fw-semibold" style={{ color: "#cdd5e0" }}>
@@ -231,32 +518,33 @@ const FranchiseeDashboard: React.FC = () => {
         </div>
 
         <div className="d-flex flex-wrap gap-2 align-items-center">
-          {/* Store selector */}
-          <Form.Select
-            size="sm"
-            value={selectedStoreId ?? ""}
-            onChange={(e) =>
-              setSelectedStoreId(e.target.value ? Number(e.target.value) : null)
-            }
-            style={{
-              background: "#1e1e22",
-              border: "1px solid rgba(255,255,255,0.08)",
-              color: "#cdd5e0",
-              fontSize: "0.8rem",
-              width: "auto",
-              minWidth: 160,
-              maxWidth: 240,
-            }}
-          >
-            {(data?.stores ?? []).length > 1 && (
-              <option value="">All Stores</option>
-            )}
-            {(data?.stores ?? []).map((s) => (
-              <option key={s.storeId} value={s.storeId}>
-                {s.storeName}
-              </option>
-            ))}
-          </Form.Select>
+          {/* Store selector — always shows the full list captured on first load */}
+          {storeList.length > 0 && (
+            <Form.Select
+              size="sm"
+              value={selectedStoreId ?? ""}
+              onChange={(e) =>
+                setSelectedStoreId(
+                  e.target.value ? Number(e.target.value) : null,
+                )
+              }
+              style={{
+                background: "#1e1e22",
+                border: "1px solid rgba(255,255,255,0.08)",
+                color: "#cdd5e0",
+                fontSize: "0.8rem",
+                width: "auto",
+                minWidth: 160,
+                maxWidth: 240,
+              }}
+            >
+              {storeList.map((s) => (
+                <option key={s.storeId} value={s.storeId}>
+                  {s.storeName}
+                </option>
+              ))}
+            </Form.Select>
+          )}
 
           {/* Time range */}
           <Form.Select
@@ -280,7 +568,7 @@ const FranchiseeDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* ── Error state ─────────────────────────────────────────────────────── */}
+      {/* ── Error state ───────────────────────────────────────────────────── */}
       {error && (
         <div
           className="rounded-3 p-3 mb-4"
@@ -296,7 +584,7 @@ const FranchiseeDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* ── KPI Cards ───────────────────────────────────────────────────────── */}
+      {/* ── KPI Cards ─────────────────────────────────────────────────────── */}
       <Row className="g-3 mb-4">
         {loading ? (
           <Col xs={12} className="text-center py-4">
@@ -360,7 +648,7 @@ const FranchiseeDashboard: React.FC = () => {
         )}
       </Row>
 
-      {/* ── Map + Daily Trend ───────────────────────────────────────────────── */}
+      {/* ── Map + Daily Trend ─────────────────────────────────────────────── */}
       <Row className="g-3 mb-4">
         <Col xs={12} lg={5}>
           <Card className="custom-card h-100">
@@ -368,31 +656,85 @@ const FranchiseeDashboard: React.FC = () => {
               <Card.Title as="h6" className="mb-0 fw-semibold">
                 <i className="ri-map-2-line me-2 text-primary" />
                 Store Location
+                {hasTraffic && (
+                  <span
+                    className="ms-2"
+                    style={{
+                      fontSize: "0.68rem",
+                      color: "#f59e0b",
+                      fontWeight: 400,
+                    }}
+                  >
+                    · INRIX Vehicle Traffic
+                  </span>
+                )}
               </Card.Title>
-              {!hasCoords && (
-                <span
+
+              {hasTraffic ? (
+                <Form.Select
+                  size="sm"
+                  value={trafficPeriod}
+                  onChange={(e) =>
+                    setTrafficPeriod(e.target.value as TrafficPeriod)
+                  }
                   style={{
-                    fontSize: "0.68rem",
-                    color: "#e5e7eb",
-                    background: "rgba(255,255,255,0.04)",
-                    padding: "2px 8px",
-                    borderRadius: 4,
+                    background: "#1e1e22",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    color: "#cdd5e0",
+                    fontSize: "0.72rem",
+                    width: "auto",
+                    minWidth: 160,
                   }}
                 >
-                  No coords yet
-                </span>
+                  {(
+                    Object.entries(TRAFFIC_PERIOD_LABELS) as [
+                      TrafficPeriod,
+                      string,
+                    ][]
+                  ).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </Form.Select>
+              ) : (
+                !hasCoords && (
+                  <span
+                    style={{
+                      fontSize: "0.68rem",
+                      color: "#e5e7eb",
+                      background: "rgba(255,255,255,0.04)",
+                      padding: "2px 8px",
+                      borderRadius: 4,
+                    }}
+                  >
+                    No coords yet
+                  </span>
+                )
               )}
             </Card.Header>
             <Card.Body
               className="p-0"
               style={{ height: 340, position: "relative" }}
             >
+              {trafficLoading && hasCoords && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: 8,
+                    right: 8,
+                    zIndex: 1000,
+                  }}
+                >
+                  <Spinner animation="border" size="sm" variant="secondary" />
+                </div>
+              )}
               {hasCoords ? (
                 <TrafficMap
                   restaurant={restaurant}
                   heatmapPoints={heatmapPoints}
                   showFoot={false}
-                  showVehicle={false}
+                  showVehicle={hasTraffic}
                 />
               ) : (
                 <div
@@ -456,7 +798,16 @@ const FranchiseeDashboard: React.FC = () => {
         </Col>
       </Row>
 
-      {/* ── Alerts ──────────────────────────────────────────────────────────── */}
+      {/* ── Zeustimate Panel ──────────────────────────────────────────────── */}
+      {(data?.zeustimate?.length ?? 0) > 0 && (
+        <Row className="g-3 mb-4">
+          <Col xs={12}>
+            <ZuestimatePanelComponent zeustimate={data!.zeustimate} />
+          </Col>
+        </Row>
+      )}
+
+      {/* ── Alerts & Insights ─────────────────────────────────────────────── */}
       <Row className="g-3 mb-4">
         <Col xs={12}>
           <AlertsPanel alerts={alerts} />
