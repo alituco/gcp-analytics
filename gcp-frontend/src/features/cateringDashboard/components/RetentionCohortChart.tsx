@@ -42,6 +42,32 @@ function buildTooltip(state: TooltipState): string {
 const RetentionCohortChart: React.FC<Props> = ({ cohorts }) => {
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
 
+  if (cohorts.length === 0) {
+    return (
+      <Card
+        className="custom-card"
+        style={{ border: "1px solid rgba(255,255,255,0.06)" }}
+      >
+        <Card.Header>
+          <Card.Title
+            as="h6"
+            className="mb-0 fw-semibold"
+            style={{ color: "#e8eaf0" }}
+          >
+            <i className="ri-heatmap-line me-2 text-warning" />
+            Cohort Retention
+          </Card.Title>
+        </Card.Header>
+        <Card.Body
+          className="p-3 text-center"
+          style={{ fontSize: "0.8rem", color: "#6b7280" }}
+        >
+          Loading cohort data…
+        </Card.Body>
+      </Card>
+    );
+  }
+
   const maxMonths = Math.max(...cohorts.map((c) => c.retention.length));
   const monthHeaders = Array.from({ length: maxMonths }, (_, i) =>
     i === 0 ? "M0" : `M+${i}`,
@@ -100,6 +126,7 @@ const RetentionCohortChart: React.FC<Props> = ({ cohorts }) => {
             fontSize: "0.72rem",
             borderCollapse: "separate",
             borderSpacing: "3px",
+            minWidth: 620,
             width: "100%",
           }}
         >

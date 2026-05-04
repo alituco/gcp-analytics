@@ -35,6 +35,7 @@ import type {
 } from "../services/rusty/rusty.service";
 import {
   DEFAULT_RUSTY_CATERING_AS_OF,
+  getRustyCateringCohorts,
   getRustyCateringCustomers,
   getRustyCateringFees,
   getRustyCateringFlow,
@@ -1191,13 +1192,41 @@ export async function getCateringGeocoded(req: Request, res: Response) {
     const scoped = await resolveRustyScopedStoreIds(req, res);
     if (!scoped) return;
 
+    const timeRange = parseCateringTimeRange(req.query.timeRange) ?? "3M";
     const deliveries = await getRustyCateringGeocoded({
       storeIds: scoped.storeIds,
       asOf,
+      timeRange,
     });
     return res.json({ asOf, deliveries });
   } catch (err) {
     console.error("[rusty/catering/geocoded]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/catering/cohorts
+ *
+ * Returns 12-month rolling cohort retention from catering_customers.
+ */
+export async function getCateringCohorts(req: Request, res: Response) {
+  try {
+    const asOf = parseCateringAsOf(req.query.asOf);
+    if (!asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    const cohorts = await getRustyCateringCohorts({ asOf });
+    return res.json({ asOf, cohorts });
+  } catch (err) {
+    console.error("[rusty/catering/cohorts]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }

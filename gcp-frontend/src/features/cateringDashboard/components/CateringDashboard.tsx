@@ -10,16 +10,17 @@ import CateringFeeBreakdown from "./CateringFeeBreakdown";
 import CateringValidationPanel from "./CateringValidationPanel";
 
 import { useCateringDashboard } from "../hooks/useCateringDashboard";
-import { cohortData } from "../data/placeholderData";
 
 import type {
   CateringTimeRange,
+  CohortRow,
   CustomerType,
   CustomerTag,
   CateringCustomer,
 } from "../types";
 import {
   fetchCateringGeocoded,
+  fetchCateringCohorts,
   type CateringDeliveryPin,
 } from "../api/cateringApi";
 import { RUSTY_LOCATIONS } from "../data/locations";
@@ -122,13 +123,31 @@ const CateringDashboard: React.FC = () => {
   const { loading, error, kpis, customers, fees, flow, validation } =
     useCateringDashboard(timeRange, customerType);
 
-  // Geocoded delivery pins — fetched once
+  // Geocoded delivery pins — re-fetched when timeRange changes
   const [deliveries, setDeliveries] = useState<CateringDeliveryPin[]>([]);
   useEffect(() => {
-    fetchCateringGeocoded()
+    fetchCateringGeocoded(timeRange)
       .then(setDeliveries)
       .catch((err: unknown) =>
         console.warn("[catering/geocoded] geocoding unavailable:", err),
+      );
+  }, [timeRange]);
+
+  // Cohort retention — fetched once (not time-range dependent)
+  const [cohorts, setCohorts] = useState<CohortRow[]>([]);
+  useEffect(() => {
+    fetchCateringCohorts()
+      .then((rows) =>
+        setCohorts(
+          rows.map((r) => ({
+            month: r.month,
+            cohortSize: r.cohortSize,
+            retention: r.retention,
+          })),
+        ),
+      )
+      .catch((err: unknown) =>
+        console.warn("[catering/cohorts] cohort data unavailable:", err),
       );
   }, []);
 
@@ -629,7 +648,7 @@ const CateringDashboard: React.FC = () => {
           </div>
         </Col>
         <Col xs={12} lg={8}>
-          <RetentionCohortChart cohorts={cohortData} />
+          <RetentionCohortChart cohorts={cohorts} />
         </Col>
       </Row>
 
