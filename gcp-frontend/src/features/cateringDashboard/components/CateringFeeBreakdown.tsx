@@ -135,10 +135,18 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
     },
   };
 
+  const totalPctOfFood = sorted.reduce((s, f) => s + f.pct_of_food, 0);
+  const avgPerOrder =
+    orderCount > 0 ? sorted.reduce((s, f) => s + f.avg_per_order, 0) : 0;
+
   return (
     <Card
-      className="custom-card"
-      style={{ border: "1px solid rgba(255,255,255,0.06)", overflow: "hidden" }}
+      className="custom-card d-flex flex-column"
+      style={{
+        border: "1px solid rgba(255,255,255,0.06)",
+        overflow: "hidden",
+        height: "100%",
+      }}
     >
       <Card.Header>
         <Card.Title
@@ -153,13 +161,106 @@ const CateringFeeBreakdown: React.FC<Props> = ({ fees, scopeLabel }) => {
           {breakdownSummary}
         </div>
       </Card.Header>
-      <Card.Body className="p-3">
+      <Card.Body className="p-3 d-flex flex-column" style={{ flex: 1 }}>
         <SpkApexcharts
           chartOptions={chartOptions}
           chartSeries={[{ name: "Fee Amount ($)", data: amounts }]}
           type="bar"
-          height={230}
+          height={210}
         />
+
+        {/* ── Fee summary stats ─────────────────────────────────────────── */}
+        <div
+          style={{
+            marginTop: "auto",
+            paddingTop: 12,
+            borderTop: "1px solid rgba(255,255,255,0.05)",
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr 1fr",
+            gap: 8,
+          }}
+        >
+          <div
+            style={{
+              background: "rgba(239,68,68,0.06)",
+              border: "1px solid rgba(239,68,68,0.12)",
+              borderRadius: 7,
+              padding: "8px 10px",
+              textAlign: "center",
+            }}
+          >
+            <div
+              style={{
+                fontSize: "0.58rem",
+                color: "#6b7280",
+                textTransform: "uppercase",
+                letterSpacing: "0.07em",
+                marginBottom: 4,
+              }}
+            >
+              Total Fees
+            </div>
+            <div
+              style={{ fontSize: "1rem", fontWeight: 700, color: "#f87171" }}
+            >
+              {totalFees >= 1000
+                ? `$${(totalFees / 1000).toFixed(1)}K`
+                : `$${totalFees.toFixed(0)}`}
+            </div>
+          </div>
+          <div
+            style={{
+              background: "rgba(251,191,36,0.06)",
+              border: "1px solid rgba(251,191,36,0.12)",
+              borderRadius: 7,
+              padding: "8px 10px",
+              textAlign: "center",
+            }}
+          >
+            <div
+              style={{
+                fontSize: "0.58rem",
+                color: "#6b7280",
+                textTransform: "uppercase",
+                letterSpacing: "0.07em",
+                marginBottom: 4,
+              }}
+            >
+              % of Food Rev
+            </div>
+            <div
+              style={{ fontSize: "1rem", fontWeight: 700, color: "#fbbf24" }}
+            >
+              {totalPctOfFood.toFixed(1)}%
+            </div>
+          </div>
+          <div
+            style={{
+              background: "rgba(139,92,246,0.06)",
+              border: "1px solid rgba(139,92,246,0.12)",
+              borderRadius: 7,
+              padding: "8px 10px",
+              textAlign: "center",
+            }}
+          >
+            <div
+              style={{
+                fontSize: "0.58rem",
+                color: "#6b7280",
+                textTransform: "uppercase",
+                letterSpacing: "0.07em",
+                marginBottom: 4,
+              }}
+            >
+              Avg / Order
+            </div>
+            <div
+              style={{ fontSize: "1rem", fontWeight: 700, color: "#a78bfa" }}
+            >
+              ${avgPerOrder.toFixed(2)}
+            </div>
+          </div>
+        </div>
       </Card.Body>
     </Card>
   );

@@ -16,67 +16,65 @@ const fmt = (n: number) =>
 const pct = (num: number, denom: number) =>
   denom > 0 ? `${((num / denom) * 100).toFixed(1)}%` : "—";
 
-// ── Animated connector arrow ──────────────────────────────────────────────────
-interface ArrowProps {
-  color?: string;
+// ── Animated pipeline connector ───────────────────────────────────────────────
+interface PipeProps {
+  color: string;
   delay?: number;
 }
-const AnimatedArrow: React.FC<ArrowProps> = ({
-  color = "rgba(255,255,255,0.18)",
-  delay = 0,
-}) => (
+
+const PipeConnector: React.FC<PipeProps> = ({ color, delay = 0 }) => (
   <div
     style={{
       display: "flex",
       alignItems: "center",
       alignSelf: "center",
       flexShrink: 0,
-      padding: "0 2px",
-      position: "relative",
+      gap: 0,
+      padding: "0 1px",
     }}
   >
-    <svg width="38" height="20" viewBox="0 0 38 20" overflow="visible">
-      {/* Static base line */}
-      <line
-        x1="0"
-        y1="10"
-        x2="28"
-        y2="10"
-        stroke={color}
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      {/* Animated flow pulse */}
-      <line
-        x1="0"
-        y1="10"
-        x2="28"
-        y2="10"
-        stroke={color}
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeDasharray="6 22"
+    {/* Tube body */}
+    <div
+      style={{
+        width: 40,
+        height: 10,
+        background: `${color}18`,
+        border: `1px solid ${color}30`,
+        borderRight: "none",
+        borderRadius: "5px 0 0 5px",
+        overflow: "hidden",
+        position: "relative",
+      }}
+    >
+      {/* Traveling glow blob */}
+      <div
         style={{
-          animation: `flowPulse 1.6s linear infinite`,
+          position: "absolute",
+          top: 0,
+          left: 0,
+          width: "55%",
+          height: "100%",
+          background: `linear-gradient(90deg, transparent 0%, ${color}dd 50%, transparent 100%)`,
+          animation: `pipePulse 1.5s linear infinite`,
           animationDelay: `${delay}s`,
-          opacity: 0.7,
         }}
       />
-      {/* Arrowhead */}
-      <polyline
-        points="22,5 29,10 22,15"
-        fill="none"
-        stroke={color}
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-    </svg>
+    </div>
+    {/* Arrowhead triangle */}
+    <div
+      style={{
+        width: 0,
+        height: 0,
+        borderTop: "8px solid transparent",
+        borderBottom: "8px solid transparent",
+        borderLeft: `11px solid ${color}55`,
+      }}
+    />
 
     <style>{`
-      @keyframes flowPulse {
-        0%   { stroke-dashoffset: 28; }
-        100% { stroke-dashoffset: 0; }
+      @keyframes pipePulse {
+        0%   { transform: translateX(-100%); }
+        100% { transform: translateX(200%); }
       }
     `}</style>
   </div>
@@ -113,30 +111,47 @@ const FlowNode: React.FC<NodeProps> = ({
       style={{
         background: highlight ? `${accentColor}0d` : "#0e0e13",
         border: `1px solid ${accentColor}35`,
-        borderTop: `2px solid ${accentColor}`,
+        borderTop: `3px solid ${accentColor}`,
         borderRadius: 8,
         padding: "11px 13px",
         minWidth: 128,
         flex: "1 1 0",
         opacity: visible ? 1 : 0,
-        transform: visible ? "translateY(0)" : "translateY(6px)",
+        transform: visible ? "translateY(0)" : "translateY(8px)",
         transition: "opacity 0.45s ease, transform 0.45s ease",
         position: "relative",
         overflow: "hidden",
+        boxShadow: highlight
+          ? `0 0 0 1px ${accentColor}25, 0 6px 24px ${accentColor}18`
+          : "none",
       }}
     >
-      {/* Subtle shimmer stripe on highlight */}
+      {/* Shimmer sweep on highlight nodes */}
       {highlight && (
         <div
           style={{
             position: "absolute",
             inset: 0,
-            background: `linear-gradient(105deg, transparent 40%, ${accentColor}12 50%, transparent 60%)`,
-            animation: "shimmer 2.8s ease-in-out infinite",
+            background: `linear-gradient(105deg, transparent 35%, ${accentColor}14 50%, transparent 65%)`,
+            animation: "shimmer 3s ease-in-out infinite",
             pointerEvents: "none",
           }}
         />
       )}
+
+      {/* Accent glow bar at top */}
+      <div
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 3,
+          background: `linear-gradient(90deg, ${accentColor}00, ${accentColor}, ${accentColor}00)`,
+          animation: `glowSlide 2.5s ease-in-out infinite`,
+          animationDelay: `${(animDelay ?? 0) / 1000}s`,
+        }}
+      />
 
       <div
         style={{
@@ -220,6 +235,11 @@ const FlowNode: React.FC<NodeProps> = ({
           0%   { transform: translateX(-100%); }
           60%  { transform: translateX(100%); }
           100% { transform: translateX(100%); }
+        }
+        @keyframes glowSlide {
+          0%   { opacity: 0.4; }
+          50%  { opacity: 1; }
+          100% { opacity: 0.4; }
         }
       `}</style>
     </div>
@@ -321,12 +341,26 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
             style={{
               background: "#0e0e13",
               border: "1px solid #6366f135",
-              borderTop: "2px solid #6366f1",
+              borderTop: "3px solid #6366f1",
               borderRadius: 8,
               padding: "10px 12px",
               flex: 1,
+              position: "relative",
+              overflow: "hidden",
             }}
           >
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 3,
+                background:
+                  "linear-gradient(90deg, #6366f100, #6366f1, #6366f100)",
+                animation: "glowSlide 2.5s ease-in-out infinite",
+              }}
+            />
             <div
               style={{
                 fontSize: "0.59rem",
@@ -360,12 +394,27 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
             style={{
               background: "#0e0e13",
               border: "1px solid #0ea5e935",
-              borderTop: "2px solid #0ea5e9",
+              borderTop: "3px solid #0ea5e9",
               borderRadius: 8,
               padding: "10px 12px",
               flex: 1,
+              position: "relative",
+              overflow: "hidden",
             }}
           >
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 3,
+                background:
+                  "linear-gradient(90deg, #0ea5e900, #0ea5e9, #0ea5e900)",
+                animation: "glowSlide 2.5s ease-in-out infinite",
+                animationDelay: "1.2s",
+              }}
+            />
             <div
               style={{
                 fontSize: "0.59rem",
@@ -395,7 +444,7 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           </div>
         </div>
 
-        <AnimatedArrow color="#6366f155" delay={0.1} />
+        <PipeConnector color="#6366f1" delay={0.1} />
 
         {/* ── EzCater Fees ─────────────────────────────────────────────── */}
         <FlowNode
@@ -428,7 +477,7 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           ]}
         />
 
-        <AnimatedArrow color="#ef444455" delay={0.3} />
+        <PipeConnector color="#ef4444" delay={0.4} />
 
         {/* ── OLO ──────────────────────────────────────────────────────── */}
         <FlowNode
@@ -446,7 +495,7 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           ]}
         />
 
-        <AnimatedArrow color="#8b5cf655" delay={0.5} />
+        <PipeConnector color="#8b5cf6" delay={0.7} />
 
         {/* ── PlumPOS ──────────────────────────────────────────────────── */}
         <FlowNode
@@ -468,7 +517,7 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           ]}
         />
 
-        <AnimatedArrow color="#10b98155" delay={0.7} />
+        <PipeConnector color="#10b981" delay={1.0} />
 
         {/* ── Bank ─────────────────────────────────────────────────────── */}
         <FlowNode
@@ -491,7 +540,7 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
 
       <style>{`
         @keyframes nodeFadeIn {
-          from { opacity: 0; transform: translateY(6px); }
+          from { opacity: 0; transform: translateY(8px); }
           to   { opacity: 1; transform: translateY(0); }
         }
       `}</style>

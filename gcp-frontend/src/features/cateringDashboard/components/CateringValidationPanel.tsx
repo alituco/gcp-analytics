@@ -10,10 +10,14 @@ const fmt = (n: number) =>
   n >= 1_000 ? `$${(n / 1_000).toFixed(1)}K` : `$${n.toFixed(0)}`;
 
 const nsmColor = (nsm: number) => {
+  if (nsm > 100) return "#38bdf8"; // EzCater credit/adjustment — show distinctly
   if (nsm >= 80) return "#34d399";
   if (nsm >= 70) return "#fbbf24";
   return "#f87171";
 };
+
+const nsmDisplay = (nsm: number) =>
+  nsm > 100 ? `${nsm.toFixed(1)}%*` : `${nsm.toFixed(1)}%`;
 
 const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
   const [showAll, setShowAll] = useState(false);
@@ -50,9 +54,17 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
           {totals.matched}/{totals.ezcater} orders synced to OLO · Net Sales
           Margin:{" "}
           <span style={{ color: nsmColor(overallNsm), fontWeight: 600 }}>
-            {overallNsm.toFixed(1)}%
+            {nsmDisplay(overallNsm)}
           </span>{" "}
           across {validation.length} locations
+          {overallNsm > 100 && (
+            <span
+              style={{ marginLeft: 6, color: "#38bdf8", fontSize: "0.68rem" }}
+              title="NSM exceeds 100% because EzCater applied credits or adjustments that increased caterer payout above the listed food revenue for this period."
+            >
+              * EzCater credit adj.
+            </span>
+          )}
         </div>
       </Card.Header>
 
@@ -139,8 +151,13 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                           color: nsmColor(nsm),
                           fontSize: "0.76rem",
                         }}
+                        title={
+                          nsm > 100
+                            ? "NSM exceeds 100% — EzCater applied credits/adjustments that boosted caterer payout above listed food revenue."
+                            : undefined
+                        }
                       >
-                        {nsm.toFixed(1)}%
+                        {nsmDisplay(nsm)}
                       </span>
                     </td>
                   </tr>
@@ -191,8 +208,13 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                       color: nsmColor(overallNsm),
                       fontSize: "0.76rem",
                     }}
+                    title={
+                      overallNsm > 100
+                        ? "NSM exceeds 100% — EzCater applied credits/adjustments that boosted caterer payout above listed food revenue."
+                        : undefined
+                    }
                   >
-                    {overallNsm.toFixed(1)}%
+                    {nsmDisplay(overallNsm)}
                   </span>
                 </td>
               </tr>
