@@ -48,7 +48,7 @@ const categoryColor: Record<CustomerCategory, string> = {
   repeat: "#10b981",
   vip: "#8b5cf6",
   churn_risk: "#ef4444",
-  dormant: "#6b7280",
+  dormant: "#e5e7eb",
 };
 
 const categoryLabel: Record<CustomerCategory, string> = {
@@ -90,7 +90,7 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
       return (
         <i
           className="ri-arrow-up-down-line ms-1"
-          style={{ color: "#6b7280", fontSize: "0.65rem" }}
+          style={{ color: "#e5e7eb", fontSize: "0.65rem" }}
         />
       );
     return sortDir === "desc" ? (
@@ -136,7 +136,7 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
           >
             <tr
               style={{
-                color: "#6b7280",
+                color: "#e5e7eb",
                 borderColor: "rgba(255,255,255,0.06)",
               }}
             >
@@ -198,7 +198,7 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
                       🏢 {c.companyName}
                     </div>
                   ) : (
-                    <div style={{ color: "#6b7280", fontSize: "0.68rem" }}>
+                    <div style={{ color: "#e5e7eb", fontSize: "0.68rem" }}>
                       {c.type === "corporate"
                         ? "🏢 Corporate"
                         : "👤 Individual"}
@@ -227,7 +227,7 @@ const CustomerLifecycleTable: React.FC<Props> = ({ customers }) => {
                 </td>
                 <td
                   className="text-end py-2 border-0"
-                  style={{ color: "#6b7280" }}
+                  style={{ color: "#e5e7eb" }}
                 >
                   {c.totalOrders}
                 </td>

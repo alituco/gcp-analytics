@@ -17,12 +17,15 @@ import {
   getWeeklyStores,
   getWeeklyChannelMix,
   getStoreWeeklyHistory,
+  getCateringCohorts,
   getCateringCustomers,
   getCateringKpis,
   getCateringFees,
   getCateringFlow,
   getCateringValidation,
   getCateringGeocoded,
+  getFranchiseeDashboard,
+  getFranchiseeTraffic,
   getFranchiseeScorecard,
   listFranchiseeScorecardStores,
   listStores,
@@ -89,6 +92,13 @@ rustyRoutes.get(
   getCateringValidation,
 );
 rustyRoutes.get("/rusty/catering/geocoded", requireAuth, getCateringGeocoded);
+rustyRoutes.get("/rusty/catering/cohorts", requireAuth, getCateringCohorts);
+rustyRoutes.get(
+  "/rusty/franchisee-dashboard",
+  requireAuth,
+  getFranchiseeDashboard,
+);
+rustyRoutes.get("/rusty/franchisee-traffic", requireAuth, getFranchiseeTraffic);
 rustyRoutes.get(
   "/rusty/franchisee-scorecard",
   requireAuth,

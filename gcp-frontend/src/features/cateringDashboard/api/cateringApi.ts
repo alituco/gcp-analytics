@@ -173,14 +173,30 @@ export interface CateringDeliveryPin {
 }
 
 /**
- * Fetch geocoded delivery customer locations.
- * Backend geocodes catering_customers.delivery_address via US Census API.
+ * Fetch geocoded delivery customer locations for the selected time range.
  */
-export async function fetchCateringGeocoded(): Promise<CateringDeliveryPin[]> {
+export async function fetchCateringGeocoded(
+  timeRange?: string,
+): Promise<CateringDeliveryPin[]> {
+  const qs = timeRange ? `?timeRange=${timeRange}` : "";
   const data = await apiGet<{ deliveries: CateringDeliveryPin[] }>(
-    "/api/rusty/catering/geocoded",
+    `/api/rusty/catering/geocoded${qs}`,
   );
   return data.deliveries;
+}
+
+export interface BackendCohortRow {
+  month: string;
+  cohortSize: number;
+  retention: (number | null)[];
+}
+
+/** Fetch 12-month rolling cohort retention from the backend. */
+export async function fetchCateringCohorts(): Promise<BackendCohortRow[]> {
+  const data = await apiGet<{ cohorts: BackendCohortRow[] }>(
+    "/api/rusty/catering/cohorts",
+  );
+  return data.cohorts;
 }
 
 // ── Mappers ──────────────────────────────────────────────────────────────────

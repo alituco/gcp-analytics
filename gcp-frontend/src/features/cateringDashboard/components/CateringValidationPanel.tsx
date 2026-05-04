@@ -10,10 +10,14 @@ const fmt = (n: number) =>
   n >= 1_000 ? `$${(n / 1_000).toFixed(1)}K` : `$${n.toFixed(0)}`;
 
 const nsmColor = (nsm: number) => {
+  if (nsm > 100) return "#38bdf8"; // EzCater credit/adjustment — show distinctly
   if (nsm >= 80) return "#34d399";
   if (nsm >= 70) return "#fbbf24";
   return "#f87171";
 };
+
+const nsmDisplay = (nsm: number) =>
+  nsm > 100 ? `${nsm.toFixed(1)}%*` : `${nsm.toFixed(1)}%`;
 
 const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
   const [showAll, setShowAll] = useState(false);
@@ -46,13 +50,21 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
           <i className="ri-git-merge-line me-2 text-info" />
           Order Validation — EzCater ↔ OLO ↔ PlumPOS
         </Card.Title>
-        <div style={{ fontSize: "0.72rem", color: "#6b7280", marginTop: 3 }}>
+        <div style={{ fontSize: "0.72rem", color: "#e5e7eb", marginTop: 3 }}>
           {totals.matched}/{totals.ezcater} orders synced to OLO · Net Sales
           Margin:{" "}
           <span style={{ color: nsmColor(overallNsm), fontWeight: 600 }}>
-            {overallNsm.toFixed(1)}%
+            {nsmDisplay(overallNsm)}
           </span>{" "}
           across {validation.length} locations
+          {overallNsm > 100 && (
+            <span
+              style={{ marginLeft: 6, color: "#38bdf8", fontSize: "0.68rem" }}
+              title="NSM exceeds 100% because EzCater applied credits or adjustments that increased caterer payout above the listed food revenue for this period."
+            >
+              * EzCater credit adj.
+            </span>
+          )}
         </div>
       </Card.Header>
 
@@ -63,7 +75,7 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
               <tr
                 style={{
                   background: "rgba(255,255,255,0.025)",
-                  color: "#6b7280",
+                  color: "#e5e7eb",
                 }}
               >
                 <th className="px-3 py-2" style={{ fontWeight: 500 }}>
@@ -110,7 +122,7 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                     </td>
                     <td
                       className="px-3 py-2 text-end"
-                      style={{ color: "#9ca3af" }}
+                      style={{ color: "#e5e7eb" }}
                     >
                       {r.ezcater_orders}
                     </td>
@@ -139,8 +151,13 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                           color: nsmColor(nsm),
                           fontSize: "0.76rem",
                         }}
+                        title={
+                          nsm > 100
+                            ? "NSM exceeds 100% — EzCater applied credits/adjustments that boosted caterer payout above listed food revenue."
+                            : undefined
+                        }
                       >
-                        {nsm.toFixed(1)}%
+                        {nsmDisplay(nsm)}
                       </span>
                     </td>
                   </tr>
@@ -162,7 +179,7 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                 </td>
                 <td
                   className="px-3 py-2 text-end fw-semibold"
-                  style={{ color: "#9ca3af" }}
+                  style={{ color: "#e5e7eb" }}
                 >
                   {totals.ezcater}
                 </td>
@@ -191,8 +208,13 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                       color: nsmColor(overallNsm),
                       fontSize: "0.76rem",
                     }}
+                    title={
+                      overallNsm > 100
+                        ? "NSM exceeds 100% — EzCater applied credits/adjustments that boosted caterer payout above listed food revenue."
+                        : undefined
+                    }
                   >
-                    {overallNsm.toFixed(1)}%
+                    {nsmDisplay(overallNsm)}
                   </span>
                 </td>
               </tr>

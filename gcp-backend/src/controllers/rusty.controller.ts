@@ -28,6 +28,8 @@ import {
   getRustyWeeklyStores,
   getRustyWeeklyChannelMix,
   getRustyStoreWeeklyHistory,
+  getRustyFranchiseeDashboard,
+  getRustyFranchiseeTraffic,
 } from "../services/rusty/rusty.service";
 import type {
   RustyHourlyPeriod,
@@ -35,6 +37,7 @@ import type {
 } from "../services/rusty/rusty.service";
 import {
   DEFAULT_RUSTY_CATERING_AS_OF,
+  getRustyCateringCohorts,
   getRustyCateringCustomers,
   getRustyCateringFees,
   getRustyCateringFlow,
@@ -1200,13 +1203,41 @@ export async function getCateringGeocoded(req: Request, res: Response) {
     const scoped = await resolveRustyScopedStoreIds(req, res);
     if (!scoped) return;
 
+    const timeRange = parseCateringTimeRange(req.query.timeRange) ?? "3M";
     const deliveries = await getRustyCateringGeocoded({
       storeIds: scoped.storeIds,
       asOf,
+      timeRange,
     });
     return res.json({ asOf, deliveries });
   } catch (err) {
     console.error("[rusty/catering/geocoded]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/catering/cohorts
+ *
+ * Returns 12-month rolling cohort retention from catering_customers.
+ */
+export async function getCateringCohorts(req: Request, res: Response) {
+  try {
+    const asOf = parseCateringAsOf(req.query.asOf);
+    if (!asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    const cohorts = await getRustyCateringCohorts({ asOf });
+    return res.json({ asOf, cohorts });
+  } catch (err) {
+    console.error("[rusty/catering/cohorts]", err);
     return res.status(500).json({ error: "internal error" });
   }
 }
@@ -2358,5 +2389,83 @@ export async function runPlumManualIngestion(req: Request, res: Response) {
     console.error("[rusty/plum/manual-ingestion/post]", err);
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+/**
+ * GET /rusty/franchisee-dashboard
+ *
+ * Query params:
+ *   asOf   (YYYY-MM-DD, defaults to latest business date)
+ *   range  (1W | 1M | 3M | YTD | 1Y, default: 1M)
+ *   storeId (optional single store filter)
+ */
+export async function getFranchiseeDashboard(req: Request, res: Response) {
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
+
+    const range = String(req.query.range ?? "1M");
+    const requestedStoreId = parseSingleStoreId(req.query.storeId);
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    // If a specific store is requested, verify it's within scope
+    let storeIds = scoped.storeIds;
+    if (requestedStoreId !== null) {
+      if (!storeIds.includes(requestedStoreId)) {
+        return res.status(403).json({
+          error: "forbidden",
+          detail: "requested storeId is outside your store scope",
+        });
+      }
+      storeIds = [requestedStoreId];
+    }
+
+    const data = await getRustyFranchiseeDashboard({ asOf, range, storeIds });
+    return res.json(data);
+  } catch (err) {
+    console.error("[rusty/franchisee-dashboard]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * GET /rusty/franchisee-traffic
+ *
+ * Returns INRIX vehicle traffic tiles for a single store so the frontend
+ * can render the heatmap and switch between time periods without an extra
+ * round-trip.
+ *
+ * Query params:
+ *   storeId  (required — numeric store key)
+ */
+export async function getFranchiseeTraffic(req: Request, res: Response) {
+  try {
+    const requestedStoreId = parseSingleStoreId(req.query.storeId);
+    if (requestedStoreId === null) {
+      return res
+        .status(400)
+        .json({ error: "bad request", detail: "storeId is required" });
+    }
+
+    const scoped = await resolveRustyScopedStoreIds(req, res);
+    if (!scoped) return;
+
+    if (!scoped.storeIds.includes(requestedStoreId)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: "requested storeId is outside your store scope",
+      });
+    }
+
+    const tiles = await getRustyFranchiseeTraffic({
+      storeId: requestedStoreId,
+    });
+    return res.json({ storeId: requestedStoreId, tiles });
+  } catch (err) {
+    console.error("[rusty/franchisee-traffic]", err);
+    return res.status(500).json({ error: "internal error" });
   }
 }

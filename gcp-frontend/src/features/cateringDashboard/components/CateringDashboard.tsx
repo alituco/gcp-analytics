@@ -10,16 +10,17 @@ import CateringFeeBreakdown from "./CateringFeeBreakdown";
 import CateringValidationPanel from "./CateringValidationPanel";
 
 import { useCateringDashboard } from "../hooks/useCateringDashboard";
-import { cohortData } from "../data/placeholderData";
 
 import type {
   CateringTimeRange,
+  CohortRow,
   CustomerType,
   CustomerTag,
   CateringCustomer,
 } from "../types";
 import {
   fetchCateringGeocoded,
+  fetchCateringCohorts,
   type CateringDeliveryPin,
 } from "../api/cateringApi";
 import { RUSTY_LOCATIONS } from "../data/locations";
@@ -122,13 +123,31 @@ const CateringDashboard: React.FC = () => {
   const { loading, error, kpis, customers, fees, flow, validation } =
     useCateringDashboard(timeRange, customerType);
 
-  // Geocoded delivery pins — fetched once
+  // Geocoded delivery pins — re-fetched when timeRange changes
   const [deliveries, setDeliveries] = useState<CateringDeliveryPin[]>([]);
   useEffect(() => {
-    fetchCateringGeocoded()
+    fetchCateringGeocoded(timeRange)
       .then(setDeliveries)
       .catch((err: unknown) =>
         console.warn("[catering/geocoded] geocoding unavailable:", err),
+      );
+  }, [timeRange]);
+
+  // Cohort retention — fetched once (not time-range dependent)
+  const [cohorts, setCohorts] = useState<CohortRow[]>([]);
+  useEffect(() => {
+    fetchCateringCohorts()
+      .then((rows) =>
+        setCohorts(
+          rows.map((r) => ({
+            month: r.month,
+            cohortSize: r.cohortSize,
+            retention: r.retention,
+          })),
+        ),
+      )
+      .catch((err: unknown) =>
+        console.warn("[catering/cohorts] cohort data unavailable:", err),
       );
   }, []);
 
@@ -262,7 +281,7 @@ const CateringDashboard: React.FC = () => {
     legend: {
       show: true,
       position: "bottom",
-      labels: { colors: "#9ca3af" },
+      labels: { colors: "#e5e7eb" },
       fontSize: "11px",
     },
     dataLabels: { enabled: false },
@@ -340,9 +359,9 @@ const CateringDashboard: React.FC = () => {
           >
             <i
               className="ri-store-2-line"
-              style={{ color: "#6b7280", fontSize: "0.75rem" }}
+              style={{ color: "#e5e7eb", fontSize: "0.75rem" }}
             />
-            <span style={{ fontSize: "0.73rem", color: "#6b7280" }}>
+            <span style={{ fontSize: "0.73rem", color: "#e5e7eb" }}>
               Rusty Taco · {validation.length} locations
             </span>
             {highRisk > 0 && (
@@ -370,7 +389,7 @@ const CateringDashboard: React.FC = () => {
                 background:
                   timeRange === r ? "#6366f1" : "rgba(255,255,255,0.04)",
                 border: `1px solid ${timeRange === r ? "#6366f1" : "rgba(255,255,255,0.08)"}`,
-                color: timeRange === r ? "#fff" : "#9ca3af",
+                color: timeRange === r ? "#fff" : "#e5e7eb",
                 borderRadius: 6,
                 padding: "3px 11px",
                 fontSize: "0.73rem",
@@ -412,7 +431,7 @@ const CateringDashboard: React.FC = () => {
           marginBottom: 20,
         }}
       >
-        <span style={{ fontSize: "0.69rem", color: "#6b7280" }}>Tags:</span>
+        <span style={{ fontSize: "0.69rem", color: "#e5e7eb" }}>Tags:</span>
         <button
           onClick={() => setActiveTags([])}
           style={{
@@ -421,7 +440,7 @@ const CateringDashboard: React.FC = () => {
                 ? "rgba(99,102,241,0.15)"
                 : "rgba(255,255,255,0.03)",
             border: `1px solid ${activeTags.length === 0 ? "rgba(99,102,241,0.5)" : "rgba(255,255,255,0.07)"}`,
-            color: activeTags.length === 0 ? "#818cf8" : "#6b7280",
+            color: activeTags.length === 0 ? "#818cf8" : "#e5e7eb",
             borderRadius: 20,
             padding: "2px 10px",
             fontSize: "0.69rem",
@@ -442,7 +461,7 @@ const CateringDashboard: React.FC = () => {
                   ? `${meta.color}18`
                   : "rgba(255,255,255,0.03)",
                 border: `1px solid ${active ? meta.border : "rgba(255,255,255,0.07)"}`,
-                color: active ? meta.color : "#9ca3af",
+                color: active ? meta.color : "#e5e7eb",
                 borderRadius: 20,
                 padding: "2px 10px",
                 fontSize: "0.69rem",
@@ -455,7 +474,7 @@ const CateringDashboard: React.FC = () => {
           );
         })}
         {activeTags.length > 0 && (
-          <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>
+          <span style={{ fontSize: "0.67rem", color: "#e5e7eb" }}>
             · {filteredCustomers.length} customers
           </span>
         )}
@@ -487,7 +506,7 @@ const CateringDashboard: React.FC = () => {
               <div
                 style={{
                   fontSize: "0.63rem",
-                  color: "#6b7280",
+                  color: "#e5e7eb",
                   textTransform: "uppercase",
                   letterSpacing: "0.07em",
                   marginBottom: 6,
@@ -610,7 +629,7 @@ const CateringDashboard: React.FC = () => {
                 <span
                   style={{
                     fontSize: "0.65rem",
-                    color: "#6b7280",
+                    color: "#e5e7eb",
                     marginLeft: 8,
                   }}
                 >
@@ -629,7 +648,7 @@ const CateringDashboard: React.FC = () => {
           </div>
         </Col>
         <Col xs={12} lg={8}>
-          <RetentionCohortChart cohorts={cohortData} />
+          <RetentionCohortChart cohorts={cohorts} />
         </Col>
       </Row>
 

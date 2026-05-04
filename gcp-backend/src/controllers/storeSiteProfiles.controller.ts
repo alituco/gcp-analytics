@@ -150,7 +150,7 @@ export async function getStoreSiteProfiles(req: Request, res: Response) {
       seatsInterior: r.seats_interior,
       seatsPatio: r.seats_patio,
       notes: r.notes,
-      tags: [],
+      tags: Array.isArray(r.tags) ? r.tags : [],
       royaltyRate: r.royalty_rate,
       adFundRate: r.ad_fund_rate,
       updatedAt: r.profile_updated_at,
@@ -219,6 +219,13 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
     let saved: Awaited<ReturnType<typeof upsertStoreSiteProfile>> | null = null;
     try {
       await client.query("BEGIN");
+      const rawTags = req.body?.tags;
+      const tags: string[] = Array.isArray(rawTags)
+        ? rawTags
+            .map((t: unknown) => (typeof t === "string" ? t.trim() : ""))
+            .filter((t: string) => t.length > 0 && t.length <= 50)
+        : [];
+
       saved = await upsertStoreSiteProfile(
         {
           storeId,
@@ -248,6 +255,7 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
           seatsInterior: nullableInt(req.body?.seatsInterior, "seatsInterior"),
           seatsPatio: nullableInt(req.body?.seatsPatio, "seatsPatio"),
           notes: nullableText(req.body?.notes, "notes", 5000),
+          tags,
         },
         client,
       );
@@ -320,7 +328,11 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
         seatsInterior: refreshed?.seats_interior ?? saved.seats_interior,
         seatsPatio: refreshed?.seats_patio ?? saved.seats_patio,
         notes: refreshed?.notes ?? saved.notes,
-        tags: [],
+        tags: Array.isArray(refreshed?.tags)
+          ? refreshed.tags
+          : Array.isArray(saved.tags)
+            ? saved.tags
+            : [],
         royaltyRate: refreshed?.royalty_rate ?? null,
         adFundRate: refreshed?.ad_fund_rate ?? null,
         updatedAt: refreshed?.profile_updated_at ?? saved.updated_at,

@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import {
   MapContainer,
   TileLayer,
@@ -12,7 +12,6 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { RestaurantInfo, HeatmapPoint } from "../types";
 
-// Custom div icons — avoids Next.js/webpack default-icon asset issue
 const restaurantIcon = L.divIcon({
   className: "",
   html: `<div style="
@@ -29,11 +28,10 @@ const restaurantIcon = L.divIcon({
 interface Props {
   restaurant: RestaurantInfo;
   heatmapPoints: HeatmapPoint[];
-  showVehicle: boolean;
   showFoot: boolean;
+  showVehicle: boolean;
 }
 
-// Auto-fit map to restaurant location
 function MapFitter({ lat, lng }: { lat: number; lng: number }) {
   const map = useMap();
   useEffect(() => {
@@ -42,84 +40,146 @@ function MapFitter({ lat, lng }: { lat: number; lng: number }) {
   return null;
 }
 
+/**
+ * Canvas heatmap that lives inside Leaflet's overlay pane.
+ *
+ * Being inside the pane means the CSS transform Leaflet applies during
+ * pan/zoom moves the canvas correctly — it never desyncs from the tiles.
+ *
+ * On viewreset / moveend we resize the canvas to the full visible bounds
+ * and redraw: flat dull-yellow base everywhere, dark radial blobs at each
+ * traffic point.  Coordinate conversion uses latLngToLayerPoint (pane space)
+ * with the topLeft corner subtracted so (0,0) = canvas top-left.
+ */
+function HeatmapCanvas({ points }: { points: HeatmapPoint[] }) {
+  const map = useMap();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Mount once into the overlay pane
+  useEffect(() => {
+    const pane = map.getPanes().overlayPane as HTMLElement;
+    const canvas = document.createElement("canvas");
+    canvas.style.cssText = "position:absolute;pointer-events:none;";
+    pane.appendChild(canvas);
+    canvasRef.current = canvas;
+    return () => {
+      pane.removeChild(canvas);
+      canvasRef.current = null;
+    };
+  }, [map]);
+
+  // Redraw whenever the view settles or data changes
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    function draw() {
+      if (!canvas) return;
+
+      // Bounds of the current viewport in layer (pane) pixel coords
+      const bounds = map.getBounds();
+      const topLeft = map.latLngToLayerPoint(bounds.getNorthWest());
+      const bottomRight = map.latLngToLayerPoint(bounds.getSouthEast());
+
+      const w = Math.ceil(bottomRight.x - topLeft.x);
+      const h = Math.ceil(bottomRight.y - topLeft.y);
+
+      // Size + position the canvas inside the pane
+      canvas.width = w;
+      canvas.height = h;
+      L.DomUtil.setPosition(canvas, topLeft);
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.clearRect(0, 0, w, h);
+
+      // ── full-canvas dull yellow base ───────────────────────────────────────
+      ctx.fillStyle = "rgba(200, 175, 10, 0.22)";
+      ctx.fillRect(0, 0, w, h);
+
+      // ── dark gradient blobs at traffic points ──────────────────────────────
+      for (const pt of points) {
+        // Layer point, then offset to canvas-local coords
+        const lp = map.latLngToLayerPoint([pt.lat, pt.lng]);
+        const x = lp.x - topLeft.x;
+        const y = lp.y - topLeft.y;
+
+        const r = 130 + pt.intensity * 100;
+        const peak = 0.18 + pt.intensity * 0.52;
+
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(130, 60, 0, ${peak})`);
+        g.addColorStop(0.45, `rgba(160, 90, 0, ${peak * 0.55})`);
+        g.addColorStop(1, "rgba(180, 120, 0, 0)");
+
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    draw();
+    // viewreset fires on zoom; moveend fires after pan; resize on container change
+    map.on("viewreset moveend resize", draw);
+    return () => {
+      map.off("viewreset moveend resize", draw);
+    };
+  }, [map, points]);
+
+  return null;
+}
+
 const TrafficMapInner: React.FC<Props> = ({
   restaurant,
   heatmapPoints,
-  showVehicle,
   showFoot,
-}) => {
-  return (
-    <MapContainer
+  showVehicle,
+}) => (
+  <MapContainer
+    center={[restaurant.lat, restaurant.lng]}
+    zoom={15}
+    style={{ height: "100%", width: "100%", borderRadius: "0 0 8px 8px" }}
+    zoomControl
+  >
+    <TileLayer
+      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+      url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+    />
+    <MapFitter lat={restaurant.lat} lng={restaurant.lng} />
+
+    {/* Canvas heatmap — inside overlay pane so it tracks with the map */}
+    {showVehicle && <HeatmapCanvas points={heatmapPoints} />}
+    {showFoot && <HeatmapCanvas points={heatmapPoints} />}
+
+    {/* 0.5-mile trade area ring */}
+    <Circle
       center={[restaurant.lat, restaurant.lng]}
-      zoom={15}
-      style={{ height: "308px", width: "100%", borderRadius: "8px" }}
-      zoomControl={true}
-    >
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-      />
-      <MapFitter lat={restaurant.lat} lng={restaurant.lng} />
+      radius={800}
+      pathOptions={{
+        color: "#6366f1",
+        fillColor: "transparent",
+        weight: 1.5,
+        dashArray: "6 4",
+        opacity: 0.45,
+      }}
+    />
 
-      {/* Restaurant marker */}
-      <Marker position={[restaurant.lat, restaurant.lng]} icon={restaurantIcon}>
-        <Popup>
-          <div style={{ minWidth: 180 }}>
-            <strong>{restaurant.name}</strong>
-            <br />
-            <small>{restaurant.address}</small>
-            <br />
-            <small>Owner: {restaurant.owner}</small>
-          </div>
-        </Popup>
-      </Marker>
-
-      {/* Foot traffic heatmap simulation */}
-      {showFoot &&
-        heatmapPoints.map((pt, i) => (
-          <Circle
-            key={`foot-${i}`}
-            center={[pt.lat, pt.lng]}
-            radius={40 + pt.intensity * 60}
-            pathOptions={{
-              color: "transparent",
-              fillColor: "#6366f1",
-              fillOpacity: Math.min(0.55, pt.intensity * 0.45),
-            }}
-          />
-        ))}
-
-      {/* Vehicle traffic overlay — wider circles */}
-      {showVehicle &&
-        heatmapPoints
-          .filter((_, i) => i % 2 === 0)
-          .map((pt, i) => (
-            <Circle
-              key={`veh-${i}`}
-              center={[pt.lat, pt.lng]}
-              radius={80 + pt.intensity * 120}
-              pathOptions={{
-                color: "transparent",
-                fillColor: "#f59e0b",
-                fillOpacity: Math.min(0.35, pt.intensity * 0.28),
-              }}
-            />
-          ))}
-
-      {/* Trade area ring */}
-      <Circle
-        center={[restaurant.lat, restaurant.lng]}
-        radius={400}
-        pathOptions={{
-          color: "#6366f1",
-          fillColor: "transparent",
-          weight: 1.5,
-          dashArray: "6 4",
-          opacity: 0.5,
-        }}
-      />
-    </MapContainer>
-  );
-};
+    {/* Store pin — marker pane sits above overlay pane, always visible */}
+    <Marker position={[restaurant.lat, restaurant.lng]} icon={restaurantIcon}>
+      <Popup>
+        <div style={{ minWidth: 180 }}>
+          <strong>{restaurant.name}</strong>
+          {restaurant.address && (
+            <>
+              <br />
+              <small>{restaurant.address}</small>
+            </>
+          )}
+        </div>
+      </Popup>
+    </Marker>
+  </MapContainer>
+);
 
 export default TrafficMapInner;

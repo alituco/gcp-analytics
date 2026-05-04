@@ -9,6 +9,7 @@ export type Store = {
   franchisee_name?: string | null;
   is_active: boolean;
   comp?: boolean;
+  tags?: string[];
 };
 
 export type FetchStoresOptions = {
