@@ -346,6 +346,17 @@ export function useStoreProfiles() {
     draft.serviceBarModel,
   );
 
+  // All unique tags across every profile — used for autocomplete suggestions
+  const allExistingTags = useMemo(() => {
+    const seen = new Set<string>();
+    for (const profile of profiles) {
+      for (const tag of profile.tags ?? []) {
+        if (tag) seen.add(tag);
+      }
+    }
+    return Array.from(seen).sort((a, b) => a.localeCompare(b));
+  }, [profiles]);
+
   const onSave = useCallback(async () => {
     if (!selectedProfile || !selectedBrandKey) return;
     try {
@@ -397,6 +408,7 @@ export function useStoreProfiles() {
     headerBrandLabel,
     estateOptions,
     serviceOptions,
+    allExistingTags,
     setQuery,
     setSelectedStoreId,
     setDraft,

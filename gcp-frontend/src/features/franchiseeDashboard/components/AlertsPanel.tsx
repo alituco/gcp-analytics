@@ -33,29 +33,42 @@ const severityConfig = {
   },
 };
 
-const AlertsPanel: React.FC<Props> = ({ alerts }) => {
-  return (
-    <Card className="custom-card h-100">
-      <Card.Header>
-        <Card.Title as="h6" className="mb-0 fw-semibold">
-          <i className="ri-notification-3-line me-2 text-warning" />
-          Alerts & Insights
-        </Card.Title>
-      </Card.Header>
-      <Card.Body
-        className="p-3 d-flex flex-column gap-2"
-        style={{ overflowY: "auto" }}
-      >
-        {alerts.map((alert) => {
+const AlertsPanel: React.FC<Props> = ({ alerts }) => (
+  <Card className="custom-card h-100">
+    <Card.Header>
+      <Card.Title as="h6" className="mb-0 fw-semibold">
+        <i className="ri-notification-3-line me-2 text-warning" />
+        Alerts &amp; Insights
+      </Card.Title>
+    </Card.Header>
+    <Card.Body
+      className="p-3 d-flex flex-column gap-2"
+      style={{ overflowY: "auto" }}
+    >
+      {alerts.length === 0 ? (
+        <div
+          className="d-flex flex-column align-items-center justify-content-center h-100"
+          style={{
+            color: "#e5e7eb",
+            fontSize: "0.82rem",
+            gap: 8,
+            opacity: 0.5,
+          }}
+        >
+          <i
+            className="ri-notification-off-line"
+            style={{ fontSize: "1.6rem" }}
+          />
+          No active alerts
+        </div>
+      ) : (
+        alerts.map((alert) => {
           const cfg = severityConfig[alert.severity];
           return (
             <div
               key={alert.id}
               className="rounded-3 p-3"
-              style={{
-                background: cfg.bg,
-                border: `1px solid ${cfg.border}`,
-              }}
+              style={{ background: cfg.bg, border: `1px solid ${cfg.border}` }}
             >
               <div className="d-flex align-items-start gap-2">
                 <i
@@ -80,7 +93,7 @@ const AlertsPanel: React.FC<Props> = ({ alerts }) => {
                       className="mt-1 d-flex gap-2"
                       style={{ fontSize: "0.72rem" }}
                     >
-                      <span style={{ color: "#6e829f" }}>
+                      <span style={{ color: "#e5e7eb" }}>
                         {alert.metric}:{" "}
                         <span style={{ color: cfg.color }}>
                           {alert.current}
@@ -94,7 +107,7 @@ const AlertsPanel: React.FC<Props> = ({ alerts }) => {
                   )}
                   <div
                     className="mt-1"
-                    style={{ fontSize: "0.7rem", color: "#6e829f" }}
+                    style={{ fontSize: "0.7rem", color: "#e5e7eb" }}
                   >
                     {alert.timestamp}
                   </div>
@@ -102,10 +115,10 @@ const AlertsPanel: React.FC<Props> = ({ alerts }) => {
               </div>
             </div>
           );
-        })}
-      </Card.Body>
-    </Card>
-  );
-};
+        })
+      )}
+    </Card.Body>
+  </Card>
+);
 
 export default AlertsPanel;

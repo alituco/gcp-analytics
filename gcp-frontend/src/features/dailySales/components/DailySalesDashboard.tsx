@@ -246,6 +246,7 @@ export default function DailySalesDashboard() {
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
   const [selectedFranchiseeId, setSelectedFranchiseeId] = useState("");
+  const [selectedTag, setSelectedTag] = useState("");
   const [isMobileFilterView, setIsMobileFilterView] = useState(false);
   const [loadingStores, setLoadingStores] = useState(true);
 
@@ -320,12 +321,26 @@ export default function DailySalesDashboard() {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [stores]);
 
+  const allTags = useMemo(() => {
+    const seen = new Set<string>();
+    stores.forEach((s) => (s.tags ?? []).forEach((t) => t && seen.add(t)));
+    return Array.from(seen).sort((a, b) => a.localeCompare(b));
+  }, [stores]);
+
   const filteredStores = useMemo(() => {
-    if (isMobileFilterView || !selectedFranchiseeId) return stores;
-    return stores.filter(
-      (store) => String(store.owner_franchisee_id) === selectedFranchiseeId,
-    );
-  }, [isMobileFilterView, selectedFranchiseeId, stores]);
+    let result = stores;
+    if (!isMobileFilterView && selectedFranchiseeId) {
+      result = result.filter(
+        (store) => String(store.owner_franchisee_id) === selectedFranchiseeId,
+      );
+    }
+    if (selectedTag) {
+      result = result.filter((store) =>
+        (store.tags ?? []).includes(selectedTag),
+      );
+    }
+    return result;
+  }, [isMobileFilterView, selectedFranchiseeId, selectedTag, stores]);
 
   const isRusty = selectedBrandFilter === "rusty_taco";
   const isDunn = selectedBrandFilter === "dunn_brothers";
@@ -358,7 +373,7 @@ export default function DailySalesDashboard() {
       return ids.length > 0 ? ids : undefined;
     }
 
-    if (!isMobileFilterView && selectedFranchiseeId) {
+    if (!isMobileFilterView && (selectedFranchiseeId || selectedTag)) {
       const ids = filteredStores
         .map((store) => parseInt(store.store_key, 10))
         .filter((n) => !isNaN(n) && n > 0);
@@ -375,6 +390,7 @@ export default function DailySalesDashboard() {
     isMobileFilterView,
     isRusty,
     selectedFranchiseeId,
+    selectedTag,
     selectedStores,
   ]);
 
@@ -505,6 +521,7 @@ export default function DailySalesDashboard() {
         setStores(storesList);
         setSelectedStores([]);
         setSelectedFranchiseeId("");
+        setSelectedTag("");
       } catch (err) {
         console.error("Failed to load stores:", err);
       } finally {
@@ -904,6 +921,27 @@ export default function DailySalesDashboard() {
                 {franchiseeOptions.map((franchisee) => (
                   <option key={franchisee.id} value={franchisee.id}>
                     {franchisee.name}
+                  </option>
+                ))}
+              </Form.Select>
+            ) : null}
+
+            {!isMobileFilterView && allTags.length > 0 ? (
+              <Form.Select
+                size="sm"
+                value={selectedTag}
+                onChange={(e) => {
+                  setSelectedTag(e.target.value);
+                  setSelectedStores([]);
+                }}
+                style={{ width: "180px" }}
+                className="daily-sales-header__tag-select"
+                disabled={loadingStores}
+              >
+                <option value="">All Tags</option>
+                {allTags.map((tag) => (
+                  <option key={tag} value={tag}>
+                    {tag}
                   </option>
                 ))}
               </Form.Select>

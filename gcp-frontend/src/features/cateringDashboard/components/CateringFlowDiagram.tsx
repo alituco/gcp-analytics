@@ -1,4 +1,5 @@
-import React, { useMemo } from "react";
+"use client";
+import React, { useEffect, useRef, useState } from "react";
 import type { BackendFlowTotals } from "../api/cateringApi";
 
 interface Props {
@@ -15,38 +16,71 @@ const fmt = (n: number) =>
 const pct = (num: number, denom: number) =>
   denom > 0 ? `${((num / denom) * 100).toFixed(1)}%` : "—";
 
-// ── Arrow between nodes ───────────────────────────────────────────────────────
-const Arrow: React.FC = () => (
+// ── Animated pipeline connector ───────────────────────────────────────────────
+interface PipeProps {
+  color: string;
+  delay?: number;
+}
+
+const PipeConnector: React.FC<PipeProps> = ({ color, delay = 0 }) => (
   <div
     style={{
       display: "flex",
       alignItems: "center",
       alignSelf: "center",
       flexShrink: 0,
-      padding: "0 4px",
+      gap: 0,
+      padding: "0 1px",
     }}
   >
-    <svg width="28" height="16" viewBox="0 0 28 16">
-      <line
-        x1="0"
-        y1="8"
-        x2="20"
-        y2="8"
-        stroke="rgba(255,255,255,0.15)"
-        strokeWidth="1.5"
+    {/* Tube body */}
+    <div
+      style={{
+        width: 40,
+        height: 10,
+        background: `${color}18`,
+        border: `1px solid ${color}30`,
+        borderRight: "none",
+        borderRadius: "5px 0 0 5px",
+        overflow: "hidden",
+        position: "relative",
+      }}
+    >
+      {/* Traveling glow blob */}
+      <div
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          width: "55%",
+          height: "100%",
+          background: `linear-gradient(90deg, transparent 0%, ${color}dd 50%, transparent 100%)`,
+          animation: `pipePulse 1.5s linear infinite`,
+          animationDelay: `${delay}s`,
+        }}
       />
-      <polyline
-        points="14,3 21,8 14,13"
-        fill="none"
-        stroke="rgba(255,255,255,0.15)"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-    </svg>
+    </div>
+    {/* Arrowhead triangle */}
+    <div
+      style={{
+        width: 0,
+        height: 0,
+        borderTop: "8px solid transparent",
+        borderBottom: "8px solid transparent",
+        borderLeft: `11px solid ${color}55`,
+      }}
+    />
+
+    <style>{`
+      @keyframes pipePulse {
+        0%   { transform: translateX(-100%); }
+        100% { transform: translateX(200%); }
+      }
+    `}</style>
   </div>
 );
 
-// ── Node card ─────────────────────────────────────────────────────────────────
+// ── Flow node card ────────────────────────────────────────────────────────────
 interface NodeProps {
   accentColor: string;
   title: string;
@@ -54,6 +88,7 @@ interface NodeProps {
   subValue?: string;
   details?: { label: string; value: string; color?: string }[];
   highlight?: boolean;
+  animDelay?: number;
 }
 
 const FlowNode: React.FC<NodeProps> = ({
@@ -63,103 +98,157 @@ const FlowNode: React.FC<NodeProps> = ({
   subValue,
   details,
   highlight,
-}) => (
-  <div
-    style={{
-      background: highlight ? `${accentColor}08` : "#0e0e13",
-      border: `1px solid ${accentColor}30`,
-      borderTop: `2px solid ${accentColor}`,
-      borderRadius: 8,
-      padding: "12px 14px",
-      minWidth: 130,
-      flex: "1 1 0",
-    }}
-  >
-    <div
-      style={{
-        fontSize: "0.6rem",
-        textTransform: "uppercase" as const,
-        letterSpacing: "0.09em",
-        fontWeight: 700,
-        color: accentColor,
-        marginBottom: 6,
-        whiteSpace: "nowrap",
-      }}
-    >
-      {title}
-    </div>
-    <div
-      style={{
-        fontSize: "1.15rem",
-        fontWeight: 700,
-        color: highlight ? accentColor : "#e8eaf0",
-        lineHeight: 1,
-        marginBottom: 2,
-      }}
-    >
-      {mainValue}
-    </div>
-    {subValue && (
-      <div
-        style={{
-          fontSize: "0.62rem",
-          color: "#6b7280",
-          marginBottom: details ? 8 : 0,
-        }}
-      >
-        {subValue}
-      </div>
-    )}
-    {details && details.length > 0 && (
-      <div
-        style={{
-          borderTop: "1px solid rgba(255,255,255,0.05)",
-          paddingTop: 6,
-          marginTop: 4,
-        }}
-      >
-        {details.map(({ label, value, color }) => (
-          <div
-            key={label}
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              gap: 6,
-              marginBottom: 2,
-            }}
-          >
-            <span
-              style={{
-                fontSize: "0.62rem",
-                color: "#6b7280",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {label}
-            </span>
-            <span
-              style={{
-                fontSize: "0.62rem",
-                color: color ?? "#9ca3af",
-                fontWeight: 500,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {value}
-            </span>
-          </div>
-        ))}
-      </div>
-    )}
-  </div>
-);
+  animDelay = 0,
+}) => {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setVisible(true), animDelay);
+    return () => clearTimeout(t);
+  }, [animDelay]);
 
-// ── Component ─────────────────────────────────────────────────────────────────
-const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
-  const ezcaterTake = useMemo(
-    () => flow.ezcater_food_total - flow.ezcater_caterer_total_due,
-    [flow],
+  return (
+    <div
+      style={{
+        background: highlight ? `${accentColor}0d` : "#0e0e13",
+        border: `1px solid ${accentColor}35`,
+        borderTop: `3px solid ${accentColor}`,
+        borderRadius: 8,
+        padding: "11px 13px",
+        minWidth: 128,
+        flex: "1 1 0",
+        opacity: visible ? 1 : 0,
+        transform: visible ? "translateY(0)" : "translateY(8px)",
+        transition: "opacity 0.45s ease, transform 0.45s ease",
+        position: "relative",
+        overflow: "hidden",
+        boxShadow: highlight
+          ? `0 0 0 1px ${accentColor}25, 0 6px 24px ${accentColor}18`
+          : "none",
+      }}
+    >
+      {/* Shimmer sweep on highlight nodes */}
+      {highlight && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `linear-gradient(105deg, transparent 35%, ${accentColor}14 50%, transparent 65%)`,
+            animation: "shimmer 3s ease-in-out infinite",
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      {/* Accent glow bar at top */}
+      <div
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 3,
+          background: `linear-gradient(90deg, ${accentColor}00, ${accentColor}, ${accentColor}00)`,
+          animation: `glowSlide 2.5s ease-in-out infinite`,
+          animationDelay: `${(animDelay ?? 0) / 1000}s`,
+        }}
+      />
+
+      <div
+        style={{
+          fontSize: "0.59rem",
+          textTransform: "uppercase" as const,
+          letterSpacing: "0.09em",
+          fontWeight: 700,
+          color: accentColor,
+          marginBottom: 5,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {title}
+      </div>
+      <div
+        style={{
+          fontSize: "1.1rem",
+          fontWeight: 700,
+          color: highlight ? accentColor : "#e8eaf0",
+          lineHeight: 1,
+          marginBottom: 2,
+        }}
+      >
+        {mainValue}
+      </div>
+      {subValue && (
+        <div
+          style={{
+            fontSize: "0.61rem",
+            color: "#e5e7eb",
+            marginBottom: details ? 7 : 0,
+          }}
+        >
+          {subValue}
+        </div>
+      )}
+      {details && details.length > 0 && (
+        <div
+          style={{
+            borderTop: "1px solid rgba(255,255,255,0.05)",
+            paddingTop: 5,
+            marginTop: 3,
+          }}
+        >
+          {details.map(({ label, value, color }) => (
+            <div
+              key={label}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 6,
+                marginBottom: 2,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: "0.61rem",
+                  color: "#e5e7eb",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {label}
+              </span>
+              <span
+                style={{
+                  fontSize: "0.61rem",
+                  color: color ?? "#e5e7eb",
+                  fontWeight: 500,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {value}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <style>{`
+        @keyframes shimmer {
+          0%   { transform: translateX(-100%); }
+          60%  { transform: translateX(100%); }
+          100% { transform: translateX(100%); }
+        }
+        @keyframes glowSlide {
+          0%   { opacity: 0.4; }
+          50%  { opacity: 1; }
+          100% { opacity: 0.4; }
+        }
+      `}</style>
+    </div>
   );
+};
+
+// ── Main component ────────────────────────────────────────────────────────────
+const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
+  const ezcaterTake = flow.ezcater_food_total - flow.ezcater_caterer_total_due;
   const websiteNet = flow.website_total - flow.website_tax;
   const bankTotal = flow.ezcater_caterer_total_due + websiteNet;
   const plumTotal = flow.matched_olo_subtotal + flow.website_subtotal;
@@ -168,6 +257,10 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
     flow.ezcater_order_count > 0
       ? Math.round((flow.matched_order_count / flow.ezcater_order_count) * 100)
       : 0;
+
+  // Key for re-triggering entry animations when flow data changes
+  const animKey = useRef(0);
+  animKey.current += 1;
 
   return (
     <div
@@ -178,7 +271,7 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
         padding: "14px 16px",
       }}
     >
-      {/* ── Header strip ───────────────────────────────────────────────────── */}
+      {/* Header */}
       <div
         style={{
           display: "flex",
@@ -195,7 +288,7 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
               fontSize: "0.62rem",
               textTransform: "uppercase",
               letterSpacing: "0.1em",
-              color: "#6b7280",
+              color: "#e5e7eb",
               fontWeight: 600,
             }}
           >
@@ -207,48 +300,67 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           </span>
         </div>
         <div style={{ display: "flex", gap: 16, alignItems: "baseline" }}>
-          <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>
+          <span style={{ fontSize: "0.67rem", color: "#e5e7eb" }}>
             EzCater take:{" "}
             <span style={{ color: "#f87171", fontWeight: 600 }}>
               −{fmt(ezcaterTake)} ({pct(ezcaterTake, flow.ezcater_food_total)})
             </span>
           </span>
-          <span style={{ fontSize: "0.67rem", color: "#6b7280" }}>
+          <span style={{ fontSize: "0.67rem", color: "#e5e7eb" }}>
             {syncedPct}% OLO sync
           </span>
         </div>
       </div>
 
-      {/* ── Flow row ───────────────────────────────────────────────────────── */}
+      {/* Flow row */}
       <div
+        key={animKey.current}
         style={{
           display: "flex",
           gap: 0,
           alignItems: "stretch",
           overflowX: "auto",
+          paddingBottom: 2,
         }}
       >
-        {/* Sources: EzCater + Website stacked */}
+        {/* ── Sources: EzCater + Website stacked ─────────────────────────── */}
         <div
           style={{
             display: "flex",
             flexDirection: "column",
             gap: 6,
             flex: "1 1 0",
-            minWidth: 130,
+            minWidth: 128,
+            opacity: 0,
+            animation: "nodeFadeIn 0.45s ease forwards",
+            animationDelay: "0ms",
           }}
         >
-          {/* EzCater source */}
+          {/* EzCater */}
           <div
             style={{
               background: "#0e0e13",
-              border: "1px solid #6366f130",
-              borderTop: "2px solid #6366f1",
+              border: "1px solid #6366f135",
+              borderTop: "3px solid #6366f1",
               borderRadius: 8,
               padding: "10px 12px",
               flex: 1,
+              position: "relative",
+              overflow: "hidden",
             }}
           >
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 3,
+                background:
+                  "linear-gradient(90deg, #6366f100, #6366f1, #6366f100)",
+                animation: "glowSlide 2.5s ease-in-out infinite",
+              }}
+            />
             <div
               style={{
                 fontSize: "0.59rem",
@@ -272,21 +384,37 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
             >
               {fmt(flow.ezcater_food_total)}
             </div>
-            <div style={{ fontSize: "0.6rem", color: "#6b7280" }}>
+            <div style={{ fontSize: "0.6rem", color: "#e5e7eb" }}>
               {flow.ezcater_order_count} orders
             </div>
           </div>
-          {/* Website source */}
+
+          {/* Website */}
           <div
             style={{
               background: "#0e0e13",
-              border: "1px solid #0ea5e930",
-              borderTop: "2px solid #0ea5e9",
+              border: "1px solid #0ea5e935",
+              borderTop: "3px solid #0ea5e9",
               borderRadius: 8,
               padding: "10px 12px",
               flex: 1,
+              position: "relative",
+              overflow: "hidden",
             }}
           >
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 3,
+                background:
+                  "linear-gradient(90deg, #0ea5e900, #0ea5e9, #0ea5e900)",
+                animation: "glowSlide 2.5s ease-in-out infinite",
+                animationDelay: "1.2s",
+              }}
+            />
             <div
               style={{
                 fontSize: "0.59rem",
@@ -310,20 +438,21 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
             >
               {fmt(flow.website_total)}
             </div>
-            <div style={{ fontSize: "0.6rem", color: "#6b7280" }}>
+            <div style={{ fontSize: "0.6rem", color: "#e5e7eb" }}>
               {flow.website_order_count} orders
             </div>
           </div>
         </div>
 
-        <Arrow />
+        <PipeConnector color="#6366f1" delay={0.1} />
 
-        {/* EzCater fees node */}
+        {/* ── EzCater Fees ─────────────────────────────────────────────── */}
         <FlowNode
           accentColor="#ef4444"
           title="EzCater Fees"
           mainValue={`−${fmt(ezcaterTake)}`}
           subValue={`${pct(ezcaterTake, flow.ezcater_food_total)} of food`}
+          animDelay={120}
           details={[
             {
               label: "Commission",
@@ -348,14 +477,15 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           ]}
         />
 
-        <Arrow />
+        <PipeConnector color="#ef4444" delay={0.4} />
 
-        {/* OLO */}
+        {/* ── OLO ──────────────────────────────────────────────────────── */}
         <FlowNode
           accentColor="#8b5cf6"
           title="OLO"
           mainValue={fmt(oloTotal)}
           subValue={`${flow.matched_olo_order_count + flow.website_order_count} orders`}
+          animDelay={240}
           details={[
             {
               label: "EzCater synced",
@@ -365,16 +495,20 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           ]}
         />
 
-        <Arrow />
+        <PipeConnector color="#8b5cf6" delay={0.7} />
 
-        {/* PlumPOS — combined EzCater + website subtotals */}
+        {/* ── PlumPOS ──────────────────────────────────────────────────── */}
         <FlowNode
           accentColor="#10b981"
           title="PlumPOS"
           mainValue={fmt(plumTotal)}
           subValue="subtotal settled"
+          animDelay={360}
           details={[
-            { label: "EzCater matched", value: fmt(flow.matched_olo_subtotal) },
+            {
+              label: "EzCater matched",
+              value: fmt(flow.matched_olo_subtotal),
+            },
             { label: "Website direct", value: fmt(flow.website_subtotal) },
             {
               label: "Tax collected",
@@ -383,14 +517,16 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
           ]}
         />
 
-        <Arrow />
+        <PipeConnector color="#10b981" delay={1.0} />
 
-        {/* Bank */}
+        {/* ── Bank ─────────────────────────────────────────────────────── */}
         <FlowNode
           accentColor="#fbbf24"
           title="🏦 Bank"
           mainValue={fmt(bankTotal)}
           subValue={`${pct(bankTotal, flow.ezcater_food_total + flow.website_total)} of total`}
+          animDelay={480}
+          highlight
           details={[
             {
               label: "EzCater net due",
@@ -399,9 +535,15 @@ const CateringFlowDiagram: React.FC<Props> = ({ flow }) => {
             },
             { label: "Website net", value: fmt(websiteNet), color: "#34d399" },
           ]}
-          highlight
         />
       </div>
+
+      <style>{`
+        @keyframes nodeFadeIn {
+          from { opacity: 0; transform: translateY(8px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+      `}</style>
     </div>
   );
 };

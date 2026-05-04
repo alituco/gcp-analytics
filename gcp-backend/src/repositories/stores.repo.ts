@@ -10,6 +10,7 @@ export type DbStore = {
   franchisee_name?: string | null;
   is_active: boolean;
   comp: boolean;
+  tags: string[];
 };
 
 export type DbStoreSiteProfile = {
@@ -24,6 +25,7 @@ export type DbStoreSiteProfile = {
   seats_interior: number | null;
   seats_patio: number | null;
   notes: string | null;
+  tags: string[];
   updated_at: string | null;
 };
 
@@ -38,6 +40,7 @@ export type DbStoreWithSiteProfile = DbStore & {
   seats_interior: number | null;
   seats_patio: number | null;
   notes: string | null;
+  tags: string[];
   profile_updated_at: string | null;
   royalty_rate: number | null;
   ad_fund_rate: number | null;
@@ -56,24 +59,37 @@ export async function getUserAccessibleStores(
 ): Promise<DbStore[]> {
   const { rows } = await pool.query(
     `
-    SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, f.name AS franchisee_name, s.is_active, s.comp
-    FROM stores s
-    LEFT JOIN franchisees f ON f.id = s.owner_franchisee_id
-    WHERE s.owner_franchisee_id = $1 
-      AND s.brand_key = $2 
-      AND ($3::boolean OR s.is_active = true)
+    SELECT
+      base.id,
+      base.store_key,
+      base.brand_key,
+      base.display_name,
+      base.owner_franchisee_id,
+      base.franchisee_name,
+      base.is_active,
+      base.comp,
+      COALESCE(p.tags, ARRAY[]::text[]) AS tags
+    FROM (
+      SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, f.name AS franchisee_name, s.is_active, s.comp
+      FROM stores s
+      LEFT JOIN franchisees f ON f.id = s.owner_franchisee_id
+      WHERE s.owner_franchisee_id = $1
+        AND s.brand_key = $2
+        AND ($3::boolean OR s.is_active = true)
 
-    UNION
+      UNION
 
-    SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, f.name AS franchisee_name, s.is_active, s.comp
-    FROM franchisee_store_access fsa
-    JOIN stores s ON s.id = fsa.store_id
-    LEFT JOIN franchisees f ON f.id = s.owner_franchisee_id
-    WHERE fsa.franchisee_id = $1
-      AND s.brand_key = $2
-      AND ($3::boolean OR s.is_active = true)
-      AND (fsa.expires_at IS NULL OR fsa.expires_at > NOW())
-    ORDER BY display_name
+      SELECT DISTINCT s.id, s.store_key, s.brand_key, s.display_name, s.owner_franchisee_id, f.name AS franchisee_name, s.is_active, s.comp
+      FROM franchisee_store_access fsa
+      JOIN stores s ON s.id = fsa.store_id
+      LEFT JOIN franchisees f ON f.id = s.owner_franchisee_id
+      WHERE fsa.franchisee_id = $1
+        AND s.brand_key = $2
+        AND ($3::boolean OR s.is_active = true)
+        AND (fsa.expires_at IS NULL OR fsa.expires_at > NOW())
+    ) base
+    LEFT JOIN public.store_site_profile p ON p.store_id = base.id
+    ORDER BY base.display_name
     `,
     [franchiseeId, brandKey, includeInactive],
   );
@@ -193,6 +209,7 @@ export async function getUserAccessibleStoresWithSiteProfile(
       p.seats_interior,
       p.seats_patio,
       p.notes,
+      COALESCE(p.tags, ARRAY[]::text[]) AS tags,
       p.updated_at AS profile_updated_at,
       (rr.royalty_rate_bps::double precision / 10000.0) AS royalty_rate,
       (ar.ad_fund_rate_bps::double precision / 10000.0) AS ad_fund_rate
@@ -260,6 +277,7 @@ export async function upsertStoreSiteProfile(
     seatsInterior: number | null;
     seatsPatio: number | null;
     notes: string | null;
+    tags: string[];
   },
   db: Queryable = pool,
 ): Promise<DbStoreSiteProfile> {
@@ -277,11 +295,12 @@ export async function upsertStoreSiteProfile(
       seats_interior,
       seats_patio,
       notes,
+      tags,
       updated_by_user_id,
       updated_at
     )
     VALUES (
-      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now()
+      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now()
     )
     ON CONFLICT (store_id)
     DO UPDATE SET
@@ -295,6 +314,7 @@ export async function upsertStoreSiteProfile(
       seats_interior = EXCLUDED.seats_interior,
       seats_patio = EXCLUDED.seats_patio,
       notes = EXCLUDED.notes,
+      tags = EXCLUDED.tags,
       updated_by_user_id = EXCLUDED.updated_by_user_id,
       updated_at = now()
     RETURNING
@@ -309,6 +329,7 @@ export async function upsertStoreSiteProfile(
       seats_interior,
       seats_patio,
       notes,
+      tags,
       updated_at
     `,
     [
@@ -323,6 +344,7 @@ export async function upsertStoreSiteProfile(
       input.seatsInterior,
       input.seatsPatio,
       input.notes,
+      input.tags,
       input.updatedByUserId,
     ],
   );

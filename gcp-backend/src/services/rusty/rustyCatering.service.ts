@@ -226,18 +226,24 @@ SELECT
   c.category,
   c.tags,
   CASE
-    WHEN c.customer_type = 'corporate' AND c.delivery_address IS NOT NULL THEN (
-      SELECT NULLIF(btrim(COALESCE(ez.location_name, '')), '')
-      FROM public.catering_ezcater_orders_clean_v ez
-      WHERE NULLIF(btrim(COALESCE(ez.location_name, '')), '') IS NOT NULL
-        AND ez.street_address IS NOT NULL
-        AND position(lower(btrim(ez.street_address)) IN lower(c.delivery_address)) > 0
-      ORDER BY ez.food_total DESC
-      LIMIT 1
-    )
+    WHEN c.customer_type = 'corporate' THEN lkp.company_name
     ELSE NULL
   END AS company_name
 FROM public.catering_customers c
+LEFT JOIN LATERAL (
+  SELECT NULLIF(btrim(COALESCE(ez.location_name, '')), '') AS company_name
+  FROM public.catering_ezcater_orders_clean_v ez
+  WHERE NULLIF(btrim(COALESCE(ez.location_name, '')), '') IS NOT NULL
+    AND btrim(COALESCE(ez.street_address, '')) <> ''
+    AND c.customer_type = 'corporate'
+    AND c.delivery_address IS NOT NULL
+    AND (
+      position(lower(btrim(ez.street_address)) IN lower(c.delivery_address)) > 0
+      OR position(lower(btrim(ez.city)) IN lower(c.delivery_address)) > 0
+    )
+  ORDER BY ez.food_total DESC
+  LIMIT 1
+) lkp ON true
 WHERE c.last_order_date BETWEEN $1::date AND $2::date
   AND ($3::text = 'all' OR c.customer_type = $3::text)
 ORDER BY c.total_revenue DESC, c.id ASC
@@ -739,10 +745,12 @@ export async function getRustyCateringGeocoded(input?: {
   storeIds?: number[];
   maxAddresses?: number;
   asOf?: string;
+  timeRange?: RustyCateringTimeRange;
 }): Promise<RustyCateringDeliveryPin[]> {
   const scopedStoreIds = storeIdsParam(input?.storeIds);
   const maxAddresses = Math.min(Math.max(input?.maxAddresses ?? 120, 1), 250);
   const asOf = input?.asOf ?? DEFAULT_RUSTY_CATERING_AS_OF;
+  const { startDate } = windowForRange(asOf, input?.timeRange ?? "3M");
 
   const sql = `
 SELECT
@@ -759,7 +767,7 @@ WHERE ez.status IN ($2::text, $3::text)
   AND btrim(COALESCE(ez.city, '')) <> ''
   AND btrim(COALESCE(ez.state, '')) <> ''
   AND ($1::int[] IS NULL OR ez.store_id_num = ANY($1::int[]))
-  AND ez.event_date <= $5::date
+  AND ez.event_date BETWEEN $6::date AND $5::date
 GROUP BY 1, 2, 3, 4, 5
 ORDER BY total_revenue DESC
 LIMIT $4::int
@@ -771,6 +779,7 @@ LIMIT $4::int
     STATUS_FOOD_DELIVERED,
     maxAddresses,
     asOf,
+    startDate,
   ]);
 
   const baseRows = rows as RowsObject[];
@@ -807,4 +816,81 @@ LIMIT $4::int
   return geocodedRows.filter(
     (row): row is RustyCateringDeliveryPin => row !== null,
   );
+}
+
+// ── Cohort retention ─────────────────────────────────────────────────────────
+
+export interface RustyCateringCohortRow {
+  month: string;
+  cohortSize: number;
+  retention: (number | null)[];
+}
+
+/**
+ * Compute 12-month rolling cohort retention from catering_customers.
+ * Approximation: a customer is "retained" in month M+k if their
+ * last_order_date >= the start of calendar month (cohort_month + k).
+ * This is an upper bound — it counts customers who ordered any time
+ * after that threshold, not strictly within that month.
+ */
+export async function getRustyCateringCohorts(input?: {
+  asOf?: string;
+}): Promise<RustyCateringCohortRow[]> {
+  const asOf = input?.asOf ?? DEFAULT_RUSTY_CATERING_AS_OF;
+
+  const sql = `
+WITH cohort_base AS (
+  SELECT
+    date_trunc('month', c.first_order_date)::date AS cohort_month,
+    c.last_order_date
+  FROM public.catering_customers c
+  WHERE c.first_order_date IS NOT NULL
+    AND c.first_order_date >= date_trunc('month', $1::date - INTERVAL '11 months')
+    AND c.first_order_date <= $1::date
+),
+retention_matrix AS (
+  SELECT
+    cb.cohort_month,
+    mi                    AS month_offset,
+    COUNT(*)              AS cohort_size,
+    COUNT(*) FILTER (
+      WHERE cb.last_order_date >=
+        (cb.cohort_month + (mi || ' months')::interval)::date
+    )                     AS retained_count
+  FROM cohort_base cb
+  CROSS JOIN generate_series(0, 11) AS mi
+  GROUP BY cb.cohort_month, mi
+)
+SELECT
+  TO_CHAR(cohort_month, 'Mon ''YY')            AS month,
+  MAX(CASE WHEN month_offset = 0 THEN cohort_size ELSE 0 END) AS cohort_size,
+  json_agg(
+    CASE
+      WHEN month_offset = 0 THEN 100.0
+      WHEN (cohort_month + (month_offset || ' months')::interval)::date
+             > date_trunc('month', $1::date)::date THEN NULL
+      ELSE ROUND((retained_count::numeric / cohort_size) * 100, 1)
+    END
+    ORDER BY month_offset
+  ) AS retention
+FROM retention_matrix
+GROUP BY cohort_month
+HAVING MAX(cohort_size) > 0
+ORDER BY cohort_month ASC
+  `.trim();
+
+  const { rows } = await pool.query(sql, [asOf]);
+
+  return (rows as RowsObject[]).map((row) => {
+    const rawRetention = Array.isArray(row.retention)
+      ? (row.retention as (number | null)[])
+      : [];
+    return {
+      month: String(row.month ?? ""),
+      cohortSize: toInteger(row.cohort_size),
+      retention: rawRetention.map((v) =>
+        v === null ? null : round2(toFiniteNumber(v)),
+      ),
+    };
+  });
 }

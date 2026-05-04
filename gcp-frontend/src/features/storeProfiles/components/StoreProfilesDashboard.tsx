@@ -66,6 +66,7 @@ export default function StoreProfilesDashboard() {
     headerBrandLabel,
     estateOptions,
     serviceOptions,
+    allExistingTags,
     setQuery,
     setSelectedStoreId,
     setDraft,
@@ -520,17 +521,48 @@ export default function StoreProfilesDashboard() {
 
                           {/* Tag input */}
                           {canEdit && !saving && (
-                            <InputGroup style={{ maxWidth: 320 }}>
-                              <Form.Control
-                                ref={tagInputRef}
-                                value={tagInput}
-                                onChange={(e) => setTagInput(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === ",") {
-                                    e.preventDefault();
-                                    const trimmed = tagInput
-                                      .trim()
-                                      .replace(/,/g, "");
+                            <>
+                              <InputGroup style={{ maxWidth: 320 }}>
+                                <Form.Control
+                                  ref={tagInputRef}
+                                  value={tagInput}
+                                  onChange={(e) => setTagInput(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === ",") {
+                                      e.preventDefault();
+                                      const trimmed = tagInput
+                                        .trim()
+                                        .replace(/,/g, "");
+                                      if (
+                                        trimmed &&
+                                        trimmed.length <= 50 &&
+                                        !draft.tags.includes(trimmed)
+                                      ) {
+                                        setDraft((prev) => ({
+                                          ...prev,
+                                          tags: [...prev.tags, trimmed],
+                                        }));
+                                      }
+                                      setTagInput("");
+                                    }
+                                    if (
+                                      e.key === "Backspace" &&
+                                      !tagInput &&
+                                      draft.tags.length > 0
+                                    ) {
+                                      setDraft((prev) => ({
+                                        ...prev,
+                                        tags: prev.tags.slice(0, -1),
+                                      }));
+                                    }
+                                  }}
+                                  placeholder="Type a tag, press Enter or comma"
+                                  maxLength={51}
+                                />
+                                <Button
+                                  variant="outline-secondary"
+                                  onClick={() => {
+                                    const trimmed = tagInput.trim();
                                     if (
                                       trimmed &&
                                       trimmed.length <= 50 &&
@@ -542,43 +574,44 @@ export default function StoreProfilesDashboard() {
                                       }));
                                     }
                                     setTagInput("");
-                                  }
-                                  if (
-                                    e.key === "Backspace" &&
-                                    !tagInput &&
-                                    draft.tags.length > 0
-                                  ) {
-                                    setDraft((prev) => ({
-                                      ...prev,
-                                      tags: prev.tags.slice(0, -1),
-                                    }));
-                                  }
-                                }}
-                                placeholder="Type a tag, press Enter or comma"
-                                maxLength={51}
-                              />
-                              <Button
-                                variant="outline-secondary"
-                                onClick={() => {
-                                  const trimmed = tagInput.trim();
-                                  if (
-                                    trimmed &&
-                                    trimmed.length <= 50 &&
-                                    !draft.tags.includes(trimmed)
-                                  ) {
-                                    setDraft((prev) => ({
-                                      ...prev,
-                                      tags: [...prev.tags, trimmed],
-                                    }));
-                                  }
-                                  setTagInput("");
-                                  tagInputRef.current?.focus();
-                                }}
-                                disabled={!tagInput.trim()}
-                              >
-                                Add
-                              </Button>
-                            </InputGroup>
+                                    tagInputRef.current?.focus();
+                                  }}
+                                  disabled={!tagInput.trim()}
+                                >
+                                  Add
+                                </Button>
+                              </InputGroup>
+                              {/* Existing-tag suggestion chips */}
+                              {allExistingTags.length > 0 && (
+                                <div className="tag-suggestions mt-2">
+                                  <span className="text-muted fs-12 me-1">
+                                    Quick add:
+                                  </span>
+                                  {allExistingTags
+                                    .filter((t) => !draft.tags.includes(t))
+                                    .map((t) => (
+                                      <button
+                                        key={t}
+                                        type="button"
+                                        className="tag-suggestion-chip"
+                                        style={{
+                                          borderColor: tagColor(t),
+                                          color: tagColor(t),
+                                        }}
+                                        onClick={() => {
+                                          setDraft((prev) => ({
+                                            ...prev,
+                                            tags: [...prev.tags, t],
+                                          }));
+                                          tagInputRef.current?.focus();
+                                        }}
+                                      >
+                                        + {t}
+                                      </button>
+                                    ))}
+                                </div>
+                              )}
+                            </>
                           )}
                         </Col>
                       </Row>
@@ -670,6 +703,29 @@ export default function StoreProfilesDashboard() {
         }
         .tag-pill-remove:hover {
           color: #fff;
+        }
+        .tag-suggestions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 5px;
+          align-items: center;
+        }
+        .tag-suggestion-chip {
+          background: transparent;
+          border: 1px solid;
+          border-radius: 999px;
+          padding: 2px 9px;
+          font-size: 0.72rem;
+          font-weight: 600;
+          cursor: pointer;
+          white-space: nowrap;
+          transition:
+            background 0.12s,
+            color 0.12s;
+          opacity: 0.8;
+        }
+        .tag-suggestion-chip:hover {
+          opacity: 1;
         }
       `}</style>
     </Fragment>
