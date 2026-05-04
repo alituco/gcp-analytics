@@ -50,7 +50,7 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
           <i className="ri-git-merge-line me-2 text-info" />
           Order Validation — EzCater ↔ OLO ↔ PlumPOS
         </Card.Title>
-        <div style={{ fontSize: "0.72rem", color: "#9ca3af", marginTop: 3 }}>
+        <div style={{ fontSize: "0.72rem", color: "#e5e7eb", marginTop: 3 }}>
           {totals.matched}/{totals.ezcater} orders synced to OLO · Net Sales
           Margin:{" "}
           <span style={{ color: nsmColor(overallNsm), fontWeight: 600 }}>
@@ -75,7 +75,7 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
               <tr
                 style={{
                   background: "rgba(255,255,255,0.025)",
-                  color: "#9ca3af",
+                  color: "#e5e7eb",
                 }}
               >
                 <th className="px-3 py-2" style={{ fontWeight: 500 }}>
@@ -122,7 +122,7 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                     </td>
                     <td
                       className="px-3 py-2 text-end"
-                      style={{ color: "#9ca3af" }}
+                      style={{ color: "#e5e7eb" }}
                     >
                       {r.ezcater_orders}
                     </td>
@@ -179,7 +179,7 @@ const CateringValidationPanel: React.FC<Props> = ({ validation }) => {
                 </td>
                 <td
                   className="px-3 py-2 text-end fw-semibold"
-                  style={{ color: "#9ca3af" }}
+                  style={{ color: "#e5e7eb" }}
                 >
                   {totals.ezcater}
                 </td>
