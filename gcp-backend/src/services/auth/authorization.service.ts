@@ -60,17 +60,6 @@ function parseEnvLowerSet(
   );
 }
 
-function parseEnvIntSet(
-  value: string | undefined,
-  fallback: number[],
-): Set<number> {
-  const parsed = String(value ?? "")
-    .split(",")
-    .map((v) => Number.parseInt(v.trim(), 10))
-    .filter((n) => Number.isFinite(n) && n > 0);
-  return new Set(parsed.length > 0 ? parsed : fallback);
-}
-
 function normalizeRole(value: string | null | undefined): string {
   return String(value ?? "")
     .trim()
@@ -109,10 +98,6 @@ function uniqueSortedInts(values: number[]): number[] {
 }
 
 const ADMIN_ROLES = parseEnvLowerSet(process.env.AUTH_ADMIN_ROLES, ["admin"]);
-const GCP_EDIT_FRANCHISEE_IDS = parseEnvIntSet(
-  process.env.AUTH_GCP_EDIT_FRANCHISEE_IDS,
-  [1],
-);
 
 export async function buildRequestAuthContext(
   userId: number,
@@ -168,11 +153,7 @@ export async function buildRequestAuthContext(
   if (ADMIN_ROLES.has(role) && accessibleBrands.includes(RUSTY_BRAND_KEY)) {
     capabilitySet.add("rusty.plum.admin");
   }
-  if (
-    ADMIN_ROLES.has(role) &&
-    franchiseeId !== null &&
-    GCP_EDIT_FRANCHISEE_IDS.has(franchiseeId)
-  ) {
+  if (ADMIN_ROLES.has(role) && accessibleBrands.length > 0) {
     capabilitySet.add("store_profiles.edit");
   }
 

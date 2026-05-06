@@ -239,7 +239,7 @@ export default function StoreProfilesDashboard() {
                   <Form>
                     {!canEdit ? (
                       <Alert variant="info">
-                        Read-only mode: only GCP users can edit store profiles.
+                        Read-only mode: only admins can edit store profiles.
                       </Alert>
                     ) : null}
                     {saveMessage ? (

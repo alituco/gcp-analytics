@@ -3,8 +3,11 @@ import { useEffect, useState } from "react";
 
 import { withBase } from "../api/client";
 
-// Set to true to bypass authentication (for frontend development only)
-const BYPASS_AUTH = true;
+// Frontend-only local development bypass. Keep this opt-in so production builds
+// always use the backend session and capability response.
+const BYPASS_AUTH =
+  process.env.NEXT_PUBLIC_BYPASS_AUTH === "true" &&
+  process.env.NODE_ENV !== "production";
 
 /**
  * Client-side auth guard.
@@ -67,11 +70,13 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
     }
 
     (async () => {
+      let keepCheckingForRedirect = false;
       try {
         const res = await fetch(withBase("/api/auth/me"), {
           credentials: "include",
         });
         if (!res.ok) {
+          keepCheckingForRedirect = true;
           router.replace("/");
           return;
         }
@@ -103,6 +108,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
         setCapabilities(nextCapabilities);
 
         if (requiredBrand && !nextAccessibleBrands.includes(requiredBrand)) {
+          keepCheckingForRedirect = true;
           router.replace(unauthorizedRedirect);
           return;
         }
@@ -111,6 +117,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           requiredCapability &&
           !nextCapabilities.includes(requiredCapability)
         ) {
+          keepCheckingForRedirect = true;
           router.replace(unauthorizedRedirect);
           return;
         }
@@ -122,10 +129,13 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           }
         }
       } catch {
+        keepCheckingForRedirect = true;
         router.replace("/");
         return;
       } finally {
-        setChecking(false);
+        if (!keepCheckingForRedirect) {
+          setChecking(false);
+        }
       }
     })();
   }, [

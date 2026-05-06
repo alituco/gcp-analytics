@@ -8,7 +8,13 @@ import {
 } from "@/src/config/analyticsRegistry";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
-const IN_PROGRESS_IDS = ["olo", "store-analysis", "leaderboard", "momos"];
+const IN_PROGRESS_IDS = [
+  "net-sales",
+  "olo",
+  "store-analysis",
+  "leaderboard",
+  "momos",
+];
 
 type MenuCard = {
   id: string;
@@ -51,6 +57,7 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
 };
 
 const inProgressStatusById: Record<string, string> = {
+  "net-sales": "In progress",
   olo: "Coming soon",
   "store-analysis": "In review",
   leaderboard: "Beta",
@@ -225,9 +232,7 @@ const AnalyticsHome = () => {
         <header className="analytics-home__hero">
           <p>Analytics</p>
           <h1>Everything you measure, in one place.</h1>
-          <span>
-            Dashboards, KPI reports, and admin tools across your stores.
-          </span>
+          <span>Dashboards and KPI reports across your stores.</span>
         </header>
 
         {checking ? <LoadingSkeleton /> : null}
