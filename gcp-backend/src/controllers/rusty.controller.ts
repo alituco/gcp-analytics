@@ -71,6 +71,7 @@ import {
 import {
   RustyPlumManualSendError,
   listRustyPlumReportRuns,
+  refreshRustyPlumScheduler,
   sendRustyPlumManualReportEmail,
 } from "../services/rusty/rustyPlumManualSend.service";
 import {
@@ -2086,6 +2087,7 @@ export async function putPlumSettings(req: Request, res: Response) {
 
   try {
     const settings = await saveRustyPlumSettings(req.body ?? {});
+    void refreshRustyPlumScheduler("settings_saved");
     return res.status(200).json(settings);
   } catch (err) {
     if (err instanceof RustyPlumSettingsValidationError) {
