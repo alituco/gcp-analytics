@@ -82,6 +82,7 @@ import {
   RustyPlumIngestionValidationError,
   saveRustyPlumIngestionSettings,
 } from "../services/rusty/rustyPlumIngestion.service";
+import { refreshPlumIngestionScheduler } from "../services/rusty/plumIngestionScheduler.service";
 import {
   requireCapability,
   requireRequestAuthContext,
@@ -2320,6 +2321,7 @@ export async function putPlumIngestionSettings(req: Request, res: Response) {
       rawBody: req.body ?? {},
       updatedByUserId,
     });
+    void refreshPlumIngestionScheduler("settings_saved");
     return res.status(200).json(settings);
   } catch (err) {
     if (err instanceof RustyPlumIngestionValidationError) {
