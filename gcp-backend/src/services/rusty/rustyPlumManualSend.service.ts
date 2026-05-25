@@ -13,6 +13,9 @@ import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 
 const BRAND_KEY = "rusty_taco";
 const REPORT_KEY = "plum_daily_sales";
+const DEFAULT_SCHEDULER_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const MIN_SCHEDULER_REFRESH_INTERVAL_MS = 5_000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 type PdfAttachment = {
   pdfBuffer: Buffer;
@@ -503,6 +506,7 @@ function minutesUntilNextCronRun(
     minute: number;
     weekday: number;
   },
+  includeCurrentMinute = true,
 ): number | null {
   const parsed = parseCron(cronText);
   if (!parsed) return null;
@@ -527,6 +531,7 @@ function minutesUntilNextCronRun(
 
     const delta = dayOffset * 24 * 60 + (targetMinuteOfDay - nowMinuteOfDay);
     if (delta < 0) continue;
+    if (!includeCurrentMinute && delta === 0) continue;
     return delta;
   }
   return null;
@@ -547,6 +552,20 @@ function previousDateYmd(ymd: string): string {
   const d = new Date(`${ymd}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
+}
+
+function buildScheduledMinuteKey(
+  configId: number,
+  parts: {
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+  },
+): string {
+  const localToday = formatYmd(parts);
+  return `${configId}:${localToday}:${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
 }
 
 export async function runRustyPlumSchedulerTick(
@@ -596,9 +615,7 @@ export async function runRustyPlumSchedulerTick(
 
   const localToday = formatYmd(nowParts);
   const asOf = previousDateYmd(localToday);
-  const minuteKey = `${cfg.config.id}:${localToday}:${String(
-    nowParts.hour,
-  ).padStart(2, "0")}:${String(nowParts.minute).padStart(2, "0")}`;
+  const minuteKey = buildScheduledMinuteKey(cfg.config.id, nowParts);
   if (lastScheduledMinuteKey === minuteKey) {
     console.log(
       `[rusty/plum/scheduler] tick skip reason=already_triggered_this_minute minute_key=${minuteKey}`,
@@ -618,76 +635,182 @@ export async function runRustyPlumSchedulerTick(
   );
 }
 
-let schedulerTimer: NodeJS.Timeout | null = null;
+let schedulerRefreshTimer: NodeJS.Timeout | null = null;
+let schedulerDueTimer: NodeJS.Timeout | null = null;
 let schedulerRunning = false;
+let schedulerRefreshRunning = false;
+let schedulerPendingRefreshReason: string | null = null;
 let lastScheduledMinuteKey: string | null = null;
 
-export function startRustyPlumScheduler(): void {
-  if (schedulerTimer) return;
+function isRustyPlumSchedulerEnabled(): boolean {
   const enabledRaw = String(process.env.RUSTY_PLUM_SCHEDULER_ENABLED ?? "true")
     .trim()
     .toLowerCase();
-  const enabled = enabledRaw !== "false" && enabledRaw !== "0";
+  return enabledRaw !== "false" && enabledRaw !== "0";
+}
+
+function schedulerRefreshIntervalMs(): number {
+  const intervalMsRaw = Number.parseInt(
+    String(
+      process.env.RUSTY_PLUM_SCHEDULER_INTERVAL_MS ??
+        DEFAULT_SCHEDULER_REFRESH_INTERVAL_MS,
+    ),
+    10,
+  );
+  return Number.isFinite(intervalMsRaw) &&
+    intervalMsRaw >= MIN_SCHEDULER_REFRESH_INTERVAL_MS
+    ? intervalMsRaw
+    : DEFAULT_SCHEDULER_REFRESH_INTERVAL_MS;
+}
+
+function clearSchedulerDueTimer(): void {
+  if (!schedulerDueTimer) return;
+  clearTimeout(schedulerDueTimer);
+  schedulerDueTimer = null;
+}
+
+async function alertSchedulerFailure(
+  context: string,
+  error: unknown,
+): Promise<void> {
+  const detail = error instanceof Error ? error.message : "unknown error";
+  console.error(`[rusty/plum/scheduler] ${context} failed:`, detail);
+  await sendRustyFailureAlert({
+    source: `rusty_report_email_scheduler_${context}`,
+    summary: "Rusty report scheduler failed",
+    detail,
+    dedupeKey: `rusty_report_email_scheduler_${context}:${detail}`,
+  });
+}
+
+async function runScheduledDueTimer(): Promise<void> {
+  schedulerDueTimer = null;
+  if (schedulerRunning) return;
+  schedulerRunning = true;
+  try {
+    await runRustyPlumSchedulerTick();
+  } catch (error) {
+    await alertSchedulerFailure("due_timer", error);
+  } finally {
+    schedulerRunning = false;
+    void refreshRustyPlumScheduler("post_due_timer");
+  }
+}
+
+export async function refreshRustyPlumScheduler(
+  reason = "manual",
+): Promise<void> {
+  if (schedulerRefreshRunning) {
+    schedulerPendingRefreshReason = reason;
+    return;
+  }
+  schedulerRefreshRunning = true;
+
+  try {
+    if (!isRustyPlumSchedulerEnabled()) {
+      clearSchedulerDueTimer();
+      console.log("[rusty/plum/scheduler] refresh skip reason=disabled_by_env");
+      return;
+    }
+
+    const now = new Date();
+    console.log(
+      `[rusty/plum/scheduler] refresh start reason=${reason} now_utc=${now.toISOString()} checking_db=true`,
+    );
+
+    const cfg = await getReportDeliveryConfig(BRAND_KEY, REPORT_KEY);
+    clearSchedulerDueTimer();
+    if (!cfg) {
+      console.log("[rusty/plum/scheduler] refresh skip reason=no_config");
+      return;
+    }
+
+    const cron = String(cfg.config.schedule_cron ?? "").trim();
+    const timezone = cfg.config.schedule_timezone || "America/Phoenix";
+    console.log(
+      `[rusty/plum/scheduler] refresh config config_id=${cfg.config.id} active=${cfg.config.is_active} schedule_enabled=${cfg.config.schedule_enabled} cron="${cron}" timezone="${timezone}"`,
+    );
+
+    if (!cfg.config.is_active) {
+      console.log("[rusty/plum/scheduler] refresh skip reason=config_inactive");
+      return;
+    }
+    if (!cfg.config.schedule_enabled) {
+      console.log(
+        "[rusty/plum/scheduler] refresh skip reason=schedule_disabled",
+      );
+      return;
+    }
+    if (!cron) {
+      console.log("[rusty/plum/scheduler] refresh skip reason=missing_cron");
+      return;
+    }
+
+    const nowParts = getNowPartsInTimezone(now, timezone);
+    const currentMinuteKey = buildScheduledMinuteKey(cfg.config.id, nowParts);
+    const includeCurrentMinute = lastScheduledMinuteKey !== currentMinuteKey;
+    const nextRunInMin = minutesUntilNextCronRun(
+      cron,
+      nowParts,
+      includeCurrentMinute,
+    );
+    if (nextRunInMin == null) {
+      console.log("[rusty/plum/scheduler] refresh skip reason=no_next_run");
+      return;
+    }
+
+    const exactDelayMs = nextRunInMin * 60_000;
+    const delayMs = Math.min(exactDelayMs, MAX_TIMEOUT_MS);
+    const fireAt = new Date(now.getTime() + exactDelayMs).toISOString();
+    schedulerDueTimer = setTimeout(() => {
+      if (exactDelayMs > MAX_TIMEOUT_MS) {
+        void refreshRustyPlumScheduler("long_delay_refresh");
+        return;
+      }
+      void runScheduledDueTimer();
+    }, delayMs);
+
+    console.log(
+      `[rusty/plum/scheduler] next run scheduled in ${nextRunInMin} minute(s) fire_at_approx_utc=${fireAt}`,
+    );
+  } catch (error) {
+    await alertSchedulerFailure("refresh", error);
+  } finally {
+    schedulerRefreshRunning = false;
+    const pendingReason = schedulerPendingRefreshReason;
+    schedulerPendingRefreshReason = null;
+    if (pendingReason) {
+      void refreshRustyPlumScheduler(pendingReason);
+    }
+  }
+}
+
+export function startRustyPlumScheduler(): void {
+  if (schedulerRefreshTimer) return;
+  const enabled = isRustyPlumSchedulerEnabled();
   if (!enabled) {
     console.log("[rusty/plum/scheduler] disabled by env");
     return;
   }
 
-  const intervalMsRaw = Number.parseInt(
-    String(process.env.RUSTY_PLUM_SCHEDULER_INTERVAL_MS ?? "30000"),
-    10,
-  );
-  const intervalMs =
-    Number.isFinite(intervalMsRaw) && intervalMsRaw >= 5000
-      ? intervalMsRaw
-      : 30000;
-
-  schedulerTimer = setInterval(async () => {
-    if (schedulerRunning) return;
-    schedulerRunning = true;
-    try {
-      await runRustyPlumSchedulerTick();
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "unknown error";
-      console.error("[rusty/plum/scheduler] tick failed:", detail);
-      await sendRustyFailureAlert({
-        source: "rusty_report_email_scheduler_tick",
-        summary: "Rusty report scheduler tick failed",
-        detail,
-        dedupeKey: `rusty_report_email_scheduler_tick:${detail}`,
-      });
-    } finally {
-      schedulerRunning = false;
-    }
+  const intervalMs = schedulerRefreshIntervalMs();
+  schedulerRefreshTimer = setInterval(() => {
+    void refreshRustyPlumScheduler("periodic_refresh");
   }, intervalMs);
 
   console.log(
-    `[rusty/plum/scheduler] started (interval=${intervalMs}ms, enabled=${enabled})`,
+    `[rusty/plum/scheduler] started (refresh_interval=${intervalMs}ms, enabled=${enabled})`,
   );
-  // Run once immediately so boot-time config issues are visible right away.
-  void (async () => {
-    if (schedulerRunning) return;
-    schedulerRunning = true;
-    try {
-      await runRustyPlumSchedulerTick();
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "unknown error";
-      console.error("[rusty/plum/scheduler] initial tick failed:", detail);
-      await sendRustyFailureAlert({
-        source: "rusty_report_email_scheduler_initial_tick",
-        summary: "Rusty report scheduler initial tick failed",
-        detail,
-        dedupeKey: `rusty_report_email_scheduler_initial_tick:${detail}`,
-      });
-    } finally {
-      schedulerRunning = false;
-    }
-  })();
+  void refreshRustyPlumScheduler("initial");
 }
 
 export function stopRustyPlumScheduler(): void {
-  if (!schedulerTimer) return;
-  clearInterval(schedulerTimer);
-  schedulerTimer = null;
+  if (schedulerRefreshTimer) {
+    clearInterval(schedulerRefreshTimer);
+    schedulerRefreshTimer = null;
+  }
+  clearSchedulerDueTimer();
   schedulerRunning = false;
+  schedulerRefreshRunning = false;
+  schedulerPendingRefreshReason = null;
 }
