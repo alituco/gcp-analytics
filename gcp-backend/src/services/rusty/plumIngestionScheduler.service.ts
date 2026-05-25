@@ -6,9 +6,9 @@
  * Separate from the email report scheduler (rustyPlumManualSend.service.ts).
  *
  * Design:
- *   - Runs on a setInterval (default 30s).
- *   - Each tick: read config, convert current wall-clock to config timezone,
- *     check if hour:minute matches, compute yesterday's date as the target,
+ *   - Refreshes DB config on startup, after settings changes, and periodically.
+ *   - Keeps an in-memory one-shot timer for the next configured daily HH:mm.
+ *   - At the due time: verify config, compute yesterday's date as the target,
  *     then create + execute.
  *   - In-memory minute key prevents double-fire within the same minute.
  */
@@ -24,6 +24,9 @@ import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 const BRAND_KEY = "rusty_taco";
 const LOG_PREFIX = "[plum-ingestion-scheduler]";
 const DEFAULT_INVOICE_DELAY_MS = 5 * 60 * 1000;
+const DEFAULT_SCHEDULER_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const MIN_SCHEDULER_REFRESH_INTERVAL_MS = 5_000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -91,13 +94,26 @@ function formatLocalTick(parts: {
 function minutesUntilNextScheduleTime(
   scheduleTime: { hour: number; minute: number },
   nowParts: { hour: number; minute: number },
+  includeCurrentMinute = true,
 ): number {
   const nowMinuteOfDay = nowParts.hour * 60 + nowParts.minute;
   const targetMinuteOfDay = scheduleTime.hour * 60 + scheduleTime.minute;
   if (targetMinuteOfDay >= nowMinuteOfDay) {
-    return targetMinuteOfDay - nowMinuteOfDay;
+    const delta = targetMinuteOfDay - nowMinuteOfDay;
+    if (!includeCurrentMinute && delta === 0) return 24 * 60;
+    return delta;
   }
   return 24 * 60 - (nowMinuteOfDay - targetMinuteOfDay);
+}
+
+function buildScheduledMinuteKey(parts: {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+}): string {
+  return `${formatYmd(parts)}:${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -155,7 +171,7 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
 
   // 3. Deduplicate: don't fire twice in the same minute
   const localToday = formatYmd(nowParts);
-  const minuteKey = `${localToday}:${String(nowParts.hour).padStart(2, "0")}:${String(nowParts.minute).padStart(2, "0")}`;
+  const minuteKey = buildScheduledMinuteKey(nowParts);
   if (lastFiredMinuteKey === minuteKey) {
     console.log(
       `${LOG_PREFIX} tick skip reason=already_triggered_this_minute minute_key=${minuteKey}`,
@@ -246,18 +262,155 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
 
 // ── public start / stop ─────────────────────────────────────────────────────
 
-let schedulerTimer: NodeJS.Timeout | null = null;
+let schedulerRefreshTimer: NodeJS.Timeout | null = null;
+let schedulerDueTimer: NodeJS.Timeout | null = null;
 let schedulerRunning = false;
+let schedulerRefreshRunning = false;
+let schedulerPendingRefreshReason: string | null = null;
 
-export function startPlumIngestionScheduler(): void {
-  if (schedulerTimer) return;
-
+function isPlumIngestionSchedulerEnabled(): boolean {
   const enabledRaw = String(
     process.env.PLUM_INGESTION_SCHEDULER_ENABLED ?? "true",
   )
     .trim()
     .toLowerCase();
-  const enabled = enabledRaw !== "false" && enabledRaw !== "0";
+  return enabledRaw !== "false" && enabledRaw !== "0";
+}
+
+function schedulerRefreshIntervalMs(): number {
+  const intervalMsRaw = Number.parseInt(
+    String(
+      process.env.PLUM_INGESTION_SCHEDULER_INTERVAL_MS ??
+        DEFAULT_SCHEDULER_REFRESH_INTERVAL_MS,
+    ),
+    10,
+  );
+  return Number.isFinite(intervalMsRaw) &&
+    intervalMsRaw >= MIN_SCHEDULER_REFRESH_INTERVAL_MS
+    ? intervalMsRaw
+    : DEFAULT_SCHEDULER_REFRESH_INTERVAL_MS;
+}
+
+function clearSchedulerDueTimer(): void {
+  if (!schedulerDueTimer) return;
+  clearTimeout(schedulerDueTimer);
+  schedulerDueTimer = null;
+}
+
+async function alertSchedulerFailure(
+  context: string,
+  error: unknown,
+): Promise<void> {
+  const detail = error instanceof Error ? error.message : "unknown error";
+  console.error(`${LOG_PREFIX} ${context} failed:`, detail);
+  await sendRustyFailureAlert({
+    source: `plum_ingestion_scheduler_${context}`,
+    summary: "Ingestion scheduler failed",
+    detail,
+    dedupeKey: `plum_ingestion_scheduler_${context}:${detail}`,
+  });
+}
+
+async function runScheduledDueTimer(): Promise<void> {
+  schedulerDueTimer = null;
+  if (schedulerRunning) return;
+  schedulerRunning = true;
+  try {
+    await runSchedulerTick();
+  } catch (error) {
+    await alertSchedulerFailure("due_timer", error);
+  } finally {
+    schedulerRunning = false;
+    void refreshPlumIngestionScheduler("post_due_timer");
+  }
+}
+
+export async function refreshPlumIngestionScheduler(
+  reason = "manual",
+): Promise<void> {
+  if (schedulerRefreshRunning) {
+    schedulerPendingRefreshReason = reason;
+    return;
+  }
+  schedulerRefreshRunning = true;
+
+  try {
+    if (!isPlumIngestionSchedulerEnabled()) {
+      clearSchedulerDueTimer();
+      console.log(`${LOG_PREFIX} refresh skip reason=disabled_by_env`);
+      return;
+    }
+
+    const now = new Date();
+    console.log(
+      `${LOG_PREFIX} refresh start reason=${reason} now_utc=${now.toISOString()}`,
+    );
+
+    const config = await getPlumIngestionConfig(BRAND_KEY);
+    clearSchedulerDueTimer();
+    if (!config) {
+      console.log(`${LOG_PREFIX} refresh skip reason=no_config`);
+      return;
+    }
+
+    const timezone = config.schedule_timezone || "America/Phoenix";
+    const scheduleTimeRaw = String(config.schedule_time_local ?? "").trim();
+    console.log(
+      `${LOG_PREFIX} refresh config config_id=${config.id} enabled=${config.enabled} schedule_time_local="${scheduleTimeRaw}" timezone="${timezone}"`,
+    );
+
+    if (!config.enabled) {
+      console.log(`${LOG_PREFIX} refresh skip reason=schedule_disabled`);
+      return;
+    }
+
+    const scheduleTime = parseHhmm(scheduleTimeRaw);
+    if (!scheduleTime) {
+      console.warn(
+        `${LOG_PREFIX} refresh skip reason=invalid_schedule_time schedule_time_local="${config.schedule_time_local}"`,
+      );
+      return;
+    }
+
+    const nowParts = getNowPartsInTimezone(now, timezone);
+    const currentMinuteKey = buildScheduledMinuteKey(nowParts);
+    const includeCurrentMinute = lastFiredMinuteKey !== currentMinuteKey;
+    const nextRunInMin = minutesUntilNextScheduleTime(
+      scheduleTime,
+      nowParts,
+      includeCurrentMinute,
+    );
+
+    const exactDelayMs = nextRunInMin * 60_000;
+    const delayMs = Math.min(exactDelayMs, MAX_TIMEOUT_MS);
+    const fireAt = new Date(now.getTime() + exactDelayMs).toISOString();
+    schedulerDueTimer = setTimeout(() => {
+      if (exactDelayMs > MAX_TIMEOUT_MS) {
+        void refreshPlumIngestionScheduler("long_delay_refresh");
+        return;
+      }
+      void runScheduledDueTimer();
+    }, delayMs);
+
+    console.log(
+      `${LOG_PREFIX} next run scheduled in ${nextRunInMin} minute(s) fire_at_approx_utc=${fireAt}`,
+    );
+  } catch (error) {
+    await alertSchedulerFailure("refresh", error);
+  } finally {
+    schedulerRefreshRunning = false;
+    const pendingReason = schedulerPendingRefreshReason;
+    schedulerPendingRefreshReason = null;
+    if (pendingReason) {
+      void refreshPlumIngestionScheduler(pendingReason);
+    }
+  }
+}
+
+export function startPlumIngestionScheduler(): void {
+  if (schedulerRefreshTimer) return;
+
+  const enabled = isPlumIngestionSchedulerEnabled();
   if (!enabled) {
     console.log(
       `${LOG_PREFIX} disabled by env PLUM_INGESTION_SCHEDULER_ENABLED`,
@@ -265,60 +418,22 @@ export function startPlumIngestionScheduler(): void {
     return;
   }
 
-  const intervalMsRaw = Number.parseInt(
-    String(process.env.PLUM_INGESTION_SCHEDULER_INTERVAL_MS ?? "30000"),
-    10,
-  );
-  const intervalMs =
-    Number.isFinite(intervalMsRaw) && intervalMsRaw >= 5000
-      ? intervalMsRaw
-      : 30_000;
-
-  schedulerTimer = setInterval(async () => {
-    if (schedulerRunning) return;
-    schedulerRunning = true;
-    try {
-      await runSchedulerTick();
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "unknown error";
-      console.error(`${LOG_PREFIX} tick failed:`, detail);
-      await sendRustyFailureAlert({
-        source: "plum_ingestion_scheduler_tick",
-        summary: "Ingestion scheduler tick failed",
-        detail,
-        dedupeKey: `plum_ingestion_scheduler_tick:${detail}`,
-      });
-    } finally {
-      schedulerRunning = false;
-    }
+  const intervalMs = schedulerRefreshIntervalMs();
+  schedulerRefreshTimer = setInterval(() => {
+    void refreshPlumIngestionScheduler("periodic_refresh");
   }, intervalMs);
 
-  console.log(`${LOG_PREFIX} started (interval=${intervalMs}ms)`);
-
-  // Run once immediately at boot
-  void (async () => {
-    if (schedulerRunning) return;
-    schedulerRunning = true;
-    try {
-      await runSchedulerTick();
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "unknown error";
-      console.error(`${LOG_PREFIX} initial tick failed:`, detail);
-      await sendRustyFailureAlert({
-        source: "plum_ingestion_scheduler_initial_tick",
-        summary: "Ingestion scheduler initial tick failed",
-        detail,
-        dedupeKey: `plum_ingestion_scheduler_initial_tick:${detail}`,
-      });
-    } finally {
-      schedulerRunning = false;
-    }
-  })();
+  console.log(`${LOG_PREFIX} started (refresh_interval=${intervalMs}ms)`);
+  void refreshPlumIngestionScheduler("initial");
 }
 
 export function stopPlumIngestionScheduler(): void {
-  if (!schedulerTimer) return;
-  clearInterval(schedulerTimer);
-  schedulerTimer = null;
+  if (schedulerRefreshTimer) {
+    clearInterval(schedulerRefreshTimer);
+    schedulerRefreshTimer = null;
+  }
+  clearSchedulerDueTimer();
   schedulerRunning = false;
+  schedulerRefreshRunning = false;
+  schedulerPendingRefreshReason = null;
 }
