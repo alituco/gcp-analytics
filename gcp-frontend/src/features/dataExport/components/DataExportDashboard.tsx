@@ -84,7 +84,7 @@ function getDefaultDateRange() {
 export default function DataExportDashboard() {
   const defaultRange = useMemo(() => getDefaultDateRange(), []);
   const storesInitializedRef = useRef(false);
-  const [modalOpen, setModalOpen] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
   const [selectedExportType, setSelectedExportType] =
     useState<ExportType | null>(null);
   const [startDate, setStartDate] = useState(defaultRange.startDate);
@@ -297,6 +297,7 @@ export default function DataExportDashboard() {
 
   const activeStoreCount = stores.filter((store) => store.hasRecentData).length;
   const compStoreCount = stores.filter((store) => store.comp).length;
+  const defaultColumnLabels = COLUMN_OPTIONS.map((column) => column.label);
 
   return (
     <Fragment>
@@ -309,24 +310,65 @@ export default function DataExportDashboard() {
             Daily Plum sales and traffic CSV exports.
           </div>
         </div>
-        <Badge bg="primary" className="d-inline-flex align-items-center gap-1">
-          <i className="ri-file-download-line" />
-          CSV
-        </Badge>
       </div>
 
       <Card className="custom-card">
-        <Card.Body className="d-flex align-items-center justify-content-between gap-3 flex-wrap">
-          <div>
-            <h2 className="fs-18 fw-semibold mb-1">Exports</h2>
-            <div className="text-muted fs-13">
-              {selectedExportTypeMeta?.title ?? "No export selected"}
+        <Card.Body>
+          <div className="d-flex align-items-start justify-content-between gap-3 flex-wrap mb-4">
+            <div>
+              <h2 className="fs-18 fw-semibold mb-1">
+                Daily Sales & Traffic Report
+              </h2>
+              <div className="text-muted fs-13">
+                Export store-level sales and traffic data for franchisee
+                reporting, reconciliation, and offline analysis.
+              </div>
             </div>
+            <Button variant="primary" onClick={openNewExport}>
+              <i className="ri-add-line me-1" />
+              New Report
+            </Button>
           </div>
-          <Button variant="primary" onClick={openNewExport}>
-            <i className="ri-add-line me-1" />
-            New Export
-          </Button>
+
+          <Row className="g-4">
+            <Col xl={6}>
+              <div className="border-start border-3 border-primary ps-3 h-100">
+                <div className="text-muted fs-12 mb-1">Dataset</div>
+                <div className="fw-semibold">Rusty Plum Daily Sales</div>
+                <div className="text-muted fs-12">
+                  Business date, store, franchisee, daily sales, and daily
+                  traffic.
+                </div>
+              </div>
+            </Col>
+            <Col xl={6}>
+              <div className="border-start border-3 border-info ps-3 h-100">
+                <div className="text-muted fs-12 mb-1">Store Selection</div>
+                <div className="fw-semibold">All eligible stores</div>
+                <div className="text-muted fs-12">
+                  Filter by comp status, recent data, or store search before
+                  downloading.
+                </div>
+              </div>
+            </Col>
+            <Col xl={6}>
+              <div className="border-start border-3 border-success ps-3 h-100">
+                <div className="text-muted fs-12 mb-1">Default Columns</div>
+                <div className="d-flex flex-wrap gap-1">
+                  {defaultColumnLabels.map((label) => (
+                    <Badge
+                      bg="light"
+                      text="dark"
+                      className="border"
+                      key={label}
+                    >
+                      {label}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            </Col>
+          </Row>
         </Card.Body>
       </Card>
 
