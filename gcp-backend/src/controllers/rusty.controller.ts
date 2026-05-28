@@ -77,6 +77,7 @@ import {
 import {
   DAILY_SALES_TRAFFIC_EXPORT_COLUMNS,
   buildRustyDailySalesTrafficCsv,
+  listRustyDailySalesTrafficExportStores,
   type DailySalesTrafficExportColumn,
 } from "../services/rusty/rustyDataExport.service";
 import {
@@ -96,6 +97,7 @@ import {
 } from "../services/auth/authorization.service";
 
 const RUSTY_BRAND_KEY = "rusty_taco";
+const RUSTY_EXPORT_MIN_DATE = "2025-01-01";
 const SCORECARD_AS_OF_TIMEZONE =
   process.env.SCORECARD_AS_OF_TIMEZONE || "America/Los_Angeles";
 const SCORECARD_AS_OF_UNLOCK_HOUR = (() => {
@@ -1515,6 +1517,53 @@ export async function getHourlySales(req: Request, res: Response) {
 }
 
 /**
+ * GET /rusty/export/daily-sales-traffic/stores
+ *
+ * Lists accessible Rusty stores with export selector metadata.
+ */
+export async function listDailySalesTrafficExportStores(
+  req: Request,
+  res: Response,
+) {
+  const rawAsOf = Array.isArray(req.query.asOf)
+    ? req.query.asOf[0]
+    : req.query.asOf;
+  const asOf = typeof rawAsOf === "string" ? rawAsOf.trim() : "";
+  if (!isYMD(asOf)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "asOf is required (YYYY-MM-DD)",
+    });
+  }
+  if (asOf < RUSTY_EXPORT_MIN_DATE) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: `asOf cannot be earlier than ${RUSTY_EXPORT_MIN_DATE}`,
+    });
+  }
+
+  const scoped = await resolveRustyScopedStoreIds(req, res);
+  if (!scoped) return;
+
+  try {
+    const stores = await listRustyDailySalesTrafficExportStores({
+      asOf,
+      allowedStoreIds: scoped.storeIds,
+    });
+    return res.status(200).json({
+      brand: RUSTY_BRAND_KEY,
+      asOf,
+      activeWindowDays: 14,
+      stores,
+    });
+  } catch (err) {
+    console.error("[rusty/export/daily-sales-traffic/stores]", err);
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+/**
  * POST /rusty/export/daily-sales-traffic
  *
  * Exports daily sales and traffic from public.plum_daily_store_sales as CSV,
@@ -1540,6 +1589,12 @@ export async function exportDailySalesTrafficCsv(req: Request, res: Response) {
     return res.status(400).json({
       error: "bad_request",
       detail: "startDate must be on or before endDate",
+    });
+  }
+  if (startDate < RUSTY_EXPORT_MIN_DATE || endDate < RUSTY_EXPORT_MIN_DATE) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: `startDate and endDate cannot be earlier than ${RUSTY_EXPORT_MIN_DATE}`,
     });
   }
 

@@ -28,6 +28,15 @@ type ColumnDefinition = {
   value: (row: ExportRow) => string;
 };
 
+export type DailySalesTrafficExportStore = {
+  storeIdNum: number;
+  storeKey: string;
+  displayName: string;
+  franchiseeName: string;
+  comp: boolean;
+  hasRecentData: boolean;
+};
+
 const COLUMN_DEFINITIONS: ColumnDefinition[] = [
   {
     id: "business_date",
@@ -89,6 +98,55 @@ function toCsv(rows: ExportRow[], columns: ColumnDefinition[]): string {
     ),
   ];
   return `${lines.join("\r\n")}\r\n`;
+}
+
+function shiftYmdDays(ymd: string, days: number): string {
+  const [year, month, day] = ymd.split("-").map((v) => Number.parseInt(v, 10));
+  const d = new Date(Date.UTC(year, month - 1, day));
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export async function listRustyDailySalesTrafficExportStores(input: {
+  asOf: string;
+  allowedStoreIds: number[];
+}): Promise<DailySalesTrafficExportStore[]> {
+  const allowedSet = new Set(input.allowedStoreIds);
+  const activeWindowStart = shiftYmdDays(input.asOf, -13);
+
+  const [storeMetadata, recentRows] = await Promise.all([
+    getBrandStoreMetadata(RUSTY_BRAND_KEY),
+    getPlumDailySalesForDates(
+      RUSTY_BRAND_KEY,
+      activeWindowStart,
+      input.asOf,
+      input.allowedStoreIds,
+    ),
+  ]);
+
+  const storesWithRecentData = new Set<number>();
+  for (const row of recentRows) {
+    if (row.no_data) continue;
+    const storeIdNum = normalizeStoreIdNum(row.store_key);
+    if (storeIdNum === null) continue;
+    storesWithRecentData.add(storeIdNum);
+  }
+
+  return storeMetadata
+    .map((store) => {
+      const storeIdNum = normalizeStoreIdNum(store.store_key);
+      if (storeIdNum === null || !allowedSet.has(storeIdNum)) return null;
+      return {
+        storeIdNum,
+        storeKey: store.store_key,
+        displayName: store.display_name,
+        franchiseeName: String(store.franchisee_name ?? "").trim(),
+        comp: store.comp !== false,
+        hasRecentData: storesWithRecentData.has(storeIdNum),
+      };
+    })
+    .filter((store): store is DailySalesTrafficExportStore => store !== null)
+    .sort((a, b) => a.storeIdNum - b.storeIdNum);
 }
 
 export async function buildRustyDailySalesTrafficCsv(input: {

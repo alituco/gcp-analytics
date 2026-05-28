@@ -7,6 +7,22 @@ export type DailySalesTrafficColumn =
   | "daily_sales"
   | "daily_traffic";
 
+export type DailySalesTrafficExportStore = {
+  storeIdNum: number;
+  storeKey: string;
+  displayName: string;
+  franchiseeName: string;
+  comp: boolean;
+  hasRecentData: boolean;
+};
+
+export type DailySalesTrafficExportStoresResponse = {
+  brand: "rusty_taco";
+  asOf: string;
+  activeWindowDays: number;
+  stores: DailySalesTrafficExportStore[];
+};
+
 function resolveDownloadFilename(
   contentDisposition: string | null,
   fallbackName: string,
@@ -52,4 +68,22 @@ export async function downloadDailySalesTrafficCsv(opts: {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(blobUrl);
+}
+
+export async function fetchDailySalesTrafficExportStores(
+  asOf: string,
+): Promise<DailySalesTrafficExportStoresResponse> {
+  const params = new URLSearchParams({ asOf });
+  const path = `/api/rusty/export/daily-sales-traffic/stores?${params.toString()}`;
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`GET ${path} → ${res.status}: ${text || res.statusText}`);
+  }
+
+  return (await res.json()) as DailySalesTrafficExportStoresResponse;
 }

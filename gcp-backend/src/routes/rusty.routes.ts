@@ -29,6 +29,7 @@ import {
   getFranchiseeScorecard,
   listFranchiseeScorecardStores,
   listStores,
+  listDailySalesTrafficExportStores,
   exportDailySalesTrafficCsv,
   getPlumSettings,
   putPlumSettings,
@@ -113,6 +114,11 @@ rustyRoutes.get(
 
 // Store list from serving-layer data
 rustyRoutes.get("/rusty/stores", requireAuth, listStores);
+rustyRoutes.get(
+  "/rusty/export/daily-sales-traffic/stores",
+  requireAuth,
+  listDailySalesTrafficExportStores,
+);
 rustyRoutes.post(
   "/rusty/export/daily-sales-traffic",
   requireAuth,
