@@ -75,6 +75,11 @@ import {
   sendRustyPlumManualReportEmail,
 } from "../services/rusty/rustyPlumManualSend.service";
 import {
+  DAILY_SALES_TRAFFIC_EXPORT_COLUMNS,
+  buildRustyDailySalesTrafficCsv,
+  type DailySalesTrafficExportColumn,
+} from "../services/rusty/rustyDataExport.service";
+import {
   getRustyPlumIngestionSettings,
   listRustyPlumInvoiceIngestionRuns,
   listRustyPlumIngestionRuns,
@@ -353,6 +358,37 @@ function parseStoreIdsFromBody(raw: unknown): number[] | null | undefined {
     seen.add(n);
   }
   return [...seen].sort((a, b) => a - b);
+}
+
+function parseYmdFromBody(raw: unknown): string | null {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  return isYMD(value) ? value : null;
+}
+
+function parseDailySalesTrafficExportColumns(
+  raw: unknown,
+): DailySalesTrafficExportColumn[] | null | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const values = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+      ? raw.split(",")
+      : null;
+  if (!values) return null;
+
+  const allowed = new Set<string>(DAILY_SALES_TRAFFIC_EXPORT_COLUMNS);
+  const selected: DailySalesTrafficExportColumn[] = [];
+  const seen = new Set<string>();
+
+  for (const value of values) {
+    const column = String(value ?? "").trim();
+    if (!allowed.has(column)) return null;
+    if (seen.has(column)) continue;
+    seen.add(column);
+    selected.push(column as DailySalesTrafficExportColumn);
+  }
+
+  return selected;
 }
 
 function normalizeStoreIdNum(storeKey: string): number | null {
@@ -1475,6 +1511,94 @@ export async function getHourlySales(req: Request, res: Response) {
   } catch (err) {
     console.error("[rusty/hourly-sales]", err);
     return res.status(500).json({ error: "internal error" });
+  }
+}
+
+/**
+ * POST /rusty/export/daily-sales-traffic
+ *
+ * Exports daily sales and traffic from public.plum_daily_store_sales as CSV,
+ * scoped to the authenticated user's accessible Rusty stores.
+ */
+export async function exportDailySalesTrafficCsv(req: Request, res: Response) {
+  const body = (req.body || {}) as {
+    startDate?: unknown;
+    endDate?: unknown;
+    storeIds?: unknown;
+    columns?: unknown;
+  };
+
+  const startDate = parseYmdFromBody(body.startDate);
+  const endDate = parseYmdFromBody(body.endDate);
+  if (!startDate || !endDate) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "startDate and endDate are required (YYYY-MM-DD)",
+    });
+  }
+  if (startDate > endDate) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "startDate must be on or before endDate",
+    });
+  }
+
+  const storeIds = parseStoreIdsFromBody(body.storeIds);
+  if (storeIds === null) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds must be an array of positive integers",
+    });
+  }
+  if (body.storeIds !== undefined && storeIds && storeIds.length === 0) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds resolved to empty selection",
+    });
+  }
+
+  const columns = parseDailySalesTrafficExportColumns(body.columns);
+  if (columns === null) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: `columns must be one or more of: ${DAILY_SALES_TRAFFIC_EXPORT_COLUMNS.join(", ")}`,
+    });
+  }
+  if (body.columns !== undefined && columns && columns.length === 0) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "columns resolved to empty selection",
+    });
+  }
+
+  const scoped = await resolveRustyScopedStoreIds(
+    req,
+    res,
+    storeIds ?? undefined,
+  );
+  if (!scoped) return;
+
+  try {
+    const selectedColumns =
+      columns && columns.length > 0
+        ? columns
+        : [...DAILY_SALES_TRAFFIC_EXPORT_COLUMNS];
+    const result = await buildRustyDailySalesTrafficCsv({
+      startDate,
+      endDate,
+      storeIds: scoped.storeIds,
+      columns: selectedColumns,
+    });
+    const filename = `Rusty_Taco_Daily_Sales_Traffic_${startDate}_to_${endDate}.csv`;
+
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("X-Export-Row-Count", String(result.rowCount));
+    return res.status(200).send(result.csv);
+  } catch (err) {
+    console.error("[rusty/export/daily-sales-traffic]", err);
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
   }
 }
 
