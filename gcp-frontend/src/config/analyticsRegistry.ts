@@ -62,6 +62,15 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     category: "analytics",
   },
   {
+    id: "export-data",
+    title: "Export Data",
+    description: "CSV exports for daily Plum sales and traffic by store",
+    href: "/app/analytics/export-data",
+    status: "ready",
+    category: "analytics",
+    requiredBrand: "rusty_taco",
+  },
+  {
     id: "rusty-plum-daily-sales-report",
     title: "Rusty Plum Daily Sales Report",
     description: "Trigger Plum cookie refresh and show raw cookies JSON",
