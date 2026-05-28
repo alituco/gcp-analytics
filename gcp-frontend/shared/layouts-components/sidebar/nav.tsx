@@ -102,6 +102,13 @@ export const MENUITEMS: any = [
         title: "Dashboard Builder",
       },
       {
+        path: "/app/analytics/export-data",
+        type: "link",
+        active: false,
+        selected: false,
+        title: "Export Data",
+      },
+      {
         path: "/app/analytics",
         type: "link",
         active: false,
