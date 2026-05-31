@@ -20,9 +20,12 @@ import {
   markPlumIngestionRunRunning,
   markPlumIngestionRunSucceeded,
   updatePlumIngestionRunProgress,
+  getPlumDailySalesForDates,
+  type DbPlumDailySalesRow,
   upsertPlumDailyStoreLabor,
   upsertPlumDailyStoreSales,
 } from "../../repositories/plumIngestion.repo";
+import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 import {
   runRustyPlumDailyFlashReport,
   runRustyPlumDailyLaborReport,
@@ -30,9 +33,11 @@ import {
 } from "../plum/rustyPlumProxy.service";
 import { runRustyPlumAltametricsDailyFlashReport } from "../plum/rustyPlumAltametricsIngestionTest.service";
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
+import { getActiveRustyPlumStoreIds } from "./rustyPlumSettings.service";
 
 const BRAND_KEY = "rusty_taco";
 const DEFAULT_SALES_LOOKBACK_DAYS = 7;
+const DEFAULT_DRY_RUN_TIMEOUT_MS = 30 * 60 * 1000;
 const MIN_BUSINESS_DATE = "2025-01-01";
 
 type StoreUpsertRow = {
@@ -64,6 +69,17 @@ type StoreLaborUpsertRow = {
   source: "plum_pos" | "altametrics";
   rawPayload: string | null;
 };
+
+type DryRunOptions = {
+  alertRecipients?: string[];
+};
+
+class PlumDryRunTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PlumDryRunTimeoutError";
+  }
+}
 
 /**
  * Parse a Plum net_sales/gross_sales string to a dollar amount string
@@ -131,6 +147,30 @@ function parsePositiveIntEnv(name: string, fallback: number): number {
   return Number.isFinite(raw) && raw > 0 ? raw : fallback;
 }
 
+function dryRunTimeoutMs(): number {
+  return parsePositiveIntEnv(
+    "PLUM_DRY_RUN_TIMEOUT_MS",
+    DEFAULT_DRY_RUN_TIMEOUT_MS,
+  );
+}
+
+function assertDryRunDeadline(deadlineAtMs: number, context: string): void {
+  if (Date.now() < deadlineAtMs) return;
+  throw new PlumDryRunTimeoutError(
+    `dry run exceeded ${Math.round(dryRunTimeoutMs() / 60_000)} minute timeout during ${context}`,
+  );
+}
+
+function remainingDryRunMs(deadlineAtMs: number, context: string): number {
+  const remaining = deadlineAtMs - Date.now();
+  if (remaining <= 0) {
+    throw new PlumDryRunTimeoutError(
+      `dry run exceeded ${Math.round(dryRunTimeoutMs() / 60_000)} minute timeout before ${context}`,
+    );
+  }
+  return Math.max(1_000, Math.floor(remaining));
+}
+
 function shiftYmd(ymd: string, deltaDays: number): string {
   const d = new Date(`${ymd}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + deltaDays);
@@ -165,6 +205,25 @@ function withDateOnFailedRows(
   }));
 }
 
+function normalizeStoreIdNum(
+  raw: string | number | null | undefined,
+): number | null {
+  const text = String(raw ?? "").trim();
+  if (!/^\d+$/.test(text)) return null;
+  const normalized = text.replace(/^0+/, "") || "0";
+  const parsed = Number.parseInt(normalized, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function parseMoneyNumber(raw: string | null | undefined): number {
+  const n = Number(
+    String(raw ?? "")
+      .replace(/[,$]/g, "")
+      .trim(),
+  );
+  return Number.isFinite(n) ? n : 0;
+}
+
 type BuildRowsResult = {
   rows: StoreUpsertRow[];
   failedStores: DbPlumIngestionRunFailedRow[];
@@ -174,6 +233,118 @@ type BuildLaborRowsResult = {
   rows: StoreLaborUpsertRow[];
   failedStores: DbPlumIngestionRunFailedRow[];
 };
+
+type NoSalesValidationRow = {
+  storeId: number;
+  storeName: string;
+  reason: "missing_row" | "marked_no_data" | "zero_or_negative_net_sales";
+  netSales: string | null;
+};
+
+function findNoSalesStores(input: {
+  selectedStoreIds: number[];
+  salesRows: DbPlumDailySalesRow[];
+  storeNamesById: Map<number, string>;
+}): NoSalesValidationRow[] {
+  const salesByStoreIdNum = new Map<number, DbPlumDailySalesRow>();
+  for (const row of input.salesRows) {
+    const storeIdNum = normalizeStoreIdNum(row.store_key);
+    if (storeIdNum === null) continue;
+    salesByStoreIdNum.set(storeIdNum, row);
+  }
+
+  const out: NoSalesValidationRow[] = [];
+  for (const storeId of input.selectedStoreIds) {
+    const row = salesByStoreIdNum.get(storeId);
+    const storeName = input.storeNamesById.get(storeId) ?? `Store ${storeId}`;
+    if (!row) {
+      out.push({
+        storeId,
+        storeName,
+        reason: "missing_row",
+        netSales: null,
+      });
+      continue;
+    }
+    if (row.no_data) {
+      out.push({
+        storeId,
+        storeName,
+        reason: "marked_no_data",
+        netSales: row.net_sales,
+      });
+      continue;
+    }
+    if (parseMoneyNumber(row.net_sales) <= 0) {
+      out.push({
+        storeId,
+        storeName,
+        reason: "zero_or_negative_net_sales",
+        netSales: row.net_sales,
+      });
+    }
+  }
+  return out;
+}
+
+async function alertSelectedStoreNoSales(input: {
+  runId: number;
+  targetBusiDate: string;
+  recipients?: string[];
+}): Promise<void> {
+  const [selectedStoreIds, storeMetadata] = await Promise.all([
+    getActiveRustyPlumStoreIds(),
+    getBrandStoreMetadata(BRAND_KEY),
+  ]);
+  if (selectedStoreIds.length === 0) return;
+
+  const storeNamesById = new Map<number, string>();
+  for (const store of storeMetadata) {
+    const storeId = normalizeStoreIdNum(store.store_key);
+    if (storeId === null) continue;
+    storeNamesById.set(storeId, store.display_name || `Store ${storeId}`);
+  }
+
+  const salesRows = await getPlumDailySalesForDates(
+    BRAND_KEY,
+    input.targetBusiDate,
+    input.targetBusiDate,
+    selectedStoreIds,
+  );
+  const noSalesStores = findNoSalesStores({
+    selectedStoreIds,
+    salesRows,
+    storeNamesById,
+  });
+  if (noSalesStores.length === 0) return;
+
+  const detailLines = noSalesStores.map((store) => {
+    const salesText =
+      store.netSales === null ? "no row" : `net_sales=${store.netSales}`;
+    return `- ${store.storeName} (${store.storeId}): ${store.reason}; ${salesText}`;
+  });
+
+  await sendRustyFailureAlert({
+    source: "plum_dry_run_validation",
+    summary: `${noSalesStores.length} selected store(s) have no sales for ${input.targetBusiDate}`,
+    detail: [
+      "The dry run completed, but at least one store from the Rusty Plum Daily Sales report checklist has no sales for the dry-run business date.",
+      "",
+      ...detailLines,
+    ].join("\n"),
+    metadata: {
+      runId: input.runId,
+      targetDate: input.targetBusiDate,
+      selectedStoreCount: selectedStoreIds.length,
+      noSalesStoreCount: noSalesStores.length,
+      noSalesStores,
+    },
+    dedupeKey: `plum_dry_run_validation:no_sales:${input.targetBusiDate}:${noSalesStores
+      .map((store) => store.storeId)
+      .join(",")}`,
+    recipients: input.recipients,
+  });
+}
 
 async function buildUpsertRowsFromPayload(input: {
   payload: PlumSessionPayload;
@@ -340,8 +511,10 @@ async function buildLaborUpsertRowsFromPayload(input: {
 export async function executePlumDryRun(
   runId: number,
   targetBusiDate: string,
+  options: DryRunOptions = {},
 ): Promise<void> {
   const now = new Date();
+  const deadlineAtMs = Date.now() + dryRunTimeoutMs();
   const targetDates = buildLookbackDates(targetBusiDate, 2);
   const BATCH_SIZE = 50;
   const counts = { rowsAttempted: 0, rowsUpserted: 0, rowsFailed: 0 };
@@ -364,7 +537,12 @@ export async function executePlumDryRun(
       let payloadSource: "plum_pos" | "altametrics" = "plum_pos";
       let primaryDetail = "";
       try {
-        payload = await runRustyPlumDailyFlashReport(busiDate);
+        payload = await runRustyPlumDailyFlashReport(busiDate, undefined, {
+          timeoutMs: remainingDryRunMs(
+            deadlineAtMs,
+            `daily flash scrape for ${busiDate}`,
+          ),
+        });
       } catch (err) {
         primaryDetail = err instanceof Error ? err.message : String(err);
         console.error(
@@ -389,8 +567,16 @@ export async function executePlumDryRun(
           `[plum-ingestion-dry-run] run=${runId} date=${busiDate} primary source had no usable rows; trying Altametrics fallback`,
         );
         try {
+          assertDryRunDeadline(
+            deadlineAtMs,
+            `Altametrics fallback for ${busiDate}`,
+          );
           payload = await runRustyPlumAltametricsDailyFlashReport({
             busiDate,
+            timeoutMs: remainingDryRunMs(
+              deadlineAtMs,
+              `Altametrics fallback for ${busiDate}`,
+            ),
           });
           payloadSource = "altametrics";
           activeRows = await buildUpsertRowsFromPayload({
@@ -426,6 +612,7 @@ export async function executePlumDryRun(
       await updatePlumIngestionRunProgress(runId, counts);
 
       for (let i = 0; i < activeRows.rows.length; i += BATCH_SIZE) {
+        assertDryRunDeadline(deadlineAtMs, `sales upsert for ${busiDate}`);
         const batch = activeRows.rows.slice(i, i + BATCH_SIZE);
         const batchUpserted = await upsertPlumDailyStoreSales(batch);
         const inputByKey = new Map(
@@ -452,7 +639,16 @@ export async function executePlumDryRun(
         await updatePlumIngestionRunProgress(runId, counts);
       }
 
-      const laborPayload = await runRustyPlumDailyLaborReport(busiDate);
+      const laborPayload = await runRustyPlumDailyLaborReport(
+        busiDate,
+        undefined,
+        {
+          timeoutMs: remainingDryRunMs(
+            deadlineAtMs,
+            `daily labor scrape for ${busiDate}`,
+          ),
+        },
+      );
       const laborRows = await buildLaborUpsertRowsFromPayload({
         payload: laborPayload,
         targetBusiDate: busiDate,
@@ -473,6 +669,7 @@ export async function executePlumDryRun(
       counts.rowsFailed = failedRowsForRun.length;
 
       for (let i = 0; i < laborRows.rows.length; i += BATCH_SIZE) {
+        assertDryRunDeadline(deadlineAtMs, `labor upsert for ${busiDate}`);
         const batch = laborRows.rows.slice(i, i + BATCH_SIZE);
         const batchUpserted = await upsertPlumDailyStoreLabor(batch);
         counts.rowsUpserted += batchUpserted.length;
@@ -483,6 +680,13 @@ export async function executePlumDryRun(
         sourceUsedForRun = "altametrics";
       }
     }
+
+    assertDryRunDeadline(deadlineAtMs, "selected-store sales validation");
+    await alertSelectedStoreNoSales({
+      runId,
+      targetBusiDate,
+      recipients: options.alertRecipients,
+    });
 
     counts.rowsFailed = failedRowsForRun.length;
     await markPlumIngestionRunSucceeded(runId, counts, sourceUsedForRun, {

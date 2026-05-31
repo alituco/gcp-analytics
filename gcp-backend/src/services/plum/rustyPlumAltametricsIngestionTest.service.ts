@@ -54,6 +54,25 @@ function parseTimeoutMsEnv(): number {
   return n;
 }
 
+function resolveTimeoutMs(raw?: number): number {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    return Math.max(1_000, Math.floor(raw));
+  }
+  return parseTimeoutMsEnv();
+}
+
+function remainingTimeoutMs(deadlineAtMs: number, label: string): number {
+  const remaining = deadlineAtMs - Date.now();
+  if (remaining <= 0) {
+    throw new AltametricsIngestionTestError(
+      `${label} timed out`,
+      504,
+      "Altametrics fallback exceeded the caller timeout",
+    );
+  }
+  return Math.max(1_000, Math.floor(remaining));
+}
+
 function normalizeBaseUrl(raw?: string): string {
   const candidate = (raw || DEFAULT_BASE_URL).trim();
   try {
@@ -407,10 +426,12 @@ function sanitizeStoreIds(input?: number[]): number[] | undefined {
 export async function runRustyPlumAltametricsDailyFlashReport(input: {
   busiDate: string;
   storeIds?: number[];
+  timeoutMs?: number;
 }): Promise<PlumSessionPayload> {
   const busiDateIso = normalizeIsoDate(input.busiDate);
   const storeIds = sanitizeStoreIds(input.storeIds);
-  const timeoutMs = parseTimeoutMsEnv();
+  const timeoutMs = resolveTimeoutMs(input.timeoutMs);
+  const deadlineAtMs = Date.now() + timeoutMs;
 
   const username = String(process.env.PLUM_ALTAMETRICS_USERNAME ?? "").trim();
   const password = String(process.env.PLUM_ALTAMETRICS_PASSWORD ?? "").trim();
@@ -452,7 +473,7 @@ export async function runRustyPlumAltametricsDailyFlashReport(input: {
     },
     body: loginBody,
     jar,
-    timeoutMs,
+    timeoutMs: remainingTimeoutMs(deadlineAtMs, "Altametrics login"),
   });
   ensure2xx("Altametrics login", login.status, login.text);
   if (isLoginHtml(login.text)) {
@@ -490,7 +511,7 @@ export async function runRustyPlumAltametricsDailyFlashReport(input: {
     },
     body: "<Data/>",
     jar,
-    timeoutMs,
+    timeoutMs: remainingTimeoutMs(deadlineAtMs, "Altametrics adhoc preflight"),
   });
   ensure2xx("Altametrics adhoc preflight", adhoc.status, adhoc.text);
   if (isLoginHtml(adhoc.text)) {
@@ -516,7 +537,7 @@ export async function runRustyPlumAltametricsDailyFlashReport(input: {
     },
     body: "<Data/>",
     jar,
-    timeoutMs,
+    timeoutMs: remainingTimeoutMs(deadlineAtMs, "Altametrics data request"),
   });
   ensure2xx("Altametrics data request", dataOnly.status, dataOnly.text);
   if (isLoginHtml(dataOnly.text)) {

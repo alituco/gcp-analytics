@@ -47,6 +47,16 @@ export class PlumProxyError extends Error {
   }
 }
 
+type PlumReportOptions = {
+  timeoutMs?: number;
+};
+
+function sanitizeTimeoutMs(raw: unknown): number | null {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.max(1_000, Math.floor(n));
+}
+
 function ensureStoreRows(value: unknown): PlumStoreNetSales[] {
   if (!Array.isArray(value)) {
     throw new PlumProxyError("invalid stores payload from plum service");
@@ -226,6 +236,7 @@ async function runRustyPlumReport(
     | "/rusty_plum_daily_labor_report",
   busiDate: string,
   storeIds?: number[],
+  options: PlumReportOptions = {},
 ): Promise<PlumSessionPayload> {
   const urls = buildServiceUrls(endpointPath);
   const headers: Record<string, string> = {
@@ -242,19 +253,36 @@ async function runRustyPlumReport(
     20_000,
   );
   const busyRetryMs = parseTimeoutEnv("PLUM_HOST_BUSY_RETRY_MS", 2_000);
+  const overallTimeoutMs = sanitizeTimeoutMs(options.timeoutMs);
+  const overallDeadlineAt =
+    overallTimeoutMs !== null ? Date.now() + overallTimeoutMs : null;
+
+  const remainingOverallMs = () =>
+    overallDeadlineAt === null
+      ? Number.POSITIVE_INFINITY
+      : overallDeadlineAt - Date.now();
 
   const networkErrors: string[] = [];
   const busyErrors: string[] = [];
   for (let i = 0; i < urls.length; i += 1) {
     const url = urls[i];
-    const timeoutMs = i === 0 ? primaryTimeoutMs : fallbackTimeoutMs;
+    const configuredTimeoutMs = i === 0 ? primaryTimeoutMs : fallbackTimeoutMs;
+    const timeoutMs = Math.min(configuredTimeoutMs, remainingOverallMs());
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new PlumProxyError(
+        "plum host service request timed out",
+        504,
+        `endpoint=${endpointPath} busiDate=${busiDate}`,
+      );
+    }
     const startedAt = Date.now();
     let lastBusyDetail = "";
 
-    while (Date.now() - startedAt < timeoutMs) {
+    while (Date.now() - startedAt < timeoutMs && remainingOverallMs() > 0) {
       const elapsedMs = Date.now() - startedAt;
-      const remainingMs = timeoutMs - elapsedMs;
-      const requestTimeoutMs = Math.max(1_000, remainingMs);
+      const remainingMs = Math.min(timeoutMs - elapsedMs, remainingOverallMs());
+      if (!Number.isFinite(remainingMs) || remainingMs <= 0) break;
+      const requestTimeoutMs = Math.max(1_000, Math.floor(remainingMs));
 
       let response: Response;
       try {
@@ -323,32 +351,38 @@ async function runRustyPlumReport(
 export async function runRustyPlumDailySalesReport(
   busiDate: string,
   storeIds?: number[],
+  options?: PlumReportOptions,
 ): Promise<PlumSessionPayload> {
   return runRustyPlumReport(
     "/rusty_plum_daily_sales_report",
     busiDate,
     storeIds,
+    options,
   );
 }
 
 export async function runRustyPlumDailyFlashReport(
   busiDate: string,
   storeIds?: number[],
+  options?: PlumReportOptions,
 ): Promise<PlumSessionPayload> {
   return runRustyPlumReport(
     "/rusty_plum_daily_flash_report",
     busiDate,
     storeIds,
+    options,
   );
 }
 
 export async function runRustyPlumDailyLaborReport(
   busiDate: string,
   storeIds?: number[],
+  options?: PlumReportOptions,
 ): Promise<PlumSessionPayload> {
   return runRustyPlumReport(
     "/rusty_plum_daily_labor_report",
     busiDate,
     storeIds,
+    options,
   );
 }

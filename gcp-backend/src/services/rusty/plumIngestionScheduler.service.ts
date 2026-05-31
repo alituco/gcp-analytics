@@ -15,6 +15,7 @@
 
 import {
   createPlumIngestionRun,
+  failTimedOutPlumIngestionRuns,
   getPlumIngestionConfig,
 } from "../../repositories/plumIngestion.repo";
 import {
@@ -30,6 +31,7 @@ const DEFAULT_INVOICE_DELAY_MS = 5 * 60 * 1000;
 const DEFAULT_SCHEDULER_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const MIN_SCHEDULER_REFRESH_INTERVAL_MS = 5_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
+const DEFAULT_DRY_RUN_TIMEOUT_MINUTES = 30;
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -330,7 +332,9 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
       });
       void (async () => {
         try {
-          await executePlumDryRun(row.id, targetDate);
+          await executePlumDryRun(row.id, targetDate, {
+            alertRecipients: config.alert_recipients,
+          });
         } catch (err) {
           const detail = err instanceof Error ? err.message : String(err);
           await sendRustyFailureAlert({
@@ -463,6 +467,20 @@ function schedulerRefreshIntervalMs(): number {
     : DEFAULT_SCHEDULER_REFRESH_INTERVAL_MS;
 }
 
+function dryRunTimeoutMinutes(): number {
+  const raw = Number.parseInt(
+    String(
+      process.env.PLUM_DRY_RUN_TIMEOUT_MS ??
+        DEFAULT_DRY_RUN_TIMEOUT_MINUTES * 60 * 1000,
+    ),
+    10,
+  );
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return DEFAULT_DRY_RUN_TIMEOUT_MINUTES;
+  }
+  return Math.max(1, Math.ceil(raw / 60_000));
+}
+
 function clearSchedulerDueTimer(): void {
   if (!schedulerDueTimer) return;
   clearTimeout(schedulerDueTimer);
@@ -523,6 +541,28 @@ export async function refreshPlumIngestionScheduler(
     if (!config) {
       console.log(`${LOG_PREFIX} refresh skip reason=no_config`);
       return;
+    }
+
+    const dryRunTimeoutMins = dryRunTimeoutMinutes();
+    const timedOutDryRunCount = await failTimedOutPlumIngestionRuns({
+      brandKey: BRAND_KEY,
+      triggerType: "dry_run",
+      timeoutMinutes: dryRunTimeoutMins,
+    });
+    if (timedOutDryRunCount > 0) {
+      console.warn(
+        `${LOG_PREFIX} auto-failed timed-out dry run(s) count=${timedOutDryRunCount} timeout_minutes=${dryRunTimeoutMins}`,
+      );
+      await sendRustyFailureAlert({
+        source: "plum_ingestion_dry_run_timeout",
+        summary: "Plum dry-run check timed out",
+        metadata: {
+          timedOutDryRunCount,
+          timeoutMinutes: dryRunTimeoutMins,
+        },
+        dedupeKey: `plum_ingestion_dry_run_timeout:${timedOutDryRunCount}:${dryRunTimeoutMins}`,
+        recipients: config.alert_recipients,
+      });
     }
 
     const timezone = config.schedule_timezone || "America/Phoenix";
