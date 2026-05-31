@@ -86,14 +86,21 @@ export function useRustyPlumDailySales() {
   );
 
   const sendManual = useCallback(
-    async (storeIds?: number[]): Promise<RustyPlumManualSendResponse> => {
+    async (
+      storeIds?: number[],
+      recipient?: string,
+    ): Promise<RustyPlumManualSendResponse> => {
       try {
         setManualSendLoading(true);
         setError(null);
         if (!busiDate) {
           throw new Error("Please select a busi_date");
         }
-        return await sendRustyPlumManualReport({ asOf: busiDate, storeIds });
+        return await sendRustyPlumManualReport({
+          asOf: busiDate,
+          storeIds,
+          recipient,
+        });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Unknown error";
         setError(message);

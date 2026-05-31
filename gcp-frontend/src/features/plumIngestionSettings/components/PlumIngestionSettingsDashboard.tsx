@@ -1,4 +1,5 @@
 import React, { Fragment, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Alert,
   Badge,
@@ -93,12 +94,19 @@ export default function PlumIngestionSettingsDashboard() {
   const [draftSettings, setDraftSettings] =
     useState<PlumIngestionSettingsPutBody>({
       enabled: false,
-      scheduleTimeLocal: "03:30",
-      scheduleTimezone: "America/Phoenix",
+      scheduleTimeLocal: "01:00",
+      scheduleTimezone: "America/Los_Angeles",
+      dryRunEnabled: true,
+      dryRunTimesLocal: ["17:00", "20:00", "23:00"],
+      primaryIngestionTimeLocal: "01:00",
+      refreshIngestionTimeLocal: "03:00",
+      alertRecipients: [],
     });
   const [targetDate, setTargetDate] = useState<string>(getYesterdayYmd());
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [manualMessage, setManualMessage] = useState<string | null>(null);
+  const [dryRunTimeInput, setDryRunTimeInput] = useState("17:00");
+  const [alertRecipientInput, setAlertRecipientInput] = useState("");
   const [selectedRun, setSelectedRun] = useState<PlumIngestionRun | null>(null);
   const [selectedInvoiceRun, setSelectedInvoiceRun] =
     useState<PlumInvoiceIngestionRun | null>(null);
@@ -108,6 +116,11 @@ export default function PlumIngestionSettingsDashboard() {
       enabled: settings.enabled,
       scheduleTimeLocal: settings.scheduleTimeLocal,
       scheduleTimezone: settings.scheduleTimezone,
+      dryRunEnabled: settings.dryRunEnabled,
+      dryRunTimesLocal: settings.dryRunTimesLocal,
+      primaryIngestionTimeLocal: settings.primaryIngestionTimeLocal,
+      refreshIngestionTimeLocal: settings.refreshIngestionTimeLocal,
+      alertRecipients: settings.alertRecipients,
     });
   }, [settings]);
 
@@ -157,6 +170,11 @@ export default function PlumIngestionSettingsDashboard() {
         enabled: payload.enabled,
         scheduleTimeLocal: payload.scheduleTimeLocal,
         scheduleTimezone: payload.scheduleTimezone,
+        dryRunEnabled: payload.dryRunEnabled,
+        dryRunTimesLocal: payload.dryRunTimesLocal,
+        primaryIngestionTimeLocal: payload.primaryIngestionTimeLocal,
+        refreshIngestionTimeLocal: payload.refreshIngestionTimeLocal,
+        alertRecipients: payload.alertRecipients,
       });
       setSettingsMessage("Ingestion settings saved");
     } catch {
@@ -175,6 +193,54 @@ export default function PlumIngestionSettingsDashboard() {
     } catch {
       // Hook already sets error.
     }
+  }
+
+  function addDryRunTime() {
+    const time = dryRunTimeInput.trim();
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+      setSettingsMessage("Invalid dry-run time");
+      return;
+    }
+    setDraftSettings((prev) => {
+      if (prev.dryRunTimesLocal.includes(time)) return prev;
+      return {
+        ...prev,
+        dryRunTimesLocal: [...prev.dryRunTimesLocal, time].sort(),
+      };
+    });
+    setSettingsMessage(null);
+  }
+
+  function removeDryRunTime(time: string) {
+    setDraftSettings((prev) => ({
+      ...prev,
+      dryRunTimesLocal: prev.dryRunTimesLocal.filter((x) => x !== time),
+    }));
+  }
+
+  function addAlertRecipient() {
+    const email = alertRecipientInput.trim().toLowerCase();
+    if (!email) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setSettingsMessage(`Invalid alert email: ${email}`);
+      return;
+    }
+    setDraftSettings((prev) => {
+      if (prev.alertRecipients.includes(email)) return prev;
+      return {
+        ...prev,
+        alertRecipients: [...prev.alertRecipients, email],
+      };
+    });
+    setAlertRecipientInput("");
+    setSettingsMessage(null);
+  }
+
+  function removeAlertRecipient(email: string) {
+    setDraftSettings((prev) => ({
+      ...prev,
+      alertRecipients: prev.alertRecipients.filter((x) => x !== email),
+    }));
   }
 
   return (
@@ -725,21 +791,28 @@ export default function PlumIngestionSettingsDashboard() {
       <Card className="custom-card mt-3">
         <Card.Header className="d-flex align-items-center justify-content-between">
           <Card.Title className="mb-0">Ingestion Settings</Card.Title>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => void onSaveSettings()}
-            disabled={settingsLoading || settingsSaving}
-          >
-            {settingsSaving ? (
-              <>
-                <Spinner animation="border" size="sm" className="me-2" />
-                Saving...
-              </>
-            ) : (
-              "Save Settings"
-            )}
-          </Button>
+          <div className="d-flex gap-2">
+            <Link href="/app/analytics/plum-dry-runs" passHref legacyBehavior>
+              <Button as="a" variant="outline-secondary" size="sm">
+                View Dry Runs
+              </Button>
+            </Link>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => void onSaveSettings()}
+              disabled={settingsLoading || settingsSaving}
+            >
+              {settingsSaving ? (
+                <>
+                  <Spinner animation="border" size="sm" className="me-2" />
+                  Saving...
+                </>
+              ) : (
+                "Save Settings"
+              )}
+            </Button>
+          </div>
         </Card.Header>
         <Card.Body>
           <div className="row g-3">
@@ -760,19 +833,51 @@ export default function PlumIngestionSettingsDashboard() {
             </div>
             <div className="col-md-3">
               <Form.Group controlId="ingestion-time-local">
-                <Form.Label>Ingestion Time</Form.Label>
+                <Form.Label>First Real Ingestion</Form.Label>
                 <Form.Control
                   type="time"
-                  value={draftSettings.scheduleTimeLocal}
+                  value={draftSettings.primaryIngestionTimeLocal}
                   onChange={(e) =>
                     setDraftSettings((prev) => ({
                       ...prev,
                       scheduleTimeLocal: e.target.value,
+                      primaryIngestionTimeLocal: e.target.value,
                     }))
                   }
                   disabled={settingsLoading}
                 />
               </Form.Group>
+            </div>
+            <div className="col-md-3">
+              <Form.Group controlId="ingestion-refresh-time-local">
+                <Form.Label>Updated Ingestion</Form.Label>
+                <Form.Control
+                  type="time"
+                  value={draftSettings.refreshIngestionTimeLocal}
+                  onChange={(e) =>
+                    setDraftSettings((prev) => ({
+                      ...prev,
+                      refreshIngestionTimeLocal: e.target.value,
+                    }))
+                  }
+                  disabled={settingsLoading}
+                />
+              </Form.Group>
+            </div>
+            <div className="col-md-3">
+              <Form.Check
+                id="ingestion-dry-run-enabled"
+                type="switch"
+                label="Dry Runs Enabled"
+                checked={draftSettings.dryRunEnabled}
+                onChange={(e) =>
+                  setDraftSettings((prev) => ({
+                    ...prev,
+                    dryRunEnabled: e.target.checked,
+                  }))
+                }
+                disabled={settingsLoading}
+              />
             </div>
             <div className="col-md-6">
               <Form.Group controlId="ingestion-timezone">
@@ -794,6 +899,96 @@ export default function PlumIngestionSettingsDashboard() {
                   ))}
                 </Form.Select>
               </Form.Group>
+            </div>
+            <div className="col-12">
+              <Form.Label>Dry Run Times</Form.Label>
+              <div className="d-flex gap-2 mb-2">
+                <Form.Control
+                  type="time"
+                  value={dryRunTimeInput}
+                  onChange={(e) => setDryRunTimeInput(e.target.value)}
+                  disabled={settingsLoading}
+                  style={{ maxWidth: 160 }}
+                />
+                <Button
+                  variant="outline-primary"
+                  onClick={addDryRunTime}
+                  disabled={settingsLoading}
+                >
+                  Add
+                </Button>
+              </div>
+              <div className="d-flex flex-wrap gap-2">
+                {draftSettings.dryRunTimesLocal.length === 0 ? (
+                  <span className="text-muted fs-13">
+                    No dry-run times configured.
+                  </span>
+                ) : (
+                  draftSettings.dryRunTimesLocal.map((time) => (
+                    <Badge
+                      bg="light"
+                      text="dark"
+                      key={time}
+                      className="d-flex align-items-center gap-2 border"
+                    >
+                      <span>{time}</span>
+                      <button
+                        type="button"
+                        className="btn btn-sm p-0 border-0 bg-transparent text-danger"
+                        onClick={() => removeDryRunTime(time)}
+                        aria-label={`Remove dry-run time ${time}`}
+                      >
+                        x
+                      </button>
+                    </Badge>
+                  ))
+                )}
+              </div>
+            </div>
+            <div className="col-12">
+              <Form.Label>Dry Run Alert Recipients</Form.Label>
+              <div className="d-flex gap-2 mb-2">
+                <Form.Control
+                  type="email"
+                  placeholder="admin@example.com"
+                  value={alertRecipientInput}
+                  onChange={(e) => setAlertRecipientInput(e.target.value)}
+                  disabled={settingsLoading}
+                />
+                <Button
+                  variant="outline-primary"
+                  onClick={addAlertRecipient}
+                  disabled={settingsLoading}
+                >
+                  Add
+                </Button>
+              </div>
+              <div className="d-flex flex-wrap gap-2">
+                {draftSettings.alertRecipients.length === 0 ? (
+                  <span className="text-muted fs-13">
+                    Default ops-alert recipients.
+                  </span>
+                ) : (
+                  draftSettings.alertRecipients.map((email) => (
+                    <Badge
+                      bg="light"
+                      text="dark"
+                      key={email}
+                      className="d-flex align-items-center gap-2 border"
+                    >
+                      <span>{email}</span>
+                      <button
+                        type="button"
+                        className="btn btn-sm p-0 border-0 bg-transparent text-danger"
+                        onClick={() => removeAlertRecipient(email)}
+                        aria-label={`Remove ${email}`}
+                      >
+                        x
+                      </button>
+                    </Badge>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         </Card.Body>

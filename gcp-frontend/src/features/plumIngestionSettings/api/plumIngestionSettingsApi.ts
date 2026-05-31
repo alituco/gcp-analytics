@@ -4,6 +4,7 @@ import type {
   PlumIngestionRunsResponse,
   PlumIngestionSettings,
   PlumIngestionSettingsPutBody,
+  PlumIngestionRunTriggerWithDryRun,
   PlumManualIngestionBody,
   PlumManualIngestionResponse,
 } from "./types";
@@ -47,8 +48,15 @@ export async function putPlumIngestionSettings(
 
 export async function getPlumIngestionRuns(
   limit = 10,
+  opts: { triggerType?: PlumIngestionRunTriggerWithDryRun } = {},
 ): Promise<PlumIngestionRunsResponse> {
-  const path = `/api/rusty/plum/ingestion-runs?limit=${encodeURIComponent(String(limit))}`;
+  const params = new URLSearchParams({
+    limit: String(limit),
+  });
+  if (opts.triggerType) {
+    params.set("triggerType", opts.triggerType);
+  }
+  const path = `/api/rusty/plum/ingestion-runs?${params.toString()}`;
   const res = await fetch(withBase(path), {
     method: "GET",
     credentials: "include",

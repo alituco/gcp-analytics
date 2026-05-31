@@ -5,12 +5,20 @@ export type PlumIngestionRunStatus =
   | "failed";
 
 export type PlumIngestionRunTrigger = "manual" | "scheduled";
+export type PlumIngestionRunTriggerWithDryRun =
+  | PlumIngestionRunTrigger
+  | "dry_run";
 
 export type PlumIngestionSettings = {
   brandKey: string;
   enabled: boolean;
   scheduleTimeLocal: string;
   scheduleTimezone: string;
+  dryRunEnabled: boolean;
+  dryRunTimesLocal: string[];
+  primaryIngestionTimeLocal: string;
+  refreshIngestionTimeLocal: string;
+  alertRecipients: string[];
   updatedAt: string | null;
 };
 
@@ -18,11 +26,16 @@ export type PlumIngestionSettingsPutBody = {
   enabled: boolean;
   scheduleTimeLocal: string;
   scheduleTimezone: string;
+  dryRunEnabled: boolean;
+  dryRunTimesLocal: string[];
+  primaryIngestionTimeLocal: string;
+  refreshIngestionTimeLocal: string;
+  alertRecipients: string[];
 };
 
 export type PlumIngestionRun = {
   id: number;
-  triggerType: PlumIngestionRunTrigger;
+  triggerType: PlumIngestionRunTriggerWithDryRun;
   targetBusiDate: string;
   status: PlumIngestionRunStatus;
   sourceUsed: "plum_pos" | "altametrics";

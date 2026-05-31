@@ -40,6 +40,10 @@ export type RustyPlumSettings = {
     timezone: string;
     manualSendEnabled: boolean;
   };
+  emailTemplate: {
+    subject: string;
+    body: string;
+  };
   updatedAt: string | null;
 };
 
@@ -55,6 +59,10 @@ export type RustyPlumSettingsPutBody = {
     timeLocal: string;
     timezone: string;
     manualSendEnabled: boolean;
+  };
+  emailTemplate: {
+    subject: string;
+    body: string;
   };
 };
 

@@ -14,7 +14,14 @@ export default async function handler(
 
   const limit =
     typeof req.query.limit === "string" ? req.query.limit.trim() : "";
-  const query = limit ? `?limit=${encodeURIComponent(limit)}` : "";
+  const triggerType =
+    typeof req.query.triggerType === "string"
+      ? req.query.triggerType.trim()
+      : "";
+  const params = new URLSearchParams();
+  if (limit) params.set("limit", limit);
+  if (triggerType) params.set("triggerType", triggerType);
+  const query = params.toString() ? `?${params.toString()}` : "";
   const url = `${BACKEND_ORIGIN}/api/rusty/plum/ingestion-runs${query}`;
   const cookieHeader =
     typeof req.headers.cookie === "string" ? req.headers.cookie : "";
