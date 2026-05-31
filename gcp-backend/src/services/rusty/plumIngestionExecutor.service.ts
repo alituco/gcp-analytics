@@ -165,22 +165,6 @@ function withDateOnFailedRows(
   }));
 }
 
-function toDryRunUpsertedRows(
-  rows: StoreUpsertRow[],
-): DbPlumIngestionRunUpsertedRow[] {
-  return rows.map((row) => ({
-    storeId: row.storeId,
-    storeKey: row.storeKey,
-    businessDate: row.businessDate,
-    transCount: row.transCount,
-    netSales: row.netSales,
-    grossSales: row.grossSales,
-    tax: row.tax,
-    noData: row.noData,
-    source: row.source,
-  }));
-}
-
 type BuildRowsResult = {
   rows: StoreUpsertRow[];
   failedStores: DbPlumIngestionRunFailedRow[];
@@ -349,15 +333,17 @@ async function buildLaborUpsertRowsFromPayload(input: {
 }
 
 /**
- * Dry-run a Plum scrape without writing sales/labor rows.
- * It still records a plum_ingestion_runs row so admins can see whether the
- * session, endpoints, and store mapping are healthy before the overnight run.
+ * Dry-run a Plum scrape for today's business date and yesterday, then upsert
+ * only those two days. This keeps the preview/report tables fresh without
+ * running the normal seven-day overnight lookback.
  */
 export async function executePlumDryRun(
   runId: number,
   targetBusiDate: string,
 ): Promise<void> {
   const now = new Date();
+  const targetDates = buildLookbackDates(targetBusiDate, 2);
+  const BATCH_SIZE = 50;
   const counts = { rowsAttempted: 0, rowsUpserted: 0, rowsFailed: 0 };
   const failedRowsForRun: DbPlumIngestionRunFailedRow[] = [];
   const upsertedRowsForRun: DbPlumIngestionRunUpsertedRow[] = [];
@@ -366,106 +352,145 @@ export async function executePlumDryRun(
   try {
     await markPlumIngestionRunRunning(runId);
     console.log(
-      `[plum-ingestion-dry-run] run=${runId} started for target_date=${targetBusiDate}`,
+      `[plum-ingestion-dry-run] run=${runId} started for anchor_date=${targetBusiDate} window=${targetDates[targetDates.length - 1]}..${targetDates[0]}`,
     );
 
-    let payload: PlumSessionPayload | null = null;
-    let payloadSource: "plum_pos" | "altametrics" = "plum_pos";
-    let primaryDetail = "";
-    try {
-      payload = await runRustyPlumDailyFlashReport(targetBusiDate);
-    } catch (err) {
-      primaryDetail = err instanceof Error ? err.message : String(err);
-      console.error(
-        `[plum-ingestion-dry-run] run=${runId} primary scrape failed: ${primaryDetail}`,
+    for (const [index, busiDate] of targetDates.entries()) {
+      console.log(
+        `[plum-ingestion-dry-run] run=${runId} processing date ${index + 1}/${targetDates.length}: ${busiDate}`,
       );
-    }
 
-    let activeRows: BuildRowsResult = { rows: [], failedStores: [] };
-    if (payload && payload.stores && payload.stores.length > 0) {
-      activeRows = await buildUpsertRowsFromPayload({
-        payload,
-        targetBusiDate,
+      let payload: PlumSessionPayload | null = null;
+      let payloadSource: "plum_pos" | "altametrics" = "plum_pos";
+      let primaryDetail = "";
+      try {
+        payload = await runRustyPlumDailyFlashReport(busiDate);
+      } catch (err) {
+        primaryDetail = err instanceof Error ? err.message : String(err);
+        console.error(
+          `[plum-ingestion-dry-run] run=${runId} date=${busiDate} primary scrape failed: ${primaryDetail}`,
+        );
+      }
+
+      let activeRows: BuildRowsResult = { rows: [], failedStores: [] };
+      if (payload && payload.stores && payload.stores.length > 0) {
+        activeRows = await buildUpsertRowsFromPayload({
+          payload,
+          targetBusiDate: busiDate,
+          scrapedAt: now,
+          source: "plum_pos",
+        });
+      } else if (!primaryDetail) {
+        primaryDetail = "primary scrape returned 0 store rows";
+      }
+
+      if (activeRows.rows.length === 0) {
+        console.warn(
+          `[plum-ingestion-dry-run] run=${runId} date=${busiDate} primary source had no usable rows; trying Altametrics fallback`,
+        );
+        try {
+          payload = await runRustyPlumAltametricsDailyFlashReport({
+            busiDate,
+          });
+          payloadSource = "altametrics";
+          activeRows = await buildUpsertRowsFromPayload({
+            payload,
+            targetBusiDate: busiDate,
+            scrapedAt: now,
+            source: "altametrics",
+          });
+        } catch (err) {
+          const fallbackDetail =
+            err instanceof Error ? err.message : String(err);
+          const combined = [
+            primaryDetail || "primary source failed",
+            `fallback failed: ${fallbackDetail}`,
+          ].join(" | ");
+          throw new Error(`[${busiDate}] dry-run scrape failed: ${combined}`);
+        }
+      }
+
+      if (activeRows.rows.length === 0) {
+        const combined = [
+          primaryDetail || "primary source failed",
+          "fallback returned 0 usable rows",
+        ].join(" | ");
+        throw new Error(`[${busiDate}] dry-run scrape failed: ${combined}`);
+      }
+
+      counts.rowsAttempted += payload?.stores?.length ?? activeRows.rows.length;
+      failedRowsForRun.push(
+        ...withDateOnFailedRows(activeRows.failedStores, busiDate),
+      );
+      counts.rowsFailed = failedRowsForRun.length;
+      await updatePlumIngestionRunProgress(runId, counts);
+
+      for (let i = 0; i < activeRows.rows.length; i += BATCH_SIZE) {
+        const batch = activeRows.rows.slice(i, i + BATCH_SIZE);
+        const batchUpserted = await upsertPlumDailyStoreSales(batch);
+        const inputByKey = new Map(
+          batch.map((row) => [`${row.storeId}|${row.businessDate}`, row]),
+        );
+
+        for (const row of batchUpserted) {
+          const inputKey = `${row.store_id}|${row.business_date}`;
+          const inputRow = inputByKey.get(inputKey);
+          upsertedRowsForRun.push({
+            storeId: row.store_id,
+            storeKey: inputRow?.storeKey ?? String(row.store_id),
+            businessDate: row.business_date,
+            transCount: row.trans_count,
+            netSales: row.net_sales,
+            grossSales: row.gross_sales,
+            tax: row.tax,
+            noData: row.no_data,
+            source: row.source,
+          });
+        }
+
+        counts.rowsUpserted += batchUpserted.length;
+        await updatePlumIngestionRunProgress(runId, counts);
+      }
+
+      const laborPayload = await runRustyPlumDailyLaborReport(busiDate);
+      const laborRows = await buildLaborUpsertRowsFromPayload({
+        payload: laborPayload,
+        targetBusiDate: busiDate,
         scrapedAt: now,
         source: "plum_pos",
       });
-    } else if (!primaryDetail) {
-      primaryDetail = "primary scrape returned 0 store rows";
-    }
+      counts.rowsAttempted +=
+        laborPayload.stores?.length ?? laborRows.rows.length;
 
-    if (activeRows.rows.length === 0) {
-      console.warn(
-        `[plum-ingestion-dry-run] run=${runId} primary source had no usable rows; trying Altametrics fallback`,
-      );
-      try {
-        payload = await runRustyPlumAltametricsDailyFlashReport({
-          busiDate: targetBusiDate,
-        });
-        payloadSource = "altametrics";
-        activeRows = await buildUpsertRowsFromPayload({
-          payload,
-          targetBusiDate,
-          scrapedAt: now,
-          source: "altametrics",
-        });
-      } catch (err) {
-        const fallbackDetail = err instanceof Error ? err.message : String(err);
-        const combined = [
-          primaryDetail || "primary source failed",
-          `fallback failed: ${fallbackDetail}`,
-        ].join(" | ");
+      if (laborRows.rows.length === 0) {
         throw new Error(
-          `[${targetBusiDate}] dry-run scrape failed: ${combined}`,
+          `[${busiDate}] dry-run labor scrape returned 0 usable rows`,
         );
+      }
+      failedRowsForRun.push(
+        ...withDateOnFailedRows(laborRows.failedStores, busiDate, "labor_"),
+      );
+      counts.rowsFailed = failedRowsForRun.length;
+
+      for (let i = 0; i < laborRows.rows.length; i += BATCH_SIZE) {
+        const batch = laborRows.rows.slice(i, i + BATCH_SIZE);
+        const batchUpserted = await upsertPlumDailyStoreLabor(batch);
+        counts.rowsUpserted += batchUpserted.length;
+      }
+      await updatePlumIngestionRunProgress(runId, counts);
+
+      if (payloadSource === "altametrics") {
+        sourceUsedForRun = "altametrics";
       }
     }
 
-    if (activeRows.rows.length === 0) {
-      const combined = [
-        primaryDetail || "primary source failed",
-        "fallback returned 0 usable rows",
-      ].join(" | ");
-      throw new Error(`[${targetBusiDate}] dry-run scrape failed: ${combined}`);
-    }
-
-    counts.rowsAttempted += payload?.stores?.length ?? activeRows.rows.length;
-    counts.rowsUpserted += activeRows.rows.length;
-    failedRowsForRun.push(
-      ...withDateOnFailedRows(activeRows.failedStores, targetBusiDate),
-    );
-    upsertedRowsForRun.push(...toDryRunUpsertedRows(activeRows.rows));
-
-    const laborPayload = await runRustyPlumDailyLaborReport(targetBusiDate);
-    const laborRows = await buildLaborUpsertRowsFromPayload({
-      payload: laborPayload,
-      targetBusiDate,
-      scrapedAt: now,
-      source: "plum_pos",
-    });
-    counts.rowsAttempted +=
-      laborPayload.stores?.length ?? laborRows.rows.length;
-    counts.rowsUpserted += laborRows.rows.length;
-
-    if (laborRows.rows.length === 0) {
-      throw new Error(
-        `[${targetBusiDate}] dry-run labor scrape returned 0 usable rows`,
-      );
-    }
-    failedRowsForRun.push(
-      ...withDateOnFailedRows(laborRows.failedStores, targetBusiDate, "labor_"),
-    );
-
     counts.rowsFailed = failedRowsForRun.length;
-    if (payloadSource === "altametrics") {
-      sourceUsedForRun = "altametrics";
-    }
-    await updatePlumIngestionRunProgress(runId, counts);
     await markPlumIngestionRunSucceeded(runId, counts, sourceUsedForRun, {
       failedRows: failedRowsForRun,
       upsertedRows: upsertedRowsForRun,
     });
     console.log(
-      `[plum-ingestion-dry-run] run=${runId} DONE attempted=${counts.rowsAttempted} usable=${counts.rowsUpserted} failed=${counts.rowsFailed}`,
+      `[plum-ingestion-dry-run] run=${runId} DONE attempted=${counts.rowsAttempted} upserted=${counts.rowsUpserted} failed=${counts.rowsFailed}`,
     );
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);

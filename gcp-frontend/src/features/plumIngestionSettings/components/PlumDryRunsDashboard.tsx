@@ -5,12 +5,15 @@ import {
   Badge,
   Button,
   Card,
+  Form,
   Modal,
   Spinner,
   Table,
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
+import { withBase } from "@/src/lib/api/client";
+import { getRustyPlumSettings } from "@/src/features/rustyPlumDailySales/api/rustyPlumDailySalesApi";
 
 import { getPlumIngestionRuns } from "../api/plumIngestionSettingsApi";
 import type { PlumIngestionRun } from "../api/types";
@@ -50,11 +53,30 @@ function formatFailureReason(value: string): string {
   return value.replace(/_/g, " ");
 }
 
+function getTodayYmdInTimezone(timezone: string): string {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const parts = formatter.formatToParts(new Date());
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+}
+
 export default function PlumDryRunsDashboard() {
   const [runs, setRuns] = useState<PlumIngestionRun[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedRun, setSelectedRun] = useState<PlumIngestionRun | null>(null);
+  const [pdfAsOf, setPdfAsOf] = useState(() =>
+    getTodayYmdInTimezone("America/Los_Angeles"),
+  );
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   const selectedFailedRows = useMemo(
     () =>
@@ -66,12 +88,13 @@ export default function PlumDryRunsDashboard() {
       Array.isArray(selectedRun?.upsertedRows) ? selectedRun.upsertedRows : [],
     [selectedRun],
   );
+  const visibleRuns = useMemo(() => runs.slice(0, 25), [runs]);
 
   async function loadDryRuns() {
     try {
       setLoading(true);
       setError(null);
-      const payload = await getPlumIngestionRuns(1000, {
+      const payload = await getPlumIngestionRuns(25, {
         triggerType: "dry_run",
       });
       setRuns(Array.isArray(payload.runs) ? payload.runs : []);
@@ -83,9 +106,56 @@ export default function PlumDryRunsDashboard() {
     }
   }
 
+  async function loadPdfPreview(asOf = pdfAsOf) {
+    try {
+      setPdfLoading(true);
+      setPdfError(null);
+      const settings = await getRustyPlumSettings();
+      const storeIds =
+        Array.isArray(settings.selectedStoreIds) &&
+        settings.selectedStoreIds.length > 0
+          ? settings.selectedStoreIds
+          : undefined;
+
+      const res = await fetch(withBase("/api/rusty/plum/daily-flash-pdf"), {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          asOf,
+          storeIds,
+        }),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(text || res.statusText);
+      }
+      const blob = await res.blob();
+      const nextUrl = URL.createObjectURL(blob);
+      setPdfUrl((previous) => {
+        if (previous) URL.revokeObjectURL(previous);
+        return nextUrl;
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "unknown error";
+      setPdfError(`Failed to load PDF preview: ${detail}`);
+    } finally {
+      setPdfLoading(false);
+    }
+  }
+
   useEffect(() => {
     void loadDryRuns();
+    void loadPdfPreview();
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    };
+  }, [pdfUrl]);
 
   return (
     <Fragment>
@@ -133,7 +203,7 @@ export default function PlumDryRunsDashboard() {
 
       <Card className="custom-card">
         <Card.Header>
-          <Card.Title className="mb-0">All Dry Runs</Card.Title>
+          <Card.Title className="mb-0">Latest 25 Dry Runs</Card.Title>
         </Card.Header>
         <Card.Body>
           <div className="table-responsive">
@@ -155,14 +225,14 @@ export default function PlumDryRunsDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {runs.length === 0 ? (
+                {visibleRuns.length === 0 ? (
                   <tr>
                     <td colSpan={12} className="text-center text-muted">
                       {loading ? "Loading dry runs..." : "No dry runs yet."}
                     </td>
                   </tr>
                 ) : (
-                  runs.map((run) => (
+                  visibleRuns.map((run) => (
                     <tr key={run.id}>
                       <td>{run.id}</td>
                       <td>{run.targetBusiDate}</td>
@@ -202,6 +272,63 @@ export default function PlumDryRunsDashboard() {
               </tbody>
             </Table>
           </div>
+        </Card.Body>
+      </Card>
+
+      <Card className="custom-card mt-3">
+        <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <Card.Title className="mb-0">PDF Preview</Card.Title>
+          <div className="d-flex align-items-end gap-2 flex-wrap">
+            <Form.Group controlId="dry-run-pdf-as-of">
+              <Form.Label className="mb-1">As Of</Form.Label>
+              <Form.Control
+                type="date"
+                value={pdfAsOf}
+                onChange={(e) => setPdfAsOf(e.target.value)}
+                disabled={pdfLoading}
+              />
+            </Form.Group>
+            <Button
+              variant="outline-primary"
+              onClick={() => void loadPdfPreview(pdfAsOf)}
+              disabled={pdfLoading || !/^\d{4}-\d{2}-\d{2}$/.test(pdfAsOf)}
+            >
+              {pdfLoading ? (
+                <>
+                  <Spinner animation="border" size="sm" className="me-2" />
+                  Loading...
+                </>
+              ) : (
+                "Refresh PDF"
+              )}
+            </Button>
+          </div>
+        </Card.Header>
+        <Card.Body>
+          {pdfError ? (
+            <Alert variant="danger" className="mb-3">
+              {pdfError}
+            </Alert>
+          ) : null}
+          {pdfLoading && !pdfUrl ? (
+            <div className="text-muted fs-13">
+              <Spinner animation="border" size="sm" className="me-2" />
+              Loading PDF preview...
+            </div>
+          ) : pdfUrl ? (
+            <iframe
+              title={`Rusty Taco Daily Sales Report ${pdfAsOf}`}
+              src={pdfUrl}
+              style={{
+                border: "1px solid rgba(0,0,0,0.12)",
+                borderRadius: 6,
+                height: "760px",
+                width: "100%",
+              }}
+            />
+          ) : (
+            <div className="text-muted fs-13">No PDF preview loaded.</div>
+          )}
         </Card.Body>
       </Card>
 
