@@ -30,12 +30,17 @@ export type RustyPlumIngestionSettings = {
   enabled: boolean;
   scheduleTimeLocal: string;
   scheduleTimezone: string;
+  dryRunEnabled: boolean;
+  dryRunTimesLocal: string[];
+  primaryIngestionTimeLocal: string;
+  refreshIngestionTimeLocal: string;
+  alertRecipients: string[];
   updatedAt: string | null;
 };
 
 export type RustyPlumIngestionRun = {
   id: number;
-  triggerType: "manual" | "scheduled";
+  triggerType: "manual" | "scheduled" | "dry_run";
   targetBusiDate: string;
   status: "pending" | "running" | "succeeded" | "failed";
   sourceUsed: "plum_pos" | "altametrics";
@@ -100,8 +105,13 @@ function defaultSettings(): RustyPlumIngestionSettings {
   return {
     brandKey: BRAND_KEY,
     enabled: false,
-    scheduleTimeLocal: "03:30",
-    scheduleTimezone: "America/Phoenix",
+    scheduleTimeLocal: "01:00",
+    scheduleTimezone: "America/Los_Angeles",
+    dryRunEnabled: true,
+    dryRunTimesLocal: ["17:00", "20:00", "23:00"],
+    primaryIngestionTimeLocal: "01:00",
+    refreshIngestionTimeLocal: "03:00",
+    alertRecipients: [],
     updatedAt: null,
   };
 }
@@ -110,6 +120,11 @@ function normalizeSettingsInput(raw: unknown): {
   enabled: boolean;
   scheduleTimeLocal: string;
   scheduleTimezone: string;
+  dryRunEnabled: boolean;
+  dryRunTimesLocal: string[];
+  primaryIngestionTimeLocal: string;
+  refreshIngestionTimeLocal: string;
+  alertRecipients: string[];
 } {
   const body =
     raw && typeof raw === "object" && !Array.isArray(raw)
@@ -120,11 +135,34 @@ function normalizeSettingsInput(raw: unknown): {
     throw new RustyPlumIngestionValidationError("enabled must be a boolean");
   }
 
-  const scheduleTimeLocal =
+  const fallback = defaultSettings();
+  const primaryIngestionTimeLocal =
+    typeof body.primaryIngestionTimeLocal === "string"
+      ? body.primaryIngestionTimeLocal.trim()
+      : typeof body.scheduleTimeLocal === "string"
+        ? body.scheduleTimeLocal.trim()
+        : "";
+  if (!TIME_LOCAL_RE.test(primaryIngestionTimeLocal)) {
+    throw new RustyPlumIngestionValidationError(
+      "primaryIngestionTimeLocal must be HH:mm (24-hour)",
+    );
+  }
+
+  const refreshIngestionTimeLocal =
+    typeof body.refreshIngestionTimeLocal === "string"
+      ? body.refreshIngestionTimeLocal.trim()
+      : fallback.refreshIngestionTimeLocal;
+  if (!TIME_LOCAL_RE.test(refreshIngestionTimeLocal)) {
+    throw new RustyPlumIngestionValidationError(
+      "refreshIngestionTimeLocal must be HH:mm (24-hour)",
+    );
+  }
+
+  const legacyScheduleTimeLocal =
     typeof body.scheduleTimeLocal === "string"
       ? body.scheduleTimeLocal.trim()
-      : "";
-  if (!TIME_LOCAL_RE.test(scheduleTimeLocal)) {
+      : primaryIngestionTimeLocal;
+  if (!TIME_LOCAL_RE.test(legacyScheduleTimeLocal)) {
     throw new RustyPlumIngestionValidationError(
       "scheduleTimeLocal must be HH:mm (24-hour)",
     );
@@ -138,10 +176,58 @@ function normalizeSettingsInput(raw: unknown): {
     throw new RustyPlumIngestionValidationError("scheduleTimezone is required");
   }
 
+  const dryRunEnabled =
+    typeof body.dryRunEnabled === "boolean"
+      ? body.dryRunEnabled
+      : fallback.dryRunEnabled;
+
+  const rawDryRunTimes = Array.isArray(body.dryRunTimesLocal)
+    ? body.dryRunTimesLocal
+    : fallback.dryRunTimesLocal;
+  const seenTimes = new Set<string>();
+  const dryRunTimesLocal: string[] = [];
+  for (const rawTime of rawDryRunTimes) {
+    const time = String(rawTime ?? "").trim();
+    if (!time) continue;
+    if (!TIME_LOCAL_RE.test(time)) {
+      throw new RustyPlumIngestionValidationError(
+        "dryRunTimesLocal entries must be HH:mm (24-hour)",
+      );
+    }
+    if (seenTimes.has(time)) continue;
+    seenTimes.add(time);
+    dryRunTimesLocal.push(time);
+  }
+
+  const rawRecipients = Array.isArray(body.alertRecipients)
+    ? body.alertRecipients
+    : [];
+  const seenRecipients = new Set<string>();
+  const alertRecipients: string[] = [];
+  for (const rawRecipient of rawRecipients) {
+    const email = String(rawRecipient ?? "")
+      .trim()
+      .toLowerCase();
+    if (!email) continue;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new RustyPlumIngestionValidationError(
+        `invalid alert recipient email: ${email}`,
+      );
+    }
+    if (seenRecipients.has(email)) continue;
+    seenRecipients.add(email);
+    alertRecipients.push(email);
+  }
+
   return {
     enabled: body.enabled,
-    scheduleTimeLocal,
+    scheduleTimeLocal: primaryIngestionTimeLocal,
     scheduleTimezone,
+    dryRunEnabled,
+    dryRunTimesLocal,
+    primaryIngestionTimeLocal,
+    refreshIngestionTimeLocal,
+    alertRecipients,
   };
 }
 
@@ -217,6 +303,11 @@ export async function getRustyPlumIngestionSettings(): Promise<RustyPlumIngestio
     enabled: config.enabled,
     scheduleTimeLocal: config.schedule_time_local,
     scheduleTimezone: config.schedule_timezone,
+    dryRunEnabled: config.dry_run_enabled,
+    dryRunTimesLocal: config.dry_run_times_local,
+    primaryIngestionTimeLocal: config.primary_ingestion_time_local,
+    refreshIngestionTimeLocal: config.refresh_ingestion_time_local,
+    alertRecipients: config.alert_recipients,
     updatedAt: config.updated_at?.toISOString?.() ?? null,
   };
 }
@@ -231,6 +322,11 @@ export async function saveRustyPlumIngestionSettings(input: {
     enabled: normalized.enabled,
     scheduleTimeLocal: normalized.scheduleTimeLocal,
     scheduleTimezone: normalized.scheduleTimezone,
+    dryRunEnabled: normalized.dryRunEnabled,
+    dryRunTimesLocal: normalized.dryRunTimesLocal,
+    primaryIngestionTimeLocal: normalized.primaryIngestionTimeLocal,
+    refreshIngestionTimeLocal: normalized.refreshIngestionTimeLocal,
+    alertRecipients: normalized.alertRecipients,
     updatedByUserId: input.updatedByUserId,
   });
 
@@ -239,14 +335,20 @@ export async function saveRustyPlumIngestionSettings(input: {
     enabled: config.enabled,
     scheduleTimeLocal: config.schedule_time_local,
     scheduleTimezone: config.schedule_timezone,
+    dryRunEnabled: config.dry_run_enabled,
+    dryRunTimesLocal: config.dry_run_times_local,
+    primaryIngestionTimeLocal: config.primary_ingestion_time_local,
+    refreshIngestionTimeLocal: config.refresh_ingestion_time_local,
+    alertRecipients: config.alert_recipients,
     updatedAt: config.updated_at?.toISOString?.() ?? null,
   };
 }
 
 export async function listRustyPlumIngestionRuns(
   limit: number,
+  triggerType?: "manual" | "scheduled" | "dry_run",
 ): Promise<RustyPlumIngestionRun[]> {
-  const rows = await listPlumIngestionRuns(BRAND_KEY, limit);
+  const rows = await listPlumIngestionRuns(BRAND_KEY, limit, triggerType);
   return rows.map(mapRun);
 }
 

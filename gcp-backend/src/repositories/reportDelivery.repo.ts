@@ -16,6 +16,8 @@ export type DbReportDeliveryConfig = {
   schedule_time_local: string;
   schedule_timezone: string;
   manual_send_enabled: boolean;
+  email_subject_template: string | null;
+  email_body_template: string | null;
   updated_at: Date;
 };
 
@@ -36,6 +38,7 @@ type DbReportDeliveryConfigRow = DbReportDeliveryConfig & {
 
 let cachedConfigColumns: Map<string, ColumnMeta> | null = null;
 let cachedRelationPresence: RelationPresence | null = null;
+let attemptedReportDeliveryConfigUpgrade = false;
 
 async function withClient<T>(
   fn: (client: PoolClient) => Promise<T>,
@@ -79,6 +82,24 @@ async function getConfigColumns(
       dataType: row.data_type,
       udtName: row.udt_name,
     });
+  }
+
+  if (
+    !attemptedReportDeliveryConfigUpgrade &&
+    (!out.has("email_subject_template") || !out.has("email_body_template"))
+  ) {
+    attemptedReportDeliveryConfigUpgrade = true;
+    try {
+      await client.query(`
+        ALTER TABLE public.report_delivery_configs
+          ADD COLUMN IF NOT EXISTS email_subject_template text,
+          ADD COLUMN IF NOT EXISTS email_body_template text
+      `);
+      cachedConfigColumns = null;
+      return getConfigColumns(client);
+    } catch {
+      // Keep compatibility mode if the DB user cannot migrate schema.
+    }
   }
 
   cachedConfigColumns = out;
@@ -168,6 +189,12 @@ function buildConfigProjection(columns: Map<string, ColumnMeta>): string {
     hasColumn(columns, "manual_send_enabled")
       ? "manual_send_enabled"
       : "true::boolean AS manual_send_enabled",
+    hasColumn(columns, "email_subject_template")
+      ? "email_subject_template"
+      : "null::text AS email_subject_template",
+    hasColumn(columns, "email_body_template")
+      ? "email_body_template"
+      : "null::text AS email_body_template",
     hasColumn(columns, "updated_at") ? "updated_at" : "now() AS updated_at",
     hasColumn(columns, "selected_store_ids")
       ? "selected_store_ids AS __selected_store_ids"
@@ -341,6 +368,8 @@ export type UpsertReportDeliveryConfigInput = {
   scheduleCron: string | null;
   scheduleTimezone: string;
   manualSendEnabled: boolean;
+  emailSubjectTemplate: string | null;
+  emailBodyTemplate: string | null;
 };
 
 export async function upsertReportDeliveryConfig(
@@ -396,6 +425,12 @@ export async function upsertReportDeliveryConfig(
     }
     if (hasColumn(configColumns, "manual_send_enabled")) {
       addInsertParam("manual_send_enabled", input.manualSendEnabled);
+    }
+    if (hasColumn(configColumns, "email_subject_template")) {
+      addInsertParam("email_subject_template", input.emailSubjectTemplate);
+    }
+    if (hasColumn(configColumns, "email_body_template")) {
+      addInsertParam("email_body_template", input.emailBodyTemplate);
     }
     if (
       !relationPresence.selectedStores &&

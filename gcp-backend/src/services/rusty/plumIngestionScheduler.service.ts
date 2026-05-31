@@ -17,7 +17,10 @@ import {
   createPlumIngestionRun,
   getPlumIngestionConfig,
 } from "../../repositories/plumIngestion.repo";
-import { executePlumIngestion } from "./plumIngestionExecutor.service";
+import {
+  executePlumDryRun,
+  executePlumIngestion,
+} from "./plumIngestionExecutor.service";
 import { runScheduledPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 
@@ -107,13 +110,14 @@ function minutesUntilNextScheduleTime(
 }
 
 function buildScheduledMinuteKey(parts: {
+  eventKey: string;
   year: number;
   month: number;
   day: number;
   hour: number;
   minute: number;
 }): string {
-  return `${formatYmd(parts)}:${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+  return `${parts.eventKey}:${formatYmd(parts)}:${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -122,9 +126,130 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+type SchedulerEventKind = "dry_run" | "primary_ingestion" | "refresh_ingestion";
+
+type SchedulerEvent = {
+  key: string;
+  kind: SchedulerEventKind;
+  label: string;
+  timeLocal: string;
+  time: {
+    hour: number;
+    minute: number;
+  };
+};
+
+function dedupeStrings(values: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    const text = String(value ?? "").trim();
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
+  }
+  return out;
+}
+
+function buildSchedulerEvents(config: {
+  schedule_time_local: string;
+  dry_run_enabled: boolean;
+  dry_run_times_local: string[];
+  primary_ingestion_time_local: string;
+  refresh_ingestion_time_local: string;
+}): SchedulerEvent[] {
+  const events: SchedulerEvent[] = [];
+  if (config.dry_run_enabled) {
+    for (const timeLocal of dedupeStrings(config.dry_run_times_local)) {
+      const parsed = parseHhmm(timeLocal);
+      if (!parsed) {
+        console.warn(
+          `${LOG_PREFIX} ignoring invalid dry_run_time_local="${timeLocal}"`,
+        );
+        continue;
+      }
+      events.push({
+        key: `dry_run:${timeLocal}`,
+        kind: "dry_run",
+        label: `dry run ${timeLocal}`,
+        timeLocal,
+        time: parsed,
+      });
+    }
+  }
+
+  const primaryTimeLocal =
+    String(config.primary_ingestion_time_local || "").trim() ||
+    String(config.schedule_time_local || "").trim();
+  const primaryTime = parseHhmm(primaryTimeLocal);
+  if (primaryTime) {
+    events.push({
+      key: "primary_ingestion",
+      kind: "primary_ingestion",
+      label: "primary ingestion",
+      timeLocal: primaryTimeLocal,
+      time: primaryTime,
+    });
+  } else {
+    console.warn(
+      `${LOG_PREFIX} ignoring invalid primary_ingestion_time_local="${primaryTimeLocal}"`,
+    );
+  }
+
+  const refreshTimeLocal = String(
+    config.refresh_ingestion_time_local || "",
+  ).trim();
+  const refreshTime = parseHhmm(refreshTimeLocal);
+  if (refreshTime) {
+    events.push({
+      key: "refresh_ingestion",
+      kind: "refresh_ingestion",
+      label: "refresh ingestion",
+      timeLocal: refreshTimeLocal,
+      time: refreshTime,
+    });
+  } else {
+    console.warn(
+      `${LOG_PREFIX} ignoring invalid refresh_ingestion_time_local="${refreshTimeLocal}"`,
+    );
+  }
+
+  return events;
+}
+
+function dueEventsForNow(
+  events: SchedulerEvent[],
+  nowParts: { hour: number; minute: number },
+): SchedulerEvent[] {
+  return events.filter(
+    (event) =>
+      event.time.hour === nowParts.hour &&
+      event.time.minute === nowParts.minute,
+  );
+}
+
+function minutesUntilNextEvent(
+  events: SchedulerEvent[],
+  nowParts: { hour: number; minute: number },
+  includeCurrentMinuteByEvent: (event: SchedulerEvent) => boolean,
+): { event: SchedulerEvent; minutes: number } | null {
+  let best: { event: SchedulerEvent; minutes: number } | null = null;
+  for (const event of events) {
+    const minutes = minutesUntilNextScheduleTime(
+      event.time,
+      nowParts,
+      includeCurrentMinuteByEvent(event),
+    );
+    if (!best || minutes < best.minutes) {
+      best = { event, minutes };
+    }
+  }
+  return best;
+}
+
 // ── scheduler tick ──────────────────────────────────────────────────────────
 
-let lastFiredMinuteKey: string | null = null;
+const lastFiredMinuteKeyByEvent = new Map<string, string>();
 
 async function runSchedulerTick(now = new Date()): Promise<void> {
   console.log(`${LOG_PREFIX} tick start now_utc=${now.toISOString()}`);
@@ -137,9 +262,11 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
     return;
   }
   const timezone = config.schedule_timezone || "America/Phoenix";
-  const scheduleTimeRaw = String(config.schedule_time_local ?? "").trim();
+  const events = buildSchedulerEvents(config);
   console.log(
-    `${LOG_PREFIX} tick config config_id=${config.id} enabled=${config.enabled} schedule_time_local="${scheduleTimeRaw}" timezone="${timezone}"`,
+    `${LOG_PREFIX} tick config config_id=${config.id} enabled=${config.enabled} timezone="${timezone}" events="${events
+      .map((event) => `${event.kind}@${event.timeLocal}`)
+      .join(",")}"`,
   );
 
   if (!config.enabled) {
@@ -147,117 +274,162 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
     return;
   }
 
-  const scheduleTime = parseHhmm(scheduleTimeRaw);
-  if (!scheduleTime) {
-    console.warn(
-      `${LOG_PREFIX} invalid schedule_time_local="${config.schedule_time_local}"`,
-    );
+  if (events.length === 0) {
+    console.log(`${LOG_PREFIX} tick skip reason=no_events`);
     return;
   }
 
-  // 2. Check if current local time matches the schedule
+  // 2. Check if current local time matches any configured event.
   const nowParts = getNowPartsInTimezone(now, timezone);
-  const dueNow =
-    nowParts.hour === scheduleTime.hour &&
-    nowParts.minute === scheduleTime.minute;
-  const nextRunInMin = minutesUntilNextScheduleTime(scheduleTime, nowParts);
+  const dueEvents = dueEventsForNow(events, nowParts);
+  const nextEvent = minutesUntilNextEvent(events, nowParts, (event) => {
+    const minuteKey = buildScheduledMinuteKey({
+      eventKey: event.key,
+      ...nowParts,
+    });
+    return lastFiredMinuteKeyByEvent.get(event.key) !== minuteKey;
+  });
   console.log(
-    `${LOG_PREFIX} tick evaluate local_now="${formatLocalTick(nowParts)}" due_now=${dueNow} next_run_in=${nextRunInMin} minute(s)`,
+    `${LOG_PREFIX} tick evaluate local_now="${formatLocalTick(nowParts)}" due_events="${dueEvents
+      .map((event) => event.kind)
+      .join(
+        ",",
+      )}" next_event=${nextEvent?.event.kind ?? "none"} next_run_in=${nextEvent?.minutes ?? "unknown"} minute(s)`,
   );
-  if (!dueNow) {
+  if (dueEvents.length === 0) {
     console.log(`${LOG_PREFIX} tick skip reason=not_due`);
     return;
   }
 
   // 3. Deduplicate: don't fire twice in the same minute
   const localToday = formatYmd(nowParts);
-  const minuteKey = buildScheduledMinuteKey(nowParts);
-  if (lastFiredMinuteKey === minuteKey) {
+
+  for (const event of dueEvents) {
+    const minuteKey = buildScheduledMinuteKey({
+      eventKey: event.key,
+      ...nowParts,
+    });
+    if (lastFiredMinuteKeyByEvent.get(event.key) === minuteKey) {
+      console.log(
+        `${LOG_PREFIX} tick skip event=${event.kind} reason=already_triggered_this_minute minute_key=${minuteKey}`,
+      );
+      continue;
+    }
+    lastFiredMinuteKeyByEvent.set(event.key, minuteKey);
+
+    if (event.kind === "dry_run") {
+      const targetDate = localToday;
+      console.log(
+        `${LOG_PREFIX} firing dry run for target_date=${targetDate} (local_now=${minuteKey} tz=${timezone})`,
+      );
+      const row = await createPlumIngestionRun({
+        brandKey: BRAND_KEY,
+        triggerType: "dry_run",
+        targetBusiDate: targetDate,
+        requestedByUserId: null,
+      });
+      void (async () => {
+        try {
+          await executePlumDryRun(row.id, targetDate);
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          await sendRustyFailureAlert({
+            source: "plum_ingestion_dry_run",
+            summary: "Plum dry-run scraper check failed",
+            detail,
+            metadata: {
+              runId: row.id,
+              targetDate,
+              eventTimeLocal: event.timeLocal,
+              timezone,
+            },
+            dedupeKey: `plum_ingestion_dry_run:${targetDate}:${event.timeLocal}:${detail}`,
+            recipients: config.alert_recipients,
+          });
+        }
+      })();
+      continue;
+    }
+
+    const targetDate = previousDateYmd(localToday);
     console.log(
-      `${LOG_PREFIX} tick skip reason=already_triggered_this_minute minute_key=${minuteKey}`,
+      `${LOG_PREFIX} firing ${event.label} for target_date=${targetDate} (local_now=${minuteKey} tz=${timezone})`,
     );
-    return;
+    const row = await createPlumIngestionRun({
+      brandKey: BRAND_KEY,
+      triggerType: "scheduled",
+      targetBusiDate: targetDate,
+      requestedByUserId: null,
+    });
+
+    void (async () => {
+      const invoiceDelayRaw = Number.parseInt(
+        String(
+          process.env.PLUM_INGESTION_INVOICE_DELAY_MS ??
+            DEFAULT_INVOICE_DELAY_MS,
+        ),
+        10,
+      );
+      const invoiceDelayMs =
+        Number.isFinite(invoiceDelayRaw) && invoiceDelayRaw >= 0
+          ? invoiceDelayRaw
+          : DEFAULT_INVOICE_DELAY_MS;
+
+      try {
+        await executePlumIngestion(row.id, targetDate);
+      } catch (err) {
+        console.error(
+          `${LOG_PREFIX} background sales/labor execution failed for run=${row.id}:`,
+          err,
+        );
+        const detail = err instanceof Error ? err.message : String(err);
+        await sendRustyFailureAlert({
+          source: "plum_ingestion_scheduler_sales_labor",
+          summary: "Scheduled sales/labor execution threw unexpectedly",
+          detail,
+          metadata: {
+            runId: row.id,
+            targetDate,
+            eventKind: event.kind,
+          },
+          dedupeKey: `plum_ingestion_scheduler_sales_labor:${row.id}:${targetDate}`,
+        });
+      }
+
+      if (invoiceDelayMs > 0) {
+        console.log(
+          `${LOG_PREFIX} delaying invoice ingestion by ${invoiceDelayMs}ms for target_date=${targetDate}`,
+        );
+        await sleep(invoiceDelayMs);
+      }
+
+      console.log(
+        `${LOG_PREFIX} firing scheduled invoice ingestion for target_date=${targetDate}`,
+      );
+      try {
+        await runScheduledPlumInvoiceIngestion(targetDate);
+        console.log(
+          `${LOG_PREFIX} scheduled invoice ingestion completed for target_date=${targetDate}`,
+        );
+      } catch (err) {
+        console.error(
+          `${LOG_PREFIX} background invoice execution failed for target_date=${targetDate}:`,
+          err,
+        );
+        const detail = err instanceof Error ? err.message : String(err);
+        await sendRustyFailureAlert({
+          source: "plum_ingestion_scheduler_invoice",
+          summary: "Scheduled invoice execution threw",
+          detail,
+          metadata: {
+            targetDate,
+            eventKind: event.kind,
+          },
+          dedupeKey: `plum_ingestion_scheduler_invoice:${targetDate}`,
+        });
+      }
+    })();
   }
-  lastFiredMinuteKey = minuteKey;
-
-  // 4. Target date = yesterday in the configured timezone
-  const targetDate = previousDateYmd(localToday);
-
-  // 5. Create the run row + fire-and-forget execution
-  console.log(
-    `${LOG_PREFIX} firing scheduled ingestion for target_date=${targetDate} (local_now=${minuteKey} tz=${timezone})`,
-  );
-  const row = await createPlumIngestionRun({
-    brandKey: BRAND_KEY,
-    triggerType: "scheduled",
-    targetBusiDate: targetDate,
-    requestedByUserId: null,
-  });
-
-  void (async () => {
-    const invoiceDelayRaw = Number.parseInt(
-      String(
-        process.env.PLUM_INGESTION_INVOICE_DELAY_MS ?? DEFAULT_INVOICE_DELAY_MS,
-      ),
-      10,
-    );
-    const invoiceDelayMs =
-      Number.isFinite(invoiceDelayRaw) && invoiceDelayRaw >= 0
-        ? invoiceDelayRaw
-        : DEFAULT_INVOICE_DELAY_MS;
-
-    try {
-      await executePlumIngestion(row.id, targetDate);
-    } catch (err) {
-      console.error(
-        `${LOG_PREFIX} background sales/labor execution failed for run=${row.id}:`,
-        err,
-      );
-      const detail = err instanceof Error ? err.message : String(err);
-      await sendRustyFailureAlert({
-        source: "plum_ingestion_scheduler_sales_labor",
-        summary: "Scheduled sales/labor execution threw unexpectedly",
-        detail,
-        metadata: {
-          runId: row.id,
-          targetDate,
-        },
-        dedupeKey: `plum_ingestion_scheduler_sales_labor:${row.id}:${targetDate}`,
-      });
-    }
-
-    if (invoiceDelayMs > 0) {
-      console.log(
-        `${LOG_PREFIX} delaying invoice ingestion by ${invoiceDelayMs}ms for target_date=${targetDate}`,
-      );
-      await sleep(invoiceDelayMs);
-    }
-
-    console.log(
-      `${LOG_PREFIX} firing scheduled invoice ingestion for target_date=${targetDate}`,
-    );
-    try {
-      await runScheduledPlumInvoiceIngestion(targetDate);
-      console.log(
-        `${LOG_PREFIX} scheduled invoice ingestion completed for target_date=${targetDate}`,
-      );
-    } catch (err) {
-      console.error(
-        `${LOG_PREFIX} background invoice execution failed for target_date=${targetDate}:`,
-        err,
-      );
-      const detail = err instanceof Error ? err.message : String(err);
-      await sendRustyFailureAlert({
-        source: "plum_ingestion_scheduler_invoice",
-        summary: "Scheduled invoice execution threw",
-        detail,
-        metadata: {
-          targetDate,
-        },
-        dedupeKey: `plum_ingestion_scheduler_invoice:${targetDate}`,
-      });
-    }
-  })();
 }
 
 // ── public start / stop ─────────────────────────────────────────────────────
@@ -354,9 +526,11 @@ export async function refreshPlumIngestionScheduler(
     }
 
     const timezone = config.schedule_timezone || "America/Phoenix";
-    const scheduleTimeRaw = String(config.schedule_time_local ?? "").trim();
+    const events = buildSchedulerEvents(config);
     console.log(
-      `${LOG_PREFIX} refresh config config_id=${config.id} enabled=${config.enabled} schedule_time_local="${scheduleTimeRaw}" timezone="${timezone}"`,
+      `${LOG_PREFIX} refresh config config_id=${config.id} enabled=${config.enabled} timezone="${timezone}" events="${events
+        .map((event) => `${event.kind}@${event.timeLocal}`)
+        .join(",")}"`,
     );
 
     if (!config.enabled) {
@@ -364,24 +538,25 @@ export async function refreshPlumIngestionScheduler(
       return;
     }
 
-    const scheduleTime = parseHhmm(scheduleTimeRaw);
-    if (!scheduleTime) {
-      console.warn(
-        `${LOG_PREFIX} refresh skip reason=invalid_schedule_time schedule_time_local="${config.schedule_time_local}"`,
-      );
+    if (events.length === 0) {
+      console.log(`${LOG_PREFIX} refresh skip reason=no_events`);
       return;
     }
 
     const nowParts = getNowPartsInTimezone(now, timezone);
-    const currentMinuteKey = buildScheduledMinuteKey(nowParts);
-    const includeCurrentMinute = lastFiredMinuteKey !== currentMinuteKey;
-    const nextRunInMin = minutesUntilNextScheduleTime(
-      scheduleTime,
-      nowParts,
-      includeCurrentMinute,
-    );
+    const nextEvent = minutesUntilNextEvent(events, nowParts, (event) => {
+      const currentMinuteKey = buildScheduledMinuteKey({
+        eventKey: event.key,
+        ...nowParts,
+      });
+      return lastFiredMinuteKeyByEvent.get(event.key) !== currentMinuteKey;
+    });
+    if (!nextEvent) {
+      console.log(`${LOG_PREFIX} refresh skip reason=no_next_event`);
+      return;
+    }
 
-    const exactDelayMs = nextRunInMin * 60_000;
+    const exactDelayMs = nextEvent.minutes * 60_000;
     const delayMs = Math.min(exactDelayMs, MAX_TIMEOUT_MS);
     const fireAt = new Date(now.getTime() + exactDelayMs).toISOString();
     schedulerDueTimer = setTimeout(() => {
@@ -393,7 +568,7 @@ export async function refreshPlumIngestionScheduler(
     }, delayMs);
 
     console.log(
-      `${LOG_PREFIX} next run scheduled in ${nextRunInMin} minute(s) fire_at_approx_utc=${fireAt}`,
+      `${LOG_PREFIX} next event=${nextEvent.event.kind} scheduled in ${nextEvent.minutes} minute(s) fire_at_approx_utc=${fireAt}`,
     );
   } catch (error) {
     await alertSchedulerFailure("refresh", error);
@@ -436,4 +611,5 @@ export function stopPlumIngestionScheduler(): void {
   schedulerRunning = false;
   schedulerRefreshRunning = false;
   schedulerPendingRefreshReason = null;
+  lastFiredMinuteKeyByEvent.clear();
 }

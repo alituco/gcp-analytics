@@ -6,6 +6,11 @@ export type DbPlumIngestionConfig = {
   enabled: boolean;
   schedule_time_local: string;
   schedule_timezone: string;
+  dry_run_enabled: boolean;
+  dry_run_times_local: string[];
+  primary_ingestion_time_local: string;
+  refresh_ingestion_time_local: string;
+  alert_recipients: string[];
   updated_at: Date;
 };
 
@@ -36,7 +41,7 @@ export type DbPlumIngestionRunUpsertedRow = {
 
 export type DbPlumIngestionRun = {
   id: number;
-  trigger_type: "manual" | "scheduled";
+  trigger_type: "manual" | "scheduled" | "dry_run";
   target_busi_date: string;
   status: DbPlumIngestionRunStatus;
   source_used: DbPlumIngestionRunSource;
@@ -130,6 +135,10 @@ let plumIngestionRunsColumnPresence: PlumIngestionRunsColumnPresence | null =
 let plumIngestionRunsColumnPresenceLoadedAt = 0;
 let plumInvoiceIngestionRunsTableExists: boolean | null = null;
 let plumInvoiceIngestionRunsTableExistsLoadedAt = 0;
+let plumIngestionConfigColumns: Set<string> | null = null;
+let plumIngestionConfigColumnsLoadedAt = 0;
+let attemptedPlumIngestionAdvancedConfigUpgrade = false;
+let attemptedPlumIngestionTriggerUpgrade = false;
 
 function normalizeRunSource(value: unknown): DbPlumIngestionRunSource {
   return value === "altametrics" ? "altametrics" : "plum_pos";
@@ -395,6 +404,76 @@ async function getPlumIngestionRunsColumnPresence(): Promise<PlumIngestionRunsCo
   return plumIngestionRunsColumnPresence;
 }
 
+async function getPlumIngestionConfigColumns(): Promise<Set<string>> {
+  if (
+    plumIngestionConfigColumns &&
+    Date.now() - plumIngestionConfigColumnsLoadedAt < 60_000
+  ) {
+    return plumIngestionConfigColumns;
+  }
+
+  const { rows } = await pool.query<{ column_name: string }>(
+    `
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'plum_ingestion_configs'
+    `,
+  );
+
+  const found = new Set(rows.map((r) => r.column_name));
+  const required = [
+    "dry_run_enabled",
+    "dry_run_times_local",
+    "primary_ingestion_time_local",
+    "refresh_ingestion_time_local",
+    "alert_recipients",
+  ];
+
+  if (
+    !attemptedPlumIngestionAdvancedConfigUpgrade &&
+    required.some((name) => !found.has(name))
+  ) {
+    attemptedPlumIngestionAdvancedConfigUpgrade = true;
+    try {
+      await pool.query(`
+        ALTER TABLE public.plum_ingestion_configs
+          ADD COLUMN IF NOT EXISTS dry_run_enabled boolean NOT NULL DEFAULT true,
+          ADD COLUMN IF NOT EXISTS dry_run_times_local text[] NOT NULL DEFAULT ARRAY['17:00','20:00','23:00']::text[],
+          ADD COLUMN IF NOT EXISTS primary_ingestion_time_local text NOT NULL DEFAULT '01:00',
+          ADD COLUMN IF NOT EXISTS refresh_ingestion_time_local text NOT NULL DEFAULT '03:00',
+          ADD COLUMN IF NOT EXISTS alert_recipients text[] NOT NULL DEFAULT ARRAY[]::text[]
+      `);
+      plumIngestionConfigColumns = null;
+      return getPlumIngestionConfigColumns();
+    } catch {
+      // Keep compatibility mode if the DB user cannot migrate schema.
+    }
+  }
+
+  plumIngestionConfigColumns = found;
+  plumIngestionConfigColumnsLoadedAt = Date.now();
+  return found;
+}
+
+async function ensurePlumIngestionRunTriggerTypes(): Promise<void> {
+  if (attemptedPlumIngestionTriggerUpgrade) return;
+  attemptedPlumIngestionTriggerUpgrade = true;
+  try {
+    await pool.query(`
+      ALTER TABLE public.plum_ingestion_runs
+        DROP CONSTRAINT IF EXISTS plum_ingestion_runs_trigger_type_check
+    `);
+    await pool.query(`
+      ALTER TABLE public.plum_ingestion_runs
+        ADD CONSTRAINT plum_ingestion_runs_trigger_type_check
+        CHECK (trigger_type = ANY (ARRAY['manual'::text, 'scheduled'::text, 'dry_run'::text]))
+    `);
+  } catch {
+    // Dry-run inserts will still fail if the DB user cannot migrate the check.
+  }
+}
+
 async function hasPlumInvoiceIngestionRunsTable(): Promise<boolean> {
   if (
     plumInvoiceIngestionRunsTableExists !== null &&
@@ -414,6 +493,23 @@ async function hasPlumInvoiceIngestionRunsTable(): Promise<boolean> {
 export async function getPlumIngestionConfig(
   brandKey: string,
 ): Promise<DbPlumIngestionConfig | null> {
+  const columns = await getPlumIngestionConfigColumns();
+  const dryRunEnabledSql = columns.has("dry_run_enabled")
+    ? "dry_run_enabled"
+    : "true::boolean AS dry_run_enabled";
+  const dryRunTimesSql = columns.has("dry_run_times_local")
+    ? "dry_run_times_local"
+    : "ARRAY['17:00','20:00','23:00']::text[] AS dry_run_times_local";
+  const primaryIngestionTimeSql = columns.has("primary_ingestion_time_local")
+    ? "primary_ingestion_time_local"
+    : "schedule_time_local AS primary_ingestion_time_local";
+  const refreshIngestionTimeSql = columns.has("refresh_ingestion_time_local")
+    ? "refresh_ingestion_time_local"
+    : "'03:00'::text AS refresh_ingestion_time_local";
+  const alertRecipientsSql = columns.has("alert_recipients")
+    ? "alert_recipients"
+    : "ARRAY[]::text[] AS alert_recipients";
+
   const { rows } = await pool.query<DbPlumIngestionConfig>(
     `
       SELECT
@@ -422,6 +518,11 @@ export async function getPlumIngestionConfig(
         enabled,
         schedule_time_local,
         schedule_timezone,
+        ${dryRunEnabledSql},
+        ${dryRunTimesSql},
+        ${primaryIngestionTimeSql},
+        ${refreshIngestionTimeSql},
+        ${alertRecipientsSql},
         updated_at
       FROM plum_ingestion_configs
       WHERE brand_key = $1
@@ -438,53 +539,99 @@ export async function upsertPlumIngestionConfig(input: {
   enabled: boolean;
   scheduleTimeLocal: string;
   scheduleTimezone: string;
+  dryRunEnabled: boolean;
+  dryRunTimesLocal: string[];
+  primaryIngestionTimeLocal: string;
+  refreshIngestionTimeLocal: string;
+  alertRecipients: string[];
   updatedByUserId: number | null;
 }): Promise<DbPlumIngestionConfig> {
+  const columns = await getPlumIngestionConfigColumns();
+  const insertColumns = [
+    "brand_key",
+    "enabled",
+    "schedule_time_local",
+    "schedule_timezone",
+    "created_by_user_id",
+    "updated_by_user_id",
+    "created_at",
+    "updated_at",
+  ];
+  const insertValues = ["$1", "$2", "$3", "$4", "$5", "$5", "now()", "now()"];
+  const values: unknown[] = [
+    input.brandKey,
+    input.enabled,
+    input.scheduleTimeLocal,
+    input.scheduleTimezone,
+    input.updatedByUserId,
+  ];
+  const updateClauses = [
+    "enabled = EXCLUDED.enabled",
+    "schedule_time_local = EXCLUDED.schedule_time_local",
+    "schedule_timezone = EXCLUDED.schedule_timezone",
+    "updated_by_user_id = EXCLUDED.updated_by_user_id",
+    "updated_at = now()",
+  ];
+  const addOptionalColumn = (name: string, value: unknown) => {
+    if (!columns.has(name)) return;
+    values.push(value);
+    insertColumns.push(name);
+    insertValues.push(`$${values.length}`);
+    updateClauses.push(`${name} = EXCLUDED.${name}`);
+  };
+
+  addOptionalColumn("dry_run_enabled", input.dryRunEnabled);
+  addOptionalColumn("dry_run_times_local", input.dryRunTimesLocal);
+  addOptionalColumn(
+    "primary_ingestion_time_local",
+    input.primaryIngestionTimeLocal,
+  );
+  addOptionalColumn(
+    "refresh_ingestion_time_local",
+    input.refreshIngestionTimeLocal,
+  );
+  addOptionalColumn("alert_recipients", input.alertRecipients);
+
+  const dryRunEnabledSql = columns.has("dry_run_enabled")
+    ? "dry_run_enabled"
+    : "true::boolean AS dry_run_enabled";
+  const dryRunTimesSql = columns.has("dry_run_times_local")
+    ? "dry_run_times_local"
+    : "ARRAY['17:00','20:00','23:00']::text[] AS dry_run_times_local";
+  const primaryIngestionTimeSql = columns.has("primary_ingestion_time_local")
+    ? "primary_ingestion_time_local"
+    : "schedule_time_local AS primary_ingestion_time_local";
+  const refreshIngestionTimeSql = columns.has("refresh_ingestion_time_local")
+    ? "refresh_ingestion_time_local"
+    : "'03:00'::text AS refresh_ingestion_time_local";
+  const alertRecipientsSql = columns.has("alert_recipients")
+    ? "alert_recipients"
+    : "ARRAY[]::text[] AS alert_recipients";
+
   const { rows } = await pool.query<DbPlumIngestionConfig>(
     `
       INSERT INTO plum_ingestion_configs (
-        brand_key,
-        enabled,
-        schedule_time_local,
-        schedule_timezone,
-        created_by_user_id,
-        updated_by_user_id,
-        created_at,
-        updated_at
+        ${insertColumns.join(",\n        ")}
       )
-      VALUES (
-        $1,
-        $2,
-        $3,
-        $4,
-        $5,
-        $5,
-        now(),
-        now()
-      )
+      VALUES (${insertValues.join(", ")})
       ON CONFLICT (brand_key)
       DO UPDATE
       SET
-        enabled = EXCLUDED.enabled,
-        schedule_time_local = EXCLUDED.schedule_time_local,
-        schedule_timezone = EXCLUDED.schedule_timezone,
-        updated_by_user_id = EXCLUDED.updated_by_user_id,
-        updated_at = now()
+        ${updateClauses.join(",\n        ")}
       RETURNING
         id,
         brand_key,
         enabled,
         schedule_time_local,
         schedule_timezone,
+        ${dryRunEnabledSql},
+        ${dryRunTimesSql},
+        ${primaryIngestionTimeSql},
+        ${refreshIngestionTimeSql},
+        ${alertRecipientsSql},
         updated_at
     `,
-    [
-      input.brandKey,
-      input.enabled,
-      input.scheduleTimeLocal,
-      input.scheduleTimezone,
-      input.updatedByUserId,
-    ],
+    values,
   );
 
   const config = rows[0];
@@ -497,8 +644,9 @@ export async function upsertPlumIngestionConfig(input: {
 export async function listPlumIngestionRuns(
   brandKey: string,
   limit: number,
+  triggerType?: "manual" | "scheduled" | "dry_run",
 ): Promise<DbPlumIngestionRun[]> {
-  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+  const safeLimit = Math.max(1, Math.min(1000, Math.trunc(limit)));
   const columns = await getPlumIngestionRunsColumnPresence();
   const sourceUsedSql = columns.sourceUsed
     ? "r.source_used"
@@ -532,10 +680,11 @@ export async function listPlumIngestionRuns(
       LEFT JOIN users u
         ON u.id = r.requested_by_user_id
       WHERE r.brand_key = $1
+        AND ($3::text IS NULL OR r.trigger_type = $3::text)
       ORDER BY r.created_at DESC
       LIMIT $2
     `,
-    [brandKey, safeLimit],
+    [brandKey, safeLimit, triggerType ?? null],
   );
 
   return rows.map(mapIngestionRunRow);
@@ -612,10 +761,13 @@ export async function failTimedOutPlumInvoiceIngestionRuns(input: {
 
 export async function createPlumIngestionRun(input: {
   brandKey: string;
-  triggerType: "manual" | "scheduled";
+  triggerType: "manual" | "scheduled" | "dry_run";
   targetBusiDate: string;
   requestedByUserId: number | null;
 }): Promise<DbPlumIngestionRun> {
+  if (input.triggerType === "dry_run") {
+    await ensurePlumIngestionRunTriggerTypes();
+  }
   const columns = await getPlumIngestionRunsColumnPresence();
   const insertColumns = [
     "brand_key",

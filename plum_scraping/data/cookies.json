@@ -1,12 +1,12 @@
 {
-  "logoutUrl": "https%3A%2F%2Fplumpos.com%2F",
-  "isSplashPageEnabledOnLogin": "true",
-  "userAppLang": "%7B%22langCode%22%3A%22en%22%2C%22icon%22%3A%22i18n%2Fflag%2Fus.png%22%2C%22name%22%3A%22English%22%7D",
   "chatGrpPK": "null",
-  "JSESSIONID": "F1CCB038AF645C902369CAAD49F7F162",
-  "loggingEnabled": "false",
-  "_clck": "11rsuo1%5E2%5Eg5i%5E0%5E2263",
+  "userAppLang": "%7B%22langCode%22%3A%22en%22%2C%22icon%22%3A%22i18n%2Fflag%2Fus.png%22%2C%22name%22%3A%22English%22%7D",
+  "isSplashPageEnabledOnLogin": "true",
+  "JSESSIONID": "B1787B112B039DC5FD1F233FA0768DE2",
+  "logoutUrl": "https%3A%2F%2Fplumpos.com%2F",
   "selectedApp": "null",
-  "_clsk": "37nzdr%5E1777076157333%5E1%5E1%5Ez.clarity.ms%2Fcollect",
-  "cookiepal-consent": "consentid:fzKdFcQaHM9PpBJDsuLsO0oTRSqCvehf,consent:no,action:,necessary:yes,functional:no,analytics:no,performance:no,advertisement:no,other:no,excluded:no"
+  "loggingEnabled": "false",
+  "cookiepal-consent": "consentid:fzKdFcQaHM9PpBJDsuLsO0oTRSqCvehf,consent:no,action:,necessary:yes,functional:no,analytics:no,performance:no,advertisement:no,other:no,excluded:no",
+  "_clck": "11rsuo1%5E2%5Eg6i%5E0%5E2263",
+  "_clsk": "1f7jv2v%5E1780265976573%5E1%5E1%5Ez.clarity.ms%2Fcollect"
 }

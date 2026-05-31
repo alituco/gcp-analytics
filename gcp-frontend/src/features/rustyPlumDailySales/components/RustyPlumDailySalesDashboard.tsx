@@ -12,6 +12,7 @@ import {
   ButtonGroup,
   Card,
   Form,
+  Modal,
   OverlayTrigger,
   Spinner,
   Table,
@@ -28,6 +29,11 @@ import {
 } from "../api/rustyPlumDailySalesApi";
 import type { RustyPlumSettingsPutBody } from "../api/types";
 import { useRustyPlumDailySales } from "../hooks/useRustyPlumDailySales";
+import {
+  getPlumIngestionSettings,
+  putPlumIngestionSettings,
+} from "@/src/features/plumIngestionSettings/api/plumIngestionSettingsApi";
+import type { PlumIngestionSettingsPutBody } from "@/src/features/plumIngestionSettings/api/types";
 
 function displayValue(value: string | number | null | undefined) {
   if (value === null || value === undefined || value === "") {
@@ -66,10 +72,27 @@ function defaultSettings(): RustyPlumSettingsPutBody {
       frequency: "daily",
       dayOfWeek: 1,
       dayOfMonth: 1,
-      timeLocal: "08:00",
-      timezone: "America/Phoenix",
+      timeLocal: "04:00",
+      timezone: "America/Los_Angeles",
       manualSendEnabled: true,
     },
+    emailTemplate: {
+      subject: "Rusty Taco Daily Reports ({asOf})",
+      body: "Attached are the Rusty Taco Daily Sales Report and Rusty Taco Daily Traffic Report for {asOf}. Stores included: {storeCount}.",
+    },
+  };
+}
+
+function defaultIngestionSettings(): PlumIngestionSettingsPutBody {
+  return {
+    enabled: false,
+    scheduleTimeLocal: "01:00",
+    scheduleTimezone: "America/Los_Angeles",
+    dryRunEnabled: true,
+    dryRunTimesLocal: ["17:00", "20:00", "23:00"],
+    primaryIngestionTimeLocal: "01:00",
+    refreshIngestionTimeLocal: "03:00",
+    alertRecipients: [],
   };
 }
 
@@ -105,6 +128,49 @@ function toSettingsBody(
       ...payload.schedule,
       timezone: normalizeTimezone(payload.schedule.timezone),
     },
+    emailTemplate: {
+      subject:
+        typeof payload.emailTemplate?.subject === "string" &&
+        payload.emailTemplate.subject.trim()
+          ? payload.emailTemplate.subject
+          : "Rusty Taco Daily Reports ({asOf})",
+      body:
+        typeof payload.emailTemplate?.body === "string" &&
+        payload.emailTemplate.body.trim()
+          ? payload.emailTemplate.body
+          : "Attached are the Rusty Taco Daily Sales Report and Rusty Taco Daily Traffic Report for {asOf}. Stores included: {storeCount}.",
+    },
+  };
+}
+
+function toIngestionSettingsBody(
+  payload: PlumIngestionSettingsPutBody,
+): PlumIngestionSettingsPutBody {
+  const fallback = defaultIngestionSettings();
+  const primaryTime =
+    typeof payload.primaryIngestionTimeLocal === "string" &&
+    payload.primaryIngestionTimeLocal
+      ? payload.primaryIngestionTimeLocal
+      : payload.scheduleTimeLocal || fallback.primaryIngestionTimeLocal;
+  return {
+    enabled: payload.enabled,
+    scheduleTimeLocal: primaryTime,
+    scheduleTimezone: normalizeTimezone(
+      payload.scheduleTimezone || fallback.scheduleTimezone,
+    ),
+    dryRunEnabled:
+      typeof payload.dryRunEnabled === "boolean"
+        ? payload.dryRunEnabled
+        : fallback.dryRunEnabled,
+    dryRunTimesLocal: Array.isArray(payload.dryRunTimesLocal)
+      ? [...payload.dryRunTimesLocal]
+      : [...fallback.dryRunTimesLocal],
+    primaryIngestionTimeLocal: primaryTime,
+    refreshIngestionTimeLocal:
+      payload.refreshIngestionTimeLocal || fallback.refreshIngestionTimeLocal,
+    alertRecipients: Array.isArray(payload.alertRecipients)
+      ? [...payload.alertRecipients]
+      : [],
   };
 }
 
@@ -139,8 +205,12 @@ export default function RustyPlumDailySalesDashboard() {
   >({});
   const [settings, setSettings] =
     useState<RustyPlumSettingsPutBody>(defaultSettings());
+  const [ingestionSettings, setIngestionSettings] =
+    useState<PlumIngestionSettingsPutBody>(defaultIngestionSettings());
   const [storesLoading, setStoresLoading] = useState(false);
   const [settingsLoading, setSettingsLoading] = useState(false);
+  const [ingestionSettingsLoading, setIngestionSettingsLoading] =
+    useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [storeCompSaving, setStoreCompSaving] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
@@ -149,6 +219,10 @@ export default function RustyPlumDailySalesDashboard() {
     null,
   );
   const [recipientInput, setRecipientInput] = useState("");
+  const [oneOffRecipientInput, setOneOffRecipientInput] = useState("");
+  const [alertRecipientInput, setAlertRecipientInput] = useState("");
+  const [dryRunTimeInput, setDryRunTimeInput] = useState("17:00");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const allStoreIds = useMemo(() => stores.map((s) => s.idNum), [stores]);
   const selectedStoreSet = useMemo(
@@ -236,6 +310,7 @@ export default function RustyPlumDailySalesDashboard() {
             selectedStoreIds: payload.selectedStoreIds,
             recipients: payload.recipients,
             schedule: payload.schedule,
+            emailTemplate: payload.emailTemplate,
           }),
         );
       } catch (err) {
@@ -244,6 +319,38 @@ export default function RustyPlumDailySalesDashboard() {
         setSettingsMessage(`Failed to load settings: ${detail}`);
       } finally {
         if (!cancelled) setSettingsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        setIngestionSettingsLoading(true);
+        const payload = await getPlumIngestionSettings();
+        if (cancelled) return;
+        setIngestionSettings(
+          toIngestionSettingsBody({
+            enabled: payload.enabled,
+            scheduleTimeLocal: payload.scheduleTimeLocal,
+            scheduleTimezone: payload.scheduleTimezone,
+            dryRunEnabled: payload.dryRunEnabled,
+            dryRunTimesLocal: payload.dryRunTimesLocal,
+            primaryIngestionTimeLocal: payload.primaryIngestionTimeLocal,
+            refreshIngestionTimeLocal: payload.refreshIngestionTimeLocal,
+            alertRecipients: payload.alertRecipients,
+          }),
+        );
+      } catch (err) {
+        if (cancelled) return;
+        const detail = err instanceof Error ? err.message : "unknown error";
+        setSettingsMessage(`Failed to load ingestion settings: ${detail}`);
+      } finally {
+        if (!cancelled) setIngestionSettingsLoading(false);
       }
     })();
     return () => {
@@ -378,6 +485,54 @@ export default function RustyPlumDailySalesDashboard() {
     }));
   }, []);
 
+  const addAlertRecipient = useCallback(() => {
+    const normalized = alertRecipientInput.trim().toLowerCase();
+    if (!normalized) return;
+    if (!isValidEmail(normalized)) {
+      setSettingsMessage(`Invalid alert email: ${normalized}`);
+      return;
+    }
+    setIngestionSettings((prev) => {
+      if (prev.alertRecipients.includes(normalized)) return prev;
+      return {
+        ...prev,
+        alertRecipients: [...prev.alertRecipients, normalized],
+      };
+    });
+    setAlertRecipientInput("");
+    setSettingsMessage(null);
+  }, [alertRecipientInput]);
+
+  const removeAlertRecipient = useCallback((email: string) => {
+    setIngestionSettings((prev) => ({
+      ...prev,
+      alertRecipients: prev.alertRecipients.filter((x) => x !== email),
+    }));
+  }, []);
+
+  const addDryRunTime = useCallback(() => {
+    const time = dryRunTimeInput.trim();
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+      setSettingsMessage("Invalid dry-run time");
+      return;
+    }
+    setIngestionSettings((prev) => {
+      if (prev.dryRunTimesLocal.includes(time)) return prev;
+      return {
+        ...prev,
+        dryRunTimesLocal: [...prev.dryRunTimesLocal, time].sort(),
+      };
+    });
+    setSettingsMessage(null);
+  }, [dryRunTimeInput]);
+
+  const removeDryRunTime = useCallback((time: string) => {
+    setIngestionSettings((prev) => ({
+      ...prev,
+      dryRunTimesLocal: prev.dryRunTimesLocal.filter((x) => x !== time),
+    }));
+  }, []);
+
   const saveSettings = useCallback(async () => {
     try {
       setSettingsSaving(true);
@@ -392,6 +547,7 @@ export default function RustyPlumDailySalesDashboard() {
           selectedStoreIds: payload.selectedStoreIds,
           recipients: payload.recipients,
           schedule: payload.schedule,
+          emailTemplate: payload.emailTemplate,
         }),
       );
       setSettingsMessage("Settings saved");
@@ -402,6 +558,48 @@ export default function RustyPlumDailySalesDashboard() {
       setSettingsSaving(false);
     }
   }, [settings]);
+
+  const saveAdvancedConfig = useCallback(async () => {
+    try {
+      setSettingsSaving(true);
+      setSettingsMessage(null);
+      const [reportPayload, ingestionPayload] = await Promise.all([
+        putRustyPlumSettings({
+          ...settings,
+          storeMode: "include",
+        }),
+        putPlumIngestionSettings(toIngestionSettingsBody(ingestionSettings)),
+      ]);
+      setSettings(
+        toSettingsBody({
+          storeMode: "include",
+          selectedStoreIds: reportPayload.selectedStoreIds,
+          recipients: reportPayload.recipients,
+          schedule: reportPayload.schedule,
+          emailTemplate: reportPayload.emailTemplate,
+        }),
+      );
+      setIngestionSettings(
+        toIngestionSettingsBody({
+          enabled: ingestionPayload.enabled,
+          scheduleTimeLocal: ingestionPayload.scheduleTimeLocal,
+          scheduleTimezone: ingestionPayload.scheduleTimezone,
+          dryRunEnabled: ingestionPayload.dryRunEnabled,
+          dryRunTimesLocal: ingestionPayload.dryRunTimesLocal,
+          primaryIngestionTimeLocal: ingestionPayload.primaryIngestionTimeLocal,
+          refreshIngestionTimeLocal: ingestionPayload.refreshIngestionTimeLocal,
+          alertRecipients: ingestionPayload.alertRecipients,
+        }),
+      );
+      setSettingsMessage("Advanced config saved");
+      setAdvancedOpen(false);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "unknown error";
+      setSettingsMessage(`Failed to save advanced config: ${detail}`);
+    } finally {
+      setSettingsSaving(false);
+    }
+  }, [ingestionSettings, settings]);
 
   const runReportWithFilters = useCallback(async () => {
     if (effectiveStoreIds.length === 0) {
@@ -452,6 +650,32 @@ export default function RustyPlumDailySalesDashboard() {
       // Error state is already handled in hook.
     }
   }, [effectiveStoreIds, loadRuns, sendManual, setError]);
+
+  const handleOneOffManualSend = useCallback(async () => {
+    const normalized = oneOffRecipientInput.trim().toLowerCase();
+    if (!isValidEmail(normalized)) {
+      setError("Enter a valid one-off recipient email.");
+      return;
+    }
+    if (effectiveStoreIds.length === 0) {
+      setError("Store filter resolves to zero stores. Update your settings.");
+      return;
+    }
+    setManualSendMessage(null);
+    try {
+      const payload = await sendManual(effectiveStoreIds, normalized);
+      const attachmentCount = payload.filenames?.length ?? 2;
+      setManualSendMessage(
+        `Email sent with ${attachmentCount} PDF${
+          attachmentCount === 1 ? "" : "s"
+        } to ${normalized}. Run ID: ${payload.runId}`,
+      );
+      setOneOffRecipientInput("");
+      await loadRuns(10);
+    } catch {
+      // Error state is already handled in hook.
+    }
+  }, [effectiveStoreIds, loadRuns, oneOffRecipientInput, sendManual, setError]);
 
   return (
     <Fragment>
@@ -567,21 +791,31 @@ export default function RustyPlumDailySalesDashboard() {
       <Card className="custom-card mt-3">
         <Card.Header className="d-flex align-items-center justify-content-between">
           <Card.Title className="mb-0">Dashboard Settings</Card.Title>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={settingsLoading || settingsSaving}
-            onClick={saveSettings}
-          >
-            {settingsSaving ? (
-              <>
-                <Spinner animation="border" size="sm" className="me-2" />
-                Saving...
-              </>
-            ) : (
-              "Save Settings"
-            )}
-          </Button>
+          <div className="d-flex gap-2">
+            <Button
+              variant="outline-secondary"
+              size="sm"
+              disabled={settingsLoading || ingestionSettingsLoading}
+              onClick={() => setAdvancedOpen(true)}
+            >
+              Advanced Admin Config
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={settingsLoading || settingsSaving}
+              onClick={saveSettings}
+            >
+              {settingsSaving ? (
+                <>
+                  <Spinner animation="border" size="sm" className="me-2" />
+                  Saving...
+                </>
+              ) : (
+                "Save Settings"
+              )}
+            </Button>
+          </div>
         </Card.Header>
         <Card.Body>
           {settingsMessage ? (
@@ -920,6 +1154,356 @@ export default function RustyPlumDailySalesDashboard() {
         </Card.Body>
       </Card>
 
+      <Modal
+        show={advancedOpen}
+        onHide={() => setAdvancedOpen(false)}
+        size="lg"
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title>Advanced Admin Config</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <div className="row g-4">
+            <div className="col-12">
+              <h6 className="mb-3">Scraper Monitoring</h6>
+              <div className="row g-3">
+                <div className="col-md-4">
+                  <Form.Check
+                    id="advanced-ingestion-enabled"
+                    type="switch"
+                    label="Ingestion Enabled"
+                    checked={ingestionSettings.enabled}
+                    onChange={(e) =>
+                      setIngestionSettings((prev) => ({
+                        ...prev,
+                        enabled: e.target.checked,
+                      }))
+                    }
+                  />
+                </div>
+                <div className="col-md-4">
+                  <Form.Check
+                    id="advanced-dry-run-enabled"
+                    type="switch"
+                    label="Dry Runs Enabled"
+                    checked={ingestionSettings.dryRunEnabled}
+                    onChange={(e) =>
+                      setIngestionSettings((prev) => ({
+                        ...prev,
+                        dryRunEnabled: e.target.checked,
+                      }))
+                    }
+                  />
+                </div>
+                <div className="col-md-4">
+                  <Form.Group controlId="advanced-ingestion-timezone">
+                    <Form.Label>Timezone</Form.Label>
+                    <Form.Select
+                      value={ingestionSettings.scheduleTimezone}
+                      onChange={(e) =>
+                        setIngestionSettings((prev) => ({
+                          ...prev,
+                          scheduleTimezone: e.target.value,
+                        }))
+                      }
+                    >
+                      {US_TIMEZONE_OPTIONS.map((tz) => (
+                        <option key={tz.value} value={tz.value}>
+                          {tz.label}
+                        </option>
+                      ))}
+                    </Form.Select>
+                  </Form.Group>
+                </div>
+
+                <div className="col-md-6">
+                  <Form.Group controlId="advanced-primary-ingestion-time">
+                    <Form.Label>First Real Ingestion</Form.Label>
+                    <Form.Control
+                      type="time"
+                      value={ingestionSettings.primaryIngestionTimeLocal}
+                      onChange={(e) =>
+                        setIngestionSettings((prev) => ({
+                          ...prev,
+                          primaryIngestionTimeLocal: e.target.value,
+                          scheduleTimeLocal: e.target.value,
+                        }))
+                      }
+                    />
+                  </Form.Group>
+                </div>
+                <div className="col-md-6">
+                  <Form.Group controlId="advanced-refresh-ingestion-time">
+                    <Form.Label>Updated Ingestion</Form.Label>
+                    <Form.Control
+                      type="time"
+                      value={ingestionSettings.refreshIngestionTimeLocal}
+                      onChange={(e) =>
+                        setIngestionSettings((prev) => ({
+                          ...prev,
+                          refreshIngestionTimeLocal: e.target.value,
+                        }))
+                      }
+                    />
+                  </Form.Group>
+                </div>
+
+                <div className="col-12">
+                  <Form.Label>Dry Run Times</Form.Label>
+                  <div className="d-flex gap-2 mb-2">
+                    <Form.Control
+                      type="time"
+                      value={dryRunTimeInput}
+                      onChange={(e) => setDryRunTimeInput(e.target.value)}
+                      style={{ maxWidth: 160 }}
+                    />
+                    <Button variant="outline-primary" onClick={addDryRunTime}>
+                      Add
+                    </Button>
+                  </div>
+                  <div className="d-flex flex-wrap gap-2">
+                    {ingestionSettings.dryRunTimesLocal.length === 0 ? (
+                      <span className="text-muted fs-13">
+                        No dry-run times configured.
+                      </span>
+                    ) : (
+                      ingestionSettings.dryRunTimesLocal.map((time) => (
+                        <Badge
+                          bg="light"
+                          text="dark"
+                          key={time}
+                          className="d-flex align-items-center gap-2 border"
+                        >
+                          <span>{time}</span>
+                          <button
+                            type="button"
+                            className="btn btn-sm p-0 border-0 bg-transparent text-danger"
+                            onClick={() => removeDryRunTime(time)}
+                            aria-label={`Remove dry-run time ${time}`}
+                          >
+                            x
+                          </button>
+                        </Badge>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="col-12">
+                  <Form.Label>Dry Run Alert Recipients</Form.Label>
+                  <div className="d-flex gap-2 mb-2">
+                    <Form.Control
+                      type="email"
+                      placeholder="admin@example.com"
+                      value={alertRecipientInput}
+                      onChange={(e) => setAlertRecipientInput(e.target.value)}
+                    />
+                    <Button
+                      variant="outline-primary"
+                      onClick={addAlertRecipient}
+                    >
+                      Add
+                    </Button>
+                  </div>
+                  <div className="d-flex flex-wrap gap-2">
+                    {ingestionSettings.alertRecipients.length === 0 ? (
+                      <span className="text-muted fs-13">
+                        Default ops-alert recipients.
+                      </span>
+                    ) : (
+                      ingestionSettings.alertRecipients.map((email) => (
+                        <Badge
+                          bg="light"
+                          text="dark"
+                          key={email}
+                          className="d-flex align-items-center gap-2 border"
+                        >
+                          <span>{email}</span>
+                          <button
+                            type="button"
+                            className="btn btn-sm p-0 border-0 bg-transparent text-danger"
+                            onClick={() => removeAlertRecipient(email)}
+                            aria-label={`Remove ${email}`}
+                          >
+                            x
+                          </button>
+                        </Badge>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="col-12">
+              <h6 className="mb-3">Email Delivery</h6>
+              <div className="row g-3">
+                <div className="col-md-4">
+                  <Form.Check
+                    id="advanced-email-schedule-enabled"
+                    type="switch"
+                    label="Scheduled Send Enabled"
+                    checked={settings.schedule.enabled}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        schedule: {
+                          ...prev.schedule,
+                          enabled: e.target.checked,
+                        },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="col-md-4">
+                  <Form.Check
+                    id="advanced-manual-send-enabled"
+                    type="switch"
+                    label="Manual Send Enabled"
+                    checked={settings.schedule.manualSendEnabled}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        schedule: {
+                          ...prev.schedule,
+                          manualSendEnabled: e.target.checked,
+                        },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="col-md-4">
+                  <Form.Group controlId="advanced-email-time">
+                    <Form.Label>Email Send Time</Form.Label>
+                    <Form.Control
+                      type="time"
+                      value={settings.schedule.timeLocal}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          schedule: {
+                            ...prev.schedule,
+                            timeLocal: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </Form.Group>
+                </div>
+                <div className="col-md-6">
+                  <Form.Group controlId="advanced-email-timezone">
+                    <Form.Label>Email Timezone</Form.Label>
+                    <Form.Select
+                      value={settings.schedule.timezone}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          schedule: {
+                            ...prev.schedule,
+                            timezone: e.target.value,
+                          },
+                        }))
+                      }
+                    >
+                      {US_TIMEZONE_OPTIONS.map((tz) => (
+                        <option key={tz.value} value={tz.value}>
+                          {tz.label}
+                        </option>
+                      ))}
+                    </Form.Select>
+                  </Form.Group>
+                </div>
+                <div className="col-md-6">
+                  <Form.Group controlId="advanced-email-frequency">
+                    <Form.Label>Frequency</Form.Label>
+                    <Form.Select
+                      value={settings.schedule.frequency}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          schedule: {
+                            ...prev.schedule,
+                            frequency:
+                              e.target.value === "weekly" ||
+                              e.target.value === "monthly"
+                                ? e.target.value
+                                : "daily",
+                          },
+                        }))
+                      }
+                    >
+                      <option value="daily">Daily</option>
+                      <option value="weekly">Weekly</option>
+                      <option value="monthly">Monthly</option>
+                    </Form.Select>
+                  </Form.Group>
+                </div>
+                <div className="col-12">
+                  <Form.Group controlId="advanced-email-subject">
+                    <Form.Label>Email Subject</Form.Label>
+                    <Form.Control
+                      type="text"
+                      value={settings.emailTemplate.subject}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          emailTemplate: {
+                            ...prev.emailTemplate,
+                            subject: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </Form.Group>
+                </div>
+                <div className="col-12">
+                  <Form.Group controlId="advanced-email-body">
+                    <Form.Label>Email Text</Form.Label>
+                    <Form.Control
+                      as="textarea"
+                      rows={5}
+                      value={settings.emailTemplate.body}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          emailTemplate: {
+                            ...prev.emailTemplate,
+                            body: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </Form.Group>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button
+            variant="outline-secondary"
+            onClick={() => setAdvancedOpen(false)}
+          >
+            Close
+          </Button>
+          <Button
+            variant="primary"
+            disabled={settingsSaving || ingestionSettingsLoading}
+            onClick={() => void saveAdvancedConfig()}
+          >
+            {settingsSaving ? (
+              <>
+                <Spinner animation="border" size="sm" className="me-2" />
+                Saving...
+              </>
+            ) : (
+              "Save Advanced Config"
+            )}
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
       <Card className="custom-card">
         <Card.Body>
           <div className="d-flex align-items-end gap-3 flex-wrap">
@@ -1018,6 +1602,48 @@ export default function RustyPlumDailySalesDashboard() {
                 </>
               ) : (
                 "Manual Send"
+              )}
+            </Button>
+
+            <Form.Group controlId="oneOffRecipientInput">
+              <Form.Label className="mb-1">One-Off Recipient</Form.Label>
+              <Form.Control
+                type="email"
+                placeholder="name@example.com"
+                value={oneOffRecipientInput}
+                onChange={(e) => setOneOffRecipientInput(e.target.value)}
+                disabled={
+                  loading ||
+                  trafficPdfLoading ||
+                  pdfLoading ||
+                  manualSendLoading ||
+                  storesLoading ||
+                  settingsLoading
+                }
+                style={{ minWidth: 240 }}
+              />
+            </Form.Group>
+
+            <Button
+              variant="outline-primary"
+              disabled={
+                loading ||
+                trafficPdfLoading ||
+                pdfLoading ||
+                manualSendLoading ||
+                storesLoading ||
+                settingsLoading ||
+                !oneOffRecipientInput.trim()
+              }
+              onClick={handleOneOffManualSend}
+            >
+              {manualSendLoading ? (
+                <>
+                  <Spinner animation="border" size="sm" className="me-2" />
+                  Sending...
+                </>
+              ) : (
+                "Send One-Off"
               )}
             </Button>
           </div>

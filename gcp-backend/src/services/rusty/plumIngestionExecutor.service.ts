@@ -165,6 +165,22 @@ function withDateOnFailedRows(
   }));
 }
 
+function toDryRunUpsertedRows(
+  rows: StoreUpsertRow[],
+): DbPlumIngestionRunUpsertedRow[] {
+  return rows.map((row) => ({
+    storeId: row.storeId,
+    storeKey: row.storeKey,
+    businessDate: row.businessDate,
+    transCount: row.transCount,
+    netSales: row.netSales,
+    grossSales: row.grossSales,
+    tax: row.tax,
+    noData: row.noData,
+    source: row.source,
+  }));
+}
+
 type BuildRowsResult = {
   rows: StoreUpsertRow[];
   failedStores: DbPlumIngestionRunFailedRow[];
@@ -330,6 +346,143 @@ async function buildLaborUpsertRowsFromPayload(input: {
   }
 
   return { rows, failedStores };
+}
+
+/**
+ * Dry-run a Plum scrape without writing sales/labor rows.
+ * It still records a plum_ingestion_runs row so admins can see whether the
+ * session, endpoints, and store mapping are healthy before the overnight run.
+ */
+export async function executePlumDryRun(
+  runId: number,
+  targetBusiDate: string,
+): Promise<void> {
+  const now = new Date();
+  const counts = { rowsAttempted: 0, rowsUpserted: 0, rowsFailed: 0 };
+  const failedRowsForRun: DbPlumIngestionRunFailedRow[] = [];
+  const upsertedRowsForRun: DbPlumIngestionRunUpsertedRow[] = [];
+  let sourceUsedForRun: "plum_pos" | "altametrics" = "plum_pos";
+
+  try {
+    await markPlumIngestionRunRunning(runId);
+    console.log(
+      `[plum-ingestion-dry-run] run=${runId} started for target_date=${targetBusiDate}`,
+    );
+
+    let payload: PlumSessionPayload | null = null;
+    let payloadSource: "plum_pos" | "altametrics" = "plum_pos";
+    let primaryDetail = "";
+    try {
+      payload = await runRustyPlumDailyFlashReport(targetBusiDate);
+    } catch (err) {
+      primaryDetail = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[plum-ingestion-dry-run] run=${runId} primary scrape failed: ${primaryDetail}`,
+      );
+    }
+
+    let activeRows: BuildRowsResult = { rows: [], failedStores: [] };
+    if (payload && payload.stores && payload.stores.length > 0) {
+      activeRows = await buildUpsertRowsFromPayload({
+        payload,
+        targetBusiDate,
+        scrapedAt: now,
+        source: "plum_pos",
+      });
+    } else if (!primaryDetail) {
+      primaryDetail = "primary scrape returned 0 store rows";
+    }
+
+    if (activeRows.rows.length === 0) {
+      console.warn(
+        `[plum-ingestion-dry-run] run=${runId} primary source had no usable rows; trying Altametrics fallback`,
+      );
+      try {
+        payload = await runRustyPlumAltametricsDailyFlashReport({
+          busiDate: targetBusiDate,
+        });
+        payloadSource = "altametrics";
+        activeRows = await buildUpsertRowsFromPayload({
+          payload,
+          targetBusiDate,
+          scrapedAt: now,
+          source: "altametrics",
+        });
+      } catch (err) {
+        const fallbackDetail = err instanceof Error ? err.message : String(err);
+        const combined = [
+          primaryDetail || "primary source failed",
+          `fallback failed: ${fallbackDetail}`,
+        ].join(" | ");
+        throw new Error(
+          `[${targetBusiDate}] dry-run scrape failed: ${combined}`,
+        );
+      }
+    }
+
+    if (activeRows.rows.length === 0) {
+      const combined = [
+        primaryDetail || "primary source failed",
+        "fallback returned 0 usable rows",
+      ].join(" | ");
+      throw new Error(`[${targetBusiDate}] dry-run scrape failed: ${combined}`);
+    }
+
+    counts.rowsAttempted += payload?.stores?.length ?? activeRows.rows.length;
+    counts.rowsUpserted += activeRows.rows.length;
+    failedRowsForRun.push(
+      ...withDateOnFailedRows(activeRows.failedStores, targetBusiDate),
+    );
+    upsertedRowsForRun.push(...toDryRunUpsertedRows(activeRows.rows));
+
+    const laborPayload = await runRustyPlumDailyLaborReport(targetBusiDate);
+    const laborRows = await buildLaborUpsertRowsFromPayload({
+      payload: laborPayload,
+      targetBusiDate,
+      scrapedAt: now,
+      source: "plum_pos",
+    });
+    counts.rowsAttempted +=
+      laborPayload.stores?.length ?? laborRows.rows.length;
+    counts.rowsUpserted += laborRows.rows.length;
+
+    if (laborRows.rows.length === 0) {
+      throw new Error(
+        `[${targetBusiDate}] dry-run labor scrape returned 0 usable rows`,
+      );
+    }
+    failedRowsForRun.push(
+      ...withDateOnFailedRows(laborRows.failedStores, targetBusiDate, "labor_"),
+    );
+
+    counts.rowsFailed = failedRowsForRun.length;
+    if (payloadSource === "altametrics") {
+      sourceUsedForRun = "altametrics";
+    }
+    await updatePlumIngestionRunProgress(runId, counts);
+    await markPlumIngestionRunSucceeded(runId, counts, sourceUsedForRun, {
+      failedRows: failedRowsForRun,
+      upsertedRows: upsertedRowsForRun,
+    });
+    console.log(
+      `[plum-ingestion-dry-run] run=${runId} DONE attempted=${counts.rowsAttempted} usable=${counts.rowsUpserted} failed=${counts.rowsFailed}`,
+    );
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    console.error(
+      `[plum-ingestion-dry-run] run=${runId} unexpected error: ${detail}`,
+    );
+    await markPlumIngestionRunFailed(runId, detail.slice(0, 2000), counts, {
+      failedRows: failedRowsForRun,
+      upsertedRows: upsertedRowsForRun,
+    }).catch((e) =>
+      console.error(
+        `[plum-ingestion-dry-run] run=${runId} failed to mark failed:`,
+        e,
+      ),
+    );
+    throw err;
+  }
 }
 
 /**

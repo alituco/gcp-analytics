@@ -1,4 +1,4 @@
-const ALERT_TO = "aaltaraif@galacapitalpartners.com";
+const DEFAULT_ALERT_TO = "aaltaraif@galacapitalpartners.com";
 const DEFAULT_BASE_URL = "https://api.mailgun.net";
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_DEDUPE_WINDOW_MS = 30 * 60 * 1000;
@@ -11,6 +11,7 @@ type RustyFailureAlertInput = {
   detail?: string;
   metadata?: Record<string, unknown>;
   dedupeKey?: string;
+  recipients?: string[];
 };
 
 function getEnvTrimmed(name: string): string {
@@ -21,6 +22,35 @@ function toPositiveInt(raw: string, fallback: number): number {
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
   return parsed;
+}
+
+function configuredAlertRecipients(): string[] {
+  const raw = getEnvTrimmed("RUSTY_OPS_ALERT_TO");
+  const values = raw ? raw.split(",") : [DEFAULT_ALERT_TO];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    const email = value.trim().toLowerCase();
+    if (!email || seen.has(email)) continue;
+    seen.add(email);
+    out.push(email);
+  }
+  return out.length > 0 ? out : [DEFAULT_ALERT_TO];
+}
+
+function normalizeRecipients(raw: string[] | undefined): string[] {
+  if (!raw || raw.length === 0) return configuredAlertRecipients();
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of raw) {
+    const email = String(value ?? "")
+      .trim()
+      .toLowerCase();
+    if (!email || seen.has(email)) continue;
+    seen.add(email);
+    out.push(email);
+  }
+  return out.length > 0 ? out : configuredAlertRecipients();
 }
 
 function shouldSuppressByDedupe(key: string): boolean {
@@ -86,11 +116,12 @@ export async function sendRustyFailureAlert(
     200,
   );
   const body = buildBody(input);
+  const recipients = normalizeRecipients(input.recipients);
   const url = `${baseUrl.replace(/\/+$/u, "")}/v3/${encodeURIComponent(domain)}/messages`;
 
   const form = new FormData();
   form.append("from", from);
-  form.append("to", ALERT_TO);
+  form.append("to", recipients.join(","));
   form.append("subject", subject);
   form.append("text", body);
 
