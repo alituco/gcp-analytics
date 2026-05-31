@@ -7,6 +7,10 @@ import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 
 const BRAND_KEY = "rusty_taco";
 const REPORT_KEY = "plum_daily_sales";
+export const DEFAULT_RUSTY_PLUM_EMAIL_SUBJECT =
+  "Rusty Taco Daily Reports ({asOf})";
+export const DEFAULT_RUSTY_PLUM_EMAIL_BODY =
+  "Attached are the Rusty Taco Daily Sales Report and Rusty Taco Daily Traffic Report for {asOf}. Stores included: {storeCount}.";
 
 export type StoreMode = "include" | "exclude";
 export type ScheduleFrequency = "daily" | "weekly" | "monthly";
@@ -33,6 +37,10 @@ export type RustyPlumSettings = {
     timezone: string;
     manualSendEnabled: boolean;
   };
+  emailTemplate: {
+    subject: string;
+    body: string;
+  };
   updatedAt: string | null;
 };
 
@@ -41,6 +49,7 @@ type NormalizedSettingsInput = {
   selectedStoreIds: number[];
   recipients: string[];
   schedule: RustyPlumSettings["schedule"];
+  emailTemplate: RustyPlumSettings["emailTemplate"];
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -65,9 +74,13 @@ function defaults(): RustyPlumSettings {
       frequency: "daily",
       dayOfWeek: 1,
       dayOfMonth: 1,
-      timeLocal: "08:00",
-      timezone: "America/Phoenix",
+      timeLocal: "04:00",
+      timezone: "America/Los_Angeles",
       manualSendEnabled: true,
+    },
+    emailTemplate: {
+      subject: DEFAULT_RUSTY_PLUM_EMAIL_SUBJECT,
+      body: DEFAULT_RUSTY_PLUM_EMAIL_BODY,
     },
     updatedAt: null,
   };
@@ -243,6 +256,48 @@ function normalizeSchedule(raw: unknown): RustyPlumSettings["schedule"] {
   };
 }
 
+function normalizeTemplateText(input: {
+  raw: unknown;
+  fallback: string;
+  fieldName: string;
+  maxLength: number;
+}): string {
+  if (input.raw === undefined || input.raw === null) return input.fallback;
+  const text = String(input.raw).trim();
+  if (!text) return input.fallback;
+  if (text.length > input.maxLength) {
+    throw new RustyPlumSettingsValidationError(
+      `${input.fieldName} must be ${input.maxLength} characters or fewer`,
+    );
+  }
+  return text;
+}
+
+function normalizeEmailTemplate(
+  raw: unknown,
+): RustyPlumSettings["emailTemplate"] {
+  const fallback = defaults().emailTemplate;
+  const input =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+
+  return {
+    subject: normalizeTemplateText({
+      raw: input.subject,
+      fallback: fallback.subject,
+      fieldName: "email subject",
+      maxLength: 200,
+    }),
+    body: normalizeTemplateText({
+      raw: input.body,
+      fallback: fallback.body,
+      fieldName: "email body",
+      maxLength: 4000,
+    }),
+  };
+}
+
 function normalizeInput(raw: unknown): NormalizedSettingsInput {
   const body =
     raw && typeof raw === "object" && !Array.isArray(raw)
@@ -264,6 +319,7 @@ function normalizeInput(raw: unknown): NormalizedSettingsInput {
     selectedStoreIds: uniqueSortedPositiveInts(body.selectedStoreIds),
     recipients: normalizeRecipients(body.recipients),
     schedule: normalizeSchedule(body.schedule),
+    emailTemplate: normalizeEmailTemplate(body.emailTemplate),
   };
 }
 
@@ -365,6 +421,8 @@ function toResponse(
       schedule_time_local: string;
       schedule_timezone: string;
       manual_send_enabled: boolean;
+      email_subject_template: string | null;
+      email_body_template: string | null;
       updated_at: Date;
     };
     selectedStoreIds: number[];
@@ -405,6 +463,18 @@ function toResponse(
       timezone: cfg.schedule_timezone || base.schedule.timezone,
       manualSendEnabled: cfg.manual_send_enabled,
     },
+    emailTemplate: {
+      subject:
+        typeof cfg.email_subject_template === "string" &&
+        cfg.email_subject_template.trim()
+          ? cfg.email_subject_template
+          : base.emailTemplate.subject,
+      body:
+        typeof cfg.email_body_template === "string" &&
+        cfg.email_body_template.trim()
+          ? cfg.email_body_template
+          : base.emailTemplate.body,
+    },
     updatedAt: cfg.updated_at?.toISOString?.() ?? null,
   };
 }
@@ -432,6 +502,8 @@ export async function saveRustyPlumSettings(
     scheduleCron: buildScheduleCron(normalized.schedule),
     scheduleTimezone: normalized.schedule.timezone,
     manualSendEnabled: normalized.schedule.manualSendEnabled,
+    emailSubjectTemplate: normalized.emailTemplate.subject,
+    emailBodyTemplate: normalized.emailTemplate.body,
   };
   const stored = await upsertReportDeliveryConfig(upsertInput);
   return toResponse(stored);

@@ -158,10 +158,12 @@ export async function putRustyPlumSettings(
 export async function sendRustyPlumManualReport(opts: {
   asOf: string;
   storeIds?: number[];
+  recipient?: string;
 }): Promise<RustyPlumManualSendResponse> {
   return postJson<RustyPlumManualSendResponse>("/api/rusty/plum/manual-send", {
     asOf: opts.asOf,
     storeIds: opts.storeIds,
+    recipient: opts.recipient,
   });
 }
 

@@ -2387,7 +2387,11 @@ export async function putPlumStoreComp(req: Request, res: Response) {
  * Generates Plum-only daily report PDFs and emails configured recipients.
  */
 export async function sendPlumManualReport(req: Request, res: Response) {
-  const body = (req.body || {}) as { asOf?: unknown; storeIds?: unknown };
+  const body = (req.body || {}) as {
+    asOf?: unknown;
+    storeIds?: unknown;
+    recipient?: unknown;
+  };
   const rawAsOf = typeof body.asOf === "string" ? body.asOf.trim() : "";
   if (!rawAsOf) {
     return res.status(400).json({
@@ -2428,6 +2432,8 @@ export async function sendPlumManualReport(req: Request, res: Response) {
       asOf,
       requestedByUserId,
       storeIds: scoped.storeIds,
+      recipient:
+        typeof body.recipient === "string" ? body.recipient.trim() : undefined,
     });
     return res.status(200).json(payload);
   } catch (err) {
@@ -2528,12 +2534,24 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
   const limit =
     typeof rawLimit === "string" ? Number.parseInt(rawLimit, 10) : 10;
   const safeLimit =
-    Number.isFinite(limit) && limit > 0 ? Math.min(limit, 100) : 10;
+    Number.isFinite(limit) && limit > 0 ? Math.min(limit, 1000) : 10;
+  const rawTriggerType =
+    typeof req.query.triggerType === "string"
+      ? req.query.triggerType.trim()
+      : "";
+  const triggerType =
+    rawTriggerType === "manual" ||
+    rawTriggerType === "scheduled" ||
+    rawTriggerType === "dry_run"
+      ? rawTriggerType
+      : undefined;
 
   try {
     const [runs, invoiceRuns] = await Promise.all([
-      listRustyPlumIngestionRuns(safeLimit),
-      listRustyPlumInvoiceIngestionRuns(safeLimit),
+      listRustyPlumIngestionRuns(safeLimit, triggerType),
+      triggerType
+        ? Promise.resolve([])
+        : listRustyPlumInvoiceIngestionRuns(safeLimit),
     ]);
     return res.status(200).json({ runs, invoiceRuns });
   } catch (err) {

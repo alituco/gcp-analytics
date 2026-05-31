@@ -4,6 +4,10 @@ import {
   listReportDeliveryRuns,
   updateReportDeliveryRunStatus,
 } from "../../repositories/reportDelivery.repo";
+import {
+  DEFAULT_RUSTY_PLUM_EMAIL_BODY,
+  DEFAULT_RUSTY_PLUM_EMAIL_SUBJECT,
+} from "./rustyPlumSettings.service";
 import { generateDailyFlashPdf } from "../reports/dailyFlash.template";
 import {
   buildRustyPlumHybridDailyFlashData,
@@ -64,6 +68,36 @@ function normalizeStoreIds(raw: unknown): number[] {
   return [...seen].sort((a, b) => a - b);
 }
 
+function normalizeRecipient(raw: unknown): string | null {
+  const email = String(raw ?? "")
+    .trim()
+    .toLowerCase();
+  if (!email) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new RustyPlumManualSendError(`invalid recipient email: ${email}`);
+  }
+  return email;
+}
+
+function renderEmailTemplate(input: {
+  template: string | null | undefined;
+  fallback: string;
+  asOf: string;
+  storeCount: number;
+}): string {
+  const template = String(input.template ?? "").trim() || input.fallback;
+  const replacements: Record<string, string> = {
+    asOf: input.asOf,
+    reportDate: input.asOf,
+    storeCount: String(input.storeCount),
+    brandName: "Rusty Taco",
+  };
+  return template.replace(
+    /\{(asOf|reportDate|storeCount|brandName)\}/g,
+    (_match, key: string) => replacements[key] ?? "",
+  );
+}
+
 function envRequired(name: string): string {
   const value = String(process.env[name] ?? "").trim();
   if (!value) {
@@ -77,6 +111,8 @@ function envRequired(name: string): string {
 
 async function sendMailgunPdf(input: {
   recipients: string[];
+  subject: string;
+  bodyText: string;
   asOf: string;
   pdfBuffer: Buffer;
   filename: string;
@@ -100,11 +136,8 @@ async function sendMailgunPdf(input: {
   const form = new FormData();
   form.append("from", from);
   form.append("to", input.recipients.join(","));
-  form.append("subject", `Rusty Taco Daily Reports (${input.asOf})`);
-  form.append(
-    "text",
-    `Attached are the Rusty Taco Daily Sales Report and Rusty Taco Daily Traffic Report for ${input.asOf}. Stores included: ${input.storeCount}.`,
-  );
+  form.append("subject", input.subject);
+  form.append("text", input.bodyText);
   const attachments = [
     { pdfBuffer: input.pdfBuffer, filename: input.filename },
     ...(input.attachments ?? []),
@@ -150,6 +183,7 @@ export async function sendRustyPlumManualReportEmail(input: {
   asOf: string;
   requestedByUserId: number | null;
   storeIds?: number[];
+  recipient?: string;
 }): Promise<{
   ok: true;
   runId: number;
@@ -163,6 +197,7 @@ export async function sendRustyPlumManualReportEmail(input: {
     asOf: input.asOf,
     requestedByUserId: input.requestedByUserId,
     storeIds: input.storeIds,
+    recipient: input.recipient,
     triggerType: "manual",
     enforceManualEnabled: true,
   });
@@ -191,6 +226,7 @@ async function dispatchRustyPlumReportEmail(input: {
   asOf: string;
   requestedByUserId: number | null;
   storeIds?: number[];
+  recipient?: string;
   triggerType: "manual" | "scheduled";
   enforceManualEnabled: boolean;
 }): Promise<{
@@ -218,9 +254,12 @@ async function dispatchRustyPlumReportEmail(input: {
     );
   }
 
-  const recipients = [...new Set(configured.recipients.map((x) => x.trim()))]
-    .filter(Boolean)
-    .sort((a, b) => a.localeCompare(b));
+  const oneOffRecipient = normalizeRecipient(input.recipient);
+  const recipients = oneOffRecipient
+    ? [oneOffRecipient]
+    : [...new Set(configured.recipients.map((x) => x.trim()))]
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b));
   if (recipients.length === 0) {
     throw new RustyPlumManualSendError(
       "No recipients configured. Add at least one recipient in settings.",
@@ -263,8 +302,22 @@ async function dispatchRustyPlumReportEmail(input: {
     ]);
     const filename = `Rusty_Taco_Daily_Sales_Report_${input.asOf}.pdf`;
     const trafficFilename = `Rusty_Taco_Daily_Traffic_Report_${input.asOf}.pdf`;
+    const subject = renderEmailTemplate({
+      template: configured.config.email_subject_template,
+      fallback: DEFAULT_RUSTY_PLUM_EMAIL_SUBJECT,
+      asOf: input.asOf,
+      storeCount: effectiveStoreIds.length,
+    }).slice(0, 200);
+    const bodyText = renderEmailTemplate({
+      template: configured.config.email_body_template,
+      fallback: DEFAULT_RUSTY_PLUM_EMAIL_BODY,
+      asOf: input.asOf,
+      storeCount: effectiveStoreIds.length,
+    });
     const providerMessageId = await sendMailgunPdf({
       recipients,
+      subject,
+      bodyText,
       asOf: input.asOf,
       pdfBuffer,
       filename,

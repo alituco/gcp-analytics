@@ -17,8 +17,13 @@ import type {
 const DEFAULT_SETTINGS: PlumIngestionSettings = {
   brandKey: "rusty_taco",
   enabled: false,
-  scheduleTimeLocal: "03:30",
-  scheduleTimezone: "America/Phoenix",
+  scheduleTimeLocal: "01:00",
+  scheduleTimezone: "America/Los_Angeles",
+  dryRunEnabled: true,
+  dryRunTimesLocal: ["17:00", "20:00", "23:00"],
+  primaryIngestionTimeLocal: "01:00",
+  refreshIngestionTimeLocal: "03:00",
+  alertRecipients: [],
   updatedAt: null,
 };
 
