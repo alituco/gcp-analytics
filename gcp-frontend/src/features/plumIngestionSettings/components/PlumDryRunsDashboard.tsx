@@ -1,4 +1,10 @@
-import React, { Fragment, useEffect, useMemo, useState } from "react";
+import React, {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import Link from "next/link";
 import {
   Alert,
@@ -67,13 +73,15 @@ function getTodayYmdInTimezone(timezone: string): string {
 }
 
 export default function PlumDryRunsDashboard() {
+  const initialPdfAsOf = useMemo(
+    () => getTodayYmdInTimezone("America/Los_Angeles"),
+    [],
+  );
   const [runs, setRuns] = useState<PlumIngestionRun[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedRun, setSelectedRun] = useState<PlumIngestionRun | null>(null);
-  const [pdfAsOf, setPdfAsOf] = useState(() =>
-    getTodayYmdInTimezone("America/Los_Angeles"),
-  );
+  const [pdfAsOf, setPdfAsOf] = useState(initialPdfAsOf);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -90,7 +98,7 @@ export default function PlumDryRunsDashboard() {
   );
   const visibleRuns = useMemo(() => runs.slice(0, 25), [runs]);
 
-  async function loadDryRuns() {
+  const loadDryRuns = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -104,9 +112,9 @@ export default function PlumDryRunsDashboard() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  async function loadPdfPreview(asOf = pdfAsOf) {
+  const loadPdfPreview = useCallback(async (asOf: string) => {
     try {
       setPdfLoading(true);
       setPdfError(null);
@@ -144,12 +152,12 @@ export default function PlumDryRunsDashboard() {
     } finally {
       setPdfLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     void loadDryRuns();
-    void loadPdfPreview();
-  }, []);
+    void loadPdfPreview(initialPdfAsOf);
+  }, [initialPdfAsOf, loadDryRuns, loadPdfPreview]);
 
   useEffect(() => {
     return () => {
