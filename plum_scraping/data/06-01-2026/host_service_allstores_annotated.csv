@@ -1,0 +1,35 @@
+active_checklist,report_table_today,store_id_num,store_id,display_name,franchisee_name,comp,ssPK,busiDate,status_code,net_sales,gross_sales,tax,trans_count,host_used,action_used,net_sales_source_field,org
+true,true,536,000536,Greenville,Rusty Taco Opco,true,2621,06/01/2026,200,3586.05,4144.37,261.2,159,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Corporate
+false,false,1231,001231,,Gala Capital Partners,,5621,06/01/2026,200,,,,,gcpu1.plumpos.com,EOSiteMain_posDashBoard,no_matching_day_row,Gala Capital Partners
+true,true,3769,003769,"Preston Hollow, TX","Greenbriar Preston Hollow Restaurant, LLC",true,5734,06/01/2026,200,2676.7,3086.15,220.87,148,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Greenbriar Restaurant Holdings Inc
+true,true,3770,003770,"Denton, TX","Greenbriar Denton Restaurant, LLC",true,5732,06/01/2026,200,2488.5,3088.74,205.37,159,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Greenbriar Restaurant Holdings Inc
+true,true,3771,003771,"Plano, TX","Dos Joses, LLC",true,5731,06/01/2026,200,3092.9,3392.18,255.24,177,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Dos Jones LLC
+true,true,3773,003773,"Minneapolis, MN","Frank Taco Northeast, LLC",true,5652,06/01/2026,200,1854.08,2021.34,167.26,80,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,NETaco Inc
+true,true,3775,003775,"Maple Grove, MN","Frank Maple, LLC",true,5654,06/01/2026,200,1827.13,1992.13,165.0,82,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,NETaco Inc
+true,true,3809,003809,"Omaha, NE","NETaco, LLC",true,5656,06/01/2026,200,2771.49,3064.98,268.24,102,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,NETaco Inc
+true,true,3825,003825,"Dayton, OH (University)","Northwitt, LLC",true,5737,06/01/2026,200,1775.7,1956.11,81.42,99,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Threewitt LLC
+true,true,3826,003826,"Hurst, TX","Greenbriar Hurst Restaurant, LLC",true,5733,06/01/2026,200,1966.5,2455.55,162.3,121,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Greenbriar Restaurant Holdings Inc
+true,true,3830,003830,"Ridglea, TX","Greenbriar Ridglea Restaurant, LLC",true,5735,06/01/2026,200,1715.53,2082.07,141.55,105,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Greenbriar Restaurant Holdings Inc
+true,true,3838,003838,"Omaha, NE — West Center Road","NETaco, LLC",true,5655,06/01/2026,200,1157.33,1280.9,112.01,58,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,NETaco Inc
+true,true,3848,003848,"Beaumont, TX","ODG, LLC",true,5941,06/01/2026,200,1377.39,1497.06,108.68,58,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,"ODG, LLC"
+true,true,3852,003852,"Maumee, OH","NY Restaurants, LLC",true,5801,06/01/2026,200,804.66,845.68,41.02,39,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,NY Restaurants LLC
+false,false,3855,003855,"Albuquerque, NM","Dia de Los Tacos, LLC",true,5631,06/01/2026,200,,,,,gcpu1.plumpos.com,EOSiteMain_posDashBoard,no_matching_day_row,Dia De Los Tacos LLC
+true,true,3856,003856,"Beavercreek, OH","Northwitt, LLC",true,5736,06/01/2026,200,2197.33,2348.36,93.48,94,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Threewitt LLC
+true,true,3858,003858,"Gilbert, AZ","Sonoran Restaurant Group, LLC",true,5522,06/01/2026,200,1612.15,1828.04,125.76,79,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Sonoran Restaurant Group
+false,false,3863,003863,"Midlothian, VA","RVA Taco, LLC",true,5901,06/01/2026,200,,,,,gcpu1.plumpos.com,EOSiteMain_posDashBoard,no_matching_day_row,RVA Taco LLC
+false,false,3874,003874,,Dia De Los Tacos LLC,,5602,06/01/2026,200,,,,,gcpu1.plumpos.com,EOSiteMain_posDashBoard,no_matching_day_row,Dia De Los Tacos LLC
+true,true,3876,003876,"Scottsdale, AZ","Sonoran Restaurant Group, LLC",true,5521,06/01/2026,200,1238.52,1376.81,98.46,56,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Sonoran Restaurant Group
+true,true,3877,003877,"Lincoln, NE","USTaco, LLC",true,5653,06/01/2026,200,1892.25,2074.42,177.9,82,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,NETaco Inc
+false,false,3888,003888,"Dubuque, IA",Five Horsemen LLC,true,5571,06/01/2026,200,,,,,gcpu1.plumpos.com,EOSiteMain_posDashBoard,no_matching_day_row,Five Horsemen LLC
+true,true,3893,003893,"Elkhorn, NE","NETaco, LLC",true,5612,06/01/2026,200,1783.23,1889.33,98.1,71,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,NETaco Inc
+false,false,3894,003894,,Flatin RT Lawrence LLC,,5611,06/01/2026,200,,,,,gcpu1.plumpos.com,EOSiteMain_posDashBoard,no_matching_day_row,Flatin RT Lawrence LLC
+true,true,3896,003896,"Tempe, AZ","Sonoran Restaurant Group, LLC",true,3661,06/01/2026,200,1882.93,2159.32,152.56,98,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Sonoran Restaurant Group
+true,true,3898,003898,"Midland, TX","Lion's Den, LLC",true,5651,06/01/2026,200,3294.77,3817.43,271.88,116,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Lions Den LLC
+false,false,3950,003950,"Summerhill, GA",MBC Restaurant Holdings LLC,true,5671,06/01/2026,200,,,,,gcpu1.plumpos.com,EOSiteMain_posDashBoard,no_matching_day_row,MBC Restaurant Holdings LLC
+false,false,3951,003951,"Decatur, GA",MBC Restaurant Holdings LLC,true,5672,06/01/2026,200,,,,,gcpu1.plumpos.com,EOSiteMain_posDashBoard,no_matching_day_row,MBC Restaurant Holdings LLC
+true,true,3958,003958,"Ammon, ID","Good 2 Go Eats, LLC",true,5641,06/01/2026,200,1339.2,1468.8,80.35,59,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Good 2 Go Eats LLC
+true,true,3959,003959,Dulles IAD,Affinity LLC,true,3082,06/01/2026,200,13838.21,14768.77,830.55,781,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Affinity LLC
+false,false,3960,003960,"Lubbock, TX","WTR2 Lubbock, LLC",true,3081,06/01/2026,200,,,,,gcpu1.plumpos.com,EOSiteMain_posDashBoard,no_matching_day_row,Lions Den LLC
+false,false,3962,003962,"Pleasant View, UT","Home Run Restaurant Group, Inc.",true,5681,06/01/2026,200,,,,,gcpu1.plumpos.com,EOSiteMain_posDashBoard,no_matching_day_row,Home Run Restaurant Group
+true,true,3971,003971,"Rexburg, ID","Good 2 Go Eats, LLC",false,5601,06/01/2026,200,920.18,1009.78,55.25,60,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Good 2 Go Eats LLC
+true,true,3972,003972,"RockFord, IL",Five Horsemen LLC,false,6071,06/01/2026,200,833.27,924.78,81.26,43,gcpu1.plumpos.com,EOSiteCSGroup_weeklyCashReportData,sales,Five Horsemen LLC

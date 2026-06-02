@@ -1,12 +1,18 @@
 {
-  "chatGrpPK": "null",
-  "userAppLang": "%7B%22langCode%22%3A%22en%22%2C%22icon%22%3A%22i18n%2Fflag%2Fus.png%22%2C%22name%22%3A%22English%22%7D",
-  "isSplashPageEnabledOnLogin": "true",
-  "JSESSIONID": "B1787B112B039DC5FD1F233FA0768DE2",
-  "logoutUrl": "https%3A%2F%2Fplumpos.com%2F",
-  "selectedApp": "null",
   "loggingEnabled": "false",
+  "chatGrpPK": "null",
+  "mid": "",
   "cookiepal-consent": "consentid:fzKdFcQaHM9PpBJDsuLsO0oTRSqCvehf,consent:no,action:,necessary:yes,functional:no,analytics:no,performance:no,advertisement:no,other:no,excluded:no",
-  "_clck": "11rsuo1%5E2%5Eg6i%5E0%5E2263",
-  "_clsk": "1f7jv2v%5E1780265976573%5E1%5E1%5Ez.clarity.ms%2Fcollect"
+  "_clck": "11rsuo1%5E2%5Eg6k%5E0%5E2263",
+  "upgradeNotif": "null",
+  "selectedApp": "null",
+  "RaLtArEebMeM": "null",
+  "isSplashPageEnabledOnLogin": "true",
+  "PaLtAsWdOrSa": "null",
+  "_clsk": "14bjy6%5E1780431565514%5E1%5E1%5Ez.clarity.ms%2Fcollect",
+  "xpiHeader": "null",
+  "logoutUrl": "https%3A%2F%2Fplumpos.com%2F",
+  "userAppLang": "%7B%22langCode%22%3A%22en%22%2C%22icon%22%3A%22i18n%2Fflag%2Fus.png%22%2C%22name%22%3A%22English%22%7D",
+  "JSESSIONID": "95C7B9FC8138355AB10CEAA60C5E8A57",
+  "EaLtAlaMi": "null"
 }
