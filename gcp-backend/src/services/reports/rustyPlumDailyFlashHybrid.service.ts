@@ -150,6 +150,20 @@ function hasAnyDataInRange(
   return false;
 }
 
+function storeIdsWithDataInRange(
+  salesByStoreByDate: SalesByStoreByDate,
+  startDate: string,
+  endDate: string,
+): Set<number> {
+  const out = new Set<number>();
+  for (const [sid] of salesByStoreByDate.entries()) {
+    if (hasAnyDataInRange(salesByStoreByDate, sid, startDate, endDate)) {
+      out.add(sid);
+    }
+  }
+  return out;
+}
+
 function minYmd(values: string[]): string {
   let out = values[0] ?? "";
   for (const value of values) {
@@ -455,7 +469,6 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
   }
 
   const salesByStoreByDate: SalesByStoreByDate = new Map();
-  let currentWeekDataPoints = 0;
   for (const row of plumRows) {
     if (row.no_data) continue;
     const sid = normalizeStoreIdNum(row.store_key);
@@ -483,17 +496,6 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
     if (!storeIdNumToStoreKey.has(sid)) {
       storeIdNumToStoreKey.set(sid, row.store_key.trim());
     }
-    if (row.business_date >= monday && row.business_date <= asOf) {
-      currentWeekDataPoints += 1;
-    }
-  }
-
-  if (currentWeekDataPoints === 0) {
-    const metricDescription =
-      metric === "traffic" ? "transaction counts" : "net sales";
-    throw new Error(
-      `plum_daily_store_sales has no valid ${metricDescription} for current week; cannot build Plum-only PDF`,
-    );
   }
 
   const scopedStoreIds = new Set<number>();
@@ -522,36 +524,39 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
     }
   }
 
-  // System Summary should include all stores that were open in either period
-  // being compared (current YTD window or LY YTD window).
-  const systemSummaryStoreIds = new Set<number>();
-  for (const sid of salesByStoreByDate.keys()) {
-    const hasCurrentWindowData = hasAnyDataInRange(
-      salesByStoreByDate,
-      sid,
-      fiscalBounds.ytd.startDate,
-      asOf,
-    );
-    const hasLyWindowData = hasAnyDataInRange(
-      salesByStoreByDate,
-      sid,
-      fiscalBounds.lyYtd.startDate,
-      fiscalBounds.lyYtd.endDate,
-    );
-    if (hasCurrentWindowData || hasLyWindowData) {
-      systemSummaryStoreIds.add(sid);
+  let currentWeekDataPoints = 0;
+  for (const sid of scopedStoreIds) {
+    if (hasAnyDataInRange(salesByStoreByDate, sid, monday, asOf)) {
+      currentWeekDataPoints += 1;
     }
   }
-  if (systemSummaryStoreIds.size === 0) {
+
+  if (currentWeekDataPoints === 0) {
+    const metricDescription =
+      metric === "traffic" ? "transaction counts" : "net sales";
+    throw new Error(
+      `plum_daily_store_sales has no valid ${metricDescription} for current week in the selected store checklist; cannot build Plum-only PDF`,
+    );
+  }
+
+  // Current System Summary values are the active/checklist stores only.
+  // LY baselines compare against stores that had data in the LY YTD window,
+  // even if those stores are closed or omitted from today's checklist.
+  const lySystemSummaryStoreIds = storeIdsWithDataInRange(
+    salesByStoreByDate,
+    fiscalBounds.lyYtd.startDate,
+    fiscalBounds.lyYtd.endDate,
+  );
+  if (lySystemSummaryStoreIds.size === 0) {
     for (const sid of scopedStoreIds) {
-      systemSummaryStoreIds.add(sid);
+      lySystemSummaryStoreIds.add(sid);
     }
   }
 
   const storeIdLookup = new Map<number, string>();
   const allReferencedStoreIds = new Set<number>([
     ...scopedStoreIds,
-    ...systemSummaryStoreIds,
+    ...lySystemSummaryStoreIds,
   ]);
   for (const sid of allReferencedStoreIds) {
     storeIdLookup.set(sid, storeIdNumToStoreKey.get(sid) ?? String(sid));
@@ -604,7 +609,7 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
     });
 
   const sortedScopedStoreIds = sortStoreIds(scopedStoreIds);
-  const sortedSystemSummaryStoreIds = sortStoreIds(systemSummaryStoreIds);
+  const sortedLySystemSummaryStoreIds = sortStoreIds(lySystemSummaryStoreIds);
   const obligationRows =
     metric === "traffic"
       ? []
@@ -746,7 +751,8 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
   }
 
   const aggregateSummaryRows = (
-    ids: number[],
+    currentIds: number[],
+    lyIds: number[],
     filter: (sid: number) => boolean,
   ): {
     days: (DaySales | null)[];
@@ -755,15 +761,18 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
     qtd: DaySales;
     ytd: DaySales;
   } => {
-    const matchingIds = ids.filter(filter);
+    const currentMatchingIds = currentIds.filter(filter);
+    const lyMatchingIds = lyIds.filter(filter);
 
     const days = weekDays.map((dayYmd) => {
       if (dayYmd > asOf) return null;
       let curSum = 0;
       let lySum = 0;
       const lyDay = shiftWeeks(dayYmd, -52);
-      for (const sid of matchingIds) {
+      for (const sid of currentMatchingIds) {
         curSum += salesFor(salesByStoreByDate, sid, dayYmd);
+      }
+      for (const sid of lyMatchingIds) {
         lySum += salesFor(salesByStoreByDate, sid, lyDay);
       }
       return { sales: round2(curSum), vsLY: pctChange(curSum, lySum) };
@@ -774,8 +783,10 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
     for (const dayYmd of weekDays) {
       if (dayYmd > asOf) break;
       const lyDay = shiftWeeks(dayYmd, -52);
-      for (const sid of matchingIds) {
+      for (const sid of currentMatchingIds) {
         wtdCur += salesFor(salesByStoreByDate, sid, dayYmd);
+      }
+      for (const sid of lyMatchingIds) {
         wtdLy += salesFor(salesByStoreByDate, sid, lyDay);
       }
     }
@@ -788,8 +799,10 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
     ): DaySales => {
       let cur = 0;
       let ly = 0;
-      for (const sid of matchingIds) {
+      for (const sid of currentMatchingIds) {
         cur += sumRangeForStore(salesByStoreByDate, sid, curStart, curEnd);
+      }
+      for (const sid of lyMatchingIds) {
         ly += sumRangeForStore(salesByStoreByDate, sid, lyStart, lyEnd);
       }
       return { sales: round2(cur), vsLY: pctChange(cur, ly) };
@@ -820,15 +833,18 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
   };
 
   const corpAgg = aggregateSummaryRows(
-    sortedSystemSummaryStoreIds,
+    sortedScopedStoreIds,
+    sortedLySystemSummaryStoreIds,
     (sid) => sid === CORPORATE_STORE_ID,
   );
   const franAgg = aggregateSummaryRows(
-    sortedSystemSummaryStoreIds,
+    sortedScopedStoreIds,
+    sortedLySystemSummaryStoreIds,
     (sid) => sid !== CORPORATE_STORE_ID,
   );
   const totalAgg = aggregateSummaryRows(
-    sortedSystemSummaryStoreIds,
+    sortedScopedStoreIds,
+    sortedLySystemSummaryStoreIds,
     () => true,
   );
   const compCorpAgg = aggregateRows((sid) => sid === CORPORATE_STORE_ID);
