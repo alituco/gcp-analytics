@@ -35,6 +35,7 @@ const COLUMN_OPTIONS: Array<{
 }> = [
   { id: "business_date", label: "Business Date" },
   { id: "store_number", label: "Store Number" },
+  { id: "store_name", label: "Store Name" },
   { id: "franchisee_name", label: "Franchisee Name" },
   { id: "daily_sales", label: "Daily Sales" },
   { id: "daily_traffic", label: "Daily Traffic" },
