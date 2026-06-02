@@ -3,6 +3,7 @@ import { withBase } from "@/src/lib/api/client";
 export type DailySalesTrafficColumn =
   | "business_date"
   | "store_number"
+  | "store_name"
   | "franchisee_name"
   | "daily_sales"
   | "daily_traffic";

@@ -6,6 +6,7 @@ const RUSTY_BRAND_KEY = "rusty_taco";
 export const DAILY_SALES_TRAFFIC_EXPORT_COLUMNS = [
   "business_date",
   "store_number",
+  "store_name",
   "franchisee_name",
   "daily_sales",
   "daily_traffic",
@@ -17,6 +18,7 @@ export type DailySalesTrafficExportColumn =
 type ExportRow = {
   businessDate: string;
   storeNumber: string;
+  storeName: string;
   franchiseeName: string;
   dailySales: string;
   dailyTraffic: string;
@@ -47,6 +49,11 @@ const COLUMN_DEFINITIONS: ColumnDefinition[] = [
     id: "store_number",
     header: "Store Number",
     value: (row) => row.storeNumber,
+  },
+  {
+    id: "store_name",
+    header: "Store Name",
+    value: (row) => row.storeName,
   },
   {
     id: "franchisee_name",
@@ -170,14 +177,20 @@ export async function buildRustyDailySalesTrafficCsv(input: {
     getBrandStoreMetadata(RUSTY_BRAND_KEY),
   ]);
 
-  const franchiseeByStoreIdNum = new Map<number, string>();
+  const storeMetaByStoreIdNum = new Map<
+    number,
+    {
+      franchiseeName: string;
+      storeName: string;
+    }
+  >();
   for (const store of storeMetadata) {
     const storeIdNum = normalizeStoreIdNum(store.store_key);
     if (storeIdNum === null) continue;
-    franchiseeByStoreIdNum.set(
-      storeIdNum,
-      String(store.franchisee_name ?? "").trim(),
-    );
+    storeMetaByStoreIdNum.set(storeIdNum, {
+      franchiseeName: String(store.franchisee_name ?? "").trim(),
+      storeName: String(store.display_name ?? "").trim(),
+    });
   }
 
   const rows = plumRows
@@ -189,10 +202,14 @@ export async function buildRustyDailySalesTrafficCsv(input: {
       return {
         businessDate: row.business_date,
         storeNumber: storeIdNum ? String(storeIdNum) : row.store_key,
+        storeName:
+          storeIdNum === null
+            ? ""
+            : (storeMetaByStoreIdNum.get(storeIdNum)?.storeName ?? ""),
         franchiseeName:
           storeIdNum === null
             ? ""
-            : (franchiseeByStoreIdNum.get(storeIdNum) ?? ""),
+            : (storeMetaByStoreIdNum.get(storeIdNum)?.franchiseeName ?? ""),
         dailySales: netSales.toFixed(2),
         dailyTraffic: String(Math.trunc(Math.max(0, traffic))),
       };
