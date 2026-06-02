@@ -506,6 +506,14 @@ async function resolveRustyPlumReportStoreScope(
   };
 }
 
+async function restrictToActiveRustyPlumReportStores(
+  storeIds: number[],
+): Promise<number[]> {
+  const activeReportStoreIds = await getActiveRustyPlumStoreIds();
+  const activeReportStoreIdSet = new Set(activeReportStoreIds);
+  return storeIds.filter((storeId) => activeReportStoreIdSet.has(storeId));
+}
+
 // ── handlers ────────────────────────────────────────────────────────────────
 
 /** GET /rusty/hello — lightweight smoke-test */
@@ -2142,12 +2150,19 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
     storeIds ?? undefined,
   );
   if (!scoped) return;
+  const reportStoreIds = await restrictToActiveRustyPlumReportStores(
+    scoped.storeIds,
+  );
+  if (reportStoreIds.length === 0) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail:
+        "Store filter resolves to zero active Rusty Plum report checklist stores",
+    });
+  }
 
   try {
-    const data = await buildRustyPlumHybridDailyFlashData(
-      asOf,
-      scoped.storeIds,
-    );
+    const data = await buildRustyPlumHybridDailyFlashData(asOf, reportStoreIds);
     const pdfBuffer = await generateDailyFlashPdf(data);
     const filename = `Rusty_Taco_Daily_Sales_Report_${asOf}.pdf`;
     res.setHeader("Content-Type", "application/pdf");
@@ -2216,11 +2231,21 @@ export async function runPlumDailyTrafficPdf(req: Request, res: Response) {
     storeIds ?? undefined,
   );
   if (!scoped) return;
+  const reportStoreIds = await restrictToActiveRustyPlumReportStores(
+    scoped.storeIds,
+  );
+  if (reportStoreIds.length === 0) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail:
+        "Store filter resolves to zero active Rusty Plum report checklist stores",
+    });
+  }
 
   try {
     const data = await buildRustyPlumHybridDailyTrafficFlashData(
       asOf,
-      scoped.storeIds,
+      reportStoreIds,
     );
     const pdfBuffer = await generateDailyFlashPdf(data, {
       title: "Rusty Taco Daily Traffic Report",
