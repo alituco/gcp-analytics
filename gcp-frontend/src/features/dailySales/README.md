@@ -1,132 +1,107 @@
-# Daily Sales Dashboard
+# Daily Sales
 
-A professional, SaaS-style daily sales dashboard for a 40-unit restaurant franchisor. Built with Next.js, React, TypeScript, and ApexCharts.
+## Overview
 
-## Features
+Daily Sales is the main Rusty Taco operating dashboard. It shows current sales,
+traffic, average check, comp sales, sales trend, time horizons, leaderboard,
+segments, channels, quartiles, and daypart sales.
 
-### UI Components
+## Route
 
-- **KPI Cards**: 4 large metric cards displaying Total System Sales, Guest Traffic, Average Check, and Comp Sales % with YoY variance
-- **Purchase Activity Chart**: Dual-axis bar/line chart showing Sales and Guest Traffic over the last 30 days
-- **Time Horizon Grid**: PTD, QTD, YTD comparison table with sales, traffic, and variance to LY
-- **Segment Breakdown Table**: Corporate vs Franchise and Comp vs Non-Comp stores comparison
-- **Leaderboard Widgets**: Top 5 and Bottom 5 performing units by Comp Sales
-- **Sales Channel Chart**: Donut chart showing Dine-In, Togo, and Catering breakdown
-- **Quartile AUV Table**: Store performance by quartile with AUV and delta values
+- Frontend route: `/app/analytics/daily-sales`
+- Page file: `gcp-frontend/pages/app/analytics/daily-sales.tsx`
+- Feature folder: `gcp-frontend/src/features/dailySales/`
+- Registry: `gcp-frontend/src/config/analyticsRegistry.ts`
 
-### Interactive Controls
+## User Workflow
 
-- **Date Picker**: Select any historical date (defaults to yesterday)
-- **View Filter Toggle**: System-Wide, Corporate-Only, or Franchise-Only views
-- **Time Range Selector**: 1D, 1W, 1M, 3M, YTD, 1Y for the trend chart
+- Select an as-of date.
+- Filter by franchisee, tag, and store scope.
+- Compare sales/traffic across periods.
+- Review leaderboard, channel, segment, quartile, and daypart cards.
 
-### Design
+## Frontend Structure
 
-- Dark-mode optimized theme (works with theme switcher)
-- High-contrast data visualizations
-- Emerald Green (#10b981) for positive variance
-- Crimson Red (#ef4444) for negative variance
-- Clean SaaS-style aesthetic (Stripe/Datadog inspired)
-- Responsive 12-column grid layout
+| Path                                 | Purpose                                                                 |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| `components/DailySalesDashboard.tsx` | Main page component and feature orchestration                           |
+| `components/*.tsx`                   | KPI cards, trend chart, segment table, leaderboard, channel chart, etc. |
+| `data/revCenterMapping.json`         | Local revenue-center grouping labels                                    |
+| `types.ts`                           | Feature UI types                                                        |
+| `index.ts`                           | Feature export                                                          |
 
-## File Structure
+This feature currently uses shared Rusty API helpers from
+`gcp-frontend/src/lib/api/rusty.ts` instead of a local `api/` folder.
 
-```
-src/features/dailySales/
-├── components/
-│   ├── DailySalesDashboard.tsx  # Main dashboard component
-│   ├── KPICard.tsx              # Individual KPI metric card
-│   ├── SalesTrendChart.tsx      # Bar/line combo chart
-│   ├── TimeHorizonGrid.tsx      # PTD/QTD/YTD table
-│   ├── SegmentTable.tsx         # Segment breakdown table
-│   ├── Leaderboard.tsx          # Top/Bottom performers
-│   ├── QuartileTable.tsx        # AUV by quartile
-│   ├── SalesChannelChart.tsx    # Donut chart
-│   └── index.ts                 # Component exports
-├── data/
-│   └── placeholderData.ts       # Mock data for development
-├── types.ts                     # TypeScript interfaces
-├── index.ts                     # Feature exports
-└── README.md                    # This file
-```
+## Backend Endpoints
 
-## Page Route
+| Endpoint                    | Method | Backend Handler                                                     |
+| --------------------------- | ------ | ------------------------------------------------------------------- |
+| `/api/rusty/dashboard`      | `GET`  | `getDashboard` in `gcp-backend/src/controllers/rusty.controller.ts` |
+| `/api/rusty/kpis`           | `GET`  | `getKpis`                                                           |
+| `/api/rusty/daily-trend`    | `GET`  | `getDailyTrend`                                                     |
+| `/api/rusty/time-horizons`  | `GET`  | `getTimeHorizons`                                                   |
+| `/api/rusty/leaderboard`    | `GET`  | `getLeaderboard`                                                    |
+| `/api/rusty/sales-channels` | `GET`  | `getSalesChannels`                                                  |
+| `/api/rusty/daypart-sales`  | `GET`  | `getDaypartSales`                                                   |
+| `/api/rusty/quartiles`      | `GET`  | `getQuartiles`                                                      |
+| `/api/rusty/segments`       | `GET`  | `getSegments`                                                       |
+| `/api/rusty/stores`         | `GET`  | `listStores`                                                        |
 
-```
-pages/app/analytics/daily-sales.tsx
-```
+Main backend service:
 
-Accessible at: `/app/analytics/daily-sales`
+- `gcp-backend/src/services/rusty/rusty.service.ts`
 
-## Styling
+## Data Sources
 
-Custom SCSS located at:
+Live Neon schema was checked on 2026-06-18.
 
-```
-public/assets/scss/pages/_daily-sales.scss
-```
+| Table                            | Columns Used                                                                                                                                                     | Purpose                                                                                                          |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `serving.fact_store_day`         | `business_date`, `store_id`, `check_count`, `guest_count`, `net_sales_cents`, `gross_sales_cents`, `taxes_cents`, `tips_cents`, `discounts_cents`, `total_cents` | Primary source for the dashboard KPI, trend, time horizon, leaderboard, quartile, and daypart sales calculations |
+| `serving.fact_store_day_channel` | `business_date`, `store_id`, `rev_center_id`, `check_count`, `guest_count`, `net_sales_cents`, `gross_sales_cents`                                               | Channel and revenue-center views                                                                                 |
+| `public.stores`                  | `id`, `brand_key`, `store_key`, `display_name`, `owner_franchisee_id`, `is_active`, `comp`                                                                       | Store metadata, store-id normalization, comp-store filtering                                                     |
+| `public.store_site_profile`      | profile fields such as `address`, `area_sqft`, `tags`, `lat`, `lng`                                                                                              | Store profile enrichment used by related views                                                                   |
+| `public.fiscal_periods`          | `brand_key`, `fiscal_year`, `period_number`, `quarter_number`, `start_date`, `end_date`                                                                          | PTD/QTD/YTD fiscal windows                                                                                       |
 
-## Data Types
+## Source-Of-Truth Notes
 
-```typescript
-// View filter for System-Wide, Corporate, Franchise
-type ViewFilter = "system" | "corporate" | "franchise";
+- This dashboard currently reads the serving-layer daily fact tables.
+- Sent Rusty Plum daily reports use `public.plum_daily_store_sales.net_sales`.
+- If a Daily Sales metric must match the sent Plum report exactly, confirm
+  whether this feature should move that metric to `plum_daily_store_sales`.
 
-// Time horizons for comparison
-type TimeHorizon = "PTD" | "QTD" | "YTD";
+## Metric Notes
 
-// KPI metric structure
-interface KPIMetric {
-  label: string;
-  value: number;
-  previousValue: number;
-  changePercent: number;
-  format: "currency" | "number" | "percent";
-}
+Comp-style percentages use current period vs prior-year aligned period:
 
-// Daily data point for charts
-interface DailyDataPoint {
-  date: string;
-  sales: number;
-  traffic: number;
-}
-
-// Store performance for leaderboard
-interface StorePerformance {
-  storeId: string;
-  storeName: string;
-  location: string;
-  compSalesPercent: number;
-  sales: number;
-}
+```text
+change_pct = ((current - prior_year) / abs(prior_year)) * 100
 ```
 
-## Integration Notes
+Store scoping is applied server-side from the authenticated user.
 
-### Placeholder Data
+## Known Gotchas
 
-All data is currently placeholder/mock data in `data/placeholderData.ts`. To integrate with a real backend:
+- Serving tables store money as integer cents.
+- Store IDs shown in the UI are normalized from `public.stores.store_key`, not
+  `public.stores.id`.
+- Revenue-center labels are partially local to the frontend mapping files.
 
-1. Create API functions in `src/features/dailySales/api/`
-2. Create custom hooks in `src/features/dailySales/hooks/`
-3. Replace placeholder imports in `DailySalesDashboard.tsx`
+## Verification
 
-### Expected API Endpoints
+Frontend:
 
+```bash
+cd gcp-frontend
+npm run typecheck
+npm run lint
 ```
-GET /api/daily-sales/kpis?date=YYYY-MM-DD&view=system|corporate|franchise
-GET /api/daily-sales/trend?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD&view=...
-GET /api/daily-sales/time-horizons?date=YYYY-MM-DD&view=...
-GET /api/daily-sales/segments?date=YYYY-MM-DD
-GET /api/daily-sales/leaderboard?date=YYYY-MM-DD&type=top|bottom&limit=5
+
+Backend:
+
+```bash
+cd gcp-backend
+npm run typecheck
+npm run lint
 ```
-
-## Dependencies
-
-- React 18+
-- Next.js 15+
-- react-bootstrap
-- apexcharts / react-apexcharts
-- flatpickr / react-flatpickr
-
-All dependencies are already included in the project's package.json.

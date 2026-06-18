@@ -18,6 +18,7 @@ This repo uses a simple, scalable “feature module + registry + thin pages” s
 ## 1) Pick a slug + feature name
 
 Example:
+
 - slug: `hourly-sales`
 - feature folder: `hourlySales`
 
@@ -32,13 +33,16 @@ Create:
 - `gcp-frontend/src/features/<featureName>/hooks/use<FeatureName>.ts`
 - `gcp-frontend/src/features/<featureName>/components/<FeatureName>Dashboard.tsx`
 - `gcp-frontend/src/features/<featureName>/index.ts`
+- `gcp-frontend/src/features/<featureName>/README.md`
 
 Expectations to keep files clean:
 
 ### `api/<feature>Api.ts`
+
 - Use `apiGet` from `gcp-frontend/src/lib/api/client.ts`
 
 ### `hooks/use<Feature>.ts`
+
 - Owns:
   - loading/error state
   - calling API
@@ -46,12 +50,25 @@ Expectations to keep files clean:
 - Keep `components` mostly presentational.
 
 ### `components/<Feature>Dashboard.tsx`
+
 - Use the shared UI kit components already in the project.
 - Do not call `fetch` directly here.
 
 ### `index.ts`
+
 Export only what the page needs, usually:
+
 - `export { default as <Feature>Dashboard } from "./components/<Feature>Dashboard";`
+
+### `README.md`
+
+Use `docs/FEATURE_README_TEMPLATE.md`. At minimum, document:
+
+- route
+- backend endpoint(s)
+- database table(s)
+- metric definitions
+- known gotchas
 
 ---
 
@@ -62,10 +79,12 @@ Create:
 - `gcp-frontend/pages/app/analytics/<slug>.tsx`
 
 Pattern:
+
 - call `useRequireAuth()`
 - render the feature dashboard component
 
 You can copy an existing page:
+
 - `pages/app/analytics/net-sales.tsx`
 - `pages/app/analytics/hourly-sales.tsx`
 
@@ -78,10 +97,12 @@ Edit:
 - `gcp-frontend/src/config/analyticsRegistry.ts`
 
 Add an entry:
+
 - `title`: shown on the Analytics home
 - `status`: `"wip" | "ready"`
 
 Once added, it will appear at:
+
 - `/app/analytics`
 
 ---
@@ -96,13 +117,14 @@ Dashboards should consume backend endpoints under the Dunn routes, e.g.:
 
 Steps:
 
-1) Add controller in:
+1. Add controller in:
    - `gcp-backend/src/controllers/dunn.controller.ts`
-2) Wire route in:
+2. Wire route in:
    - `gcp-backend/src/routes/dunn.routes.ts`
-3) Keep payload small + predictable
+3. Keep payload small + predictable
 
 Tip:
+
 - Prefer returning data already aggregated for the dashboard (avoid sending raw rows when possible).
 
 ---

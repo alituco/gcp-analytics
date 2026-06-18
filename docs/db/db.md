@@ -1,5 +1,8 @@
 # GCP Analytics — Website (Frontend + Backend)
 
+> Database notes in this file may lag behind Neon. For source-sensitive work,
+> query Neon directly or use `docs/DATA_SOURCES.md` as the curated guide.
+
 This repo powers a **multi-tenant restaurant analytics website**. It supports:
 - **Multiple brands** (e.g., `rusty_taco`, `dunn_brothers`)
 - **Multiple franchisees** (each can own stores and/or be granted access to other stores)
@@ -218,5 +221,4 @@ Keep current controller/service authorization contracts stable so this migration
 can replace env allowlists without changing endpoint behavior.
 
 ---
-
 
