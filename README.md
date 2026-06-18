@@ -46,6 +46,7 @@ Start here:
 - [Docs Index](docs/README.md)
 - [Development Workflow](docs/DEVELOPMENT.md)
 - [Deployment](docs/DEPLOYMENT.md)
+- [Architecture](docs/ARCHITECTURE.md)
 - [Adding A Dashboard](docs/ADDING_A_DASHBOARD.md)
 - [Data Sources](docs/DATA_SOURCES.md)
 - [Feature README Template](docs/FEATURE_README_TEMPLATE.md)

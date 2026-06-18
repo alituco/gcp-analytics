@@ -9,6 +9,7 @@ to the feature under `gcp-frontend/src/features/<feature>/README.md`.
 | ----------------------------------------------------- | ---------------------------------------- |
 | [Development](DEVELOPMENT.md)                         | Branch model, CI, local checks           |
 | [Deployment](DEPLOYMENT.md)                           | GitHub Actions, Docker, VPS deploys      |
+| [Architecture](ARCHITECTURE.md)                        | Mermaid diagrams for app and data flows  |
 | [Adding A Dashboard](ADDING_A_DASHBOARD.md)           | How to add a new analytics page          |
 | [Data Sources](DATA_SOURCES.md)                       | Canonical tables and metric source notes |
 | [Feature README Template](FEATURE_README_TEMPLATE.md) | Standard structure for feature docs      |
