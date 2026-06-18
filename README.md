@@ -52,8 +52,7 @@ Start here:
 
 Feature-level docs live next to the feature:
 
-- [Daily Sales](gcp-frontend/src/features/dailySales/README.md)
-- [Franchisee Score Card](gcp-frontend/src/features/franchiseeScorecard/README.md)
+- [Feature Docs Index](docs/features/README.md)
 
 ## Documentation Rule
 
