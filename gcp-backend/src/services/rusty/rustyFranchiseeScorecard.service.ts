@@ -45,6 +45,8 @@ type PeriodRow = {
   store_id: number;
   cur_sales: number;
   ly_sales: number;
+  cur_day_count: number;
+  ly_day_count: number;
   has_cur: boolean;
   has_ly: boolean;
 };
@@ -127,6 +129,7 @@ export type RustyFranchiseeScorecardResponse = {
 
 const PERIODS: ScorecardPeriod[] = ["WTD", "PTD", "QTD", "YTD"];
 const AVERAGE_BAND_PCT_POINTS = 1;
+const MIN_LY_COVERAGE_RATIO_FOR_COMP = 0.8;
 const COGS_FOOD_BEVERAGE_CATEGORIES: string[] = [
   "ALCOHOL",
   "BAR MIX",
@@ -202,6 +205,22 @@ function normalizeRevCenterId(raw: unknown): string {
 function pctOrNull(cur: number, ly: number): number | null {
   if (ly <= 0) return null;
   return round1(((cur - ly) / Math.abs(ly)) * 100);
+}
+
+function hasComparableLyBaseline(row: PeriodRow): boolean {
+  if (!row.has_cur || !row.has_ly) return false;
+  if (row.cur_day_count <= 0 || row.ly_day_count <= 0) return false;
+  if (row.ly_sales <= 0) return false;
+
+  const minimumLyDays = Math.ceil(
+    row.cur_day_count * MIN_LY_COVERAGE_RATIO_FOR_COMP,
+  );
+  return row.ly_day_count >= minimumLyDays;
+}
+
+function compPctOrNull(row: PeriodRow): number | null {
+  if (!hasComparableLyBaseline(row)) return null;
+  return pctOrNull(row.cur_sales, row.ly_sales);
 }
 
 function percentileOrNull(
@@ -564,26 +583,32 @@ async function getPeriodRows(window: PeriodWindow): Promise<PeriodRow[]> {
     `
 WITH cur AS (
   SELECT
-    d.store_id,
-    COALESCE(SUM(d.net_sales_cents), 0)::bigint AS cur_sales
-  FROM serving.fact_store_day d
-  WHERE d.brand_key = $1
-    AND d.business_date BETWEEN $2::date AND $3::date
-  GROUP BY d.store_id
+    p.store_id,
+    COUNT(DISTINCT p.business_date)::int AS cur_day_count,
+    ROUND(COALESCE(SUM(p.net_sales), 0) * 100)::bigint AS cur_sales
+  FROM public.plum_daily_store_sales p
+  WHERE p.brand_key = $1
+    AND p.business_date BETWEEN $2::date AND $3::date
+    AND COALESCE(p.no_data, false) = false
+  GROUP BY p.store_id
 ),
 ly AS (
   SELECT
-    d.store_id,
-    COALESCE(SUM(d.net_sales_cents), 0)::bigint AS ly_sales
-  FROM serving.fact_store_day d
-  WHERE d.brand_key = $1
-    AND d.business_date BETWEEN $4::date AND $5::date
-  GROUP BY d.store_id
+    p.store_id,
+    COUNT(DISTINCT p.business_date)::int AS ly_day_count,
+    ROUND(COALESCE(SUM(p.net_sales), 0) * 100)::bigint AS ly_sales
+  FROM public.plum_daily_store_sales p
+  WHERE p.brand_key = $1
+    AND p.business_date BETWEEN $4::date AND $5::date
+    AND COALESCE(p.no_data, false) = false
+  GROUP BY p.store_id
 )
 SELECT
   COALESCE(cur.store_id, ly.store_id)::bigint AS store_id,
   COALESCE(cur.cur_sales, 0)::bigint AS cur_sales,
   COALESCE(ly.ly_sales, 0)::bigint AS ly_sales,
+  COALESCE(cur.cur_day_count, 0)::int AS cur_day_count,
+  COALESCE(ly.ly_day_count, 0)::int AS ly_day_count,
   (cur.store_id IS NOT NULL) AS has_cur,
   (ly.store_id IS NOT NULL) AS has_ly
 FROM cur
@@ -603,6 +628,8 @@ FULL OUTER JOIN ly
     store_id: Number(row.store_id),
     cur_sales: Number(row.cur_sales),
     ly_sales: Number(row.ly_sales),
+    cur_day_count: Number(row.cur_day_count),
+    ly_day_count: Number(row.ly_day_count),
     has_cur: Boolean(row.has_cur),
     has_ly: Boolean(row.has_ly),
   }));
@@ -835,7 +862,7 @@ function buildPeriodMetric(
     ) {
       peerInvoiceSpendValues.push(Number(peerInvoiceSpend));
     }
-    const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+    const compPct = compPctOrNull(row);
     if (compPct !== null) {
       peerCompPcts.push(compPct);
     }
@@ -848,7 +875,7 @@ function buildPeriodMetric(
     for (const row of rowsInScope(rows, totalScopeStorePkSet)) {
       if (row.store_id === selectedStorePk) continue;
       if (!row.has_cur) continue;
-      const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+      const compPct = compPctOrNull(row);
       if (compPct !== null) {
         peerCompPcts.push(compPct);
       }
@@ -859,7 +886,7 @@ function buildPeriodMetric(
   let status: ScorecardStatus = "not_comp_or_no_data";
 
   if (selectedRow && selectedRow.has_cur) {
-    const pct = pctOrNull(selectedRow.cur_sales, selectedRow.ly_sales);
+    const pct = compPctOrNull(selectedRow);
     if (pct === null) {
       status = "no_ly_baseline";
     } else {
@@ -937,7 +964,7 @@ function buildPeriodMetric(
   for (const row of cohortScopedRows) {
     if (!row.has_cur) continue;
     cohortNetSalesValues.push(centsToDollars(row.cur_sales));
-    const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+    const compPct = compPctOrNull(row);
     if (compPct !== null) {
       cohortCompValues.push(compPct);
     }
@@ -1012,7 +1039,7 @@ function buildPeriodMetric(
   for (const row of totalScopedRows) {
     if (!row.has_cur) continue;
     netSalesByStorePkTotalScope.set(row.store_id, row.cur_sales);
-    const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+    const compPct = compPctOrNull(row);
     if (compPct !== null) {
       compPctByStorePkTotalScope.set(row.store_id, compPct);
     }
@@ -1021,7 +1048,7 @@ function buildPeriodMetric(
   for (const row of cohortScopedRows) {
     if (!row.has_cur) continue;
     netSalesByStorePkCohortScope.set(row.store_id, row.cur_sales);
-    const compPct = pctOrNull(row.cur_sales, row.ly_sales);
+    const compPct = compPctOrNull(row);
     if (compPct !== null) {
       compPctByStorePkCohortScope.set(row.store_id, compPct);
     }
