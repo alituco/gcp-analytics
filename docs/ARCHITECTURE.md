@@ -3,8 +3,34 @@
 This is the first-pass map of the app. The goal is to explain the mental model:
 where data enters, how it is shaped, and how the web app reads it.
 
-Use this file as the source of truth for Mermaid diagrams. If a prettier version
-is needed, copy a Mermaid block into Mermaid Live, Lucidchart, Miro, or Eraser.
+Use this file as the living source for Mermaid diagrams. If a prettier version is
+needed, copy a Mermaid block into Mermaid Live, Lucidchart, Miro, or Eraser.
+
+## Validation Status
+
+Validated from live Neon and current backend code:
+
+- The app-facing serving tables exist and are populated: `serving.fact_store_day`,
+  `serving.fact_store_day_channel`, `serving.fact_store_hour`,
+  `serving.fact_store_day_item_sales`, `serving.fact_store_day_item_cogs`, and
+  `serving.store_comp_day`.
+- The Plum app/reporting tables exist and are populated:
+  `public.plum_daily_store_sales`, `public.plum_daily_store_labor`,
+  `public.plum_daily_store_invoices`, `public.plum_daily_store_invoice_items`,
+  `public.plum_ingestion_runs`, and `public.plum_ingestion_configs`.
+- Athena has the bronze views used by the backend:
+  `gcp_bronze.rusty_checks_combined_latest_normalized`,
+  `gcp_bronze.rusty_checks_combined_latest_normalized_with_aloha`,
+  `gcp_bronze.dunn_checks_combined_latest`, and `gcp_bronze.plum_items_latest`.
+
+Needs AWS-side confirmation:
+
+- The exact Lambda function names, API endpoint names, EventBridge schedules, and
+  raw S3 object paths are not fully validated from this repo. The diagram shows
+  the intended pipeline shape, but the deployment inventory should be confirmed
+  from AWS.
+- A legacy backend script references `gcp_raw.dunn_brothers_checks_raw`; Athena
+  did not show that table, so it is not treated as current architecture here.
 
 ## How To Preview
 
