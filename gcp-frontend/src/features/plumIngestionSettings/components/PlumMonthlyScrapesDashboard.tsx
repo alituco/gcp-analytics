@@ -1,0 +1,330 @@
+import React, { Fragment, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Modal,
+  Spinner,
+  Table,
+} from "react-bootstrap";
+
+import Seo from "@/shared/layouts-components/seo/seo";
+
+import { getPlumIngestionRuns } from "../api/plumIngestionSettingsApi";
+import type { PlumIngestionRun } from "../api/types";
+
+function runStatusVariant(
+  status: string,
+): "success" | "warning" | "danger" | "secondary" {
+  if (status === "succeeded") return "success";
+  if (status === "running" || status === "pending") return "warning";
+  if (status === "failed") return "danger";
+  return "secondary";
+}
+
+function sourceVariant(source: string): "primary" | "info" | "secondary" {
+  if (source === "altametrics") return "info";
+  if (source === "plum_pos") return "primary";
+  return "secondary";
+}
+
+function formatTimestamp(value: string | null): string {
+  if (!value) return "-";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString();
+}
+
+function formatMoney(value: string): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return value;
+  return n.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatFailureReason(value: string): string {
+  return value.replace(/_/g, " ");
+}
+
+export default function PlumMonthlyScrapesDashboard() {
+  const [runs, setRuns] = useState<PlumIngestionRun[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedRun, setSelectedRun] = useState<PlumIngestionRun | null>(null);
+
+  const selectedFailedRows = useMemo(
+    () =>
+      Array.isArray(selectedRun?.failedRows) ? selectedRun.failedRows : [],
+    [selectedRun],
+  );
+  const selectedUpsertedRows = useMemo(
+    () =>
+      Array.isArray(selectedRun?.upsertedRows) ? selectedRun.upsertedRows : [],
+    [selectedRun],
+  );
+  const visibleRuns = useMemo(() => runs.slice(0, 25), [runs]);
+
+  async function loadMonthlyScrapes() {
+    try {
+      setLoading(true);
+      setError(null);
+      const payload = await getPlumIngestionRuns(25, {
+        triggerType: "monthly_repair",
+      });
+      setRuns(Array.isArray(payload.runs) ? payload.runs : []);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "unknown error";
+      setError(`Failed to load monthly scrapes: ${detail}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadMonthlyScrapes();
+  }, []);
+
+  return (
+    <Fragment>
+      <Seo title="Plum Monthly Scrapes" />
+
+      <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
+        <div>
+          <h1 className="page-title fw-semibold fs-20 mb-1">
+            Plum Monthly Scrapes
+          </h1>
+          <div className="text-muted fs-13">
+            Weekly repair runs for corrected Plum sales and labor data.
+          </div>
+        </div>
+        <div className="d-flex gap-2">
+          <Link
+            href="/app/analytics/plum-ingestion-settings"
+            passHref
+            legacyBehavior
+          >
+            <Button as="a" variant="outline-secondary">
+              Back to Ingestion Settings
+            </Button>
+          </Link>
+          <Button
+            variant="outline-primary"
+            onClick={() => void loadMonthlyScrapes()}
+            disabled={loading}
+          >
+            {loading ? (
+              <>
+                <Spinner animation="border" size="sm" className="me-2" />
+                Refreshing...
+              </>
+            ) : (
+              "Refresh"
+            )}
+          </Button>
+        </div>
+      </div>
+
+      {error ? (
+        <Alert variant="danger" className="mb-3">
+          {error}
+        </Alert>
+      ) : null}
+
+      <Card className="custom-card">
+        <Card.Header>
+          <Card.Title className="mb-0">Latest 25 Monthly Scrapes</Card.Title>
+        </Card.Header>
+        <Card.Body>
+          <div className="table-responsive">
+            <Table bordered hover size="sm" className="mb-0">
+              <thead>
+                <tr>
+                  <th>Run ID</th>
+                  <th>Anchor Date</th>
+                  <th>Status</th>
+                  <th>Source</th>
+                  <th>Rows Attempted</th>
+                  <th>Rows Upserted</th>
+                  <th>Rows Failed</th>
+                  <th>Created</th>
+                  <th>Started</th>
+                  <th>Finished</th>
+                  <th>Error</th>
+                  <th>View</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRuns.length === 0 ? (
+                  <tr>
+                    <td colSpan={12} className="text-center text-muted">
+                      {loading
+                        ? "Loading monthly scrapes..."
+                        : "No monthly scrapes yet."}
+                    </td>
+                  </tr>
+                ) : (
+                  visibleRuns.map((run) => (
+                    <tr key={run.id}>
+                      <td>{run.id}</td>
+                      <td>{run.targetBusiDate}</td>
+                      <td>
+                        <Badge bg={runStatusVariant(run.status)}>
+                          {run.status}
+                        </Badge>
+                      </td>
+                      <td>
+                        <Badge bg={sourceVariant(run.sourceUsed)}>
+                          {run.sourceUsed}
+                        </Badge>
+                      </td>
+                      <td>{run.rowsAttempted}</td>
+                      <td>{run.rowsUpserted}</td>
+                      <td>{run.rowsFailed}</td>
+                      <td>{formatTimestamp(run.createdAt)}</td>
+                      <td>{formatTimestamp(run.startedAt)}</td>
+                      <td>{formatTimestamp(run.finishedAt)}</td>
+                      <td>
+                        {run.errorText
+                          ? String(run.errorText).slice(0, 120)
+                          : "-"}
+                      </td>
+                      <td>
+                        <Button
+                          size="sm"
+                          variant="outline-secondary"
+                          onClick={() => setSelectedRun(run)}
+                        >
+                          View more
+                        </Button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </Table>
+          </div>
+        </Card.Body>
+      </Card>
+
+      <Modal
+        show={selectedRun !== null}
+        onHide={() => setSelectedRun(null)}
+        size="xl"
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title>
+            Monthly Scrape Details
+            {selectedRun ? ` #${selectedRun.id}` : ""}
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {selectedRun ? (
+            <>
+              <div className="mb-3">
+                <div className="d-flex flex-wrap gap-2">
+                  <Badge bg={runStatusVariant(selectedRun.status)}>
+                    {selectedRun.status}
+                  </Badge>
+                  <Badge bg={sourceVariant(selectedRun.sourceUsed)}>
+                    {selectedRun.sourceUsed}
+                  </Badge>
+                  <Badge bg="secondary">
+                    anchor {selectedRun.targetBusiDate}
+                  </Badge>
+                  <Badge bg="dark">attempted {selectedRun.rowsAttempted}</Badge>
+                  <Badge bg="success">
+                    upserted {selectedRun.rowsUpserted}
+                  </Badge>
+                  <Badge bg="danger">failed {selectedRun.rowsFailed}</Badge>
+                </div>
+              </div>
+
+              {selectedRun.errorText ? (
+                <Alert variant="danger">{selectedRun.errorText}</Alert>
+              ) : null}
+
+              <h6 className="mb-2">Failed Rows</h6>
+              {selectedFailedRows.length === 0 ? (
+                <div className="text-muted mb-3">No failed rows.</div>
+              ) : (
+                <div className="table-responsive mb-3">
+                  <Table bordered hover size="sm" className="mb-0">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Store ID</th>
+                        <th>Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedFailedRows.map((row, idx) => (
+                        <tr key={`${row.storeKey}-${row.reason}-${idx}`}>
+                          <td>{idx + 1}</td>
+                          <td>{row.storeKey}</td>
+                          <td>{formatFailureReason(row.reason)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </div>
+              )}
+
+              <h6 className="mb-2">Upserted Rows</h6>
+              {selectedUpsertedRows.length === 0 ? (
+                <div className="text-muted">No rows were upserted.</div>
+              ) : (
+                <div className="table-responsive">
+                  <Table bordered hover size="sm" className="mb-0">
+                    <thead>
+                      <tr>
+                        <th>Store ID</th>
+                        <th>Store Key</th>
+                        <th>Business Date</th>
+                        <th>Transactions</th>
+                        <th>Net Sales</th>
+                        <th>Gross Sales</th>
+                        <th>Tax</th>
+                        <th>No Data</th>
+                        <th>Source</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedUpsertedRows.map((row, idx) => (
+                        <tr
+                          key={`${selectedRun.id}-${row.storeId}-${row.businessDate}-${idx}`}
+                        >
+                          <td>{row.storeId}</td>
+                          <td>{row.storeKey}</td>
+                          <td>{row.businessDate}</td>
+                          <td>{row.transCount}</td>
+                          <td>{formatMoney(row.netSales)}</td>
+                          <td>{formatMoney(row.grossSales)}</td>
+                          <td>{formatMoney(row.tax)}</td>
+                          <td>
+                            <Badge bg={row.noData ? "secondary" : "success"}>
+                              {row.noData ? "yes" : "no"}
+                            </Badge>
+                          </td>
+                          <td>
+                            <Badge bg={sourceVariant(row.source)}>
+                              {row.source}
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </div>
+              )}
+            </>
+          ) : null}
+        </Modal.Body>
+      </Modal>
+    </Fragment>
+  );
+}
