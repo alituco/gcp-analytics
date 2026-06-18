@@ -1,12 +1,6 @@
 import { FranchiseeDashboard } from "@/src/features/franchiseeDashboard";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-const FranchiseePage = () => {
-  const { checking } = useRequireAuth();
-  if (checking) return null;
-
-  return <FranchiseeDashboard />;
-};
-
-FranchiseePage.layout = "ContentLayout";
-export default FranchiseePage;
+export default createAuthenticatedPage(FranchiseeDashboard, {
+  displayName: "FranchiseePage",
+});

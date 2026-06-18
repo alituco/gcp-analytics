@@ -1,14 +1,6 @@
-import React from "react";
-
 import { NetSalesDashboard } from "@/src/features/netSales";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-const NetSalesPage = () => {
-  const { checking } = useRequireAuth();
-  if (checking) return null;
-
-  return <NetSalesDashboard />;
-};
-
-NetSalesPage.layout = "ContentLayout";
-export default NetSalesPage;
+export default createAuthenticatedPage(NetSalesDashboard, {
+  displayName: "NetSalesPage",
+});

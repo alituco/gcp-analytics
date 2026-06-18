@@ -1,12 +1,6 @@
 import { CateringDashboard } from "@/src/features/cateringDashboard";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-const CateringPage = () => {
-  const { checking } = useRequireAuth();
-  if (checking) return null;
-
-  return <CateringDashboard />;
-};
-
-CateringPage.layout = "ContentLayout";
-export default CateringPage;
+export default createAuthenticatedPage(CateringDashboard, {
+  displayName: "CateringPage",
+});

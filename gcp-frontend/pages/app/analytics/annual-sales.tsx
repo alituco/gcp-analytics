@@ -1,11 +1,6 @@
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
-import AnnualSalesDashboard from "@/src/features/annualSales/AnnualSalesDashboard";
+import { AnnualSalesDashboard } from "@/src/features/annualSales";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-const AnnualSalesPage = () => {
-  const { checking } = useRequireAuth();
-  if (checking) return null;
-  return <AnnualSalesDashboard />;
-};
-
-AnnualSalesPage.layout = "ContentLayout";
-export default AnnualSalesPage;
+export default createAuthenticatedPage(AnnualSalesDashboard, {
+  displayName: "AnnualSalesPage",
+});

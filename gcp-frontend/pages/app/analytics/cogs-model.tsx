@@ -1,16 +1,10 @@
-import React from "react";
-
 import { CogsModelDashboard } from "@/src/features/cogsModel";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-export default function CogsModelPage() {
-  const { checking } = useRequireAuth({
+export default createAuthenticatedPage(CogsModelDashboard, {
+  auth: {
     requiredCapability: "rusty.plum.admin",
     unauthorizedRedirect: "/app/analytics",
-  });
-  if (checking) return null;
-
-  return <CogsModelDashboard />;
-}
-
-CogsModelPage.layout = "ContentLayout";
+  },
+  displayName: "CogsModelPage",
+});

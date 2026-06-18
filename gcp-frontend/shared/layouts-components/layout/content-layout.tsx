@@ -4,7 +4,7 @@ import MobileBottomNav from "@/shared/layouts-components/mobile-bottom-nav/mobil
 import Sidebar from "@/shared/layouts-components/sidebar/sidebar";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import React from "react";
+import type { ReactNode } from "react";
 import Backtotop from "@/shared/layouts-components/backtotop/backtotop";
 import Loader from "@/shared/layouts-components/loader/loader";
 import store from "@/shared/redux/store";
@@ -18,7 +18,7 @@ const Switcher = dynamic(
   },
 );
 
-const ContentLayout = ({ children }: any) => {
+const ContentLayout = ({ children }: { children: ReactNode }) => {
   return (
     <>
       <Provider store={store}>

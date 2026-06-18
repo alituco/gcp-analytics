@@ -1,3 +1,6 @@
+> Raw schema capture. This may lag behind Neon. For source-sensitive work,
+> query Neon directly or use `docs/DATA_SOURCES.md` as the curated guide.
+
 neondb=> \d 
                           List of relations
  Schema |               Name                |   Type   |    Owner     
@@ -402,4 +405,4 @@ Referenced by:
     TABLE "report_delivery_configs" CONSTRAINT "report_delivery_configs_updated_by_user_id_fkey" FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
     TABLE "report_delivery_runs" CONSTRAINT "report_delivery_runs_requested_by_user_id_fkey" FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE SET NULL
 
-neondb=> 
+neondb=>

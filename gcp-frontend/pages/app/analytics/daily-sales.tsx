@@ -1,12 +1,6 @@
 import { DailySalesDashboard } from "@/src/features/dailySales";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-const DailySalesPage = () => {
-  const { checking } = useRequireAuth();
-  if (checking) return null;
-
-  return <DailySalesDashboard />;
-};
-
-DailySalesPage.layout = "ContentLayout";
-export default DailySalesPage;
+export default createAuthenticatedPage(DailySalesDashboard, {
+  displayName: "DailySalesPage",
+});

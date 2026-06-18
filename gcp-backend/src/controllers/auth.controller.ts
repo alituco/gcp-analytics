@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
+import { env } from "../config/env";
 import {
   findUserByEmail,
   getFranchiseeNameById,
@@ -7,9 +8,6 @@ import {
 } from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
 import { buildRequestAuthContext } from "../services/auth/authorization.service";
-
-const COOKIE_NAME = process.env.COOKIE_NAME || "gcp_auth";
-const JWT_SECRET = process.env.JWT_SECRET || "dev_secret_change_me";
 
 type AuthedRequest = Request & {
   auth?: {
@@ -60,11 +58,10 @@ function buildUserDisplayName(user: {
 }
 
 function cookieOpts() {
-  const secure = process.env.COOKIE_SECURE === "true"; // opt-in when behind HTTPS
   return {
     httpOnly: true,
     sameSite: "lax" as const,
-    secure,
+    secure: env.COOKIE_SECURE,
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   };
 }
@@ -96,11 +93,11 @@ export async function login(req: Request, res: Response) {
 
   const token = jwt.sign(
     { sub: user.id, email: user.email, role: user.role },
-    JWT_SECRET,
+    env.JWT_SECRET,
     { expiresIn: "7d" },
   );
 
-  res.cookie(COOKIE_NAME, token, cookieOpts());
+  res.cookie(env.COOKIE_NAME, token, cookieOpts());
 
   return res.json({
     ok: true,
@@ -145,7 +142,7 @@ export async function me(req: Request, res: Response) {
 export async function logout(_req: Request, res: Response) {
   // Match cookie options so clear works reliably across environments
   const { httpOnly, sameSite, secure } = cookieOpts();
-  res.clearCookie(COOKIE_NAME, { httpOnly, sameSite, secure });
+  res.clearCookie(env.COOKIE_NAME, { httpOnly, sameSite, secure });
   return res.json({ ok: true });
 }
 

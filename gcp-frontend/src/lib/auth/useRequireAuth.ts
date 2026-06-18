@@ -22,7 +22,7 @@ export type AuthUser = {
   capabilities: string[];
 };
 
-type UseRequireAuthOptions = {
+export type UseRequireAuthOptions = {
   redirectIfNoBrand?: boolean;
   requiredCapability?: string;
   requiredBrand?: string;
