@@ -53,7 +53,8 @@ jobs:
 
   deploy:
     needs: build-and-push
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, prod-vps]
+
     steps:
       - uses: actions/checkout@v4
 
@@ -68,31 +69,31 @@ jobs:
           ls -la plum_scraping/deploy/install_rusty_plum_host.sh
           ls -la plum_scraping/deploy/rusty-plum-host.service
 
-      - name: Sync Plum host-service files to VPS
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          source: "plum_scraping/requirements.txt,plum_scraping/scripts/plumpos_get_session_chrome.py,plum_scraping/scripts/fetch_daily_sales.py,plum_scraping/scripts/fetch_daily_labor.py,plum_scraping/scripts/rusty_plum_host_service.py,plum_scraping/data/plum_store_mapping.json,plum_scraping/deploy/install_rusty_plum_host.sh,plum_scraping/deploy/rusty-plum-host.service"
-          target: /opt/gcp-analytics
-          overwrite: true
+      - name: Sync Plum host-service files locally
+        run: |
+          mkdir -p /opt/gcp-analytics/plum_scraping/scripts
+          mkdir -p /opt/gcp-analytics/plum_scraping/data
+          mkdir -p /opt/gcp-analytics/plum_scraping/deploy
 
-      - name: Deploy on VPS via SSH
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          script: |
-            set -e
-            cd /opt/gcp-analytics
+          cp plum_scraping/requirements.txt /opt/gcp-analytics/plum_scraping/requirements.txt
+          cp plum_scraping/scripts/plumpos_get_session_chrome.py /opt/gcp-analytics/plum_scraping/scripts/
+          cp plum_scraping/scripts/fetch_daily_sales.py /opt/gcp-analytics/plum_scraping/scripts/
+          cp plum_scraping/scripts/fetch_daily_labor.py /opt/gcp-analytics/plum_scraping/scripts/
+          cp plum_scraping/scripts/rusty_plum_host_service.py /opt/gcp-analytics/plum_scraping/scripts/
+          cp plum_scraping/data/plum_store_mapping.json /opt/gcp-analytics/plum_scraping/data/
+          cp plum_scraping/deploy/install_rusty_plum_host.sh /opt/gcp-analytics/plum_scraping/deploy/
+          cp plum_scraping/deploy/rusty-plum-host.service /opt/gcp-analytics/plum_scraping/deploy/
 
-            echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u ${{ github.repository_owner }} --password-stdin
+      - name: Deploy on VPS
+        run: |
+          set -e
+          cd /opt/gcp-analytics
 
-            docker compose pull
-            docker compose up -d --remove-orphans
+          echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u ${{ github.repository_owner }} --password-stdin
 
-            bash /opt/gcp-analytics/plum_scraping/deploy/install_rusty_plum_host.sh /opt/gcp-analytics
+          docker compose pull
+          docker compose up -d --remove-orphans
 
-            docker image prune -f
+          sudo -n bash /opt/gcp-analytics/plum_scraping/deploy/install_rusty_plum_host.sh /opt/gcp-analytics
+
+          docker image prune -f
