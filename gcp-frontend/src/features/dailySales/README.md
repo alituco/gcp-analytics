@@ -21,6 +21,15 @@
 
 - Rusty Key Metrics, Purchase Activity, Time Horizon Comparison, and the
   leaderboard use the scraper-populated `public.plum_daily_store_sales` table.
+- Rusty Total System Sales follows the emailed report: current sales use the
+  active report checklist, while LY variance includes every authorized store
+  with valid Plum data in the corresponding historical period. Comp Sales
+  remains scoped to comp-eligible checklist stores.
+- Access-limited franchisee users see Average Momos Rating in place of Total
+  System Sales. Admin users see that replacement after selecting a franchisee
+  or store. The rating is weighted by review count for the selected scope.
+- Average Check uses only the selected franchisee/store's Plum net sales and
+  transaction counts for both current and LY periods.
 - Other Rusty breakdowns that need check-, hour-, or channel-level detail use
   the serving-layer tables. Dunn dashboard data continues to use its serving
   layer.

@@ -23,6 +23,11 @@ It was checked against the live Neon schema on 2026-06-18.
 come from `public.stores.store_key`, usually normalized by stripping leading
 zeroes.
 
+Rusty Total System Sales follows the emailed report convention: current sales
+use today's active report checklist, while the LY baseline includes every store
+with a valid, non-`no_data` Plum sales row in the applicable historical period.
+Page queries remain bounded by the user's authorized store universe.
+
 Example:
 
 ```sql

@@ -19,6 +19,8 @@ const formatValue = (value: number, format: KPIMetric["format"]): string => {
       return value >= 1000
         ? `${(value / 1000).toFixed(1)}K`
         : value.toLocaleString();
+    case "rating":
+      return `${value.toFixed(2)} / 5`;
     default:
       return value.toString();
   }
@@ -43,16 +45,24 @@ export default function KPICard({ metric }: KPICardProps) {
             </h3>
 
             {/* vs. LY */}
-            <div
-              className={`kpi-card__trend-row kpi-card__trend-row--primary ${changeToneClass}`}
-            >
-              <i className={`${changeIcon} kpi-card__trend-icon`}></i>
-              <span className="kpi-card__trend-value">
-                {isPositive ? "+" : ""}
-                {metric.changePercent.toFixed(1)}%
-              </span>
-              <span className="kpi-card__trend-meta">vs LY</span>
-            </div>
+            {metric.hideComparison ? (
+              <div className="kpi-card__trend-row kpi-card__trend-row--primary text-muted">
+                <span className="kpi-card__trend-meta">
+                  {metric.supportingText ?? "Current Momos period"}
+                </span>
+              </div>
+            ) : (
+              <div
+                className={`kpi-card__trend-row kpi-card__trend-row--primary ${changeToneClass}`}
+              >
+                <i className={`${changeIcon} kpi-card__trend-icon`}></i>
+                <span className="kpi-card__trend-value">
+                  {isPositive ? "+" : ""}
+                  {metric.changePercent.toFixed(1)}%
+                </span>
+                <span className="kpi-card__trend-meta">vs LY</span>
+              </div>
+            )}
           </div>
 
           {/* Right side - Circular Progress (only for Sales and Traffic) */}

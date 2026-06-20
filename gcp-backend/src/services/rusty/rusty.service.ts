@@ -396,6 +396,10 @@ export interface DashboardOpts {
   asOf: string;
   /** Store numeric IDs to filter; empty = all stores */
   storeIds?: number[];
+  /** Full authorized historical universe for Total System Sales LY. */
+  systemLyStoreIds?: number[];
+  /** Replace Total System Sales with the selected scope's Momos rating. */
+  showMomosRating?: boolean;
   /** Time range code for KPIs (1D, 1W, 1M, 3M) */
   kpiRange?: string;
   /** Time range code for the trend chart (1D, 1W, 1M, 3M, YTD, 1Y) */
@@ -410,6 +414,8 @@ export async function getRustyDashboard(
   const {
     asOf,
     storeIds,
+    systemLyStoreIds,
+    showMomosRating = false,
     kpiRange = "1D",
     chartRange = "1M",
     leaderboardRange = "1M",
@@ -428,7 +434,14 @@ export async function getRustyDashboard(
     salesChannels,
     quartiles,
   ] = await Promise.all([
-    fetchKpis(asOf, kpiRange, storeIds, compStoreIds),
+    fetchKpis(
+      asOf,
+      kpiRange,
+      storeIds,
+      compStoreIds,
+      systemLyStoreIds,
+      showMomosRating,
+    ),
     fetchDailyTrend(asOf, chartRange, storeIds),
     fetchTimeHorizons(asOf, storeIds),
     fetchLeaderboard(asOf, leaderboardRange, storeIds, compOnlyStoreIds),
@@ -455,8 +468,17 @@ export async function getRustyKpis(
   asOf: string,
   range: string,
   storeIds?: number[],
+  systemLyStoreIds?: number[],
+  showMomosRating = false,
 ): Promise<KpiResponse[]> {
-  return fetchKpis(asOf, range, storeIds);
+  return fetchKpis(
+    asOf,
+    range,
+    storeIds,
+    undefined,
+    systemLyStoreIds,
+    showMomosRating,
+  );
 }
 
 export async function getRustyDailyTrend(
@@ -2496,6 +2518,8 @@ async function fetchKpis(
   range: string,
   storeIds?: number[],
   resolvedCompStoreIds?: number[],
+  systemLyStoreIds?: number[],
+  showMomosRating = false,
 ): Promise<KpiResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
 
@@ -2505,25 +2529,32 @@ async function fetchKpis(
   const compStoreIds =
     resolvedCompStoreIds ?? (await resolveCompScopedStoreIds(storeIds));
 
-  const [cur, ly, compCur, compLy] = await Promise.all([
+  const [cur, ly, systemLy, compCur, compLy, momosRatings] = await Promise.all([
     queryPlumPeriodAgg(startDate, endDate, storeIds),
     queryPlumPeriodAgg(lyStart, lyEnd, storeIds),
+    queryPlumPeriodAgg(lyStart, lyEnd, systemLyStoreIds ?? storeIds),
     compStoreIds.length > 0
       ? queryPlumStorePeriodAgg(startDate, endDate, compStoreIds)
       : Promise.resolve(null),
     compStoreIds.length > 0
       ? queryPlumStorePeriodAgg(lyStart, lyEnd, compStoreIds)
       : Promise.resolve(null),
+    showMomosRating ? getMomosRatingsMap() : Promise.resolve(null),
   ]);
 
   const netSales = c2d(num(cur.net_sales_cents as string | number | null));
-  const lyNetSales = c2d(num(ly.net_sales_cents as string | number | null));
+  const lyNetSales = c2d(
+    num(systemLy.net_sales_cents as string | number | null),
+  );
+  const selectedLyNetSales = c2d(
+    num(ly.net_sales_cents as string | number | null),
+  );
   const traffic = num(cur.check_count as string | number | null);
   const lyTraffic = num(ly.check_count as string | number | null);
   const checkCount = num(cur.check_count as string | number | null);
   const lyCheckCount = num(ly.check_count as string | number | null);
   const avgCheck = checkCount > 0 ? netSales / checkCount : 0;
-  const lyAvgCheck = lyCheckCount > 0 ? lyNetSales / lyCheckCount : 0;
+  const lyAvgCheck = lyCheckCount > 0 ? selectedLyNetSales / lyCheckCount : 0;
 
   const compCurrentByStore = new Map<number, number>();
   for (const row of compCur ?? []) {
@@ -2553,14 +2584,60 @@ async function fetchKpis(
   const compNetSales = c2d(compCurrentCents);
   const compLyNetSales = c2d(compLyCents);
   const compSalesPct = pctChange(compNetSales, compLyNetSales);
+  const systemSalesKpi: KpiResponse = {
+    label: "Total System Sales",
+    value: netSales,
+    previousValue: lyNetSales,
+    changePercent: pctChange(netSales, lyNetSales),
+    format: "currency",
+  };
+
+  let primaryKpi = systemSalesKpi;
+  if (showMomosRating && momosRatings) {
+    const scopedIds = storeIdsParam(storeIds) ?? [...momosRatings.keys()];
+    const scopedRatings = scopedIds
+      .map((storeId) => momosRatings.get(storeId))
+      .filter((rating) => rating && rating.rating > 0);
+    const totalReviews = scopedRatings.reduce(
+      (sum, rating) => sum + Math.max(0, rating?.reviewCount ?? 0),
+      0,
+    );
+    const weightedRating =
+      totalReviews > 0
+        ? scopedRatings.reduce(
+            (sum, rating) =>
+              sum +
+              (rating?.rating ?? 0) * Math.max(0, rating?.reviewCount ?? 0),
+            0,
+          ) / totalReviews
+        : scopedRatings.length > 0
+          ? scopedRatings.reduce(
+              (sum, rating) => sum + (rating?.rating ?? 0),
+              0,
+            ) / scopedRatings.length
+          : 0;
+    const firstRating = scopedRatings[0];
+    const periodLabel =
+      firstRating?.periodStart && firstRating?.periodEnd
+        ? `${firstRating.periodStart}–${firstRating.periodEnd}`
+        : "Last 30 days";
+
+    primaryKpi = {
+      label: "Average Momos Rating",
+      value: round2(weightedRating),
+      previousValue: 0,
+      changePercent: 0,
+      format: "rating",
+      supportingText:
+        totalReviews > 0
+          ? `${totalReviews.toLocaleString("en-US")} reviews · ${periodLabel}`
+          : `No reviews · ${periodLabel}`,
+      hideComparison: true,
+    };
+  }
+
   return [
-    {
-      label: "Total System Sales",
-      value: netSales,
-      previousValue: lyNetSales,
-      changePercent: pctChange(netSales, lyNetSales),
-      format: "currency",
-    },
+    primaryKpi,
     {
       label: "Total Checks",
       value: traffic,

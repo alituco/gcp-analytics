@@ -10,7 +10,9 @@ export interface KPIMetric {
   previousValue: number;
   changePercent: number;
   budgetPercent?: number;
-  format: "currency" | "number" | "percent";
+  format: "currency" | "number" | "percent" | "rating";
+  supportingText?: string;
+  hideComparison?: boolean;
 }
 
 export interface DailyDataPoint {

@@ -43,7 +43,9 @@ export interface KpiResponse {
   value: number;
   previousValue: number;
   changePercent: number;
-  format: "currency" | "number" | "percent";
+  format: "currency" | "number" | "percent" | "rating";
+  supportingText?: string;
+  hideComparison?: boolean;
 }
 
 /** Mirrors frontend DailyDataPoint */
