@@ -1,8 +1,9 @@
 /**
  * Rusty Taco service layer.
  *
- * Reads from Postgres serving-layer tables and returns the same dashboard
- * response shape the frontend currently expects.
+ * Reads Rusty sales totals from the scraper-populated Plum table and richer
+ * breakdowns from Postgres serving-layer tables, returning the response shape
+ * the frontend expects.
  */
 import { pool } from "../../config/db";
 import { getCachedDailyTotals } from "../athena/dailyTrendCache";
@@ -182,28 +183,6 @@ WHERE d.brand_key = $1
   `.trim();
 }
 
-function dailyAggSql() {
-  return `
-SELECT
-  d.business_date::text                AS busi_date,
-  COALESCE(SUM(d.net_sales_cents), 0)  AS net_sales_cents,
-  COALESCE(SUM(d.check_count), 0)      AS check_count
-FROM serving.fact_store_day d
-JOIN public.stores s ON s.id = d.store_id
-WHERE d.brand_key = $1
-  AND d.business_date BETWEEN $2::date AND $3::date
-  AND (
-    $4::int[] IS NULL
-    OR (
-      s.store_key ~ '^[0-9]+$'
-      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
-    )
-  )
-GROUP BY d.business_date
-ORDER BY d.business_date ASC
-  `.trim();
-}
-
 function storePeriodAggSql() {
   return `
 SELECT
@@ -217,6 +196,79 @@ FROM serving.fact_store_day d
 JOIN public.stores s ON s.id = d.store_id
 WHERE d.brand_key = $1
   AND d.business_date BETWEEN $2::date AND $3::date
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY 1, 2
+ORDER BY net_sales_cents DESC
+  `.trim();
+}
+
+// The scraper writes dollar-denominated totals to plum_daily_store_sales.
+// These dashboard-specific queries convert sales back to the service's
+// existing cents-shaped aggregate contract so the response mapping remains
+// consistent with the Dunn and serving-layer paths.
+function plumPeriodAggSql() {
+  return `
+SELECT
+  COALESCE(SUM(d.trans_count), 0)       AS check_count,
+  COALESCE(SUM(d.net_sales) * 100, 0)  AS net_sales_cents
+FROM public.plum_daily_store_sales d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND COALESCE(d.no_data, false) = false
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+  `.trim();
+}
+
+function plumDailyAggSql() {
+  return `
+SELECT
+  d.business_date::text               AS busi_date,
+  COALESCE(SUM(d.net_sales) * 100, 0) AS net_sales_cents,
+  COALESCE(SUM(d.trans_count), 0)      AS check_count
+FROM public.plum_daily_store_sales d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND COALESCE(d.no_data, false) = false
+  AND (
+    $4::int[] IS NULL
+    OR (
+      s.store_key ~ '^[0-9]+$'
+      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+    )
+  )
+GROUP BY d.business_date
+ORDER BY d.business_date ASC
+  `.trim();
+}
+
+function plumStorePeriodAggSql() {
+  return `
+SELECT
+  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id,
+  COALESCE(
+    NULLIF(s.display_name, ''),
+    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
+  ) AS store_name,
+  COALESCE(SUM(d.net_sales) * 100, 0) AS net_sales_cents
+FROM public.plum_daily_store_sales d
+JOIN public.stores s ON s.id = d.store_id
+WHERE d.brand_key = $1
+  AND d.business_date BETWEEN $2::date AND $3::date
+  AND COALESCE(d.no_data, false) = false
   AND (
     $4::int[] IS NULL
     OR (
@@ -267,12 +319,12 @@ async function queryPeriodAgg(
   return rows[0] ?? {};
 }
 
-async function queryDailyAgg(
+async function queryStorePeriodAgg(
   startDate: string,
   endDate: string,
   storeIds?: number[],
 ) {
-  const { rows } = await pool.query(dailyAggSql(), [
+  const { rows } = await pool.query(storePeriodAggSql(), [
     BRAND_KEY,
     startDate,
     endDate,
@@ -281,12 +333,40 @@ async function queryDailyAgg(
   return rows as Array<Record<string, string | number | null>>;
 }
 
-async function queryStorePeriodAgg(
+async function queryPlumPeriodAgg(
   startDate: string,
   endDate: string,
   storeIds?: number[],
 ) {
-  const { rows } = await pool.query(storePeriodAggSql(), [
+  const { rows } = await pool.query(plumPeriodAggSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return rows[0] ?? {};
+}
+
+async function queryPlumDailyAgg(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+) {
+  const { rows } = await pool.query(plumDailyAggSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return rows as Array<Record<string, string | number | null>>;
+}
+
+async function queryPlumStorePeriodAgg(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+) {
+  const { rows } = await pool.query(plumStorePeriodAggSql(), [
     BRAND_KEY,
     startDate,
     endDate,
@@ -2426,13 +2506,13 @@ async function fetchKpis(
     resolvedCompStoreIds ?? (await resolveCompScopedStoreIds(storeIds));
 
   const [cur, ly, compCur, compLy] = await Promise.all([
-    queryPeriodAgg(startDate, endDate, storeIds),
-    queryPeriodAgg(lyStart, lyEnd, storeIds),
+    queryPlumPeriodAgg(startDate, endDate, storeIds),
+    queryPlumPeriodAgg(lyStart, lyEnd, storeIds),
     compStoreIds.length > 0
-      ? queryStorePeriodAgg(startDate, endDate, compStoreIds)
+      ? queryPlumStorePeriodAgg(startDate, endDate, compStoreIds)
       : Promise.resolve(null),
     compStoreIds.length > 0
-      ? queryStorePeriodAgg(lyStart, lyEnd, compStoreIds)
+      ? queryPlumStorePeriodAgg(lyStart, lyEnd, compStoreIds)
       : Promise.resolve(null),
   ]);
 
@@ -2513,13 +2593,13 @@ async function fetchDailyTrend(
   storeIds?: number[],
 ): Promise<DailyDataPointResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
-  const prefix = `rusty:${[...(storeIds ?? [])].sort((a, b) => a - b).join(",")}`;
+  const prefix = `rusty-plum:${[...(storeIds ?? [])].sort((a, b) => a - b).join(",")}`;
   const rows = await getCachedDailyTotals({
     prefix,
     startDate,
     endDate,
     fetchRange: async (s, e) => {
-      const res = await queryDailyAgg(s, e, storeIds);
+      const res = await queryPlumDailyAgg(s, e, storeIds);
       return res.map((r) => ({
         busi_date: (r.busi_date as string | null) ?? "",
         net_sales_cents: num(r.net_sales_cents as string | number | null),
@@ -2569,8 +2649,8 @@ async function fetchTimeHorizons(
   const results = await Promise.all(
     horizons.map(async (h) => {
       const [cur, ly] = await Promise.all([
-        queryPeriodAgg(h.startDate, h.endDate, storeIds),
-        queryPeriodAgg(h.lyStartDate, h.lyEndDate, storeIds),
+        queryPlumPeriodAgg(h.startDate, h.endDate, storeIds),
+        queryPlumPeriodAgg(h.lyStartDate, h.lyEndDate, storeIds),
       ]);
 
       const sales = c2d(num(cur.net_sales_cents as string | number | null));
@@ -2614,8 +2694,8 @@ async function fetchLeaderboard(
   const lyEnd = shiftWeeks(endDate, -52);
 
   const [curRows, lyRows, momosRatings] = await Promise.all([
-    queryStorePeriodAgg(startDate, endDate, storeIds),
-    queryStorePeriodAgg(lyStart, lyEnd, storeIds),
+    queryPlumStorePeriodAgg(startDate, endDate, storeIds),
+    queryPlumStorePeriodAgg(lyStart, lyEnd, storeIds),
     getMomosRatingsMap(),
   ]);
 
