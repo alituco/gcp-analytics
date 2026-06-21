@@ -30,6 +30,14 @@
   or store. The rating is weighted by review count for the selected scope.
 - Average Check uses only the selected franchisee/store's Plum net sales and
   transaction counts for both current and LY periods.
+- Total Checks follows the emailed traffic report's Comp Summary: corporate
+  plus comp-eligible checklist stores for both current and LY, including the
+  report's serving-layer fallback when Plum reports zero transactions.
+- In a franchisee/store/tag-scoped view, Total Checks and Comp Sales instead
+  use exactly the selected or tag-filtered stores for both current and LY. The
+  system-level comp rules apply only to the unfiltered system view; the scoped
+  sales card is labeled Selected Sales to avoid implying a comp-only
+  population.
 - Other Rusty breakdowns that need check-, hour-, or channel-level detail use
   the serving-layer tables. Dunn dashboard data continues to use its serving
   layer.

@@ -572,7 +572,9 @@ export default function DailySalesDashboard() {
               range: kpiTimeRange,
               storeIds: selectedStoreIds,
               showMomosRating:
-                Boolean(selectedFranchiseeId) || selectedStores.length > 0,
+                Boolean(selectedFranchiseeId) ||
+                Boolean(selectedTag) ||
+                selectedStores.length > 0,
             });
         if (!cancelled) setLiveKpis(resp.kpis);
       } catch (err: any) {
@@ -590,6 +592,7 @@ export default function DailySalesDashboard() {
     kpiTimeRange,
     selectedStoreIds,
     selectedFranchiseeId,
+    selectedTag,
     selectedStores.length,
     loadingStores,
     isDunn,

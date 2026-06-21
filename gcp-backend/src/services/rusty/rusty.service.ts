@@ -281,6 +281,109 @@ ORDER BY net_sales_cents DESC
   `.trim();
 }
 
+function plumKpiAggSql() {
+  return `
+WITH base AS (
+  SELECT
+    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int AS store_id_num,
+    d.business_date,
+    d.net_sales,
+    d.trans_count,
+    CASE
+      WHEN d.trans_count = 0 THEN COALESCE(f.check_count, 0)
+      ELSE d.trans_count
+    END AS report_check_count
+  FROM public.plum_daily_store_sales d
+  JOIN public.stores s ON s.id = d.store_id
+  LEFT JOIN serving.fact_store_day f
+    ON f.brand_key = d.brand_key
+   AND f.store_id = d.store_id
+   AND f.business_date = d.business_date
+  WHERE d.brand_key = $1
+    AND (
+      d.business_date BETWEEN $2::date AND $3::date
+      OR d.business_date BETWEEN $4::date AND $5::date
+    )
+    AND COALESCE(d.no_data, false) = false
+    AND s.store_key ~ '^[0-9]+$'
+),
+open_comp AS (
+  SELECT DISTINCT store_id_num
+  FROM base
+  WHERE business_date BETWEEN $2::date AND $3::date
+    AND $8::int[] IS NOT NULL
+    AND store_id_num = ANY($8::int[])
+)
+SELECT
+  COALESCE(
+    SUM(net_sales) FILTER (
+      WHERE business_date BETWEEN $2::date AND $3::date
+        AND ($6::int[] IS NULL OR store_id_num = ANY($6::int[]))
+    ) * 100,
+    0
+  ) AS cur_net_sales_cents,
+  COALESCE(
+    SUM(trans_count) FILTER (
+      WHERE business_date BETWEEN $2::date AND $3::date
+        AND ($6::int[] IS NULL OR store_id_num = ANY($6::int[]))
+    ),
+    0
+  ) AS cur_check_count,
+  COALESCE(
+    SUM(net_sales) FILTER (
+      WHERE business_date BETWEEN $4::date AND $5::date
+        AND ($6::int[] IS NULL OR store_id_num = ANY($6::int[]))
+    ) * 100,
+    0
+  ) AS selected_ly_net_sales_cents,
+  COALESCE(
+    SUM(trans_count) FILTER (
+      WHERE business_date BETWEEN $4::date AND $5::date
+        AND ($6::int[] IS NULL OR store_id_num = ANY($6::int[]))
+    ),
+    0
+  ) AS selected_ly_check_count,
+  COALESCE(
+    SUM(net_sales) FILTER (
+      WHERE business_date BETWEEN $4::date AND $5::date
+        AND ($7::int[] IS NULL OR store_id_num = ANY($7::int[]))
+    ) * 100,
+    0
+  ) AS system_ly_net_sales_cents,
+  COALESCE(
+    SUM(net_sales) FILTER (
+      WHERE business_date BETWEEN $2::date AND $3::date
+        AND store_id_num IN (SELECT store_id_num FROM open_comp)
+    ) * 100,
+    0
+  ) AS comp_cur_net_sales_cents,
+  COALESCE(
+    SUM(net_sales) FILTER (
+      WHERE business_date BETWEEN $4::date AND $5::date
+        AND store_id_num IN (SELECT store_id_num FROM open_comp)
+    ) * 100,
+    0
+  ) AS comp_ly_net_sales_cents,
+  COALESCE(
+    SUM(report_check_count) FILTER (
+      WHERE business_date BETWEEN $2::date AND $3::date
+        AND $8::int[] IS NOT NULL
+        AND store_id_num = ANY($8::int[])
+    ),
+    0
+  ) AS comp_cur_check_count,
+  COALESCE(
+    SUM(report_check_count) FILTER (
+      WHERE business_date BETWEEN $4::date AND $5::date
+        AND $8::int[] IS NOT NULL
+        AND store_id_num = ANY($8::int[])
+    ),
+    0
+  ) AS comp_ly_check_count
+FROM base
+  `.trim();
+}
+
 function channelAggSql() {
   return `
 SELECT
@@ -373,6 +476,28 @@ async function queryPlumStorePeriodAgg(
     storeIdsParam(storeIds),
   ]);
   return rows as Array<Record<string, string | number | null>>;
+}
+
+async function queryPlumKpiAgg(input: {
+  startDate: string;
+  endDate: string;
+  lyStartDate: string;
+  lyEndDate: string;
+  storeIds?: number[];
+  systemLyStoreIds?: number[];
+  compStoreIds: number[];
+}) {
+  const { rows } = await pool.query(plumKpiAggSql(), [
+    BRAND_KEY,
+    input.startDate,
+    input.endDate,
+    input.lyStartDate,
+    input.lyEndDate,
+    storeIdsParam(input.storeIds),
+    storeIdsParam(input.systemLyStoreIds ?? input.storeIds),
+    storeIdsParam(input.compStoreIds),
+  ]);
+  return rows[0] ?? {};
 }
 
 async function queryChannelAgg(
@@ -2529,61 +2654,52 @@ async function fetchKpis(
   const compStoreIds =
     resolvedCompStoreIds ?? (await resolveCompScopedStoreIds(storeIds));
 
-  const [cur, ly, systemLy, compCur, compLy, momosRatings] = await Promise.all([
-    queryPlumPeriodAgg(startDate, endDate, storeIds),
-    queryPlumPeriodAgg(lyStart, lyEnd, storeIds),
-    queryPlumPeriodAgg(lyStart, lyEnd, systemLyStoreIds ?? storeIds),
-    compStoreIds.length > 0
-      ? queryPlumStorePeriodAgg(startDate, endDate, compStoreIds)
-      : Promise.resolve(null),
-    compStoreIds.length > 0
-      ? queryPlumStorePeriodAgg(lyStart, lyEnd, compStoreIds)
-      : Promise.resolve(null),
+  const [aggregates, momosRatings] = await Promise.all([
+    queryPlumKpiAgg({
+      startDate,
+      endDate,
+      lyStartDate: lyStart,
+      lyEndDate: lyEnd,
+      storeIds,
+      systemLyStoreIds,
+      compStoreIds,
+    }),
     showMomosRating ? getMomosRatingsMap() : Promise.resolve(null),
   ]);
 
-  const netSales = c2d(num(cur.net_sales_cents as string | number | null));
+  const netSales = c2d(
+    num(aggregates.cur_net_sales_cents as string | number | null),
+  );
   const lyNetSales = c2d(
-    num(systemLy.net_sales_cents as string | number | null),
+    num(aggregates.system_ly_net_sales_cents as string | number | null),
   );
   const selectedLyNetSales = c2d(
-    num(ly.net_sales_cents as string | number | null),
+    num(aggregates.selected_ly_net_sales_cents as string | number | null),
   );
-  const traffic = num(cur.check_count as string | number | null);
-  const lyTraffic = num(ly.check_count as string | number | null);
-  const checkCount = num(cur.check_count as string | number | null);
-  const lyCheckCount = num(ly.check_count as string | number | null);
+  const checkCount = num(aggregates.cur_check_count as string | number | null);
+  const lyCheckCount = num(
+    aggregates.selected_ly_check_count as string | number | null,
+  );
+  const traffic = showMomosRating
+    ? checkCount
+    : num(aggregates.comp_cur_check_count as string | number | null);
+  const lyTraffic = showMomosRating
+    ? lyCheckCount
+    : num(aggregates.comp_ly_check_count as string | number | null);
   const avgCheck = checkCount > 0 ? netSales / checkCount : 0;
   const lyAvgCheck = lyCheckCount > 0 ? selectedLyNetSales / lyCheckCount : 0;
 
-  const compCurrentByStore = new Map<number, number>();
-  for (const row of compCur ?? []) {
-    const sid = normalizeStoreIdNum(row.store_id as string | null);
-    if (!sid) continue;
-    compCurrentByStore.set(
-      sid,
-      num(row.net_sales_cents as string | number | null),
-    );
-  }
-  const compLyByStore = new Map<number, number>();
-  for (const row of compLy ?? []) {
-    const sid = normalizeStoreIdNum(row.store_id as string | null);
-    if (!sid) continue;
-    compLyByStore.set(sid, num(row.net_sales_cents as string | number | null));
-  }
-  // "Open" follows report semantics: stores present in current-period rows.
-  const openCompStoreIds = [...compCurrentByStore.keys()];
-  const compCurrentCents = openCompStoreIds.reduce(
-    (sum, sid) => sum + (compCurrentByStore.get(sid) ?? 0),
-    0,
+  const compNetSales = c2d(
+    num(aggregates.comp_cur_net_sales_cents as string | number | null),
   );
-  const compLyCents = openCompStoreIds.reduce(
-    (sum, sid) => sum + (compLyByStore.get(sid) ?? 0),
-    0,
+  const compLyNetSales = c2d(
+    num(aggregates.comp_ly_net_sales_cents as string | number | null),
   );
-  const compNetSales = c2d(compCurrentCents);
-  const compLyNetSales = c2d(compLyCents);
-  const compSalesPct = pctChange(compNetSales, compLyNetSales);
+  const displayedCompSales = showMomosRating ? netSales : compNetSales;
+  const displayedCompLySales = showMomosRating
+    ? selectedLyNetSales
+    : compLyNetSales;
+  const compSalesPct = pctChange(displayedCompSales, displayedCompLySales);
   const systemSalesKpi: KpiResponse = {
     label: "Total System Sales",
     value: netSales,
@@ -2639,7 +2755,7 @@ async function fetchKpis(
   return [
     primaryKpi,
     {
-      label: "Total Checks",
+      label: showMomosRating ? "Total Checks" : "Total Checks (Comp)",
       value: traffic,
       previousValue: lyTraffic,
       changePercent: pctChange(traffic, lyTraffic),
@@ -2653,9 +2769,9 @@ async function fetchKpis(
       format: "currency",
     },
     {
-      label: "Comp Sales",
-      value: Math.round(compNetSales * 100) / 100,
-      previousValue: Math.round(compLyNetSales * 100) / 100,
+      label: showMomosRating ? "Selected Sales" : "Comp Sales",
+      value: Math.round(displayedCompSales * 100) / 100,
+      previousValue: Math.round(displayedCompLySales * 100) / 100,
       changePercent: compSalesPct,
       format: "currency",
     },
