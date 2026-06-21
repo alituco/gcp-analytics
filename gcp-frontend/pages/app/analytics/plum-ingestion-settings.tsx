@@ -1,17 +1,11 @@
-import React from "react";
-
 import { PlumIngestionSettingsDashboard } from "@/src/features/plumIngestionSettings";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-export default function PlumIngestionSettingsPage() {
-  const { checking } = useRequireAuth({
+export default createAuthenticatedPage(PlumIngestionSettingsDashboard, {
+  auth: {
     requiredCapability: "rusty.plum.admin",
     requiredBrand: "rusty_taco",
     unauthorizedRedirect: "/app/analytics",
-  });
-  if (checking) return null;
-
-  return <PlumIngestionSettingsDashboard />;
-}
-
-PlumIngestionSettingsPage.layout = "ContentLayout";
+  },
+  displayName: "PlumIngestionSettingsPage",
+});

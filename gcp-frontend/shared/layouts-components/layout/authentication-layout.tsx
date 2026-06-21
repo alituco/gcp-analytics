@@ -1,10 +1,10 @@
 import store from "@/shared/redux/store";
-import React, { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { HelmetProvider } from "react-helmet-async";
 import { Provider } from "react-redux";
 import Switcher from "../switcher/switcher";
 
-const Authenticationlayout = ({ children }: any) => {
+const Authenticationlayout = ({ children }: { children: ReactNode }) => {
   return (
     <Fragment>
       <Provider store={store}>

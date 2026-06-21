@@ -1,13 +1,6 @@
-import React from "react";
-
 import { CogsItemPricingDashboard } from "@/src/features/cogsItemPricing";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-export default function CogsItemsPage() {
-  const { checking } = useRequireAuth();
-  if (checking) return null;
-
-  return <CogsItemPricingDashboard />;
-}
-
-CogsItemsPage.layout = "ContentLayout";
+export default createAuthenticatedPage(CogsItemPricingDashboard, {
+  displayName: "CogsItemsPage",
+});

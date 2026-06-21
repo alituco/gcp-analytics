@@ -1,8 +1,11 @@
 import "../styles/globals.scss";
 import ContentLayout from "@/shared/layouts-components/layout/content-layout";
 import Authenticationlayout from "@/shared/layouts-components/layout/authentication-layout";
+import type { AppPageComponent } from "@/src/lib/pages/createAuthenticatedPage";
+import type { AppProps } from "next/app";
 import Head from "next/head";
 import { Poppins } from "next/font/google";
+import type { ComponentType, ReactNode } from "react";
 
 const appFont = Poppins({
   subsets: ["latin"],
@@ -11,14 +14,24 @@ const appFont = Poppins({
   fallback: ["Segoe UI", "Helvetica Neue", "Arial", "sans-serif"],
 });
 
-const layouts: any = {
-  ContentLayout: ContentLayout,
-  Authenticationlayout: Authenticationlayout,
+const layouts: Record<
+  NonNullable<AppPageComponent["layout"]>,
+  ComponentType<{ children: ReactNode }>
+> = {
+  ContentLayout,
+  Authenticationlayout,
 };
-function MyApp({ Component, pageProps }: any) {
-  const Layout =
-    layouts[Component.layout] ||
-    ((pageProps: any) => <Component>{pageProps}</Component>);
+
+type AppPropsWithLayout = AppProps & {
+  Component: AppProps["Component"] & AppPageComponent;
+};
+
+function PlainLayout({ children }: { children: ReactNode }) {
+  return <>{children}</>;
+}
+
+function MyApp({ Component, pageProps }: AppPropsWithLayout) {
+  const Layout = Component.layout ? layouts[Component.layout] : PlainLayout;
 
   return (
     <>

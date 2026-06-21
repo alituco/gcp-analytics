@@ -5,9 +5,15 @@ import {
 } from "../controllers/storeSiteProfiles.controller";
 import { requireAuth } from "../middleware/requireAuth";
 
-const router = Router();
+export const storeSiteProfilesRoutes = Router();
 
-router.get("/store-site-profiles", requireAuth, getStoreSiteProfiles);
-router.put("/store-site-profiles/:storeId", requireAuth, putStoreSiteProfile);
-
-export default router;
+storeSiteProfilesRoutes.get(
+  "/store-site-profiles",
+  requireAuth,
+  getStoreSiteProfiles,
+);
+storeSiteProfilesRoutes.put(
+  "/store-site-profiles/:storeId",
+  requireAuth,
+  putStoreSiteProfile,
+);

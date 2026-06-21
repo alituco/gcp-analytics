@@ -60,6 +60,16 @@ export default function SalesChannelChart({
   const [history, setHistory] = useState<DrillNode[]>([]);
   // key to force ApexCharts to fully remount on drill (avoids stale series)
   const [chartKey, setChartKey] = useState(0);
+  const pendingDrillTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (pendingDrillTimerRef.current !== null) {
+        window.clearTimeout(pendingDrillTimerRef.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -80,6 +90,10 @@ export default function SalesChannelChart({
   useEffect(() => {
     if (prevDataRef.current !== data) {
       prevDataRef.current = data;
+      if (pendingDrillTimerRef.current !== null) {
+        window.clearTimeout(pendingDrillTimerRef.current);
+        pendingDrillTimerRef.current = null;
+      }
       setDrillNode(null);
       setHistory([]);
       setChartKey((k) => k + 1);
@@ -156,6 +170,16 @@ export default function SalesChannelChart({
     setChartKey((k) => k + 1);
   }
 
+  function scheduleDrillInto(nodeId: string, label: string) {
+    if (pendingDrillTimerRef.current !== null) return;
+    // Apex continues handling the native click after dataPointSelection runs.
+    // Remounting synchronously detaches its SVG target mid-handler.
+    pendingDrillTimerRef.current = window.setTimeout(() => {
+      pendingDrillTimerRef.current = null;
+      drillInto(nodeId, label);
+    }, 0);
+  }
+
   function drillBack() {
     const prev = history[history.length - 1];
     setHistory((h) => h.slice(0, -1));
@@ -178,7 +202,7 @@ export default function SalesChannelChart({
             if (slice.isNoData) return;
             // Leaf nodes have no children — don't drill further
             if (slice.isLeaf) return;
-            drillInto(slice.nodeId, slice.label);
+            scheduleDrillInto(slice.nodeId, slice.label);
           },
         },
       },
@@ -192,6 +216,7 @@ export default function SalesChannelChart({
       },
       plotOptions: {
         pie: {
+          expandOnClick: false,
           startAngle: 0,
           endAngle: 360,
           donut: {

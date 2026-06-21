@@ -2,8 +2,6 @@ import { Router } from "express";
 import { getStores } from "../controllers/stores.controller";
 import { requireAuth } from "../middleware/requireAuth";
 
-const router = Router();
+export const storesRoutes = Router();
 
-router.get("/stores", requireAuth, getStores);
-
-export default router;
+storesRoutes.get("/stores", requireAuth, getStores);

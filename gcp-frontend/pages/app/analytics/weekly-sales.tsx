@@ -1,12 +1,6 @@
 import { WeeklySalesDashboard } from "@/src/features/weeklySales";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-const WeeklySalesPage = () => {
-  const { checking } = useRequireAuth();
-  if (checking) return null;
-
-  return <WeeklySalesDashboard />;
-};
-
-WeeklySalesPage.layout = "ContentLayout";
-export default WeeklySalesPage;
+export default createAuthenticatedPage(WeeklySalesDashboard, {
+  displayName: "WeeklySalesPage",
+});

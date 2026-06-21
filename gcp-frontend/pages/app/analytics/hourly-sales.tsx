@@ -1,14 +1,6 @@
-import React from "react";
-
 import { HourlySalesDashboard } from "@/src/features/hourlySales";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-const HourlySalesPage = () => {
-  const { checking } = useRequireAuth();
-  if (checking) return null;
-
-  return <HourlySalesDashboard />;
-};
-
-HourlySalesPage.layout = "ContentLayout";
-export default HourlySalesPage;
+export default createAuthenticatedPage(HourlySalesDashboard, {
+  displayName: "HourlySalesPage",
+});

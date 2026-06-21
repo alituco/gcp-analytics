@@ -571,6 +571,10 @@ export default function DailySalesDashboard() {
               asOf,
               range: kpiTimeRange,
               storeIds: selectedStoreIds,
+              showMomosRating:
+                Boolean(selectedFranchiseeId) ||
+                Boolean(selectedTag) ||
+                selectedStores.length > 0,
             });
         if (!cancelled) setLiveKpis(resp.kpis);
       } catch (err: any) {
@@ -583,7 +587,16 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores, isDunn]);
+  }, [
+    asOf,
+    kpiTimeRange,
+    selectedStoreIds,
+    selectedFranchiseeId,
+    selectedTag,
+    selectedStores.length,
+    loadingStores,
+    isDunn,
+  ]);
 
   // ── Fetch daily trend from backend ──────────────────────────────────────
   useEffect(() => {

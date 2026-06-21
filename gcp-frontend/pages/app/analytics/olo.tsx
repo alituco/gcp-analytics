@@ -1,13 +1,6 @@
-import React from "react";
-import ContentLayout from "@/shared/layouts-components/layout/content-layout";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
-import OloDashboard from "@/src/features/oloDashboard/components/OloDashboard";
+import { OloDashboard } from "@/src/features/oloDashboard";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-export default function OloPage() {
-  useRequireAuth();
-  return (
-    <ContentLayout>
-      <OloDashboard />
-    </ContentLayout>
-  );
-}
+export default createAuthenticatedPage(OloDashboard, {
+  displayName: "OloPage",
+});

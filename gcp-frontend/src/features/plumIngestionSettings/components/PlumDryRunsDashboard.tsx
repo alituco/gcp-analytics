@@ -1,4 +1,11 @@
-import React, { Fragment, useEffect, useMemo, useState } from "react";
+import React, {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import {
   Alert,
@@ -77,6 +84,7 @@ export default function PlumDryRunsDashboard() {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const initialPdfAsOfRef = useRef(pdfAsOf);
 
   const selectedFailedRows = useMemo(
     () =>
@@ -90,7 +98,7 @@ export default function PlumDryRunsDashboard() {
   );
   const visibleRuns = useMemo(() => runs.slice(0, 25), [runs]);
 
-  async function loadDryRuns() {
+  const loadDryRuns = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -104,9 +112,9 @@ export default function PlumDryRunsDashboard() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  async function loadPdfPreview(asOf = pdfAsOf) {
+  const loadPdfPreview = useCallback(async (asOf: string) => {
     try {
       setPdfLoading(true);
       setPdfError(null);
@@ -144,12 +152,12 @@ export default function PlumDryRunsDashboard() {
     } finally {
       setPdfLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     void loadDryRuns();
-    void loadPdfPreview();
-  }, []);
+    void loadPdfPreview(initialPdfAsOfRef.current);
+  }, [loadDryRuns, loadPdfPreview]);
 
   useEffect(() => {
     return () => {

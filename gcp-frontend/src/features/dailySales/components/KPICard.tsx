@@ -19,6 +19,8 @@ const formatValue = (value: number, format: KPIMetric["format"]): string => {
       return value >= 1000
         ? `${(value / 1000).toFixed(1)}K`
         : value.toLocaleString();
+    case "rating":
+      return value > 0 ? value.toFixed(1) : "No reviews";
     default:
       return value.toString();
   }
@@ -39,20 +41,46 @@ export default function KPICard({ metric }: KPICardProps) {
           <div className="kpi-card__content">
             <span className="kpi-card__label">{metric.label}</span>
             <h3 className="kpi-card__value">
-              {formatValue(metric.value, metric.format)}
+              {metric.format === "rating" ? (
+                <span
+                  className="d-inline-flex align-items-center"
+                  style={{ gap: "7px" }}
+                >
+                  <i
+                    className="ri-star-fill"
+                    style={{
+                      color: "#ff9500",
+                      fontSize: "1.25rem",
+                      display: "flex",
+                      alignItems: "center",
+                    }}
+                  ></i>
+                  <span>{formatValue(metric.value, metric.format)}</span>
+                </span>
+              ) : (
+                formatValue(metric.value, metric.format)
+              )}
             </h3>
 
             {/* vs. LY */}
-            <div
-              className={`kpi-card__trend-row kpi-card__trend-row--primary ${changeToneClass}`}
-            >
-              <i className={`${changeIcon} kpi-card__trend-icon`}></i>
-              <span className="kpi-card__trend-value">
-                {isPositive ? "+" : ""}
-                {metric.changePercent.toFixed(1)}%
-              </span>
-              <span className="kpi-card__trend-meta">vs LY</span>
-            </div>
+            {metric.hideComparison ? (
+              <div className="kpi-card__trend-row kpi-card__trend-row--primary text-muted">
+                <span className="kpi-card__trend-meta">
+                  {metric.supportingText ?? "Current Momos period"}
+                </span>
+              </div>
+            ) : (
+              <div
+                className={`kpi-card__trend-row kpi-card__trend-row--primary ${changeToneClass}`}
+              >
+                <i className={`${changeIcon} kpi-card__trend-icon`}></i>
+                <span className="kpi-card__trend-value">
+                  {isPositive ? "+" : ""}
+                  {metric.changePercent.toFixed(1)}%
+                </span>
+                <span className="kpi-card__trend-meta">vs LY</span>
+              </div>
+            )}
           </div>
 
           {/* Right side - Circular Progress (only for Sales and Traffic) */}

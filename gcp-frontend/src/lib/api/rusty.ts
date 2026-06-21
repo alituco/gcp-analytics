@@ -153,6 +153,7 @@ export async function fetchRustyDashboard(opts: {
   kpiRange?: string;
   chartRange?: string;
   leaderboardRange?: string;
+  showMomosRating?: boolean;
 }): Promise<RustyDashboardResponse> {
   const params: Record<string, string | undefined> = {
     asOf: opts.asOf,
@@ -160,6 +161,7 @@ export async function fetchRustyDashboard(opts: {
     kpiRange: opts.kpiRange,
     chartRange: opts.chartRange,
     leaderboardRange: opts.leaderboardRange,
+    showMomosRating: opts.showMomosRating ? "true" : undefined,
   };
   return get<RustyDashboardResponse>(`/api/rusty/dashboard${qs(params)}`);
 }
@@ -171,9 +173,10 @@ export async function fetchRustyKpis(opts: {
   asOf: string;
   range?: string;
   storeIds?: number[];
+  showMomosRating?: boolean;
 }): Promise<RustyKpisResponse> {
   return get<RustyKpisResponse>(
-    `/api/rusty/kpis${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+    `/api/rusty/kpis${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(","), showMomosRating: opts.showMomosRating ? "true" : undefined })}`,
   );
 }
 
