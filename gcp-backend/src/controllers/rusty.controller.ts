@@ -205,6 +205,28 @@ function parseStoreIds(raw: unknown): number[] | undefined {
   return ids.length > 0 ? ids : undefined;
 }
 
+function parseBooleanFlag(raw: unknown): boolean {
+  const value = String(Array.isArray(raw) ? raw[0] : (raw ?? ""))
+    .trim()
+    .toLowerCase();
+  return value === "1" || value === "true" || value === "yes";
+}
+
+async function shouldShowScopedMomosRating(
+  req: Request,
+  authz: RequestAuthContext,
+): Promise<boolean> {
+  if (parseBooleanFlag(req.query.showMomosRating)) return true;
+
+  const activeReportStoreIds = await getActiveRustyPlumStoreIds();
+  const accessibleStoreIds =
+    authz.accessibleStoreIdNumsByBrand[RUSTY_BRAND_KEY] ?? [];
+  const accessibleStoreIdSet = new Set(accessibleStoreIds);
+  return activeReportStoreIds.some(
+    (storeId) => !accessibleStoreIdSet.has(storeId),
+  );
+}
+
 function parseSingleStoreId(raw: unknown): number | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
   const n = Number.parseInt(String(value ?? "").trim(), 10);
@@ -543,10 +565,18 @@ export async function getDashboard(req: Request, res: Response) {
       parseStoreIds(req.query.storeIds),
     );
     if (!scoped) return;
+    const showMomosRating = await shouldShowScopedMomosRating(
+      req,
+      scoped.authz,
+    );
 
     const data = await getRustyDashboard({
       asOf,
       storeIds: scoped.storeIds,
+      systemLyStoreIds:
+        scoped.authz.accessibleStoreIdNumsByBrand[RUSTY_BRAND_KEY] ??
+        scoped.storeIds,
+      showMomosRating,
       kpiRange: String(req.query.kpiRange ?? "1D"),
       chartRange: String(req.query.chartRange ?? "1M"),
       leaderboardRange: String(req.query.leaderboardRange ?? "1M"),
@@ -575,8 +605,19 @@ export async function getKpis(req: Request, res: Response) {
       parseStoreIds(req.query.storeIds),
     );
     if (!scoped) return;
+    const showMomosRating = await shouldShowScopedMomosRating(
+      req,
+      scoped.authz,
+    );
 
-    const kpis = await getRustyKpis(asOf, range, scoped.storeIds);
+    const kpis = await getRustyKpis(
+      asOf,
+      range,
+      scoped.storeIds,
+      scoped.authz.accessibleStoreIdNumsByBrand[RUSTY_BRAND_KEY] ??
+        scoped.storeIds,
+      showMomosRating,
+    );
     return res.json({ brand: "rusty_taco", asOf, range, kpis });
   } catch (err) {
     console.error("[rusty/kpis]", err);

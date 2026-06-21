@@ -181,18 +181,18 @@ sequenceDiagram
 
 ## Main Feature Sources
 
-| Feature | Main source |
-| --- | --- |
-| Daily Sales | `serving.fact_store_day`, `serving.fact_store_day_channel` |
-| Weekly Sales | `serving.fact_store_day`, `serving.fact_store_day_channel` |
-| Hourly Sales | `serving.fact_store_hour` |
-| Annual Sales | `serving.fact_store_day` |
-| Franchisee Score Card | `public.plum_daily_store_sales`, `public.plum_daily_store_labor`, `public.plum_daily_store_invoice_items` |
-| Rusty Plum Daily Sales | `public.plum_daily_store_sales` |
-| Rusty Plum Labor | `public.plum_daily_store_labor` |
-| COGS Model | `serving.fact_store_day_item_sales`, `serving.fact_store_day_item_cogs`, `public.cogs_*` |
-| Catering | `public.catering_customers`, `public.catering_ezcater_orders_clean_v`, `public.catering_olo_orders` |
-| Store Profiles | `public.stores`, `public.store_site_profile` |
-| AI Copilot | allowlisted Plum, invoice, COGS, store, and fiscal tables |
+| Feature                | Main source                                                                                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Daily Sales            | `public.plum_daily_store_sales` for Rusty KPIs/trend/time horizons/leaderboard; `serving.fact_store_day`, `serving.fact_store_day_channel` for detailed breakdowns |
+| Weekly Sales           | `serving.fact_store_day`, `serving.fact_store_day_channel`                                                                                                         |
+| Hourly Sales           | `serving.fact_store_hour`                                                                                                                                          |
+| Annual Sales           | `serving.fact_store_day`                                                                                                                                           |
+| Franchisee Score Card  | `public.plum_daily_store_sales`, `public.plum_daily_store_labor`, `public.plum_daily_store_invoice_items`                                                          |
+| Rusty Plum Daily Sales | `public.plum_daily_store_sales`                                                                                                                                    |
+| Rusty Plum Labor       | `public.plum_daily_store_labor`                                                                                                                                    |
+| COGS Model             | `serving.fact_store_day_item_sales`, `serving.fact_store_day_item_cogs`, `public.cogs_*`                                                                           |
+| Catering               | `public.catering_customers`, `public.catering_ezcater_orders_clean_v`, `public.catering_olo_orders`                                                                |
+| Store Profiles         | `public.stores`, `public.store_site_profile`                                                                                                                       |
+| AI Copilot             | allowlisted Plum, invoice, COGS, store, and fiscal tables                                                                                                          |
 
 See `docs/DATA_SOURCES.md` and `docs/features/README.md` for more detail.

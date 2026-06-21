@@ -5,23 +5,28 @@ It was checked against the live Neon schema on 2026-06-18.
 
 ## Canonical Rusty Sources
 
-| Metric Area                       | Canonical Source                            | Notes                                                                                                                                  |
-| --------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Rusty Plum net sales              | `public.plum_daily_store_sales.net_sales`   | Source used by sent Plum daily sales/flash reports. Use this for Rusty scorecard comp growth and other Plum-aligned net sales metrics. |
-| Rusty Plum traffic/checks         | `public.plum_daily_store_sales.trans_count` | Canonical for Plum daily reports and Copilot guidance.                                                                                 |
-| Serving-layer dashboard net sales | `serving.fact_store_day.net_sales_cents`    | Used by the main Rusty daily dashboard endpoints today. Values are cents.                                                              |
-| Serving-layer channel mix         | `serving.fact_store_day_channel`            | Used for sales channel, catering/off-premise mix, and rev-center grouping.                                                             |
-| Plum labor                        | `public.plum_daily_store_labor`             | Labor hours, labor cost, and labor derived metrics.                                                                                    |
-| Plum invoice/COGS                 | `public.plum_daily_store_invoice_items`     | Used for food/beverage invoice spend and COGS-style peer comparisons.                                                                  |
-| Store metadata                    | `public.stores`                             | Store key, display name, brand, franchisee, active flag, comp flag.                                                                    |
-| Store profile                     | `public.store_site_profile`                 | Area sqft, location profile fields, royalty/ad fund profile values.                                                                    |
-| Fiscal periods                    | `public.fiscal_periods`                     | PTD/QTD/YTD windows via `getDailyFlashFiscalBounds`.                                                                                   |
+| Metric Area                   | Canonical Source                            | Notes                                                                                                                        |
+| ----------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Rusty Plum net sales          | `public.plum_daily_store_sales.net_sales`   | Source for sent Plum reports and the Rusty daily-sales Key Metrics, Purchase Activity, Time Horizon, and leaderboard panels. |
+| Rusty Plum traffic/checks     | `public.plum_daily_store_sales.trans_count` | Canonical for Plum reports, Copilot guidance, and the same four Rusty daily-sales panels.                                    |
+| Serving-layer store-day sales | `serving.fact_store_day.net_sales_cents`    | Used where serving-layer detail is still required, including Rusty quartiles and weekly/annual views. Values are cents.      |
+| Serving-layer channel mix     | `serving.fact_store_day_channel`            | Used for sales channel, catering/off-premise mix, and rev-center grouping.                                                   |
+| Plum labor                    | `public.plum_daily_store_labor`             | Labor hours, labor cost, and labor derived metrics.                                                                          |
+| Plum invoice/COGS             | `public.plum_daily_store_invoice_items`     | Used for food/beverage invoice spend and COGS-style peer comparisons.                                                        |
+| Store metadata                | `public.stores`                             | Store key, display name, brand, franchisee, active flag, comp flag.                                                          |
+| Store profile                 | `public.store_site_profile`                 | Area sqft, location profile fields, royalty/ad fund profile values.                                                          |
+| Fiscal periods                | `public.fiscal_periods`                     | PTD/QTD/YTD windows via `getDailyFlashFiscalBounds`.                                                                         |
 
 ## Important Convention
 
 `public.stores.id` is the internal store primary key. User-facing store numbers
 come from `public.stores.store_key`, usually normalized by stripping leading
 zeroes.
+
+Rusty Total System Sales follows the emailed report convention: current sales
+use today's active report checklist, while the LY baseline includes every store
+with a valid, non-`no_data` Plum sales row in the applicable historical period.
+Page queries remain bounded by the user's authorized store universe.
 
 Example:
 
