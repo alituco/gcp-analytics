@@ -71,18 +71,20 @@ jobs:
 
       - name: Sync Plum host-service files locally
         run: |
-          mkdir -p /opt/gcp-analytics/plum_scraping/scripts
-          mkdir -p /opt/gcp-analytics/plum_scraping/data
-          mkdir -p /opt/gcp-analytics/plum_scraping/deploy
+          sudo -n mkdir -p /opt/gcp-analytics/plum_scraping/scripts
+          sudo -n mkdir -p /opt/gcp-analytics/plum_scraping/data
+          sudo -n mkdir -p /opt/gcp-analytics/plum_scraping/deploy
 
-          cp plum_scraping/requirements.txt /opt/gcp-analytics/plum_scraping/requirements.txt
-          cp plum_scraping/scripts/plumpos_get_session_chrome.py /opt/gcp-analytics/plum_scraping/scripts/
-          cp plum_scraping/scripts/fetch_daily_sales.py /opt/gcp-analytics/plum_scraping/scripts/
-          cp plum_scraping/scripts/fetch_daily_labor.py /opt/gcp-analytics/plum_scraping/scripts/
-          cp plum_scraping/scripts/rusty_plum_host_service.py /opt/gcp-analytics/plum_scraping/scripts/
-          cp plum_scraping/data/plum_store_mapping.json /opt/gcp-analytics/plum_scraping/data/
-          cp plum_scraping/deploy/install_rusty_plum_host.sh /opt/gcp-analytics/plum_scraping/deploy/
-          cp plum_scraping/deploy/rusty-plum-host.service /opt/gcp-analytics/plum_scraping/deploy/
+          sudo -n cp plum_scraping/requirements.txt /opt/gcp-analytics/plum_scraping/requirements.txt
+          sudo -n cp plum_scraping/scripts/plumpos_get_session_chrome.py /opt/gcp-analytics/plum_scraping/scripts/
+          sudo -n cp plum_scraping/scripts/fetch_daily_sales.py /opt/gcp-analytics/plum_scraping/scripts/
+          sudo -n cp plum_scraping/scripts/fetch_daily_labor.py /opt/gcp-analytics/plum_scraping/scripts/
+          sudo -n cp plum_scraping/scripts/rusty_plum_host_service.py /opt/gcp-analytics/plum_scraping/scripts/
+          sudo -n cp plum_scraping/data/plum_store_mapping.json /opt/gcp-analytics/plum_scraping/data/
+          sudo -n cp plum_scraping/deploy/install_rusty_plum_host.sh /opt/gcp-analytics/plum_scraping/deploy/
+          sudo -n cp plum_scraping/deploy/rusty-plum-host.service /opt/gcp-analytics/plum_scraping/deploy/
+
+          sudo -n chown -R opsgui:opsgui /opt/gcp-analytics/plum_scraping
 
       - name: Deploy on VPS
         run: |
