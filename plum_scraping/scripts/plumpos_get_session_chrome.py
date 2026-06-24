@@ -447,7 +447,7 @@ def maybe_click_plumpos_login(driver: webdriver.Chrome, timeout: int = 8) -> boo
 
 
 def _click_continue_button(driver: webdriver.Chrome) -> bool:
-    """Click a visible Continue/Next/Submit button on the current page.
+    """Click an enabled Continue/Next/Submit button on the current page.
 
     Used after selecting an org card on custLangPage to actually submit.
     """
@@ -470,6 +470,14 @@ def _click_continue_button(driver: webdriver.Chrome) -> bool:
                   if (!el) return false;
                   const r = el.getBoundingClientRect();
                   if (r.width < 2 || r.height < 2) return false;
+                  const style = window.getComputedStyle(el);
+                  const disabled =
+                    el.disabled === true ||
+                    el.getAttribute('disabled') !== null ||
+                    (el.getAttribute('aria-disabled') || '').toLowerCase() === 'true' ||
+                    (el.className || '').toString().toLowerCase().includes('disabled') ||
+                    style.pointerEvents === 'none';
+                  if (disabled) return false;
                   try { el.scrollIntoView({ block: "center" }); } catch (_) {}
                   const base = { bubbles: true, cancelable: true, view: window };
                   const P = window.PointerEvent || window.MouseEvent;
@@ -479,8 +487,12 @@ def _click_continue_button(driver: webdriver.Chrome) -> bool:
                   try { if (typeof el.focus === "function") el.focus(); } catch (_) {}
                   try { el.dispatchEvent(new P("pointerup", { ...base, pointerType: "mouse", button: 0, buttons: 0 })); } catch (_) {}
                   try { el.dispatchEvent(new MouseEvent("mouseup", { ...base, button: 0, buttons: 0 })); } catch (_) {}
-                  try { el.dispatchEvent(new MouseEvent("click", { ...base, button: 0, buttons: 1 })); } catch (_) {}
-                  try { if (typeof el.click === "function") el.click(); } catch (_) {}
+                  try {
+                    if (typeof el.click !== "function") return false;
+                    el.click();
+                  } catch (_) {
+                    return false;
+                  }
                   return true;
                 };
                 const roots = [];
@@ -503,10 +515,7 @@ def _click_continue_button(driver: webdriver.Chrome) -> bool:
                   for (const n of nodes) {
                     const txt = ((n.textContent || n.value || "").trim().toLowerCase());
                     if (!words.some(w => txt.includes(w))) continue;
-                    const r = n.getBoundingClientRect();
-                    if (r.width < 2 || r.height < 2) continue;
-                    clickLikeUser(n);
-                    return true;
+                    if (clickLikeUser(n)) return true;
                   }
                 }
                 return false;
@@ -573,21 +582,13 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                       try { if (typeof el.focus === 'function') el.focus(); } catch (_) {}
                       try { el.dispatchEvent(new P('pointerup', { ...base, pointerType: 'mouse', button: 0, buttons: 0 })); } catch (_) {}
                       try { el.dispatchEvent(new MouseEvent('mouseup', { ...base, button: 0, buttons: 0 })); } catch (_) {}
-                      try { el.dispatchEvent(new MouseEvent('click', { ...base, button: 0, buttons: 1 })); } catch (_) {}
-                      try { if (typeof el.click === 'function') el.click(); } catch (_) {}
-                      return true;
-                    };
-
-                    const dedupe = (arr) => {
-                      const out = [];
-                      const seen = new Set();
-                      for (const item of arr) {
-                        if (!item) continue;
-                        if (seen.has(item)) continue;
-                        seen.add(item);
-                        out.push(item);
+                      try {
+                        if (typeof el.click !== 'function') return false;
+                        el.click();
+                      } catch (_) {
+                        return false;
                       }
-                      return out;
+                      return true;
                     };
 
                     const roots = [];
@@ -604,7 +605,8 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                       }
                     }
 
-                    // Strategy 1: exact Rusty h4/title match, then click the org card wrapper.
+                    // Prefer the named heading and click its card exactly once. Multiple
+                    // bubbled clicks can toggle a selectable card back off.
                     for (const root of roots) {
                       const h4s = Array.from(root.querySelectorAll('h4[title],h4'));
                       for (const h4 of h4s) {
@@ -616,16 +618,16 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                           h4.closest('[id^="app"]') ||
                           h4.parentElement ||
                           h4;
-                        const orgImg = card.querySelector?.('.org_img_wrapper');
-                        const clickTargets = dedupe([card, orgImg, h4]);
-                        for (const c of clickTargets) clickLikeUser(c);
+                        if (!clickLikeUser(card)) continue;
                         return "exact_h4:" + (card.className || card.tagName);
                       }
                     }
 
                     const selectors = 'h1,h2,h3,h4,h5,h6,div,span,p,a,button,label,li,[title],[aria-label]';
                     for (const root of roots) {
-                      const nodes = Array.from(root.querySelectorAll(selectors));
+                      const nodes = Array.from(root.querySelectorAll(selectors)).sort(
+                        (a, b) => normalize(a.textContent).length - normalize(b.textContent).length
+                      );
                       for (const node of nodes) {
                         const txt = normalize(
                           node.textContent ||
@@ -643,16 +645,7 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                             'button,a,[role="button"],label,li,.org_wrap,.text-center.d-inline-block,[id^="app"],.card,[class*="org"],[class*="card"],[class*="Card"]'
                           ) || node;
 
-                        clickLikeUser(clickNode);
-
-                        const inp =
-                          clickNode.querySelector?.('input[type="radio"],input[type="checkbox"]') ||
-                          node.querySelector?.('input[type="radio"],input[type="checkbox"]');
-                        if (inp) {
-                          clickLikeUser(inp);
-                          inp.checked = true;
-                          inp.dispatchEvent(new Event('change', { bubbles: true }));
-                        }
+                        if (!clickLikeUser(clickNode)) continue;
                         return clickNode.tagName + "." + (clickNode.className || "");
                       }
                     }
@@ -663,18 +656,27 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                 if clicked:
                     driver.switch_to.default_content()
                     print(f"[•] clicked org card: Rusty Taco's Organization (via {clicked})")
-                    time.sleep(1.0)
-                    # On custLangPage the org card click just selects/highlights;
-                    # we MUST also click Continue to actually submit the selection.
-                    url = (driver.current_url or "").lower()
-                    if "custlangpage" in url:
-                        time.sleep(0.5)
+                    # Selection is asynchronous. Continue is only safe once the app
+                    # enables it, and success means reaching the post-org app URL.
+                    continue_deadline = time.time() + 4.0
+                    while time.time() < continue_deadline:
+                        switch_to_latest_window(driver)
+                        if is_post_org_app_context(driver.current_url or ""):
+                            return True
                         if _click_continue_button(driver):
-                            print("[•] clicked Continue after org card selection on custLangPage")
-                        else:
-                            print("[WARN] org card selected on custLangPage but no Continue button found")
-                        time.sleep(1.0)
-                    return True
+                            print("[•] clicked enabled Continue after org card selection")
+                            navigation_deadline = time.time() + 10.0
+                            while time.time() < navigation_deadline:
+                                switch_to_latest_window(driver)
+                                if is_post_org_app_context(driver.current_url or ""):
+                                    print("[•] org selection confirmed by app navigation")
+                                    return True
+                                time.sleep(0.25)
+                            print("[WARN] Continue was clicked, but the org chooser did not navigate")
+                            return False
+                        time.sleep(0.25)
+                    print("[WARN] Rusty card was clicked, but Continue stayed disabled or missing")
+                    return False
             except Exception as exc:
                 print(f"[WARN] org card click JS error: {exc}")
         time.sleep(0.4)
@@ -724,6 +726,22 @@ def wait_for_org_chooser_page(driver: webdriver.Chrome, timeout: int = 15) -> bo
             return True
         time.sleep(0.5)
     return False
+
+
+def save_debug_screenshot(driver: webdriver.Chrome, label: str) -> Optional[Path]:
+    """Save the visible browser state without persisting cookies or page HTML."""
+    try:
+        debug_dir = DATA_DIR / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        safe_label = re.sub(r"[^a-zA-Z0-9_-]+", "-", label).strip("-") or "browser"
+        path = debug_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-{safe_label}.png"
+        switch_to_latest_window(driver)
+        driver.save_screenshot(str(path))
+        print(f"[•] saved browser debug screenshot: {path}")
+        return path
+    except Exception as exc:
+        print(f"[WARN] could not save browser debug screenshot: {exc}")
+        return None
 
 
 def maybe_accept_browser_alert(driver: webdriver.Chrome) -> bool:
@@ -1258,7 +1276,6 @@ def main() -> None:
 
         reached_session_context = False
         org_selection_done = False
-        org_card_clicked_once = False  # True after at least one successful org card click
         org_click_attempts = 0
         next_org_click_at = 0.0
         latest_context: Dict[str, Any] = {}
@@ -1283,13 +1300,6 @@ def main() -> None:
                 force_launch_redirect=not org_selection_done,
             )
             maybe_dismiss_interstitial_popup(drv, timeout=0.5)
-            # Only try the custLangPage "Continue" button AFTER org is selected,
-            # because custLangPage often contains org cards + a Continue button,
-            # and clicking Continue before picking an org causes a reload loop.
-            # Exception: if we've already successfully clicked an org card, the
-            # Continue button is safe to press (card is selected/highlighted).
-            if org_selection_done or org_card_clicked_once:
-                maybe_pass_cust_lang_page(drv, timeout=1)
             maybe_accept_resolution_warning(drv, timeout=0.6)
 
             switch_to_latest_window(drv)
@@ -1305,29 +1315,25 @@ def main() -> None:
                         wait_for_org_chooser_page(drv, timeout=10)
                         time.sleep(1.0)  # extra settle time for JS rendering
 
-                org_clicked = False
-                if (ns.org or "").strip().lower() == "rusty":
+                org_selection_submitted = False
+                target_org = (ns.org or "").strip().lower()
+                if target_org == "rusty":
                     # Use longer timeout on early attempts since page may still be loading
                     click_timeout = 5 if org_click_attempts < 3 else 2
-                    org_clicked = maybe_click_rusty_org_card(drv, timeout=click_timeout)
-                if not org_clicked:
-                    org_clicked = maybe_pick_org(drv, ns.org, timeout=2)
+                    org_selection_submitted = maybe_click_rusty_org_card(
+                        drv,
+                        timeout=click_timeout,
+                    )
+                else:
+                    org_selection_submitted = maybe_pick_org(drv, ns.org, timeout=2)
                 org_click_attempts += 1
 
-                if org_clicked:
-                    org_card_clicked_once = True
-                    # After clicking org card, wait for navigation to app context.
-                    # On custLangPage the card-click + Continue was already done
-                    # inside maybe_click_rusty_org_card, but give extra settle time.
-                    print("[•] org card clicked, waiting for app context navigation...")
-                    time.sleep(3.0)
-                    # If we're STILL on custLangPage after the card click + Continue,
-                    # try Continue one more time (some pages need a double-click).
-                    still_url = (drv.current_url or "").lower()
-                    if "custlangpage" in still_url:
-                        print("[•] still on custLangPage after org click; retrying Continue...")
-                        _click_continue_button(drv)
-                        time.sleep(2.0)
+                if org_selection_submitted:
+                    print("[•] org selection submitted; waiting for session context...")
+                    time.sleep(1.0)
+
+                if org_click_attempts in {3, 10} and is_on_org_chooser_page(drv):
+                    save_debug_screenshot(drv, f"org-chooser-attempt-{org_click_attempts}")
 
                 if org_click_attempts % 10 == 0:
                     print(
@@ -1363,6 +1369,8 @@ def main() -> None:
                     f"(no progress for {int(stalled_for)}s); refreshing page "
                     f"(count={refresh_count}, url={cur or '<empty>'})"
                 )
+                if refresh_count == 1 and is_on_org_chooser_page(drv):
+                    save_debug_screenshot(drv, "org-chooser-before-refresh")
                 try:
                     drv.refresh()
                     time.sleep(1.0)
@@ -1386,6 +1394,7 @@ def main() -> None:
                 "Session is not authenticated. Sign in with this Chrome profile, then rerun helper."
             )
         if not reached_session_context:
+            save_debug_screenshot(drv, "session-context-failed")
             raise SystemExit(
                 "Did not reach post-org app context with decoded session data; aborting."
             )
