@@ -26,6 +26,7 @@ from urllib.request import Request, urlopen
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from webdriver_manager.chrome import ChromeDriverManager
 
@@ -463,10 +464,10 @@ def _click_continue_button(driver: webdriver.Chrome) -> bool:
             continue
 
         try:
-            clicked = bool(driver.execute_script(
+            button = driver.execute_script(
                 """
                 const words = ["continue", "next", "submit", "save", "go", "confirm", "ok"];
-                const clickLikeUser = (el) => {
+                const isEnabled = (el) => {
                   if (!el) return false;
                   const r = el.getBoundingClientRect();
                   if (r.width < 2 || r.height < 2) return false;
@@ -478,21 +479,6 @@ def _click_continue_button(driver: webdriver.Chrome) -> bool:
                     (el.className || '').toString().toLowerCase().includes('disabled') ||
                     style.pointerEvents === 'none';
                   if (disabled) return false;
-                  try { el.scrollIntoView({ block: "center" }); } catch (_) {}
-                  const base = { bubbles: true, cancelable: true, view: window };
-                  const P = window.PointerEvent || window.MouseEvent;
-                  try { el.dispatchEvent(new MouseEvent("mouseover", base)); } catch (_) {}
-                  try { el.dispatchEvent(new P("pointerdown", { ...base, pointerType: "mouse", button: 0, buttons: 1 })); } catch (_) {}
-                  try { el.dispatchEvent(new MouseEvent("mousedown", { ...base, button: 0, buttons: 1 })); } catch (_) {}
-                  try { if (typeof el.focus === "function") el.focus(); } catch (_) {}
-                  try { el.dispatchEvent(new P("pointerup", { ...base, pointerType: "mouse", button: 0, buttons: 0 })); } catch (_) {}
-                  try { el.dispatchEvent(new MouseEvent("mouseup", { ...base, button: 0, buttons: 0 })); } catch (_) {}
-                  try {
-                    if (typeof el.click !== "function") return false;
-                    el.click();
-                  } catch (_) {
-                    return false;
-                  }
                   return true;
                 };
                 const roots = [];
@@ -515,13 +501,18 @@ def _click_continue_button(driver: webdriver.Chrome) -> bool:
                   for (const n of nodes) {
                     const txt = ((n.textContent || n.value || "").trim().toLowerCase());
                     if (!words.some(w => txt.includes(w))) continue;
-                    if (clickLikeUser(n)) return true;
+                    if (isEnabled(n)) return n;
                   }
                 }
-                return false;
+                return null;
                 """
-            ))
-            if clicked:
+            )
+            if button:
+                driver.execute_script(
+                    "arguments[0].scrollIntoView({block:'center'});",
+                    button,
+                )
+                ActionChains(driver).move_to_element(button).pause(0.1).click().perform()
                 driver.switch_to.default_content()
                 return True
         except Exception:
@@ -558,7 +549,7 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                 continue
 
             try:
-                clicked = driver.execute_script(
+                selection = driver.execute_script(
                     r"""
                     const rawTargets = arguments[0] || [];
                     const normalize = (s) => (s || '')
@@ -569,26 +560,12 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                     const targets = rawTargets.map(normalize).filter(Boolean);
                     if (!targets.length) return false;
 
-                    const clickLikeUser = (el) => {
+                    const isVisible = (el) => {
                       if (!el) return false;
                       const r = el.getBoundingClientRect();
                       if (r.width < 2 || r.height < 2) return false;
-                      try { el.scrollIntoView({ block: 'center' }); } catch (_) {}
-                      const base = { bubbles: true, cancelable: true, view: window };
-                      const P = window.PointerEvent || window.MouseEvent;
-                      try { el.dispatchEvent(new MouseEvent('mouseover', base)); } catch (_) {}
-                      try { el.dispatchEvent(new P('pointerdown', { ...base, pointerType: 'mouse', button: 0, buttons: 1 })); } catch (_) {}
-                      try { el.dispatchEvent(new MouseEvent('mousedown', { ...base, button: 0, buttons: 1 })); } catch (_) {}
-                      try { if (typeof el.focus === 'function') el.focus(); } catch (_) {}
-                      try { el.dispatchEvent(new P('pointerup', { ...base, pointerType: 'mouse', button: 0, buttons: 0 })); } catch (_) {}
-                      try { el.dispatchEvent(new MouseEvent('mouseup', { ...base, button: 0, buttons: 0 })); } catch (_) {}
-                      try {
-                        if (typeof el.click !== 'function') return false;
-                        el.click();
-                      } catch (_) {
-                        return false;
-                      }
-                      return true;
+                      const style = window.getComputedStyle(el);
+                      return style.visibility !== 'hidden' && style.display !== 'none';
                     };
 
                     const roots = [];
@@ -618,8 +595,15 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                           h4.closest('[id^="app"]') ||
                           h4.parentElement ||
                           h4;
-                        if (!clickLikeUser(card)) continue;
-                        return "exact_h4:" + (card.className || card.tagName);
+                        const clickTarget =
+                          card.querySelector?.('.org_img_wrapper') ||
+                          card.querySelector?.('[role="button"],button,label,input[type="radio"]') ||
+                          card;
+                        if (!isVisible(clickTarget)) continue;
+                        return {
+                          element: clickTarget,
+                          via: "exact_h4:" + (clickTarget.className || clickTarget.tagName),
+                        };
                       }
                     }
 
@@ -645,17 +629,34 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                             'button,a,[role="button"],label,li,.org_wrap,.text-center.d-inline-block,[id^="app"],.card,[class*="org"],[class*="card"],[class*="Card"]'
                           ) || node;
 
-                        if (!clickLikeUser(clickNode)) continue;
-                        return clickNode.tagName + "." + (clickNode.className || "");
+                        const clickTarget =
+                          clickNode.querySelector?.('.org_img_wrapper') ||
+                          clickNode.querySelector?.('[role="button"],button,label,input[type="radio"]') ||
+                          clickNode;
+                        if (!isVisible(clickTarget)) continue;
+                        return {
+                          element: clickTarget,
+                          via: clickTarget.tagName + "." + (clickTarget.className || ""),
+                        };
                       }
                     }
-                    return false;
+                    return null;
                     """,
                     targets,
                 )
-                if clicked:
+                if selection and selection.get("element"):
+                    click_target = selection["element"]
+                    clicked_via = selection.get("via") or "unknown"
+                    driver.execute_script(
+                        "arguments[0].scrollIntoView({block:'center'});",
+                        click_target,
+                    )
+                    ActionChains(driver).move_to_element(click_target).pause(0.1).click().perform()
                     driver.switch_to.default_content()
-                    print(f"[•] clicked org card: Rusty Taco's Organization (via {clicked})")
+                    print(
+                        "[•] clicked org card with native mouse input: "
+                        f"Rusty Taco's Organization (via {clicked_via})"
+                    )
                     # Selection is asynchronous. Continue is only safe once the app
                     # enables it, and success means reaching the post-org app URL.
                     continue_deadline = time.time() + 4.0
