@@ -500,7 +500,10 @@ def _click_continue_button(driver: webdriver.Chrome) -> bool:
                   ));
                   for (const n of nodes) {
                     const txt = ((n.textContent || n.value || "").trim().toLowerCase());
-                    if (!words.some(w => txt.includes(w))) continue;
+                    const matchesAction = words.some(
+                      (w) => txt === w || txt.startsWith(w + " ")
+                    );
+                    if (!matchesAction) continue;
                     if (isEnabled(n)) return n;
                   }
                 }
@@ -657,26 +660,30 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                         "[•] clicked org card with native mouse input: "
                         f"Rusty Taco's Organization (via {clicked_via})"
                     )
-                    # Selection is asynchronous. Continue is only safe once the app
-                    # enables it, and success means reaching the post-org app URL.
-                    continue_deadline = time.time() + 4.0
-                    while time.time() < continue_deadline:
+                    # This chooser normally navigates as soon as the card is clicked.
+                    # Give that route transition time before checking older layouts
+                    # that expose a separate, enabled Continue button.
+                    navigation_deadline = time.time() + 5.0
+                    while time.time() < navigation_deadline:
                         switch_to_latest_window(driver)
                         if is_post_org_app_context(driver.current_url or ""):
+                            print("[•] org selection confirmed by app navigation")
                             return True
-                        if _click_continue_button(driver):
-                            print("[•] clicked enabled Continue after org card selection")
-                            navigation_deadline = time.time() + 10.0
-                            while time.time() < navigation_deadline:
-                                switch_to_latest_window(driver)
-                                if is_post_org_app_context(driver.current_url or ""):
-                                    print("[•] org selection confirmed by app navigation")
-                                    return True
-                                time.sleep(0.25)
-                            print("[WARN] Continue was clicked, but the org chooser did not navigate")
-                            return False
                         time.sleep(0.25)
-                    print("[WARN] Rusty card was clicked, but Continue stayed disabled or missing")
+
+                    if _click_continue_button(driver):
+                        print("[•] clicked enabled Continue after org card selection")
+                        navigation_deadline = time.time() + 10.0
+                        while time.time() < navigation_deadline:
+                            switch_to_latest_window(driver)
+                            if is_post_org_app_context(driver.current_url or ""):
+                                print("[•] org selection confirmed by app navigation")
+                                return True
+                            time.sleep(0.25)
+                        print("[WARN] Continue was clicked, but the org chooser did not navigate")
+                        return False
+
+                    print("[WARN] Rusty card click did not navigate and no Continue button appeared")
                     return False
             except Exception as exc:
                 print(f"[WARN] org card click JS error: {exc}")
