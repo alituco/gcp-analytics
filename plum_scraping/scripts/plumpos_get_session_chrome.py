@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
@@ -525,6 +525,162 @@ def _click_continue_button(driver: webdriver.Chrome) -> bool:
     return False
 
 
+def _summarize_browser_url(url: str) -> str:
+    """Keep useful routing context without logging encoded session payloads."""
+    try:
+        parsed = urlsplit(url or "")
+        route = (parsed.fragment or "").split("/")[-1]
+        suffix = f"#/.../{route}" if route else ""
+        return f"{parsed.scheme}://{parsed.netloc}{parsed.path}{suffix}"
+    except Exception:
+        return "<unavailable>"
+
+
+def collect_org_debug_state(driver: webdriver.Chrome) -> Dict[str, Any]:
+    """Collect bounded chooser diagnostics without cookies or full page HTML."""
+    switch_to_latest_window(driver)
+    current_url = _summarize_browser_url(driver.current_url or "")
+    contexts: List[Dict[str, Any]] = []
+
+    try:
+        driver.switch_to.default_content()
+        frame_count = len(driver.find_elements(By.TAG_NAME, "iframe"))
+    except Exception:
+        frame_count = 0
+
+    for frame_idx in [None] + list(range(frame_count)):
+        try:
+            driver.switch_to.default_content()
+            if frame_idx is not None:
+                frames = driver.find_elements(By.TAG_NAME, "iframe")
+                if frame_idx >= len(frames):
+                    continue
+                driver.switch_to.frame(frames[frame_idx])
+
+            state = driver.execute_script(
+                r"""
+                const normalize = (s) => (s || '').replace(/\s+/g, ' ').trim();
+                const describe = (el) => {
+                  if (!el) return null;
+                  const r = el.getBoundingClientRect();
+                  const style = window.getComputedStyle(el);
+                  const centerX = Math.max(0, Math.min(window.innerWidth - 1, r.left + r.width / 2));
+                  const centerY = Math.max(0, Math.min(window.innerHeight - 1, r.top + r.height / 2));
+                  const hit = document.elementFromPoint(centerX, centerY);
+                  return {
+                    tag: el.tagName || '',
+                    id: (el.id || '').slice(0, 80),
+                    className: String(el.className || '').slice(0, 160),
+                    text: normalize(el.innerText || el.textContent || '').slice(0, 120),
+                    role: el.getAttribute?.('role') || '',
+                    tabIndex: el.getAttribute?.('tabindex') || '',
+                    onclickAttribute: (el.getAttribute?.('onclick') || '').slice(0, 120),
+                    rect: {
+                      x: Math.round(r.x),
+                      y: Math.round(r.y),
+                      width: Math.round(r.width),
+                      height: Math.round(r.height),
+                    },
+                    style: {
+                      display: style.display,
+                      visibility: style.visibility,
+                      opacity: style.opacity,
+                      pointerEvents: style.pointerEvents,
+                      zIndex: style.zIndex,
+                    },
+                    centerHit: hit ? {
+                      tag: hit.tagName || '',
+                      id: (hit.id || '').slice(0, 80),
+                      className: String(hit.className || '').slice(0, 160),
+                      text: normalize(hit.innerText || hit.textContent || '').slice(0, 80),
+                    } : null,
+                  };
+                };
+
+                const cardSelectors = [
+                  '.org_wrap',
+                  '.text-center.d-inline-block',
+                  '[id^="app"]',
+                  '[class*="org"]',
+                ];
+                const candidates = Array.from(document.querySelectorAll(cardSelectors.join(',')));
+                const cards = [];
+                const seen = new Set();
+                for (const card of candidates) {
+                  const text = normalize(card.innerText || card.textContent || '').toLowerCase();
+                  if (!text.includes('rusty') && !text.includes('dunn')) continue;
+                  if (seen.has(card)) continue;
+                  seen.add(card);
+                  cards.push(describe(card));
+                  if (cards.length >= 8) break;
+                }
+
+                const bodyText = normalize(document.body?.innerText || '').toLowerCase();
+                return {
+                  frame: window === window.top ? 'top' : 'iframe',
+                  readyState: document.readyState,
+                  visibilityState: document.visibilityState,
+                  viewport: { width: window.innerWidth, height: window.innerHeight },
+                  hasRustyText: bodyText.includes('rusty taco'),
+                  hasDunnText: bodyText.includes('dunn brothers'),
+                  h4Count: document.querySelectorAll('h4').length,
+                  cardCount: cards.length,
+                  activeElement: describe(document.activeElement),
+                  cards,
+                };
+                """
+            )
+            if isinstance(state, dict):
+                state["frameIndex"] = frame_idx
+                contexts.append(state)
+        except Exception as exc:
+            contexts.append(
+                {
+                    "frameIndex": frame_idx,
+                    "error": f"{type(exc).__name__}: {exc}"[:300],
+                }
+            )
+
+    driver.switch_to.default_content()
+    return {
+        "url": current_url,
+        "windowCount": len(driver.window_handles),
+        "frameCount": frame_count,
+        "contexts": contexts,
+    }
+
+
+def log_org_debug_state(driver: webdriver.Chrome, reason: str) -> None:
+    try:
+        payload = collect_org_debug_state(driver)
+        payload["reason"] = reason
+        print(f"[org-debug] {json.dumps(payload, separators=(',', ':'))}")
+    except Exception as exc:
+        print(f"[org-debug] reason={reason} collection_error={type(exc).__name__}: {exc}")
+
+
+def log_browser_console(driver: webdriver.Chrome, reason: str, limit: int = 20) -> None:
+    try:
+        entries = driver.get_log("browser")
+    except Exception as exc:
+        print(f"[browser-debug] reason={reason} collection_error={type(exc).__name__}: {exc}")
+        return
+
+    relevant = [
+        {
+            "level": str(entry.get("level") or ""),
+            "message": str(entry.get("message") or "")[:500],
+        }
+        for entry in entries
+        if str(entry.get("level") or "").upper() in {"WARNING", "SEVERE"}
+    ][-limit:]
+    if relevant:
+        print(
+            "[browser-debug] "
+            + json.dumps({"reason": reason, "entries": relevant}, separators=(",", ":"))
+        )
+
+
 def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> bool:
     end = time.time() + timeout
     targets = [
@@ -680,9 +836,16 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                     print("[WARN] Rusty card click did not navigate and no Continue button appeared")
                     return False
             except Exception as exc:
-                print(f"[WARN] org card click JS error: {exc}")
+                print(
+                    "[WARN] org card interaction error: "
+                    f"{type(exc).__name__}: {exc}"
+                )
         time.sleep(0.4)
     driver.switch_to.default_content()
+    print(
+        "[org-debug] Rusty target was not clicked before timeout "
+        f"url={_summarize_browser_url(driver.current_url or '')}"
+    )
     return False
 
 
@@ -743,6 +906,29 @@ def save_debug_screenshot(driver: webdriver.Chrome, label: str) -> Optional[Path
         return path
     except Exception as exc:
         print(f"[WARN] could not save browser debug screenshot: {exc}")
+        return None
+
+
+def save_debug_page_html(driver: webdriver.Chrome, label: str) -> Optional[Path]:
+    """Save the current rendered DOM beside screenshots for failed chooser runs."""
+    try:
+        debug_dir = DATA_DIR / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        safe_label = re.sub(r"[^a-zA-Z0-9_-]+", "-", label).strip("-") or "browser"
+        path = debug_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-{safe_label}.html"
+        switch_to_latest_window(driver)
+        driver.switch_to.default_content()
+        html = str(
+            driver.execute_script(
+                "return document.documentElement ? document.documentElement.outerHTML : '';"
+            )
+            or ""
+        )
+        path.write_text(html, encoding="utf-8")
+        print(f"[•] saved browser debug HTML: {path} ({len(html)} chars)")
+        return path
+    except Exception as exc:
+        print(f"[WARN] could not save browser debug HTML: {type(exc).__name__}: {exc}")
         return None
 
 
@@ -1291,7 +1477,12 @@ def main() -> None:
         for _ in range(180):
             switch_to_latest_window(drv)
             pre_cur = (drv.current_url or "").strip()
-            if is_post_org_app_context(pre_cur):
+            if is_on_org_chooser_page(drv):
+                if org_selection_done:
+                    print("[•] org chooser appeared; resuming org selection")
+                    next_org_click_at = 0.0
+                org_selection_done = False
+            elif is_post_org_app_context(pre_cur):
                 org_selection_done = True
 
             _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(
@@ -1306,7 +1497,12 @@ def main() -> None:
 
             switch_to_latest_window(drv)
             mid_cur = (drv.current_url or "").strip()
-            if is_post_org_app_context(mid_cur):
+            if is_on_org_chooser_page(drv):
+                if org_selection_done:
+                    print("[•] org chooser appeared; resuming org selection")
+                    next_org_click_at = 0.0
+                org_selection_done = False
+            elif is_post_org_app_context(mid_cur):
                 org_selection_done = True
 
             if not org_selection_done and time.time() >= next_org_click_at:
@@ -1335,6 +1531,10 @@ def main() -> None:
                     time.sleep(1.0)
 
                 if org_click_attempts in {3, 10} and is_on_org_chooser_page(drv):
+                    log_org_debug_state(
+                        drv,
+                        f"chooser-still-visible-after-attempt-{org_click_attempts}",
+                    )
                     save_debug_screenshot(drv, f"org-chooser-attempt-{org_click_attempts}")
 
                 if org_click_attempts % 10 == 0:
@@ -1372,7 +1572,10 @@ def main() -> None:
                     f"(count={refresh_count}, url={cur or '<empty>'})"
                 )
                 if refresh_count == 1 and is_on_org_chooser_page(drv):
+                    log_org_debug_state(drv, "chooser-stalled-before-first-refresh")
+                    log_browser_console(drv, "chooser-stalled-before-first-refresh")
                     save_debug_screenshot(drv, "org-chooser-before-refresh")
+                    save_debug_page_html(drv, "org-chooser-before-refresh")
                 try:
                     drv.refresh()
                     time.sleep(1.0)
@@ -1396,7 +1599,15 @@ def main() -> None:
                 "Session is not authenticated. Sign in with this Chrome profile, then rerun helper."
             )
         if not reached_session_context:
+            print(
+                "[org-debug] session context failure summary "
+                f"attempts={org_click_attempts} refreshes={refresh_count} "
+                f"url={_summarize_browser_url(final_url)}"
+            )
+            log_org_debug_state(drv, "session-context-failed")
+            log_browser_console(drv, "session-context-failed")
             save_debug_screenshot(drv, "session-context-failed")
+            save_debug_page_html(drv, "session-context-failed")
             raise SystemExit(
                 "Did not reach post-org app context with decoded session data; aborting."
             )
