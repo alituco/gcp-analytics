@@ -13,8 +13,8 @@ import {
   buildRustyPlumHybridDailyFlashData,
   buildRustyPlumHybridDailyTrafficFlashData,
 } from "../reports/rustyPlumDailyFlashHybrid.service";
+import { sendSesSmtpEmail } from "../email/sesSmtp.service";
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
-import nodemailer from "nodemailer";
 
 const BRAND_KEY = "rusty_taco";
 const REPORT_KEY = "plum_daily_sales";
@@ -99,17 +99,6 @@ function renderEmailTemplate(input: {
   );
 }
 
-function envRequired(name: string): string {
-  const value = String(process.env[name] ?? "").trim();
-  if (!value) {
-    throw new RustyPlumManualSendError(
-      `missing required env var: ${name}`,
-      500,
-    );
-  }
-  return value;
-}
-
 async function sendSesSmtpPdf(input: {
   recipients: string[];
   subject: string;
@@ -118,48 +107,14 @@ async function sendSesSmtpPdf(input: {
   filename: string;
   attachments?: PdfAttachment[];
 }): Promise<string | null> {
-  const host =
-    String(process.env.SES_SMTP_HOST ?? "").trim() ||
-    "email-smtp.us-west-2.amazonaws.com";
-  const port = Number.parseInt(String(process.env.SES_SMTP_PORT ?? "587"), 10);
-  if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
-    throw new RustyPlumManualSendError("invalid SES_SMTP_PORT", 500);
-  }
-
-  const username = envRequired("SES_SMTP_USERNAME");
-  const password = envRequired("SES_SMTP_PASSWORD");
-  const from =
-    String(process.env.SES_SMTP_FROM ?? "").trim() ||
-    "Dashboard360 <noreply@dashboard360.cloud>";
-  const timeoutMs = Number.parseInt(
-    String(process.env.SES_SMTP_TIMEOUT_MS ?? "60000"),
-    10,
-  );
   const attachments = [
     { pdfBuffer: input.pdfBuffer, filename: input.filename },
     ...(input.attachments ?? []),
   ];
 
-  const effectiveTimeoutMs =
-    Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 60_000;
-  const transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,
-    requireTLS: port !== 465,
-    auth: {
-      user: username,
-      pass: password,
-    },
-    connectionTimeout: effectiveTimeoutMs,
-    greetingTimeout: effectiveTimeoutMs,
-    socketTimeout: effectiveTimeoutMs,
-  });
-
   try {
-    const info = await transporter.sendMail({
-      from,
-      to: input.recipients,
+    return await sendSesSmtpEmail({
+      recipients: input.recipients,
       subject: input.subject,
       text: input.bodyText,
       attachments: attachments.map((attachment) => ({
@@ -168,7 +123,6 @@ async function sendSesSmtpPdf(input: {
         contentType: "application/pdf",
       })),
     });
-    return String(info.messageId ?? "").trim() || null;
   } catch (error) {
     const detail =
       error instanceof Error ? error.message : "unknown SMTP error";

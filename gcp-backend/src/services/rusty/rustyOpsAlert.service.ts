@@ -1,6 +1,9 @@
+import {
+  missingSesSmtpEnvironment,
+  sendSesSmtpEmail,
+} from "../email/sesSmtp.service";
+
 const DEFAULT_ALERT_TO = "aaltaraif@galacapitalpartners.com";
-const DEFAULT_BASE_URL = "https://api.mailgun.net";
-const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_DEDUPE_WINDOW_MS = 30 * 60 * 1000;
 
 const lastSentByKey = new Map<string, number>();
@@ -88,14 +91,9 @@ function buildBody(input: RustyFailureAlertInput): string {
 export async function sendRustyFailureAlert(
   input: RustyFailureAlertInput,
 ): Promise<void> {
-  const apiKey = getEnvTrimmed("MAILGUN_API_KEY");
-  const domain = getEnvTrimmed("MAILGUN_DOMAIN");
-  const from = getEnvTrimmed("MAILGUN_FROM");
-
-  if (!apiKey || !domain || !from) {
-    console.warn(
-      "[rusty/ops-alert] skipped; missing MAILGUN_API_KEY / MAILGUN_DOMAIN / MAILGUN_FROM",
-    );
+  const missing = missingSesSmtpEnvironment();
+  if (missing.length > 0) {
+    console.warn(`[rusty/ops-alert] skipped; missing ${missing.join(" / ")}`);
     return;
   }
 
@@ -106,41 +104,15 @@ export async function sendRustyFailureAlert(
     return;
   }
 
-  const baseUrl = getEnvTrimmed("MAILGUN_BASE_URL") || DEFAULT_BASE_URL;
-  const timeoutMs = toPositiveInt(
-    getEnvTrimmed("MAILGUN_TIMEOUT_MS"),
-    DEFAULT_TIMEOUT_MS,
-  );
   const subject = `[Rusty Ops Alert] ${input.source}: ${input.summary}`.slice(
     0,
     200,
   );
   const body = buildBody(input);
   const recipients = normalizeRecipients(input.recipients);
-  const url = `${baseUrl.replace(/\/+$/u, "")}/v3/${encodeURIComponent(domain)}/messages`;
-
-  const form = new FormData();
-  form.append("from", from);
-  form.append("to", recipients.join(","));
-  form.append("subject", subject);
-  form.append("text", body);
 
   try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${Buffer.from(`api:${apiKey}`).toString("base64")}`,
-      },
-      body: form,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    if (!response.ok) {
-      const responseBody = await response.text().catch(() => "");
-      console.error(
-        `[rusty/ops-alert] send failed status=${response.status} body=${responseBody || response.statusText}`,
-      );
-    }
+    await sendSesSmtpEmail({ recipients, subject, text: body });
   } catch (error) {
     console.error("[rusty/ops-alert] send error:", error);
   }
