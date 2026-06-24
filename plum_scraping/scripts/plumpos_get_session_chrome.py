@@ -598,10 +598,7 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                           h4.closest('[id^="app"]') ||
                           h4.parentElement ||
                           h4;
-                        const clickTarget =
-                          card.querySelector?.('.org_img_wrapper') ||
-                          card.querySelector?.('[role="button"],button,label,input[type="radio"]') ||
-                          card;
+                        const clickTarget = card;
                         if (!isVisible(clickTarget)) continue;
                         return {
                           element: clickTarget,
@@ -632,10 +629,7 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                             'button,a,[role="button"],label,li,.org_wrap,.text-center.d-inline-block,[id^="app"],.card,[class*="org"],[class*="card"],[class*="Card"]'
                           ) || node;
 
-                        const clickTarget =
-                          clickNode.querySelector?.('.org_img_wrapper') ||
-                          clickNode.querySelector?.('[role="button"],button,label,input[type="radio"]') ||
-                          clickNode;
+                        const clickTarget = clickNode;
                         if (!isVisible(clickTarget)) continue;
                         return {
                           element: clickTarget,
