@@ -31,6 +31,7 @@ scratch/
 
 # Plum scraping local data/scripts 
 plum_scraping/data/backfill/
+plum_scraping/data/debug/
 plum_scraping/data/**/onefile.csv
 plum_scraping/scripts/load_backfill_to_neon.py
 plum_scraping/scripts/retry_all_failures.py
