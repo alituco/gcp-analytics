@@ -13,6 +13,7 @@ import {
   buildRustyPlumHybridDailyFlashData,
   buildRustyPlumHybridDailyTrafficFlashData,
 } from "../reports/rustyPlumDailyFlashHybrid.service";
+import { sendSesSmtpEmail } from "../email/sesSmtp.service";
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 
 const BRAND_KEY = "rusty_taco";
@@ -98,84 +99,34 @@ function renderEmailTemplate(input: {
   );
 }
 
-function envRequired(name: string): string {
-  const value = String(process.env[name] ?? "").trim();
-  if (!value) {
-    throw new RustyPlumManualSendError(
-      `missing required env var: ${name}`,
-      500,
-    );
-  }
-  return value;
-}
-
-async function sendMailgunPdf(input: {
+async function sendSesSmtpPdf(input: {
   recipients: string[];
   subject: string;
   bodyText: string;
-  asOf: string;
   pdfBuffer: Buffer;
   filename: string;
   attachments?: PdfAttachment[];
-  storeCount: number;
 }): Promise<string | null> {
-  const apiKey = envRequired("MAILGUN_API_KEY");
-  const domain = envRequired("MAILGUN_DOMAIN");
-  const from = envRequired("MAILGUN_FROM");
-  const baseUrl =
-    String(process.env.MAILGUN_BASE_URL ?? "").trim() ||
-    "https://api.mailgun.net";
-  const timeoutMs = Number.parseInt(
-    String(process.env.MAILGUN_TIMEOUT_MS ?? "60000"),
-    10,
-  );
-
-  const url = `${baseUrl.replace(/\/+$/u, "")}/v3/${encodeURIComponent(
-    domain,
-  )}/messages`;
-  const form = new FormData();
-  form.append("from", from);
-  form.append("to", input.recipients.join(","));
-  form.append("subject", input.subject);
-  form.append("text", input.bodyText);
   const attachments = [
     { pdfBuffer: input.pdfBuffer, filename: input.filename },
     ...(input.attachments ?? []),
   ];
-  for (const attachment of attachments) {
-    form.append(
-      "attachment",
-      new Blob([new Uint8Array(attachment.pdfBuffer)], {
-        type: "application/pdf",
-      }),
-      attachment.filename,
-    );
-  }
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Basic ${Buffer.from(`api:${apiKey}`).toString("base64")}`,
-    },
-    body: form,
-    signal: AbortSignal.timeout(
-      Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 60_000,
-    ),
-  });
-
-  const bodyText = await response.text().catch(() => "");
-  if (!response.ok) {
-    throw new RustyPlumManualSendError(
-      `mailgun send failed: ${response.status} ${bodyText || response.statusText}`,
-      502,
-    );
-  }
 
   try {
-    const parsed = JSON.parse(bodyText) as { id?: unknown };
-    return typeof parsed.id === "string" ? parsed.id : null;
-  } catch {
-    return null;
+    return await sendSesSmtpEmail({
+      recipients: input.recipients,
+      subject: input.subject,
+      text: input.bodyText,
+      attachments: attachments.map((attachment) => ({
+        filename: attachment.filename,
+        content: attachment.pdfBuffer,
+        contentType: "application/pdf",
+      })),
+    });
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "unknown SMTP error";
+    throw new RustyPlumManualSendError(`SES SMTP send failed: ${detail}`, 502);
   }
 }
 
@@ -314,11 +265,10 @@ async function dispatchRustyPlumReportEmail(input: {
       asOf: input.asOf,
       storeCount: effectiveStoreIds.length,
     });
-    const providerMessageId = await sendMailgunPdf({
+    const providerMessageId = await sendSesSmtpPdf({
       recipients,
       subject,
       bodyText,
-      asOf: input.asOf,
       pdfBuffer,
       filename,
       attachments: [
@@ -327,7 +277,6 @@ async function dispatchRustyPlumReportEmail(input: {
           filename: trafficFilename,
         },
       ],
-      storeCount: effectiveStoreIds.length,
     });
 
     await updateReportDeliveryRunStatus({ runId, status: "succeeded" });
