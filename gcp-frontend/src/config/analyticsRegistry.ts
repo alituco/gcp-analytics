@@ -100,6 +100,17 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     requiredBrand: "rusty_taco",
   },
   {
+    id: "franchisee-invoices",
+    title: "Franchisee Invoice Admin",
+    description:
+      "Configure invoice recipients, store billing readiness, and royalty/ad-fund rate periods",
+    href: "/app/analytics/franchisee-invoices",
+    status: "ready",
+    category: "plum_admin",
+    requiredCapability: "rusty.plum.admin",
+    requiredBrand: "rusty_taco",
+  },
+  {
     id: "store-profiles",
     title: "Store Profiles",
     description: "View and edit store site information",

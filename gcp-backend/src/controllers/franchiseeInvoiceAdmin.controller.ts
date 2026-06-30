@@ -1,0 +1,412 @@
+import type { Request, Response } from "express";
+
+import {
+  FRANCHISEE_INVOICE_ADMIN_BRAND_KEY,
+  getFranchiseeInvoiceAdminStoreDetail,
+  listFranchiseeInvoiceAdminStores,
+  saveInvoiceStoreConfig,
+  updateInvoiceAdminStoreRatePeriod,
+  upsertInvoiceAdminStoreRatePeriod,
+  type InvoiceRecipientType,
+  type InvoiceAdminRateKind,
+} from "../repositories/franchiseeInvoiceAdmin.repo";
+import {
+  getRustyPlumSettings,
+  resolveEffectiveRustyPlumStoreIds,
+} from "../services/rusty/rustyPlumSettings.service";
+import { getBrandStoreMetadata } from "../repositories/stores.repo";
+import {
+  requireCapability,
+  requireRequestAuthContext,
+} from "../services/auth/authorization.service";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseStoreId(raw: unknown): number | null {
+  const parsed = Number.parseInt(String(raw ?? ""), 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+function parsePositiveInt(raw: unknown): number | null {
+  const parsed = Number.parseInt(String(raw ?? ""), 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+function parseRateKind(raw: unknown): InvoiceAdminRateKind | null {
+  const value = String(raw ?? "").trim();
+  if (value === "royalty") return "royalty";
+  if (value === "adFund" || value === "ad_fund") return "adFund";
+  return null;
+}
+
+function normalizeStoreIdNum(storeKey: string): number | null {
+  const raw = String(storeKey ?? "").trim();
+  if (!/^\d+$/.test(raw)) return null;
+  const normalized = raw.replace(/^0+/, "") || "0";
+  const parsed = Number.parseInt(normalized, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+function parseYmd(raw: unknown, field: string): string {
+  if (typeof raw !== "string") {
+    throw new Error(`${field} must be YYYY-MM-DD`);
+  }
+  const trimmed = raw.trim();
+  if (!YMD_RE.test(trimmed)) {
+    throw new Error(`${field} must be YYYY-MM-DD`);
+  }
+  const parsed = new Date(`${trimmed}T00:00:00Z`);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== trimmed
+  ) {
+    throw new Error(`${field} must be a valid calendar date`);
+  }
+  return trimmed;
+}
+
+function parseRateBps(raw: unknown, field: string): number | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = typeof raw === "number" ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(`${field} must be a non-negative number`);
+  }
+
+  // Accept either decimal rates (0.05) or percent rates (5).
+  const decimal = n <= 1 ? n : n <= 100 ? n / 100 : NaN;
+  if (!Number.isFinite(decimal) || decimal < 0 || decimal > 1) {
+    throw new Error(`${field} must be between 0 and 1, or 0 and 100%`);
+  }
+  return Math.round(decimal * 10000);
+}
+
+function parseRecipients(raw: unknown): Array<{
+  email: string;
+  recipientName: string | null;
+  recipientType: InvoiceRecipientType;
+}> {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const recipients: Array<{
+    email: string;
+    recipientName: string | null;
+    recipientType: InvoiceRecipientType;
+  }> = [];
+
+  for (const item of raw) {
+    const record: Record<string, unknown> =
+      item && typeof item === "object"
+        ? (item as Record<string, unknown>)
+        : { email: item };
+    const email = String(record.email ?? "")
+      .trim()
+      .toLowerCase();
+    if (!email) continue;
+    if (!EMAIL_RE.test(email)) {
+      throw new Error(`invalid recipient email: ${email}`);
+    }
+    const recipientType: InvoiceRecipientType =
+      record.recipientType === "cc" || record.recipient_type === "cc"
+        ? "cc"
+        : "to";
+    const key = `${recipientType}:${email}`;
+    if (seen.has(key)) {
+      throw new Error(`duplicate ${recipientType} recipient: ${email}`);
+    }
+    seen.add(key);
+    const rawName =
+      typeof record.recipientName === "string"
+        ? record.recipientName
+        : typeof record.recipient_name === "string"
+          ? record.recipient_name
+          : "";
+    const recipientName = rawName.trim() ? rawName.trim() : null;
+    recipients.push({ email, recipientName, recipientType });
+  }
+
+  return recipients;
+}
+
+async function requireInvoiceAdmin(req: Request, res: Response) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return null;
+  const cap = requireCapability(authz, "rusty.plum.admin");
+  if (!cap.ok) {
+    res.status(cap.status).json({ error: cap.error, detail: cap.detail });
+    return null;
+  }
+  if (!authz.hasBrandAccess(FRANCHISEE_INVOICE_ADMIN_BRAND_KEY)) {
+    res.status(403).json({
+      error: "forbidden",
+      detail: `no access to brand: ${FRANCHISEE_INVOICE_ADMIN_BRAND_KEY}`,
+    });
+    return null;
+  }
+  return authz;
+}
+
+async function loadDailyChecklistStoreIds(): Promise<Set<number>> {
+  const [settings, stores] = await Promise.all([
+    getRustyPlumSettings(),
+    getBrandStoreMetadata(FRANCHISEE_INVOICE_ADMIN_BRAND_KEY),
+  ]);
+  const availableStoreIds = stores
+    .map((store) => normalizeStoreIdNum(store.store_key))
+    .filter((storeId): storeId is number => storeId !== null);
+  return new Set(
+    resolveEffectiveRustyPlumStoreIds({
+      availableStoreIds,
+      storeMode: settings.storeMode,
+      selectedStoreIds: settings.selectedStoreIds,
+    }),
+  );
+}
+
+export async function getFranchiseeInvoiceAdmin(req: Request, res: Response) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  try {
+    const dailyChecklistStoreIds = await loadDailyChecklistStoreIds();
+    const stores = await listFranchiseeInvoiceAdminStores({
+      dailyChecklistStoreIds,
+    });
+    const activeStores = stores.filter((s) => s.inDailySalesChecklist);
+    const emailReadyStores = stores.filter((s) => s.willReceiveInvoiceEmails);
+
+    return res.json({
+      brandKey: FRANCHISEE_INVOICE_ADMIN_BRAND_KEY,
+      syncedFromReportKey: "plum_daily_sales",
+      counts: {
+        stores: stores.length,
+        dailyChecklistStores: activeStores.length,
+        emailReadyStores: emailReadyStores.length,
+        storesMissingRecipients: activeStores.filter(
+          (s) => s.invoiceEmailEnabled && s.recipients.length === 0,
+        ).length,
+        storesMissingRates: activeStores.filter(
+          (s) => s.royaltyRate === null || s.adFundRate === null,
+        ).length,
+      },
+      stores,
+    });
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "failed to load invoice admin";
+    return res.status(500).json({ error: "invoice_admin_failed", detail });
+  }
+}
+
+export async function getFranchiseeInvoiceAdminStore(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  const storeId = parseStoreId(req.params.storeId);
+  if (!storeId) {
+    return res.status(400).json({ error: "invalid storeId path parameter" });
+  }
+
+  try {
+    const dailyChecklistStoreIds = await loadDailyChecklistStoreIds();
+    const store = await getFranchiseeInvoiceAdminStoreDetail({
+      storeId,
+      dailyChecklistStoreIds,
+    });
+    if (!store) return res.status(404).json({ error: "store_not_found" });
+    return res.json({ brandKey: FRANCHISEE_INVOICE_ADMIN_BRAND_KEY, store });
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "failed to load store detail";
+    return res.status(500).json({ error: "invoice_store_failed", detail });
+  }
+}
+
+export async function putFranchiseeInvoiceAdminStoreConfig(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  const storeId = parseStoreId(req.params.storeId);
+  if (!storeId) {
+    return res.status(400).json({ error: "invalid storeId path parameter" });
+  }
+
+  try {
+    const invoiceEmailEnabled =
+      typeof req.body?.invoiceEmailEnabled === "boolean"
+        ? req.body.invoiceEmailEnabled
+        : true;
+    const recipients = parseRecipients(req.body?.recipients);
+
+    await saveInvoiceStoreConfig({
+      storeId,
+      invoiceEmailEnabled,
+      recipients,
+      updatedByUserId: authz.user.id,
+    });
+
+    const dailyChecklistStoreIds = await loadDailyChecklistStoreIds();
+    const store = await getFranchiseeInvoiceAdminStoreDetail({
+      storeId,
+      dailyChecklistStoreIds,
+    });
+    return res.json({
+      ok: true,
+      brandKey: FRANCHISEE_INVOICE_ADMIN_BRAND_KEY,
+      store,
+    });
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "failed to save store config";
+    return res.status(400).json({ error: "bad_request", detail });
+  }
+}
+
+export async function postFranchiseeInvoiceAdminStoreRate(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  const storeId = parseStoreId(req.params.storeId);
+  if (!storeId) {
+    return res.status(400).json({ error: "invalid storeId path parameter" });
+  }
+
+  try {
+    const kind = parseRateKind(req.body?.kind);
+    if (!kind) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "kind must be royalty or adFund",
+      });
+    }
+    const effectiveStartDate = parseYmd(
+      req.body?.effectiveStartDate,
+      "effectiveStartDate",
+    );
+    const effectiveEndDate =
+      req.body?.effectiveEndDate === null ||
+      req.body?.effectiveEndDate === undefined ||
+      req.body?.effectiveEndDate === ""
+        ? null
+        : parseYmd(req.body?.effectiveEndDate, "effectiveEndDate");
+    if (effectiveEndDate !== null && effectiveStartDate > effectiveEndDate) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "effectiveEndDate must be on or after effectiveStartDate",
+      });
+    }
+    const rateBps = parseRateBps(req.body?.rate, "rate");
+    if (rateBps === null) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "rate is required",
+      });
+    }
+
+    await upsertInvoiceAdminStoreRatePeriod({
+      storeId,
+      kind,
+      effectiveStartDate,
+      effectiveEndDate,
+      rateBps,
+      changedByUserId: authz.user.id,
+    });
+
+    const dailyChecklistStoreIds = await loadDailyChecklistStoreIds();
+    const store = await getFranchiseeInvoiceAdminStoreDetail({
+      storeId,
+      dailyChecklistStoreIds,
+    });
+    return res.json({
+      ok: true,
+      brandKey: FRANCHISEE_INVOICE_ADMIN_BRAND_KEY,
+      store,
+    });
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "failed to save rate period";
+    return res.status(400).json({ error: "bad_request", detail });
+  }
+}
+
+export async function putFranchiseeInvoiceAdminStoreRate(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  const storeId = parseStoreId(req.params.storeId);
+  if (!storeId) {
+    return res.status(400).json({ error: "invalid storeId path parameter" });
+  }
+  const kind = parseRateKind(req.params.kind);
+  if (!kind) {
+    return res.status(400).json({ error: "invalid rate kind path parameter" });
+  }
+  const rateId = parsePositiveInt(req.params.rateId);
+  if (!rateId) {
+    return res.status(400).json({ error: "invalid rateId path parameter" });
+  }
+
+  try {
+    const effectiveStartDate = parseYmd(
+      req.body?.effectiveStartDate,
+      "effectiveStartDate",
+    );
+    const effectiveEndDate = parseYmd(
+      req.body?.effectiveEndDate,
+      "effectiveEndDate",
+    );
+    if (effectiveStartDate > effectiveEndDate) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "effectiveEndDate must be on or after effectiveStartDate",
+      });
+    }
+    const rateBps = parseRateBps(req.body?.rate, "rate");
+    if (rateBps === null) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "rate is required",
+      });
+    }
+
+    await updateInvoiceAdminStoreRatePeriod({
+      storeId,
+      kind,
+      rateId,
+      effectiveStartDate,
+      effectiveEndDate,
+      rateBps,
+      changedByUserId: authz.user.id,
+    });
+
+    const dailyChecklistStoreIds = await loadDailyChecklistStoreIds();
+    const store = await getFranchiseeInvoiceAdminStoreDetail({
+      storeId,
+      dailyChecklistStoreIds,
+    });
+    return res.json({
+      ok: true,
+      brandKey: FRANCHISEE_INVOICE_ADMIN_BRAND_KEY,
+      store,
+    });
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "failed to update rate period";
+    return res.status(400).json({ error: "bad_request", detail });
+  }
+}
