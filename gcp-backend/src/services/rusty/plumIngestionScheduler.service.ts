@@ -18,6 +18,7 @@ import {
   failTimedOutPlumIngestionRuns,
   getPlumIngestionConfig,
 } from "../../repositories/plumIngestion.repo";
+import { defaultEnabledInProduction } from "../../config/env";
 import {
   executePlumDryRun,
   executePlumIngestion,
@@ -445,12 +446,7 @@ let schedulerRefreshRunning = false;
 let schedulerPendingRefreshReason: string | null = null;
 
 function isPlumIngestionSchedulerEnabled(): boolean {
-  const enabledRaw = String(
-    process.env.PLUM_INGESTION_SCHEDULER_ENABLED ?? "true",
-  )
-    .trim()
-    .toLowerCase();
-  return enabledRaw !== "false" && enabledRaw !== "0";
+  return defaultEnabledInProduction("PLUM_INGESTION_SCHEDULER_ENABLED");
 }
 
 function schedulerRefreshIntervalMs(): number {

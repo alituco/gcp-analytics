@@ -4,6 +4,7 @@ import {
   listReportDeliveryRuns,
   updateReportDeliveryRunStatus,
 } from "../../repositories/reportDelivery.repo";
+import { defaultEnabledInProduction } from "../../config/env";
 import {
   DEFAULT_RUSTY_PLUM_EMAIL_BODY,
   DEFAULT_RUSTY_PLUM_EMAIL_SUBJECT,
@@ -645,10 +646,7 @@ let schedulerPendingRefreshReason: string | null = null;
 let lastScheduledMinuteKey: string | null = null;
 
 function isRustyPlumSchedulerEnabled(): boolean {
-  const enabledRaw = String(process.env.RUSTY_PLUM_SCHEDULER_ENABLED ?? "true")
-    .trim()
-    .toLowerCase();
-  return enabledRaw !== "false" && enabledRaw !== "0";
+  return defaultEnabledInProduction("RUSTY_PLUM_SCHEDULER_ENABLED");
 }
 
 function schedulerRefreshIntervalMs(): number {

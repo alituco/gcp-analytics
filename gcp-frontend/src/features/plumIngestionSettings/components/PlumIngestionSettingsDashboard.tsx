@@ -17,6 +17,7 @@ import Seo from "@/shared/layouts-components/seo/seo";
 import type {
   PlumInvoiceIngestionRun,
   PlumIngestionRun,
+  PlumIngestionSalesAnomaly,
   PlumIngestionSettingsPutBody,
 } from "../api/types";
 import { usePlumIngestionSettings } from "../hooks/usePlumIngestionSettings";
@@ -44,6 +45,15 @@ function runStatusVariant(
 function sourceVariant(source: string): "primary" | "info" | "secondary" {
   if (source === "altametrics") return "info";
   if (source === "plum_pos") return "primary";
+  return "secondary";
+}
+
+function anomalyStatusVariant(
+  status: string,
+): "danger" | "warning" | "success" | "secondary" {
+  if (status === "open") return "danger";
+  if (status === "reviewed") return "warning";
+  if (status === "resolved") return "success";
   return "secondary";
 }
 
@@ -81,14 +91,17 @@ export default function PlumIngestionSettingsDashboard() {
     settings,
     runs,
     invoiceRuns,
+    salesAnomalies,
     settingsLoading,
     runsLoading,
     settingsSaving,
     manualIngestionLoading,
+    resolvingSalesAnomalyIds,
     error,
     loadRuns,
     saveSettings,
     runManualIngestion,
+    resolveSalesAnomaly,
   } = usePlumIngestionSettings();
 
   const [draftSettings, setDraftSettings] =
@@ -141,6 +154,21 @@ export default function PlumIngestionSettingsDashboard() {
       Array.isArray(selectedRun?.upsertedRows) ? selectedRun.upsertedRows : [],
     [selectedRun],
   );
+  const anomalyCountByRunId = useMemo(() => {
+    const out = new Map<number, number>();
+    for (const anomaly of salesAnomalies) {
+      if (anomaly.runId == null) continue;
+      out.set(anomaly.runId, (out.get(anomaly.runId) ?? 0) + 1);
+    }
+    return out;
+  }, [salesAnomalies]);
+  const selectedRunAnomalies = useMemo<PlumIngestionSalesAnomaly[]>(
+    () =>
+      selectedRun
+        ? salesAnomalies.filter((anomaly) => anomaly.runId === selectedRun.id)
+        : [],
+    [salesAnomalies, selectedRun],
+  );
   const selectedInvoiceFailedRows = useMemo(
     () =>
       Array.isArray(selectedInvoiceRun?.failedRows)
@@ -189,6 +217,19 @@ export default function PlumIngestionSettingsDashboard() {
       const payload = await runManualIngestion(targetDate);
       setManualMessage(
         `Manual ingestion queued. Run ID: ${payload.run.id}, target date: ${payload.run.targetBusiDate}`,
+      );
+    } catch {
+      // Hook already sets error.
+    }
+  }
+
+  async function onResolveSalesAnomaly(row: PlumIngestionSalesAnomaly) {
+    setManualMessage(null);
+    setSettingsMessage(null);
+    try {
+      const updated = await resolveSalesAnomaly(row.id);
+      setSettingsMessage(
+        `Resolved flag for ${updated.storeKey} on ${updated.businessDate}`,
       );
     } catch {
       // Hook already sets error.
@@ -309,6 +350,7 @@ export default function PlumIngestionSettingsDashboard() {
                   <th>Rows Attempted</th>
                   <th>Rows Upserted</th>
                   <th>Rows Failed</th>
+                  <th>Flags</th>
                   <th>Started</th>
                   <th>Finished</th>
                   <th>Progress / Error</th>
@@ -318,7 +360,7 @@ export default function PlumIngestionSettingsDashboard() {
               <tbody>
                 {runs.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="text-center text-muted">
+                    <td colSpan={13} className="text-center text-muted">
                       {runsLoading ? "Loading runs..." : "No runs yet."}
                     </td>
                   </tr>
@@ -334,6 +376,7 @@ export default function PlumIngestionSettingsDashboard() {
                               100,
                           )
                         : null;
+                    const flagCount = anomalyCountByRunId.get(run.id) ?? 0;
 
                     return (
                       <tr key={run.id}>
@@ -364,6 +407,13 @@ export default function PlumIngestionSettingsDashboard() {
                         <td>{run.rowsAttempted}</td>
                         <td>{run.rowsUpserted}</td>
                         <td>{run.rowsFailed}</td>
+                        <td>
+                          {flagCount > 0 ? (
+                            <Badge bg="danger">{flagCount}</Badge>
+                          ) : (
+                            "-"
+                          )}
+                        </td>
                         <td>{formatTimestamp(run.startedAt)}</td>
                         <td>{formatTimestamp(run.finishedAt)}</td>
                         <td>
@@ -444,6 +494,75 @@ export default function PlumIngestionSettingsDashboard() {
                 </div>
               </div>
 
+              <h6 className="mb-2">Unresolved Closed Store Sales Flags</h6>
+              {selectedRunAnomalies.length === 0 ? (
+                <div className="text-muted mb-3">
+                  No unresolved closed-store sales flags.
+                </div>
+              ) : (
+                <div className="table-responsive mb-3">
+                  <Table bordered hover size="sm" className="mb-0">
+                    <thead>
+                      <tr>
+                        <th>Store ID</th>
+                        <th>Store</th>
+                        <th>Business Date</th>
+                        <th>Source</th>
+                        <th>Net Sales</th>
+                        <th>Transactions</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedRunAnomalies.map((row) => {
+                        const canResolve =
+                          row.status === "open" || row.status === "reviewed";
+                        const isResolving = resolvingSalesAnomalyIds.includes(
+                          row.id,
+                        );
+
+                        return (
+                          <tr key={`run-flag-${row.id}`}>
+                            <td>{row.storeKey}</td>
+                            <td>{row.storeName}</td>
+                            <td>{row.businessDate}</td>
+                            <td>
+                              <Badge bg={sourceVariant(row.source)}>
+                                {row.source}
+                              </Badge>
+                            </td>
+                            <td>{formatMoney(row.netSales)}</td>
+                            <td>{row.transCount}</td>
+                            <td>
+                              <Badge bg={anomalyStatusVariant(row.status)}>
+                                {row.status}
+                              </Badge>
+                            </td>
+                            <td>
+                              {canResolve ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline-success"
+                                  disabled={isResolving}
+                                  onClick={() =>
+                                    void onResolveSalesAnomaly(row)
+                                  }
+                                >
+                                  {isResolving ? "Resolving..." : "Resolve"}
+                                </Button>
+                              ) : (
+                                "-"
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </Table>
+                </div>
+              )}
+
               <h6 className="mb-2">Failed Rows (Store IDs)</h6>
               {selectedFailedRows.length === 0 ? (
                 <div className="text-muted mb-3">No failed rows.</div>
@@ -521,6 +640,106 @@ export default function PlumIngestionSettingsDashboard() {
           ) : null}
         </Modal.Body>
       </Modal>
+
+      <Card className="custom-card mt-3">
+        <Card.Header className="d-flex align-items-center justify-content-between">
+          <Card.Title className="mb-0">
+            Unresolved Closed Store Sales Flags - Last 2 Weeks
+          </Card.Title>
+          <Button
+            size="sm"
+            variant="outline-secondary"
+            onClick={() => void loadRuns(10)}
+            disabled={runsLoading}
+          >
+            {runsLoading ? (
+              <>
+                <Spinner animation="border" size="sm" className="me-2" />
+                Refreshing...
+              </>
+            ) : (
+              "Refresh"
+            )}
+          </Button>
+        </Card.Header>
+        <Card.Body>
+          <div className="table-responsive">
+            <Table bordered hover size="sm" className="mb-0">
+              <thead>
+                <tr>
+                  <th>Store ID</th>
+                  <th>Store</th>
+                  <th>Business Date</th>
+                  <th>Source</th>
+                  <th>Net Sales</th>
+                  <th>Gross Sales</th>
+                  <th>Transactions</th>
+                  <th>Run ID</th>
+                  <th>Status</th>
+                  <th>Detected</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {salesAnomalies.length === 0 ? (
+                  <tr>
+                    <td colSpan={11} className="text-center text-muted">
+                      {runsLoading
+                        ? "Loading flags..."
+                        : "No unresolved closed-store sales flags."}
+                    </td>
+                  </tr>
+                ) : (
+                  salesAnomalies.map((row) => {
+                    const canResolve =
+                      row.status === "open" || row.status === "reviewed";
+                    const isResolving = resolvingSalesAnomalyIds.includes(
+                      row.id,
+                    );
+
+                    return (
+                      <tr key={`sales-anomaly-${row.id}`}>
+                        <td>{row.storeKey}</td>
+                        <td>{row.storeName}</td>
+                        <td>{row.businessDate}</td>
+                        <td>
+                          <Badge bg={sourceVariant(row.source)}>
+                            {row.source}
+                          </Badge>
+                        </td>
+                        <td>{formatMoney(row.netSales)}</td>
+                        <td>{formatMoney(row.grossSales)}</td>
+                        <td>{row.transCount}</td>
+                        <td>{row.runId ?? "-"}</td>
+                        <td>
+                          <Badge bg={anomalyStatusVariant(row.status)}>
+                            {row.status}
+                          </Badge>
+                        </td>
+                        <td>{formatTimestamp(row.detectedAt)}</td>
+                        <td>
+                          {canResolve ? (
+                            <Button
+                              size="sm"
+                              variant="outline-success"
+                              disabled={isResolving}
+                              onClick={() => void onResolveSalesAnomaly(row)}
+                            >
+                              {isResolving ? "Resolving..." : "Resolve"}
+                            </Button>
+                          ) : (
+                            "-"
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </Table>
+          </div>
+        </Card.Body>
+      </Card>
 
       <Card className="custom-card mt-3">
         <Card.Header className="d-flex align-items-center justify-content-between">

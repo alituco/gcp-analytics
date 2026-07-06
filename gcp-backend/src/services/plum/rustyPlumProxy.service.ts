@@ -30,6 +30,15 @@ export type PlumSessionPayload = {
   stores: PlumStoreNetSales[];
   generatedAt: string;
   reportType?: string;
+  altametricsResponse?: {
+    requestUrl: string;
+    finalUrl?: string;
+    httpStatus: number;
+    responseBody: string;
+    totalMeta: Record<string, string>;
+    parsedStoreCount: number;
+    filteredStoreCount: number;
+  };
   cookies?: Record<string, string>;
   headers?: Record<string, string>;
   rawCookiesText?: string;
