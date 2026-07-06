@@ -2,11 +2,14 @@ import {
   createPlumIngestionRun,
   failTimedOutPlumInvoiceIngestionRuns,
   getPlumIngestionConfig,
+  listPlumIngestionSalesAnomalies,
   listPlumInvoiceIngestionRuns,
   listPlumIngestionRuns,
+  resolvePlumIngestionSalesAnomaly,
   upsertPlumIngestionConfig,
   type DbPlumInvoiceIngestionRun,
   type DbPlumIngestionRun,
+  type DbPlumIngestionSalesAnomaly,
 } from "../../repositories/plumIngestion.repo";
 import { executePlumIngestion } from "./plumIngestionExecutor.service";
 import { runManualPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
@@ -17,6 +20,7 @@ const TIME_LOCAL_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MIN_TARGET_DATE = "2025-01-01";
 const DEFAULT_INVOICE_RUN_TIMEOUT_MINUTES = 30;
+const DEFAULT_SALES_ANOMALY_LOOKBACK_DAYS = 14;
 
 export class RustyPlumIngestionValidationError extends Error {
   constructor(message: string) {
@@ -67,6 +71,28 @@ export type RustyPlumIngestionRun = {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+};
+
+export type RustyPlumIngestionSalesAnomaly = {
+  id: number;
+  brandKey: string;
+  runId: number | null;
+  storeId: number;
+  storeKey: string;
+  storeName: string;
+  businessDate: string;
+  anomalyType: "closed_store_sales";
+  source: "plum_pos" | "altametrics";
+  transCount: number;
+  netSales: string;
+  grossSales: string;
+  tax: string;
+  noData: boolean;
+  message: string;
+  status: "open" | "reviewed" | "resolved" | "ignored";
+  detectedAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
 };
 
 export type RustyPlumInvoiceIngestionRun = {
@@ -272,6 +298,32 @@ function mapRun(row: DbPlumIngestionRun): RustyPlumIngestionRun {
   };
 }
 
+function mapSalesAnomaly(
+  row: DbPlumIngestionSalesAnomaly,
+): RustyPlumIngestionSalesAnomaly {
+  return {
+    id: row.id,
+    brandKey: row.brand_key,
+    runId: row.run_id,
+    storeId: row.store_id,
+    storeKey: row.store_key,
+    storeName: row.store_name,
+    businessDate: row.business_date,
+    anomalyType: row.anomaly_type,
+    source: row.source,
+    transCount: row.trans_count,
+    netSales: row.net_sales,
+    grossSales: row.gross_sales,
+    tax: row.tax,
+    noData: row.no_data,
+    message: row.message,
+    status: row.status,
+    detectedAt: row.detected_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+    resolvedAt: row.resolved_at?.toISOString?.() ?? null,
+  };
+}
+
 function mapInvoiceRun(
   row: DbPlumInvoiceIngestionRun,
 ): RustyPlumInvoiceIngestionRun {
@@ -350,6 +402,29 @@ export async function listRustyPlumIngestionRuns(
 ): Promise<RustyPlumIngestionRun[]> {
   const rows = await listPlumIngestionRuns(BRAND_KEY, limit, triggerType);
   return rows.map(mapRun);
+}
+
+export async function listRustyPlumIngestionSalesAnomalies(
+  limit: number,
+): Promise<RustyPlumIngestionSalesAnomaly[]> {
+  const rows = await listPlumIngestionSalesAnomalies(BRAND_KEY, limit, {
+    businessDateLookbackDays: DEFAULT_SALES_ANOMALY_LOOKBACK_DAYS,
+    onlyUnresolved: true,
+  });
+  return rows.map(mapSalesAnomaly);
+}
+
+export async function resolveRustyPlumIngestionSalesAnomaly(
+  anomalyId: number,
+): Promise<RustyPlumIngestionSalesAnomaly | null> {
+  if (!Number.isInteger(anomalyId) || anomalyId <= 0) {
+    throw new RustyPlumIngestionValidationError(
+      "anomaly id must be a positive integer",
+    );
+  }
+
+  const row = await resolvePlumIngestionSalesAnomaly(BRAND_KEY, anomalyId);
+  return row ? mapSalesAnomaly(row) : null;
 }
 
 export async function listRustyPlumInvoiceIngestionRuns(

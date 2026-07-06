@@ -84,7 +84,9 @@ import {
   getRustyPlumIngestionSettings,
   listRustyPlumInvoiceIngestionRuns,
   listRustyPlumIngestionRuns,
+  listRustyPlumIngestionSalesAnomalies,
   queueRustyPlumManualIngestion,
+  resolveRustyPlumIngestionSalesAnomaly,
   RustyPlumIngestionValidationError,
   saveRustyPlumIngestionSettings,
 } from "../services/rusty/rustyPlumIngestion.service";
@@ -2613,15 +2615,54 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
       : undefined;
 
   try {
-    const [runs, invoiceRuns] = await Promise.all([
+    const [runs, invoiceRuns, salesAnomalies] = await Promise.all([
       listRustyPlumIngestionRuns(safeLimit, triggerType),
       triggerType
         ? Promise.resolve([])
         : listRustyPlumInvoiceIngestionRuns(safeLimit),
+      triggerType
+        ? Promise.resolve([])
+        : listRustyPlumIngestionSalesAnomalies(100),
     ]);
-    return res.status(200).json({ runs, invoiceRuns });
+    return res.status(200).json({ runs, invoiceRuns, salesAnomalies });
   } catch (err) {
     console.error("[rusty/plum/ingestion-runs/get]", err);
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+/**
+ * POST /rusty/plum/ingestion-sales-anomalies/:id/resolve
+ *
+ * Marks a closed-store sales flag as resolved.
+ */
+export async function resolvePlumIngestionSalesAnomaly(
+  req: Request,
+  res: Response,
+) {
+  const scoped = await resolveRustyPlumAdminScope(req, res);
+  if (!scoped) return;
+
+  const anomalyId = Number.parseInt(String(req.params.id ?? ""), 10);
+
+  try {
+    const anomaly = await resolveRustyPlumIngestionSalesAnomaly(anomalyId);
+    if (!anomaly) {
+      return res.status(404).json({
+        error: "not_found",
+        detail: "sales anomaly not found",
+      });
+    }
+    return res.status(200).json(anomaly);
+  } catch (err) {
+    if (err instanceof RustyPlumIngestionValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: err.message,
+      });
+    }
+    console.error("[rusty/plum/ingestion-sales-anomalies/resolve]", err);
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(500).json({ error: "internal_error", detail });
   }

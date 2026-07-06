@@ -2,6 +2,7 @@ import { withBase } from "@/src/lib/api/client";
 
 import type {
   PlumIngestionRunsResponse,
+  PlumIngestionSalesAnomaly,
   PlumIngestionSettings,
   PlumIngestionSettingsPutBody,
   PlumIngestionRunTriggerWithDryRun,
@@ -83,4 +84,18 @@ export async function triggerManualIngestion(
     await readError(res, "POST", path);
   }
   return (await res.json()) as PlumManualIngestionResponse;
+}
+
+export async function resolvePlumIngestionSalesAnomaly(
+  anomalyId: number,
+): Promise<PlumIngestionSalesAnomaly> {
+  const path = `/api/rusty/plum/ingestion-sales-anomalies/${anomalyId}/resolve`;
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    await readError(res, "POST", path);
+  }
+  return (await res.json()) as PlumIngestionSalesAnomaly;
 }
