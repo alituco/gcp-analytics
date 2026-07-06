@@ -56,8 +56,12 @@ import {
 } from "../controllers/rustyCopilot.controller";
 import {
   getFranchiseeInvoiceAdmin,
+  getFranchiseeInvoiceAdminInvoice,
+  getFranchiseeInvoiceAdminSettings,
   getFranchiseeInvoiceAdminStore,
+  postFranchiseeInvoiceAdminGenerateRun,
   postFranchiseeInvoiceAdminStoreRate,
+  putFranchiseeInvoiceAdminSettings,
   putFranchiseeInvoiceAdminStoreRate,
   putFranchiseeInvoiceAdminStoreConfig,
 } from "../controllers/franchiseeInvoiceAdmin.controller";
@@ -192,6 +196,26 @@ rustyRoutes.get(
   "/rusty/franchisee-invoices/admin",
   requireAuth,
   getFranchiseeInvoiceAdmin,
+);
+rustyRoutes.get(
+  "/rusty/franchisee-invoices/admin/settings",
+  requireAuth,
+  getFranchiseeInvoiceAdminSettings,
+);
+rustyRoutes.put(
+  "/rusty/franchisee-invoices/admin/settings",
+  requireAuth,
+  putFranchiseeInvoiceAdminSettings,
+);
+rustyRoutes.post(
+  "/rusty/franchisee-invoices/admin/runs/generate",
+  requireAuth,
+  postFranchiseeInvoiceAdminGenerateRun,
+);
+rustyRoutes.get(
+  "/rusty/franchisee-invoices/admin/invoices/:invoiceId",
+  requireAuth,
+  getFranchiseeInvoiceAdminInvoice,
 );
 rustyRoutes.get(
   "/rusty/franchisee-invoices/admin/stores/:storeId",

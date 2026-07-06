@@ -11,6 +11,15 @@ import {
   type InvoiceAdminRateKind,
 } from "../repositories/franchiseeInvoiceAdmin.repo";
 import {
+  FranchiseeInvoiceRunError,
+  generateWeeklyFranchiseeInvoices,
+  getFranchiseeInvoiceDetail,
+  getFranchiseeInvoiceRunSettings,
+  listRecentFranchiseeInvoices,
+  refreshFranchiseeInvoiceScheduler,
+  saveFranchiseeInvoiceRunSettings,
+} from "../services/franchiseeInvoices/franchiseeInvoiceRun.service";
+import {
   getRustyPlumSettings,
   resolveEffectiveRustyPlumStoreIds,
 } from "../services/rusty/rustyPlumSettings.service";
@@ -40,6 +49,15 @@ function parseRateKind(raw: unknown): InvoiceAdminRateKind | null {
   if (value === "royalty") return "royalty";
   if (value === "adFund" || value === "ad_fund") return "adFund";
   return null;
+}
+
+function parseNonNegativeMoney(raw: unknown, field: string): number {
+  const n =
+    typeof raw === "number" ? raw : Number(String(raw ?? "").trim() || "0");
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(`${field} must be a non-negative number`);
+  }
+  return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
 function normalizeStoreIdNum(storeKey: string): number | null {
@@ -172,27 +190,47 @@ export async function getFranchiseeInvoiceAdmin(req: Request, res: Response) {
 
   try {
     const dailyChecklistStoreIds = await loadDailyChecklistStoreIds();
-    const stores = await listFranchiseeInvoiceAdminStores({
-      dailyChecklistStoreIds,
-    });
+    const [stores, settings, recentInvoices] = await Promise.all([
+      listFranchiseeInvoiceAdminStores({
+        dailyChecklistStoreIds,
+      }),
+      getFranchiseeInvoiceRunSettings(),
+      listRecentFranchiseeInvoices(50),
+    ]);
     const activeStores = stores.filter((s) => s.inDailySalesChecklist);
-    const emailReadyStores = stores.filter((s) => s.willReceiveInvoiceEmails);
+    const invoiceChecklistStores = stores.filter((s) => s.willGenerateInvoice);
+    const emailReadyStores = stores.filter(
+      (s) =>
+        s.willGenerateInvoice &&
+        s.invoiceEmailEnabled &&
+        (Boolean(settings.recipientOverrideEmail) ||
+          s.recipients.some((r) => r.isActive)),
+    );
 
     return res.json({
       brandKey: FRANCHISEE_INVOICE_ADMIN_BRAND_KEY,
       syncedFromReportKey: "plum_daily_sales",
+      settings,
       counts: {
         stores: stores.length,
         dailyChecklistStores: activeStores.length,
+        invoiceChecklistStores: invoiceChecklistStores.length,
         emailReadyStores: emailReadyStores.length,
         storesMissingRecipients: activeStores.filter(
-          (s) => s.invoiceEmailEnabled && s.recipients.length === 0,
+          (s) =>
+            s.invoiceGenerationEnabled &&
+            s.invoiceEmailEnabled &&
+            s.recipients.length === 0 &&
+            !settings.recipientOverrideEmail,
         ).length,
         storesMissingRates: activeStores.filter(
-          (s) => s.royaltyRate === null || s.adFundRate === null,
+          (s) =>
+            s.invoiceGenerationEnabled &&
+            (s.royaltyRate === null || s.adFundRate === null),
         ).length,
       },
       stores,
+      recentInvoices,
     });
   } catch (error) {
     const detail =
@@ -245,11 +283,21 @@ export async function putFranchiseeInvoiceAdminStoreConfig(
       typeof req.body?.invoiceEmailEnabled === "boolean"
         ? req.body.invoiceEmailEnabled
         : true;
+    const invoiceGenerationEnabled =
+      typeof req.body?.invoiceGenerationEnabled === "boolean"
+        ? req.body.invoiceGenerationEnabled
+        : true;
+    const missingSalesThreshold = parseNonNegativeMoney(
+      req.body?.missingSalesThreshold ?? 100,
+      "missingSalesThreshold",
+    );
     const recipients = parseRecipients(req.body?.recipients);
 
     await saveInvoiceStoreConfig({
       storeId,
+      invoiceGenerationEnabled,
       invoiceEmailEnabled,
+      missingSalesThreshold,
       recipients,
       updatedByUserId: authz.user.id,
     });
@@ -268,6 +316,122 @@ export async function putFranchiseeInvoiceAdminStoreConfig(
     const detail =
       error instanceof Error ? error.message : "failed to save store config";
     return res.status(400).json({ error: "bad_request", detail });
+  }
+}
+
+export async function getFranchiseeInvoiceAdminSettings(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  try {
+    return res.json({
+      brandKey: FRANCHISEE_INVOICE_ADMIN_BRAND_KEY,
+      settings: await getFranchiseeInvoiceRunSettings(),
+    });
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "failed to load settings";
+    return res.status(500).json({ error: "invoice_settings_failed", detail });
+  }
+}
+
+export async function putFranchiseeInvoiceAdminSettings(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  try {
+    const settings = await saveFranchiseeInvoiceRunSettings({
+      scheduleEnabled: req.body?.scheduleEnabled === true,
+      scheduleDayOfWeek: Number.parseInt(
+        String(req.body?.scheduleDayOfWeek ?? "2"),
+        10,
+      ),
+      scheduleTimeLocal: String(req.body?.scheduleTimeLocal ?? "08:00"),
+      scheduleTimezone: String(req.body?.scheduleTimezone ?? "America/Phoenix"),
+      recipientOverrideEmail:
+        req.body?.recipientOverrideEmail === null ||
+        req.body?.recipientOverrideEmail === undefined
+          ? null
+          : String(req.body.recipientOverrideEmail),
+      subjectLabel: String(req.body?.subjectLabel ?? "TEST / INTERNAL REVIEW"),
+      missingSalesThreshold: parseNonNegativeMoney(
+        req.body?.missingSalesThreshold ?? 100,
+        "missingSalesThreshold",
+      ),
+      updatedByUserId: authz.user.id,
+    });
+    void refreshFranchiseeInvoiceScheduler("settings_update");
+    return res.json({
+      ok: true,
+      brandKey: FRANCHISEE_INVOICE_ADMIN_BRAND_KEY,
+      settings,
+    });
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "failed to save settings";
+    return res.status(400).json({ error: "bad_request", detail });
+  }
+}
+
+export async function postFranchiseeInvoiceAdminGenerateRun(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  try {
+    const asOf =
+      typeof req.body?.asOf === "string"
+        ? parseYmd(req.body.asOf, "asOf")
+        : new Date().toISOString().slice(0, 10);
+    const result = await generateWeeklyFranchiseeInvoices({
+      asOf,
+      requestedByUserId: authz.user.id,
+      triggerType: "manual",
+      sendEmails: req.body?.sendEmails !== false,
+    });
+    return res.json(result);
+  } catch (error) {
+    const statusCode =
+      error instanceof FranchiseeInvoiceRunError ? error.statusCode : 500;
+    const detail =
+      error instanceof Error ? error.message : "failed to generate invoices";
+    return res
+      .status(statusCode)
+      .json({ error: "invoice_generation_failed", detail });
+  }
+}
+
+export async function getFranchiseeInvoiceAdminInvoice(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  const invoiceId = parsePositiveInt(req.params.invoiceId);
+  if (!invoiceId) {
+    return res.status(400).json({ error: "invalid invoiceId path parameter" });
+  }
+
+  try {
+    const invoice = await getFranchiseeInvoiceDetail(invoiceId);
+    if (!invoice) return res.status(404).json({ error: "invoice_not_found" });
+    return res.json({
+      brandKey: FRANCHISEE_INVOICE_ADMIN_BRAND_KEY,
+      invoice,
+    });
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : "failed to load invoice";
+    return res.status(500).json({ error: "invoice_detail_failed", detail });
   }
 }
 

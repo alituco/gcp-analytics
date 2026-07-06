@@ -28,7 +28,10 @@ export type InvoiceAdminStoreSummary = {
   storeIsActive: boolean;
   comp: boolean;
   inDailySalesChecklist: boolean;
+  invoiceGenerationEnabled: boolean;
   invoiceEmailEnabled: boolean;
+  missingSalesThreshold: number;
+  willGenerateInvoice: boolean;
   willReceiveInvoiceEmails: boolean;
   recipients: InvoiceAdminRecipient[];
   royaltyRate: number | null;
@@ -94,7 +97,9 @@ export type InvoiceAdminRateAuditEntry = {
 
 export type SaveInvoiceStoreConfigInput = {
   storeId: number;
+  invoiceGenerationEnabled: boolean;
   invoiceEmailEnabled: boolean;
+  missingSalesThreshold: number;
   recipients: Array<{
     email: string;
     recipientName: string | null;
@@ -131,7 +136,9 @@ type StoreBaseRow = {
   franchisee_name: string | null;
   store_is_active: boolean;
   comp: boolean;
+  invoice_generation_enabled: boolean | null;
   invoice_email_enabled: boolean | null;
+  missing_sales_threshold: string | number | null;
   recipients: unknown;
   royalty_rate_bps: number | null;
   ad_fund_rate_bps: number | null;
@@ -269,8 +276,12 @@ function mapStoreSummary(
       : normalizeStoreIdNum(row.store_key);
   const inDailySalesChecklist =
     storeIdNum !== null && dailyChecklistStoreIds.has(storeIdNum);
+  const invoiceGenerationEnabled = row.invoice_generation_enabled === true;
   const invoiceEmailEnabled = row.invoice_email_enabled !== false;
+  const missingSalesThreshold = nullableNum(row.missing_sales_threshold) ?? 100;
   const recipients = parseRecipients(row.recipients);
+  const willGenerateInvoice =
+    row.store_is_active && inDailySalesChecklist && invoiceGenerationEnabled;
   return {
     storeId,
     storeKey: row.store_key,
@@ -281,10 +292,12 @@ function mapStoreSummary(
     storeIsActive: row.store_is_active,
     comp: row.comp,
     inDailySalesChecklist,
+    invoiceGenerationEnabled,
     invoiceEmailEnabled,
+    missingSalesThreshold,
+    willGenerateInvoice,
     willReceiveInvoiceEmails:
-      row.store_is_active &&
-      inDailySalesChecklist &&
+      willGenerateInvoice &&
       invoiceEmailEnabled &&
       recipients.some((r) => r.isActive),
     recipients,
@@ -362,6 +375,8 @@ async function selectStoreSummaries(
         s.is_active AS store_is_active,
         s.comp,
         cfg.invoice_email_enabled,
+        cfg.invoice_generation_enabled,
+        cfg.missing_sales_threshold,
         COALESCE(
           jsonb_agg(
             jsonb_build_object(
@@ -420,10 +435,17 @@ async function selectStoreSummaries(
           i.invoice_period_end,
           i.sent_at,
           COALESCE(SUM(l.line_amount), 0)::numeric(14,2) AS total_amount
-        FROM public.franchisee_invoice_lines l
-        JOIN public.franchisee_invoices i
-          ON i.id = l.invoice_id
-        WHERE l.store_id = s.id
+        FROM public.franchisee_invoices i
+        LEFT JOIN public.franchisee_invoice_lines l
+          ON l.invoice_id = i.id
+        WHERE i.brand_key = $1
+          AND (
+            l.store_id = s.id
+            OR (
+              (i.metadata->>'storeId') ~ '^[0-9]+$'
+              AND (i.metadata->>'storeId')::bigint = s.id
+            )
+          )
         GROUP BY
           i.id,
           i.invoice_number,
@@ -446,6 +468,8 @@ async function selectStoreSummaries(
         s.is_active,
         s.comp,
         cfg.invoice_email_enabled,
+        cfg.invoice_generation_enabled,
+        cfg.missing_sales_threshold,
         rr.royalty_rate_bps,
         ar.ad_fund_rate_bps,
         last_i.invoice_id,
@@ -523,6 +547,7 @@ async function listStoreInvoices(
         i.sent_at,
         COALESCE(SUM(l.net_sales_delta) FILTER (
           WHERE l.line_type = 'current_charge'
+            AND l.fee_type = 'royalty'
         ), 0)::numeric(14,2) AS net_sales_basis,
         COALESCE(SUM(l.line_amount) FILTER (
           WHERE l.fee_type = 'royalty'
@@ -534,10 +559,17 @@ async function listStoreInvoices(
           WHERE l.line_type IN ('prior_period_adjustment', 'manual_adjustment')
         ), 0)::numeric(14,2) AS adjustment_amount,
         COALESCE(SUM(l.line_amount), 0)::numeric(14,2) AS total_amount
-      FROM public.franchisee_invoice_lines l
-      JOIN public.franchisee_invoices i
-        ON i.id = l.invoice_id
-      WHERE l.store_id = $1
+      FROM public.franchisee_invoices i
+      LEFT JOIN public.franchisee_invoice_lines l
+        ON l.invoice_id = i.id
+      WHERE i.brand_key = $2
+        AND (
+          l.store_id = $1
+          OR (
+            (i.metadata->>'storeId') ~ '^[0-9]+$'
+            AND (i.metadata->>'storeId')::bigint = $1
+          )
+        )
       GROUP BY
         i.id,
         i.invoice_number,
@@ -551,7 +583,7 @@ async function listStoreInvoices(
       ORDER BY COALESCE(i.sent_at, i.finalized_at, i.created_at) DESC
       LIMIT 50
     `,
-    [storeId],
+    [storeId, BRAND_KEY],
   );
 
   return rows.map((row) => ({
@@ -731,16 +763,20 @@ export async function saveInvoiceStoreConfig(
           store_id,
           brand_key,
           franchisee_id,
+          invoice_generation_enabled,
           invoice_email_enabled,
+          missing_sales_threshold,
           updated_by_user_id,
           updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, now())
+        VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, now())
         ON CONFLICT (store_id)
         DO UPDATE SET
           brand_key = EXCLUDED.brand_key,
           franchisee_id = EXCLUDED.franchisee_id,
+          invoice_generation_enabled = EXCLUDED.invoice_generation_enabled,
           invoice_email_enabled = EXCLUDED.invoice_email_enabled,
+          missing_sales_threshold = EXCLUDED.missing_sales_threshold,
           updated_by_user_id = EXCLUDED.updated_by_user_id,
           updated_at = now()
       `,
@@ -748,7 +784,9 @@ export async function saveInvoiceStoreConfig(
         input.storeId,
         BRAND_KEY,
         Number(store.owner_franchisee_id),
+        input.invoiceGenerationEnabled,
         input.invoiceEmailEnabled,
+        input.missingSalesThreshold,
         input.updatedByUserId,
       ],
     );

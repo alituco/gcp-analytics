@@ -51,7 +51,10 @@ function StoreInvoiceEmailsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [invoiceGenerationEnabled, setInvoiceGenerationEnabled] =
+    useState(true);
   const [invoiceEmailEnabled, setInvoiceEmailEnabled] = useState(true);
+  const [missingSalesThreshold, setMissingSalesThreshold] = useState("100.00");
   const [draftRecipients, setDraftRecipients] = useState<
     InvoiceAdminRecipient[]
   >([]);
@@ -67,7 +70,9 @@ function StoreInvoiceEmailsPage() {
     try {
       const payload = await getInvoiceAdminStore(storeId);
       setStore(payload.store);
+      setInvoiceGenerationEnabled(payload.store.invoiceGenerationEnabled);
       setInvoiceEmailEnabled(payload.store.invoiceEmailEnabled);
+      setMissingSalesThreshold(payload.store.missingSalesThreshold.toFixed(2));
       setDraftRecipients(payload.store.recipients);
     } catch (err) {
       const detail = err instanceof Error ? err.message : "unknown error";
@@ -127,8 +132,15 @@ function StoreInvoiceEmailsPage() {
     setError(null);
     setMessage(null);
     try {
+      const threshold = Number(missingSalesThreshold);
+      if (!Number.isFinite(threshold) || threshold < 0) {
+        setError("Missing-sales threshold must be a non-negative number.");
+        return;
+      }
       const payload = await saveInvoiceAdminStoreConfig(storeId, {
+        invoiceGenerationEnabled,
         invoiceEmailEnabled,
+        missingSalesThreshold: threshold,
         recipients: draftRecipients.map((r) => ({
           email: r.email,
           recipientName: r.recipientName,
@@ -136,7 +148,9 @@ function StoreInvoiceEmailsPage() {
         })),
       });
       setStore(payload.store);
+      setInvoiceGenerationEnabled(payload.store.invoiceGenerationEnabled);
       setInvoiceEmailEnabled(payload.store.invoiceEmailEnabled);
+      setMissingSalesThreshold(payload.store.missingSalesThreshold.toFixed(2));
       setDraftRecipients(payload.store.recipients);
       setMessage("Invoice email config saved.");
     } catch (err) {
@@ -145,7 +159,13 @@ function StoreInvoiceEmailsPage() {
     } finally {
       setSaving(false);
     }
-  }, [draftRecipients, invoiceEmailEnabled, storeId]);
+  }, [
+    draftRecipients,
+    invoiceEmailEnabled,
+    invoiceGenerationEnabled,
+    missingSalesThreshold,
+    storeId,
+  ]);
 
   if (checking) return null;
 
@@ -213,8 +233,8 @@ function StoreInvoiceEmailsPage() {
                   </Badge>
                 </div>
                 <div className="text-muted fs-12">
-                  A store only receives invoices when it is included in the
-                  daily-sales checklist and invoice email is enabled here.
+                  A store only receives invoices when it is in the invoice
+                  checklist and email sending is enabled.
                 </div>
               </Card.Body>
             </Card>
@@ -226,13 +246,33 @@ function StoreInvoiceEmailsPage() {
                 <Card.Title className="mb-0">Recipients</Card.Title>
               </Card.Header>
               <Card.Body>
-                <Form.Check
-                  type="switch"
-                  checked={invoiceEmailEnabled}
-                  onChange={(e) => setInvoiceEmailEnabled(e.target.checked)}
-                  label="Enable invoice emails for this store"
-                  className="mb-3"
-                />
+                <Row className="g-3 mb-3">
+                  <Col md={5}>
+                    <Form.Check
+                      type="switch"
+                      checked={invoiceGenerationEnabled}
+                      onChange={(e) =>
+                        setInvoiceGenerationEnabled(e.target.checked)
+                      }
+                      label="Enable invoice generation for this store"
+                    />
+                  </Col>
+                  <Col md={4}>
+                    <Form.Check
+                      type="switch"
+                      checked={invoiceEmailEnabled}
+                      onChange={(e) => setInvoiceEmailEnabled(e.target.checked)}
+                      label="Enable invoice emails"
+                    />
+                  </Col>
+                  <Col md={3}>
+                    <Form.Label>Missing threshold</Form.Label>
+                    <Form.Control
+                      value={missingSalesThreshold}
+                      onChange={(e) => setMissingSalesThreshold(e.target.value)}
+                    />
+                  </Col>
+                </Row>
 
                 <Row className="g-2 align-items-end mb-3">
                   <Col md={5}>

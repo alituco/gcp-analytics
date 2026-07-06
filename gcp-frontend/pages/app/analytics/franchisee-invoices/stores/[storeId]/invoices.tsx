@@ -147,7 +147,13 @@ function StoreInvoiceHistoryPage() {
                   ) : (
                     store.invoices.map((invoice) => (
                       <tr key={invoice.invoiceId}>
-                        <td>{invoice.invoiceNumber}</td>
+                        <td>
+                          <Link
+                            href={`/app/analytics/franchisee-invoices/invoices/${invoice.invoiceId}`}
+                          >
+                            {invoice.invoiceNumber}
+                          </Link>
+                        </td>
                         <td>
                           {invoice.periodStart} → {invoice.periodEnd}
                         </td>

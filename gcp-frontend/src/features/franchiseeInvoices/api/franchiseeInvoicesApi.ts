@@ -1,8 +1,13 @@
 import { withBase } from "@/src/lib/api/client";
 
 import type {
+  GenerateInvoiceRunBody,
+  GenerateInvoiceRunResponse,
+  InvoiceDetailResponse,
   InvoiceAdminResponse,
   InvoiceAdminStoreResponse,
+  InvoiceRunSettingsResponse,
+  SaveInvoiceRunSettingsBody,
   SaveInvoiceStoreConfigBody,
   SaveInvoiceStoreRateBody,
   UpdateInvoiceStoreRateBody,
@@ -30,6 +35,42 @@ export async function getInvoiceAdminStore(
   )}`;
   const res = await fetch(withBase(path), { credentials: "include" });
   return parseJsonResponse<InvoiceAdminStoreResponse>(res, `GET ${path}`);
+}
+
+export async function saveInvoiceRunSettings(
+  body: SaveInvoiceRunSettingsBody,
+): Promise<InvoiceRunSettingsResponse> {
+  const path = "/api/rusty/franchisee-invoices/admin/settings";
+  const res = await fetch(withBase(path), {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return parseJsonResponse<InvoiceRunSettingsResponse>(res, `PUT ${path}`);
+}
+
+export async function generateInvoiceRun(
+  body: GenerateInvoiceRunBody,
+): Promise<GenerateInvoiceRunResponse> {
+  const path = "/api/rusty/franchisee-invoices/admin/runs/generate";
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return parseJsonResponse<GenerateInvoiceRunResponse>(res, `POST ${path}`);
+}
+
+export async function getInvoiceDetail(
+  invoiceId: number,
+): Promise<InvoiceDetailResponse> {
+  const path = `/api/rusty/franchisee-invoices/admin/invoices/${encodeURIComponent(
+    String(invoiceId),
+  )}`;
+  const res = await fetch(withBase(path), { credentials: "include" });
+  return parseJsonResponse<InvoiceDetailResponse>(res, `GET ${path}`);
 }
 
 export async function saveInvoiceAdminStoreConfig(

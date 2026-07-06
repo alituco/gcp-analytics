@@ -18,7 +18,10 @@ export type InvoiceAdminStoreSummary = {
   storeIsActive: boolean;
   comp: boolean;
   inDailySalesChecklist: boolean;
+  invoiceGenerationEnabled: boolean;
   invoiceEmailEnabled: boolean;
+  missingSalesThreshold: number;
+  willGenerateInvoice: boolean;
   willReceiveInvoiceEmails: boolean;
   recipients: InvoiceAdminRecipient[];
   royaltyRate: number | null;
@@ -32,6 +35,99 @@ export type InvoiceAdminStoreSummary = {
     sentAt: string | null;
     totalAmount: number;
   } | null;
+};
+
+export type FranchiseeInvoiceRunSettings = {
+  brandKey: string;
+  scheduleEnabled: boolean;
+  scheduleFrequency: "weekly";
+  scheduleDayOfWeek: number;
+  scheduleTimeLocal: string;
+  scheduleTimezone: string;
+  recipientOverrideEmail: string | null;
+  subjectLabel: string;
+  missingSalesThreshold: number;
+  updatedAt: string | null;
+};
+
+export type FranchiseeInvoiceSummary = {
+  invoiceId: number;
+  invoiceNumber: string;
+  status: string;
+  storeId: number | null;
+  storeKey: string | null;
+  storeName: string | null;
+  franchiseeId: number;
+  franchiseeName: string | null;
+  periodStart: string;
+  periodEnd: string;
+  issueDate: string;
+  sentAt: string | null;
+  netSalesBasis: number;
+  royaltyAmount: number;
+  adFundAmount: number;
+  adjustmentAmount: number;
+  totalAmount: number;
+  balanceDue: number;
+  recipients: string[];
+  latestDeliveryStatus: string | null;
+  warningCount: number;
+  reviewReason: string | null;
+  createdAt: string;
+};
+
+export type FranchiseeInvoiceDetail = FranchiseeInvoiceSummary & {
+  dueDate: string | null;
+  notes: string | null;
+  metadata: Record<string, unknown>;
+  html: string | null;
+  lines: Array<{
+    lineId: number;
+    storeId: number | null;
+    storeKey: string | null;
+    storeName: string | null;
+    businessDate: string | null;
+    lineType: string;
+    feeType: string;
+    description: string | null;
+    transCount: number | null;
+    netSalesSnapshot: number;
+    grossSalesSnapshot: number;
+    taxSnapshot: number;
+    netSalesDelta: number;
+    rateBps: number | null;
+    rateEffectiveStartDate: string | null;
+    rateEffectiveEndDate: string | null;
+    lineAmount: number;
+    sourceSalesId: number | null;
+    sourceSalesSource: string | null;
+    sourceSalesScrapedAt: string | null;
+    metadata: Record<string, unknown>;
+  }>;
+  deliveries: Array<{
+    deliveryId: number;
+    documentId: number | null;
+    status: string;
+    recipientEmail: string;
+    recipientName: string | null;
+    emailSubject: string | null;
+    provider: string | null;
+    providerMessageId: string | null;
+    attemptedAt: string | null;
+    sentAt: string | null;
+    failedAt: string | null;
+    errorText: string | null;
+    metadata: Record<string, unknown>;
+  }>;
+  documents: Array<{
+    documentId: number;
+    documentType: string;
+    versionNo: number;
+    storageUri: string;
+    byteSize: number | null;
+    generatedAt: string;
+    metadata: Record<string, unknown>;
+  }>;
 };
 
 export type InvoiceAdminStoreInvoice = {
@@ -85,14 +181,17 @@ export type InvoiceAdminStoreDetail = InvoiceAdminStoreSummary & {
 export type InvoiceAdminResponse = {
   brandKey: string;
   syncedFromReportKey: string;
+  settings: FranchiseeInvoiceRunSettings;
   counts: {
     stores: number;
     dailyChecklistStores: number;
+    invoiceChecklistStores: number;
     emailReadyStores: number;
     storesMissingRecipients: number;
     storesMissingRates: number;
   };
   stores: InvoiceAdminStoreSummary[];
+  recentInvoices: FranchiseeInvoiceSummary[];
 };
 
 export type InvoiceAdminStoreResponse = {
@@ -101,12 +200,64 @@ export type InvoiceAdminStoreResponse = {
 };
 
 export type SaveInvoiceStoreConfigBody = {
+  invoiceGenerationEnabled: boolean;
   invoiceEmailEnabled: boolean;
+  missingSalesThreshold: number;
   recipients: Array<{
     email: string;
     recipientName: string | null;
     recipientType: InvoiceRecipientType;
   }>;
+};
+
+export type SaveInvoiceRunSettingsBody = {
+  scheduleEnabled: boolean;
+  scheduleDayOfWeek: number;
+  scheduleTimeLocal: string;
+  scheduleTimezone: string;
+  recipientOverrideEmail: string | null;
+  subjectLabel: string;
+  missingSalesThreshold: number;
+};
+
+export type InvoiceRunSettingsResponse = {
+  brandKey: string;
+  settings: FranchiseeInvoiceRunSettings;
+};
+
+export type GenerateInvoiceRunBody = {
+  asOf: string;
+  sendEmails: boolean;
+};
+
+export type GenerateInvoiceRunResponse = {
+  ok: true;
+  runId: number;
+  triggerType: "manual" | "scheduled";
+  asOf: string;
+  periodStart: string;
+  periodEnd: string;
+  counts: {
+    storesExamined: number;
+    invoicesCreated: number;
+    invoicesSent: number;
+    skippedExisting: number;
+    missingData: number;
+    missingEmail: number;
+    failed: number;
+    pendingEmail: number;
+    missingRateWarnings: number;
+    invoiceLinesCreated: number;
+    adjustmentLinesCreated: number;
+    salesRowsExamined: number;
+    adjustmentAmount: number;
+  };
+  invoices: FranchiseeInvoiceSummary[];
+};
+
+export type InvoiceDetailResponse = {
+  brandKey: string;
+  invoice: FranchiseeInvoiceDetail;
 };
 
 export type SaveInvoiceStoreRateBody = {
