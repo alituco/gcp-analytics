@@ -579,5 +579,14 @@ export async function runRustyPlumAltametricsDailyFlashReport(input: {
     stores,
     generatedAt: new Date().toISOString(),
     reportType: "altametrics_daily_flash",
+    altametricsResponse: {
+      requestUrl: dataOnlyUrl,
+      finalUrl: dataOnly.finalUrl,
+      httpStatus: dataOnly.status,
+      responseBody: dataOnly.text,
+      totalMeta: parsed.totalMeta,
+      parsedStoreCount: parsed.stores.length,
+      filteredStoreCount: filteredStores.length,
+    },
   };
 }

@@ -22,6 +22,8 @@ import {
   updatePlumIngestionRunProgress,
   getPlumDailySalesForDates,
   type DbPlumDailySalesRow,
+  insertPlumIngestionAltametricsResponse,
+  recordClosedStoreSalesAnomalies,
   upsertPlumDailyStoreLabor,
   upsertPlumDailyStoreSales,
 } from "../../repositories/plumIngestion.repo";
@@ -203,6 +205,85 @@ function withDateOnFailedRows(
     storeKey: row.storeKey,
     reason: `${ymd}:${reasonPrefix}${row.reason}`,
   }));
+}
+
+async function persistAltametricsResponseForRun(input: {
+  runId: number;
+  businessDate: string;
+  payload: PlumSessionPayload | null;
+}): Promise<void> {
+  const response = input.payload?.altametricsResponse;
+  if (!response) return;
+  await insertPlumIngestionAltametricsResponse({
+    runId: input.runId,
+    brandKey: BRAND_KEY,
+    businessDate: input.businessDate,
+    requestUrl: response.finalUrl || response.requestUrl,
+    httpStatus: response.httpStatus,
+    responseBody: response.responseBody,
+    parsedStoreCount: response.parsedStoreCount,
+    filteredStoreCount: response.filteredStoreCount,
+    totalMeta: response.totalMeta,
+  });
+}
+
+async function recordClosedStoreSalesFlags(input: {
+  runId: number;
+  businessDate: string;
+  rows: StoreUpsertRow[];
+  activeReportStoreIds: number[];
+}): Promise<void> {
+  try {
+    const anomalies = await recordClosedStoreSalesAnomalies(
+      input.rows.map((row) => ({
+        brandKey: row.brandKey,
+        runId: input.runId,
+        storeId: row.storeId,
+        storeKey: row.storeKey,
+        businessDate: row.businessDate,
+        transCount: row.transCount,
+        netSales: row.netSales,
+        grossSales: row.grossSales,
+        tax: row.tax,
+        noData: row.noData,
+        source: row.source,
+      })),
+      input.activeReportStoreIds,
+    );
+    if (anomalies.length > 0) {
+      console.warn(
+        `[plum-ingestion] run=${input.runId} date=${input.businessDate} closed-store sales flags=${anomalies.length}`,
+      );
+    }
+  } catch (err) {
+    console.error(
+      `[plum-ingestion] run=${input.runId} date=${input.businessDate} failed to record closed-store sales flags:`,
+      err,
+    );
+  }
+}
+
+function filterRowsResultToReportStores<T extends { storeKey: string }>(
+  result: { rows: T[]; failedStores: DbPlumIngestionRunFailedRow[] },
+  activeReportStoreIds: number[],
+): { rows: T[]; failedStores: DbPlumIngestionRunFailedRow[] } {
+  const activeStoreIds = new Set(
+    activeReportStoreIds
+      .filter((storeId) => Number.isFinite(storeId) && storeId > 0)
+      .map((storeId) => Math.trunc(storeId)),
+  );
+  if (activeStoreIds.size === 0) return result;
+
+  return {
+    rows: result.rows.filter((row) => {
+      const storeId = normalizeStoreIdNum(row.storeKey);
+      return storeId !== null && activeStoreIds.has(storeId);
+    }),
+    failedStores: result.failedStores.filter((row) => {
+      const storeId = normalizeStoreIdNum(row.storeKey);
+      return storeId === null || activeStoreIds.has(storeId);
+    }),
+  };
 }
 
 function normalizeStoreIdNum(
@@ -523,6 +604,12 @@ export async function executePlumDryRun(
   let sourceUsedForRun: "plum_pos" | "altametrics" = "plum_pos";
 
   try {
+    const activeReportStoreIds = await getActiveRustyPlumStoreIds();
+    if (activeReportStoreIds.length === 0) {
+      throw new Error(
+        "active Rusty Plum daily-sales report checklist is empty",
+      );
+    }
     await markPlumIngestionRunRunning(runId);
     console.log(
       `[plum-ingestion-dry-run] run=${runId} started for anchor_date=${targetBusiDate} window=${targetDates[targetDates.length - 1]}..${targetDates[0]}`,
@@ -537,12 +624,16 @@ export async function executePlumDryRun(
       let payloadSource: "plum_pos" | "altametrics" = "plum_pos";
       let primaryDetail = "";
       try {
-        payload = await runRustyPlumDailyFlashReport(busiDate, undefined, {
-          timeoutMs: remainingDryRunMs(
-            deadlineAtMs,
-            `daily flash scrape for ${busiDate}`,
-          ),
-        });
+        payload = await runRustyPlumDailyFlashReport(
+          busiDate,
+          activeReportStoreIds,
+          {
+            timeoutMs: remainingDryRunMs(
+              deadlineAtMs,
+              `daily flash scrape for ${busiDate}`,
+            ),
+          },
+        );
       } catch (err) {
         primaryDetail = err instanceof Error ? err.message : String(err);
         console.error(
@@ -558,6 +649,10 @@ export async function executePlumDryRun(
           scrapedAt: now,
           source: "plum_pos",
         });
+        activeRows = filterRowsResultToReportStores(
+          activeRows,
+          activeReportStoreIds,
+        );
       } else if (!primaryDetail) {
         primaryDetail = "primary scrape returned 0 store rows";
       }
@@ -573,18 +668,28 @@ export async function executePlumDryRun(
           );
           payload = await runRustyPlumAltametricsDailyFlashReport({
             busiDate,
+            storeIds: activeReportStoreIds,
             timeoutMs: remainingDryRunMs(
               deadlineAtMs,
               `Altametrics fallback for ${busiDate}`,
             ),
           });
           payloadSource = "altametrics";
+          await persistAltametricsResponseForRun({
+            runId,
+            businessDate: busiDate,
+            payload,
+          });
           activeRows = await buildUpsertRowsFromPayload({
             payload,
             targetBusiDate: busiDate,
             scrapedAt: now,
             source: "altametrics",
           });
+          activeRows = filterRowsResultToReportStores(
+            activeRows,
+            activeReportStoreIds,
+          );
         } catch (err) {
           const fallbackDetail =
             err instanceof Error ? err.message : String(err);
@@ -610,6 +715,12 @@ export async function executePlumDryRun(
       );
       counts.rowsFailed = failedRowsForRun.length;
       await updatePlumIngestionRunProgress(runId, counts);
+      await recordClosedStoreSalesFlags({
+        runId,
+        businessDate: busiDate,
+        rows: activeRows.rows,
+        activeReportStoreIds,
+      });
 
       for (let i = 0; i < activeRows.rows.length; i += BATCH_SIZE) {
         assertDryRunDeadline(deadlineAtMs, `sales upsert for ${busiDate}`);
@@ -641,7 +752,7 @@ export async function executePlumDryRun(
 
       const laborPayload = await runRustyPlumDailyLaborReport(
         busiDate,
-        undefined,
+        activeReportStoreIds,
         {
           timeoutMs: remainingDryRunMs(
             deadlineAtMs,
@@ -649,12 +760,15 @@ export async function executePlumDryRun(
           ),
         },
       );
-      const laborRows = await buildLaborUpsertRowsFromPayload({
-        payload: laborPayload,
-        targetBusiDate: busiDate,
-        scrapedAt: now,
-        source: "plum_pos",
-      });
+      const laborRows = filterRowsResultToReportStores(
+        await buildLaborUpsertRowsFromPayload({
+          payload: laborPayload,
+          targetBusiDate: busiDate,
+          scrapedAt: now,
+          source: "plum_pos",
+        }),
+        activeReportStoreIds,
+      );
       counts.rowsAttempted +=
         laborPayload.stores?.length ?? laborRows.rows.length;
 
@@ -735,6 +849,12 @@ export async function executePlumIngestion(
   let sourceUsedForRun: "plum_pos" | "altametrics" = "plum_pos";
 
   try {
+    const activeReportStoreIds = await getActiveRustyPlumStoreIds();
+    if (activeReportStoreIds.length === 0) {
+      throw new Error(
+        "active Rusty Plum daily-sales report checklist is empty",
+      );
+    }
     // ── 1. Mark as running ──
     await markPlumIngestionRunRunning(runId);
     console.log(
@@ -751,7 +871,10 @@ export async function executePlumIngestion(
       let payloadSource: "plum_pos" | "altametrics" = "plum_pos";
       let primaryDetail = "";
       try {
-        payload = await runRustyPlumDailyFlashReport(busiDate);
+        payload = await runRustyPlumDailyFlashReport(
+          busiDate,
+          activeReportStoreIds,
+        );
       } catch (err) {
         primaryDetail = err instanceof Error ? err.message : String(err);
         console.error(
@@ -767,6 +890,10 @@ export async function executePlumIngestion(
           scrapedAt: now,
           source: "plum_pos",
         });
+        primaryRows = filterRowsResultToReportStores(
+          primaryRows,
+          activeReportStoreIds,
+        );
       } else if (!primaryDetail) {
         primaryDetail = "primary scrape returned 0 store rows";
       }
@@ -779,14 +906,24 @@ export async function executePlumIngestion(
         try {
           payload = await runRustyPlumAltametricsDailyFlashReport({
             busiDate,
+            storeIds: activeReportStoreIds,
           });
           payloadSource = "altametrics";
+          await persistAltametricsResponseForRun({
+            runId,
+            businessDate: busiDate,
+            payload,
+          });
           activeRows = await buildUpsertRowsFromPayload({
             payload,
             targetBusiDate: busiDate,
             scrapedAt: now,
             source: "altametrics",
           });
+          activeRows = filterRowsResultToReportStores(
+            activeRows,
+            activeReportStoreIds,
+          );
         } catch (err) {
           const fallbackDetail =
             err instanceof Error ? err.message : String(err);
@@ -814,6 +951,12 @@ export async function executePlumIngestion(
       );
       counts.rowsFailed = failedRowsForRun.length;
       await updatePlumIngestionRunProgress(runId, counts);
+      await recordClosedStoreSalesFlags({
+        runId,
+        businessDate: busiDate,
+        rows: activeRows.rows,
+        activeReportStoreIds,
+      });
 
       console.log(
         `[plum-ingestion] run=${runId} date=${busiDate} source=${payloadSource} scraped=${finalStoresCount} usable=${activeRows.rows.length}`,
@@ -857,13 +1000,19 @@ export async function executePlumIngestion(
       }
 
       // ── 6. Fetch + upsert labor metrics (same store/date set) ──
-      const laborPayload = await runRustyPlumDailyLaborReport(busiDate);
-      const laborRows = await buildLaborUpsertRowsFromPayload({
-        payload: laborPayload,
-        targetBusiDate: busiDate,
-        scrapedAt: now,
-        source: "plum_pos",
-      });
+      const laborPayload = await runRustyPlumDailyLaborReport(
+        busiDate,
+        activeReportStoreIds,
+      );
+      const laborRows = filterRowsResultToReportStores(
+        await buildLaborUpsertRowsFromPayload({
+          payload: laborPayload,
+          targetBusiDate: busiDate,
+          scrapedAt: now,
+          source: "plum_pos",
+        }),
+        activeReportStoreIds,
+      );
       if (laborRows.rows.length === 0) {
         throw new Error(`[${busiDate}] labor scrape returned 0 usable rows`);
       }

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { pool } from "../config/db";
 
 export type DbPlumIngestionConfig = {
@@ -37,6 +38,28 @@ export type DbPlumIngestionRunUpsertedRow = {
   tax: string;
   noData: boolean;
   source: DbPlumIngestionRunSource;
+};
+
+export type DbPlumIngestionSalesAnomaly = {
+  id: number;
+  brand_key: string;
+  run_id: number | null;
+  store_id: number;
+  store_key: string;
+  store_name: string;
+  business_date: string;
+  anomaly_type: "closed_store_sales";
+  source: DbPlumIngestionRunSource;
+  trans_count: number;
+  net_sales: string;
+  gross_sales: string;
+  tax: string;
+  no_data: boolean;
+  message: string;
+  status: "open" | "reviewed" | "resolved" | "ignored";
+  detected_at: Date;
+  updated_at: Date;
+  resolved_at: Date | null;
 };
 
 export type DbPlumIngestionRun = {
@@ -139,6 +162,8 @@ let plumIngestionConfigColumns: Set<string> | null = null;
 let plumIngestionConfigColumnsLoadedAt = 0;
 let attemptedPlumIngestionAdvancedConfigUpgrade = false;
 let attemptedPlumIngestionTriggerUpgrade = false;
+let plumIngestionAuditTablesReady: boolean | null = null;
+let plumIngestionAuditTablesLoadedAt = 0;
 
 function normalizeRunSource(value: unknown): DbPlumIngestionRunSource {
   return value === "altametrics" ? "altametrics" : "plum_pos";
@@ -474,6 +499,113 @@ async function ensurePlumIngestionRunTriggerTypes(): Promise<void> {
   }
 }
 
+async function ensurePlumIngestionAuditTables(): Promise<boolean> {
+  if (
+    plumIngestionAuditTablesReady !== null &&
+    Date.now() - plumIngestionAuditTablesLoadedAt < 60_000
+  ) {
+    return plumIngestionAuditTablesReady;
+  }
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS public.plum_ingestion_altametrics_responses (
+        id bigserial PRIMARY KEY,
+        run_id bigint REFERENCES public.plum_ingestion_runs(id) ON DELETE SET NULL,
+        brand_key text NOT NULL REFERENCES public.brands(brand_key) ON DELETE RESTRICT,
+        business_date date NOT NULL,
+        request_url text NOT NULL,
+        http_status integer NOT NULL,
+        response_body text NOT NULL,
+        response_sha256 text NOT NULL,
+        response_bytes integer NOT NULL,
+        parsed_store_count integer NOT NULL DEFAULT 0,
+        filtered_store_count integer NOT NULL DEFAULT 0,
+        total_meta jsonb NOT NULL DEFAULT '{}'::jsonb,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        CONSTRAINT plum_ingestion_altametrics_responses_business_date_check
+          CHECK (business_date >= DATE '2025-01-01'),
+        CONSTRAINT plum_ingestion_altametrics_responses_http_status_check
+          CHECK (http_status >= 100 AND http_status <= 599),
+        CONSTRAINT plum_ingestion_altametrics_responses_response_bytes_check
+          CHECK (response_bytes >= 0),
+        CONSTRAINT plum_ingestion_altametrics_responses_parsed_store_count_check
+          CHECK (parsed_store_count >= 0),
+        CONSTRAINT plum_ingestion_altametrics_responses_filtered_store_count_check
+          CHECK (filtered_store_count >= 0)
+      )
+    `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS plum_ingestion_alt_resp_run_idx
+        ON public.plum_ingestion_altametrics_responses (run_id, created_at DESC)
+    `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS plum_ingestion_alt_resp_brand_date_idx
+        ON public.plum_ingestion_altametrics_responses (brand_key, business_date DESC)
+    `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS plum_ingestion_alt_resp_sha_idx
+        ON public.plum_ingestion_altametrics_responses (response_sha256)
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS public.plum_ingestion_sales_anomalies (
+        id bigserial PRIMARY KEY,
+        brand_key text NOT NULL REFERENCES public.brands(brand_key) ON DELETE RESTRICT,
+        run_id bigint REFERENCES public.plum_ingestion_runs(id) ON DELETE SET NULL,
+        store_id bigint NOT NULL REFERENCES public.stores(id) ON DELETE RESTRICT,
+        store_key text NOT NULL,
+        store_name text NOT NULL,
+        business_date date NOT NULL,
+        anomaly_type text NOT NULL DEFAULT 'closed_store_sales',
+        source text NOT NULL,
+        trans_count integer NOT NULL DEFAULT 0,
+        net_sales numeric(14,2) NOT NULL DEFAULT 0,
+        gross_sales numeric(14,2) NOT NULL DEFAULT 0,
+        tax numeric(14,2) NOT NULL DEFAULT 0,
+        no_data boolean NOT NULL DEFAULT false,
+        message text NOT NULL,
+        status text NOT NULL DEFAULT 'open',
+        detected_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        resolved_at timestamptz,
+        CONSTRAINT plum_ingestion_sales_anomalies_business_date_check
+          CHECK (business_date >= DATE '2025-01-01'),
+        CONSTRAINT plum_ingestion_sales_anomalies_source_check
+          CHECK (source = ANY (ARRAY['plum_pos'::text, 'altametrics'::text])),
+        CONSTRAINT plum_ingestion_sales_anomalies_type_check
+          CHECK (anomaly_type = ANY (ARRAY['closed_store_sales'::text])),
+        CONSTRAINT plum_ingestion_sales_anomalies_status_check
+          CHECK (status = ANY (ARRAY['open'::text, 'reviewed'::text, 'resolved'::text, 'ignored'::text])),
+        CONSTRAINT plum_ingestion_sales_anomalies_nonnegative_check
+          CHECK (trans_count >= 0 AND net_sales >= 0 AND gross_sales >= 0 AND tax >= 0)
+      )
+    `);
+    await pool.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS plum_ingestion_sales_anomalies_uq
+        ON public.plum_ingestion_sales_anomalies
+          (brand_key, store_id, business_date, anomaly_type)
+    `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS plum_ingestion_sales_anomalies_status_idx
+        ON public.plum_ingestion_sales_anomalies
+          (brand_key, status, business_date DESC)
+    `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS plum_ingestion_sales_anomalies_run_idx
+        ON public.plum_ingestion_sales_anomalies
+          (run_id, business_date DESC)
+    `);
+
+    plumIngestionAuditTablesReady = true;
+  } catch (err) {
+    console.error("[plum-ingestion] failed to ensure audit tables", err);
+    plumIngestionAuditTablesReady = false;
+  }
+  plumIngestionAuditTablesLoadedAt = Date.now();
+  return plumIngestionAuditTablesReady;
+}
+
 async function hasPlumInvoiceIngestionRunsTable(): Promise<boolean> {
   if (
     plumInvoiceIngestionRunsTableExists !== null &&
@@ -725,6 +857,366 @@ export async function listPlumInvoiceIngestionRuns(
   );
 
   return rows.map(mapInvoiceIngestionRunRow);
+}
+
+export async function insertPlumIngestionAltametricsResponse(input: {
+  runId: number;
+  brandKey: string;
+  businessDate: string;
+  requestUrl: string;
+  httpStatus: number;
+  responseBody: string;
+  parsedStoreCount: number;
+  filteredStoreCount: number;
+  totalMeta: Record<string, string>;
+}): Promise<void> {
+  const ready = await ensurePlumIngestionAuditTables();
+  if (!ready) {
+    throw new Error("plum ingestion audit tables are not available");
+  }
+
+  const responseBody = String(input.responseBody ?? "");
+  const responseSha256 = createHash("sha256")
+    .update(responseBody)
+    .digest("hex");
+  const responseBytes = Buffer.byteLength(responseBody, "utf8");
+
+  await pool.query(
+    `
+      INSERT INTO public.plum_ingestion_altametrics_responses (
+        run_id,
+        brand_key,
+        business_date,
+        request_url,
+        http_status,
+        response_body,
+        response_sha256,
+        response_bytes,
+        parsed_store_count,
+        filtered_store_count,
+        total_meta
+      )
+      VALUES (
+        $1,
+        $2,
+        $3::date,
+        $4,
+        $5,
+        $6,
+        $7,
+        $8,
+        $9,
+        $10,
+        COALESCE($11::jsonb, '{}'::jsonb)
+      )
+    `,
+    [
+      input.runId,
+      input.brandKey,
+      input.businessDate,
+      input.requestUrl,
+      input.httpStatus,
+      responseBody,
+      responseSha256,
+      responseBytes,
+      Math.max(0, Math.trunc(input.parsedStoreCount)),
+      Math.max(0, Math.trunc(input.filteredStoreCount)),
+      JSON.stringify(input.totalMeta ?? {}),
+    ],
+  );
+}
+
+export type PlumClosedStoreSalesAnomalyCandidate = {
+  brandKey: string;
+  runId: number | null;
+  storeId: number;
+  storeKey: string;
+  businessDate: string;
+  transCount: number;
+  netSales: string;
+  grossSales: string;
+  tax: string;
+  noData: boolean;
+  source: DbPlumIngestionRunSource;
+};
+
+export async function recordClosedStoreSalesAnomalies(
+  candidates: PlumClosedStoreSalesAnomalyCandidate[],
+  activeReportStoreIds: number[],
+): Promise<DbPlumIngestionSalesAnomaly[]> {
+  if (candidates.length === 0) return [];
+  const activeStoreIds = [...new Set(activeReportStoreIds)]
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .map((n) => Math.trunc(n));
+  if (activeStoreIds.length === 0) return [];
+
+  const ready = await ensurePlumIngestionAuditTables();
+  if (!ready) return [];
+
+  const payload = candidates
+    .filter((row) => !row.noData)
+    .filter((row) => {
+      const netSales = Number(row.netSales);
+      const grossSales = Number(row.grossSales);
+      const tax = Number(row.tax);
+      return (
+        (Number.isFinite(netSales) && netSales > 0) ||
+        (Number.isFinite(grossSales) && grossSales > 0) ||
+        (Number.isFinite(tax) && tax > 0) ||
+        row.transCount > 0
+      );
+    })
+    .map((row) => ({
+      brand_key: row.brandKey,
+      run_id: row.runId,
+      store_id: row.storeId,
+      store_key: row.storeKey,
+      business_date: row.businessDate,
+      source: row.source,
+      trans_count: row.transCount,
+      net_sales: Number(row.netSales) || 0,
+      gross_sales: Number(row.grossSales) || 0,
+      tax: Number(row.tax) || 0,
+      no_data: row.noData,
+    }));
+
+  if (payload.length === 0) return [];
+
+  const { rows } = await pool.query<DbPlumIngestionSalesAnomaly>(
+    `
+      WITH input_rows AS (
+        SELECT *
+        FROM jsonb_to_recordset($1::jsonb) AS x(
+          brand_key text,
+          run_id bigint,
+          store_id bigint,
+          store_key text,
+          business_date date,
+          source text,
+          trans_count integer,
+          net_sales numeric,
+          gross_sales numeric,
+          tax numeric,
+          no_data boolean
+        )
+      ),
+      candidate_rows AS (
+        SELECT
+          i.*,
+          s.store_key AS db_store_key,
+          s.display_name,
+          CASE
+            WHEN s.store_key ~ '^[0-9]+$'
+              THEN COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
+            ELSE NULL
+          END AS store_id_num
+        FROM input_rows i
+        JOIN public.stores s
+          ON s.id = i.store_id
+         AND s.brand_key = i.brand_key
+      )
+      INSERT INTO public.plum_ingestion_sales_anomalies (
+        brand_key,
+        run_id,
+        store_id,
+        store_key,
+        store_name,
+        business_date,
+        anomaly_type,
+        source,
+        trans_count,
+        net_sales,
+        gross_sales,
+        tax,
+        no_data,
+        message,
+        status,
+        detected_at,
+        updated_at,
+        resolved_at
+      )
+      SELECT
+        i.brand_key,
+        i.run_id,
+        i.store_id,
+        i.db_store_key,
+        i.display_name,
+        i.business_date,
+        'closed_store_sales',
+        i.source,
+        COALESCE(i.trans_count, 0),
+        COALESCE(i.net_sales, 0),
+        COALESCE(i.gross_sales, 0),
+        COALESCE(i.tax, 0),
+        COALESCE(i.no_data, false),
+        concat(
+          'Closed store ',
+          i.db_store_key,
+          ' has sales for ',
+          i.business_date::text,
+          ' from ',
+          i.source,
+          '; store is not in the active daily-sales report checklist'
+        ),
+        'open',
+        now(),
+        now(),
+        NULL
+      FROM candidate_rows i
+      WHERE i.store_id_num IS NOT NULL
+        AND NOT (i.store_id_num = ANY($2::int[]))
+        AND COALESCE(i.no_data, false) = false
+        AND (
+          COALESCE(i.net_sales, 0) > 0
+          OR COALESCE(i.gross_sales, 0) > 0
+          OR COALESCE(i.tax, 0) > 0
+          OR COALESCE(i.trans_count, 0) > 0
+        )
+      ON CONFLICT (brand_key, store_id, business_date, anomaly_type)
+      DO UPDATE SET
+        run_id = EXCLUDED.run_id,
+        source = EXCLUDED.source,
+        trans_count = EXCLUDED.trans_count,
+        net_sales = EXCLUDED.net_sales,
+        gross_sales = EXCLUDED.gross_sales,
+        tax = EXCLUDED.tax,
+        no_data = EXCLUDED.no_data,
+        message = EXCLUDED.message,
+        status = 'open',
+        updated_at = now(),
+        resolved_at = NULL
+      RETURNING
+        id,
+        brand_key,
+        run_id,
+        store_id,
+        store_key,
+        store_name,
+        business_date::text AS business_date,
+        anomaly_type,
+        source,
+        trans_count,
+        net_sales::text AS net_sales,
+        gross_sales::text AS gross_sales,
+        tax::text AS tax,
+        no_data,
+        message,
+        status,
+        detected_at,
+        updated_at,
+        resolved_at
+    `,
+    [JSON.stringify(payload), activeStoreIds],
+  );
+
+  return rows;
+}
+
+export async function listPlumIngestionSalesAnomalies(
+  brandKey: string,
+  limit: number,
+  opts: { businessDateLookbackDays?: number; onlyUnresolved?: boolean } = {},
+): Promise<DbPlumIngestionSalesAnomaly[]> {
+  const ready = await ensurePlumIngestionAuditTables();
+  if (!ready) return [];
+  const safeLimit = Math.max(1, Math.min(500, Math.trunc(limit)));
+  const rawLookbackDays = opts.businessDateLookbackDays;
+  const lookbackDays =
+    typeof rawLookbackDays === "number" && Number.isFinite(rawLookbackDays)
+      ? Math.max(1, Math.min(365, Math.trunc(rawLookbackDays)))
+      : null;
+  const onlyUnresolved = opts.onlyUnresolved === true;
+
+  const { rows } = await pool.query<DbPlumIngestionSalesAnomaly>(
+    `
+      SELECT
+        id,
+        brand_key,
+        run_id,
+        store_id,
+        store_key,
+        store_name,
+        business_date::text AS business_date,
+        anomaly_type,
+        source,
+        trans_count,
+        net_sales::text AS net_sales,
+        gross_sales::text AS gross_sales,
+        tax::text AS tax,
+        no_data,
+        message,
+        status,
+        detected_at,
+        updated_at,
+        resolved_at
+      FROM public.plum_ingestion_sales_anomalies
+      WHERE brand_key = $1
+        AND (
+          $3::integer IS NULL
+          OR business_date >= (CURRENT_DATE - ($3::integer * INTERVAL '1 day'))::date
+        )
+        AND (
+          $4::boolean = false
+          OR status IN ('open', 'reviewed')
+        )
+      ORDER BY
+        CASE status
+          WHEN 'open' THEN 0
+          WHEN 'reviewed' THEN 1
+          WHEN 'ignored' THEN 2
+          ELSE 3
+        END,
+        business_date DESC,
+        updated_at DESC
+      LIMIT $2
+    `,
+    [brandKey, safeLimit, lookbackDays, onlyUnresolved],
+  );
+
+  return rows;
+}
+
+export async function resolvePlumIngestionSalesAnomaly(
+  brandKey: string,
+  anomalyId: number,
+): Promise<DbPlumIngestionSalesAnomaly | null> {
+  const ready = await ensurePlumIngestionAuditTables();
+  if (!ready) return null;
+
+  const { rows } = await pool.query<DbPlumIngestionSalesAnomaly>(
+    `
+      UPDATE public.plum_ingestion_sales_anomalies
+      SET
+        status = 'resolved',
+        updated_at = now(),
+        resolved_at = COALESCE(resolved_at, now())
+      WHERE brand_key = $1
+        AND id = $2
+      RETURNING
+        id,
+        brand_key,
+        run_id,
+        store_id,
+        store_key,
+        store_name,
+        business_date::text AS business_date,
+        anomaly_type,
+        source,
+        trans_count,
+        net_sales::text AS net_sales,
+        gross_sales::text AS gross_sales,
+        tax::text AS tax,
+        no_data,
+        message,
+        status,
+        detected_at,
+        updated_at,
+        resolved_at
+    `,
+    [brandKey, anomalyId],
+  );
+
+  return rows[0] ?? null;
 }
 
 export async function failTimedOutPlumInvoiceIngestionRuns(input: {
@@ -1165,8 +1657,10 @@ export async function upsertPlumDailyStoreSales(
       no_data     = EXCLUDED.no_data,
       source      = EXCLUDED.source,
       updated_at  = now()
-    WHERE plum_daily_store_sales.no_data = true
-       OR EXCLUDED.no_data = false
+    -- Plum is the source of truth. Altametrics may fill/update fallback rows,
+    -- but it cannot replace a row that already came from Plum.
+    WHERE EXCLUDED.source = 'plum_pos'
+       OR plum_daily_store_sales.source = 'altametrics'
     RETURNING
       store_id,
       business_date::text AS business_date,
