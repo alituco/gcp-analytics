@@ -353,6 +353,7 @@ export async function upsertStoreSiteProfile(
 }
 
 type DbStoreRateRow = {
+  id: string | number;
   effective_start_date: string;
   effective_end_date: string | null;
   rate_bps: number;
@@ -363,21 +364,87 @@ type DbStoreRateFutureRow = {
 };
 
 type StoreRateKind = "royalty" | "adFund";
+const OPEN_ENDED_RATE_DATE = "9999-12-31";
 
 function resolveRateTable(kind: StoreRateKind): {
   tableName: string;
   columnName: string;
+  dbKind: "royalty" | "ad_fund";
 } {
   if (kind === "royalty") {
     return {
       tableName: "public.store_royalty_rates",
       columnName: "royalty_rate_bps",
+      dbKind: "royalty",
     };
   }
   return {
     tableName: "public.store_ad_fund_rates",
     columnName: "ad_fund_rate_bps",
+    dbKind: "ad_fund",
   };
+}
+
+async function insertStoreRateAudit(
+  db: Queryable,
+  input: {
+    brandKey: string;
+    storeKey: string;
+    kind: StoreRateKind;
+    rateRowId: number;
+    action: "insert" | "update" | "truncate";
+    oldRow: DbStoreRateRow | null;
+    newRow: DbStoreRateRow | null;
+    changedByUserId: number;
+  },
+): Promise<void> {
+  const { dbKind } = resolveRateTable(input.kind);
+  await db.query(
+    `
+      INSERT INTO public.store_rate_change_audit (
+        brand_key,
+        store_key,
+        rate_kind,
+        rate_row_id,
+        action,
+        old_effective_start_date,
+        old_effective_end_date,
+        old_rate_bps,
+        new_effective_start_date,
+        new_effective_end_date,
+        new_rate_bps,
+        changed_by_user_id
+      )
+      VALUES (
+        $1,
+        $2,
+        $3,
+        $4,
+        $5,
+        $6::date,
+        $7::date,
+        $8,
+        $9::date,
+        $10::date,
+        $11,
+        $12
+      )
+    `,
+    [
+      input.brandKey,
+      input.storeKey,
+      dbKind,
+      input.rateRowId,
+      input.action,
+      input.oldRow?.effective_start_date ?? null,
+      input.oldRow?.effective_end_date ?? null,
+      input.oldRow?.rate_bps ?? null,
+      input.newRow?.effective_start_date ?? null,
+      input.newRow?.effective_end_date ?? null,
+      input.newRow?.rate_bps ?? null,
+      input.changedByUserId,
+    ],
+  );
 }
 
 export async function upsertStoreRateWithEffectiveDate(
@@ -387,6 +454,7 @@ export async function upsertStoreRateWithEffectiveDate(
     kind: StoreRateKind;
     rateBps: number;
     effectiveStartDate: string;
+    changedByUserId?: number;
   },
   db: Queryable = pool,
 ): Promise<void> {
@@ -394,6 +462,7 @@ export async function upsertStoreRateWithEffectiveDate(
 
   const currentSql = `
     SELECT
+      id,
       effective_start_date::text AS effective_start_date,
       effective_end_date::text AS effective_end_date,
       ${columnName} AS rate_bps
@@ -417,38 +486,128 @@ export async function upsertStoreRateWithEffectiveDate(
   }
 
   if (current && current.effective_start_date === input.effectiveStartDate) {
-    const updateAtStartSql = `
-      UPDATE ${tableName}
-      SET ${columnName} = $4
-      WHERE brand_key = $1
-        AND store_key = $2
-        AND effective_start_date = $3::date
-    `;
-    await db.query(updateAtStartSql, [
-      input.brandKey,
-      input.storeKey,
-      input.effectiveStartDate,
-      input.rateBps,
-    ]);
+    const updateAtStartSql = input.changedByUserId
+      ? `
+        UPDATE ${tableName}
+        SET
+          ${columnName} = $4,
+          updated_by_user_id = $5,
+          updated_at = now()
+        WHERE brand_key = $1
+          AND store_key = $2
+          AND effective_start_date = $3::date
+        RETURNING
+          id,
+          effective_start_date::text AS effective_start_date,
+          effective_end_date::text AS effective_end_date,
+          ${columnName} AS rate_bps
+      `
+      : `
+        UPDATE ${tableName}
+        SET ${columnName} = $4
+        WHERE brand_key = $1
+          AND store_key = $2
+          AND effective_start_date = $3::date
+        RETURNING
+          id,
+          effective_start_date::text AS effective_start_date,
+          effective_end_date::text AS effective_end_date,
+          ${columnName} AS rate_bps
+      `;
+    const updateResult = await db.query<DbStoreRateRow>(
+      updateAtStartSql,
+      input.changedByUserId
+        ? [
+            input.brandKey,
+            input.storeKey,
+            input.effectiveStartDate,
+            input.rateBps,
+            input.changedByUserId,
+          ]
+        : [
+            input.brandKey,
+            input.storeKey,
+            input.effectiveStartDate,
+            input.rateBps,
+          ],
+    );
+    const updated = updateResult.rows[0];
+    if (updated && input.changedByUserId) {
+      await insertStoreRateAudit(db, {
+        brandKey: input.brandKey,
+        storeKey: input.storeKey,
+        kind: input.kind,
+        rateRowId: Number(updated.id),
+        action: "update",
+        oldRow: current,
+        newRow: updated,
+        changedByUserId: input.changedByUserId,
+      });
+    }
     return;
   }
 
-  let newEndDate: string | null = current?.effective_end_date ?? null;
+  let newEndDate: string = current?.effective_end_date ?? OPEN_ENDED_RATE_DATE;
 
   if (current) {
-    const truncateCurrentSql = `
-      UPDATE ${tableName}
-      SET effective_end_date = ($3::date - INTERVAL '1 day')::date
-      WHERE brand_key = $1
-        AND store_key = $2
-        AND effective_start_date = $4::date
-    `;
-    await db.query(truncateCurrentSql, [
-      input.brandKey,
-      input.storeKey,
-      input.effectiveStartDate,
-      current.effective_start_date,
-    ]);
+    const truncateCurrentSql = input.changedByUserId
+      ? `
+        UPDATE ${tableName}
+        SET
+          effective_end_date = ($3::date - INTERVAL '1 day')::date,
+          updated_by_user_id = $5,
+          updated_at = now()
+        WHERE brand_key = $1
+          AND store_key = $2
+          AND effective_start_date = $4::date
+        RETURNING
+          id,
+          effective_start_date::text AS effective_start_date,
+          effective_end_date::text AS effective_end_date,
+          ${columnName} AS rate_bps
+      `
+      : `
+        UPDATE ${tableName}
+        SET effective_end_date = ($3::date - INTERVAL '1 day')::date
+        WHERE brand_key = $1
+          AND store_key = $2
+          AND effective_start_date = $4::date
+        RETURNING
+          id,
+          effective_start_date::text AS effective_start_date,
+          effective_end_date::text AS effective_end_date,
+          ${columnName} AS rate_bps
+      `;
+    const truncateResult = await db.query<DbStoreRateRow>(
+      truncateCurrentSql,
+      input.changedByUserId
+        ? [
+            input.brandKey,
+            input.storeKey,
+            input.effectiveStartDate,
+            current.effective_start_date,
+            input.changedByUserId,
+          ]
+        : [
+            input.brandKey,
+            input.storeKey,
+            input.effectiveStartDate,
+            current.effective_start_date,
+          ],
+    );
+    const truncated = truncateResult.rows[0];
+    if (truncated && input.changedByUserId) {
+      await insertStoreRateAudit(db, {
+        brandKey: input.brandKey,
+        storeKey: input.storeKey,
+        kind: input.kind,
+        rateRowId: Number(truncated.id),
+        action: "truncate",
+        oldRow: current,
+        newRow: truncated,
+        changedByUserId: input.changedByUserId,
+      });
+    }
   } else {
     const futureSql = `
       SELECT effective_start_date::text AS effective_start_date
@@ -472,25 +631,75 @@ export async function upsertStoreRateWithEffectiveDate(
       const bounded = await db.query<DbStoreRateFutureRow>(boundedEndSql, [
         future.effective_start_date,
       ]);
-      newEndDate = bounded.rows[0]?.effective_start_date ?? null;
+      newEndDate =
+        bounded.rows[0]?.effective_start_date ?? OPEN_ENDED_RATE_DATE;
     }
   }
 
-  const insertSql = `
-    INSERT INTO ${tableName} (
-      brand_key,
-      store_key,
-      effective_start_date,
-      effective_end_date,
-      ${columnName}
-    )
-    VALUES ($1, $2, $3::date, $4::date, $5)
-  `;
-  await db.query(insertSql, [
-    input.brandKey,
-    input.storeKey,
-    input.effectiveStartDate,
-    newEndDate,
-    input.rateBps,
-  ]);
+  const insertSql = input.changedByUserId
+    ? `
+      INSERT INTO ${tableName} (
+        brand_key,
+        store_key,
+        effective_start_date,
+        effective_end_date,
+        ${columnName},
+        created_by_user_id,
+        updated_by_user_id,
+        updated_at
+      )
+      VALUES ($1, $2, $3::date, $4::date, $5, $6, $6, now())
+      RETURNING
+        id,
+        effective_start_date::text AS effective_start_date,
+        effective_end_date::text AS effective_end_date,
+        ${columnName} AS rate_bps
+    `
+    : `
+      INSERT INTO ${tableName} (
+        brand_key,
+        store_key,
+        effective_start_date,
+        effective_end_date,
+        ${columnName}
+      )
+      VALUES ($1, $2, $3::date, $4::date, $5)
+      RETURNING
+        id,
+        effective_start_date::text AS effective_start_date,
+        effective_end_date::text AS effective_end_date,
+        ${columnName} AS rate_bps
+    `;
+  const insertResult = await db.query<DbStoreRateRow>(
+    insertSql,
+    input.changedByUserId
+      ? [
+          input.brandKey,
+          input.storeKey,
+          input.effectiveStartDate,
+          newEndDate,
+          input.rateBps,
+          input.changedByUserId,
+        ]
+      : [
+          input.brandKey,
+          input.storeKey,
+          input.effectiveStartDate,
+          newEndDate,
+          input.rateBps,
+        ],
+  );
+  const inserted = insertResult.rows[0];
+  if (inserted && input.changedByUserId) {
+    await insertStoreRateAudit(db, {
+      brandKey: input.brandKey,
+      storeKey: input.storeKey,
+      kind: input.kind,
+      rateRowId: Number(inserted.id),
+      action: "insert",
+      oldRow: null,
+      newRow: inserted,
+      changedByUserId: input.changedByUserId,
+    });
+  }
 }

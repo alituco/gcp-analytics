@@ -55,6 +55,18 @@ import {
   patchRustyCopilotSession,
   postRustyCopilotQuery,
 } from "../controllers/rustyCopilot.controller";
+import {
+  getFranchiseeInvoiceAdmin,
+  getFranchiseeInvoiceAdminInvoice,
+  getFranchiseeInvoiceAdminSettings,
+  getFranchiseeInvoiceAdminStore,
+  postFranchiseeInvoiceAdminGenerateRun,
+  postFranchiseeInvoiceAdminStoreInvoiceSend,
+  postFranchiseeInvoiceAdminStoreRate,
+  putFranchiseeInvoiceAdminSettings,
+  putFranchiseeInvoiceAdminStoreRate,
+  putFranchiseeInvoiceAdminStoreConfig,
+} from "../controllers/franchiseeInvoiceAdmin.controller";
 import { requireAuth } from "../middleware/requireAuth";
 
 export const rustyRoutes = Router();
@@ -185,6 +197,58 @@ rustyRoutes.post(
   runPlumDailyTrafficPdf,
 );
 rustyRoutes.post("/rusty/plum/manual-send", requireAuth, sendPlumManualReport);
+
+// Franchisee invoice admin
+rustyRoutes.get(
+  "/rusty/franchisee-invoices/admin",
+  requireAuth,
+  getFranchiseeInvoiceAdmin,
+);
+rustyRoutes.get(
+  "/rusty/franchisee-invoices/admin/settings",
+  requireAuth,
+  getFranchiseeInvoiceAdminSettings,
+);
+rustyRoutes.put(
+  "/rusty/franchisee-invoices/admin/settings",
+  requireAuth,
+  putFranchiseeInvoiceAdminSettings,
+);
+rustyRoutes.post(
+  "/rusty/franchisee-invoices/admin/runs/generate",
+  requireAuth,
+  postFranchiseeInvoiceAdminGenerateRun,
+);
+rustyRoutes.get(
+  "/rusty/franchisee-invoices/admin/invoices/:invoiceId",
+  requireAuth,
+  getFranchiseeInvoiceAdminInvoice,
+);
+rustyRoutes.get(
+  "/rusty/franchisee-invoices/admin/stores/:storeId",
+  requireAuth,
+  getFranchiseeInvoiceAdminStore,
+);
+rustyRoutes.post(
+  "/rusty/franchisee-invoices/admin/stores/:storeId/invoices/send",
+  requireAuth,
+  postFranchiseeInvoiceAdminStoreInvoiceSend,
+);
+rustyRoutes.put(
+  "/rusty/franchisee-invoices/admin/stores/:storeId/config",
+  requireAuth,
+  putFranchiseeInvoiceAdminStoreConfig,
+);
+rustyRoutes.post(
+  "/rusty/franchisee-invoices/admin/stores/:storeId/rates",
+  requireAuth,
+  postFranchiseeInvoiceAdminStoreRate,
+);
+rustyRoutes.put(
+  "/rusty/franchisee-invoices/admin/stores/:storeId/rates/:kind/:rateId",
+  requireAuth,
+  putFranchiseeInvoiceAdminStoreRate,
+);
 
 // AI Copilot
 rustyRoutes.post("/rusty/copilot/query", requireAuth, postRustyCopilotQuery);

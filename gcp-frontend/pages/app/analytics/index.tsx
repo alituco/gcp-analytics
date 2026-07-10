@@ -50,6 +50,7 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
     tone: "cyan",
   },
   "plum-ingestion-settings": { icon: "ri-database-2-line", tone: "green" },
+  "franchisee-invoices": { icon: "ri-bill-line", tone: "orange" },
   "cogs-model": { icon: "ri-node-tree", tone: "blue" },
   olo: { icon: "ri-pie-chart-line", tone: "slate" },
   "store-analysis": { icon: "ri-store-2-line", tone: "slate" },

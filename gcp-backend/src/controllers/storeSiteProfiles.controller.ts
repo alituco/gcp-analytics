@@ -268,6 +268,7 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
             kind: "royalty",
             rateBps: Math.round(royaltyRate * 10000),
             effectiveStartDate: rateEffectiveDate,
+            changedByUserId: authz.user.id,
           },
           client,
         );
@@ -281,6 +282,7 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
             kind: "adFund",
             rateBps: Math.round(adFundRate * 10000),
             effectiveStartDate: rateEffectiveDate,
+            changedByUserId: authz.user.id,
           },
           client,
         );

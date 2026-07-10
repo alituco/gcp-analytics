@@ -15,6 +15,7 @@ export type SesSmtpEmailInput = {
   recipients: string[];
   subject: string;
   text: string;
+  html?: string;
   attachments?: SesSmtpAttachment[];
 };
 
@@ -71,6 +72,7 @@ export async function sendSesSmtpEmail(
     to: input.recipients,
     subject: input.subject,
     text: input.text,
+    html: input.html,
     attachments: input.attachments,
   });
   return String(info.messageId ?? "").trim() || null;
