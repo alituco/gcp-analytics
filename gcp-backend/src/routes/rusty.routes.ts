@@ -38,6 +38,7 @@ import {
   getPlumIngestionSettings,
   putPlumIngestionSettings,
   getPlumIngestionRuns,
+  resolvePlumIngestionSalesAnomaly,
   runPlumManualIngestion,
   sendPlumManualReport,
   runPlumDailySalesReport,
@@ -156,6 +157,11 @@ rustyRoutes.get(
   "/rusty/plum/ingestion-runs",
   requireAuth,
   getPlumIngestionRuns,
+);
+rustyRoutes.post(
+  "/rusty/plum/ingestion-sales-anomalies/:id/resolve",
+  requireAuth,
+  resolvePlumIngestionSalesAnomaly,
 );
 rustyRoutes.post(
   "/rusty/plum/manual-ingestion",

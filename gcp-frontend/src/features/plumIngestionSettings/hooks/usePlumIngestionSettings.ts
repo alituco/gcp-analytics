@@ -4,11 +4,13 @@ import {
   getPlumIngestionRuns,
   getPlumIngestionSettings,
   putPlumIngestionSettings,
+  resolvePlumIngestionSalesAnomaly,
   triggerManualIngestion,
 } from "../api/plumIngestionSettingsApi";
 import type {
   PlumInvoiceIngestionRun,
   PlumIngestionRun,
+  PlumIngestionSalesAnomaly,
   PlumIngestionSettings,
   PlumIngestionSettingsPutBody,
   PlumManualIngestionResponse,
@@ -48,11 +50,17 @@ export function usePlumIngestionSettings() {
     useState<PlumIngestionSettings>(DEFAULT_SETTINGS);
   const [runs, setRuns] = useState<PlumIngestionRun[]>([]);
   const [invoiceRuns, setInvoiceRuns] = useState<PlumInvoiceIngestionRun[]>([]);
+  const [salesAnomalies, setSalesAnomalies] = useState<
+    PlumIngestionSalesAnomaly[]
+  >([]);
 
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [runsLoading, setRunsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [manualIngestionLoading, setManualIngestionLoading] = useState(false);
+  const [resolvingSalesAnomalyIds, setResolvingSalesAnomalyIds] = useState<
+    number[]
+  >([]);
 
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -80,8 +88,12 @@ export function usePlumIngestionSettings() {
       const newInvoiceRuns = Array.isArray(payload.invoiceRuns)
         ? payload.invoiceRuns
         : [];
+      const newSalesAnomalies = Array.isArray(payload.salesAnomalies)
+        ? payload.salesAnomalies
+        : [];
       setRuns(newRuns);
       setInvoiceRuns(newInvoiceRuns);
+      setSalesAnomalies(newSalesAnomalies);
       return newRuns;
     } catch (err) {
       const detail = err instanceof Error ? err.message : "unknown error";
@@ -102,8 +114,12 @@ export function usePlumIngestionSettings() {
         const newInvoiceRuns = Array.isArray(payload.invoiceRuns)
           ? payload.invoiceRuns
           : [];
+        const newSalesAnomalies = Array.isArray(payload.salesAnomalies)
+          ? payload.salesAnomalies
+          : [];
         setRuns(newRuns);
         setInvoiceRuns(newInvoiceRuns);
+        setSalesAnomalies(newSalesAnomalies);
         if (!hasAnyActiveRuns(newRuns, newInvoiceRuns)) {
           // All runs are terminal — stop polling
           if (pollRef.current) {
@@ -178,6 +194,31 @@ export function usePlumIngestionSettings() {
     [loadRuns, startPolling],
   );
 
+  const resolveSalesAnomaly = useCallback(
+    async (anomalyId: number): Promise<PlumIngestionSalesAnomaly> => {
+      try {
+        setResolvingSalesAnomalyIds((prev) =>
+          prev.includes(anomalyId) ? prev : [...prev, anomalyId],
+        );
+        setError(null);
+        const updated = await resolvePlumIngestionSalesAnomaly(anomalyId);
+        setSalesAnomalies((prev) =>
+          prev.filter((row) => row.id !== updated.id),
+        );
+        return updated;
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : "unknown error";
+        setError(`Failed to resolve sales flag: ${detail}`);
+        throw err;
+      } finally {
+        setResolvingSalesAnomalyIds((prev) =>
+          prev.filter((id) => id !== anomalyId),
+        );
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     void loadSettings();
     void loadRuns(10);
@@ -187,15 +228,18 @@ export function usePlumIngestionSettings() {
     settings,
     runs,
     invoiceRuns,
+    salesAnomalies,
     settingsLoading,
     runsLoading,
     settingsSaving,
     manualIngestionLoading,
+    resolvingSalesAnomalyIds,
     error,
     setError,
     loadSettings,
     loadRuns,
     saveSettings,
     runManualIngestion,
+    resolveSalesAnomaly,
   };
 }

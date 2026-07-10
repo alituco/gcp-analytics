@@ -96,9 +96,32 @@ export type PlumInvoiceIngestionRun = {
   finishedAt: string | null;
 };
 
+export type PlumIngestionSalesAnomaly = {
+  id: number;
+  brandKey: string;
+  runId: number | null;
+  storeId: number;
+  storeKey: string;
+  storeName: string;
+  businessDate: string;
+  anomalyType: "closed_store_sales";
+  source: "plum_pos" | "altametrics";
+  transCount: number;
+  netSales: string;
+  grossSales: string;
+  tax: string;
+  noData: boolean;
+  message: string;
+  status: "open" | "reviewed" | "resolved" | "ignored";
+  detectedAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
+};
+
 export type PlumIngestionRunsResponse = {
   runs: PlumIngestionRun[];
   invoiceRuns?: PlumInvoiceIngestionRun[];
+  salesAnomalies?: PlumIngestionSalesAnomaly[];
 };
 
 export type PlumManualIngestionBody = {
