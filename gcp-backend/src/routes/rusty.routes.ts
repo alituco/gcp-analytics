@@ -60,6 +60,7 @@ import {
   getFranchiseeInvoiceAdminSettings,
   getFranchiseeInvoiceAdminStore,
   postFranchiseeInvoiceAdminGenerateRun,
+  postFranchiseeInvoiceAdminStoreInvoiceSend,
   postFranchiseeInvoiceAdminStoreRate,
   putFranchiseeInvoiceAdminSettings,
   putFranchiseeInvoiceAdminStoreRate,
@@ -221,6 +222,11 @@ rustyRoutes.get(
   "/rusty/franchisee-invoices/admin/stores/:storeId",
   requireAuth,
   getFranchiseeInvoiceAdminStore,
+);
+rustyRoutes.post(
+  "/rusty/franchisee-invoices/admin/stores/:storeId/invoices/send",
+  requireAuth,
+  postFranchiseeInvoiceAdminStoreInvoiceSend,
 );
 rustyRoutes.put(
   "/rusty/franchisee-invoices/admin/stores/:storeId/config",

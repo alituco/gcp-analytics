@@ -26,11 +26,13 @@ import Seo from "@/shared/layouts-components/seo/seo";
 
 import {
   generateInvoiceRun,
+  generateStoreInvoiceRun,
   getInvoiceAdmin,
   saveInvoiceRunSettings,
 } from "../api/franchiseeInvoicesApi";
 import type {
   FranchiseeInvoiceRunSettings,
+  GenerateInvoiceRunResponse,
   InvoiceAdminResponse,
   InvoiceAdminStoreSummary,
 } from "../api/types";
@@ -58,6 +60,7 @@ type SettingsForm = {
   scheduleTimeLocal: string;
   scheduleTimezone: string;
   recipientOverrideEmail: string;
+  summaryRecipientEmails: string;
   subjectLabel: string;
   missingSalesThreshold: string;
 };
@@ -69,6 +72,7 @@ function settingsToForm(settings: FranchiseeInvoiceRunSettings): SettingsForm {
     scheduleTimeLocal: settings.scheduleTimeLocal,
     scheduleTimezone: settings.scheduleTimezone,
     recipientOverrideEmail: settings.recipientOverrideEmail ?? "",
+    summaryRecipientEmails: settings.summaryRecipientEmails.join("\n"),
     subjectLabel: settings.subjectLabel,
     missingSalesThreshold: String(settings.missingSalesThreshold.toFixed(2)),
   };
@@ -146,6 +150,27 @@ function latestInvoiceBadge(
 
 function recipientTypeLabel(type: string): string {
   return type === "cc" ? "CC" : "TO";
+}
+
+function runResultMessage(result: GenerateInvoiceRunResponse): string {
+  const counts = result.counts;
+  const parts = [
+    `created ${counts.invoicesCreated}`,
+    `sent ${counts.invoicesSent}`,
+  ];
+  if (counts.skippedExisting > 0) {
+    parts.push(`skipped existing ${counts.skippedExisting}`);
+  }
+  if (counts.overriddenExisting > 0) {
+    parts.push(`overrode ${counts.overriddenExisting}`);
+  }
+  parts.push(`adjustments ${fmtMoney(counts.adjustmentAmount)}`);
+  parts.push(`missing data ${counts.missingData}`);
+  parts.push(`missing email ${counts.missingEmail}`);
+  if (counts.failed > 0) {
+    parts.push(`failed ${counts.failed}`);
+  }
+  return `Run ${result.runId}: ${parts.join(", ")}.`;
 }
 
 function EmailPreviewContent({
@@ -305,6 +330,7 @@ export default function FranchiseeInvoicesAdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [sendingStoreId, setSendingStoreId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -341,6 +367,10 @@ export default function FranchiseeInvoicesAdminDashboard() {
         scheduleTimezone: settingsForm.scheduleTimezone,
         recipientOverrideEmail:
           settingsForm.recipientOverrideEmail.trim() || null,
+        summaryRecipientEmails: settingsForm.summaryRecipientEmails
+          .split(/[\s,;]+/)
+          .map((email) => email.trim().toLowerCase())
+          .filter(Boolean),
         subjectLabel: settingsForm.subjectLabel.trim(),
         missingSalesThreshold: threshold,
       });
@@ -357,23 +387,67 @@ export default function FranchiseeInvoicesAdminDashboard() {
     }
   }, [settingsForm]);
 
-  const runInvoices = useCallback(async () => {
-    setGenerating(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const result = await generateInvoiceRun({ asOf, sendEmails: true });
-      setMessage(
-        `Run ${result.runId}: created ${result.counts.invoicesCreated}, sent ${result.counts.invoicesSent}, adjustments ${fmtMoney(result.counts.adjustmentAmount)}, missing data ${result.counts.missingData}, missing email ${result.counts.missingEmail}.`,
-      );
-      await loadAdmin();
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : "unknown error";
-      setError(`Failed to generate invoices: ${detail}`);
-    } finally {
-      setGenerating(false);
-    }
-  }, [asOf, loadAdmin]);
+  const runInvoices = useCallback(
+    async (forceExisting = false) => {
+      if (
+        forceExisting &&
+        !window.confirm(
+          "Override existing invoices for this selected week? Existing invoices will be voided and replaced before sending new emails.",
+        )
+      ) {
+        return;
+      }
+      setGenerating(true);
+      setError(null);
+      setMessage(null);
+      try {
+        const result = await generateInvoiceRun({
+          asOf,
+          sendEmails: true,
+          forceExisting,
+        });
+        setMessage(runResultMessage(result));
+        await loadAdmin();
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : "unknown error";
+        setError(`Failed to generate invoices: ${detail}`);
+      } finally {
+        setGenerating(false);
+      }
+    },
+    [asOf, loadAdmin],
+  );
+
+  const sendStoreInvoice = useCallback(
+    async (store: InvoiceAdminStoreSummary) => {
+      if (
+        !window.confirm(
+          `Send invoice for #${store.storeKey} ${store.displayName}? If this store already has an invoice for the selected week, it will be voided and replaced.`,
+        )
+      ) {
+        return;
+      }
+      setSendingStoreId(store.storeId);
+      setError(null);
+      setMessage(null);
+      try {
+        const result = await generateStoreInvoiceRun(store.storeId, {
+          asOf,
+          sendEmails: true,
+          forceExisting: true,
+          storeId: store.storeId,
+        });
+        setMessage(`#${store.storeKey}: ${runResultMessage(result)}`);
+        await loadAdmin();
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : "unknown error";
+        setError(`Failed to send store invoice: ${detail}`);
+      } finally {
+        setSendingStoreId(null);
+      }
+    },
+    [asOf, loadAdmin],
+  );
 
   useEffect(() => {
     void loadAdmin();
@@ -585,6 +659,28 @@ export default function FranchiseeInvoicesAdminDashboard() {
                       placeholder="aaltaraif@galacapitalpartners.com"
                     />
                   </Col>
+                  <Col md={8}>
+                    <Form.Label>Master summary recipients</Form.Label>
+                    <Form.Control
+                      as="textarea"
+                      rows={3}
+                      value={settingsForm.summaryRecipientEmails}
+                      onChange={(e) =>
+                        setSettingsForm((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                summaryRecipientEmails: e.target.value,
+                              }
+                            : prev,
+                        )
+                      }
+                      placeholder={"president@example.com\nfinance@example.com"}
+                    />
+                    <div className="text-muted fs-12 mt-1">
+                      Receives one internal summary after full invoice runs.
+                    </div>
+                  </Col>
                   <Col md={4}>
                     <Form.Label>Missing threshold</Form.Label>
                     <InputGroup>
@@ -646,9 +742,9 @@ export default function FranchiseeInvoicesAdminDashboard() {
                   />
                 </div>
                 <Button
-                  variant="danger"
+                  variant="primary"
                   size="sm"
-                  onClick={() => void runInvoices()}
+                  onClick={() => void runInvoices(false)}
                   disabled={generating || loading}
                 >
                   {generating ? (
@@ -656,6 +752,14 @@ export default function FranchiseeInvoicesAdminDashboard() {
                   ) : (
                     "Generate + Send"
                   )}
+                </Button>
+                <Button
+                  variant="outline-danger"
+                  size="sm"
+                  onClick={() => void runInvoices(true)}
+                  disabled={generating || loading}
+                >
+                  Override + Send
                 </Button>
               </div>
             </Card.Header>
@@ -667,18 +771,14 @@ export default function FranchiseeInvoicesAdminDashboard() {
                       <th>Invoice</th>
                       <th>Store</th>
                       <th>Status</th>
-                      <th>Sent</th>
-                      <th>Net Sales</th>
-                      <th>Royalty</th>
-                      <th>Ad Fund</th>
-                      <th>Adjustments</th>
                       <th>Total</th>
+                      <th>Sent</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(admin?.recentInvoices ?? []).length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="text-center text-muted py-4">
+                        <td colSpan={5} className="text-center text-muted py-4">
                           No invoice runs yet.
                         </td>
                       </tr>
@@ -702,18 +802,28 @@ export default function FranchiseeInvoicesAdminDashboard() {
                             <td>
                               {invoice.storeKey ? `#${invoice.storeKey}` : "—"}{" "}
                               {invoice.storeName ?? ""}
+                              <div className="text-muted fs-12">
+                                Net sales {fmtMoney(invoice.netSalesBasis)}
+                              </div>
                             </td>
                             <td>
                               <Badge bg={invoiceStatusVariant(invoice.status)}>
                                 {invoice.status}
                               </Badge>
                             </td>
+                            <td>
+                              <div className="fw-semibold">
+                                {fmtMoney(invoice.totalAmount)}
+                              </div>
+                              <div className="text-muted fs-12">
+                                Royalty {fmtMoney(invoice.royaltyAmount)} · Ad
+                                fund {fmtMoney(invoice.adFundAmount)}
+                                {invoice.adjustmentAmount !== 0
+                                  ? ` · Adj ${fmtMoney(invoice.adjustmentAmount)}`
+                                  : ""}
+                              </div>
+                            </td>
                             <td>{fmtTimestamp(invoice.sentAt)}</td>
-                            <td>{fmtMoney(invoice.netSalesBasis)}</td>
-                            <td>{fmtMoney(invoice.royaltyAmount)}</td>
-                            <td>{fmtMoney(invoice.adFundAmount)}</td>
-                            <td>{fmtMoney(invoice.adjustmentAmount)}</td>
-                            <td>{fmtMoney(invoice.totalAmount)}</td>
                           </tr>
                         ))
                     )}
@@ -764,12 +874,9 @@ export default function FranchiseeInvoicesAdminDashboard() {
               <thead>
                 <tr>
                   <th>Store</th>
-                  <th>Franchisee</th>
                   <th>Status</th>
-                  <th>Generate</th>
                   <th>Emails</th>
-                  <th>Royalty</th>
-                  <th>Ad Fund</th>
+                  <th>Rates</th>
                   <th>Latest</th>
                   <th>Actions</th>
                 </tr>
@@ -777,14 +884,14 @@ export default function FranchiseeInvoicesAdminDashboard() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={9} className="text-center text-muted py-4">
+                    <td colSpan={6} className="text-center text-muted py-4">
                       <Spinner animation="border" size="sm" className="me-2" />
                       Loading stores...
                     </td>
                   </tr>
                 ) : filteredStores.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="text-center text-muted py-4">
+                    <td colSpan={6} className="text-center text-muted py-4">
                       No stores match this filter.
                     </td>
                   </tr>
@@ -796,31 +903,23 @@ export default function FranchiseeInvoicesAdminDashboard() {
                           #{store.storeKey} · {store.displayName}
                         </div>
                         <div className="text-muted fs-12">
-                          {store.inDailySalesChecklist
-                            ? "In daily-sales checklist"
-                            : "Not in daily-sales checklist"}
+                          {store.franchiseeName ?? "No franchisee"} · Missing
+                          below {fmtMoney(store.missingSalesThreshold)}
                         </div>
                       </td>
-                      <td>{store.franchiseeName ?? "—"}</td>
                       <td>
                         {readinessBadge(
                           store,
                           Boolean(admin?.settings.recipientOverrideEmail),
                         )}
-                      </td>
-                      <td>
-                        <Badge
-                          bg={
-                            store.invoiceGenerationEnabled
-                              ? "primary"
-                              : "secondary"
-                          }
-                        >
-                          {store.invoiceGenerationEnabled ? "On" : "Off"}
-                        </Badge>
-                        <div className="text-muted fs-12">
-                          Missing &lt; {fmtMoney(store.missingSalesThreshold)}
-                        </div>
+                        {!store.invoiceGenerationEnabled ? (
+                          <div className="text-muted fs-12 mt-1">
+                            Generation off
+                          </div>
+                        ) : null}
+                        {!store.invoiceEmailEnabled ? (
+                          <div className="text-muted fs-12 mt-1">Email off</div>
+                        ) : null}
                       </td>
                       <td>
                         <EmailPreviewTrigger
@@ -843,11 +942,31 @@ export default function FranchiseeInvoicesAdminDashboard() {
                           </span>
                         </EmailPreviewTrigger>
                       </td>
-                      <td>{fmtRate(store.royaltyRate)}</td>
-                      <td>{fmtRate(store.adFundRate)}</td>
+                      <td>
+                        <div>Royalty {fmtRate(store.royaltyRate)}</div>
+                        <div className="text-muted fs-12">
+                          Ad fund {fmtRate(store.adFundRate)}
+                        </div>
+                      </td>
                       <td>{latestInvoiceBadge(store.lastInvoice)}</td>
                       <td>
                         <div className="d-flex flex-wrap gap-2">
+                          <Button
+                            variant="outline-primary"
+                            size="sm"
+                            onClick={() => void sendStoreInvoice(store)}
+                            disabled={
+                              generating ||
+                              loading ||
+                              sendingStoreId === store.storeId
+                            }
+                          >
+                            {sendingStoreId === store.storeId ? (
+                              <Spinner animation="border" size="sm" />
+                            ) : (
+                              "Send"
+                            )}
+                          </Button>
                           <EmailPreviewTrigger
                             store={store}
                             recipientOverrideEmail={

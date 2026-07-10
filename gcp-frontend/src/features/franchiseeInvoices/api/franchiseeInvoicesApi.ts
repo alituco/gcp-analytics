@@ -63,6 +63,22 @@ export async function generateInvoiceRun(
   return parseJsonResponse<GenerateInvoiceRunResponse>(res, `POST ${path}`);
 }
 
+export async function generateStoreInvoiceRun(
+  storeId: number,
+  body: GenerateInvoiceRunBody,
+): Promise<GenerateInvoiceRunResponse> {
+  const path = `/api/rusty/franchisee-invoices/admin/stores/${encodeURIComponent(
+    String(storeId),
+  )}/invoices/send`;
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return parseJsonResponse<GenerateInvoiceRunResponse>(res, `POST ${path}`);
+}
+
 export async function getInvoiceDetail(
   invoiceId: number,
 ): Promise<InvoiceDetailResponse> {

@@ -7,7 +7,16 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { Alert, Badge, Card, Col, Row, Spinner, Table } from "react-bootstrap";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Col,
+  Row,
+  Spinner,
+  Table,
+} from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
 import { getInvoiceDetail } from "@/src/features/franchiseeInvoices/api/franchiseeInvoicesApi";
@@ -63,6 +72,7 @@ function InvoiceDetailPage() {
   const [invoice, setInvoice] = useState<FranchiseeInvoiceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [showAudit, setShowAudit] = useState(false);
 
   const loadInvoice = useCallback(async () => {
     if (!invoiceId) return;
@@ -202,137 +212,150 @@ function InvoiceDetailPage() {
             </Card.Body>
           </Card>
 
-          <Row className="g-3">
-            <Col xl={8}>
-              <Card className="custom-card">
-                <Card.Header>
-                  <Card.Title className="mb-0">Lines</Card.Title>
-                </Card.Header>
-                <Card.Body>
-                  <div className="table-responsive">
-                    <Table
-                      bordered
-                      hover
-                      size="sm"
-                      className="mb-0 align-middle"
-                    >
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Type</th>
-                          <th>Fee</th>
-                          <th>Rate</th>
-                          <th>Net Sales</th>
-                          <th>Amount</th>
-                          <th>Source</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {invoice.lines.length === 0 ? (
+          <div className="d-flex justify-content-end mb-3">
+            <Button
+              variant="outline-secondary"
+              size="sm"
+              onClick={() => setShowAudit((prev) => !prev)}
+            >
+              {showAudit ? "Hide audit details" : "Show audit details"}
+            </Button>
+          </div>
+
+          {showAudit ? (
+            <Row className="g-3">
+              <Col xl={8}>
+                <Card className="custom-card">
+                  <Card.Header>
+                    <Card.Title className="mb-0">Lines</Card.Title>
+                  </Card.Header>
+                  <Card.Body>
+                    <div className="table-responsive">
+                      <Table
+                        bordered
+                        hover
+                        size="sm"
+                        className="mb-0 align-middle"
+                      >
+                        <thead>
                           <tr>
-                            <td
-                              colSpan={7}
-                              className="text-center text-muted py-4"
-                            >
-                              No line items.
-                            </td>
+                            <th>Date</th>
+                            <th>Type</th>
+                            <th>Fee</th>
+                            <th>Rate</th>
+                            <th>Net Sales</th>
+                            <th>Amount</th>
+                            <th>Source</th>
                           </tr>
-                        ) : (
-                          invoice.lines.map((line) => (
-                            <tr key={line.lineId}>
-                              <td>{line.businessDate ?? "—"}</td>
-                              <td>
-                                <Badge
-                                  bg={
-                                    line.lineType === "prior_period_adjustment"
-                                      ? "info"
-                                      : "secondary"
-                                  }
-                                >
-                                  {line.lineType}
-                                </Badge>
+                        </thead>
+                        <tbody>
+                          {invoice.lines.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={7}
+                                className="text-center text-muted py-4"
+                              >
+                                No line items.
                               </td>
-                              <td>{line.feeType}</td>
-                              <td>
-                                {fmtRateBps(line.rateBps)}
-                                {line.metadata.rateMissing ? (
-                                  <Badge bg="warning" className="ms-2">
-                                    0%
+                            </tr>
+                          ) : (
+                            invoice.lines.map((line) => (
+                              <tr key={line.lineId}>
+                                <td>{line.businessDate ?? "—"}</td>
+                                <td>
+                                  <Badge
+                                    bg={
+                                      line.lineType ===
+                                      "prior_period_adjustment"
+                                        ? "info"
+                                        : "secondary"
+                                    }
+                                  >
+                                    {line.lineType}
                                   </Badge>
-                                ) : null}
-                              </td>
-                              <td>{fmtMoney(line.netSalesSnapshot)}</td>
-                              <td>{fmtMoney(line.lineAmount)}</td>
-                              <td>
-                                {line.sourceSalesId
-                                  ? `plum_daily_store_sales:${line.sourceSalesId}`
-                                  : "—"}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </Table>
-                  </div>
-                </Card.Body>
-              </Card>
-            </Col>
-            <Col xl={4}>
-              <Card className="custom-card">
-                <Card.Header>
-                  <Card.Title className="mb-0">Deliveries</Card.Title>
-                </Card.Header>
-                <Card.Body>
-                  <div className="table-responsive">
-                    <Table
-                      bordered
-                      hover
-                      size="sm"
-                      className="mb-0 align-middle"
-                    >
-                      <thead>
-                        <tr>
-                          <th>Recipient</th>
-                          <th>Status</th>
-                          <th>Time</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {invoice.deliveries.length === 0 ? (
+                                </td>
+                                <td>{line.feeType}</td>
+                                <td>
+                                  {fmtRateBps(line.rateBps)}
+                                  {line.metadata.rateMissing ? (
+                                    <Badge bg="warning" className="ms-2">
+                                      0%
+                                    </Badge>
+                                  ) : null}
+                                </td>
+                                <td>{fmtMoney(line.netSalesSnapshot)}</td>
+                                <td>{fmtMoney(line.lineAmount)}</td>
+                                <td>
+                                  {line.sourceSalesId
+                                    ? `plum_daily_store_sales:${line.sourceSalesId}`
+                                    : "—"}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </Table>
+                    </div>
+                  </Card.Body>
+                </Card>
+              </Col>
+              <Col xl={4}>
+                <Card className="custom-card">
+                  <Card.Header>
+                    <Card.Title className="mb-0">Deliveries</Card.Title>
+                  </Card.Header>
+                  <Card.Body>
+                    <div className="table-responsive">
+                      <Table
+                        bordered
+                        hover
+                        size="sm"
+                        className="mb-0 align-middle"
+                      >
+                        <thead>
                           <tr>
-                            <td
-                              colSpan={3}
-                              className="text-center text-muted py-4"
-                            >
-                              No delivery attempts.
-                            </td>
+                            <th>Recipient</th>
+                            <th>Status</th>
+                            <th>Time</th>
                           </tr>
-                        ) : (
-                          invoice.deliveries.map((delivery) => (
-                            <tr key={delivery.deliveryId}>
-                              <td>{delivery.recipientEmail}</td>
-                              <td>
-                                <Badge bg={statusVariant(delivery.status)}>
-                                  {delivery.status}
-                                </Badge>
-                              </td>
-                              <td>
-                                {fmtTimestamp(
-                                  delivery.sentAt ??
-                                    delivery.failedAt ??
-                                    delivery.attemptedAt,
-                                )}
+                        </thead>
+                        <tbody>
+                          {invoice.deliveries.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={3}
+                                className="text-center text-muted py-4"
+                              >
+                                No delivery attempts.
                               </td>
                             </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </Table>
-                  </div>
-                </Card.Body>
-              </Card>
-            </Col>
-          </Row>
+                          ) : (
+                            invoice.deliveries.map((delivery) => (
+                              <tr key={delivery.deliveryId}>
+                                <td>{delivery.recipientEmail}</td>
+                                <td>
+                                  <Badge bg={statusVariant(delivery.status)}>
+                                    {delivery.status}
+                                  </Badge>
+                                </td>
+                                <td>
+                                  {fmtTimestamp(
+                                    delivery.sentAt ??
+                                      delivery.failedAt ??
+                                      delivery.attemptedAt,
+                                  )}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </Table>
+                    </div>
+                  </Card.Body>
+                </Card>
+              </Col>
+            </Row>
+          ) : null}
         </Fragment>
       )}
     </Fragment>

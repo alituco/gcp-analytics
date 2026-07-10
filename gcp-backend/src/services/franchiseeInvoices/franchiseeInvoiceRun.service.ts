@@ -160,6 +160,7 @@ export type FranchiseeInvoiceRunSettings = {
   scheduleTimeLocal: string;
   scheduleTimezone: string;
   recipientOverrideEmail: string | null;
+  summaryRecipientEmails: string[];
   subjectLabel: string;
   missingSalesThreshold: number;
   updatedAt: string | null;
@@ -171,6 +172,7 @@ export type SaveFranchiseeInvoiceRunSettingsInput = {
   scheduleTimeLocal: string;
   scheduleTimezone: string;
   recipientOverrideEmail: string | null;
+  summaryRecipientEmails: string[];
   subjectLabel: string;
   missingSalesThreshold: number;
   updatedByUserId: number;
@@ -268,6 +270,7 @@ export type FranchiseeInvoiceRunResult = {
     invoicesCreated: number;
     invoicesSent: number;
     skippedExisting: number;
+    overriddenExisting: number;
     missingData: number;
     missingEmail: number;
     failed: number;
@@ -377,7 +380,11 @@ function moneyText(value: number): string {
 function moneyDisplay(value: number): string {
   const rounded = roundMoney(value);
   const prefix = rounded < 0 ? "-$" : "$";
-  return `${prefix}${Math.abs(rounded).toFixed(2)}`;
+  const amount = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(rounded));
+  return `${prefix}${amount}`;
 }
 
 function percentTextFromBps(bps: number): string {
@@ -397,6 +404,13 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, "&#039;");
 }
 
+function invoiceStoreLabel(store: {
+  storeKey: string;
+  displayName: string;
+}): string {
+  return `#${store.storeKey} ${store.displayName}`;
+}
+
 function normalizeEmail(raw: unknown): string | null {
   const email = String(raw ?? "")
     .trim()
@@ -406,6 +420,23 @@ function normalizeEmail(raw: unknown): string | null {
     throw new FranchiseeInvoiceRunError(`invalid email: ${email}`, 400);
   }
   return email;
+}
+
+function normalizeEmailList(raw: unknown): string[] {
+  const values = Array.isArray(raw)
+    ? raw
+    : String(raw ?? "")
+        .split(/[\s,;]+/)
+        .filter(Boolean);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const value of values) {
+    const email = normalizeEmail(value);
+    if (!email || seen.has(email)) continue;
+    seen.add(email);
+    out.push(email);
+  }
+  return out;
 }
 
 function validateTimezone(timezone: string): string {
@@ -474,6 +505,7 @@ function mapSettings(row: {
   schedule_time_local: string;
   schedule_timezone: string;
   recipient_override_email: string | null;
+  summary_recipient_emails: string[] | null;
   subject_label: string | null;
   missing_sales_threshold: string | number;
   updated_at: Date | string | null;
@@ -486,6 +518,7 @@ function mapSettings(row: {
     scheduleTimeLocal: row.schedule_time_local,
     scheduleTimezone: row.schedule_timezone,
     recipientOverrideEmail: row.recipient_override_email,
+    summaryRecipientEmails: normalizeEmailList(row.summary_recipient_emails),
     subjectLabel: row.subject_label || DEFAULT_SUBJECT_LABEL,
     missingSalesThreshold: num(row.missing_sales_threshold),
     updatedAt: dateText(row.updated_at),
@@ -501,6 +534,7 @@ export async function getFranchiseeInvoiceRunSettings(): Promise<FranchiseeInvoi
     schedule_time_local: string;
     schedule_timezone: string;
     recipient_override_email: string | null;
+    summary_recipient_emails: string[] | null;
     subject_label: string | null;
     missing_sales_threshold: string | number;
     updated_at: Date | string | null;
@@ -514,6 +548,7 @@ export async function getFranchiseeInvoiceRunSettings(): Promise<FranchiseeInvoi
         schedule_time_local,
         schedule_timezone,
         recipient_override_email,
+        summary_recipient_emails,
         subject_label,
         missing_sales_threshold::text AS missing_sales_threshold,
         updated_at
@@ -557,6 +592,9 @@ export async function saveFranchiseeInvoiceRunSettings(
 
   const scheduleTimezone = validateTimezone(input.scheduleTimezone);
   const recipientOverrideEmail = normalizeEmail(input.recipientOverrideEmail);
+  const summaryRecipientEmails = normalizeEmailList(
+    input.summaryRecipientEmails,
+  );
   const subjectLabel = normalizeSubjectLabel(input.subjectLabel);
   const missingSalesThreshold = normalizeThreshold(input.missingSalesThreshold);
 
@@ -571,6 +609,7 @@ export async function saveFranchiseeInvoiceRunSettings(
       schedule_time_local: string;
       schedule_timezone: string;
       recipient_override_email: string | null;
+      summary_recipient_emails: string[] | null;
       subject_label: string | null;
       missing_sales_threshold: string | number;
       updated_at: Date | string | null;
@@ -584,12 +623,13 @@ export async function saveFranchiseeInvoiceRunSettings(
           schedule_time_local,
           schedule_timezone,
           recipient_override_email,
+          summary_recipient_emails,
           subject_label,
           missing_sales_threshold,
           updated_by_user_id,
           updated_at
         )
-        VALUES ($1, $2, 'weekly', $3, $4, $5, $6, $7, $8::numeric, $9, now())
+        VALUES ($1, $2, 'weekly', $3, $4, $5, $6, $7::text[], $8, $9::numeric, $10, now())
         ON CONFLICT (brand_key)
         DO UPDATE SET
           schedule_enabled = EXCLUDED.schedule_enabled,
@@ -597,6 +637,7 @@ export async function saveFranchiseeInvoiceRunSettings(
           schedule_time_local = EXCLUDED.schedule_time_local,
           schedule_timezone = EXCLUDED.schedule_timezone,
           recipient_override_email = EXCLUDED.recipient_override_email,
+          summary_recipient_emails = EXCLUDED.summary_recipient_emails,
           subject_label = EXCLUDED.subject_label,
           missing_sales_threshold = EXCLUDED.missing_sales_threshold,
           updated_by_user_id = EXCLUDED.updated_by_user_id,
@@ -609,6 +650,7 @@ export async function saveFranchiseeInvoiceRunSettings(
           schedule_time_local,
           schedule_timezone,
           recipient_override_email,
+          summary_recipient_emails,
           subject_label,
           missing_sales_threshold::text AS missing_sales_threshold,
           updated_at
@@ -620,6 +662,7 @@ export async function saveFranchiseeInvoiceRunSettings(
         scheduleTimeLocal,
         scheduleTimezone,
         recipientOverrideEmail,
+        summaryRecipientEmails,
         subjectLabel,
         missingSalesThreshold,
         input.updatedByUserId,
@@ -1411,14 +1454,17 @@ async function loadPriorPeriodAdjustments(input: {
   return adjustments;
 }
 
-async function findExistingInvoice(input: {
+async function listExistingInvoicesForStorePeriod(input: {
   storeId: number;
   periodStart: string;
   periodEnd: string;
-}): Promise<number | null> {
-  const { rows } = await pool.query<{ id: string | number }>(
+}): Promise<Array<{ id: number; status: InvoiceStatus }>> {
+  const { rows } = await pool.query<{
+    id: string | number;
+    status: InvoiceStatus;
+  }>(
     `
-      SELECT i.id
+      SELECT i.id, i.status
       FROM public.franchisee_invoices i
       WHERE i.brand_key = $1
         AND i.invoice_period_start = $2::date
@@ -1435,13 +1481,40 @@ async function findExistingInvoice(input: {
             WHERE l.invoice_id = i.id
               AND l.store_id = $4
           )
-        )
+      )
       ORDER BY i.created_at DESC, i.id DESC
-      LIMIT 1
     `,
     [BRAND_KEY, input.periodStart, input.periodEnd, input.storeId],
   );
-  return rows[0] ? Number(rows[0].id) : null;
+  return rows.map((row) => ({ id: Number(row.id), status: row.status }));
+}
+
+async function voidExistingInvoicesForOverride(input: {
+  invoiceIds: number[];
+  billingRunId: number;
+  requestedByUserId: number | null;
+}): Promise<number> {
+  if (input.invoiceIds.length === 0) return 0;
+  const { rowCount } = await pool.query(
+    `
+      UPDATE public.franchisee_invoices
+      SET status = 'voided',
+          voided_at = now(),
+          updated_at = now(),
+          metadata = metadata || $2::jsonb
+      WHERE id = ANY($1::bigint[])
+        AND status <> 'voided'
+    `,
+    [
+      input.invoiceIds,
+      JSON.stringify({
+        voidedByBillingRunId: input.billingRunId,
+        voidedByUserId: input.requestedByUserId,
+        voidedReason: "manual_override_replacement",
+      }),
+    ],
+  );
+  return rowCount ?? 0;
 }
 
 function recipientsForInvoice(
@@ -1498,80 +1571,33 @@ function renderInvoiceHtml(input: {
   const currentChargesSubtotal = roundMoney(
     input.royaltyAmount + input.adFundAmount,
   );
-  const rowHtml =
-    input.rows.length === 0
-      ? `<tr><td colspan="8" style="padding:12px;border:1px solid #d8dee9;text-align:center;color:#64748b;">No billable sales rows for this invoice period.</td></tr>`
-      : input.rows
-          .map((row) => {
-            const warningBits = [
-              row.missingRoyaltyRate ? "Royalty rate missing; billed 0%" : "",
-              row.missingAdFundRate ? "Ad fund rate missing; billed 0%" : "",
-            ].filter(Boolean);
-            return `<tr>
-              <td style="padding:8px;border:1px solid #d8dee9;">${escapeHtml(row.businessDate)}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;">${escapeHtml(row.transCount ?? "—")}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;">$${moneyText(row.netSales)}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;">${percentTextFromBps(row.royaltyRateBps)}${row.missingRoyaltyRate ? " *" : ""}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;">$${moneyText(row.royaltyAmount)}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;">${percentTextFromBps(row.adFundRateBps)}${row.missingAdFundRate ? " *" : ""}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;">$${moneyText(row.adFundAmount)}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;">${escapeHtml(warningBits.join("; ") || "—")}</td>
-            </tr>`;
-          })
-          .join("");
-
-  const adjustmentRowHtml =
+  const adjustmentLabel =
+    input.adjustmentAmount < 0 ? "Prior-period credit" : "Prior-period update";
+  const adjustmentCopy =
     input.adjustmentRows.length === 0
-      ? `<tr><td colspan="10" style="padding:12px;border:1px solid #d8dee9;text-align:center;color:#64748b;">No prior-period sales updates were detected.</td></tr>`
-      : input.adjustmentRows
-          .map((row) => {
-            const note =
-              row.adjustmentAmount >= 0
-                ? `Additional ${feeLabel(row.feeType).toLowerCase()} from updated prior sales/rate.`
-                : `Credit for updated prior sales/rate.`;
-            return `<tr>
-              <td style="padding:8px;border:1px solid #d8dee9;">${escapeHtml(row.businessDate)}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;">${escapeHtml(row.priorInvoiceNumber)}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;">${escapeHtml(feeLabel(row.feeType))}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;">${moneyDisplay(row.previousNetSales)}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;">${moneyDisplay(row.updatedNetSales)}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;">${percentTextFromBps(row.correctedRateBps)}${row.rateMissing ? " *" : ""}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;">${moneyDisplay(row.previousLineAmount)}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;">${moneyDisplay(row.correctedLineAmount)}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;text-align:right;font-weight:700;">${moneyDisplay(row.adjustmentAmount)}</td>
-              <td style="padding:8px;border:1px solid #d8dee9;">${escapeHtml(note)}</td>
-            </tr>`;
-          })
-          .join("");
-
-  const adjustmentBanner =
-    input.adjustmentRows.length === 0
-      ? ""
-      : `<div style="margin:16px 0;padding:12px 14px;border:1px solid #2563eb;background:#eff6ff;color:#1e3a8a;">
-          <strong>Prior-period update included.</strong>
-          Sales/rates from previously billed days changed after the original invoice. This invoice includes only the difference: ${escapeHtml(moneyDisplay(input.adjustmentAmount))}.
-        </div>`;
+      ? "No updated prior sales were billed on this invoice."
+      : `Updated sales/rates from a prior invoice changed. This invoice includes only the net difference across ${input.adjustmentRows.length} line${input.adjustmentRows.length === 1 ? "" : "s"}.`;
 
   const warningsHtml =
     input.warnings.length === 0
       ? ""
-      : `<div style="margin:16px 0;padding:12px 14px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;">
+      : `<div style="margin:18px 0;padding:14px 16px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;border-radius:6px;">
           <strong>Review flags</strong>
-          <ul style="margin:8px 0 0 20px;padding:0;">${input.warnings
+          <ul style="margin:8px 0 0 18px;padding:0;">${input.warnings
             .map((warning) => `<li>${escapeHtml(warning)}</li>`)
             .join("")}</ul>
         </div>`;
 
   const reviewHtml = input.reviewReason
-    ? `<div style="margin:16px 0;padding:12px 14px;border:1px solid #ef4444;background:#fef2f2;color:#991b1b;">
-        <strong>Not sent:</strong> ${escapeHtml(input.reviewReason)}
+    ? `<div style="margin:18px 0;padding:14px 16px;border:1px solid #ef4444;background:#fef2f2;color:#991b1b;border-radius:6px;">
+        <strong>Needs review:</strong> ${escapeHtml(input.reviewReason)}
       </div>`
     : "";
 
-  const recipientsText =
-    input.recipients.length === 0
-      ? "—"
-      : input.recipients.map((r) => r.email).join(", ");
+  const labelHtml = input.subjectLabel.trim()
+    ? `<div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;margin-bottom:6px;">${escapeHtml(input.subjectLabel)}</div>`
+    : "";
+  const storeListText = invoiceStoreLabel(input.store);
 
   return `<!doctype html>
 <html>
@@ -1580,108 +1606,72 @@ function renderInvoiceHtml(input: {
     <title>${escapeHtml(input.invoiceNumber)}</title>
   </head>
   <body style="margin:0;background:#f8fafc;color:#0f172a;font-family:Arial,Helvetica,sans-serif;">
-    <div style="max-width:960px;margin:0 auto;padding:28px;">
-      <div style="display:flex;justify-content:space-between;gap:24px;align-items:flex-start;border-bottom:3px solid #0f172a;padding-bottom:16px;">
-        <div>
-          <div style="font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">${escapeHtml(input.subjectLabel)}</div>
-          <h1 style="margin:6px 0 0;font-size:28px;line-height:1.2;">${BRAND_NAME} Weekly Invoice</h1>
-          <div style="margin-top:6px;color:#475569;">#${escapeHtml(input.store.storeKey)} · ${escapeHtml(input.store.displayName)}</div>
-        </div>
-        <div style="text-align:right;">
-          <div style="font-size:13px;color:#64748b;">Invoice</div>
-          <div style="font-size:18px;font-weight:700;">${escapeHtml(input.invoiceNumber)}</div>
-          <div style="margin-top:8px;font-size:13px;color:#64748b;">Status</div>
-          <div style="font-size:15px;font-weight:700;">${escapeHtml(input.status)}</div>
+    <div style="max-width:720px;margin:0 auto;padding:28px;">
+      <div style="background:#ffffff;border:1px solid #d8dee9;border-radius:8px;padding:24px;">
+      <table style="width:100%;border-collapse:collapse;border-bottom:2px solid #0f172a;">
+        <tr>
+          <td style="vertical-align:top;padding:0 24px 16px 0;">
+            ${labelHtml}
+            <h1 style="margin:0;font-size:24px;line-height:1.2;">${BRAND_NAME} Weekly Invoice</h1>
+            <div style="margin-top:8px;color:#475569;">#${escapeHtml(input.store.storeKey)} · ${escapeHtml(input.store.displayName)}</div>
+            <div style="margin-top:4px;color:#475569;">${escapeHtml(input.periodStart)} to ${escapeHtml(input.periodEnd)}</div>
+          </td>
+          <td style="vertical-align:top;text-align:right;padding:0 0 16px 0;width:250px;white-space:nowrap;">
+            <div style="font-size:12px;color:#64748b;">Invoice</div>
+            <div style="font-size:16px;font-weight:700;">${escapeHtml(input.invoiceNumber)}</div>
+            <div style="margin-top:8px;font-size:12px;color:#64748b;">Issue date</div>
+            <div style="font-size:14px;font-weight:700;">${escapeHtml(input.issueDate)}</div>
+          </td>
+        </tr>
+      </table>
+
+      <div style="margin:22px 0 18px;padding:18px;border:1px solid #d8dee9;background:#f8fafc;border-radius:8px;">
+        <div style="font-size:13px;color:#64748b;">Total due</div>
+        <div style="font-size:34px;font-weight:700;line-height:1.1;margin-top:4px;">${moneyDisplay(input.totalAmount)}</div>
+        <div style="font-size:13px;color:#64748b;margin-top:8px;">
+          Franchisee: ${escapeHtml(input.store.franchiseeName ?? "—")}
         </div>
       </div>
 
-      <table style="width:100%;border-collapse:collapse;margin:18px 0;background:white;">
-        <tbody>
-          <tr>
-            <td style="padding:10px;border:1px solid #d8dee9;color:#64748b;width:25%;">Franchisee</td>
-            <td style="padding:10px;border:1px solid #d8dee9;">${escapeHtml(input.store.franchiseeName ?? "—")}</td>
-            <td style="padding:10px;border:1px solid #d8dee9;color:#64748b;width:25%;">Issue date</td>
-            <td style="padding:10px;border:1px solid #d8dee9;">${escapeHtml(input.issueDate)}</td>
-          </tr>
-          <tr>
-            <td style="padding:10px;border:1px solid #d8dee9;color:#64748b;">Period</td>
-            <td style="padding:10px;border:1px solid #d8dee9;">${escapeHtml(input.periodStart)} to ${escapeHtml(input.periodEnd)}</td>
-            <td style="padding:10px;border:1px solid #d8dee9;color:#64748b;">Recipients</td>
-            <td style="padding:10px;border:1px solid #d8dee9;">${escapeHtml(recipientsText)}</td>
-          </tr>
-        </tbody>
-      </table>
-
       ${reviewHtml}
-      ${adjustmentBanner}
       ${warningsHtml}
 
-      <h2 style="font-size:18px;margin:18px 0 8px;">Current Week Charges</h2>
-      <table style="width:100%;border-collapse:collapse;background:white;">
-        <thead>
-          <tr>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:left;">Date</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Checks</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Net Sales</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Royalty Rate</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Royalty</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Ad Fund Rate</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Ad Fund</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:left;">Notes</th>
-          </tr>
-        </thead>
-        <tbody>${rowHtml}</tbody>
-        <tfoot>
-          <tr>
-            <td colspan="2" style="padding:10px;border:1px solid #d8dee9;text-align:right;font-weight:700;">Current week subtotal</td>
-            <td style="padding:10px;border:1px solid #d8dee9;text-align:right;font-weight:700;">${moneyDisplay(input.netSalesBasis)}</td>
-            <td style="padding:10px;border:1px solid #d8dee9;"></td>
-            <td style="padding:10px;border:1px solid #d8dee9;text-align:right;font-weight:700;">${moneyDisplay(input.royaltyAmount)}</td>
-            <td style="padding:10px;border:1px solid #d8dee9;"></td>
-            <td style="padding:10px;border:1px solid #d8dee9;text-align:right;font-weight:700;">${moneyDisplay(input.adFundAmount)}</td>
-            <td style="padding:10px;border:1px solid #d8dee9;text-align:right;font-weight:700;">${moneyDisplay(currentChargesSubtotal)}</td>
-          </tr>
-        </tfoot>
-      </table>
-
-      <h2 style="font-size:18px;margin:22px 0 8px;">Prior-Period Adjustments</h2>
-      <table style="width:100%;border-collapse:collapse;background:white;">
-        <thead>
-          <tr>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:left;">Updated Date</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:left;">Original Invoice</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:left;">Fee</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Previously Billed Sales</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Updated Sales</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Rate</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Previously Billed</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Corrected Charge</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:right;">Adjustment</th>
-            <th style="padding:8px;border:1px solid #d8dee9;background:#e2e8f0;text-align:left;">Notes</th>
-          </tr>
-        </thead>
-        <tbody>${adjustmentRowHtml}</tbody>
-      </table>
-
-      <table style="width:100%;border-collapse:collapse;margin-top:18px;background:white;">
+      <table style="width:100%;border-collapse:collapse;margin-top:18px;background:#ffffff;">
         <tbody>
           <tr>
-            <td style="padding:10px;border:1px solid #d8dee9;text-align:right;color:#64748b;">Current week charges</td>
-            <td style="padding:10px;border:1px solid #d8dee9;text-align:right;width:180px;">${moneyDisplay(currentChargesSubtotal)}</td>
+            <td style="padding:12px;border:1px solid #d8dee9;color:#64748b;">Net sales</td>
+            <td style="padding:12px;border:1px solid #d8dee9;text-align:right;width:190px;font-weight:700;">${moneyDisplay(input.netSalesBasis)}</td>
           </tr>
           <tr>
-            <td style="padding:10px;border:1px solid #d8dee9;text-align:right;color:#64748b;">Prior-period adjustments</td>
-            <td style="padding:10px;border:1px solid #d8dee9;text-align:right;width:180px;">${moneyDisplay(input.adjustmentAmount)}</td>
+            <td style="padding:12px;border:1px solid #d8dee9;color:#64748b;">Royalty</td>
+            <td style="padding:12px;border:1px solid #d8dee9;text-align:right;width:190px;">${moneyDisplay(input.royaltyAmount)}</td>
           </tr>
           <tr>
-            <td style="padding:12px;border:1px solid #d8dee9;text-align:right;font-size:18px;font-weight:700;">Total due</td>
-            <td style="padding:12px;border:1px solid #d8dee9;text-align:right;width:180px;font-size:18px;font-weight:700;">${moneyDisplay(input.totalAmount)}</td>
+            <td style="padding:12px;border:1px solid #d8dee9;color:#64748b;">Ad fund</td>
+            <td style="padding:12px;border:1px solid #d8dee9;text-align:right;width:190px;">${moneyDisplay(input.adFundAmount)}</td>
+          </tr>
+          <tr>
+            <td style="padding:12px;border:1px solid #d8dee9;color:#64748b;">
+              ${escapeHtml(adjustmentLabel)}
+              <div style="margin-top:4px;font-size:12px;color:#64748b;line-height:1.4;">${escapeHtml(adjustmentCopy)}</div>
+            </td>
+            <td style="padding:12px;border:1px solid #d8dee9;text-align:right;width:190px;">${moneyDisplay(input.adjustmentAmount)}</td>
+          </tr>
+          <tr>
+            <td style="padding:14px;border:1px solid #d8dee9;font-size:18px;font-weight:700;">Total due</td>
+            <td style="padding:14px;border:1px solid #d8dee9;text-align:right;width:190px;font-size:18px;font-weight:700;">${moneyDisplay(input.totalAmount)}</td>
           </tr>
         </tbody>
       </table>
 
-      <div style="margin-top:16px;color:#64748b;font-size:12px;">
-        Source: public.plum_daily_store_sales. Missing royalty/ad-fund rates are billed at 0% and flagged above. Prior-period adjustments are the difference between the previously billed amount and the corrected charge.
+      <div style="margin-top:16px;color:#64748b;font-size:12px;line-height:1.5;">
+        Current week charges: ${moneyDisplay(currentChargesSubtotal)}.
+        Missing royalty/ad-fund rates are billed at 0% and flagged above.
+      </div>
+      <div style="margin-top:20px;padding-top:14px;border-top:1px solid #e2e8f0;color:#94a3b8;font-size:11px;line-height:1.5;">
+        <div style="font-weight:700;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">Stores included</div>
+        ${escapeHtml(storeListText)}
+      </div>
       </div>
     </div>
   </body>
@@ -1694,25 +1684,23 @@ function renderInvoiceText(input: PreparedInvoice): string {
       ? ""
       : `\nReview flags:\n${input.warnings.map((w) => `- ${w}`).join("\n")}`;
   const review = input.reviewReason
-    ? `\nNot sent automatically: ${input.reviewReason}`
+    ? `\nNeeds review: ${input.reviewReason}`
     : "";
-  const adjustments =
+  const adjustmentCopy =
     input.adjustmentRows.length === 0
-      ? "\nPrior-period adjustments: $0.00"
-      : `\nPrior-period adjustments: ${moneyDisplay(input.adjustmentAmount)}
-${input.adjustmentRows
-  .map(
-    (row) =>
-      `- ${row.businessDate} ${feeLabel(row.feeType)}: previously billed ${moneyDisplay(row.previousLineAmount)}, corrected ${moneyDisplay(row.correctedLineAmount)}, adjustment ${moneyDisplay(row.adjustmentAmount)}`,
-  )
-  .join("\n")}`;
+      ? "No updated prior sales were billed on this invoice."
+      : `Updated prior sales/rates changed after a prior invoice. This invoice includes only the net difference across ${input.adjustmentRows.length} line${input.adjustmentRows.length === 1 ? "" : "s"}.`;
   return `${BRAND_NAME} weekly invoice ${input.invoiceNumber}
 Store: #${input.store.storeKey} ${input.store.displayName}
 Period: ${input.periodStart} to ${input.periodEnd}
 Net sales: ${moneyDisplay(input.netSalesBasis)}
-Current royalty: ${moneyDisplay(input.royaltyAmount)}
-Current ad fund: ${moneyDisplay(input.adFundAmount)}${adjustments}
-Total due: ${moneyDisplay(input.totalAmount)}${warnings}${review}`;
+Royalty: ${moneyDisplay(input.royaltyAmount)}
+Ad fund: ${moneyDisplay(input.adFundAmount)}
+Prior-period update: ${moneyDisplay(input.adjustmentAmount)}
+${adjustmentCopy}
+Total due: ${moneyDisplay(input.totalAmount)}
+
+Stores included: ${invoiceStoreLabel(input.store)}${warnings}${review}`;
 }
 
 function prepareInvoice(input: {
@@ -2493,19 +2481,325 @@ async function sendPreparedInvoice(input: {
   }
 }
 
+type InvoiceRunSummaryTotals = {
+  invoiceCount: number;
+  storeCount: number;
+  currentNetSales: number;
+  currentRoyaltyAmount: number;
+  currentAdFundAmount: number;
+  currentChargesAmount: number;
+  priorRoyaltyAdditionalAmount: number;
+  priorAdFundAdditionalAmount: number;
+  priorRoyaltyCreditAmount: number;
+  priorAdFundCreditAmount: number;
+  priorAdditionalAmount: number;
+  priorCreditAmount: number;
+  netPriorAdjustmentAmount: number;
+  totalBilledAmount: number;
+};
+
+type InvoiceRunSummaryStore = {
+  storeKey: string;
+  displayName: string;
+};
+
+async function loadInvoiceRunSummaryTotals(
+  invoiceIds: number[],
+): Promise<InvoiceRunSummaryTotals | null> {
+  if (invoiceIds.length === 0) return null;
+  const { rows } = await pool.query<{
+    invoice_count: string | number;
+    store_count: string | number;
+    current_net_sales: string | number;
+    current_royalty_amount: string | number;
+    current_ad_fund_amount: string | number;
+    current_charges_amount: string | number;
+    prior_royalty_additional_amount: string | number;
+    prior_ad_fund_additional_amount: string | number;
+    prior_royalty_credit_amount: string | number;
+    prior_ad_fund_credit_amount: string | number;
+    prior_additional_amount: string | number;
+    prior_credit_amount: string | number;
+    net_prior_adjustment_amount: string | number;
+    total_billed_amount: string | number;
+  }>(
+    `
+      WITH selected_invoices AS (
+        SELECT id, total_amount
+        FROM public.franchisee_invoices
+        WHERE brand_key = $1
+          AND id = ANY($2::bigint[])
+          AND status = 'sent'
+      ),
+      line_totals AS (
+        SELECT
+          COUNT(DISTINCT l.store_id)::int AS store_count,
+          COALESCE(SUM(l.net_sales_delta) FILTER (
+            WHERE l.line_type = 'current_charge' AND l.fee_type = 'royalty'
+          ), 0)::numeric(14,2) AS current_net_sales,
+          COALESCE(SUM(l.line_amount) FILTER (
+            WHERE l.line_type = 'current_charge' AND l.fee_type = 'royalty'
+          ), 0)::numeric(14,2) AS current_royalty_amount,
+          COALESCE(SUM(l.line_amount) FILTER (
+            WHERE l.line_type = 'current_charge' AND l.fee_type = 'ad_fund'
+          ), 0)::numeric(14,2) AS current_ad_fund_amount,
+          COALESCE(SUM(GREATEST(l.line_amount, 0)) FILTER (
+            WHERE l.line_type = 'prior_period_adjustment' AND l.fee_type = 'royalty'
+          ), 0)::numeric(14,2) AS prior_royalty_additional_amount,
+          COALESCE(SUM(GREATEST(l.line_amount, 0)) FILTER (
+            WHERE l.line_type = 'prior_period_adjustment' AND l.fee_type = 'ad_fund'
+          ), 0)::numeric(14,2) AS prior_ad_fund_additional_amount,
+          COALESCE(SUM(ABS(LEAST(l.line_amount, 0))) FILTER (
+            WHERE l.line_type = 'prior_period_adjustment' AND l.fee_type = 'royalty'
+          ), 0)::numeric(14,2) AS prior_royalty_credit_amount,
+          COALESCE(SUM(ABS(LEAST(l.line_amount, 0))) FILTER (
+            WHERE l.line_type = 'prior_period_adjustment' AND l.fee_type = 'ad_fund'
+          ), 0)::numeric(14,2) AS prior_ad_fund_credit_amount,
+          COALESCE(SUM(l.line_amount) FILTER (
+            WHERE l.line_type = 'prior_period_adjustment'
+          ), 0)::numeric(14,2) AS net_prior_adjustment_amount
+        FROM selected_invoices i
+        JOIN public.franchisee_invoice_lines l
+          ON l.invoice_id = i.id
+      ),
+      invoice_totals AS (
+        SELECT
+          COUNT(*)::int AS invoice_count,
+          COALESCE(SUM(total_amount), 0)::numeric(14,2) AS total_billed_amount
+        FROM selected_invoices
+      )
+      SELECT
+        invoice_totals.invoice_count,
+        COALESCE(line_totals.store_count, 0)::int AS store_count,
+        COALESCE(line_totals.current_net_sales, 0)::numeric(14,2) AS current_net_sales,
+        COALESCE(line_totals.current_royalty_amount, 0)::numeric(14,2) AS current_royalty_amount,
+        COALESCE(line_totals.current_ad_fund_amount, 0)::numeric(14,2) AS current_ad_fund_amount,
+        (
+          COALESCE(line_totals.current_royalty_amount, 0)
+          + COALESCE(line_totals.current_ad_fund_amount, 0)
+        )::numeric(14,2) AS current_charges_amount,
+        COALESCE(line_totals.prior_royalty_additional_amount, 0)::numeric(14,2) AS prior_royalty_additional_amount,
+        COALESCE(line_totals.prior_ad_fund_additional_amount, 0)::numeric(14,2) AS prior_ad_fund_additional_amount,
+        COALESCE(line_totals.prior_royalty_credit_amount, 0)::numeric(14,2) AS prior_royalty_credit_amount,
+        COALESCE(line_totals.prior_ad_fund_credit_amount, 0)::numeric(14,2) AS prior_ad_fund_credit_amount,
+        (
+          COALESCE(line_totals.prior_royalty_additional_amount, 0)
+          + COALESCE(line_totals.prior_ad_fund_additional_amount, 0)
+        )::numeric(14,2) AS prior_additional_amount,
+        (
+          COALESCE(line_totals.prior_royalty_credit_amount, 0)
+          + COALESCE(line_totals.prior_ad_fund_credit_amount, 0)
+        )::numeric(14,2) AS prior_credit_amount,
+        COALESCE(line_totals.net_prior_adjustment_amount, 0)::numeric(14,2) AS net_prior_adjustment_amount,
+        invoice_totals.total_billed_amount
+      FROM invoice_totals
+      CROSS JOIN line_totals
+    `,
+    [BRAND_KEY, invoiceIds],
+  );
+  const row = rows[0];
+  if (!row || num(row.invoice_count) === 0) return null;
+  return {
+    invoiceCount: Number(row.invoice_count),
+    storeCount: Number(row.store_count),
+    currentNetSales: num(row.current_net_sales),
+    currentRoyaltyAmount: num(row.current_royalty_amount),
+    currentAdFundAmount: num(row.current_ad_fund_amount),
+    currentChargesAmount: num(row.current_charges_amount),
+    priorRoyaltyAdditionalAmount: num(row.prior_royalty_additional_amount),
+    priorAdFundAdditionalAmount: num(row.prior_ad_fund_additional_amount),
+    priorRoyaltyCreditAmount: num(row.prior_royalty_credit_amount),
+    priorAdFundCreditAmount: num(row.prior_ad_fund_credit_amount),
+    priorAdditionalAmount: num(row.prior_additional_amount),
+    priorCreditAmount: num(row.prior_credit_amount),
+    netPriorAdjustmentAmount: num(row.net_prior_adjustment_amount),
+    totalBilledAmount: num(row.total_billed_amount),
+  };
+}
+
+async function loadInvoiceRunSummaryStores(
+  invoiceIds: number[],
+): Promise<InvoiceRunSummaryStore[]> {
+  if (invoiceIds.length === 0) return [];
+  const { rows } = await pool.query<{
+    store_key: string;
+    display_name: string;
+  }>(
+    `
+      SELECT store_key, display_name
+      FROM (
+        SELECT DISTINCT
+          l.store_key_snapshot AS store_key,
+          l.store_name_snapshot AS display_name
+        FROM public.franchisee_invoices i
+        JOIN public.franchisee_invoice_lines l
+          ON l.invoice_id = i.id
+        WHERE i.brand_key = $1
+          AND i.id = ANY($2::bigint[])
+          AND i.status = 'sent'
+          AND l.store_key_snapshot IS NOT NULL
+          AND l.store_name_snapshot IS NOT NULL
+      ) stores
+      ORDER BY
+        CASE
+          WHEN store_key ~ '^[0-9]+$'
+            THEN COALESCE(NULLIF(ltrim(store_key, '0'), ''), '0')::int
+          ELSE 2147483647
+        END,
+        display_name
+    `,
+    [BRAND_KEY, invoiceIds],
+  );
+  return rows.map((row) => ({
+    storeKey: row.store_key,
+    displayName: row.display_name,
+  }));
+}
+
+function renderSummaryRows(rows: Array<[string, number]>): string {
+  return rows
+    .map(
+      ([label, amount]) => `<tr>
+        <td style="padding:10px;border:1px solid #d8dee9;color:#475569;">${escapeHtml(label)}</td>
+        <td style="padding:10px;border:1px solid #d8dee9;text-align:right;font-weight:700;">${moneyDisplay(amount)}</td>
+      </tr>`,
+    )
+    .join("");
+}
+
+async function sendInvoiceRunSummaryEmail(input: {
+  settings: FranchiseeInvoiceRunSettings;
+  runId: number;
+  periodStart: string;
+  periodEnd: string;
+  invoiceIds: number[];
+}): Promise<boolean> {
+  const recipients = input.settings.summaryRecipientEmails;
+  if (recipients.length === 0 || input.invoiceIds.length === 0) return false;
+  const totals = await loadInvoiceRunSummaryTotals(input.invoiceIds);
+  if (!totals) return false;
+  const stores = await loadInvoiceRunSummaryStores(input.invoiceIds);
+  const storeListText = stores.map(invoiceStoreLabel).join(" · ");
+  const storeListHtml =
+    stores.length === 0
+      ? ""
+      : `<div style="margin-top:20px;padding-top:14px;border-top:1px solid #e2e8f0;color:#94a3b8;font-size:11px;line-height:1.5;word-break:break-word;">
+          <div style="font-weight:700;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">Stores included</div>
+          ${escapeHtml(storeListText)}
+        </div>`;
+
+  const label = input.settings.subjectLabel.trim();
+  const prefix = label ? `[${label}] ` : "";
+  const subject =
+    `${prefix}${BRAND_NAME} Weekly Invoice Summary - ${input.periodStart} to ${input.periodEnd}`.slice(
+      0,
+      200,
+    );
+  const html = `<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><title>${escapeHtml(subject)}</title></head>
+  <body style="margin:0;background:#f8fafc;color:#0f172a;font-family:Arial,Helvetica,sans-serif;">
+    <div style="max-width:720px;margin:0 auto;padding:28px;">
+      <div style="background:#ffffff;border:1px solid #d8dee9;border-radius:8px;padding:24px;">
+        <div style="border-bottom:2px solid #0f172a;padding-bottom:16px;">
+          ${label ? `<div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;margin-bottom:6px;">${escapeHtml(label)}</div>` : ""}
+          <h1 style="margin:0;font-size:24px;line-height:1.2;">${BRAND_NAME} Weekly Invoice Summary</h1>
+          <div style="margin-top:8px;color:#475569;">${escapeHtml(input.periodStart)} to ${escapeHtml(input.periodEnd)}</div>
+          <div style="margin-top:4px;color:#475569;">Run ${escapeHtml(input.runId)} · ${escapeHtml(totals.invoiceCount)} invoices sent · ${escapeHtml(totals.storeCount)} stores</div>
+        </div>
+
+        <div style="margin:22px 0 18px;padding:18px;border:1px solid #d8dee9;background:#f8fafc;border-radius:8px;">
+          <div style="font-size:13px;color:#64748b;">Total billed</div>
+          <div style="font-size:34px;font-weight:700;line-height:1.1;margin-top:4px;">${moneyDisplay(totals.totalBilledAmount)}</div>
+        </div>
+
+        <table style="width:100%;border-collapse:collapse;background:#ffffff;">
+          <tbody>
+            ${renderSummaryRows([
+              ["Last week net sales", totals.currentNetSales],
+              ["Last week royalty", totals.currentRoyaltyAmount],
+              ["Last week ad fund", totals.currentAdFundAmount],
+              ["Last week royalty + ad fund", totals.currentChargesAmount],
+              ["Prior-period additional charges", totals.priorAdditionalAmount],
+              ["Prior-period credits", totals.priorCreditAmount],
+              ["Net prior-period adjustment", totals.netPriorAdjustmentAmount],
+              ["Total billed", totals.totalBilledAmount],
+            ])}
+          </tbody>
+        </table>
+
+        <div style="margin-top:16px;color:#64748b;font-size:12px;line-height:1.5;">
+          Amounts are billed invoice totals, not payment receipts. Prior-period credits are shown as positive credit amounts and are already netted into total billed.
+        </div>
+        ${storeListHtml}
+      </div>
+    </div>
+  </body>
+</html>`;
+
+  const text = `${BRAND_NAME} weekly invoice summary
+Period: ${input.periodStart} to ${input.periodEnd}
+Run: ${input.runId}
+Invoices sent: ${totals.invoiceCount}
+Stores: ${totals.storeCount}
+Last week net sales: ${moneyDisplay(totals.currentNetSales)}
+Last week royalty: ${moneyDisplay(totals.currentRoyaltyAmount)}
+Last week ad fund: ${moneyDisplay(totals.currentAdFundAmount)}
+Last week royalty + ad fund: ${moneyDisplay(totals.currentChargesAmount)}
+Prior-period additional charges: ${moneyDisplay(totals.priorAdditionalAmount)}
+Prior-period credits: ${moneyDisplay(totals.priorCreditAmount)}
+Net prior-period adjustment: ${moneyDisplay(totals.netPriorAdjustmentAmount)}
+Total billed: ${moneyDisplay(totals.totalBilledAmount)}
+
+Amounts are billed invoice totals, not payment receipts.${
+    storeListText ? `\n\nStores included: ${storeListText}` : ""
+  }`;
+
+  await sendSesSmtpEmail({ recipients, subject, text, html });
+  await pool.query(
+    `
+      UPDATE public.franchisee_billing_runs
+      SET metadata = metadata || $2::jsonb,
+          updated_at = now()
+      WHERE id = $1
+    `,
+    [
+      input.runId,
+      JSON.stringify({
+        summaryEmailSentAt: new Date().toISOString(),
+        summaryEmailRecipients: recipients,
+        summaryEmailTotals: totals,
+      }),
+    ],
+  );
+  return true;
+}
+
 export async function generateWeeklyFranchiseeInvoices(input: {
   asOf: string;
   requestedByUserId: number | null;
   triggerType?: "manual" | "scheduled";
   sendEmails?: boolean;
+  forceExisting?: boolean;
+  storeId?: number | null;
 }): Promise<FranchiseeInvoiceRunResult> {
   assertYmd(input.asOf);
   const triggerType = input.triggerType ?? "manual";
   const sendEmails = input.sendEmails !== false;
+  const forceExisting = input.forceExisting === true;
   const settings = await getFranchiseeInvoiceRunSettings();
   const period = previousWeekForAsOf(input.asOf);
   const lookbackStartDate = addDays(period.start, -ADJUSTMENT_LOOKBACK_DAYS);
-  const stores = await loadEnabledInvoiceStores();
+  const allStores = await loadEnabledInvoiceStores();
+  const stores = input.storeId
+    ? allStores.filter((store) => store.storeId === input.storeId)
+    : allStores;
+  if (input.storeId && stores.length === 0) {
+    throw new FranchiseeInvoiceRunError(
+      "store is not enabled for franchisee invoice generation",
+      404,
+    );
+  }
   const runId = await createBillingRun({
     triggerType,
     periodStart: period.start,
@@ -2516,6 +2810,8 @@ export async function generateWeeklyFranchiseeInvoices(input: {
     metadata: {
       asOf: input.asOf,
       sendEmails,
+      forceExisting,
+      storeId: input.storeId ?? null,
       recipientOverrideEmail: settings.recipientOverrideEmail,
       subjectLabel: settings.subjectLabel,
       scheduleTimezone: settings.scheduleTimezone,
@@ -2526,6 +2822,7 @@ export async function generateWeeklyFranchiseeInvoices(input: {
   let invoicesCreated = 0;
   let invoicesSent = 0;
   let skippedExisting = 0;
+  let overriddenExisting = 0;
   let missingData = 0;
   let missingEmail = 0;
   let failed = 0;
@@ -2540,17 +2837,33 @@ export async function generateWeeklyFranchiseeInvoices(input: {
 
   try {
     for (const store of stores) {
-      const existingInvoiceId = await findExistingInvoice({
-        storeId: store.storeId,
-        periodStart: period.start,
-        periodEnd: period.end,
-      });
-      if (existingInvoiceId) {
-        skippedExisting += 1;
-        continue;
-      }
-
       try {
+        const existingInvoices = await listExistingInvoicesForStorePeriod({
+          storeId: store.storeId,
+          periodStart: period.start,
+          periodEnd: period.end,
+        });
+        if (existingInvoices.length > 0 && !forceExisting) {
+          skippedExisting += 1;
+          continue;
+        }
+        const paidExistingInvoice = existingInvoices.find((invoice) =>
+          ["partially_paid", "paid"].includes(invoice.status),
+        );
+        if (paidExistingInvoice) {
+          throw new FranchiseeInvoiceRunError(
+            `existing invoice ${paidExistingInvoice.id} is ${paidExistingInvoice.status}; paid invoices cannot be overridden`,
+            409,
+          );
+        }
+        if (existingInvoices.length > 0) {
+          overriddenExisting += await voidExistingInvoicesForOverride({
+            invoiceIds: existingInvoices.map((invoice) => invoice.id),
+            billingRunId: runId,
+            requestedByUserId: input.requestedByUserId,
+          });
+        }
+
         const salesRows = await loadSalesRows({
           storeId: store.storeId,
           periodStart: period.start,
@@ -2648,6 +2961,7 @@ export async function generateWeeklyFranchiseeInvoices(input: {
       errorText: failureMessages.length > 0 ? failureMessages.join("\n") : null,
       metadata: {
         skippedExisting,
+        overriddenExisting,
         missingData,
         missingEmail,
         failed,
@@ -2655,6 +2969,7 @@ export async function generateWeeklyFranchiseeInvoices(input: {
         missingRateWarnings,
         adjustmentLinesCreated,
         adjustmentAmount,
+        forceExisting,
       },
     });
 
@@ -2669,6 +2984,35 @@ export async function generateWeeklyFranchiseeInvoices(input: {
             )
           ).filter((row): row is FranchiseeInvoiceSummary => Boolean(row));
 
+    if (sendEmails && !input.storeId && invoiceIds.length > 0) {
+      try {
+        await sendInvoiceRunSummaryEmail({
+          settings,
+          runId,
+          periodStart: period.start,
+          periodEnd: period.end,
+          invoiceIds,
+        });
+      } catch (summaryError) {
+        const detail =
+          summaryError instanceof Error
+            ? summaryError.message
+            : String(summaryError);
+        console.error(
+          `[franchisee-invoices] summary email failed run_id=${runId}: ${detail}`,
+        );
+        await pool.query(
+          `
+            UPDATE public.franchisee_billing_runs
+            SET metadata = metadata || $2::jsonb,
+                updated_at = now()
+            WHERE id = $1
+          `,
+          [runId, JSON.stringify({ summaryEmailError: detail.slice(0, 1000) })],
+        );
+      }
+    }
+
     return {
       ok: true,
       runId,
@@ -2681,6 +3025,7 @@ export async function generateWeeklyFranchiseeInvoices(input: {
         invoicesCreated,
         invoicesSent,
         skippedExisting,
+        overriddenExisting,
         missingData,
         missingEmail,
         failed,
@@ -2706,6 +3051,7 @@ export async function generateWeeklyFranchiseeInvoices(input: {
       errorText: detail.slice(0, 4000),
       metadata: {
         skippedExisting,
+        overriddenExisting,
         missingData,
         missingEmail,
         failed,
@@ -2713,6 +3059,7 @@ export async function generateWeeklyFranchiseeInvoices(input: {
         missingRateWarnings,
         adjustmentLinesCreated,
         adjustmentAmount,
+        forceExisting,
       },
     });
     throw error;

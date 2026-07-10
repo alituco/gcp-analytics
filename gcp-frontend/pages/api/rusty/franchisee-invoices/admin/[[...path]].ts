@@ -2,6 +2,24 @@ import type { NextApiRequest, NextApiResponse } from "next";
 
 const BACKEND_ORIGIN =
   process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://backend:4001";
+const DEFAULT_PROXY_TIMEOUT_MS = 180_000;
+
+export const config = {
+  api: {
+    responseLimit: false,
+  },
+  maxDuration: 180,
+};
+
+function proxyTimeoutMs(): number {
+  const parsed = Number.parseInt(
+    process.env.FRANCHISEE_INVOICE_ADMIN_PROXY_TIMEOUT_MS ?? "",
+    10,
+  );
+  return Number.isFinite(parsed) && parsed > 0
+    ? parsed
+    : DEFAULT_PROXY_TIMEOUT_MS;
+}
 
 function buildPath(req: NextApiRequest): string {
   const rawPath = req.query.path;
@@ -60,7 +78,7 @@ export default async function handler(
             ? req.body
             : JSON.stringify(req.body ?? {})
           : undefined,
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(proxyTimeoutMs()),
     });
 
     const text = await upstream.text();

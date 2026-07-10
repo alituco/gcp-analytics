@@ -45,6 +45,7 @@ export type FranchiseeInvoiceRunSettings = {
   scheduleTimeLocal: string;
   scheduleTimezone: string;
   recipientOverrideEmail: string | null;
+  summaryRecipientEmails: string[];
   subjectLabel: string;
   missingSalesThreshold: number;
   updatedAt: string | null;
@@ -216,6 +217,7 @@ export type SaveInvoiceRunSettingsBody = {
   scheduleTimeLocal: string;
   scheduleTimezone: string;
   recipientOverrideEmail: string | null;
+  summaryRecipientEmails: string[];
   subjectLabel: string;
   missingSalesThreshold: number;
 };
@@ -228,6 +230,8 @@ export type InvoiceRunSettingsResponse = {
 export type GenerateInvoiceRunBody = {
   asOf: string;
   sendEmails: boolean;
+  forceExisting?: boolean;
+  storeId?: number | null;
 };
 
 export type GenerateInvoiceRunResponse = {
@@ -242,6 +246,7 @@ export type GenerateInvoiceRunResponse = {
     invoicesCreated: number;
     invoicesSent: number;
     skippedExisting: number;
+    overriddenExisting: number;
     missingData: number;
     missingEmail: number;
     failed: number;

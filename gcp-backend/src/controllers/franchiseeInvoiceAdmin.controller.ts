@@ -149,6 +149,29 @@ function parseRecipients(raw: unknown): Array<{
   return recipients;
 }
 
+function parseEmailList(raw: unknown): string[] {
+  const values = Array.isArray(raw)
+    ? raw
+    : String(raw ?? "")
+        .split(/[\s,;]+/)
+        .filter(Boolean);
+  const seen = new Set<string>();
+  const emails: string[] = [];
+  for (const value of values) {
+    const email = String(value ?? "")
+      .trim()
+      .toLowerCase();
+    if (!email) continue;
+    if (!EMAIL_RE.test(email)) {
+      throw new Error(`invalid summary recipient email: ${email}`);
+    }
+    if (seen.has(email)) continue;
+    seen.add(email);
+    emails.push(email);
+  }
+  return emails;
+}
+
 async function requireInvoiceAdmin(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return null;
@@ -359,6 +382,7 @@ export async function putFranchiseeInvoiceAdminSettings(
         req.body?.recipientOverrideEmail === undefined
           ? null
           : String(req.body.recipientOverrideEmail),
+      summaryRecipientEmails: parseEmailList(req.body?.summaryRecipientEmails),
       subjectLabel: String(req.body?.subjectLabel ?? "TEST / INTERNAL REVIEW"),
       missingSalesThreshold: parseNonNegativeMoney(
         req.body?.missingSalesThreshold ?? 100,
@@ -391,11 +415,27 @@ export async function postFranchiseeInvoiceAdminGenerateRun(
       typeof req.body?.asOf === "string"
         ? parseYmd(req.body.asOf, "asOf")
         : new Date().toISOString().slice(0, 10);
+    const storeId =
+      req.body?.storeId === null || req.body?.storeId === undefined
+        ? null
+        : parseStoreId(req.body.storeId);
+    if (
+      req.body?.storeId !== null &&
+      req.body?.storeId !== undefined &&
+      !storeId
+    ) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "storeId must be a positive integer",
+      });
+    }
     const result = await generateWeeklyFranchiseeInvoices({
       asOf,
       requestedByUserId: authz.user.id,
       triggerType: "manual",
       sendEmails: req.body?.sendEmails !== false,
+      forceExisting: req.body?.forceExisting === true,
+      storeId,
     });
     return res.json(result);
   } catch (error) {
@@ -406,6 +446,43 @@ export async function postFranchiseeInvoiceAdminGenerateRun(
     return res
       .status(statusCode)
       .json({ error: "invoice_generation_failed", detail });
+  }
+}
+
+export async function postFranchiseeInvoiceAdminStoreInvoiceSend(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  const storeId = parseStoreId(req.params.storeId);
+  if (!storeId) {
+    return res.status(400).json({ error: "invalid storeId path parameter" });
+  }
+
+  try {
+    const asOf =
+      typeof req.body?.asOf === "string"
+        ? parseYmd(req.body.asOf, "asOf")
+        : new Date().toISOString().slice(0, 10);
+    const result = await generateWeeklyFranchiseeInvoices({
+      asOf,
+      requestedByUserId: authz.user.id,
+      triggerType: "manual",
+      sendEmails: req.body?.sendEmails !== false,
+      forceExisting: req.body?.forceExisting !== false,
+      storeId,
+    });
+    return res.json(result);
+  } catch (error) {
+    const statusCode =
+      error instanceof FranchiseeInvoiceRunError ? error.statusCode : 500;
+    const detail =
+      error instanceof Error ? error.message : "failed to send store invoice";
+    return res
+      .status(statusCode)
+      .json({ error: "store_invoice_send_failed", detail });
   }
 }
 
