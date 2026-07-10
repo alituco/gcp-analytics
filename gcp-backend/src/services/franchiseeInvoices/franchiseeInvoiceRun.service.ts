@@ -309,25 +309,10 @@ function nullableNum(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function intNum(value: unknown): number | null {
-  if (value === null || value === undefined) return null;
-  const parsed =
-    typeof value === "number"
-      ? value
-      : Number.parseInt(String(value ?? ""), 10);
-  return Number.isFinite(parsed) ? Math.trunc(parsed) : null;
-}
-
 function dateText(value: Date | string | null | undefined): string | null {
   if (!value) return null;
   if (value instanceof Date) return value.toISOString();
   return String(value);
-}
-
-function dateOnlyText(value: Date | string | null | undefined): string | null {
-  if (!value) return null;
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  return String(value).slice(0, 10);
 }
 
 function assertYmd(value: string): void {
@@ -385,10 +370,6 @@ function moneyDisplay(value: number): string {
     maximumFractionDigits: 2,
   }).format(Math.abs(rounded));
   return `${prefix}${amount}`;
-}
-
-function percentTextFromBps(bps: number): string {
-  return `${(bps / 100).toFixed(2)}%`;
 }
 
 function feeLabel(feeType: "royalty" | "ad_fund"): string {
