@@ -315,6 +315,12 @@ function dateText(value: Date | string | null | undefined): string | null {
   return String(value);
 }
 
+function displayUsDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? "").trim());
+  if (!match) return value;
+  return `${Number(match[2])}/${Number(match[3])}/${match[1]}`;
+}
+
 function assertYmd(value: string): void {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     throw new FranchiseeInvoiceRunError("date must use YYYY-MM-DD", 400);
@@ -1523,7 +1529,7 @@ function buildSubject(input: {
 }): string {
   const label = input.settings.subjectLabel.trim();
   const prefix = label ? `[${label}] ` : "";
-  return `${prefix}${BRAND_NAME} Weekly Invoice ${input.invoiceNumber} - #${input.store.storeKey} ${input.store.displayName} - ${input.periodEnd}`.slice(
+  return `${prefix}${BRAND_NAME} Weekly Invoice ${input.invoiceNumber} - #${input.store.storeKey} ${input.store.displayName} - ${displayUsDate(input.periodEnd)}`.slice(
     0,
     200,
   );
@@ -1595,13 +1601,13 @@ function renderInvoiceHtml(input: {
             ${labelHtml}
             <h1 style="margin:0;font-size:24px;line-height:1.2;">${BRAND_NAME} Weekly Invoice</h1>
             <div style="margin-top:8px;color:#475569;">#${escapeHtml(input.store.storeKey)} · ${escapeHtml(input.store.displayName)}</div>
-            <div style="margin-top:4px;color:#475569;">${escapeHtml(input.periodStart)} to ${escapeHtml(input.periodEnd)}</div>
+            <div style="margin-top:4px;color:#475569;">${escapeHtml(displayUsDate(input.periodStart))} to ${escapeHtml(displayUsDate(input.periodEnd))}</div>
           </td>
           <td style="vertical-align:top;text-align:right;padding:0 0 16px 0;width:250px;white-space:nowrap;">
             <div style="font-size:12px;color:#64748b;">Invoice</div>
             <div style="font-size:16px;font-weight:700;">${escapeHtml(input.invoiceNumber)}</div>
             <div style="margin-top:8px;font-size:12px;color:#64748b;">Issue date</div>
-            <div style="font-size:14px;font-weight:700;">${escapeHtml(input.issueDate)}</div>
+            <div style="font-size:14px;font-weight:700;">${escapeHtml(displayUsDate(input.issueDate))}</div>
           </td>
         </tr>
       </table>
@@ -1673,7 +1679,7 @@ function renderInvoiceText(input: PreparedInvoice): string {
       : `Updated prior sales/rates changed after a prior invoice. This invoice includes only the net difference across ${input.adjustmentRows.length} line${input.adjustmentRows.length === 1 ? "" : "s"}.`;
   return `${BRAND_NAME} weekly invoice ${input.invoiceNumber}
 Store: #${input.store.storeKey} ${input.store.displayName}
-Period: ${input.periodStart} to ${input.periodEnd}
+Period: ${displayUsDate(input.periodStart)} to ${displayUsDate(input.periodEnd)}
 Net sales: ${moneyDisplay(input.netSalesBasis)}
 Royalty: ${moneyDisplay(input.royaltyAmount)}
 Ad fund: ${moneyDisplay(input.adFundAmount)}
@@ -1709,10 +1715,10 @@ function prepareInvoice(input: {
   const warnings: string[] = [];
   const missingRoyaltyDates = input.salesRows
     .filter((row) => row.royaltyRateBps === null)
-    .map((row) => row.businessDate);
+    .map((row) => displayUsDate(row.businessDate));
   const missingAdFundDates = input.salesRows
     .filter((row) => row.adFundRateBps === null)
-    .map((row) => row.businessDate);
+    .map((row) => displayUsDate(row.businessDate));
   if (missingRoyaltyDates.length > 0) {
     warnings.push(
       `Royalty rate missing for ${missingRoyaltyDates.join(", ")}; billed at 0%.`,
@@ -1725,7 +1731,9 @@ function prepareInvoice(input: {
   }
   const missingAdjustmentRateDates = input.adjustmentRows
     .filter((row) => row.rateMissing)
-    .map((row) => `${row.businessDate} ${feeLabel(row.feeType)}`);
+    .map(
+      (row) => `${displayUsDate(row.businessDate)} ${feeLabel(row.feeType)}`,
+    );
   if (missingAdjustmentRateDates.length > 0) {
     warnings.push(
       `Prior-period adjustment rate missing for ${missingAdjustmentRateDates.join(", ")}; corrected charge billed at 0%.`,
@@ -2672,7 +2680,7 @@ async function sendInvoiceRunSummaryEmail(input: {
   const label = input.settings.subjectLabel.trim();
   const prefix = label ? `[${label}] ` : "";
   const subject =
-    `${prefix}${BRAND_NAME} Weekly Invoice Summary - ${input.periodStart} to ${input.periodEnd}`.slice(
+    `${prefix}${BRAND_NAME} Weekly Invoice Summary - ${displayUsDate(input.periodStart)} to ${displayUsDate(input.periodEnd)}`.slice(
       0,
       200,
     );
@@ -2685,7 +2693,7 @@ async function sendInvoiceRunSummaryEmail(input: {
         <div style="border-bottom:2px solid #0f172a;padding-bottom:16px;">
           ${label ? `<div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;margin-bottom:6px;">${escapeHtml(label)}</div>` : ""}
           <h1 style="margin:0;font-size:24px;line-height:1.2;">${BRAND_NAME} Weekly Invoice Summary</h1>
-          <div style="margin-top:8px;color:#475569;">${escapeHtml(input.periodStart)} to ${escapeHtml(input.periodEnd)}</div>
+          <div style="margin-top:8px;color:#475569;">${escapeHtml(displayUsDate(input.periodStart))} to ${escapeHtml(displayUsDate(input.periodEnd))}</div>
           <div style="margin-top:4px;color:#475569;">Run ${escapeHtml(input.runId)} · ${escapeHtml(totals.invoiceCount)} invoices sent · ${escapeHtml(totals.storeCount)} stores</div>
         </div>
 
@@ -2719,7 +2727,7 @@ async function sendInvoiceRunSummaryEmail(input: {
 </html>`;
 
   const text = `${BRAND_NAME} weekly invoice summary
-Period: ${input.periodStart} to ${input.periodEnd}
+Period: ${displayUsDate(input.periodStart)} to ${displayUsDate(input.periodEnd)}
 Run: ${input.runId}
 Invoices sent: ${totals.invoiceCount}
 Stores: ${totals.storeCount}
