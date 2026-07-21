@@ -20,6 +20,12 @@ import {
   saveFranchiseeInvoiceRunSettings,
 } from "../services/franchiseeInvoices/franchiseeInvoiceRun.service";
 import {
+  buildAccountingInvoiceCsv,
+  getAccountingExportSettings,
+  saveAccountingExportSettings,
+  type AccountingExportFund,
+} from "../services/franchiseeInvoices/franchiseeInvoiceAccountingExport.service";
+import {
   getRustyPlumSettings,
   resolveEffectiveRustyPlumStoreIds,
 } from "../services/rusty/rustyPlumSettings.service";
@@ -400,6 +406,109 @@ export async function putFranchiseeInvoiceAdminSettings(
     const detail =
       error instanceof Error ? error.message : "failed to save settings";
     return res.status(400).json({ error: "bad_request", detail });
+  }
+}
+
+export async function getFranchiseeInvoiceAccountingExportSettings(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  try {
+    return res.json({
+      brandKey: FRANCHISEE_INVOICE_ADMIN_BRAND_KEY,
+      settings: await getAccountingExportSettings(),
+    });
+  } catch (error) {
+    const detail =
+      error instanceof Error
+        ? error.message
+        : "failed to load accounting export settings";
+    return res.status(500).json({
+      error: "accounting_export_settings_failed",
+      detail,
+    });
+  }
+}
+
+export async function putFranchiseeInvoiceAccountingExportSettings(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  try {
+    const customers = Array.isArray(req.body?.customers)
+      ? req.body.customers.map((customer: unknown) => {
+          const record =
+            customer && typeof customer === "object"
+              ? (customer as Record<string, unknown>)
+              : {};
+          return {
+            storeId: Number(record.storeId),
+            customerName: String(record.customerName ?? ""),
+            includeInExport: record.includeInExport !== false,
+          };
+        })
+      : [];
+    const settings = await saveAccountingExportSettings({
+      tranIdTemplate: String(req.body?.tranIdTemplate ?? "{customer}"),
+      account: String(req.body?.account ?? "12100"),
+      subsidiary: String(req.body?.subsidiary ?? "32"),
+      customers,
+      updatedByUserId: authz.user.id,
+    });
+    return res.json({
+      ok: true,
+      brandKey: FRANCHISEE_INVOICE_ADMIN_BRAND_KEY,
+      settings,
+    });
+  } catch (error) {
+    const detail =
+      error instanceof Error
+        ? error.message
+        : "failed to save accounting export settings";
+    const status =
+      error instanceof FranchiseeInvoiceRunError ? error.statusCode : 400;
+    return res.status(status).json({ error: "bad_request", detail });
+  }
+}
+
+export async function getFranchiseeInvoiceAccountingExport(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  try {
+    const weekEnd = parseYmd(req.query.weekEnd, "weekEnd");
+    const fundValue = String(req.query.fund ?? "both").trim();
+    if (!(["royalty", "adFund", "both"] as string[]).includes(fundValue)) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "fund must be royalty, adFund, or both",
+      });
+    }
+    const result = await buildAccountingInvoiceCsv({
+      weekEnd,
+      fund: fundValue as AccountingExportFund,
+    });
+    return res.json({ ok: true, ...result });
+  } catch (error) {
+    const detail =
+      error instanceof Error
+        ? error.message
+        : "failed to create accounting export";
+    const status =
+      error instanceof FranchiseeInvoiceRunError ? error.statusCode : 500;
+    return res.status(status).json({
+      error: "accounting_export_failed",
+      detail,
+    });
   }
 }
 
