@@ -1,6 +1,9 @@
 import { withBase } from "@/src/lib/api/client";
 
 import type {
+  AccountingExportFund,
+  AccountingExportResponse,
+  AccountingExportSettingsResponse,
   GenerateInvoiceRunBody,
   GenerateInvoiceRunResponse,
   InvoiceDetailResponse,
@@ -8,6 +11,7 @@ import type {
   InvoiceAdminStoreResponse,
   InvoiceRunSettingsResponse,
   SaveInvoiceRunSettingsBody,
+  SaveAccountingExportSettingsBody,
   SaveInvoiceStoreConfigBody,
   SaveInvoiceStoreRateBody,
   UpdateInvoiceStoreRateBody,
@@ -48,6 +52,46 @@ export async function saveInvoiceRunSettings(
     body: JSON.stringify(body),
   });
   return parseJsonResponse<InvoiceRunSettingsResponse>(res, `PUT ${path}`);
+}
+
+export async function getAccountingExportSettings(): Promise<AccountingExportSettingsResponse> {
+  const path =
+    "/api/rusty/franchisee-invoices/admin/accounting-export/settings";
+  const res = await fetch(withBase(path), { credentials: "include" });
+  return parseJsonResponse<AccountingExportSettingsResponse>(
+    res,
+    `GET ${path}`,
+  );
+}
+
+export async function saveAccountingExportSettings(
+  body: SaveAccountingExportSettingsBody,
+): Promise<AccountingExportSettingsResponse> {
+  const path =
+    "/api/rusty/franchisee-invoices/admin/accounting-export/settings";
+  const res = await fetch(withBase(path), {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return parseJsonResponse<AccountingExportSettingsResponse>(
+    res,
+    `PUT ${path}`,
+  );
+}
+
+export async function createAccountingExport(input: {
+  weekEnd: string;
+  fund: AccountingExportFund;
+}): Promise<AccountingExportResponse> {
+  const params = new URLSearchParams({
+    weekEnd: input.weekEnd,
+    fund: input.fund,
+  });
+  const path = `/api/rusty/franchisee-invoices/admin/accounting-export?${params.toString()}`;
+  const res = await fetch(withBase(path), { credentials: "include" });
+  return parseJsonResponse<AccountingExportResponse>(res, `GET ${path}`);
 }
 
 export async function generateInvoiceRun(

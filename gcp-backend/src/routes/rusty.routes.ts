@@ -59,11 +59,14 @@ import {
   getFranchiseeInvoiceAdmin,
   getFranchiseeInvoiceAdminInvoice,
   getFranchiseeInvoiceAdminSettings,
+  getFranchiseeInvoiceAccountingExport,
+  getFranchiseeInvoiceAccountingExportSettings,
   getFranchiseeInvoiceAdminStore,
   postFranchiseeInvoiceAdminGenerateRun,
   postFranchiseeInvoiceAdminStoreInvoiceSend,
   postFranchiseeInvoiceAdminStoreRate,
   putFranchiseeInvoiceAdminSettings,
+  putFranchiseeInvoiceAccountingExportSettings,
   putFranchiseeInvoiceAdminStoreRate,
   putFranchiseeInvoiceAdminStoreConfig,
 } from "../controllers/franchiseeInvoiceAdmin.controller";
@@ -213,6 +216,21 @@ rustyRoutes.put(
   "/rusty/franchisee-invoices/admin/settings",
   requireAuth,
   putFranchiseeInvoiceAdminSettings,
+);
+rustyRoutes.get(
+  "/rusty/franchisee-invoices/admin/accounting-export/settings",
+  requireAuth,
+  getFranchiseeInvoiceAccountingExportSettings,
+);
+rustyRoutes.put(
+  "/rusty/franchisee-invoices/admin/accounting-export/settings",
+  requireAuth,
+  putFranchiseeInvoiceAccountingExportSettings,
+);
+rustyRoutes.get(
+  "/rusty/franchisee-invoices/admin/accounting-export",
+  requireAuth,
+  getFranchiseeInvoiceAccountingExport,
 );
 rustyRoutes.post(
   "/rusty/franchisee-invoices/admin/runs/generate",

@@ -227,6 +227,50 @@ export type InvoiceRunSettingsResponse = {
   settings: FranchiseeInvoiceRunSettings;
 };
 
+export type AccountingExportFund = "royalty" | "adFund" | "both";
+
+export type AccountingExportSettings = {
+  brandKey: string;
+  tranIdTemplate: string;
+  account: string;
+  subsidiary: string;
+  billCountry: string;
+  updatedAt: string | null;
+  customers: Array<{
+    storeId: number;
+    storeKey: string;
+    storeName: string;
+    customerName: string;
+    includeInExport: boolean;
+  }>;
+};
+
+export type AccountingExportSettingsResponse = {
+  brandKey: string;
+  settings: AccountingExportSettings;
+};
+
+export type SaveAccountingExportSettingsBody = {
+  tranIdTemplate: string;
+  account: string;
+  subsidiary: string;
+  customers: Array<{
+    storeId: number;
+    customerName: string;
+    includeInExport: boolean;
+  }>;
+};
+
+export type AccountingExportResponse = {
+  ok: true;
+  csv: string;
+  filename: string;
+  rowCount: number;
+  periodStart: string;
+  periodEnd: string;
+  fiscalLabel: string;
+};
+
 export type GenerateInvoiceRunBody = {
   asOf: string;
   sendEmails: boolean;
