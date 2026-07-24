@@ -5,6 +5,7 @@ import {
   listCogsAttributionExclusions,
   normalizeButtonName,
   normalizeItemId,
+  pruneStaleFactStoreDayItemSales,
   resolveMappedStandalonePricesForSales,
   upsertFactStoreDayItemSales,
 } from "../repositories/cogs.repo";
@@ -941,6 +942,7 @@ export async function syncCogsItemSalesRange(input: {
   endDate: string;
 }): Promise<CogsItemSalesSyncResult> {
   const { startDate, endDate } = input;
+  const syncStartedAt = new Date();
   if (!isYmd(startDate) || !isYmd(endDate) || startDate > endDate) {
     throw new Error("Invalid COGS item sales sync date range");
   }
@@ -1013,6 +1015,14 @@ export async function syncCogsItemSalesRange(input: {
     }
   }
 
+  const staleRowsDeleted = await pruneStaleFactStoreDayItemSales({
+    brandKey: BRAND_KEY,
+    sourceSystem: SOURCE_SYSTEM,
+    startDate,
+    endDate,
+    loadedBefore: syncStartedAt,
+  });
+
   if (COMBO_ATTRIBUTION_MODE !== "legacy_even_split") {
     const weighted = result as Awaited<
       ReturnType<typeof buildMappedWeightedUpsertRows>
@@ -1023,7 +1033,7 @@ export async function syncCogsItemSalesRange(input: {
   }
 
   console.log(
-    `[cogs:sync-sales] done raw_rows=${result.rawRowCount} parsed_rows=${result.parsedRowCount} upsert_rows=${upsertRows.length} db_affected=${totalUpserted}`,
+    `[cogs:sync-sales] done raw_rows=${result.rawRowCount} parsed_rows=${result.parsedRowCount} upsert_rows=${upsertRows.length} db_affected=${totalUpserted} stale_rows_deleted=${staleRowsDeleted}`,
   );
 
   return {
