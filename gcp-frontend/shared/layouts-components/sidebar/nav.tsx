@@ -72,6 +72,8 @@ export const MENUITEMS: any = [
         active: false,
         selected: false,
         title: "AI Copilot",
+        badgetxt: "In progress",
+        class: "badge bg-warning-transparent ms-2",
       },
       {
         path: "/app/analytics/weekly-sales",
@@ -86,6 +88,8 @@ export const MENUITEMS: any = [
         active: false,
         selected: false,
         title: "Franchisee",
+        badgetxt: "In progress",
+        class: "badge bg-warning-transparent ms-2",
       },
       {
         path: "/app/analytics/catering",
@@ -93,6 +97,8 @@ export const MENUITEMS: any = [
         active: false,
         selected: false,
         title: "Catering",
+        badgetxt: "In progress",
+        class: "badge bg-warning-transparent ms-2",
       },
       {
         path: "/app/analytics/dashboard-builder",
@@ -100,6 +106,8 @@ export const MENUITEMS: any = [
         active: false,
         selected: false,
         title: "Dashboard Builder",
+        badgetxt: "In progress",
+        class: "badge bg-warning-transparent ms-2",
       },
       {
         path: "/app/analytics/export-data",

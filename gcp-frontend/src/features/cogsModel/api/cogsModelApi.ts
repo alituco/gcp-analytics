@@ -28,6 +28,9 @@ import type {
   CogsReviewCandidatesResponse,
   CogsStoreItemsResponse,
   CogsStoreDayResponse,
+  CogsSalesSyncAdminResponse,
+  CogsSalesSyncRun,
+  CogsSalesSyncSettings,
   CogsUnmappedItemsResponse,
 } from "./types";
 
@@ -711,4 +714,64 @@ export async function createCogsCost(input: {
   }
 
   return (await res.json()) as CogsCostResponse;
+}
+
+export async function fetchCogsSalesSyncAdmin(
+  brandKey: string,
+): Promise<CogsSalesSyncAdminResponse> {
+  const path = `/api/${encodeURIComponent(brandKey)}/cogs/sync-admin`;
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    await readError(res, "GET", path);
+  }
+  return (await res.json()) as CogsSalesSyncAdminResponse;
+}
+
+export async function saveCogsSalesSyncAdmin(input: {
+  brandKey: string;
+  settings: Pick<
+    CogsSalesSyncSettings,
+    | "scheduleEnabled"
+    | "scheduleTimeLocal"
+    | "scheduleTimezone"
+    | "lookbackDays"
+  >;
+}): Promise<{ settings: CogsSalesSyncSettings }> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/sync-admin`;
+  const res = await fetch(withBase(path), {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input.settings),
+  });
+  if (!res.ok) {
+    await readError(res, "PUT", path);
+  }
+  return (await res.json()) as { settings: CogsSalesSyncSettings };
+}
+
+export async function startCogsSalesSync(input: {
+  brandKey: string;
+  startDate: string;
+  endDate: string;
+  triggerType?: "manual" | "backfill";
+}): Promise<{ run: CogsSalesSyncRun }> {
+  const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/sync-admin/runs`;
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      startDate: input.startDate,
+      endDate: input.endDate,
+      triggerType: input.triggerType ?? "manual",
+    }),
+  });
+  if (!res.ok) {
+    await readError(res, "POST", path);
+  }
+  return (await res.json()) as { run: CogsSalesSyncRun };
 }

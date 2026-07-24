@@ -9,6 +9,8 @@ import {
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
 const IN_PROGRESS_IDS = [
+  "ai-copilot",
+  "annual-sales",
   "net-sales",
   "olo",
   "store-analysis",
@@ -59,6 +61,8 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
 };
 
 const inProgressStatusById: Record<string, string> = {
+  "ai-copilot": "In progress",
+  "annual-sales": "In progress",
   "net-sales": "In progress",
   olo: "Coming soon",
   "store-analysis": "In review",

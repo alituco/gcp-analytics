@@ -31,6 +31,12 @@ import {
   type RequestAuthContext,
   resolveScopedStoreIdNums,
 } from "../services/auth/authorization.service";
+import {
+  enqueueCogsSalesSync,
+  getCogsSalesSyncDashboard,
+  refreshCogsSalesSyncScheduler,
+  saveCogsSalesSyncSettings,
+} from "../services/cogs/cogsSalesSyncScheduler.service";
 
 type ParsedBody = Record<string, unknown>;
 
@@ -90,6 +96,35 @@ function parseOptionalBoolean(raw: unknown): boolean | null {
   if (value === "true" || value === "1") return true;
   if (value === "false" || value === "0") return false;
   return null;
+}
+
+async function requireCogsAdmin(req: Request, res: Response) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return null;
+  const capability = requireCapability(authz, "rusty.plum.admin");
+  if (!capability.ok) {
+    res.status(capability.status).json({
+      error: capability.error,
+      detail: capability.detail,
+    });
+    return null;
+  }
+  return authz;
+}
+
+function requireRustyCogsBrand(
+  rawBrand: unknown,
+  res: Response,
+): string | null {
+  const brandKey = resolveBrandKey(rawBrand);
+  if (brandKey !== "rusty_taco") {
+    res.status(400).json({
+      error: "bad_request",
+      detail: "COGS Athena sync is currently available for Rusty Taco only",
+    });
+    return null;
+  }
+  return brandKey;
 }
 
 function parseRequiredYmd(raw: unknown, fieldName: string): string {
@@ -1019,5 +1054,94 @@ export async function getCogsItemSummaryMetrics(req: Request, res: Response) {
     }
     console.error("[cogs/item-summary]", error);
     return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function getCogsSalesSyncAdmin(req: Request, res: Response) {
+  try {
+    const authz = await requireCogsAdmin(req, res);
+    if (!authz) return;
+    const brandKey = requireRustyCogsBrand(req.params.brand, res);
+    if (!brandKey) return;
+    if (!authz.hasBrandAccess(brandKey)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: `no access to brand: ${brandKey ?? "unknown"}`,
+      });
+    }
+    return res.status(200).json(await getCogsSalesSyncDashboard(brandKey));
+  } catch (error) {
+    console.error("[cogs/sync-admin:get]", error);
+    return res.status(500).json({ error: "internal_error" });
+  }
+}
+
+export async function putCogsSalesSyncAdmin(req: Request, res: Response) {
+  try {
+    const authz = await requireCogsAdmin(req, res);
+    if (!authz) return;
+    const brandKey = requireRustyCogsBrand(req.params.brand, res);
+    if (!brandKey) return;
+    if (!authz.hasBrandAccess(brandKey)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: `no access to brand: ${brandKey ?? "unknown"}`,
+      });
+    }
+    const body = (req.body ?? {}) as ParsedBody;
+    const scheduleEnabled = parseOptionalBoolean(body.scheduleEnabled);
+    const lookbackDays = parsePositiveInt(body.lookbackDays);
+    if (scheduleEnabled === null || lookbackDays === null) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "scheduleEnabled and lookbackDays are required",
+      });
+    }
+    const settings = await saveCogsSalesSyncSettings({
+      brandKey,
+      scheduleEnabled,
+      scheduleTimeLocal: String(body.scheduleTimeLocal ?? ""),
+      scheduleTimezone: String(body.scheduleTimezone ?? ""),
+      lookbackDays,
+      updatedByUserId: authz.user.id,
+    });
+    void refreshCogsSalesSyncScheduler("settings_update");
+    return res.status(200).json({ settings });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("[cogs/sync-admin:put]", error);
+    return res.status(400).json({ error: "bad_request", detail });
+  }
+}
+
+export async function postCogsSalesSyncRun(req: Request, res: Response) {
+  try {
+    const authz = await requireCogsAdmin(req, res);
+    if (!authz) return;
+    const brandKey = requireRustyCogsBrand(req.params.brand, res);
+    if (!brandKey) return;
+    if (!authz.hasBrandAccess(brandKey)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: `no access to brand: ${brandKey ?? "unknown"}`,
+      });
+    }
+    const body = (req.body ?? {}) as ParsedBody;
+    const startDate = String(body.startDate ?? "").trim();
+    const endDate = String(body.endDate ?? "").trim();
+    const run = await enqueueCogsSalesSync({
+      brandKey,
+      triggerType: body.triggerType === "backfill" ? "backfill" : "manual",
+      startDate,
+      endDate,
+      requestedByUserId: authz.user.id,
+      requestedByEmail: authz.user.email,
+    });
+    return res.status(202).json({ run });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("[cogs/sync-admin:run]", error);
+    const status = detail.includes("already running") ? 409 : 400;
+    return res.status(status).json({ error: "bad_request", detail });
   }
 }

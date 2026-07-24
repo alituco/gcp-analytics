@@ -3037,6 +3037,33 @@ export async function upsertFactStoreDayItemSales(input: {
   return rowCount ?? 0;
 }
 
+export async function pruneStaleFactStoreDayItemSales(input: {
+  brandKey: string;
+  sourceSystem: string;
+  startDate: string;
+  endDate: string;
+  loadedBefore: Date;
+}): Promise<number> {
+  await ensureFactStoreDayItemSalesSchema();
+  const { rowCount } = await pool.query(
+    `
+      DELETE FROM serving.fact_store_day_item_sales
+      WHERE brand_key = $1
+        AND source_system = $2
+        AND business_date BETWEEN $3::date AND $4::date
+        AND loaded_at < $5
+    `,
+    [
+      input.brandKey,
+      input.sourceSystem,
+      input.startDate,
+      input.endDate,
+      input.loadedBefore,
+    ],
+  );
+  return rowCount ?? 0;
+}
+
 export async function rebuildFactStoreDayItemCogs(input: {
   brandKey: string;
   sourceSystem: string;

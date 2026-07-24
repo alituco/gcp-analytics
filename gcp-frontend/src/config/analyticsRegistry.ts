@@ -58,7 +58,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description:
       "Full-year sales, monthly trend, and store rankings with YoY comparison",
     href: "/app/analytics/annual-sales",
-    status: "ready",
+    status: "wip",
     category: "analytics",
   },
   {
@@ -157,7 +157,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     title: "AI Copilot",
     description: "Ask questions across sales, labor, invoices, and COGS",
     href: "/app/analytics/ai-copilot",
-    status: "ready",
+    status: "wip",
     category: "analytics",
     requiredBrand: "rusty_taco",
   },
