@@ -432,3 +432,44 @@ export type CogsCostPayload = {
   source?: string;
   notes?: string;
 };
+
+export type CogsSalesSyncSettings = {
+  brandKey: string;
+  scheduleEnabled: boolean;
+  scheduleTimeLocal: string;
+  scheduleTimezone: string;
+  lookbackDays: number;
+  updatedAt: string;
+};
+
+export type CogsSalesSyncRun = {
+  id: number;
+  brandKey: string;
+  triggerType: "manual" | "scheduled" | "backfill";
+  status: "pending" | "running" | "succeeded" | "failed";
+  targetStartDate: string;
+  targetEndDate: string;
+  rawRows: number;
+  parsedRows: number;
+  upsertRows: number;
+  affectedRows: number;
+  requestedByEmail: string | null;
+  errorText: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+export type CogsSalesSyncAdminResponse = {
+  settings: CogsSalesSyncSettings;
+  nextRunAt: string | null;
+  coverage: {
+    minBusinessDate: string | null;
+    maxBusinessDate: string | null;
+    lastLoadedAt: string | null;
+    factRows: number;
+    stores: number;
+  };
+  activeRun: CogsSalesSyncRun | null;
+  recentRuns: CogsSalesSyncRun[];
+};

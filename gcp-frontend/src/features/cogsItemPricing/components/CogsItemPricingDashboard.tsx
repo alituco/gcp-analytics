@@ -25,8 +25,11 @@ import {
   fetchAccessibleBrands,
   fetchCogsComboItemReceiptExamples,
   fetchCogsReceiptDetails,
+  fetchCogsSalesSyncAdmin,
   fetchCogsStoreItems,
   fetchStoreOptions,
+  saveCogsSalesSyncAdmin,
+  startCogsSalesSync,
   type StoreOption,
 } from "../../cogsModel/api/cogsModelApi";
 import {
@@ -36,8 +39,10 @@ import {
 import type {
   CogsMappingReceiptExample,
   CogsReceiptDetail,
+  CogsSalesSyncAdminResponse,
   CogsStoreItemRow,
 } from "../../cogsModel/api/types";
+import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
 const DEFAULT_SOURCE_SYSTEM = "plum_items_latest_v2";
 const DEFAULT_SALES_SOURCE_SYSTEM = "plum_items_latest_v2";
@@ -55,6 +60,19 @@ function addDaysLocalYmd(ymd: string, deltaDays: number): string {
   const next = new Date(y, m - 1, d, 0, 0, 0, 0);
   next.setDate(next.getDate() + deltaDays);
   return toYmdLocal(next);
+}
+
+function formatDateTime(value: string | null): string {
+  if (!value) return "Never";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Unknown";
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 function formatCurrencyFromCents(value: number | null): string {
@@ -318,6 +336,8 @@ function sortIndicator(
 }
 
 export default function CogsItemPricingDashboard() {
+  const { hasCapability } = useRequireAuth({ redirectIfNoBrand: false });
+  const canManageCogsSync = hasCapability("rusty.plum.admin");
   const [brands, setBrands] = useState<string[]>([]);
   const [selectedBrandKey, setSelectedBrandKey] = useState<string>("");
   const [loadingBrands, setLoadingBrands] = useState(true);
@@ -366,6 +386,22 @@ export default function CogsItemPricingDashboard() {
   const [comboReceiptDetailError, setComboReceiptDetailError] = useState<
     string | null
   >(null);
+  const [showSyncModal, setShowSyncModal] = useState(false);
+  const [syncAdmin, setSyncAdmin] = useState<CogsSalesSyncAdminResponse | null>(
+    null,
+  );
+  const [syncLoading, setSyncLoading] = useState(false);
+  const [syncSaving, setSyncSaving] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncStartDate, setSyncStartDate] = useState("2026-03-01");
+  const [syncEndDate, setSyncEndDate] = useState(() =>
+    addDaysLocalYmd(toYmdLocal(new Date()), -1),
+  );
+  const [syncScheduleEnabled, setSyncScheduleEnabled] = useState(true);
+  const [syncScheduleTime, setSyncScheduleTime] = useState("03:00");
+  const [syncScheduleTimezone, setSyncScheduleTimezone] =
+    useState("America/Phoenix");
+  const [syncLookbackDays, setSyncLookbackDays] = useState(7);
 
   useEffect(() => {
     let cancelled = false;
@@ -941,6 +977,89 @@ export default function CogsItemPricingDashboard() {
     }
   };
 
+  const loadSyncAdmin = useCallback(
+    async (refreshForm = false) => {
+      if (!selectedBrandKey || !canManageCogsSync) return;
+      try {
+        setSyncLoading(true);
+        setSyncError(null);
+        const payload = await fetchCogsSalesSyncAdmin(selectedBrandKey);
+        setSyncAdmin(payload);
+        if (refreshForm) {
+          setSyncScheduleEnabled(payload.settings.scheduleEnabled);
+          setSyncScheduleTime(payload.settings.scheduleTimeLocal);
+          setSyncScheduleTimezone(payload.settings.scheduleTimezone);
+          setSyncLookbackDays(payload.settings.lookbackDays);
+        }
+      } catch (error) {
+        setSyncError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load COGS scheduler",
+        );
+      } finally {
+        setSyncLoading(false);
+      }
+    },
+    [canManageCogsSync, selectedBrandKey],
+  );
+
+  useEffect(() => {
+    if (!showSyncModal) return;
+    void loadSyncAdmin(true);
+    const interval = window.setInterval(() => {
+      void loadSyncAdmin();
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [loadSyncAdmin, showSyncModal]);
+
+  const onSaveSyncSettings = async () => {
+    if (!selectedBrandKey) return;
+    try {
+      setSyncSaving(true);
+      setSyncError(null);
+      await saveCogsSalesSyncAdmin({
+        brandKey: selectedBrandKey,
+        settings: {
+          scheduleEnabled: syncScheduleEnabled,
+          scheduleTimeLocal: syncScheduleTime,
+          scheduleTimezone: syncScheduleTimezone,
+          lookbackDays: syncLookbackDays,
+        },
+      });
+      await loadSyncAdmin(true);
+    } catch (error) {
+      setSyncError(
+        error instanceof Error
+          ? error.message
+          : "Failed to save COGS scheduler",
+      );
+    } finally {
+      setSyncSaving(false);
+    }
+  };
+
+  const onStartSync = async () => {
+    if (!selectedBrandKey) return;
+    try {
+      setSyncSaving(true);
+      setSyncError(null);
+      await startCogsSalesSync({
+        brandKey: selectedBrandKey,
+        startDate: syncStartDate,
+        endDate: syncEndDate,
+        triggerType: syncStartDate === "2026-03-01" ? "backfill" : "manual",
+      });
+      await loadSyncAdmin();
+    } catch (error) {
+      setSyncError(
+        error instanceof Error ? error.message : "Failed to start COGS sync",
+      );
+    } finally {
+      setSyncSaving(false);
+    }
+  };
+
   return (
     <Fragment>
       <Seo title="COGS Item Pricing" />
@@ -955,6 +1074,15 @@ export default function CogsItemPricingDashboard() {
             DB)
           </div>
         </div>
+        {canManageCogsSync && selectedBrandKey === "rusty_taco" ? (
+          <Button
+            variant="outline-primary"
+            onClick={() => setShowSyncModal(true)}
+          >
+            <i className="ri-refresh-line me-1" />
+            Athena Scheduler
+          </Button>
+        ) : null}
       </div>
 
       <Card className="custom-card mb-4">
@@ -1145,6 +1273,205 @@ export default function CogsItemPricingDashboard() {
           </Card>
         </Col>
       </Row>
+
+      <Modal
+        show={showSyncModal}
+        onHide={() => setShowSyncModal(false)}
+        size="lg"
+        centered
+      >
+        <Modal.Header closeButton>
+          <div>
+            <Modal.Title>COGS Athena Scheduler</Modal.Title>
+            <div className="text-muted fs-12 mt-1">
+              Refreshes Rusty item sales directly from Athena.
+            </div>
+          </div>
+        </Modal.Header>
+        <Modal.Body>
+          {syncError ? <Alert variant="danger">{syncError}</Alert> : null}
+
+          {syncLoading && !syncAdmin ? (
+            <div className="text-center py-4">
+              <Spinner animation="border" size="sm" />
+            </div>
+          ) : (
+            <>
+              <Row className="g-3 mb-4">
+                <Col md={4}>
+                  <div className="text-muted fs-12">Last update</div>
+                  <div className="fw-semibold">
+                    {formatDateTime(syncAdmin?.coverage.lastLoadedAt ?? null)}
+                  </div>
+                </Col>
+                <Col md={4}>
+                  <div className="text-muted fs-12">Data through</div>
+                  <div className="fw-semibold">
+                    {syncAdmin?.coverage.maxBusinessDate ?? "No data"}
+                  </div>
+                </Col>
+                <Col md={4}>
+                  <div className="text-muted fs-12">Next scheduled run</div>
+                  <div className="fw-semibold">
+                    {formatDateTime(syncAdmin?.nextRunAt ?? null)}
+                  </div>
+                </Col>
+              </Row>
+
+              {syncAdmin?.activeRun ? (
+                <Alert variant="info" className="d-flex gap-2 mb-4">
+                  <Spinner animation="border" size="sm" />
+                  <span>
+                    Syncing {syncAdmin.activeRun.targetStartDate} through{" "}
+                    {syncAdmin.activeRun.targetEndDate}
+                  </span>
+                </Alert>
+              ) : null}
+
+              <div className="border-top pt-3 mb-4">
+                <div className="fw-semibold mb-3">Daily schedule</div>
+                <Row className="g-3 align-items-end">
+                  <Col md={3}>
+                    <Form.Check
+                      type="switch"
+                      id="cogs-sync-enabled"
+                      label="Enabled"
+                      checked={syncScheduleEnabled}
+                      onChange={(event) =>
+                        setSyncScheduleEnabled(event.target.checked)
+                      }
+                    />
+                  </Col>
+                  <Col md={3}>
+                    <Form.Label>Time</Form.Label>
+                    <Form.Control
+                      type="time"
+                      value={syncScheduleTime}
+                      onChange={(event) =>
+                        setSyncScheduleTime(event.target.value)
+                      }
+                    />
+                  </Col>
+                  <Col md={3}>
+                    <Form.Label>Timezone</Form.Label>
+                    <Form.Control
+                      value={syncScheduleTimezone}
+                      onChange={(event) =>
+                        setSyncScheduleTimezone(event.target.value)
+                      }
+                    />
+                  </Col>
+                  <Col md={3}>
+                    <Form.Label>Lookback days</Form.Label>
+                    <Form.Control
+                      type="number"
+                      min={1}
+                      max={90}
+                      value={syncLookbackDays}
+                      onChange={(event) =>
+                        setSyncLookbackDays(
+                          Number.parseInt(event.target.value, 10) || 1,
+                        )
+                      }
+                    />
+                  </Col>
+                </Row>
+                <div className="d-flex justify-content-end mt-3">
+                  <Button
+                    variant="outline-primary"
+                    onClick={() => void onSaveSyncSettings()}
+                    disabled={syncSaving}
+                  >
+                    Save schedule
+                  </Button>
+                </div>
+              </div>
+
+              <div className="border-top pt-3">
+                <div className="fw-semibold mb-3">Run Athena sync</div>
+                <Row className="g-3 align-items-end">
+                  <Col md={4}>
+                    <Form.Label>Start date</Form.Label>
+                    <Form.Control
+                      type="date"
+                      value={syncStartDate}
+                      max={syncEndDate}
+                      onChange={(event) => setSyncStartDate(event.target.value)}
+                    />
+                  </Col>
+                  <Col md={4}>
+                    <Form.Label>End date</Form.Label>
+                    <Form.Control
+                      type="date"
+                      value={syncEndDate}
+                      min={syncStartDate}
+                      onChange={(event) => setSyncEndDate(event.target.value)}
+                    />
+                  </Col>
+                  <Col md={4}>
+                    <Button
+                      className="w-100"
+                      onClick={() => void onStartSync()}
+                      disabled={syncSaving || Boolean(syncAdmin?.activeRun)}
+                    >
+                      {syncSaving ? (
+                        <Spinner animation="border" size="sm" />
+                      ) : (
+                        <>
+                          <i className="ri-play-line me-1" />
+                          Start sync
+                        </>
+                      )}
+                    </Button>
+                  </Col>
+                </Row>
+              </div>
+
+              {syncAdmin?.recentRuns.length ? (
+                <div className="border-top pt-3 mt-4">
+                  <div className="fw-semibold mb-2">Recent runs</div>
+                  <Table responsive size="sm" className="mb-0">
+                    <thead>
+                      <tr>
+                        <th>Status</th>
+                        <th>Range</th>
+                        <th className="text-end">Rows</th>
+                        <th>Finished</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {syncAdmin.recentRuns.slice(0, 5).map((run) => (
+                        <tr key={run.id}>
+                          <td>
+                            <Badge
+                              bg={
+                                run.status === "succeeded"
+                                  ? "success"
+                                  : run.status === "failed"
+                                    ? "danger"
+                                    : "warning"
+                              }
+                            >
+                              {run.status}
+                            </Badge>
+                          </td>
+                          <td>
+                            {run.targetStartDate} to {run.targetEndDate}
+                          </td>
+                          <td className="text-end">
+                            {run.affectedRows.toLocaleString("en-US")}
+                          </td>
+                          <td>{formatDateTime(run.finishedAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </div>
+              ) : null}
+            </>
+          )}
+        </Modal.Body>
+      </Modal>
 
       <Modal
         show={showComboReceiptModal}

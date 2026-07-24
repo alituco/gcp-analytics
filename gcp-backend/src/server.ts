@@ -3,6 +3,7 @@ import { env } from "./config/env";
 import { startRustyPlumScheduler } from "./services/rusty/rustyPlumManualSend.service";
 import { startPlumIngestionScheduler } from "./services/rusty/plumIngestionScheduler.service";
 import { startFranchiseeInvoiceScheduler } from "./services/franchiseeInvoices/franchiseeInvoiceRun.service";
+import { startCogsSalesSyncScheduler } from "./services/cogs/cogsSalesSyncScheduler.service";
 import { getMomosRatingsMap } from "./services/momos/momos.service";
 
 const app = createApp();
@@ -12,6 +13,7 @@ app.listen(env.PORT, () => {
   startRustyPlumScheduler();
   startPlumIngestionScheduler();
   startFranchiseeInvoiceScheduler();
+  startCogsSalesSyncScheduler();
   // Warm the 24-hour Momos cache before a scoped Daily Sales view needs it.
   void getMomosRatingsMap();
 });
