@@ -11,6 +11,9 @@ import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 const IN_PROGRESS_IDS = [
   "ai-copilot",
   "annual-sales",
+  "franchisee",
+  "catering",
+  "dashboard-builder",
   "net-sales",
   "olo",
   "store-analysis",
@@ -46,6 +49,9 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
   },
   "cogs-items": { icon: "ri-money-dollar-box-line", tone: "purple" },
   "ai-copilot": { icon: "ri-sparkling-2-line", tone: "cyan" },
+  franchisee: { icon: "ri-team-line", tone: "green" },
+  catering: { icon: "ri-restaurant-line", tone: "orange" },
+  "dashboard-builder": { icon: "ri-layout-grid-line", tone: "purple" },
   royalty: { icon: "ri-bank-line", tone: "orange" },
   "rusty-plum-daily-sales-report": {
     icon: "ri-file-chart-line",
@@ -63,6 +69,9 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
 const inProgressStatusById: Record<string, string> = {
   "ai-copilot": "In progress",
   "annual-sales": "In progress",
+  franchisee: "In progress",
+  catering: "In progress",
+  "dashboard-builder": "In progress",
   "net-sales": "In progress",
   olo: "Coming soon",
   "store-analysis": "In review",
