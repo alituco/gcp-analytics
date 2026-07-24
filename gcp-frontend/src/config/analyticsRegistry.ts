@@ -162,6 +162,24 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     requiredBrand: "rusty_taco",
   },
   {
+    id: "franchisee",
+    title: "Franchisee Dashboard",
+    description: "Franchisee performance and store traffic insights",
+    href: "/app/analytics/franchisee",
+    status: "wip",
+    category: "analytics",
+    requiredBrand: "rusty_taco",
+  },
+  {
+    id: "dashboard-builder",
+    title: "Dashboard Builder",
+    description: "Build and customize analytics dashboards",
+    href: "/app/analytics/dashboard-builder",
+    status: "wip",
+    category: "analytics",
+    requiredBrand: "rusty_taco",
+  },
+  {
     id: "leaderboard",
     title: "Store Leaderboard",
     description:
@@ -179,7 +197,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description:
       "EzCater + OLO order flow, fee breakdown, validation, and geocoded delivery map",
     href: "/app/analytics/catering",
-    status: "ready",
+    status: "wip",
     category: "catering",
     requiredBrand: "rusty_taco",
   },
