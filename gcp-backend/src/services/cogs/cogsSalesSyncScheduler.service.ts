@@ -1,5 +1,6 @@
 import { pool } from "../../config/db";
 import { syncCogsItemSalesRange } from "../../scripts/sync_cogs_item_sales";
+import { rebuildCogsFactForDateRange } from "./cogs.service";
 
 const DEFAULT_BRAND_KEY = "rusty_taco";
 const MAX_TIMEOUT_MS = 2_147_000_000;
@@ -327,6 +328,12 @@ async function executeRun(run: CogsSalesSyncRun): Promise<void> {
       [run.id],
     );
     const result = await syncCogsItemSalesRange({
+      startDate: run.targetStartDate,
+      endDate: run.targetEndDate,
+    });
+    await rebuildCogsFactForDateRange({
+      brandKey: run.brandKey,
+      sourceSystem: result.sourceSystem,
       startDate: run.targetStartDate,
       endDate: run.targetEndDate,
     });

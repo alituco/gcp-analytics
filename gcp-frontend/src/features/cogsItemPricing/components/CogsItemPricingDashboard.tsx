@@ -398,9 +398,10 @@ export default function CogsItemPricingDashboard() {
     addDaysLocalYmd(toYmdLocal(new Date()), -1),
   );
   const [syncScheduleEnabled, setSyncScheduleEnabled] = useState(true);
-  const [syncScheduleTime, setSyncScheduleTime] = useState("03:00");
-  const [syncScheduleTimezone, setSyncScheduleTimezone] =
-    useState("America/Phoenix");
+  const [syncScheduleTime, setSyncScheduleTime] = useState("05:00");
+  const [syncScheduleTimezone, setSyncScheduleTimezone] = useState(
+    "America/Los_Angeles",
+  );
   const [syncLookbackDays, setSyncLookbackDays] = useState(7);
 
   useEffect(() => {

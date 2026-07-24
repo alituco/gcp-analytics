@@ -2,8 +2,8 @@ CREATE TABLE IF NOT EXISTS public.cogs_sales_sync_settings (
   brand_key text PRIMARY KEY
     REFERENCES public.brands(brand_key) ON DELETE CASCADE,
   schedule_enabled boolean NOT NULL DEFAULT true,
-  schedule_time_local text NOT NULL DEFAULT '03:00',
-  schedule_timezone text NOT NULL DEFAULT 'America/Phoenix',
+  schedule_time_local text NOT NULL DEFAULT '05:00',
+  schedule_timezone text NOT NULL DEFAULT 'America/Los_Angeles',
   lookback_days integer NOT NULL DEFAULT 7,
   updated_by_user_id bigint
     REFERENCES public.users(id) ON DELETE SET NULL,
@@ -63,8 +63,8 @@ INSERT INTO public.cogs_sales_sync_settings (
 VALUES (
   'rusty_taco',
   true,
-  '03:00',
-  'America/Phoenix',
+  '05:00',
+  'America/Los_Angeles',
   7
 )
 ON CONFLICT (brand_key) DO NOTHING;
