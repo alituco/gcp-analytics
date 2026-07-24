@@ -5,6 +5,7 @@ import {
   listCogsAttributionExclusions,
   normalizeButtonName,
   normalizeItemId,
+  pruneStaleFactStoreDayItemSales,
   resolveMappedStandalonePricesForSales,
   upsertFactStoreDayItemSales,
 } from "../repositories/cogs.repo";
@@ -925,8 +926,26 @@ async function buildMappedWeightedUpsertRows(input: {
   };
 }
 
-async function main() {
-  const { startDate, endDate } = resolveDateRange();
+export type CogsItemSalesSyncResult = {
+  brandKey: string;
+  sourceSystem: string;
+  startDate: string;
+  endDate: string;
+  rawRows: number;
+  parsedRows: number;
+  upsertRows: number;
+  affectedRows: number;
+};
+
+export async function syncCogsItemSalesRange(input: {
+  startDate: string;
+  endDate: string;
+}): Promise<CogsItemSalesSyncResult> {
+  const { startDate, endDate } = input;
+  const syncStartedAt = new Date();
+  if (!isYmd(startDate) || !isYmd(endDate) || startDate > endDate) {
+    throw new Error("Invalid COGS item sales sync date range");
+  }
 
   console.log(
     `[cogs:sync-sales] start brand=${BRAND_KEY} source=${SOURCE_SYSTEM} range=${startDate}..${endDate} mode=${COMBO_ATTRIBUTION_MODE}`,
@@ -967,7 +986,16 @@ async function main() {
     console.log(
       `[cogs:sync-sales] no rows to upsert raw_rows=${result.rawRowCount} parsed_rows=${result.parsedRowCount}`,
     );
-    return;
+    return {
+      brandKey: BRAND_KEY,
+      sourceSystem: SOURCE_SYSTEM,
+      startDate,
+      endDate,
+      rawRows: result.rawRowCount,
+      parsedRows: result.parsedRowCount,
+      upsertRows: 0,
+      affectedRows: 0,
+    };
   }
 
   const batches = chunk(upsertRows, Math.max(1, CHUNK_SIZE));
@@ -987,6 +1015,14 @@ async function main() {
     }
   }
 
+  const staleRowsDeleted = await pruneStaleFactStoreDayItemSales({
+    brandKey: BRAND_KEY,
+    sourceSystem: SOURCE_SYSTEM,
+    startDate,
+    endDate,
+    loadedBefore: syncStartedAt,
+  });
+
   if (COMBO_ATTRIBUTION_MODE !== "legacy_even_split") {
     const weighted = result as Awaited<
       ReturnType<typeof buildMappedWeightedUpsertRows>
@@ -997,11 +1033,28 @@ async function main() {
   }
 
   console.log(
-    `[cogs:sync-sales] done raw_rows=${result.rawRowCount} parsed_rows=${result.parsedRowCount} upsert_rows=${upsertRows.length} db_affected=${totalUpserted}`,
+    `[cogs:sync-sales] done raw_rows=${result.rawRowCount} parsed_rows=${result.parsedRowCount} upsert_rows=${upsertRows.length} db_affected=${totalUpserted} stale_rows_deleted=${staleRowsDeleted}`,
   );
+
+  return {
+    brandKey: BRAND_KEY,
+    sourceSystem: SOURCE_SYSTEM,
+    startDate,
+    endDate,
+    rawRows: result.rawRowCount,
+    parsedRows: result.parsedRowCount,
+    upsertRows: upsertRows.length,
+    affectedRows: totalUpserted,
+  };
 }
 
-main().catch((error) => {
-  console.error("[cogs:sync-sales] failed", error);
-  process.exit(1);
-});
+async function main() {
+  await syncCogsItemSalesRange(resolveDateRange());
+}
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error("[cogs:sync-sales] failed", error);
+    process.exit(1);
+  });
+}

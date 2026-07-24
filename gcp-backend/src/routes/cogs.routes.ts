@@ -15,6 +15,7 @@ import {
   getCogsReviewCandidateQueue,
   getCogsStoreItemMetrics,
   getCogsStoreDayMetrics,
+  getCogsSalesSyncAdmin,
   getCogsUnmappedQueue,
   postCogsComboParent,
   postCogsAttributionExclusion,
@@ -23,6 +24,8 @@ import {
   postCogsMappingNote,
   postCogsCost,
   postCogsMapping,
+  postCogsSalesSyncRun,
+  putCogsSalesSyncAdmin,
 } from "../controllers/cogs.controller";
 import { requireAuth } from "../middleware/requireAuth";
 
@@ -109,4 +112,11 @@ cogsRoutes.get(
   "/:brand/cogs/item-summary",
   requireAuth,
   getCogsItemSummaryMetrics,
+);
+cogsRoutes.get("/:brand/cogs/sync-admin", requireAuth, getCogsSalesSyncAdmin);
+cogsRoutes.put("/:brand/cogs/sync-admin", requireAuth, putCogsSalesSyncAdmin);
+cogsRoutes.post(
+  "/:brand/cogs/sync-admin/runs",
+  requireAuth,
+  postCogsSalesSyncRun,
 );
