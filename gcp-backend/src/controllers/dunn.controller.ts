@@ -11,11 +11,14 @@ import {
   getDunnTimeHorizons,
 } from "../services/dunn/dunnDailySales.service";
 import {
+  requireCapability,
   requireRequestAuthContext,
   resolveScopedStoreIdNums,
 } from "../services/auth/authorization.service";
+import { buildDunnLtoDailyFrequencyCsv } from "../services/dunn/dunnLtoExport.service";
 
 const DUNN_BRAND_KEY = "dunn_brothers";
+const DUNN_LTO_MIN_DATE = "2026-06-01";
 
 export function hello(_req: Request, res: Response) {
   res.status(200).send("hello from dunn backend!");
@@ -23,6 +26,89 @@ export function hello(_req: Request, res: Response) {
 
 function isYMD(s: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(s);
+}
+
+function yesterdayYmd(): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
+function isValidYmd(value: string): boolean {
+  if (!isYMD(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
+
+export async function exportDunnLtoDailyFrequencyCsv(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return;
+
+  const access = requireCapability(authz, "dunn.lto.export");
+  if (!access.ok) {
+    return res.status(access.status).json({
+      error: access.error,
+      detail: access.detail,
+    });
+  }
+
+  const body = (req.body ?? {}) as {
+    startDate?: unknown;
+    endDate?: unknown;
+  };
+  const startDate =
+    typeof body.startDate === "string" ? body.startDate.trim() : "";
+  const endDate = typeof body.endDate === "string" ? body.endDate.trim() : "";
+
+  if (!isValidYmd(startDate) || !isValidYmd(endDate)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "startDate and endDate are required (YYYY-MM-DD)",
+    });
+  }
+  if (startDate > endDate) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "startDate must be on or before endDate",
+    });
+  }
+  if (startDate < DUNN_LTO_MIN_DATE) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: `startDate cannot be earlier than ${DUNN_LTO_MIN_DATE}`,
+    });
+  }
+
+  const latestCompleteDate = yesterdayYmd();
+  if (endDate > latestCompleteDate) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: `endDate cannot be later than ${latestCompleteDate}`,
+    });
+  }
+
+  try {
+    const result = await buildDunnLtoDailyFrequencyCsv({
+      startDate,
+      endDate,
+    });
+    const filename = `Dunn_Brothers_LTO_Daily_Frequency_${startDate}_to_${endDate}.csv`;
+
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("X-Export-Row-Count", String(result.rowCount));
+    return res.status(200).send(result.csv);
+  } catch (err) {
+    console.error("[dunn/export/lto-daily-frequency]", err);
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
+  }
 }
 
 /** Require explicit UTC YYYY-MM-DD (no defaults). */

@@ -36,6 +36,24 @@ function resolveDownloadFilename(
   return decodeURIComponent(match[1]);
 }
 
+async function downloadCsvResponse(
+  res: Response,
+  fallbackName: string,
+): Promise<void> {
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = resolveDownloadFilename(
+    res.headers.get("content-disposition"),
+    fallbackName,
+  );
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(blobUrl);
+}
+
 export async function downloadDailySalesTrafficCsv(opts: {
   startDate: string;
   endDate: string;
@@ -57,18 +75,35 @@ export async function downloadDailySalesTrafficCsv(opts: {
     throw new Error(`POST ${path} → ${res.status}: ${text || res.statusText}`);
   }
 
-  const blob = await res.blob();
-  const blobUrl = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = blobUrl;
-  a.download = resolveDownloadFilename(
-    res.headers.get("content-disposition"),
+  await downloadCsvResponse(
+    res,
     `Rusty_Taco_Daily_Sales_Traffic_${opts.startDate}_to_${opts.endDate}.csv`,
   );
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(blobUrl);
+}
+
+export async function downloadDunnLtoDailyFrequencyCsv(opts: {
+  startDate: string;
+  endDate: string;
+}): Promise<void> {
+  const path = "/api/dunn/export/lto-daily-frequency";
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(opts),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`POST ${path} → ${res.status}: ${text || res.statusText}`);
+  }
+
+  await downloadCsvResponse(
+    res,
+    `Dunn_Brothers_LTO_Daily_Frequency_${opts.startDate}_to_${opts.endDate}.csv`,
+  );
 }
 
 export async function fetchDailySalesTrafficExportStores(
