@@ -19,9 +19,11 @@ import {
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
+import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
 import {
   downloadDailySalesTrafficCsv,
+  downloadDunnLtoDailyFrequencyCsv,
   fetchDailySalesTrafficExportStores,
   type DailySalesTrafficColumn,
   type DailySalesTrafficExportStore,
@@ -43,6 +45,7 @@ const COLUMN_OPTIONS: Array<{
 
 const DEFAULT_COLUMNS = COLUMN_OPTIONS.map((column) => column.id);
 const MIN_EXPORT_DATE = "2025-01-01";
+const DUNN_LTO_MIN_DATE = "2026-06-01";
 
 const EXPORT_TYPES: Array<{
   id: ExportType;
@@ -84,6 +87,8 @@ function getDefaultDateRange() {
 
 export default function DataExportDashboard() {
   const defaultRange = useMemo(() => getDefaultDateRange(), []);
+  const { capabilities } = useRequireAuth({ redirectIfNoBrand: false });
+  const canExportDunnLto = capabilities.includes("dunn.lto.export");
   const storesInitializedRef = useRef(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedExportType, setSelectedExportType] =
@@ -100,6 +105,11 @@ export default function DataExportDashboard() {
   const [storesLoading, setStoresLoading] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dunnModalOpen, setDunnModalOpen] = useState(false);
+  const [dunnStartDate, setDunnStartDate] = useState(DUNN_LTO_MIN_DATE);
+  const [dunnEndDate, setDunnEndDate] = useState(defaultRange.endDate);
+  const [dunnExportLoading, setDunnExportLoading] = useState(false);
+  const [dunnError, setDunnError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selectedExportType || !endDate) return;
@@ -300,6 +310,40 @@ export default function DataExportDashboard() {
   const compStoreCount = stores.filter((store) => store.comp).length;
   const defaultColumnLabels = COLUMN_OPTIONS.map((column) => column.label);
 
+  const handleDunnExport = useCallback(async () => {
+    setDunnError(null);
+    if (!dunnStartDate || !dunnEndDate) {
+      setDunnError("Select a start and end date.");
+      return;
+    }
+    if (dunnStartDate > dunnEndDate) {
+      setDunnError("Start date must be on or before end date.");
+      return;
+    }
+    if (dunnStartDate < DUNN_LTO_MIN_DATE) {
+      setDunnError(`Start date cannot be earlier than ${DUNN_LTO_MIN_DATE}.`);
+      return;
+    }
+    if (dunnEndDate > defaultRange.endDate) {
+      setDunnError(`End date cannot be later than ${defaultRange.endDate}.`);
+      return;
+    }
+
+    try {
+      setDunnExportLoading(true);
+      await downloadDunnLtoDailyFrequencyCsv({
+        startDate: dunnStartDate,
+        endDate: dunnEndDate,
+      });
+      setDunnModalOpen(false);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "unknown error";
+      setDunnError(detail);
+    } finally {
+      setDunnExportLoading(false);
+    }
+  }, [defaultRange.endDate, dunnEndDate, dunnStartDate]);
+
   return (
     <Fragment>
       <Seo title="Export Data" />
@@ -308,7 +352,7 @@ export default function DataExportDashboard() {
         <div>
           <h1 className="page-title fw-semibold fs-20 mb-1">Export Data</h1>
           <div className="text-muted fs-13">
-            Daily Plum sales and traffic CSV exports.
+            Download operational datasets as CSV files.
           </div>
         </div>
       </div>
@@ -372,6 +416,58 @@ export default function DataExportDashboard() {
           </Row>
         </Card.Body>
       </Card>
+
+      {canExportDunnLto ? (
+        <Card className="custom-card">
+          <Card.Body>
+            <div className="d-flex align-items-start justify-content-between gap-3 flex-wrap">
+              <div>
+                <div className="d-flex align-items-center gap-2 mb-1">
+                  <h2 className="fs-18 fw-semibold mb-0">
+                    Dunn Brothers LTO Item Frequency
+                  </h2>
+                  <Badge bg="info-transparent" text="info">
+                    Dunn Brothers
+                  </Badge>
+                </div>
+                <div className="text-muted fs-13">
+                  Daily quantity and net sales by store for the 14 approved
+                  summer LTO item ID and name combinations.
+                </div>
+                <div className="d-flex flex-wrap gap-1 mt-3">
+                  {[
+                    "Business Date",
+                    "Store ID",
+                    "Item ID",
+                    "Item Name",
+                    "Quantity",
+                    "Net Sales",
+                  ].map((label) => (
+                    <Badge
+                      bg="light"
+                      text="dark"
+                      className="border"
+                      key={label}
+                    >
+                      {label}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setDunnError(null);
+                  setDunnModalOpen(true);
+                }}
+              >
+                <i className="ri-download-2-line me-1" />
+                Export LTO CSV
+              </Button>
+            </div>
+          </Card.Body>
+        </Card>
+      ) : null}
 
       <Modal
         show={modalOpen}
@@ -673,6 +769,74 @@ export default function DataExportDashboard() {
             </Row>
           )}
         </Modal.Body>
+      </Modal>
+
+      <Modal
+        show={dunnModalOpen}
+        onHide={() => setDunnModalOpen(false)}
+        centered
+        backdrop={dunnExportLoading ? "static" : true}
+      >
+        <Modal.Header closeButton={!dunnExportLoading}>
+          <Modal.Title>Dunn Brothers LTO Export</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {dunnError ? <Alert variant="danger">{dunnError}</Alert> : null}
+          <p className="text-muted fs-13">
+            Includes all Dunn Brothers stores with closed Plum checks in the
+            selected range.
+          </p>
+          <Row className="g-3">
+            <Col sm={6}>
+              <Form.Label>Start date</Form.Label>
+              <Form.Control
+                type="date"
+                min={DUNN_LTO_MIN_DATE}
+                max={defaultRange.endDate}
+                value={dunnStartDate}
+                onChange={(event) => setDunnStartDate(event.target.value)}
+                disabled={dunnExportLoading}
+              />
+            </Col>
+            <Col sm={6}>
+              <Form.Label>End date</Form.Label>
+              <Form.Control
+                type="date"
+                min={DUNN_LTO_MIN_DATE}
+                max={defaultRange.endDate}
+                value={dunnEndDate}
+                onChange={(event) => setDunnEndDate(event.target.value)}
+                disabled={dunnExportLoading}
+              />
+            </Col>
+          </Row>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button
+            variant="outline-secondary"
+            onClick={() => setDunnModalOpen(false)}
+            disabled={dunnExportLoading}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => void handleDunnExport()}
+            disabled={dunnExportLoading}
+          >
+            {dunnExportLoading ? (
+              <>
+                <Spinner animation="border" size="sm" className="me-2" />
+                Exporting...
+              </>
+            ) : (
+              <>
+                <i className="ri-download-2-line me-1" />
+                Export CSV
+              </>
+            )}
+          </Button>
+        </Modal.Footer>
       </Modal>
     </Fragment>
   );
