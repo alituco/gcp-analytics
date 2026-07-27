@@ -12,6 +12,7 @@ import {
   getDaypartSales,
   getQuartiles,
   getSegments,
+  exportDunnLtoDailyFrequencyCsv,
 } from "../controllers/dunn.controller";
 import { requireAuth } from "../middleware/requireAuth";
 
@@ -34,3 +35,8 @@ dunnRoutes.get("/dunn/sales-channels", requireAuth, getSalesChannels);
 dunnRoutes.get("/dunn/daypart-sales", requireAuth, getDaypartSales);
 dunnRoutes.get("/dunn/quartiles", requireAuth, getQuartiles);
 dunnRoutes.get("/dunn/segments", requireAuth, getSegments);
+dunnRoutes.post(
+  "/dunn/export/lto-daily-frequency",
+  requireAuth,
+  exportDunnLtoDailyFrequencyCsv,
+);
