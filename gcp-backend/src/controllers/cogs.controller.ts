@@ -1091,10 +1091,18 @@ export async function putCogsSalesSyncAdmin(req: Request, res: Response) {
     const body = (req.body ?? {}) as ParsedBody;
     const scheduleEnabled = parseOptionalBoolean(body.scheduleEnabled);
     const lookbackDays = parsePositiveInt(body.lookbackDays);
-    if (scheduleEnabled === null || lookbackDays === null) {
+    const alertRecipients = Array.isArray(body.alertRecipients)
+      ? body.alertRecipients
+      : null;
+    if (
+      scheduleEnabled === null ||
+      lookbackDays === null ||
+      alertRecipients === null
+    ) {
       return res.status(400).json({
         error: "bad_request",
-        detail: "scheduleEnabled and lookbackDays are required",
+        detail:
+          "scheduleEnabled, lookbackDays, and alertRecipients are required",
       });
     }
     const settings = await saveCogsSalesSyncSettings({
@@ -1103,6 +1111,7 @@ export async function putCogsSalesSyncAdmin(req: Request, res: Response) {
       scheduleTimeLocal: String(body.scheduleTimeLocal ?? ""),
       scheduleTimezone: String(body.scheduleTimezone ?? ""),
       lookbackDays,
+      alertRecipients,
       updatedByUserId: authz.user.id,
     });
     void refreshCogsSalesSyncScheduler("settings_update");

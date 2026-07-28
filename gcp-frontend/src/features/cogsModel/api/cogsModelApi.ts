@@ -738,6 +738,7 @@ export async function saveCogsSalesSyncAdmin(input: {
     | "scheduleTimeLocal"
     | "scheduleTimezone"
     | "lookbackDays"
+    | "alertRecipients"
   >;
 }): Promise<{ settings: CogsSalesSyncSettings }> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/sync-admin`;

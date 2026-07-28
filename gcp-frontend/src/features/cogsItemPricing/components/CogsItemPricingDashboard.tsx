@@ -403,6 +403,9 @@ export default function CogsItemPricingDashboard() {
     "America/Los_Angeles",
   );
   const [syncLookbackDays, setSyncLookbackDays] = useState(7);
+  const [syncAlertRecipients, setSyncAlertRecipients] = useState(
+    "aaltaraif@galacapitalpartners.com",
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -991,6 +994,7 @@ export default function CogsItemPricingDashboard() {
           setSyncScheduleTime(payload.settings.scheduleTimeLocal);
           setSyncScheduleTimezone(payload.settings.scheduleTimezone);
           setSyncLookbackDays(payload.settings.lookbackDays);
+          setSyncAlertRecipients(payload.settings.alertRecipients.join(", "));
         }
       } catch (error) {
         setSyncError(
@@ -1026,6 +1030,10 @@ export default function CogsItemPricingDashboard() {
           scheduleTimeLocal: syncScheduleTime,
           scheduleTimezone: syncScheduleTimezone,
           lookbackDays: syncLookbackDays,
+          alertRecipients: syncAlertRecipients
+            .split(/[\n,]/)
+            .map((email) => email.trim())
+            .filter(Boolean),
         },
       });
       await loadSyncAdmin(true);
@@ -1375,6 +1383,23 @@ export default function CogsItemPricingDashboard() {
                         )
                       }
                     />
+                  </Col>
+                </Row>
+                <Row className="g-3 mt-1">
+                  <Col>
+                    <Form.Label>Failure email recipients</Form.Label>
+                    <Form.Control
+                      as="textarea"
+                      rows={2}
+                      value={syncAlertRecipients}
+                      placeholder="name@example.com"
+                      onChange={(event) =>
+                        setSyncAlertRecipients(event.target.value)
+                      }
+                    />
+                    <Form.Text className="text-muted">
+                      Separate multiple addresses with commas or new lines.
+                    </Form.Text>
                   </Col>
                 </Row>
                 <div className="d-flex justify-content-end mt-3">
