@@ -439,6 +439,7 @@ export type CogsSalesSyncSettings = {
   scheduleTimeLocal: string;
   scheduleTimezone: string;
   lookbackDays: number;
+  alertRecipients: string[];
   updatedAt: string;
 };
 

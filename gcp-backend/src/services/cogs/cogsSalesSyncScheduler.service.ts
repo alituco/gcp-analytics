@@ -1,8 +1,10 @@
 import { pool } from "../../config/db";
 import { syncCogsItemSalesRange } from "../../scripts/sync_cogs_item_sales";
+import { sendRustyFailureAlert } from "../rusty/rustyOpsAlert.service";
 import { rebuildCogsFactForDateRange } from "./cogs.service";
 
 const DEFAULT_BRAND_KEY = "rusty_taco";
+const DEFAULT_ALERT_RECIPIENT = "aaltaraif@galacapitalpartners.com";
 const MAX_TIMEOUT_MS = 2_147_000_000;
 
 export type CogsSalesSyncSettings = {
@@ -11,6 +13,7 @@ export type CogsSalesSyncSettings = {
   scheduleTimeLocal: string;
   scheduleTimezone: string;
   lookbackDays: number;
+  alertRecipients: string[];
   updatedAt: string;
 };
 
@@ -38,6 +41,7 @@ type SettingsRow = {
   schedule_time_local: string;
   schedule_timezone: string;
   lookback_days: number;
+  alert_recipient_emails: string[];
   updated_at: Date;
 };
 
@@ -46,8 +50,8 @@ type RunRow = {
   brand_key: string;
   trigger_type: CogsSalesSyncRun["triggerType"];
   status: CogsSalesSyncRun["status"];
-  target_start_date: string;
-  target_end_date: string;
+  target_start_date: Date | string;
+  target_end_date: Date | string;
   raw_rows: number;
   parsed_rows: number;
   upsert_rows: number;
@@ -65,6 +69,44 @@ function toIso(value: Date | string | null): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+function toDateOnly(value: Date | string): string {
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10);
+  }
+  const text = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) {
+    return text.slice(0, 10);
+  }
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime())
+    ? text.slice(0, 10)
+    : parsed.toISOString().slice(0, 10);
+}
+
+function normalizeAlertRecipients(values: unknown): string[] {
+  if (!Array.isArray(values)) {
+    throw new Error("Failure alert recipients must be an array");
+  }
+  const seen = new Set<string>();
+  const recipients: string[] = [];
+  for (const raw of values) {
+    const email = String(raw ?? "")
+      .trim()
+      .toLowerCase();
+    if (!email) continue;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error(`Invalid failure alert recipient: ${email}`);
+    }
+    if (seen.has(email)) continue;
+    seen.add(email);
+    recipients.push(email);
+  }
+  if (recipients.length === 0) {
+    throw new Error("At least one failure alert recipient is required");
+  }
+  return recipients;
+}
+
 function mapSettings(row: SettingsRow): CogsSalesSyncSettings {
   return {
     brandKey: row.brand_key,
@@ -72,6 +114,11 @@ function mapSettings(row: SettingsRow): CogsSalesSyncSettings {
     scheduleTimeLocal: row.schedule_time_local,
     scheduleTimezone: row.schedule_timezone,
     lookbackDays: Number(row.lookback_days),
+    alertRecipients:
+      Array.isArray(row.alert_recipient_emails) &&
+      row.alert_recipient_emails.length > 0
+        ? row.alert_recipient_emails
+        : [DEFAULT_ALERT_RECIPIENT],
     updatedAt: toIso(row.updated_at) ?? new Date().toISOString(),
   };
 }
@@ -82,8 +129,8 @@ function mapRun(row: RunRow): CogsSalesSyncRun {
     brandKey: row.brand_key,
     triggerType: row.trigger_type,
     status: row.status,
-    targetStartDate: String(row.target_start_date).slice(0, 10),
-    targetEndDate: String(row.target_end_date).slice(0, 10),
+    targetStartDate: toDateOnly(row.target_start_date),
+    targetEndDate: toDateOnly(row.target_end_date),
     rawRows: Number(row.raw_rows),
     parsedRows: Number(row.parsed_rows),
     upsertRows: Number(row.upsert_rows),
@@ -185,6 +232,7 @@ export async function getCogsSalesSyncSettings(
         schedule_time_local,
         schedule_timezone,
         lookback_days,
+        alert_recipient_emails,
         updated_at
       FROM public.cogs_sales_sync_settings
       WHERE brand_key = $1
@@ -203,6 +251,7 @@ export async function saveCogsSalesSyncSettings(input: {
   scheduleTimeLocal: string;
   scheduleTimezone: string;
   lookbackDays: number;
+  alertRecipients: string[];
   updatedByUserId: number;
 }): Promise<CogsSalesSyncSettings> {
   const scheduleTimeLocal = validateTime(input.scheduleTimeLocal);
@@ -211,6 +260,7 @@ export async function saveCogsSalesSyncSettings(input: {
   if (lookbackDays < 1 || lookbackDays > 90) {
     throw new Error("Lookback days must be between 1 and 90");
   }
+  const alertRecipients = normalizeAlertRecipients(input.alertRecipients);
 
   const { rows } = await pool.query<SettingsRow>(
     `
@@ -220,14 +270,16 @@ export async function saveCogsSalesSyncSettings(input: {
         schedule_time_local,
         schedule_timezone,
         lookback_days,
+        alert_recipient_emails,
         updated_by_user_id
       )
-      VALUES ($1, $2, $3, $4, $5, $6)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       ON CONFLICT (brand_key) DO UPDATE SET
         schedule_enabled = EXCLUDED.schedule_enabled,
         schedule_time_local = EXCLUDED.schedule_time_local,
         schedule_timezone = EXCLUDED.schedule_timezone,
         lookback_days = EXCLUDED.lookback_days,
+        alert_recipient_emails = EXCLUDED.alert_recipient_emails,
         updated_by_user_id = EXCLUDED.updated_by_user_id,
         updated_at = now()
       RETURNING
@@ -236,6 +288,7 @@ export async function saveCogsSalesSyncSettings(input: {
         schedule_time_local,
         schedule_timezone,
         lookback_days,
+        alert_recipient_emails,
         updated_at
     `,
     [
@@ -244,6 +297,7 @@ export async function saveCogsSalesSyncSettings(input: {
       scheduleTimeLocal,
       scheduleTimezone,
       lookbackDays,
+      alertRecipients,
       input.updatedByUserId,
     ],
   );
@@ -369,6 +423,27 @@ async function executeRun(run: CogsSalesSyncRun): Promise<void> {
       [run.id, detail.slice(0, 4000)],
     );
     console.error(`[cogs-sync] run ${run.id} failed`, detail);
+    try {
+      const settings = await getCogsSalesSyncSettings(run.brandKey);
+      await sendRustyFailureAlert({
+        source: "cogs_sales_sync",
+        summary: `${run.brandKey} COGS sync failed`,
+        detail,
+        recipients: settings.alertRecipients,
+        dedupeKey: `cogs_sales_sync_failed:${run.id}`,
+        metadata: {
+          runId: run.id,
+          triggerType: run.triggerType,
+          startDate: run.targetStartDate,
+          endDate: run.targetEndDate,
+        },
+      });
+    } catch (alertError) {
+      console.error(
+        `[cogs-sync] run ${run.id} failure alert could not be sent`,
+        alertError,
+      );
+    }
   } finally {
     void refreshCogsSalesSyncScheduler("run_complete");
   }
@@ -465,6 +540,15 @@ async function runScheduledSync(): Promise<void> {
     });
   } catch (error) {
     console.error("[cogs-sync/scheduler] scheduled run skipped", error);
+    const detail = error instanceof Error ? error.message : String(error);
+    await sendRustyFailureAlert({
+      source: "cogs_sales_sync_scheduler",
+      summary: `${settings.brandKey} scheduled COGS sync could not start`,
+      detail,
+      recipients: settings.alertRecipients,
+      dedupeKey: `cogs_sales_sync_scheduler_start:${range.endDate}`,
+      metadata: range,
+    });
   }
 }
 
@@ -494,6 +578,14 @@ export async function refreshCogsSalesSyncScheduler(
     );
   } catch (error) {
     console.error("[cogs-sync/scheduler] refresh failed", error);
+    const detail = error instanceof Error ? error.message : String(error);
+    await sendRustyFailureAlert({
+      source: "cogs_sales_sync_scheduler",
+      summary: "COGS scheduler refresh failed",
+      detail,
+      recipients: [DEFAULT_ALERT_RECIPIENT],
+      dedupeKey: "cogs_sales_sync_scheduler_refresh",
+    });
   } finally {
     refreshInProgress = false;
   }
