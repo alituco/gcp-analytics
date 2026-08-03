@@ -6,15 +6,15 @@ materializes their cleaned output into physical Athena Iceberg tables.
 ## Data flow
 
 ```text
-Raw/Bronze -> existing Silver v4 views -> physical Silver Iceberg facts
+Raw/Bronze -> Silver v5 views -> physical Silver Iceberg facts
                                            -> physical store-day aggregate
                                            -> data-validation API
 ```
 
 Existing source views are not modified:
 
-- `gcp_silver.rusty_checks_clean_v4`
-- `gcp_silver.rusty_items_clean_v4`
+- `gcp_silver.rusty_checks_clean_v5`
+- `gcp_silver.rusty_items_clean_v5`
 
 New physical tables:
 

@@ -19,8 +19,8 @@ from materialization_sql import (  # noqa: E402
 
 def config() -> MaterializationConfig:
     return MaterializationConfig(
-        source_checks_view="gcp_silver.rusty_checks_clean_v4",
-        source_items_view="gcp_silver.rusty_items_clean_v4",
+        source_checks_view="gcp_silver.rusty_checks_clean_v5",
+        source_items_view="gcp_silver.rusty_items_clean_v5",
         target_checks_table="gcp_silver.rusty_checks_materialized_v1",
         target_items_table="gcp_silver.rusty_items_materialized_v1",
         target_aggregate_table="gcp_silver.rusty_validation_store_day_v1",
@@ -73,8 +73,14 @@ class MaterializationSqlTests(unittest.TestCase):
         )
         self.assertIn("gcp_silver.rusty_checks_materialized_v1", sql)
         self.assertIn("gcp_silver.rusty_items_materialized_v1", sql)
-        self.assertNotIn("rusty_checks_clean_v4", sql)
-        self.assertNotIn("rusty_items_clean_v4", sql)
+        self.assertNotIn("rusty_checks_clean_v5", sql)
+        self.assertNotIn("rusty_items_clean_v5", sql)
+        self.assertIn("gift_card_checks AS", sql)
+        self.assertIn("greatest(checks.net_sales_cents, 0)", sql)
+        self.assertIn(
+            "WHERE checks.business_date BETWEEN DATE '2024-06-01'",
+            sql,
+        )
         validation = aggregate_validation_sql(
             config(), "2024-06-01", "2026-07-30"
         )

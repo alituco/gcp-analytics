@@ -306,6 +306,7 @@ def _aggregate_source_sql(
     checks = qualified_name(config.target_checks_table)
     items = qualified_name(config.target_items_table)
     checks_predicate = _date_predicate(start_date, end_date)
+    joined_checks_predicate = _date_predicate(start_date, end_date, "checks")
     items_predicate = _date_predicate(start_date, end_date)
     return f"""
 WITH check_days AS (
@@ -339,16 +340,6 @@ item_days AS (
     sum(
       CASE
         WHEN item_array IN ('sale', 'modifier')
-         AND pos_id IN ('2569', '2571')
-          THEN amount_cents
-            - COALESCE(item_discount_cents, 0)
-            - COALESCE(ticket_discount_cents, 0)
-        ELSE 0
-      END
-    ) AS excluded_gift_card_cents,
-    sum(
-      CASE
-        WHEN item_array IN ('sale', 'modifier')
          AND pos_id IN ('2247', '9999993')
           THEN amount_cents
             - COALESCE(item_discount_cents, 0)
@@ -360,6 +351,43 @@ item_days AS (
   FROM {items}
   WHERE {items_predicate}
   GROUP BY 1, 2, 3
+),
+gift_card_checks AS (
+  SELECT
+    brand_key,
+    store_id,
+    business_date,
+    check_key,
+    sum(
+      amount_cents
+        - COALESCE(item_discount_cents, 0)
+        - COALESCE(ticket_discount_cents, 0)
+    ) AS gift_card_cents
+  FROM {items}
+  WHERE {items_predicate}
+    AND item_array IN ('sale', 'modifier')
+    AND pos_id IN ('2569', '2571')
+  GROUP BY 1, 2, 3, 4
+),
+gift_card_days AS (
+  SELECT
+    gifts.brand_key,
+    gifts.store_id,
+    gifts.business_date,
+    sum(
+      least(
+        greatest(gifts.gift_card_cents, 0),
+        greatest(checks.net_sales_cents, 0)
+      )
+    ) AS excluded_gift_card_cents
+  FROM gift_card_checks AS gifts
+  INNER JOIN {checks} AS checks
+    ON checks.brand_key = gifts.brand_key
+   AND checks.store_id = gifts.store_id
+   AND checks.business_date = gifts.business_date
+   AND checks.check_key = gifts.check_key
+  WHERE {joined_checks_predicate}
+  GROUP BY 1, 2, 3
 )
 SELECT
   COALESCE(checks.brand_key, items.brand_key) AS brand_key,
@@ -370,7 +398,7 @@ SELECT
   COALESCE(items.item_rows, 0) AS item_rows,
   COALESCE(items.item_check_count, 0) AS item_check_count,
   COALESCE(items.item_sales_cents, 0) AS item_sales_cents,
-  COALESCE(items.excluded_gift_card_cents, 0)
+  COALESCE(gifts.excluded_gift_card_cents, 0)
     AS excluded_gift_card_cents,
   COALESCE(items.excluded_dispatch_tip_cents, 0)
     AS excluded_dispatch_tip_cents,
@@ -382,6 +410,13 @@ FULL OUTER JOIN item_days AS items
   ON items.brand_key = checks.brand_key
  AND items.store_id = checks.store_id
  AND items.business_date = checks.business_date
+LEFT JOIN gift_card_days AS gifts
+  ON gifts.brand_key = COALESCE(checks.brand_key, items.brand_key)
+ AND gifts.store_id = COALESCE(checks.store_id, items.store_id)
+ AND gifts.business_date = COALESCE(
+   checks.business_date,
+   items.business_date
+ )
 """.strip()
 
 

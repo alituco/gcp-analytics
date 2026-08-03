@@ -37,10 +37,10 @@ glue = boto3.client("glue", region_name=REGION)
 def _config() -> MaterializationConfig:
     return MaterializationConfig(
         source_checks_view=os.environ.get(
-            "SOURCE_CHECKS_VIEW", "gcp_silver.rusty_checks_clean_v4"
+            "SOURCE_CHECKS_VIEW", "gcp_silver.rusty_checks_clean_v5"
         ),
         source_items_view=os.environ.get(
-            "SOURCE_ITEMS_VIEW", "gcp_silver.rusty_items_clean_v4"
+            "SOURCE_ITEMS_VIEW", "gcp_silver.rusty_items_clean_v5"
         ),
         target_checks_table=os.environ.get(
             "TARGET_CHECKS_TABLE",

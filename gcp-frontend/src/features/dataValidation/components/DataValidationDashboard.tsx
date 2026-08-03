@@ -256,7 +256,7 @@ export default function DataValidationDashboard() {
             </div>
             <div className={styles.sourceItem}>
               Adjustment
-              <strong>Gift card loads and dispatch tips excluded</strong>
+              <strong>Gift card loads excluded; dispatch tips retained</strong>
             </div>
             <div className={`${styles.sourceItem} ms-lg-auto`}>
               Materialized

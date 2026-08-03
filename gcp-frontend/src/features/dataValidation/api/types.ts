@@ -49,7 +49,7 @@ export type RustyDataValidationResponse = {
     historicalItems: string;
     materializedStoreDays: string;
     excludedGiftCardPosIds: string[];
-    excludedDispatchTipPosIds: string[];
+    retainedDispatchTipPosIds: string[];
   };
   summary: {
     referenceSalesCents: number;
