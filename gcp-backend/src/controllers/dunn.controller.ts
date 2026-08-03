@@ -16,6 +16,7 @@ import {
   resolveScopedStoreIdNums,
 } from "../services/auth/authorization.service";
 import { buildDunnLtoDailyFrequencyCsv } from "../services/dunn/dunnLtoExport.service";
+import { getDunnLtoReadiness } from "../services/dunn/dunnLtoReadiness.service";
 
 const DUNN_BRAND_KEY = "dunn_brothers";
 const DUNN_LTO_MIN_DATE = "2026-06-01";
@@ -28,12 +29,6 @@ function isYMD(s: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(s);
 }
 
-function yesterdayYmd(): string {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() - 1);
-  return date.toISOString().slice(0, 10);
-}
-
 function isValidYmd(value: string): boolean {
   if (!isYMD(value)) return false;
   const parsed = new Date(`${value}T00:00:00.000Z`);
@@ -41,6 +36,29 @@ function isValidYmd(value: string): boolean {
     !Number.isNaN(parsed.getTime()) &&
     parsed.toISOString().slice(0, 10) === value
   );
+}
+
+export async function getDunnLtoExportReadiness(req: Request, res: Response) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return;
+
+  const access = requireCapability(authz, "dunn.lto.export");
+  if (!access.ok) {
+    return res.status(access.status).json({
+      error: access.error,
+      detail: access.detail,
+    });
+  }
+
+  try {
+    return res.status(200).json(await getDunnLtoReadiness());
+  } catch (err) {
+    console.error("[dunn/export/lto-daily-frequency/readiness]", err);
+    return res.status(503).json({
+      error: "data_readiness_unavailable",
+      detail: "Unable to verify Dunn data readiness. Please try again.",
+    });
+  }
 }
 
 export async function exportDunnLtoDailyFrequencyCsv(
@@ -85,11 +103,24 @@ export async function exportDunnLtoDailyFrequencyCsv(
     });
   }
 
-  const latestCompleteDate = yesterdayYmd();
-  if (endDate > latestCompleteDate) {
-    return res.status(400).json({
-      error: "bad_request",
-      detail: `endDate cannot be later than ${latestCompleteDate}`,
+  let latestCompleteDate: string | null;
+  try {
+    latestCompleteDate = (await getDunnLtoReadiness()).latestCompleteDate;
+  } catch (err) {
+    console.error("[dunn/export/lto-daily-frequency/readiness]", err);
+    return res.status(503).json({
+      error: "data_readiness_unavailable",
+      detail: "Unable to verify Dunn data readiness. Please try again.",
+    });
+  }
+
+  if (!latestCompleteDate || endDate > latestCompleteDate) {
+    return res.status(409).json({
+      error: "data_processing_pending",
+      detail: latestCompleteDate
+        ? `Data processing is pending. The latest available end date is ${latestCompleteDate}.`
+        : "Data processing is pending. No complete export date is available yet.",
+      latestCompleteDate,
     });
   }
 

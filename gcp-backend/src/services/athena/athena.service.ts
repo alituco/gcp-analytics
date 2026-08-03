@@ -47,29 +47,25 @@ type CacheEntry = {
 
 const queryCache = new Map<string, CacheEntry>();
 
-function getCached(sql: string): Record<string, string | null>[] | null {
-  if (
-    !Number.isFinite(ATHENA_CACHE_TTL_SECONDS) ||
-    ATHENA_CACHE_TTL_SECONDS <= 0
-  )
-    return null;
-  const entry = queryCache.get(sql);
+function getCached(cacheKey: string, ttlSeconds: number) {
+  if (!Number.isFinite(ttlSeconds) || ttlSeconds <= 0) return null;
+  const entry = queryCache.get(cacheKey);
   if (!entry) return null;
   if (entry.expiresAt <= Date.now()) {
-    queryCache.delete(sql);
+    queryCache.delete(cacheKey);
     return null;
   }
   return entry.value;
 }
 
-function setCached(sql: string, value: Record<string, string | null>[]) {
-  if (
-    !Number.isFinite(ATHENA_CACHE_TTL_SECONDS) ||
-    ATHENA_CACHE_TTL_SECONDS <= 0
-  )
-    return;
-  queryCache.set(sql, {
-    expiresAt: Date.now() + ATHENA_CACHE_TTL_SECONDS * 1000,
+function setCached(
+  cacheKey: string,
+  value: Record<string, string | null>[],
+  ttlSeconds: number,
+) {
+  if (!Number.isFinite(ttlSeconds) || ttlSeconds <= 0) return;
+  queryCache.set(cacheKey, {
+    expiresAt: Date.now() + ttlSeconds * 1000,
     value,
   });
   if (queryCache.size > ATHENA_CACHE_MAX_ENTRIES) {
@@ -88,8 +84,11 @@ function setCached(sql: string, value: Record<string, string | null>[]) {
  */
 export async function runAthenaQuery(
   sql: string,
+  options: { cacheTtlSeconds?: number } = {},
 ): Promise<Record<string, string | null>[]> {
-  const cached = getCached(sql);
+  const cacheTtlSeconds = options.cacheTtlSeconds ?? ATHENA_CACHE_TTL_SECONDS;
+  const cacheKey = `${cacheTtlSeconds}\u0000${sql}`;
+  const cached = getCached(cacheKey, cacheTtlSeconds);
   if (cached) return cached;
   // 1. Start the query
   // When the workgroup has Managed Query Results enabled, passing
@@ -179,7 +178,7 @@ export async function runAthenaQuery(
     nextToken = page.NextToken;
   } while (nextToken);
 
-  setCached(sql, allRows);
+  setCached(cacheKey, allRows, cacheTtlSeconds);
   return allRows;
 }
 
