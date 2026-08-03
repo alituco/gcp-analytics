@@ -14,8 +14,10 @@ import {
   Col,
   Form,
   Modal,
+  OverlayTrigger,
   Row,
   Spinner,
+  Tooltip,
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
@@ -25,8 +27,10 @@ import {
   downloadDailySalesTrafficCsv,
   downloadDunnLtoDailyFrequencyCsv,
   fetchDailySalesTrafficExportStores,
+  fetchDunnLtoReadiness,
   type DailySalesTrafficColumn,
   type DailySalesTrafficExportStore,
+  type DunnLtoReadinessResponse,
 } from "../api/dataExportApi";
 
 type ExportType = "daily_sales_traffic";
@@ -85,6 +89,15 @@ function getDefaultDateRange() {
   };
 }
 
+function formatDisplayDate(ymd: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${ymd}T00:00:00.000Z`));
+}
+
 export default function DataExportDashboard() {
   const defaultRange = useMemo(() => getDefaultDateRange(), []);
   const { capabilities } = useRequireAuth({ redirectIfNoBrand: false });
@@ -110,6 +123,12 @@ export default function DataExportDashboard() {
   const [dunnEndDate, setDunnEndDate] = useState(defaultRange.endDate);
   const [dunnExportLoading, setDunnExportLoading] = useState(false);
   const [dunnError, setDunnError] = useState<string | null>(null);
+  const [dunnReadiness, setDunnReadiness] =
+    useState<DunnLtoReadinessResponse | null>(null);
+  const [dunnReadinessLoading, setDunnReadinessLoading] = useState(false);
+  const [dunnReadinessError, setDunnReadinessError] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!selectedExportType || !endDate) return;
@@ -147,6 +166,34 @@ export default function DataExportDashboard() {
       cancelled = true;
     };
   }, [endDate, selectedExportType]);
+
+  useEffect(() => {
+    if (!dunnModalOpen) return;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        setDunnReadinessLoading(true);
+        setDunnReadinessError(null);
+        setDunnReadiness(null);
+        const payload = await fetchDunnLtoReadiness();
+        if (cancelled) return;
+        setDunnReadiness(payload);
+        setDunnEndDate(payload.latestCompleteDate ?? "");
+      } catch (err) {
+        if (cancelled) return;
+        const detail = err instanceof Error ? err.message : "unknown error";
+        setDunnReadinessError(detail);
+        setDunnEndDate("");
+      } finally {
+        if (!cancelled) setDunnReadinessLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dunnModalOpen]);
 
   const selectedStoreSet = useMemo(
     () => new Set(selectedStoreIds),
@@ -309,9 +356,39 @@ export default function DataExportDashboard() {
   const activeStoreCount = stores.filter((store) => store.hasRecentData).length;
   const compStoreCount = stores.filter((store) => store.comp).length;
   const defaultColumnLabels = COLUMN_OPTIONS.map((column) => column.label);
+  const dunnLatestCompleteDate = dunnReadiness?.latestCompleteDate ?? null;
+  const dunnReadinessBlocked =
+    dunnReadinessLoading ||
+    Boolean(dunnReadinessError) ||
+    !dunnLatestCompleteDate;
+  const dunnPendingMessage = dunnLatestCompleteDate
+    ? `Data processing is pending. The latest available end date is ${formatDisplayDate(
+        dunnLatestCompleteDate,
+      )}.`
+    : "Data processing is pending. No complete export date is available yet.";
+
+  const handleDunnEndDateChange = useCallback(
+    (nextDate: string) => {
+      if (dunnLatestCompleteDate && nextDate > dunnLatestCompleteDate) {
+        setDunnError(
+          `Data processing is pending. The latest available end date is ${formatDisplayDate(
+            dunnLatestCompleteDate,
+          )}.`,
+        );
+        return;
+      }
+      setDunnError(null);
+      setDunnEndDate(nextDate);
+    },
+    [dunnLatestCompleteDate],
+  );
 
   const handleDunnExport = useCallback(async () => {
     setDunnError(null);
+    if (dunnReadinessBlocked || !dunnLatestCompleteDate) {
+      setDunnError("Unable to verify Dunn data readiness. Please try again.");
+      return;
+    }
     if (!dunnStartDate || !dunnEndDate) {
       setDunnError("Select a start and end date.");
       return;
@@ -324,8 +401,12 @@ export default function DataExportDashboard() {
       setDunnError(`Start date cannot be earlier than ${DUNN_LTO_MIN_DATE}.`);
       return;
     }
-    if (dunnEndDate > defaultRange.endDate) {
-      setDunnError(`End date cannot be later than ${defaultRange.endDate}.`);
+    if (dunnEndDate > dunnLatestCompleteDate) {
+      setDunnError(
+        `Data processing is pending. The latest available end date is ${formatDisplayDate(
+          dunnLatestCompleteDate,
+        )}.`,
+      );
       return;
     }
 
@@ -342,7 +423,12 @@ export default function DataExportDashboard() {
     } finally {
       setDunnExportLoading(false);
     }
-  }, [defaultRange.endDate, dunnEndDate, dunnStartDate]);
+  }, [
+    dunnEndDate,
+    dunnLatestCompleteDate,
+    dunnReadinessBlocked,
+    dunnStartDate,
+  ]);
 
   return (
     <Fragment>
@@ -458,6 +544,7 @@ export default function DataExportDashboard() {
                 variant="primary"
                 onClick={() => {
                   setDunnError(null);
+                  setDunnReadinessError(null);
                   setDunnModalOpen(true);
                 }}
               >
@@ -782,6 +869,12 @@ export default function DataExportDashboard() {
         </Modal.Header>
         <Modal.Body>
           {dunnError ? <Alert variant="danger">{dunnError}</Alert> : null}
+          {dunnReadinessError ? (
+            <Alert variant="danger">
+              Unable to verify data readiness. Please close this dialog and try
+              again.
+            </Alert>
+          ) : null}
           <p className="text-muted fs-13">
             Includes all Dunn Brothers stores with closed Plum checks in the
             selected range.
@@ -792,22 +885,54 @@ export default function DataExportDashboard() {
               <Form.Control
                 type="date"
                 min={DUNN_LTO_MIN_DATE}
-                max={defaultRange.endDate}
+                max={dunnLatestCompleteDate ?? undefined}
                 value={dunnStartDate}
                 onChange={(event) => setDunnStartDate(event.target.value)}
-                disabled={dunnExportLoading}
+                disabled={dunnExportLoading || dunnReadinessBlocked}
               />
             </Col>
             <Col sm={6}>
-              <Form.Label>End date</Form.Label>
+              <Form.Label className="d-flex align-items-center gap-1">
+                End date
+                {dunnReadiness && !dunnReadiness.isComplete ? (
+                  <OverlayTrigger
+                    placement="top"
+                    overlay={
+                      <Tooltip id="dunn-data-readiness-tooltip">
+                        {dunnPendingMessage}
+                      </Tooltip>
+                    }
+                  >
+                    <span
+                      className="text-warning"
+                      role="img"
+                      aria-label={dunnPendingMessage}
+                      tabIndex={0}
+                    >
+                      <i className="ri-information-line" />
+                    </span>
+                  </OverlayTrigger>
+                ) : null}
+              </Form.Label>
               <Form.Control
                 type="date"
                 min={DUNN_LTO_MIN_DATE}
-                max={defaultRange.endDate}
+                max={dunnLatestCompleteDate ?? undefined}
                 value={dunnEndDate}
-                onChange={(event) => setDunnEndDate(event.target.value)}
-                disabled={dunnExportLoading}
+                onChange={(event) =>
+                  handleDunnEndDateChange(event.target.value)
+                }
+                disabled={dunnExportLoading || dunnReadinessBlocked}
               />
+              {dunnReadinessLoading ? (
+                <Form.Text className="text-muted">
+                  Checking data readiness...
+                </Form.Text>
+              ) : dunnReadiness && !dunnReadiness.isComplete ? (
+                <Form.Text className="text-warning">
+                  {dunnPendingMessage}
+                </Form.Text>
+              ) : null}
             </Col>
           </Row>
         </Modal.Body>
@@ -822,7 +947,7 @@ export default function DataExportDashboard() {
           <Button
             variant="primary"
             onClick={() => void handleDunnExport()}
-            disabled={dunnExportLoading}
+            disabled={dunnExportLoading || dunnReadinessBlocked}
           >
             {dunnExportLoading ? (
               <>
