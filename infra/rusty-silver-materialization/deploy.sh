@@ -67,8 +67,8 @@ ENVIRONMENT="$(
         ATHENA_WORKGROUP: "ETL_Workgroup",
         LOOKBACK_DAYS: $lookback,
         FULL_START_DATE: "2024-01-01",
-        SOURCE_CHECKS_VIEW: "gcp_silver.rusty_checks_clean_v5",
-        SOURCE_ITEMS_VIEW: "gcp_silver.rusty_items_clean_v5",
+        SOURCE_CHECKS_VIEW: "gcp_silver.rusty_checks_clean_v6",
+        SOURCE_ITEMS_VIEW: "gcp_silver.rusty_items_clean_v6",
         TARGET_CHECKS_TABLE: "gcp_silver.rusty_checks_materialized_v1",
         TARGET_ITEMS_TABLE: "gcp_silver.rusty_items_materialized_v1",
         TARGET_AGGREGATE_TABLE:
