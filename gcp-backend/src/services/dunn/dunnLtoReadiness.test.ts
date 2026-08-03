@@ -73,6 +73,23 @@ test("marks partial store coverage pending", () => {
   assert.equal(result.latestCompleteDate, "2026-07-27");
 });
 
+test("accepts 75% store coverage and rejects coverage below it", () => {
+  const candidateDate = "2026-08-03";
+  const history = sameWeekdayHistory(candidateDate);
+
+  const atThreshold = evaluateDunnLtoReadiness(
+    [...history, metric(candidateDate, { checkSites: 30, itemSites: 30 })],
+    candidateDate,
+  );
+  const belowThreshold = evaluateDunnLtoReadiness(
+    [...history, metric(candidateDate, { checkSites: 29, itemSites: 29 })],
+    candidateDate,
+  );
+
+  assert.equal(atThreshold.isComplete, true);
+  assert.equal(belowThreshold.isComplete, false);
+});
+
 test("marks partial checks or item volume pending", () => {
   const candidateDate = "2026-08-03";
   const result = evaluateDunnLtoReadiness(
