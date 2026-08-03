@@ -3,6 +3,7 @@ import { runAthenaQuery } from "../athena/athena.service";
 
 const BRAND_KEY = "rusty_taco";
 const START_DATE = "2024-07-01";
+const BUSINESS_TIMEZONE = "America/Los_Angeles";
 const ATHENA_TIMEOUT_MS = 300_000;
 const MATERIALIZED_STORE_DAY_TABLE = athenaTableName(
   process.env.DATA_VALIDATION_ATHENA_STORE_DAY_TABLE ??
@@ -206,6 +207,23 @@ function monthKeys(startDate: string, endDate: string): string[] {
     result.push(cursor.toISOString().slice(0, 7));
   }
   return result;
+}
+
+export function dataValidationEndDate(now = new Date()): string {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: BUSINESS_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const parts = formatter.formatToParts(now);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value ?? 0);
+  const localToday = new Date(
+    Date.UTC(value("year"), value("month") - 1, value("day")),
+  );
+  localToday.setUTCDate(localToday.getUTCDate() - 1);
+  return localToday.toISOString().slice(0, 10);
 }
 
 function dateRange(values: string[]): {
@@ -515,7 +533,7 @@ function buildResponse(
 }
 
 async function loadRustyDataValidation(): Promise<RustyDataValidationResponse> {
-  const endDate = new Date().toISOString().slice(0, 10);
+  const endDate = dataValidationEndDate();
   const [athenaRows, neonRows] = await Promise.all([
     fetchAthenaStoreDays(endDate),
     fetchNeonStoreDays(endDate),
