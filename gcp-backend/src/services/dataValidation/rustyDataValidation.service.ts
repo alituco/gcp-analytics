@@ -92,6 +92,13 @@ export type RustyDataValidationMonth = {
   items: ValidationMetric;
 };
 
+export type RustyDataValidationDay = {
+  businessDate: string;
+  reference: RustyDataValidationMonth["reference"];
+  checks: ValidationMetric;
+  items: ValidationMetric;
+};
+
 export type RustyDataValidationResponse = {
   brandKey: typeof BRAND_KEY;
   generatedAtUtc: string;
@@ -117,6 +124,7 @@ export type RustyDataValidationResponse = {
     checks: ValidationMetric;
     items: ValidationMetric;
   };
+  days: RustyDataValidationDay[];
   months: RustyDataValidationMonth[];
 };
 
@@ -409,7 +417,54 @@ function addComparableMetric(
   if (withinOnePct) metric.withinOnePctSalesStoreDays += 1;
 }
 
-function buildResponse(
+function addReferenceComparison(
+  period: MonthBuilder,
+  reference: NeonStoreDay,
+  historical: AthenaStoreDay | undefined,
+) {
+  const positiveReference =
+    reference.salesCents !== 0 || reference.transactions !== 0;
+  period.reference.storeDays += 1;
+  period.reference.positiveStoreDays += positiveReference ? 1 : 0;
+  period.reference.netSalesCents += reference.salesCents;
+  period.reference.transactions += reference.transactions;
+  period.reference.sources.add(reference.source);
+
+  if (!historical) return;
+  const excluded = historical.excludedGiftCardCents;
+  addComparableMetric(period.checks, {
+    covered: historical.checkCount > 0,
+    positiveReference,
+    originalSalesCents: historical.checkSalesCents,
+    adjustedSalesCents: historical.checkSalesCents - excluded,
+    referenceSalesCents: reference.salesCents,
+  });
+  addComparableMetric(period.items, {
+    covered: historical.itemRows > 0,
+    positiveReference,
+    originalSalesCents: historical.itemSalesCents,
+    adjustedSalesCents: historical.itemSalesCents - excluded,
+    referenceSalesCents: reference.salesCents,
+  });
+}
+
+function periodOutput(period: MonthBuilder) {
+  const available = period.reference.storeDays > 0;
+  return {
+    reference: {
+      available,
+      storeDays: period.reference.storeDays,
+      positiveStoreDays: period.reference.positiveStoreDays,
+      netSalesCents: available ? period.reference.netSalesCents : null,
+      transactions: available ? period.reference.transactions : null,
+      sources: [...period.reference.sources].sort(),
+    },
+    checks: toValidationMetric(period.checks, period.reference),
+    items: toValidationMetric(period.items, period.reference),
+  };
+}
+
+export function buildResponse(
   athenaRows: AthenaStoreDay[],
   neonRows: NeonStoreDay[],
   endDate: string,
@@ -417,62 +472,45 @@ function buildResponse(
   const months = new Map(
     monthKeys(START_DATE, endDate).map((month) => [month, emptyMonth(month)]),
   );
+  const recentDates = [...new Set(neonRows.map((row) => row.businessDate))]
+    .filter((date) => date <= endDate)
+    .sort()
+    .reverse()
+    .slice(0, 5);
+  const days = new Map(
+    recentDates.map((businessDate) => [businessDate, emptyMonth(businessDate)]),
+  );
   const athenaByStoreDay = new Map<string, AthenaStoreDay>();
 
   for (const row of athenaRows) {
     athenaByStoreDay.set(storeDayKey(row.storeId, row.businessDate), row);
     const month = months.get(row.businessDate.slice(0, 7));
     if (month) addHistoricalTotals(month, row);
+    const day = days.get(row.businessDate);
+    if (day) addHistoricalTotals(day, row);
   }
 
   for (const reference of neonRows) {
     const month = months.get(reference.businessDate.slice(0, 7));
     if (!month) continue;
-    const positiveReference =
-      reference.salesCents !== 0 || reference.transactions !== 0;
-    month.reference.storeDays += 1;
-    month.reference.positiveStoreDays += positiveReference ? 1 : 0;
-    month.reference.netSalesCents += reference.salesCents;
-    month.reference.transactions += reference.transactions;
-    month.reference.sources.add(reference.source);
-
     const historical = athenaByStoreDay.get(
       storeDayKey(reference.storeId, reference.businessDate),
     );
-    if (!historical) continue;
-    const excluded = historical.excludedGiftCardCents;
-    addComparableMetric(month.checks, {
-      covered: historical.checkCount > 0,
-      positiveReference,
-      originalSalesCents: historical.checkSalesCents,
-      adjustedSalesCents: historical.checkSalesCents - excluded,
-      referenceSalesCents: reference.salesCents,
-    });
-    addComparableMetric(month.items, {
-      covered: historical.itemRows > 0,
-      positiveReference,
-      originalSalesCents: historical.itemSalesCents,
-      adjustedSalesCents: historical.itemSalesCents - excluded,
-      referenceSalesCents: reference.salesCents,
-    });
+    addReferenceComparison(month, reference, historical);
+    const day = days.get(reference.businessDate);
+    if (day) addReferenceComparison(day, reference, historical);
   }
 
   const outputMonths = [...months.values()].map((month) => {
-    const available = month.reference.storeDays > 0;
     return {
       month: month.month,
-      reference: {
-        available,
-        storeDays: month.reference.storeDays,
-        positiveStoreDays: month.reference.positiveStoreDays,
-        netSalesCents: available ? month.reference.netSalesCents : null,
-        transactions: available ? month.reference.transactions : null,
-        sources: [...month.reference.sources].sort(),
-      },
-      checks: toValidationMetric(month.checks, month.reference),
-      items: toValidationMetric(month.items, month.reference),
+      ...periodOutput(month),
     };
   });
+  const outputDays = recentDates.map((businessDate) => ({
+    businessDate,
+    ...periodOutput(days.get(businessDate) ?? emptyMonth(businessDate)),
+  }));
 
   const summaryBuilder = emptyMonth("all");
   for (const month of months.values()) {
@@ -524,6 +562,7 @@ function buildResponse(
       ),
       items: toValidationMetric(summaryBuilder.items, summaryBuilder.reference),
     },
+    days: outputDays,
     months: outputMonths,
   };
 }

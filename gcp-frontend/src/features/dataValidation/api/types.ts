@@ -31,6 +31,13 @@ export type DataValidationMonth = {
   items: ValidationMetric;
 };
 
+export type DataValidationDay = {
+  businessDate: string;
+  reference: DataValidationMonth["reference"];
+  checks: ValidationMetric;
+  items: ValidationMetric;
+};
+
 export type RustyDataValidationResponse = {
   brandKey: "rusty_taco";
   generatedAtUtc: string;
@@ -56,5 +63,6 @@ export type RustyDataValidationResponse = {
     checks: ValidationMetric;
     items: ValidationMetric;
   };
+  days: DataValidationDay[];
   months: DataValidationMonth[];
 };

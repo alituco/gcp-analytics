@@ -11,6 +11,7 @@ import {
   Button,
   ButtonGroup,
   Card,
+  Collapse,
   Spinner,
   Table,
 } from "react-bootstrap";
@@ -19,6 +20,7 @@ import Seo from "@/shared/layouts-components/seo/seo";
 
 import { getRustyDataValidation } from "../api/dataValidationApi";
 import type {
+  DataValidationDay,
   DataValidationMonth,
   RustyDataValidationResponse,
   ValidationMetric,
@@ -88,10 +90,10 @@ function differenceVariant(
 }
 
 function metricFor(
-  month: DataValidationMonth,
+  period: Pick<DataValidationMonth | DataValidationDay, "checks" | "items">,
   mode: ViewMode,
 ): ValidationMetric {
-  return mode === "checks" ? month.checks : month.items;
+  return mode === "checks" ? period.checks : period.items;
 }
 
 function SummaryCard({
@@ -120,6 +122,9 @@ export default function DataValidationDashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showOverview, setShowOverview] = useState(false);
+  const [showTechnicalColumns, setShowTechnicalColumns] = useState(false);
+  const [showSources, setShowSources] = useState(false);
 
   const load = useCallback(async (refresh = false) => {
     try {
@@ -146,6 +151,7 @@ export default function DataValidationDashboard() {
     () => [...(report?.months ?? [])].reverse(),
     [report?.months],
   );
+  const recentDays = report?.days ?? [];
   const summaryMetric = report?.summary[mode] ?? null;
   const rowLabel = mode === "checks" ? "Checks" : "Item lines";
 
@@ -165,7 +171,7 @@ export default function DataValidationDashboard() {
             Daily report vs AnyConnector and historical POS data
           </div>
         </div>
-        <div className="d-flex align-items-center gap-2">
+        <div className="d-flex align-items-center gap-2 flex-wrap">
           <ButtonGroup aria-label="Validation dataset">
             <Button
               variant={mode === "checks" ? "primary" : "outline-secondary"}
@@ -180,6 +186,26 @@ export default function DataValidationDashboard() {
               Items
             </Button>
           </ButtonGroup>
+          <Button
+            variant={showOverview ? "secondary" : "outline-secondary"}
+            aria-expanded={showOverview}
+            aria-controls="validation-overview"
+            onClick={() => setShowOverview((value) => !value)}
+          >
+            <i className="ri-bar-chart-box-line me-1" aria-hidden="true" />
+            Overview
+          </Button>
+          <Button
+            variant={showSources ? "secondary" : "outline-secondary"}
+            className="btn-icon"
+            title="Data sources and calculation rules"
+            aria-label="Data sources and calculation rules"
+            aria-expanded={showSources}
+            aria-controls="validation-sources"
+            onClick={() => setShowSources((value) => !value)}
+          >
+            <i className="ri-information-line" aria-hidden="true" />
+          </Button>
           <Button
             variant="outline-secondary"
             className="btn-icon"
@@ -206,128 +232,93 @@ export default function DataValidationDashboard() {
         </div>
       ) : report && summaryMetric ? (
         <>
-          <div className={styles.summaryGrid}>
-            <SummaryCard
-              label="Daily Report Sales"
-              value={formatMoney(report.summary.referenceSalesCents)}
-              meta={`${formatDate(report.range.referenceFirstDate)} - ${formatDate(
-                report.range.referenceLastDate,
-              )}`}
-            />
-            <SummaryCard
-              label={`Adjusted ${mode === "checks" ? "Check" : "Item"} Sales`}
-              value={formatMoney(summaryMetric.adjustedSalesCents)}
-              meta={`Original ${formatMoney(summaryMetric.originalSalesCents)}`}
-            />
-            <SummaryCard
-              label="Difference"
-              value={formatMoney(summaryMetric.differenceCents)}
-              meta={formatPercent(summaryMetric.differencePct, 3)}
-            />
-            <SummaryCard
-              label="Accuracy"
-              value={formatPercent(summaryMetric.accuracyPct, 3)}
-              meta={`${formatPercent(
-                summaryMetric.withinOnePctSalesStoreDayPct,
-                1,
-              )} of store-days within 1%`}
-            />
-          </div>
-
-          <div className={styles.sourceStrip}>
-            <div className={styles.sourceItem}>
-              Daily report
-              <strong>{report.definitions.reference}</strong>
+          <Collapse in={showSources}>
+            <div id="validation-sources" className={styles.sourceStrip}>
+              <div className={styles.sourceItem}>
+                Daily report
+                <strong>{report.definitions.reference}</strong>
+              </div>
+              <div className={styles.sourceItem}>
+                Materialized facts
+                <strong>
+                  {mode === "checks"
+                    ? report.definitions.historicalChecks
+                    : report.definitions.historicalItems}
+                </strong>
+              </div>
+              <div className={styles.sourceItem}>
+                Historical range
+                <strong>
+                  {formatDate(report.range.historicalFirstDate)} -{" "}
+                  {formatDate(report.range.historicalLastDate)}
+                </strong>
+              </div>
+              <div className={styles.sourceItem}>
+                Adjustment
+                <strong>
+                  Gift card loads excluded; dispatch tips retained
+                </strong>
+              </div>
+              <div className={`${styles.sourceItem} ms-lg-auto`}>
+                Materialized
+                <strong>
+                  {report.materializedAtUtc
+                    ? formatTimestamp(report.materializedAtUtc)
+                    : "-"}
+                </strong>
+              </div>
             </div>
-            <div className={styles.sourceItem}>
-              Materialized facts
-              <strong>
-                {mode === "checks"
-                  ? report.definitions.historicalChecks
-                  : report.definitions.historicalItems}
-              </strong>
-            </div>
-            <div className={styles.sourceItem}>
-              Historical range
-              <strong>
-                {formatDate(report.range.historicalFirstDate)} -{" "}
-                {formatDate(report.range.historicalLastDate)}
-              </strong>
-            </div>
-            <div className={styles.sourceItem}>
-              Adjustment
-              <strong>Gift card loads excluded; dispatch tips retained</strong>
-            </div>
-            <div className={`${styles.sourceItem} ms-lg-auto`}>
-              Materialized
-              <strong>
-                {report.materializedAtUtc
-                  ? formatTimestamp(report.materializedAtUtc)
-                  : "-"}
-              </strong>
-            </div>
-          </div>
+          </Collapse>
 
           <Card className="custom-card">
             <Card.Header className="d-flex align-items-center justify-content-between gap-2">
-              <Card.Title className="mb-0">
-                Monthly {mode === "checks" ? "Check Summary" : "Item"}{" "}
-                Validation
-              </Card.Title>
+              <div>
+                <Card.Title className="mb-1">Latest Business Days</Card.Title>
+                <span className="text-muted fs-12">
+                  Daily report compared with adjusted{" "}
+                  {mode === "checks" ? "check summaries" : "item sales"}
+                </span>
+              </div>
               <Badge bg="light" text="dark">
-                {formatMonth(report.months[0]?.month ?? "")} -{" "}
-                {formatMonth(report.months.at(-1)?.month ?? "")}
+                Through {formatDate(report.range.endDate)}
               </Badge>
             </Card.Header>
             <Card.Body className="p-0">
-              <div className={styles.tableWrap}>
-                <Table hover className={`mb-0 ${styles.table}`}>
+              <div className={styles.recentTableWrap}>
+                <Table hover className={`mb-0 ${styles.recentTable}`}>
                   <thead>
                     <tr>
-                      <th>Month</th>
+                      <th>Business Date</th>
                       <th className="text-end">Daily Report</th>
                       <th className="text-end">Adjusted Historical</th>
                       <th className="text-end">Difference</th>
                       <th className="text-end">Accuracy</th>
                       <th className="text-end">Coverage</th>
-                      <th className="text-end">Original Historical</th>
                       <th className="text-end">{rowLabel}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {months.map((month) => {
-                      const metric = metricFor(month, mode);
-                      const adjustedSales = month.reference.available
-                        ? metric.adjustedSalesCents
-                        : metric.historicalAdjustedSalesCents;
-                      const originalSales = month.reference.available
-                        ? metric.originalSalesCents
-                        : metric.historicalOriginalSalesCents;
+                    {recentDays.map((day) => {
+                      const metric = metricFor(day, mode);
                       return (
-                        <tr key={month.month}>
+                        <tr key={day.businessDate}>
                           <td className={styles.monthCell}>
-                            {formatMonth(month.month)}
+                            {formatDate(day.businessDate)}
                             <span className={styles.subValue}>
-                              {month.reference.sources.join(", ") ||
-                                "Historical only"}
+                              {day.reference.sources.join(", ") || "No source"}
                             </span>
                           </td>
                           <td className={styles.numberCell}>
-                            {formatMoney(month.reference.netSalesCents)}
+                            {formatMoney(day.reference.netSalesCents)}
                             <span className={styles.subValue}>
-                              {formatInteger(month.reference.transactions)} tx
+                              {formatInteger(day.reference.transactions)} tx
                             </span>
                           </td>
                           <td className={styles.numberCell}>
-                            {formatMoney(adjustedSales)}
+                            {formatMoney(metric.adjustedSalesCents)}
                             <span className={styles.subValue}>
-                              {month.reference.available
-                                ? `${formatInteger(
-                                    metric.comparableStoreDays,
-                                  )} matched days`
-                                : `${formatInteger(
-                                    metric.historicalStoreDays,
-                                  )} source days`}
+                              {formatInteger(metric.comparableStoreDays)}{" "}
+                              matched stores
                             </span>
                           </td>
                           <td className={styles.numberCell}>
@@ -340,26 +331,12 @@ export default function DataValidationDashboard() {
                           </td>
                           <td className={styles.numberCell}>
                             {formatPercent(metric.accuracyPct, 3)}
-                            <span className={styles.subValue}>
-                              {formatPercent(
-                                metric.withinOnePctSalesStoreDayPct,
-                                1,
-                              )}{" "}
-                              within 1%
-                            </span>
                           </td>
                           <td className={styles.numberCell}>
                             {formatPercent(metric.coveragePct, 1)}
                             <span className={styles.subValue}>
                               {formatInteger(metric.coveredPositiveStoreDays)} /{" "}
-                              {formatInteger(month.reference.positiveStoreDays)}
-                            </span>
-                          </td>
-                          <td className={styles.numberCell}>
-                            {formatMoney(originalSales)}
-                            <span className={styles.subValue}>
-                              {formatInteger(metric.historicalStoreDays)} source
-                              days
+                              {formatInteger(day.reference.positiveStoreDays)}
                             </span>
                           </td>
                           <td className={styles.numberCell}>
@@ -368,11 +345,186 @@ export default function DataValidationDashboard() {
                         </tr>
                       );
                     })}
+                    {recentDays.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className={styles.noRows}>
+                          No completed business days are available.
+                        </td>
+                      </tr>
+                    ) : null}
                   </tbody>
                 </Table>
               </div>
             </Card.Body>
           </Card>
+
+          <Collapse in={showOverview}>
+            <div id="validation-overview" className={styles.overviewSection}>
+              <div className={styles.summaryGrid}>
+                <SummaryCard
+                  label="Daily Report Sales"
+                  value={formatMoney(report.summary.referenceSalesCents)}
+                  meta={`${formatDate(report.range.referenceFirstDate)} - ${formatDate(
+                    report.range.referenceLastDate,
+                  )}`}
+                />
+                <SummaryCard
+                  label={`Adjusted ${mode === "checks" ? "Check" : "Item"} Sales`}
+                  value={formatMoney(summaryMetric.adjustedSalesCents)}
+                  meta={`Original ${formatMoney(summaryMetric.originalSalesCents)}`}
+                />
+                <SummaryCard
+                  label="Difference"
+                  value={formatMoney(summaryMetric.differenceCents)}
+                  meta={formatPercent(summaryMetric.differencePct, 3)}
+                />
+                <SummaryCard
+                  label="Accuracy"
+                  value={formatPercent(summaryMetric.accuracyPct, 3)}
+                  meta={`${formatPercent(
+                    summaryMetric.withinOnePctSalesStoreDayPct,
+                    1,
+                  )} of store-days within 1%`}
+                />
+              </div>
+
+              <Card className="custom-card mb-0">
+                <Card.Header className="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                  <div>
+                    <Card.Title className="mb-1">
+                      Monthly {mode === "checks" ? "Check" : "Item"} Validation
+                    </Card.Title>
+                    <span className="text-muted fs-12">
+                      {formatMonth(report.months[0]?.month ?? "")} -{" "}
+                      {formatMonth(report.months.at(-1)?.month ?? "")}
+                    </span>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={
+                      showTechnicalColumns ? "secondary" : "outline-secondary"
+                    }
+                    aria-pressed={showTechnicalColumns}
+                    onClick={() => setShowTechnicalColumns((value) => !value)}
+                  >
+                    <i className="ri-settings-3-line me-1" aria-hidden="true" />
+                    Technical columns
+                  </Button>
+                </Card.Header>
+                <Card.Body className="p-0">
+                  <div className={styles.tableWrap}>
+                    <Table hover className={`mb-0 ${styles.table}`}>
+                      <thead>
+                        <tr>
+                          <th>Month</th>
+                          <th className="text-end">Daily Report</th>
+                          <th className="text-end">Adjusted Historical</th>
+                          <th className="text-end">Difference</th>
+                          <th className="text-end">Accuracy</th>
+                          <th className="text-end">Coverage</th>
+                          {showTechnicalColumns ? (
+                            <>
+                              <th className="text-end">Original Historical</th>
+                              <th className="text-end">{rowLabel}</th>
+                            </>
+                          ) : null}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {months.map((month) => {
+                          const metric = metricFor(month, mode);
+                          const adjustedSales = month.reference.available
+                            ? metric.adjustedSalesCents
+                            : metric.historicalAdjustedSalesCents;
+                          const originalSales = month.reference.available
+                            ? metric.originalSalesCents
+                            : metric.historicalOriginalSalesCents;
+                          return (
+                            <tr key={month.month}>
+                              <td className={styles.monthCell}>
+                                {formatMonth(month.month)}
+                                <span className={styles.subValue}>
+                                  {month.reference.sources.join(", ") ||
+                                    "Historical only"}
+                                </span>
+                              </td>
+                              <td className={styles.numberCell}>
+                                {formatMoney(month.reference.netSalesCents)}
+                                <span className={styles.subValue}>
+                                  {formatInteger(month.reference.transactions)}{" "}
+                                  tx
+                                </span>
+                              </td>
+                              <td className={styles.numberCell}>
+                                {formatMoney(adjustedSales)}
+                                <span className={styles.subValue}>
+                                  {month.reference.available
+                                    ? `${formatInteger(
+                                        metric.comparableStoreDays,
+                                      )} matched days`
+                                    : `${formatInteger(
+                                        metric.historicalStoreDays,
+                                      )} source days`}
+                                </span>
+                              </td>
+                              <td className={styles.numberCell}>
+                                <Badge
+                                  bg={differenceVariant(metric.differencePct)}
+                                >
+                                  {formatMoney(metric.differenceCents)}
+                                </Badge>
+                                <span className={styles.subValue}>
+                                  {formatPercent(metric.differencePct, 3)}
+                                </span>
+                              </td>
+                              <td className={styles.numberCell}>
+                                {formatPercent(metric.accuracyPct, 3)}
+                                <span className={styles.subValue}>
+                                  {formatPercent(
+                                    metric.withinOnePctSalesStoreDayPct,
+                                    1,
+                                  )}{" "}
+                                  within 1%
+                                </span>
+                              </td>
+                              <td className={styles.numberCell}>
+                                {formatPercent(metric.coveragePct, 1)}
+                                <span className={styles.subValue}>
+                                  {formatInteger(
+                                    metric.coveredPositiveStoreDays,
+                                  )}{" "}
+                                  /{" "}
+                                  {formatInteger(
+                                    month.reference.positiveStoreDays,
+                                  )}
+                                </span>
+                              </td>
+                              {showTechnicalColumns ? (
+                                <>
+                                  <td className={styles.numberCell}>
+                                    {formatMoney(originalSales)}
+                                    <span className={styles.subValue}>
+                                      {formatInteger(
+                                        metric.historicalStoreDays,
+                                      )}{" "}
+                                      source days
+                                    </span>
+                                  </td>
+                                  <td className={styles.numberCell}>
+                                    {formatInteger(metric.historicalRows)}
+                                  </td>
+                                </>
+                              ) : null}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </Table>
+                  </div>
+                </Card.Body>
+              </Card>
+            </div>
+          </Collapse>
         </>
       ) : null}
     </Fragment>

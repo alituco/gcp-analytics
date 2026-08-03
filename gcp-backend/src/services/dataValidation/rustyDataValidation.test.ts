@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dataValidationEndDate } from "./rustyDataValidation.service";
+import {
+  buildResponse,
+  dataValidationEndDate,
+} from "./rustyDataValidation.service";
 
 test("uses the prior Los Angeles business date", () => {
   assert.equal(
@@ -22,4 +25,44 @@ test("handles month and year boundaries", () => {
     dataValidationEndDate(new Date("2026-01-01T20:00:00Z")),
     "2025-12-31",
   );
+});
+
+test("returns the five newest business days with adjusted daily metrics", () => {
+  const dates = [
+    "2026-07-29",
+    "2026-07-30",
+    "2026-07-31",
+    "2026-08-01",
+    "2026-08-02",
+    "2026-08-03",
+  ];
+  const neonRows = dates.map((businessDate, index) => ({
+    storeId: "0001",
+    businessDate,
+    transactions: 10 + index,
+    salesCents: 10_000 + index,
+    source: "plum_pos",
+  }));
+  const athenaRows = dates.map((businessDate, index) => ({
+    storeId: "0001",
+    businessDate,
+    checkCount: 10 + index,
+    checkSalesCents: 10_500 + index,
+    itemRows: 20 + index,
+    itemCheckCount: 10 + index,
+    itemSalesCents: 10_600 + index,
+    excludedGiftCardCents: 500,
+    materializedAt: "2026-08-04 13:00:00.000",
+  }));
+
+  const report = buildResponse(athenaRows, neonRows, "2026-08-03");
+
+  assert.deepEqual(
+    report.days.map((day) => day.businessDate),
+    ["2026-08-03", "2026-08-02", "2026-08-01", "2026-07-31", "2026-07-30"],
+  );
+  assert.equal(report.days[0].checks.adjustedSalesCents, 10_005);
+  assert.equal(report.days[0].checks.differenceCents, 0);
+  assert.equal(report.days[0].items.adjustedSalesCents, 10_105);
+  assert.equal(report.days[0].reference.transactions, 15);
 });
