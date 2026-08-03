@@ -1,0 +1,46 @@
+import type { Request, Response } from "express";
+
+import {
+  requireCapability,
+  requireRequestAuthContext,
+} from "../services/auth/authorization.service";
+import { getRustyDataValidation } from "../services/dataValidation/rustyDataValidation.service";
+
+function isMaterializationNotReady(error: unknown): boolean {
+  const detail = error instanceof Error ? error.message : String(error);
+  return /rusty_validation_store_day_v1|table[_ ]not[_ ]found|does not exist/i.test(
+    detail,
+  );
+}
+
+export async function getRustyDataValidationReport(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return;
+
+  const capability = requireCapability(authz, "data_validation.admin");
+  if (!capability.ok) {
+    return res.status(capability.status).json({
+      error: capability.error,
+      detail: capability.detail,
+    });
+  }
+
+  try {
+    const refresh = String(req.query.refresh ?? "").toLowerCase() === "true";
+    const report = await getRustyDataValidation({ refresh });
+    return res.json(report);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("[data-validation] Rusty report failed", error);
+    const materializationNotReady = isMaterializationNotReady(error);
+    return res.status(materializationNotReady ? 503 : 500).json({
+      error: materializationNotReady
+        ? "data_validation_materialization_not_ready"
+        : "data_validation_failed",
+      detail,
+    });
+  }
+}

@@ -1,0 +1,582 @@
+"""Athena SQL generation for Rusty Taco Silver materialization."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import date
+
+QUALIFIED_NAME_RE = re.compile(r"^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$")
+S3_LOCATION_RE = re.compile(r"^s3://[a-z0-9][a-z0-9.-]*/[A-Za-z0-9!_.*'()/=-]+/$")
+
+# raw_json intentionally stays in Raw and the logical source views. The
+# materialized tables retain stable S3/record keys for lineage without
+# duplicating the largest unstructured column into Silver.
+CHECK_COLUMNS = (
+    "brand_key",
+    "store_id",
+    "business_date",
+    "check_key",
+    "source_system",
+    "source_dataset",
+    "ingestion_mode",
+    "source_check_id",
+    "check_num",
+    "order_num",
+    "opened_at",
+    "closed_at",
+    "order_type",
+    "revenue_center_id",
+    "revenue_center_name",
+    "employee_id",
+    "employee_name",
+    "check_status",
+    "is_refund",
+    "is_void",
+    "is_deleted",
+    "guest_count",
+    "item_count",
+    "net_sales_cents",
+    "gross_sales_cents",
+    "taxes_cents",
+    "tips_cents",
+    "discounts_cents",
+    "service_charges_cents",
+    "total_cents",
+    "source_record_updated_at",
+    "ingested_at",
+    "source_s3_uri",
+    "source_record_key",
+    "selected_source_priority",
+    "source_quality",
+    "source_needs_review",
+    "selection_reason",
+    "registry_store_pk",
+    "store_display_name",
+    "registry_snapshot_date",
+    "silver_quality_status",
+)
+
+ITEM_COLUMNS = (
+    "brand_key",
+    "store_id",
+    "business_date",
+    "check_key",
+    "source_system",
+    "source_dataset",
+    "ingestion_mode",
+    "source_check_id",
+    "item_key",
+    "source_item_id",
+    "item_sequence",
+    "item_array",
+    "item_id",
+    "pos_id",
+    "item_name",
+    "quantity",
+    "price_cents",
+    "amount_cents",
+    "item_discount_cents",
+    "ticket_discount_cents",
+    "is_deleted",
+    "is_edited",
+    "item_created_at",
+    "source_record_updated_at",
+    "ingested_at",
+    "source_s3_uri",
+    "source_record_key",
+    "selected_source_priority",
+    "source_quality",
+    "source_needs_review",
+    "selection_reason",
+    "registry_store_pk",
+    "store_display_name",
+    "registry_snapshot_date",
+    "silver_quality_status",
+)
+
+AGGREGATE_COLUMNS = (
+    "brand_key",
+    "store_id",
+    "business_date",
+    "check_count",
+    "check_sales_cents",
+    "item_rows",
+    "item_check_count",
+    "item_sales_cents",
+    "excluded_gift_card_cents",
+    "excluded_dispatch_tip_cents",
+    "source_checks_materialized_at",
+    "source_items_materialized_at",
+    "materialized_at",
+)
+
+
+@dataclass(frozen=True)
+class MaterializationConfig:
+    source_checks_view: str
+    source_items_view: str
+    target_checks_table: str
+    target_items_table: str
+    target_aggregate_table: str
+    checks_location: str
+    items_location: str
+    aggregate_location: str
+
+    def validated(self) -> "MaterializationConfig":
+        for value in (
+            self.source_checks_view,
+            self.source_items_view,
+            self.target_checks_table,
+            self.target_items_table,
+            self.target_aggregate_table,
+        ):
+            qualified_name(value)
+        for value in (
+            self.checks_location,
+            self.items_location,
+            self.aggregate_location,
+        ):
+            s3_location(value)
+        return self
+
+
+def qualified_name(value: str) -> str:
+    normalized = str(value).strip().lower()
+    if not QUALIFIED_NAME_RE.fullmatch(normalized):
+        raise ValueError(f"Invalid qualified Athena name: {value!r}")
+    return normalized
+
+
+def s3_location(value: str) -> str:
+    normalized = str(value).strip()
+    if not S3_LOCATION_RE.fullmatch(normalized):
+        raise ValueError(f"Invalid S3 table location: {value!r}")
+    return normalized
+
+
+def date_text(value: str) -> str:
+    return date.fromisoformat(str(value).strip()).isoformat()
+
+
+def _date_predicate(start_date: str, end_date: str, alias: str = "") -> str:
+    start = date_text(start_date)
+    end = date_text(end_date)
+    if start > end:
+        raise ValueError("start_date must be on or before end_date")
+    column = f"{alias}.business_date" if alias else "business_date"
+    return f"{column} BETWEEN DATE '{start}' AND DATE '{end}'"
+
+
+def _select_columns(columns: tuple[str, ...], alias: str = "") -> str:
+    prefix = f"{alias}." if alias else ""
+    return ",\n  ".join(f"{prefix}{column}" for column in columns)
+
+
+def _ctas_sql(
+    source: str,
+    target: str,
+    location: str,
+    columns: tuple[str, ...],
+    start_date: str,
+    end_date: str,
+) -> str:
+    source = qualified_name(source)
+    target = qualified_name(target)
+    location = s3_location(location)
+    predicate = _date_predicate(start_date, end_date)
+    selected = _select_columns(columns)
+    return f"""
+CREATE TABLE {target}
+WITH (
+  table_type = 'ICEBERG',
+  location = '{location}',
+  is_external = false,
+  format = 'PARQUET',
+  write_compression = 'ZSTD',
+  partitioning = ARRAY['month(business_date)']
+) AS
+SELECT
+  {selected},
+  CAST(current_timestamp AS timestamp(3)) AS materialized_at
+FROM {source}
+WHERE {predicate}
+""".strip()
+
+
+def checks_bootstrap_sql(
+    config: MaterializationConfig, start_date: str, end_date: str
+) -> str:
+    config.validated()
+    return _ctas_sql(
+        config.source_checks_view,
+        config.target_checks_table,
+        config.checks_location,
+        CHECK_COLUMNS,
+        start_date,
+        end_date,
+    )
+
+
+def items_bootstrap_sql(
+    config: MaterializationConfig, start_date: str, end_date: str
+) -> str:
+    config.validated()
+    return _ctas_sql(
+        config.source_items_view,
+        config.target_items_table,
+        config.items_location,
+        ITEM_COLUMNS,
+        start_date,
+        end_date,
+    )
+
+
+def _merge_sql(
+    source: str,
+    target: str,
+    columns: tuple[str, ...],
+    key_columns: tuple[str, ...],
+    start_date: str,
+    end_date: str,
+) -> str:
+    source = qualified_name(source)
+    target = qualified_name(target)
+    predicate = _date_predicate(start_date, end_date)
+    all_columns = (*columns, "materialized_at")
+    selected = _select_columns(columns)
+    match = " AND ".join(f"target.{key} = source.{key}" for key in key_columns)
+    update_columns = tuple(
+        column for column in all_columns if column not in key_columns
+    )
+    updates = ",\n  ".join(
+        f"{column} = source.{column}" for column in update_columns
+    )
+    insert_columns = ", ".join(all_columns)
+    insert_values = ", ".join(f"source.{column}" for column in all_columns)
+    return f"""
+MERGE INTO {target} AS target
+USING (
+  SELECT
+    {selected},
+    CAST(current_timestamp AS timestamp(3)) AS materialized_at
+  FROM {source}
+  WHERE {predicate}
+) AS source
+ON {match}
+WHEN MATCHED THEN UPDATE SET
+  {updates}
+WHEN NOT MATCHED THEN INSERT ({insert_columns})
+VALUES ({insert_values})
+""".strip()
+
+
+def checks_merge_sql(
+    config: MaterializationConfig, start_date: str, end_date: str
+) -> str:
+    config.validated()
+    return _merge_sql(
+        config.source_checks_view,
+        config.target_checks_table,
+        CHECK_COLUMNS,
+        ("brand_key", "store_id", "business_date", "check_key"),
+        start_date,
+        end_date,
+    )
+
+
+def items_merge_sql(
+    config: MaterializationConfig, start_date: str, end_date: str
+) -> str:
+    config.validated()
+    return _merge_sql(
+        config.source_items_view,
+        config.target_items_table,
+        ITEM_COLUMNS,
+        ("brand_key", "store_id", "business_date", "item_key"),
+        start_date,
+        end_date,
+    )
+
+
+def _aggregate_source_sql(
+    config: MaterializationConfig, start_date: str, end_date: str
+) -> str:
+    config.validated()
+    checks = qualified_name(config.target_checks_table)
+    items = qualified_name(config.target_items_table)
+    checks_predicate = _date_predicate(start_date, end_date)
+    items_predicate = _date_predicate(start_date, end_date)
+    return f"""
+WITH check_days AS (
+  SELECT
+    brand_key,
+    store_id,
+    business_date,
+    count(*) AS check_count,
+    sum(net_sales_cents) AS check_sales_cents,
+    max(materialized_at) AS source_checks_materialized_at
+  FROM {checks}
+  WHERE {checks_predicate}
+  GROUP BY 1, 2, 3
+),
+item_days AS (
+  SELECT
+    brand_key,
+    store_id,
+    business_date,
+    count(*) AS item_rows,
+    count(DISTINCT check_key) AS item_check_count,
+    sum(
+      CASE
+        WHEN item_array IN ('sale', 'modifier')
+          THEN amount_cents
+            - COALESCE(item_discount_cents, 0)
+            - COALESCE(ticket_discount_cents, 0)
+        ELSE 0
+      END
+    ) AS item_sales_cents,
+    sum(
+      CASE
+        WHEN item_array IN ('sale', 'modifier')
+         AND pos_id IN ('2569', '2571')
+          THEN amount_cents
+            - COALESCE(item_discount_cents, 0)
+            - COALESCE(ticket_discount_cents, 0)
+        ELSE 0
+      END
+    ) AS excluded_gift_card_cents,
+    sum(
+      CASE
+        WHEN item_array IN ('sale', 'modifier')
+         AND pos_id IN ('2247', '9999993')
+          THEN amount_cents
+            - COALESCE(item_discount_cents, 0)
+            - COALESCE(ticket_discount_cents, 0)
+        ELSE 0
+      END
+    ) AS excluded_dispatch_tip_cents,
+    max(materialized_at) AS source_items_materialized_at
+  FROM {items}
+  WHERE {items_predicate}
+  GROUP BY 1, 2, 3
+)
+SELECT
+  COALESCE(checks.brand_key, items.brand_key) AS brand_key,
+  COALESCE(checks.store_id, items.store_id) AS store_id,
+  COALESCE(checks.business_date, items.business_date) AS business_date,
+  COALESCE(checks.check_count, 0) AS check_count,
+  COALESCE(checks.check_sales_cents, 0) AS check_sales_cents,
+  COALESCE(items.item_rows, 0) AS item_rows,
+  COALESCE(items.item_check_count, 0) AS item_check_count,
+  COALESCE(items.item_sales_cents, 0) AS item_sales_cents,
+  COALESCE(items.excluded_gift_card_cents, 0)
+    AS excluded_gift_card_cents,
+  COALESCE(items.excluded_dispatch_tip_cents, 0)
+    AS excluded_dispatch_tip_cents,
+  checks.source_checks_materialized_at,
+  items.source_items_materialized_at,
+  CAST(current_timestamp AS timestamp(3)) AS materialized_at
+FROM check_days AS checks
+FULL OUTER JOIN item_days AS items
+  ON items.brand_key = checks.brand_key
+ AND items.store_id = checks.store_id
+ AND items.business_date = checks.business_date
+""".strip()
+
+
+def aggregate_bootstrap_sql(
+    config: MaterializationConfig, start_date: str, end_date: str
+) -> str:
+    config.validated()
+    target = qualified_name(config.target_aggregate_table)
+    location = s3_location(config.aggregate_location)
+    source = _aggregate_source_sql(config, start_date, end_date)
+    return f"""
+CREATE TABLE {target}
+WITH (
+  table_type = 'ICEBERG',
+  location = '{location}',
+  is_external = false,
+  format = 'PARQUET',
+  write_compression = 'ZSTD',
+  partitioning = ARRAY['month(business_date)']
+) AS
+{source}
+""".strip()
+
+
+def aggregate_merge_sql(
+    config: MaterializationConfig, start_date: str, end_date: str
+) -> str:
+    config.validated()
+    target = qualified_name(config.target_aggregate_table)
+    source = _aggregate_source_sql(config, start_date, end_date)
+    match = " AND ".join(
+        f"target.{key} = source.{key}"
+        for key in ("brand_key", "store_id", "business_date")
+    )
+    key_columns = {"brand_key", "store_id", "business_date"}
+    updates = ",\n  ".join(
+        f"{column} = source.{column}"
+        for column in AGGREGATE_COLUMNS
+        if column not in key_columns
+    )
+    insert_columns = ", ".join(AGGREGATE_COLUMNS)
+    insert_values = ", ".join(
+        f"source.{column}" for column in AGGREGATE_COLUMNS
+    )
+    return f"""
+MERGE INTO {target} AS target
+USING (
+{source}
+) AS source
+ON {match}
+WHEN MATCHED THEN UPDATE SET
+  {updates}
+WHEN NOT MATCHED THEN INSERT ({insert_columns})
+VALUES ({insert_values})
+""".strip()
+
+
+def validation_sql(
+    source: str,
+    target: str,
+    key_column: str,
+    sales_expression: str,
+    start_date: str,
+    end_date: str,
+) -> str:
+    source = qualified_name(source)
+    target = qualified_name(target)
+    if not re.fullmatch(r"[a-z_][a-z0-9_]*", key_column):
+        raise ValueError(f"Invalid key column: {key_column!r}")
+    if sales_expression not in {
+        "net_sales_cents",
+        (
+            "CASE WHEN item_array IN ('sale', 'modifier') "
+            "THEN amount_cents - COALESCE(item_discount_cents, 0) "
+            "- COALESCE(ticket_discount_cents, 0) ELSE 0 END"
+        ),
+    }:
+        raise ValueError("Unsupported validation sales expression")
+    source_predicate = _date_predicate(start_date, end_date)
+    target_predicate = _date_predicate(start_date, end_date)
+    return f"""
+WITH source_totals AS (
+  SELECT
+    count(*) AS row_count,
+    count(DISTINCT {key_column}) AS key_count,
+    COALESCE(sum({sales_expression}), 0) AS sales_cents
+  FROM {source}
+  WHERE {source_predicate}
+),
+target_totals AS (
+  SELECT
+    count(*) AS row_count,
+    count(DISTINCT {key_column}) AS key_count,
+    COALESCE(sum({sales_expression}), 0) AS sales_cents
+  FROM {target}
+  WHERE {target_predicate}
+)
+SELECT
+  source.row_count AS source_row_count,
+  target.row_count AS target_row_count,
+  source.key_count AS source_key_count,
+  target.key_count AS target_key_count,
+  source.sales_cents AS source_sales_cents,
+  target.sales_cents AS target_sales_cents,
+  source.row_count = target.row_count AS row_count_matches,
+  source.key_count = target.key_count AS key_count_matches,
+  source.row_count = source.key_count AS source_keys_unique,
+  target.row_count = target.key_count AS target_keys_unique,
+  source.sales_cents = target.sales_cents AS sales_matches
+FROM source_totals AS source
+CROSS JOIN target_totals AS target
+""".strip()
+
+
+def checks_validation_sql(
+    config: MaterializationConfig, start_date: str, end_date: str
+) -> str:
+    return validation_sql(
+        config.source_checks_view,
+        config.target_checks_table,
+        "check_key",
+        "net_sales_cents",
+        start_date,
+        end_date,
+    )
+
+
+def items_validation_sql(
+    config: MaterializationConfig, start_date: str, end_date: str
+) -> str:
+    item_sales = (
+        "CASE WHEN item_array IN ('sale', 'modifier') "
+        "THEN amount_cents - COALESCE(item_discount_cents, 0) "
+        "- COALESCE(ticket_discount_cents, 0) ELSE 0 END"
+    )
+    return validation_sql(
+        config.source_items_view,
+        config.target_items_table,
+        "item_key",
+        item_sales,
+        start_date,
+        end_date,
+    )
+
+
+def aggregate_validation_sql(
+    config: MaterializationConfig, start_date: str, end_date: str
+) -> str:
+    config.validated()
+    source = _aggregate_source_sql(config, start_date, end_date)
+    target = qualified_name(config.target_aggregate_table)
+    target_predicate = _date_predicate(start_date, end_date)
+    return f"""
+WITH source_rows AS (
+{source}
+),
+source_totals AS (
+  SELECT
+    count(*) AS row_count,
+    COALESCE(sum(check_count), 0) AS check_count,
+    COALESCE(sum(check_sales_cents), 0) AS check_sales_cents,
+    COALESCE(sum(item_rows), 0) AS item_rows,
+    COALESCE(sum(item_sales_cents), 0) AS item_sales_cents,
+    COALESCE(sum(excluded_gift_card_cents), 0)
+      AS excluded_gift_card_cents,
+    COALESCE(sum(excluded_dispatch_tip_cents), 0)
+      AS excluded_dispatch_tip_cents
+  FROM source_rows
+),
+target_totals AS (
+  SELECT
+    count(*) AS row_count,
+    COALESCE(sum(check_count), 0) AS check_count,
+    COALESCE(sum(check_sales_cents), 0) AS check_sales_cents,
+    COALESCE(sum(item_rows), 0) AS item_rows,
+    COALESCE(sum(item_sales_cents), 0) AS item_sales_cents,
+    COALESCE(sum(excluded_gift_card_cents), 0)
+      AS excluded_gift_card_cents,
+    COALESCE(sum(excluded_dispatch_tip_cents), 0)
+      AS excluded_dispatch_tip_cents
+  FROM {target}
+  WHERE {target_predicate}
+)
+SELECT
+  source.row_count = target.row_count AS row_count_matches,
+  source.check_count = target.check_count AS check_count_matches,
+  source.check_sales_cents = target.check_sales_cents
+    AS check_sales_matches,
+  source.item_rows = target.item_rows AS item_rows_match,
+  source.item_sales_cents = target.item_sales_cents
+    AS item_sales_matches,
+  source.excluded_gift_card_cents = target.excluded_gift_card_cents
+    AS gift_card_matches,
+  source.excluded_dispatch_tip_cents =
+    target.excluded_dispatch_tip_cents AS dispatch_tip_matches
+FROM source_totals AS source
+CROSS JOIN target_totals AS target
+""".strip()

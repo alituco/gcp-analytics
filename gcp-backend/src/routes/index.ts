@@ -7,6 +7,7 @@ import { storeSiteProfilesRoutes } from "./storeSiteProfiles.routes";
 import { rustyRoutes } from "./rusty.routes";
 import { reportRoutes } from "./reports.routes";
 import { cogsRoutes } from "./cogs.routes";
+import { dataValidationRoutes } from "./dataValidation.routes";
 
 export const routes = Router();
 
@@ -18,3 +19,4 @@ routes.use(storeSiteProfilesRoutes);
 routes.use(rustyRoutes);
 routes.use(reportRoutes);
 routes.use(cogsRoutes);
+routes.use(dataValidationRoutes);

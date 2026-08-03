@@ -31,6 +31,9 @@ const Erroricon = (
     ></path>{" "}
   </svg>
 );
+const ValidationIcon = (
+  <i className="ri-shield-check-line side-menu__icon" aria-hidden="true" />
+);
 const NestedmenuIcon = (
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -88,5 +91,18 @@ export const MENUITEMS: any = [
         title: "All Analytics",
       },
     ],
+  },
+  {
+    menutitle: "ADMIN",
+    requiredCapability: "data_validation.admin",
+  },
+  {
+    path: "/admin/data-validation",
+    type: "link",
+    active: false,
+    selected: false,
+    title: "Data Validation",
+    icon: ValidationIcon,
+    requiredCapability: "data_validation.admin",
   },
 ];

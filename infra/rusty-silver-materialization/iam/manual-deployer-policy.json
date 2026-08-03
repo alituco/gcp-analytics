@@ -1,0 +1,55 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadMaterializerRoles",
+      "Effect": "Allow",
+      "Action": "iam:GetRole",
+      "Resource": [
+        "arn:aws:iam::377790490017:role/gcp-rusty-silver-materializer-runtime",
+        "arn:aws:iam::377790490017:role/gcp-rusty-silver-materializer-scheduler"
+      ]
+    },
+    {
+      "Sid": "PassMaterializerRolesToAwsServices",
+      "Effect": "Allow",
+      "Action": ["iam:PassRole"],
+      "Resource": [
+        "arn:aws:iam::377790490017:role/gcp-rusty-silver-materializer-runtime",
+        "arn:aws:iam::377790490017:role/gcp-rusty-silver-materializer-scheduler"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": [
+            "lambda.amazonaws.com",
+            "scheduler.amazonaws.com"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ManageMaterializerLambda",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:CreateFunction",
+        "lambda:GetFunction",
+        "lambda:GetFunctionConfiguration",
+        "lambda:InvokeFunction",
+        "lambda:TagResource",
+        "lambda:UpdateFunctionCode",
+        "lambda:UpdateFunctionConfiguration"
+      ],
+      "Resource": "arn:aws:lambda:us-west-1:377790490017:function:gcp-rusty-silver-materializer"
+    },
+    {
+      "Sid": "ManageMaterializerSchedule",
+      "Effect": "Allow",
+      "Action": [
+        "scheduler:CreateSchedule",
+        "scheduler:GetSchedule",
+        "scheduler:UpdateSchedule"
+      ],
+      "Resource": "arn:aws:scheduler:us-west-1:377790490017:schedule/default/gcp-rusty-silver-materializer-daily"
+    }
+  ]
+}

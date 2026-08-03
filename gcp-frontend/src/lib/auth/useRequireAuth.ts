@@ -58,6 +58,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
         accessibleBrands: ["rusty_taco", "dunn_brothers"],
         capabilities: [
           "analytics.read",
+          "data_validation.admin",
           "rusty.plum.admin",
           "store_profiles.edit",
         ],
