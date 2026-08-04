@@ -22,6 +22,7 @@ type AthenaStoreDay = {
   itemCheckCount: number;
   itemSalesCents: number;
   excludedGiftCardCents: number;
+  excludedDispatchTipCents: number;
   materializedAt: string;
 };
 
@@ -117,7 +118,7 @@ export type RustyDataValidationResponse = {
     historicalItems: string;
     materializedStoreDays: string;
     excludedGiftCardPosIds: string[];
-    retainedDispatchTipPosIds: string[];
+    excludedDispatchTipPosIds: string[];
   };
   summary: {
     referenceSalesCents: number;
@@ -308,6 +309,7 @@ SELECT
   item_check_count,
   item_sales_cents,
   excluded_gift_card_cents,
+  excluded_dispatch_tip_cents,
   CAST(materialized_at AS VARCHAR) AS materialized_at
 FROM ${MATERIALIZED_STORE_DAY_TABLE}
 WHERE brand_key = '${BRAND_KEY}'
@@ -325,6 +327,7 @@ ORDER BY 1, 2
     itemCheckCount: integer(row.item_check_count),
     itemSalesCents: integer(row.item_sales_cents),
     excludedGiftCardCents: integer(row.excluded_gift_card_cents),
+    excludedDispatchTipCents: integer(row.excluded_dispatch_tip_cents),
     materializedAt: String(row.materialized_at ?? ""),
   }));
 }
@@ -374,7 +377,7 @@ async function fetchNeonStoreDays(endDate: string): Promise<NeonStoreDay[]> {
 }
 
 function addHistoricalTotals(month: MonthBuilder, row: AthenaStoreDay): void {
-  const excluded = row.excludedGiftCardCents;
+  const excluded = row.excludedGiftCardCents + row.excludedDispatchTipCents;
   if (row.checkCount > 0) {
     month.checks.historicalStoreDays += 1;
     month.checks.historicalRows += row.checkCount;
@@ -431,7 +434,8 @@ function addReferenceComparison(
   period.reference.sources.add(reference.source);
 
   if (!historical) return;
-  const excluded = historical.excludedGiftCardCents;
+  const excluded =
+    historical.excludedGiftCardCents + historical.excludedDispatchTipCents;
   addComparableMetric(period.checks, {
     covered: historical.checkCount > 0,
     positiveReference,
@@ -552,7 +556,7 @@ export function buildResponse(
       historicalItems: "Athena gcp_silver.rusty_items_materialized_v1",
       materializedStoreDays: `Athena ${MATERIALIZED_STORE_DAY_TABLE}`,
       excludedGiftCardPosIds: ["2569", "2571"],
-      retainedDispatchTipPosIds: ["2247", "9999993"],
+      excludedDispatchTipPosIds: ["2247", "9999993"],
     },
     summary: {
       referenceSalesCents: summaryBuilder.reference.netSalesCents,

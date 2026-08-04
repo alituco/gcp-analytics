@@ -51,7 +51,8 @@ test("returns the five newest business days with adjusted daily metrics", () => 
     itemRows: 20 + index,
     itemCheckCount: 10 + index,
     itemSalesCents: 10_600 + index,
-    excludedGiftCardCents: 500,
+    excludedGiftCardCents: 495,
+    excludedDispatchTipCents: 5,
     materializedAt: "2026-08-04 13:00:00.000",
   }));
 
