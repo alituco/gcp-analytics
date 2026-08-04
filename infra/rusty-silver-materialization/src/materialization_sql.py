@@ -104,6 +104,7 @@ AGGREGATE_COLUMNS = (
     "item_rows",
     "item_check_count",
     "item_sales_cents",
+    "reconciled_item_sales_cents",
     "excluded_gift_card_cents",
     "excluded_dispatch_tip_cents",
     "source_checks_materialized_at",
@@ -321,13 +322,13 @@ WITH check_days AS (
   WHERE {checks_predicate}
   GROUP BY 1, 2, 3
 ),
-item_days AS (
+item_checks AS (
   SELECT
     brand_key,
     store_id,
     business_date,
+    check_key,
     count(*) AS item_rows,
-    count(DISTINCT check_key) AS item_check_count,
     sum(
       CASE
         WHEN item_array IN ('sale', 'modifier')
@@ -350,6 +351,37 @@ item_days AS (
     max(materialized_at) AS source_items_materialized_at
   FROM {items}
   WHERE {items_predicate}
+  GROUP BY 1, 2, 3, 4
+),
+item_days AS (
+  SELECT
+    brand_key,
+    store_id,
+    business_date,
+    sum(item_rows) AS item_rows,
+    sum(CASE WHEN check_key IS NULL THEN 0 ELSE 1 END)
+      AS item_check_count,
+    sum(item_sales_cents) AS item_sales_cents,
+    sum(excluded_dispatch_tip_cents) AS excluded_dispatch_tip_cents,
+    max(source_items_materialized_at) AS source_items_materialized_at
+  FROM item_checks
+  GROUP BY 1, 2, 3
+),
+reconciled_item_days AS (
+  SELECT
+    item_checks.brand_key,
+    item_checks.store_id,
+    item_checks.business_date,
+    sum(checks.net_sales_cents) AS reconciled_item_sales_cents,
+    sum(item_checks.excluded_dispatch_tip_cents)
+      AS excluded_dispatch_tip_cents
+  FROM item_checks
+  INNER JOIN {checks} AS checks
+    ON checks.brand_key = item_checks.brand_key
+   AND checks.store_id = item_checks.store_id
+   AND checks.business_date = item_checks.business_date
+   AND checks.check_key = item_checks.check_key
+  WHERE {joined_checks_predicate}
   GROUP BY 1, 2, 3
 ),
 gift_card_checks AS (
@@ -398,9 +430,11 @@ SELECT
   COALESCE(items.item_rows, 0) AS item_rows,
   COALESCE(items.item_check_count, 0) AS item_check_count,
   COALESCE(items.item_sales_cents, 0) AS item_sales_cents,
+  COALESCE(reconciled.reconciled_item_sales_cents, 0)
+    AS reconciled_item_sales_cents,
   COALESCE(gifts.excluded_gift_card_cents, 0)
     AS excluded_gift_card_cents,
-  COALESCE(items.excluded_dispatch_tip_cents, 0)
+  COALESCE(reconciled.excluded_dispatch_tip_cents, 0)
     AS excluded_dispatch_tip_cents,
   checks.source_checks_materialized_at,
   items.source_items_materialized_at,
@@ -414,6 +448,13 @@ LEFT JOIN gift_card_days AS gifts
   ON gifts.brand_key = COALESCE(checks.brand_key, items.brand_key)
  AND gifts.store_id = COALESCE(checks.store_id, items.store_id)
  AND gifts.business_date = COALESCE(
+   checks.business_date,
+   items.business_date
+ )
+LEFT JOIN reconciled_item_days AS reconciled
+  ON reconciled.brand_key = COALESCE(checks.brand_key, items.brand_key)
+ AND reconciled.store_id = COALESCE(checks.store_id, items.store_id)
+ AND reconciled.business_date = COALESCE(
    checks.business_date,
    items.business_date
  )
@@ -580,6 +621,8 @@ source_totals AS (
     COALESCE(sum(check_sales_cents), 0) AS check_sales_cents,
     COALESCE(sum(item_rows), 0) AS item_rows,
     COALESCE(sum(item_sales_cents), 0) AS item_sales_cents,
+    COALESCE(sum(reconciled_item_sales_cents), 0)
+      AS reconciled_item_sales_cents,
     COALESCE(sum(excluded_gift_card_cents), 0)
       AS excluded_gift_card_cents,
     COALESCE(sum(excluded_dispatch_tip_cents), 0)
@@ -593,6 +636,8 @@ target_totals AS (
     COALESCE(sum(check_sales_cents), 0) AS check_sales_cents,
     COALESCE(sum(item_rows), 0) AS item_rows,
     COALESCE(sum(item_sales_cents), 0) AS item_sales_cents,
+    COALESCE(sum(reconciled_item_sales_cents), 0)
+      AS reconciled_item_sales_cents,
     COALESCE(sum(excluded_gift_card_cents), 0)
       AS excluded_gift_card_cents,
     COALESCE(sum(excluded_dispatch_tip_cents), 0)
@@ -608,6 +653,9 @@ SELECT
   source.item_rows = target.item_rows AS item_rows_match,
   source.item_sales_cents = target.item_sales_cents
     AS item_sales_matches,
+  source.reconciled_item_sales_cents =
+    target.reconciled_item_sales_cents
+    AS reconciled_item_sales_matches,
   source.excluded_gift_card_cents = target.excluded_gift_card_cents
     AS gift_card_matches,
   source.excluded_dispatch_tip_cents =

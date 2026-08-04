@@ -72,7 +72,7 @@ ENVIRONMENT="$(
         TARGET_CHECKS_TABLE: "gcp_silver.rusty_checks_materialized_v1",
         TARGET_ITEMS_TABLE: "gcp_silver.rusty_items_materialized_v1",
         TARGET_AGGREGATE_TABLE:
-          "gcp_silver.rusty_validation_store_day_v1",
+          "gcp_silver.rusty_validation_store_day_v2",
         CHECKS_LOCATION:
           ("s3://" + $bucket +
             "/silver/rusty_taco/materialized/checks_v1/"),
@@ -82,7 +82,7 @@ ENVIRONMENT="$(
         AGGREGATE_LOCATION:
           ("s3://" + $bucket +
             "/silver/rusty_taco/materialized/" +
-            "validation_store_day_v1/")
+            "validation_store_day_v2/")
       }
     }'
 )"
@@ -188,6 +188,7 @@ if [[ "${BOOTSTRAP}" == "true" ]]; then
       aws lambda invoke \
         --profile "${PROFILE}" \
         --region "${REGION}" \
+        --cli-read-timeout 900 \
         --function-name "${FUNCTION_NAME}" \
         --cli-binary-format raw-in-base64-out \
         --payload "{\"mode\":\"bootstrap\",\"stage\":\"${STAGE}\"}" \

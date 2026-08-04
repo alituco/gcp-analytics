@@ -20,7 +20,13 @@ New physical tables:
 
 - `gcp_silver.rusty_checks_materialized_v1`
 - `gcp_silver.rusty_items_materialized_v1`
-- `gcp_silver.rusty_validation_store_day_v1`
+- `gcp_silver.rusty_validation_store_day_v2`
+
+The v2 validation aggregate leaves the original item-line total in
+`item_sales_cents` and adds `reconciled_item_sales_cents`. The reconciled
+measure sums check net sales only for checks represented in the materialized
+item fact. This makes the item comparison accounting-consistent without
+hiding missing item coverage. The v1 aggregate remains unchanged.
 
 S3 data is written only below:
 
@@ -80,7 +86,7 @@ execution logs through `AWSLambdaBasicExecutionRole`.
 
 ## Initial bootstrap
 
-Bootstrap scans the existing views once, creates all three physical tables,
+Bootstrap scans the existing views once, creates missing physical tables,
 and validates source versus target row counts, distinct keys, and sales.
 It begins at January 1, 2024; the current source data begins January 19, 2024.
 The deploy script runs checks, items, aggregate, and validation as four
@@ -107,6 +113,10 @@ for stage in checks items aggregate validate; do
 done
 ```
 
+When introducing a new aggregate version while the facts already exist, run
+bootstrap with `stage=aggregate`, followed by `stage=validate`. No Raw,
+Bronze, check-fact, or item-fact data is rewritten.
+
 If a long bootstrap reaches the Lambda timeout, Athena queries are stopped
 before termination. Reinvoke bootstrap; it skips tables that already exist.
 
@@ -129,6 +139,11 @@ After the physical tables exist, attach the permissions in
 `iam/express-reader-policy.json` to the IAM identity used by the production
 backend. The application then needs only materialized Silver access; it does
 not need Glue access to Raw or Bronze.
+
+Before switching the Lambda and application from the v1 aggregate to v2,
+apply the checked-in `iam/runtime-policy.json` and
+`iam/express-reader-policy.json` updates. Both policies retain v1 access and
+add only the v2 aggregate table ARN.
 
 ## Local tests
 

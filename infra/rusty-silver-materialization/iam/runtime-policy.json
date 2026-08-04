@@ -38,34 +38,24 @@
     {
       "Sid": "CommitTargetGlueTables",
       "Effect": "Allow",
-      "Action": [
-        "glue:CreateTable",
-        "glue:UpdateTable"
-      ],
+      "Action": ["glue:CreateTable", "glue:UpdateTable"],
       "Resource": [
         "arn:aws:glue:us-west-1:377790490017:catalog",
         "arn:aws:glue:us-west-1:377790490017:database/gcp_silver",
         "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/rusty_checks_materialized_v1",
         "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/rusty_items_materialized_v1",
-        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/rusty_validation_store_day_v1"
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/rusty_validation_store_day_v1",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/rusty_validation_store_day_v2"
       ]
     },
     {
       "Sid": "ReadLakeBuckets",
       "Effect": "Allow",
-      "Action": [
-        "s3:GetBucketLocation",
-        "s3:ListBucket"
-      ],
+      "Action": ["s3:GetBucketLocation", "s3:ListBucket"],
       "Resource": "arn:aws:s3:::gcp-lake-dev",
       "Condition": {
         "StringLike": {
-          "s3:prefix": [
-            "raw/*",
-            "bronze/*",
-            "silver/*",
-            "athena_results/*"
-          ]
+          "s3:prefix": ["raw/*", "bronze/*", "silver/*", "athena_results/*"]
         }
       }
     },
@@ -105,11 +95,7 @@
     {
       "Sid": "S3ReadWriteAthenaResults",
       "Effect": "Allow",
-      "Action": [
-        "s3:GetObject",
-        "s3:PutObject",
-        "s3:AbortMultipartUpload"
-      ],
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"],
       "Resource": "arn:aws:s3:::gcp-lake-dev/athena_results/*"
     },
     {

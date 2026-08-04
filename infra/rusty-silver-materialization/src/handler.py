@@ -52,7 +52,7 @@ def _config() -> MaterializationConfig:
         ),
         target_aggregate_table=os.environ.get(
             "TARGET_AGGREGATE_TABLE",
-            "gcp_silver.rusty_validation_store_day_v1",
+            "gcp_silver.rusty_validation_store_day_v2",
         ),
         checks_location=os.environ.get(
             "CHECKS_LOCATION",
@@ -72,7 +72,7 @@ def _config() -> MaterializationConfig:
             "AGGREGATE_LOCATION",
             (
                 "s3://gcp-lake-dev/silver/rusty_taco/"
-                "materialized/validation_store_day_v1/"
+                "materialized/validation_store_day_v2/"
             ),
         ),
     ).validated()
@@ -316,6 +316,7 @@ def _bootstrap(
                 "check_sales_matches",
                 "item_rows_match",
                 "item_sales_matches",
+                "reconciled_item_sales_matches",
                 "gift_card_matches",
                 "dispatch_tip_matches",
             )

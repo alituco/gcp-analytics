@@ -51,6 +51,7 @@ test("returns the five newest business days with adjusted daily metrics", () => 
     itemRows: 20 + index,
     itemCheckCount: 10 + index,
     itemSalesCents: 10_600 + index,
+    reconciledItemSalesCents: 10_500 + index,
     excludedGiftCardCents: 495,
     excludedDispatchTipCents: 5,
     materializedAt: "2026-08-04 13:00:00.000",
@@ -64,6 +65,8 @@ test("returns the five newest business days with adjusted daily metrics", () => 
   );
   assert.equal(report.days[0].checks.adjustedSalesCents, 10_005);
   assert.equal(report.days[0].checks.differenceCents, 0);
-  assert.equal(report.days[0].items.adjustedSalesCents, 10_105);
+  assert.equal(report.days[0].items.originalSalesCents, 10_605);
+  assert.equal(report.days[0].items.adjustedSalesCents, 10_005);
+  assert.equal(report.days[0].items.differenceCents, 0);
   assert.equal(report.days[0].reference.transactions, 15);
 });

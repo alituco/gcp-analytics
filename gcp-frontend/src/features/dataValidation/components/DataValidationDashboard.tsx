@@ -154,6 +154,8 @@ export default function DataValidationDashboard() {
   const recentDays = report?.days ?? [];
   const summaryMetric = report?.summary[mode] ?? null;
   const rowLabel = mode === "checks" ? "Checks" : "Item lines";
+  const adjustedLabel =
+    mode === "checks" ? "Adjusted Checks" : "Reconciled Items";
 
   return (
     <Fragment>
@@ -255,7 +257,12 @@ export default function DataValidationDashboard() {
               </div>
               <div className={styles.sourceItem}>
                 Adjustment
-                <strong>Gift card loads and dispatch tips excluded</strong>
+                <strong>
+                  {mode === "items"
+                    ? report.definitions.itemReconciliation
+                    : "Check net sales"}
+                  ; gift card loads and dispatch tips excluded
+                </strong>
               </div>
               <div className={`${styles.sourceItem} ms-lg-auto`}>
                 Materialized
@@ -273,8 +280,7 @@ export default function DataValidationDashboard() {
               <div>
                 <Card.Title className="mb-1">Latest Business Days</Card.Title>
                 <span className="text-muted fs-12">
-                  Daily report compared with adjusted{" "}
-                  {mode === "checks" ? "check summaries" : "item sales"}
+                  Daily report compared with {adjustedLabel.toLowerCase()}
                 </span>
               </div>
               <Badge bg="light" text="dark">
@@ -288,7 +294,7 @@ export default function DataValidationDashboard() {
                     <tr>
                       <th>Business Date</th>
                       <th className="text-end">Daily Report</th>
-                      <th className="text-end">Adjusted Historical</th>
+                      <th className="text-end">{adjustedLabel}</th>
                       <th className="text-end">Difference</th>
                       <th className="text-end">Accuracy</th>
                       <th className="text-end">Coverage</th>
@@ -367,7 +373,7 @@ export default function DataValidationDashboard() {
                   )}`}
                 />
                 <SummaryCard
-                  label={`Adjusted ${mode === "checks" ? "Check" : "Item"} Sales`}
+                  label={`${adjustedLabel} Sales`}
                   value={formatMoney(summaryMetric.adjustedSalesCents)}
                   meta={`Original ${formatMoney(summaryMetric.originalSalesCents)}`}
                 />
@@ -416,7 +422,7 @@ export default function DataValidationDashboard() {
                         <tr>
                           <th>Month</th>
                           <th className="text-end">Daily Report</th>
-                          <th className="text-end">Adjusted Historical</th>
+                          <th className="text-end">{adjustedLabel}</th>
                           <th className="text-end">Difference</th>
                           <th className="text-end">Accuracy</th>
                           <th className="text-end">Coverage</th>

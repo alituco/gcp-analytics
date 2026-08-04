@@ -8,7 +8,7 @@ import { getRustyDataValidation } from "../services/dataValidation/rustyDataVali
 
 function isMaterializationNotReady(error: unknown): boolean {
   const detail = error instanceof Error ? error.message : String(error);
-  return /rusty_validation_store_day_v1|table[_ ]not[_ ]found|does not exist/i.test(
+  return /rusty_validation_store_day_v\d+|table[_ ]not[_ ]found|does not exist/i.test(
     detail,
   );
 }

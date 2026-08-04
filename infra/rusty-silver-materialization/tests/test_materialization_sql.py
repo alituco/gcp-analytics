@@ -23,7 +23,7 @@ def config() -> MaterializationConfig:
         source_items_view="gcp_silver.rusty_items_clean_v6",
         target_checks_table="gcp_silver.rusty_checks_materialized_v1",
         target_items_table="gcp_silver.rusty_items_materialized_v1",
-        target_aggregate_table="gcp_silver.rusty_validation_store_day_v1",
+        target_aggregate_table="gcp_silver.rusty_validation_store_day_v2",
         checks_location=(
             "s3://gcp-lake-dev/silver/rusty_taco/materialized/checks_v1/"
         ),
@@ -32,7 +32,7 @@ def config() -> MaterializationConfig:
         ),
         aggregate_location=(
             "s3://gcp-lake-dev/silver/rusty_taco/"
-            "materialized/validation_store_day_v1/"
+            "materialized/validation_store_day_v2/"
         ),
     )
 
@@ -76,6 +76,16 @@ class MaterializationSqlTests(unittest.TestCase):
         self.assertNotIn("rusty_checks_clean_v6", sql)
         self.assertNotIn("rusty_items_clean_v6", sql)
         self.assertIn("gift_card_checks AS", sql)
+        self.assertIn("item_checks AS", sql)
+        self.assertIn(
+            "sum(checks.net_sales_cents) AS reconciled_item_sales_cents",
+            sql,
+        )
+        self.assertIn("checks.check_key = item_checks.check_key", sql)
+        self.assertIn(
+            "sum(CASE WHEN check_key IS NULL THEN 0 ELSE 1 END)",
+            sql,
+        )
         self.assertIn("greatest(checks.net_sales_cents, 0)", sql)
         self.assertIn(
             "WHERE checks.business_date BETWEEN DATE '2024-06-01'",
@@ -86,6 +96,7 @@ class MaterializationSqlTests(unittest.TestCase):
         )
         self.assertIn("check_sales_matches", validation)
         self.assertIn("item_sales_matches", validation)
+        self.assertIn("reconciled_item_sales_matches", validation)
         self.assertIn("gift_card_matches", validation)
 
     def test_invalid_dates_and_identifiers_are_rejected(self) -> None:

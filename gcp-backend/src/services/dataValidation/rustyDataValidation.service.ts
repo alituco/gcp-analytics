@@ -7,7 +7,7 @@ const BUSINESS_TIMEZONE = "America/Los_Angeles";
 const ATHENA_TIMEOUT_MS = 300_000;
 const MATERIALIZED_STORE_DAY_TABLE = athenaTableName(
   process.env.DATA_VALIDATION_ATHENA_STORE_DAY_TABLE ??
-    "gcp_silver.rusty_validation_store_day_v1",
+    "gcp_silver.rusty_validation_store_day_v2",
 );
 const CACHE_TTL_MS = Number(
   process.env.DATA_VALIDATION_CACHE_TTL_MS ?? 6 * 60 * 60 * 1000,
@@ -21,6 +21,7 @@ type AthenaStoreDay = {
   itemRows: number;
   itemCheckCount: number;
   itemSalesCents: number;
+  reconciledItemSalesCents: number;
   excludedGiftCardCents: number;
   excludedDispatchTipCents: number;
   materializedAt: string;
@@ -116,6 +117,7 @@ export type RustyDataValidationResponse = {
     reference: string;
     historicalChecks: string;
     historicalItems: string;
+    itemReconciliation: string;
     materializedStoreDays: string;
     excludedGiftCardPosIds: string[];
     excludedDispatchTipPosIds: string[];
@@ -308,6 +310,7 @@ SELECT
   item_rows,
   item_check_count,
   item_sales_cents,
+  reconciled_item_sales_cents,
   excluded_gift_card_cents,
   excluded_dispatch_tip_cents,
   CAST(materialized_at AS VARCHAR) AS materialized_at
@@ -326,6 +329,7 @@ ORDER BY 1, 2
     itemRows: integer(row.item_rows),
     itemCheckCount: integer(row.item_check_count),
     itemSalesCents: integer(row.item_sales_cents),
+    reconciledItemSalesCents: integer(row.reconciled_item_sales_cents),
     excludedGiftCardCents: integer(row.excluded_gift_card_cents),
     excludedDispatchTipCents: integer(row.excluded_dispatch_tip_cents),
     materializedAt: String(row.materialized_at ?? ""),
@@ -388,7 +392,8 @@ function addHistoricalTotals(month: MonthBuilder, row: AthenaStoreDay): void {
     month.items.historicalStoreDays += 1;
     month.items.historicalRows += row.itemRows;
     month.items.historicalOriginalSalesCents += row.itemSalesCents;
-    month.items.historicalAdjustedSalesCents += row.itemSalesCents - excluded;
+    month.items.historicalAdjustedSalesCents +=
+      row.reconciledItemSalesCents - excluded;
   }
 }
 
@@ -444,10 +449,10 @@ function addReferenceComparison(
     referenceSalesCents: reference.salesCents,
   });
   addComparableMetric(period.items, {
-    covered: historical.itemRows > 0,
+    covered: historical.itemCheckCount > 0,
     positiveReference,
     originalSalesCents: historical.itemSalesCents,
-    adjustedSalesCents: historical.itemSalesCents - excluded,
+    adjustedSalesCents: historical.reconciledItemSalesCents - excluded,
     referenceSalesCents: reference.salesCents,
   });
 }
@@ -554,6 +559,8 @@ export function buildResponse(
       reference: "Neon public.plum_daily_store_sales",
       historicalChecks: "Athena gcp_silver.rusty_checks_materialized_v1",
       historicalItems: "Athena gcp_silver.rusty_items_materialized_v1",
+      itemReconciliation:
+        "Check net sales for checks represented in the materialized item facts",
       materializedStoreDays: `Athena ${MATERIALIZED_STORE_DAY_TABLE}`,
       excludedGiftCardPosIds: ["2569", "2571"],
       excludedDispatchTipPosIds: ["2247", "9999993"],
