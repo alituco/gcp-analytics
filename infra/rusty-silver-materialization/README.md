@@ -78,7 +78,12 @@ It directly:
 
 1. Verifies the Lambda runtime and Scheduler invocation roles exist.
 2. Packages and uploads one Lambda function.
-3. Creates or updates one timezone-aware daily EventBridge schedule.
+3. Verifies the deployed Lambda targets the current aggregate table and S3
+   location.
+4. Creates or updates one timezone-aware daily EventBridge schedule.
+5. Runs one incremental refresh so a deployment cannot leave the API reading
+   a stale aggregate. Set `REFRESH_AFTER_DEPLOY=false` only when intentionally
+   deploying code without refreshing data.
 
 There is no infrastructure stack, artifact bucket, maintenance schedule,
 alerting topic, or custom CloudWatch setup. Lambda still writes its standard

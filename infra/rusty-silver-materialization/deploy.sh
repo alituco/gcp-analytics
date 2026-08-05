@@ -14,6 +14,9 @@ SCHEDULE_EXPRESSION="${SCHEDULE_EXPRESSION:-cron(0 6 * * ? *)}"
 SCHEDULE_TIMEZONE="${SCHEDULE_TIMEZONE:-America/Los_Angeles}"
 LOOKBACK_DAYS="${LOOKBACK_DAYS:-35}"
 BOOTSTRAP="${BOOTSTRAP:-false}"
+REFRESH_AFTER_DEPLOY="${REFRESH_AFTER_DEPLOY:-true}"
+TARGET_AGGREGATE_TABLE="gcp_silver.rusty_validation_store_day_v2"
+AGGREGATE_LOCATION="s3://${DATA_BUCKET}/silver/rusty_taco/materialized/validation_store_day_v2/"
 
 if [[ "${REGION}" != "us-west-1" ]]; then
   printf 'This deployment is scoped to us-west-1, not %s.\n' "${REGION}" >&2
@@ -61,6 +64,8 @@ ENVIRONMENT="$(
   jq -cn \
     --arg bucket "${DATA_BUCKET}" \
     --arg lookback "${LOOKBACK_DAYS}" \
+    --arg target_aggregate_table "${TARGET_AGGREGATE_TABLE}" \
+    --arg aggregate_location "${AGGREGATE_LOCATION}" \
     '{
       Variables: {
         ATHENA_DATABASE: "gcp_silver",
@@ -71,18 +76,14 @@ ENVIRONMENT="$(
         SOURCE_ITEMS_VIEW: "gcp_silver.rusty_items_clean_v6",
         TARGET_CHECKS_TABLE: "gcp_silver.rusty_checks_materialized_v1",
         TARGET_ITEMS_TABLE: "gcp_silver.rusty_items_materialized_v1",
-        TARGET_AGGREGATE_TABLE:
-          "gcp_silver.rusty_validation_store_day_v2",
+        TARGET_AGGREGATE_TABLE: $target_aggregate_table,
         CHECKS_LOCATION:
           ("s3://" + $bucket +
             "/silver/rusty_taco/materialized/checks_v1/"),
         ITEMS_LOCATION:
           ("s3://" + $bucket +
             "/silver/rusty_taco/materialized/items_v1/"),
-        AGGREGATE_LOCATION:
-          ("s3://" + $bucket +
-            "/silver/rusty_taco/materialized/" +
-            "validation_store_day_v2/")
+        AGGREGATE_LOCATION: $aggregate_location
       }
     }'
 )"
@@ -138,6 +139,32 @@ else
     --function-name "${FUNCTION_NAME}"
 fi
 
+LIVE_AGGREGATE_TABLE="$(
+  aws lambda get-function-configuration \
+    --profile "${PROFILE}" \
+    --region "${REGION}" \
+    --function-name "${FUNCTION_NAME}" \
+    --query 'Environment.Variables.TARGET_AGGREGATE_TABLE' \
+    --output text
+)"
+LIVE_AGGREGATE_LOCATION="$(
+  aws lambda get-function-configuration \
+    --profile "${PROFILE}" \
+    --region "${REGION}" \
+    --function-name "${FUNCTION_NAME}" \
+    --query 'Environment.Variables.AGGREGATE_LOCATION' \
+    --output text
+)"
+if [[ "${LIVE_AGGREGATE_TABLE}" != "${TARGET_AGGREGATE_TABLE}" ]] ||
+  [[ "${LIVE_AGGREGATE_LOCATION}" != "${AGGREGATE_LOCATION}" ]]; then
+  printf 'Lambda aggregate configuration does not match deployment target.\n' >&2
+  printf 'Expected: %s at %s\n' \
+    "${TARGET_AGGREGATE_TABLE}" "${AGGREGATE_LOCATION}" >&2
+  printf 'Actual:   %s at %s\n' \
+    "${LIVE_AGGREGATE_TABLE}" "${LIVE_AGGREGATE_LOCATION}" >&2
+  exit 1
+fi
+
 FUNCTION_ARN="$(
   aws lambda get-function \
     --profile "${PROFILE}" \
@@ -181,25 +208,37 @@ aws scheduler "${SCHEDULE_COMMAND}" \
   --flexible-time-window '{"Mode":"OFF"}' \
   --target "${SCHEDULE_TARGET}" >/dev/null
 
+invoke_materializer() {
+  local payload="$1"
+  local response_name="$2"
+  local response_path="${BUILD_DIR}/${response_name}-response.json"
+  local metadata
+  metadata="$(
+    aws lambda invoke \
+      --profile "${PROFILE}" \
+      --region "${REGION}" \
+      --cli-read-timeout 900 \
+      --function-name "${FUNCTION_NAME}" \
+      --cli-binary-format raw-in-base64-out \
+      --payload "${payload}" \
+      "${response_path}"
+  )"
+  printf '%s\n' "${metadata}"
+  cat "${response_path}"
+  if jq -e '.FunctionError // empty' <<<"${metadata}" >/dev/null ||
+    jq -e '.errorMessage // empty' "${response_path}" >/dev/null; then
+    return 1
+  fi
+}
+
 if [[ "${BOOTSTRAP}" == "true" ]]; then
   for STAGE in checks items aggregate validate; do
-    RESPONSE_PATH="${BUILD_DIR}/bootstrap-${STAGE}-response.json"
-    METADATA="$(
-      aws lambda invoke \
-        --profile "${PROFILE}" \
-        --region "${REGION}" \
-        --cli-read-timeout 900 \
-        --function-name "${FUNCTION_NAME}" \
-        --cli-binary-format raw-in-base64-out \
-        --payload "{\"mode\":\"bootstrap\",\"stage\":\"${STAGE}\"}" \
-        "${RESPONSE_PATH}"
-    )"
-    printf '%s\n' "${METADATA}"
-    cat "${RESPONSE_PATH}"
-    if jq -e '.FunctionError' <<<"${METADATA}" >/dev/null; then
-      exit 1
-    fi
+    invoke_materializer \
+      "{\"mode\":\"bootstrap\",\"stage\":\"${STAGE}\"}" \
+      "bootstrap-${STAGE}"
   done
+elif [[ "${REFRESH_AFTER_DEPLOY}" == "true" ]]; then
+  invoke_materializer '{"mode":"incremental"}' "incremental"
 fi
 
 printf 'Lambda: %s\nSchedule: %s (%s, %s)\n' \
