@@ -24,6 +24,34 @@ export type DailySalesTrafficExportStoresResponse = {
   stores: DailySalesTrafficExportStore[];
 };
 
+export type DunnLtoReadinessResponse = {
+  evaluatedDate: string;
+  isComplete: boolean;
+  latestCompleteDate: string | null;
+  evaluatedAt: string;
+};
+
+async function responseError(
+  res: Response,
+  method: "GET" | "POST",
+  path: string,
+): Promise<Error> {
+  const text = await res.text().catch(() => "");
+  if (text) {
+    try {
+      const payload = JSON.parse(text) as { detail?: unknown };
+      if (typeof payload.detail === "string" && payload.detail.trim()) {
+        return new Error(payload.detail);
+      }
+    } catch {
+      // The response was not JSON; use its plain-text body below.
+    }
+  }
+  return new Error(
+    `${method} ${path} → ${res.status}: ${text || res.statusText}`,
+  );
+}
+
 function resolveDownloadFilename(
   contentDisposition: string | null,
   fallbackName: string,
@@ -71,8 +99,7 @@ export async function downloadDailySalesTrafficCsv(opts: {
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`POST ${path} → ${res.status}: ${text || res.statusText}`);
+    throw await responseError(res, "POST", path);
   }
 
   await downloadCsvResponse(
@@ -96,14 +123,27 @@ export async function downloadDunnLtoDailyFrequencyCsv(opts: {
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`POST ${path} → ${res.status}: ${text || res.statusText}`);
+    throw await responseError(res, "POST", path);
   }
 
   await downloadCsvResponse(
     res,
     `Dunn_Brothers_LTO_Daily_Frequency_${opts.startDate}_to_${opts.endDate}.csv`,
   );
+}
+
+export async function fetchDunnLtoReadiness(): Promise<DunnLtoReadinessResponse> {
+  const path = "/api/dunn/export/lto-daily-frequency/readiness";
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    throw await responseError(res, "GET", path);
+  }
+
+  return (await res.json()) as DunnLtoReadinessResponse;
 }
 
 export async function fetchDailySalesTrafficExportStores(
@@ -117,8 +157,7 @@ export async function fetchDailySalesTrafficExportStores(
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`GET ${path} → ${res.status}: ${text || res.statusText}`);
+    throw await responseError(res, "GET", path);
   }
 
   return (await res.json()) as DailySalesTrafficExportStoresResponse;
