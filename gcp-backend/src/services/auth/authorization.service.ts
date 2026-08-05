@@ -8,6 +8,7 @@ import { getUserAccessibleStores } from "../../repositories/stores.repo";
 
 export type AuthCapability =
   | "analytics.read"
+  | "data_validation.admin"
   | "dunn.lto.export"
   | "rusty.plum.admin"
   | "store_profiles.edit";
@@ -156,6 +157,7 @@ export async function buildRequestAuthContext(
     capabilitySet.add("analytics.read");
   }
   if (ADMIN_ROLES.has(role) && accessibleBrands.includes(RUSTY_BRAND_KEY)) {
+    capabilitySet.add("data_validation.admin");
     capabilitySet.add("rusty.plum.admin");
   }
   if (ADMIN_ROLES.has(role) && accessibleBrands.length > 0) {

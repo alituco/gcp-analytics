@@ -12,6 +12,7 @@ export type AnalyticsEntry = {
   category?: "analytics" | "plum_admin" | "catering" | "intelligence";
   requiredCapability?:
     | "analytics.read"
+    | "data_validation.admin"
     | "rusty.plum.admin"
     | "store_profiles.edit";
   requiredBrand?: string;

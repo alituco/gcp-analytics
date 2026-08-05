@@ -1,0 +1,51 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadRustyMaterializedSilverCatalog",
+      "Effect": "Allow",
+      "Action": [
+        "glue:BatchGetPartition",
+        "glue:GetDatabase",
+        "glue:GetDatabases",
+        "glue:GetPartition",
+        "glue:GetPartitions",
+        "glue:GetTable",
+        "glue:GetTables",
+        "glue:GetTableVersion",
+        "glue:GetTableVersions"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-west-1:377790490017:catalog",
+        "arn:aws:glue:us-west-1:377790490017:database/gcp_silver",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/rusty_checks_materialized_v1",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/rusty_items_materialized_v1",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/rusty_validation_store_day_v1",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/rusty_validation_store_day_v2"
+      ]
+    },
+    {
+      "Sid": "ReadRustyMaterializedSilverObjects",
+      "Effect": "Allow",
+      "Action": ["s3:GetBucketLocation", "s3:ListBucket"],
+      "Resource": "arn:aws:s3:::gcp-lake-dev",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": ["silver/rusty_taco/materialized/*"]
+        }
+      }
+    },
+    {
+      "Sid": "ReadRustyMaterializedSilverData",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject"],
+      "Resource": "arn:aws:s3:::gcp-lake-dev/silver/rusty_taco/materialized/*"
+    },
+    {
+      "Sid": "ReadLakeFormationGovernedData",
+      "Effect": "Allow",
+      "Action": ["lakeformation:GetDataAccess"],
+      "Resource": "*"
+    }
+  ]
+}
