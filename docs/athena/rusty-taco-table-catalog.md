@@ -51,7 +51,7 @@ Validated against Glue in `us-west-1` on **2026-08-05**.
 | --------------------------- | ---------------------------------------------- | ------------------------------------------------------------------ |
 | `rusty_taco_landing_raw`    | `s3://gcp-lake-dev/raw/landing/rusty_taco`     | `raw_line` plus `dt` partition; live AnyConnector POS payloads     |
 | `plum_landing_all`          | view                                           | Adds `restaurant` and unions Rusty and Dunn landing data           |
-| `olo_rusty_taco_orders_raw` | `s3://gcp-lake-dev/raw/landing/olo/rusty_taco` | Typed Olo payload with `landing_date` partition; standard Olo only |
+| `olo_rusty_taco_orders_raw` | `s3://gcp-lake-dev/raw/landing/olo/rusty_taco` | Typed Olo payload with `landing_date` partition; shared feed containing both Rusty Taco and Rusty Taco Catering |
 
 ### Legacy and historical POS sources
 

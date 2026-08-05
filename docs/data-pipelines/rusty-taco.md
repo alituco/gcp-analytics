@@ -235,11 +235,18 @@ Two API Gateway/Lambda paths exist:
 - `rusty_taco_catering-olo-webhook` writes catering Olo to
   `raw/landing/olo/rusty_taco_catering/`
 
-The cataloged Raw table `gcp_raw.olo_rusty_taco_orders_raw` points only at the
-standard prefix. Consequently, the deployed
-`rusty_taco_olo_raw_to_bronze` transformation currently processes the standard
-prefix only. It explodes each payload into 16 separate Bronze Iceberg tables,
-including orders, items, modifiers, payments, coupons, fees, donations,
+The path names are misleading in current operation. The cataloged Raw table
+`gcp_raw.olo_rusty_taco_orders_raw` points at `raw/landing/olo/rusty_taco/`,
+but that shared prefix contains both `Rusty Taco` and `Rusty Taco Catering`
+payloads. The deployed `rusty_taco_olo_raw_to_bronze` transformation therefore
+processes both brands. As of 2026-08-05, `gcp_bronze.olo_orders_clean` contained
+52,659 Rusty Taco orders and 1,832 Rusty Taco Catering orders; every one of
+those rows traced to the shared prefix. The dedicated
+`raw/landing/olo/rusty_taco_catering/` prefix contained only its zero-byte
+folder marker and no payload objects.
+
+The transformation explodes each payload into 16 separate Bronze Iceberg
+tables, including orders, items, modifiers, payments, coupons, fees, donations,
 customer/security entities, the store/vendor map, and raw payload lineage.
 
 The function has a three-day default lookback, deletes touched order IDs before
@@ -327,8 +334,10 @@ These values are an audit snapshot, not an SLA:
    in the audit snapshot.
 2. **Olo Silver is not scheduled:** the tables exist but the designed Lambda
    and EventBridge schedule are absent.
-3. **Catering Olo is not cataloged by the active Raw table:** it lands in a
-   sibling S3 prefix outside `olo_rusty_taco_orders_raw`.
+3. **The dedicated catering Olo route is dormant and outside the Raw table:**
+   its sibling S3 prefix is not cataloged, but it had no payload objects during
+   the audit. Catering payloads currently arrive through the shared Rusty Taco
+   prefix and are processed into Bronze alongside the main brand.
 4. **Serving bypasses Silver:** dashboards using `serving.*` do not receive the
    v6 Silver repair/quality contract automatically.
 5. **Static store registry:** `rusty_store_registry_v1` is an inline snapshot
