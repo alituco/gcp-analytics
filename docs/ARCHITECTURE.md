@@ -22,13 +22,18 @@ Validated from live Neon and current backend code:
   `gcp_bronze.rusty_checks_combined_latest_normalized`,
   `gcp_bronze.rusty_checks_combined_latest_normalized_with_aloha`,
   `gcp_bronze.dunn_checks_combined_latest`, and `gcp_bronze.plum_items_latest`.
+- The Rusty reconciled Silver layer exists and is populated:
+  `gcp_silver.rusty_checks_materialized_v1`,
+  `gcp_silver.rusty_items_materialized_v1`, and both validation aggregate
+  generations.
+- Rusty AWS resources, schedules, regions, table dependencies, and application
+  consumers were audited on 2026-08-05. See
+  [Rusty Taco Data Pipelines](data-pipelines/rusty-taco.md).
 
-Needs AWS-side confirmation:
+Needs AWS-side confirmation outside the audited Rusty scope:
 
-- The exact Lambda function names, API endpoint names, EventBridge schedules, and
-  raw S3 object paths are not fully validated from this repo. The diagram shows
-  the intended pipeline shape, but the deployment inventory should be confirmed
-  from AWS.
+- Dunn Lambda/API/schedule details should be confirmed separately when the Dunn
+  documentation pass begins.
 - A legacy backend script references `gcp_raw.dunn_brothers_checks_raw`; Athena
   did not show that table, so it is not treated as current architecture here.
 
@@ -98,6 +103,11 @@ flowchart TD
 ```
 
 ## Rusty Athena Bronze
+
+This diagram shows only the legacy compatibility path. The current reconciled
+Silver pipeline, Olo pipeline, schedules, and deployed-state gaps are documented
+in [Rusty Taco Data Pipelines](data-pipelines/rusty-taco.md), with table details
+in the [Rusty Athena Catalog](athena/rusty-taco-table-catalog.md).
 
 ```mermaid
 flowchart LR

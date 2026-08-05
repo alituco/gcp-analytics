@@ -5,15 +5,17 @@ to the feature under `gcp-frontend/src/features/<feature>/README.md`.
 
 ## Start Here
 
-| Doc                                                   | Use It For                               |
-| ----------------------------------------------------- | ---------------------------------------- |
-| [Development](DEVELOPMENT.md)                         | Branch model, CI, local checks           |
-| [Deployment](DEPLOYMENT.md)                           | GitHub Actions, Docker, VPS deploys      |
-| [Architecture](ARCHITECTURE.md)                        | Mermaid diagrams for app and data flows  |
-| [Adding A Dashboard](ADDING_A_DASHBOARD.md)           | How to add a new analytics page          |
-| [Data Sources](DATA_SOURCES.md)                       | Canonical tables and metric source notes |
-| [Feature README Template](FEATURE_README_TEMPLATE.md) | Standard structure for feature docs      |
-| [Feature Docs](features/README.md)                    | Index of feature-level READMEs           |
+| Doc                                                        | Use It For                                     |
+| ---------------------------------------------------------- | ---------------------------------------------- |
+| [Development](DEVELOPMENT.md)                              | Branch model, CI, local checks                 |
+| [Deployment](DEPLOYMENT.md)                                | GitHub Actions, Docker, VPS deploys            |
+| [Architecture](ARCHITECTURE.md)                            | Mermaid diagrams for app and data flows        |
+| [Rusty Taco Pipelines](data-pipelines/rusty-taco.md)       | Deployed Rusty flows, schedules, and consumers |
+| [Rusty Athena Catalog](athena/rusty-taco-table-catalog.md) | Rusty Raw/Bronze/Silver table dependencies     |
+| [Adding A Dashboard](ADDING_A_DASHBOARD.md)                | How to add a new analytics page                |
+| [Data Sources](DATA_SOURCES.md)                            | Canonical tables and metric source notes       |
+| [Feature README Template](FEATURE_README_TEMPLATE.md)      | Standard structure for feature docs            |
+| [Feature Docs](features/README.md)                         | Index of feature-level READMEs                 |
 
 ## Database Docs
 
@@ -32,7 +34,6 @@ order by ordinal_position;
 
 Existing schema snapshots:
 
-- [Neon DB Schema](NEON_DB_SCHEMA.md)
 - [DB Notes](db/db.md)
 - [Raw Schema Capture](db/schema.md)
 
