@@ -17,6 +17,19 @@ It was checked against the live Neon schema on 2026-06-18.
 | Store profile                 | `public.store_site_profile`                 | Area sqft, location profile fields, royalty/ad fund profile values.                                                          |
 | Fiscal periods                | `public.fiscal_periods`                     | PTD/QTD/YTD windows via `getDailyFlashFiscalBounds`.                                                                         |
 
+## Direct Olo Preservation Layer
+
+Rusty Taco Olo payloads land in
+`s3://gcp-lake-dev/raw/landing/olo/rusty_taco/`. The partition-projected
+`gcp_raw.olo_rusty_taco_orders_raw` table exposes those JSON objects, and the
+`gcp_bronze.olo_*` Iceberg tables retain orders plus each exploded child
+entity.
+
+The `gcp_silver.olo_*_v1` tables are source-faithful, one-table-per-entity
+materializations of all sixteen bronze tables. They currently perform no Plum
+reconciliation, catering classification, aggregation, or Neon synchronization.
+Secure entities use the `silver_secure/olo/` S3 prefix.
+
 ## Important Convention
 
 `public.stores.id` is the internal store primary key. User-facing store numbers
