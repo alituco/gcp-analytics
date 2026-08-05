@@ -47,6 +47,8 @@ Start here:
 - [Development Workflow](docs/DEVELOPMENT.md)
 - [Deployment](docs/DEPLOYMENT.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Rusty Taco Data Pipelines](docs/data-pipelines/rusty-taco.md)
+- [Rusty Taco Athena Table Catalog](docs/athena/rusty-taco-table-catalog.md)
 - [Adding A Dashboard](docs/ADDING_A_DASHBOARD.md)
 - [Data Sources](docs/DATA_SOURCES.md)
 - [Feature README Template](docs/FEATURE_README_TEMPLATE.md)
