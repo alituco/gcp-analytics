@@ -1,0 +1,163 @@
+.summaryGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.summaryCard {
+  min-width: 0;
+  min-height: 116px;
+  border: 1px solid var(--default-border);
+  border-radius: 8px;
+  background: var(--custom-white);
+  padding: 1rem 1.125rem;
+}
+
+.summaryLabel {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  margin-bottom: 0.625rem;
+  text-transform: uppercase;
+}
+
+.summaryValue {
+  display: block;
+  color: var(--default-text-color);
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.summaryMeta {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  margin-top: 0.45rem;
+}
+
+.sourceStrip {
+  align-items: center;
+  background: var(--custom-white);
+  border-block: 1px solid var(--default-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1.25rem;
+  padding: 0.85rem 1rem;
+}
+
+.sourceItem {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.sourceItem strong {
+  color: var(--default-text-color);
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin-top: 0.15rem;
+}
+
+.tableWrap {
+  max-height: calc(100vh - 370px);
+  min-height: 340px;
+  overflow: auto;
+}
+
+.recentTableWrap {
+  overflow-x: auto;
+}
+
+.recentTable {
+  min-width: 900px;
+}
+
+.recentTable thead th {
+  background: var(--custom-white);
+  box-shadow: inset 0 -1px 0 var(--default-border);
+  white-space: nowrap;
+}
+
+.recentTable td {
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.overviewSection {
+  margin-top: 1.25rem;
+}
+
+.table {
+  min-width: 1120px;
+}
+
+.table thead th {
+  background: var(--custom-white);
+  box-shadow: inset 0 -1px 0 var(--default-border);
+  position: sticky;
+  top: 0;
+  white-space: nowrap;
+  z-index: 2;
+}
+
+.table td {
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.monthCell {
+  font-weight: 600;
+}
+
+.numberCell {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.subValue {
+  color: var(--text-muted);
+  display: block;
+  font-size: 0.7rem;
+  margin-top: 0.15rem;
+}
+
+.emptyState {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: center;
+  min-height: 320px;
+}
+
+.noRows {
+  color: var(--text-muted);
+  padding: 2.5rem 1rem !important;
+  text-align: center;
+}
+
+@media (max-width: 1199px) {
+  .summaryGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 575px) {
+  .summaryGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .summaryValue {
+    font-size: 1.25rem;
+  }
+
+  .tableWrap {
+    max-height: none;
+  }
+}

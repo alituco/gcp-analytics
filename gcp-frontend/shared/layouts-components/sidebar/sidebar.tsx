@@ -9,11 +9,33 @@ import { ThemeChanger } from "@/shared/redux/action";
 import { connect } from "react-redux";
 import SpkTooltips from "@/shared/@spk-reusable-components/reusable-uielements/spk-tooltips";
 import { useRouter } from "next/router";
+import { withBase } from "@/src/lib/api/client";
+
+const BYPASS_AUTH =
+  process.env.NEXT_PUBLIC_BYPASS_AUTH === "true" &&
+  process.env.NODE_ENV !== "production";
+
+function filterMenuItems(items: any[], capabilities: string[]): any[] {
+  return items.flatMap((item) => {
+    if (
+      item.requiredCapability &&
+      !capabilities.includes(item.requiredCapability)
+    ) {
+      return [];
+    }
+    if (!Array.isArray(item.children)) return [{ ...item }];
+    const children = filterMenuItems(item.children, capabilities);
+    if (children.length === 0) return [];
+    return [{ ...item, children }];
+  });
+}
 
 const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
   let { basePath }: any = nextConfig;
 
-  const [menuitems, setMenuitems] = useState(MENUITEMS);
+  const [menuitems, setMenuitems] = useState(() =>
+    filterMenuItems(MENUITEMS, BYPASS_AUTH ? ["data_validation.admin"] : []),
+  );
 
   const path = useRouter();
 
@@ -46,6 +68,30 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
     return () => {
       window.removeEventListener("resize", menuResizeFn);
       window.removeEventListener("resize", checkHoriMenu);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (BYPASS_AUTH) return;
+    let active = true;
+    void fetch(withBase("/api/auth/me"), { credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) return [];
+        const payload = (await response.json()) as {
+          user?: { capabilities?: unknown };
+        };
+        return Array.isArray(payload.user?.capabilities)
+          ? payload.user.capabilities.map((value) => String(value))
+          : [];
+      })
+      .then((capabilities) => {
+        if (active) setMenuitems(filterMenuItems(MENUITEMS, capabilities));
+      })
+      .catch(() => {
+        if (active) setMenuitems(filterMenuItems(MENUITEMS, []));
+      });
+    return () => {
+      active = false;
     };
   }, []);
 
@@ -775,7 +821,7 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
             </div>
 
             <ul className="main-menu" onClick={() => Sideclick()}>
-              {MENUITEMS.map((levelone: any, index: any) => (
+              {menuitems.map((levelone: any, index: any) => (
                 <Fragment key={index}>
                   <li
                     className={`${levelone.menutitle ? "slide__category" : ""} ${levelone.type === "link" ? "slide" : ""}

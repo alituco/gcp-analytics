@@ -14,14 +14,14 @@ import {
   QueryExecutionState,
   type ResultSet,
 } from "@aws-sdk/client-athena";
+import { defaultProvider } from "@aws-sdk/credential-provider-node";
 
 // ── client singleton ────────────────────────────────────────────────────────
 const athena = new AthenaClient({
   region: process.env.AWS_REGION ?? "us-east-1",
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
-  },
+  credentials: process.env.AWS_PROFILE
+    ? defaultProvider({ profile: process.env.AWS_PROFILE })
+    : undefined,
 });
 
 const ATHENA_DATABASE = process.env.ATHENA_DATABASE ?? "gcp_bronze";
@@ -43,6 +43,11 @@ const TIMEOUT_MS = 120_000; // hard timeout — 2 min
 type CacheEntry = {
   expiresAt: number;
   value: Record<string, string | null>[];
+};
+
+export type RunAthenaQueryOptions = {
+  cacheTtlSeconds?: number;
+  timeoutMs?: number;
 };
 
 const queryCache = new Map<string, CacheEntry>();
@@ -84,7 +89,7 @@ function setCached(
  */
 export async function runAthenaQuery(
   sql: string,
-  options: { cacheTtlSeconds?: number } = {},
+  options: RunAthenaQueryOptions = {},
 ): Promise<Record<string, string | null>[]> {
   const cacheTtlSeconds = options.cacheTtlSeconds ?? ATHENA_CACHE_TTL_SECONDS;
   const cacheKey = `${cacheTtlSeconds}\u0000${sql}`;
@@ -111,7 +116,11 @@ export async function runAthenaQuery(
   if (!queryId) throw new Error("Athena did not return a QueryExecutionId");
 
   // 2. Poll until terminal state (exponential backoff: 200→300→450→…→2000ms)
-  const deadline = Date.now() + TIMEOUT_MS;
+  const timeoutMs =
+    Number.isFinite(options.timeoutMs) && Number(options.timeoutMs) > 0
+      ? Number(options.timeoutMs)
+      : TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   let state: string | undefined;
   let pollMs = INITIAL_POLL_MS;
 
@@ -141,7 +150,7 @@ export async function runAthenaQuery(
   }
 
   if (state !== QueryExecutionState.SUCCEEDED) {
-    throw new Error(`Athena query timed out after ${TIMEOUT_MS / 1000}s`);
+    throw new Error(`Athena query timed out after ${timeoutMs / 1000}s`);
   }
 
   // 3. Paginate through results
