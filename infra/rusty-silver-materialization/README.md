@@ -3,6 +3,23 @@
 This package preserves the existing logical transformation views and
 materializes their cleaned output into physical Athena Iceberg tables.
 
+For the complete upstream/downstream map and the live deployment audit, see
+[Rusty Taco Data Pipelines](../../docs/data-pipelines/rusty-taco.md). For table
+definitions and dependency families, see the
+[Rusty Taco Athena catalog](../../docs/athena/rusty-taco-table-catalog.md).
+
+## Deployed-state warning
+
+The checked-in configuration targets `rusty_validation_store_day_v2`. During
+the 2026-08-05 read-only audit, the deployed `us-west-1` Lambda still had
+`TARGET_AGGREGATE_TABLE=gcp_silver.rusty_validation_store_day_v1` and the v1 S3
+location. The backend validation service reads v2 by default. V1 was current
+through 2026-08-04, while v2 was current only through 2026-08-03.
+
+Deploy this package before assuming the scheduled Lambda refreshes v2. This
+README describes the checked-in desired configuration except where it
+explicitly labels a live-state finding.
+
 ## Data flow
 
 ```text
@@ -58,6 +75,10 @@ Source views retain deleted/voided rows as status fields, so rolling merges
 preserve those corrections. If a future view version removes rows entirely,
 create a new materialized table version or run a controlled rebuild rather
 than silently deleting historical lineage.
+
+The Silver run is independent of the later 08:45/08:55 Phoenix-time POS retry
+jobs. A late Bronze correction is normally picked up by the next day's 35-day
+merge unless this Lambda is invoked again manually.
 
 ## Manual AWS setup
 

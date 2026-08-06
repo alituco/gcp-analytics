@@ -5,6 +5,10 @@ It was checked against the live Neon schema on 2026-06-18.
 
 ## Canonical Rusty Sources
 
+For pipeline ownership, Athena source selection, schedules, and the boundary
+between the lake and direct Plum scraper data, see
+[Rusty Taco Data Pipelines](data-pipelines/rusty-taco.md).
+
 | Metric Area                   | Canonical Source                            | Notes                                                                                                                        |
 | ----------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | Rusty Plum net sales          | `public.plum_daily_store_sales.net_sales`   | Source for sent Plum reports and the Rusty daily-sales Key Metrics, Purchase Activity, Time Horizon, and leaderboard panels. |
@@ -16,6 +20,9 @@ It was checked against the live Neon schema on 2026-06-18.
 | Store metadata                | `public.stores`                             | Store key, display name, brand, franchisee, active flag, comp flag.                                                          |
 | Store profile                 | `public.store_site_profile`                 | Area sqft, location profile fields, royalty/ad fund profile values.                                                          |
 | Fiscal periods                | `public.fiscal_periods`                     | PTD/QTD/YTD windows via `getDailyFlashFiscalBounds`.                                                                         |
+| Historical validation checks  | `gcp_silver.rusty_checks_materialized_v1`   | Reconciled multi-source check fact used through the store-day validation aggregate.                                          |
+| Historical validation items   | `gcp_silver.rusty_items_materialized_v1`    | Reconciled multi-source item fact; preserves item/check coverage and source lineage.                                         |
+| Rusty Olo exploration         | `gcp_silver.olo_*_v1`                       | Source-faithful separate entities only; not reconciled to Plum and not currently connected to the Olo page.                  |
 
 ## Important Convention
 
