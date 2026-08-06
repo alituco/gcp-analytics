@@ -76,7 +76,8 @@ AWS_PROFILE=gcp-org ./deploy.sh
 The script refuses to run outside AWS account `377790490017` in `us-west-1`.
 It directly:
 
-1. Verifies the Lambda runtime and Scheduler invocation roles exist.
+1. Verifies the Lambda runtime and Scheduler invocation roles exist, and that
+   the runtime policy grants access to the current validation aggregate.
 2. Packages and uploads one Lambda function.
 3. Verifies the deployed Lambda targets the current aggregate table and S3
    location.

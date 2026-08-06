@@ -8,6 +8,7 @@ EXPECTED_ACCOUNT_ID="${AWS_ACCOUNT_ID:-377790490017}"
 DATA_BUCKET="gcp-lake-dev"
 FUNCTION_NAME="gcp-rusty-silver-materializer"
 RUNTIME_ROLE_NAME="gcp-rusty-silver-materializer-runtime"
+RUNTIME_POLICY_NAME="RustySilverMaterialization"
 SCHEDULER_ROLE_NAME="gcp-rusty-silver-materializer-scheduler"
 SCHEDULE_NAME="gcp-rusty-silver-materializer-daily"
 SCHEDULE_EXPRESSION="${SCHEDULE_EXPRESSION:-cron(0 6 * * ? *)}"
@@ -17,6 +18,7 @@ BOOTSTRAP="${BOOTSTRAP:-false}"
 REFRESH_AFTER_DEPLOY="${REFRESH_AFTER_DEPLOY:-true}"
 TARGET_AGGREGATE_TABLE="gcp_silver.rusty_validation_store_day_v2"
 AGGREGATE_LOCATION="s3://${DATA_BUCKET}/silver/rusty_taco/materialized/validation_store_day_v2/"
+TARGET_AGGREGATE_GLUE_ARN="arn:aws:glue:${REGION}:${EXPECTED_ACCOUNT_ID}:table/gcp_silver/rusty_validation_store_day_v2"
 
 if [[ "${REGION}" != "us-west-1" ]]; then
   printf 'This deployment is scoped to us-west-1, not %s.\n' "${REGION}" >&2
@@ -59,6 +61,23 @@ SCHEDULER_ROLE_ARN="$(
     --query Role.Arn \
     --output text
 )"
+
+RUNTIME_POLICY="$(
+  aws iam get-role-policy \
+    --profile "${PROFILE}" \
+    --role-name "${RUNTIME_ROLE_NAME}" \
+    --policy-name "${RUNTIME_POLICY_NAME}" \
+    --output json
+)"
+if ! jq -e \
+  --arg resource "${TARGET_AGGREGATE_GLUE_ARN}" \
+  '[.PolicyDocument.Statement[].Resource?] | flatten | index($resource) != null' \
+  <<<"${RUNTIME_POLICY}" >/dev/null; then
+  printf 'Runtime policy %s does not grant access to %s.\n' \
+    "${RUNTIME_POLICY_NAME}" "${TARGET_AGGREGATE_GLUE_ARN}" >&2
+  printf 'Apply iam/runtime-policy.json before deploying.\n' >&2
+  exit 1
+fi
 
 ENVIRONMENT="$(
   jq -cn \
