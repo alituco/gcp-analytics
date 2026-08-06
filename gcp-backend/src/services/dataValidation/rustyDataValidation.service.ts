@@ -7,7 +7,7 @@ const BUSINESS_TIMEZONE = "America/Los_Angeles";
 const ATHENA_TIMEOUT_MS = 300_000;
 const MATERIALIZED_STORE_DAY_TABLE = athenaTableName(
   process.env.DATA_VALIDATION_ATHENA_STORE_DAY_TABLE ??
-    "gcp_silver.rusty_validation_store_day_v2",
+    "gcp_silver.rusty_validation_store_day_v1",
 );
 const CACHE_TTL_MS = Number(
   process.env.DATA_VALIDATION_CACHE_TTL_MS ?? 6 * 60 * 60 * 1000,
