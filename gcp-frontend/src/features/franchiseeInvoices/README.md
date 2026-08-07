@@ -32,6 +32,9 @@
 - A full scheduled or manual run with email delivery enabled sends one internal
   master summary to `summary_recipient_emails`. A store-only run does not send
   the master summary.
+- The summary displays the billing run's persisted creation date and time in
+  `America/Los_Angeles` (PST/PDT). The numeric run ID remains available in logs
+  and billing-run metadata for technical troubleshooting.
 - The summary attaches the combined Royalty and Advertising Fund CSV generated
   by `buildAccountingInvoiceCsv`. The email export is restricted to the invoice
   IDs in that run so a retry cannot re-export unrelated invoices from the same

@@ -7,6 +7,7 @@ import { sendRustyFailureAlert } from "../rusty/rustyOpsAlert.service";
 import { buildAccountingInvoiceCsv } from "./franchiseeInvoiceAccountingExport.service";
 import { FranchiseeInvoiceRunError } from "./franchiseeInvoiceRunError";
 import { prepareInvoiceSummaryAccountingDelivery } from "./franchiseeInvoiceSummaryAttachment";
+import { formatInvoiceRunCreatedAt } from "./franchiseeInvoiceSummaryTime";
 
 export { FranchiseeInvoiceRunError };
 
@@ -2640,6 +2641,24 @@ async function loadInvoiceRunSummaryStores(
   }));
 }
 
+async function loadInvoiceRunCreatedAt(runId: number): Promise<Date | string> {
+  const { rows } = await pool.query<{ created_at: Date | string }>(
+    `
+      SELECT created_at
+      FROM public.franchisee_billing_runs
+      WHERE brand_key = $1
+        AND id = $2
+      LIMIT 1
+    `,
+    [BRAND_KEY, runId],
+  );
+  const createdAt = rows[0]?.created_at;
+  if (!createdAt) {
+    throw new Error(`invoice run ${runId} was not found`);
+  }
+  return createdAt;
+}
+
 function renderSummaryRows(rows: Array<[string, number]>): string {
   return rows
     .map(
@@ -2677,7 +2696,11 @@ async function sendInvoiceRunSummaryEmail(input: {
   if (recipients.length === 0 || input.invoiceIds.length === 0) return false;
   const totals = await loadInvoiceRunSummaryTotals(input.invoiceIds);
   if (!totals) return false;
-  const stores = await loadInvoiceRunSummaryStores(input.invoiceIds);
+  const [stores, runCreatedAt] = await Promise.all([
+    loadInvoiceRunSummaryStores(input.invoiceIds),
+    loadInvoiceRunCreatedAt(input.runId),
+  ]);
+  const runCreatedAtDisplay = formatInvoiceRunCreatedAt(runCreatedAt);
   let accountingExport: Awaited<
     ReturnType<typeof buildAccountingInvoiceCsv>
   > | null = null;
@@ -2778,7 +2801,7 @@ async function sendInvoiceRunSummaryEmail(input: {
           ${label ? `<div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;margin-bottom:6px;">${escapeHtml(label)}</div>` : ""}
           <h1 style="margin:0;font-size:24px;line-height:1.2;">${BRAND_NAME} Weekly Invoice Summary</h1>
           <div style="margin-top:8px;color:#475569;">${escapeHtml(displayUsDate(input.periodStart))} to ${escapeHtml(displayUsDate(input.periodEnd))}</div>
-          <div style="margin-top:4px;color:#475569;">Run ${escapeHtml(input.runId)} · ${escapeHtml(totals.invoiceCount)} invoices sent · ${escapeHtml(totals.storeCount)} stores</div>
+          <div style="margin-top:4px;color:#475569;">Run created ${escapeHtml(runCreatedAtDisplay)} · ${escapeHtml(totals.invoiceCount)} invoices sent · ${escapeHtml(totals.storeCount)} stores</div>
         </div>
 
         <div style="margin:22px 0 18px;padding:18px;border:1px solid #d8dee9;background:#f8fafc;border-radius:8px;">
@@ -2815,7 +2838,7 @@ async function sendInvoiceRunSummaryEmail(input: {
 
   const text = `${BRAND_NAME} weekly invoice summary
 Period: ${displayUsDate(input.periodStart)} to ${displayUsDate(input.periodEnd)}
-Run: ${input.runId}
+Run created: ${runCreatedAtDisplay}
 Invoices sent: ${totals.invoiceCount}
 Stores: ${totals.storeCount}
 Last week net sales: ${moneyDisplay(totals.currentNetSales)}
