@@ -4,6 +4,12 @@ import type { PoolClient } from "pg";
 import { pool } from "../../config/db";
 import { sendSesSmtpEmail } from "../email/sesSmtp.service";
 import { sendRustyFailureAlert } from "../rusty/rustyOpsAlert.service";
+import { buildAccountingInvoiceCsv } from "./franchiseeInvoiceAccountingExport.service";
+import { FranchiseeInvoiceRunError } from "./franchiseeInvoiceRunError";
+import { prepareInvoiceSummaryAccountingDelivery } from "./franchiseeInvoiceSummaryAttachment";
+import { formatInvoiceRunCreatedAt } from "./franchiseeInvoiceSummaryTime";
+
+export { FranchiseeInvoiceRunError };
 
 const BRAND_KEY = "rusty_taco";
 const BRAND_NAME = "Rusty Taco";
@@ -283,16 +289,6 @@ export type FranchiseeInvoiceRunResult = {
   };
   invoices: FranchiseeInvoiceSummary[];
 };
-
-export class FranchiseeInvoiceRunError extends Error {
-  statusCode: number;
-
-  constructor(message: string, statusCode = 400) {
-    super(message);
-    this.name = "FranchiseeInvoiceRunError";
-    this.statusCode = statusCode;
-  }
-}
 
 function num(value: unknown): number {
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;
@@ -2645,6 +2641,24 @@ async function loadInvoiceRunSummaryStores(
   }));
 }
 
+async function loadInvoiceRunCreatedAt(runId: number): Promise<Date | string> {
+  const { rows } = await pool.query<{ created_at: Date | string }>(
+    `
+      SELECT created_at
+      FROM public.franchisee_billing_runs
+      WHERE brand_key = $1
+        AND id = $2
+      LIMIT 1
+    `,
+    [BRAND_KEY, runId],
+  );
+  const createdAt = rows[0]?.created_at;
+  if (!createdAt) {
+    throw new Error(`invoice run ${runId} was not found`);
+  }
+  return createdAt;
+}
+
 function renderSummaryRows(rows: Array<[string, number]>): string {
   return rows
     .map(
@@ -2654,6 +2668,21 @@ function renderSummaryRows(rows: Array<[string, number]>): string {
       </tr>`,
     )
     .join("");
+}
+
+async function mergeInvoiceRunMetadata(
+  runId: number,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await pool.query(
+    `
+      UPDATE public.franchisee_billing_runs
+      SET metadata = metadata || $2::jsonb,
+          updated_at = now()
+      WHERE id = $1
+    `,
+    [runId, JSON.stringify(metadata)],
+  );
 }
 
 async function sendInvoiceRunSummaryEmail(input: {
@@ -2667,7 +2696,85 @@ async function sendInvoiceRunSummaryEmail(input: {
   if (recipients.length === 0 || input.invoiceIds.length === 0) return false;
   const totals = await loadInvoiceRunSummaryTotals(input.invoiceIds);
   if (!totals) return false;
-  const stores = await loadInvoiceRunSummaryStores(input.invoiceIds);
+  const [stores, runCreatedAt] = await Promise.all([
+    loadInvoiceRunSummaryStores(input.invoiceIds),
+    loadInvoiceRunCreatedAt(input.runId),
+  ]);
+  const runCreatedAtDisplay = formatInvoiceRunCreatedAt(runCreatedAt);
+  let accountingExport: Awaited<
+    ReturnType<typeof buildAccountingInvoiceCsv>
+  > | null = null;
+  let accountingExportError: string | undefined;
+  let accountingDelivery: ReturnType<
+    typeof prepareInvoiceSummaryAccountingDelivery
+  >;
+  try {
+    accountingExport = await buildAccountingInvoiceCsv({
+      weekEnd: input.periodEnd,
+      fund: "both",
+      invoiceIds: input.invoiceIds,
+    });
+    if (
+      accountingExport.periodStart !== input.periodStart ||
+      accountingExport.periodEnd !== input.periodEnd
+    ) {
+      throw new Error(
+        `accounting export period ${accountingExport.periodStart} to ${accountingExport.periodEnd} does not match invoice summary period ${input.periodStart} to ${input.periodEnd}`,
+      );
+    }
+    accountingDelivery =
+      prepareInvoiceSummaryAccountingDelivery(accountingExport);
+  } catch (error) {
+    accountingExport = null;
+    accountingExportError =
+      error instanceof Error ? error.message : String(error);
+    console.error(
+      `[franchisee-invoices] accounting CSV failed run_id=${input.runId}: ${accountingExportError}`,
+    );
+    accountingDelivery = prepareInvoiceSummaryAccountingDelivery(
+      null,
+      accountingExportError,
+    );
+  }
+  const accountingExportMetadata = accountingExport
+    ? {
+        status: accountingDelivery.status,
+        filename: accountingExport.filename,
+        rowCount: accountingExport.rowCount,
+        fund: "both",
+        fiscalLabel: accountingExport.fiscalLabel,
+        periodStart: accountingExport.periodStart,
+        periodEnd: accountingExport.periodEnd,
+        scopedInvoiceCount: input.invoiceIds.length,
+      }
+    : {
+        status: accountingDelivery.status,
+        error: (accountingDelivery.error ?? "unknown error").slice(0, 1000),
+        scopedInvoiceCount: input.invoiceIds.length,
+      };
+  try {
+    await mergeInvoiceRunMetadata(input.runId, {
+      summaryEmailAccountingExport: accountingExportMetadata,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error(
+      `[franchisee-invoices] accounting CSV metadata failed run_id=${input.runId}: ${detail}`,
+    );
+  }
+  if (accountingDelivery.status === "failed") {
+    await sendRustyFailureAlert({
+      source: "franchisee_invoice_summary_accounting_export",
+      summary: "Weekly invoice summary CSV generation failed",
+      detail: accountingDelivery.error,
+      metadata: {
+        runId: input.runId,
+        periodStart: input.periodStart,
+        periodEnd: input.periodEnd,
+      },
+      dedupeKey: `franchisee_invoice_summary_accounting_export:${input.periodEnd}`,
+    });
+  }
   const storeListText = stores.map(invoiceStoreLabel).join(" · ");
   const storeListHtml =
     stores.length === 0
@@ -2694,7 +2801,7 @@ async function sendInvoiceRunSummaryEmail(input: {
           ${label ? `<div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;margin-bottom:6px;">${escapeHtml(label)}</div>` : ""}
           <h1 style="margin:0;font-size:24px;line-height:1.2;">${BRAND_NAME} Weekly Invoice Summary</h1>
           <div style="margin-top:8px;color:#475569;">${escapeHtml(displayUsDate(input.periodStart))} to ${escapeHtml(displayUsDate(input.periodEnd))}</div>
-          <div style="margin-top:4px;color:#475569;">Run ${escapeHtml(input.runId)} · ${escapeHtml(totals.invoiceCount)} invoices sent · ${escapeHtml(totals.storeCount)} stores</div>
+          <div style="margin-top:4px;color:#475569;">Run created ${escapeHtml(runCreatedAtDisplay)} · ${escapeHtml(totals.invoiceCount)} invoices sent · ${escapeHtml(totals.storeCount)} stores</div>
         </div>
 
         <div style="margin:22px 0 18px;padding:18px;border:1px solid #d8dee9;background:#f8fafc;border-radius:8px;">
@@ -2720,6 +2827,9 @@ async function sendInvoiceRunSummaryEmail(input: {
         <div style="margin-top:16px;color:#64748b;font-size:12px;line-height:1.5;">
           Amounts are billed invoice totals, not payment receipts. Prior-period credits are shown as positive credit amounts and are already netted into total billed.
         </div>
+        <div style="margin-top:8px;color:#64748b;font-size:12px;line-height:1.5;">
+          ${escapeHtml(accountingDelivery.note)}
+        </div>
         ${storeListHtml}
       </div>
     </div>
@@ -2728,7 +2838,7 @@ async function sendInvoiceRunSummaryEmail(input: {
 
   const text = `${BRAND_NAME} weekly invoice summary
 Period: ${displayUsDate(input.periodStart)} to ${displayUsDate(input.periodEnd)}
-Run: ${input.runId}
+Run created: ${runCreatedAtDisplay}
 Invoices sent: ${totals.invoiceCount}
 Stores: ${totals.storeCount}
 Last week net sales: ${moneyDisplay(totals.currentNetSales)}
@@ -2739,28 +2849,26 @@ Prior-period additional charges: ${moneyDisplay(totals.priorAdditionalAmount)}
 Prior-period credits: ${moneyDisplay(totals.priorCreditAmount)}
 Net prior-period adjustment: ${moneyDisplay(totals.netPriorAdjustmentAmount)}
 Total billed: ${moneyDisplay(totals.totalBilledAmount)}
+${accountingDelivery.note}
 
 Amounts are billed invoice totals, not payment receipts.${
     storeListText ? `\n\nStores included: ${storeListText}` : ""
   }`;
 
-  await sendSesSmtpEmail({ recipients, subject, text, html });
-  await pool.query(
-    `
-      UPDATE public.franchisee_billing_runs
-      SET metadata = metadata || $2::jsonb,
-          updated_at = now()
-      WHERE id = $1
-    `,
-    [
-      input.runId,
-      JSON.stringify({
-        summaryEmailSentAt: new Date().toISOString(),
-        summaryEmailRecipients: recipients,
-        summaryEmailTotals: totals,
-      }),
-    ],
-  );
+  await sendSesSmtpEmail({
+    recipients,
+    subject,
+    text,
+    html,
+    attachments: accountingDelivery.attachment
+      ? [accountingDelivery.attachment]
+      : undefined,
+  });
+  await mergeInvoiceRunMetadata(input.runId, {
+    summaryEmailSentAt: new Date().toISOString(),
+    summaryEmailRecipients: recipients,
+    summaryEmailTotals: totals,
+  });
   return true;
 }
 
