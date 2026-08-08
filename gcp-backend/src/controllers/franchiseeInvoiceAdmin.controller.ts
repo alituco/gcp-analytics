@@ -11,7 +11,6 @@ import {
   type InvoiceAdminRateKind,
 } from "../repositories/franchiseeInvoiceAdmin.repo";
 import {
-  FranchiseeInvoiceRunError,
   generateWeeklyFranchiseeInvoices,
   getFranchiseeInvoiceDetail,
   getFranchiseeInvoiceRunSettings,
@@ -19,6 +18,7 @@ import {
   refreshFranchiseeInvoiceScheduler,
   saveFranchiseeInvoiceRunSettings,
 } from "../services/franchiseeInvoices/franchiseeInvoiceRun.service";
+import { FranchiseeInvoiceRunError } from "../services/franchiseeInvoices/franchiseeInvoiceRunError";
 import {
   buildAccountingInvoiceCsv,
   getAccountingExportSettings,

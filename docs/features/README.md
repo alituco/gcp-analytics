@@ -18,6 +18,7 @@ tables.
 | Dashboard Builder       | [dashboardBuilder](../../gcp-frontend/src/features/dashboardBuilder/README.md)           | `/app/analytics/dashboard-builder`             |
 | Data Export             | [dataExport](../../gcp-frontend/src/features/dataExport/README.md)                       | `/app/analytics/export-data`                   |
 | Franchisee Dashboard    | [franchiseeDashboard](../../gcp-frontend/src/features/franchiseeDashboard/README.md)     | `/app/analytics/franchisee`                    |
+| Franchisee Invoices     | [franchiseeInvoices](../../gcp-frontend/src/features/franchiseeInvoices/README.md)       | `/app/analytics/franchisee-invoices`           |
 | Franchisee Score Card   | [franchiseeScorecard](../../gcp-frontend/src/features/franchiseeScorecard/README.md)     | `/app/analytics/franchisee-score-card`         |
 | Hourly Sales            | [hourlySales](../../gcp-frontend/src/features/hourlySales/README.md)                     | `/app/analytics/hourly-sales`                  |
 | Momos Dashboard         | [momosDashboard](../../gcp-frontend/src/features/momosDashboard/README.md)               | `/app/analytics/momos`                         |

@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 
 import { pool } from "../../config/db";
-import { FranchiseeInvoiceRunError } from "./franchiseeInvoiceRun.service";
+import { FranchiseeInvoiceRunError } from "./franchiseeInvoiceRunError";
 
 const BRAND_KEY = "rusty_taco";
 const BILL_COUNTRY = "United States";
@@ -347,6 +347,7 @@ async function fiscalWeekLabel(weekEnd: string): Promise<string> {
 async function loadExportInvoices(
   periodStart: string,
   periodEnd: string,
+  invoiceIds: number[] | null,
 ): Promise<ExportInvoiceRow[]> {
   const { rows } = await pool.query<ExportInvoiceRow>(
     `
@@ -374,6 +375,7 @@ async function loadExportInvoices(
         AND i.invoice_period_start = $2::date
         AND i.invoice_period_end = $3::date
         AND i.status IN ('sent', 'partially_paid', 'paid')
+        AND ($4::bigint[] IS NULL OR i.id = ANY($4::bigint[]))
         AND COALESCE(c.include_in_export, true) = true
       GROUP BY
         i.id,
@@ -393,7 +395,7 @@ async function loadExportInvoices(
         END,
         COALESCE(l.store_name_snapshot, s.display_name)
     `,
-    [BRAND_KEY, periodStart, periodEnd],
+    [BRAND_KEY, periodStart, periodEnd, invoiceIds],
   );
   return rows;
 }
@@ -401,6 +403,8 @@ async function loadExportInvoices(
 export async function buildAccountingInvoiceCsv(input: {
   weekEnd: string;
   fund: AccountingExportFund;
+  /** Restricts automated exports to invoices from one run; omitted for the page export. */
+  invoiceIds?: number[];
 }): Promise<{
   csv: string;
   filename: string;
@@ -420,11 +424,20 @@ export async function buildAccountingInvoiceCsv(input: {
     );
   }
 
+  const invoiceIds =
+    input.invoiceIds === undefined ? null : [...new Set(input.invoiceIds)];
+  if (invoiceIds?.some((id) => !Number.isSafeInteger(id) || id <= 0) ?? false) {
+    throw new FranchiseeInvoiceRunError(
+      "invoiceIds must contain positive integers",
+      400,
+    );
+  }
+
   const periodStart = addDays(input.weekEnd, -6);
   const [settings, fiscalLabel, invoices] = await Promise.all([
     loadBaseSettings(),
     fiscalWeekLabel(input.weekEnd),
-    loadExportInvoices(periodStart, input.weekEnd),
+    loadExportInvoices(periodStart, input.weekEnd, invoiceIds),
   ]);
 
   const headers = [
