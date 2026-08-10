@@ -66,6 +66,7 @@ class Candidate:
     trans_count: int
     is_old: bool
     window_end: date
+    is_no_data: bool = False
 
     @property
     def metrics(self) -> tuple[Decimal, Decimal, Decimal, int]:
@@ -413,6 +414,71 @@ def extract_candidates(
     return candidates
 
 
+def has_valid_dashboard_data(payload: dict[str, Any]) -> bool:
+    response_result = payload.get("responseResult")
+    if not isinstance(response_result, dict):
+        return False
+    result = response_result.get("result")
+    if not isinstance(result, dict) or "data" not in result:
+        return False
+    data = result.get("data")
+    if not isinstance(data, dict):
+        return False
+    day_rows = data.get("dayDetailArray")
+    return day_rows is None or isinstance(day_rows, list)
+
+
+def synthesize_no_data_candidates(
+    variants: dict[str, list[SiteVariant]],
+    successful_jobs: set[tuple[str, int, date]],
+    candidates: list[Candidate],
+    start_date: date,
+    end_date: date,
+) -> list[Candidate]:
+    existing_days = {
+        (candidate.logical_store_key, candidate.business_date)
+        for candidate in candidates
+    }
+    synthetic: list[Candidate] = []
+    business_date = start_date
+    while business_date <= end_date:
+        for store_key, store_variants in variants.items():
+            if (store_key, business_date) in existing_days:
+                continue
+            covering_jobs = [
+                (variant, window_end)
+                for variant in store_variants
+                for successful_store_key, successful_sspk, window_end in successful_jobs
+                if successful_store_key == store_key
+                and successful_sspk == variant.sspk
+                and window_end - timedelta(days=6) <= business_date <= window_end
+            ]
+            if not covering_jobs:
+                continue
+            variant, window_end = max(
+                covering_jobs,
+                key=lambda value: (value[1], value[0].is_old, value[0].sspk),
+            )
+            synthetic.append(
+                Candidate(
+                    logical_store_key=store_key,
+                    sspk=variant.sspk,
+                    inventory_store_id=variant.inventory_store_id,
+                    store_name=variant.store_name,
+                    business_date=business_date,
+                    net_sales=Decimal(0),
+                    gross_sales=Decimal(0),
+                    tax=Decimal(0),
+                    trans_count=0,
+                    is_old=variant.is_old,
+                    window_end=window_end,
+                    is_no_data=True,
+                )
+            )
+        business_date += timedelta(days=1)
+    return synthetic
+
+
 def reconcile_candidates(
     candidates: Iterable[Candidate],
 ) -> tuple[list[Candidate], list[dict[str, Any]], list[dict[str, Any]]]:
@@ -512,7 +578,7 @@ def apply_to_neon(
             row.gross_sales,
             row.tax,
             scraped_at,
-            False,
+            row.is_no_data,
             "plum_pos",
         )
         for row in rows
@@ -634,6 +700,7 @@ def main() -> None:
     print(f"[INFO] range={start_date}..{end_date} workers={max(1, args.workers)}")
 
     all_candidates: list[Candidate] = []
+    successful_jobs: set[tuple[str, int, date]] = set()
     errors: list[dict[str, Any]] = []
     cache_hits = 0
     completed = 0
@@ -655,6 +722,11 @@ def main() -> None:
             try:
                 _, _, payload, from_cache = future.result()
                 cache_hits += int(from_cache)
+                if not has_valid_dashboard_data(payload):
+                    raise RuntimeError("Plum response has invalid dashboard data")
+                successful_jobs.add(
+                    (variant.logical_store_key, variant.sspk, window_end)
+                )
                 all_candidates.extend(
                     extract_candidates(
                         variant,
@@ -679,6 +751,15 @@ def main() -> None:
                     f"cache={cache_hits} errors={len(errors)}"
                 )
 
+    all_candidates.extend(
+        synthesize_no_data_candidates(
+            variants,
+            successful_jobs,
+            all_candidates,
+            start_date,
+            end_date,
+        )
+    )
     resolved, site_conflicts, window_conflicts = reconcile_candidates(all_candidates)
     qa_dir = args.run_dir / "qa"
     resolved_rows = [
@@ -693,6 +774,7 @@ def main() -> None:
             "gross_sales": f"{row.gross_sales:.2f}",
             "tax": f"{row.tax:.2f}",
             "trans_count": row.trans_count,
+            "no_data": row.is_no_data,
         }
         for row in resolved
     ]
@@ -710,6 +792,7 @@ def main() -> None:
             "gross_sales",
             "tax",
             "trans_count",
+            "no_data",
         ],
     )
     write_csv(
@@ -784,6 +867,7 @@ def main() -> None:
         "request_errors": len(errors),
         "resolved_store_days": len(resolved),
         "positive_store_days": sum(row.has_activity for row in resolved),
+        "no_data_store_days": sum(row.is_no_data for row in resolved),
         "site_conflicts": len(site_conflicts),
         "unresolved_site_conflicts": unresolved_site_conflicts,
         "window_conflicts": len(window_conflicts),
@@ -807,7 +891,7 @@ def main() -> None:
                     "store_id": row.logical_store_key,
                     "org": "dunn",
                     "busiDate": row.business_date.isoformat(),
-                    "status_code": "200",
+                    "status_code": "no_data" if row.is_no_data else "200",
                     "host_used": client.host,
                     "action_used": ACTION_ID,
                     "url_used": client.url,
