@@ -25,14 +25,69 @@ import {
 } from "./plumIngestionExecutor.service";
 import { runScheduledPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
+import { sendPlumFailureAlert } from "./rustyOpsAlert.service";
+import { executeDunnPlumIngestion } from "../dunn/dunnPlumIngestionExecutor.service";
 
 const BRAND_KEY = "rusty_taco";
+const DUNN_BRAND_KEY = "dunn_brothers";
 const LOG_PREFIX = "[plum-ingestion-scheduler]";
 const DEFAULT_INVOICE_DELAY_MS = 5 * 60 * 1000;
 const DEFAULT_SCHEDULER_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const MIN_SCHEDULER_REFRESH_INTERVAL_MS = 5_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const DEFAULT_DRY_RUN_TIMEOUT_MINUTES = 30;
+
+async function runChainedDunnIngestion(input: {
+  triggerType: "scheduled" | "dry_run";
+  targetDate: string;
+  lookbackDays: number;
+  eventKind: SchedulerEventKind;
+}): Promise<void> {
+  let runId: number | null = null;
+  let recipients: string[] | undefined;
+  try {
+    const config = await getPlumIngestionConfig(DUNN_BRAND_KEY);
+    const enabled =
+      input.triggerType === "dry_run"
+        ? config?.dry_run_enabled === true
+        : config?.enabled === true;
+    if (!config || !enabled) {
+      console.log(
+        `${LOG_PREFIX} Dunn ${input.triggerType} skipped reason=disabled_or_missing_config`,
+      );
+      return;
+    }
+    recipients = config.alert_recipients;
+    const row = await createPlumIngestionRun({
+      brandKey: DUNN_BRAND_KEY,
+      triggerType: input.triggerType,
+      targetBusiDate: input.targetDate,
+      requestedByUserId: null,
+    });
+    runId = row.id;
+    await executeDunnPlumIngestion(runId, input.targetDate, {
+      lookbackDays: input.lookbackDays,
+      alertRecipients: recipients,
+      dryRun: input.triggerType === "dry_run",
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    await sendPlumFailureAlert({
+      brandKey: DUNN_BRAND_KEY,
+      source: "plum_ingestion_scheduler",
+      summary: "Queued Dunn ingestion threw unexpectedly",
+      detail,
+      metadata: {
+        runId,
+        targetDate: input.targetDate,
+        triggerType: input.triggerType,
+        eventKind: input.eventKind,
+      },
+      dedupeKey: `dunn_plum_scheduler:${runId ?? "uncreated"}:${input.targetDate}`,
+      recipients,
+    });
+  }
+}
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -352,6 +407,12 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
             recipients: config.alert_recipients,
           });
         }
+        await runChainedDunnIngestion({
+          triggerType: "dry_run",
+          targetDate,
+          lookbackDays: 2,
+          eventKind: event.kind,
+        });
       })();
       continue;
     }
@@ -433,6 +494,15 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
           dedupeKey: `plum_ingestion_scheduler_invoice:${targetDate}`,
         });
       }
+
+      // Keep Rusty's full sales/labor/invoice sequence intact, then switch the
+      // shared Plum browser context and run Dunn at the end of the queue.
+      await runChainedDunnIngestion({
+        triggerType: "scheduled",
+        targetDate,
+        lookbackDays: 7,
+        eventKind: event.kind,
+      });
     })();
   }
 }
@@ -558,6 +628,25 @@ export async function refreshPlumIngestionScheduler(
         },
         dedupeKey: `plum_ingestion_dry_run_timeout:${timedOutDryRunCount}:${dryRunTimeoutMins}`,
         recipients: config.alert_recipients,
+      });
+    }
+
+    const timedOutDunnRunCount = await failTimedOutPlumIngestionRuns({
+      brandKey: DUNN_BRAND_KEY,
+      timeoutMinutes: Math.max(dryRunTimeoutMins, 60),
+    });
+    if (timedOutDunnRunCount > 0) {
+      const dunnConfig = await getPlumIngestionConfig(DUNN_BRAND_KEY);
+      await sendPlumFailureAlert({
+        brandKey: DUNN_BRAND_KEY,
+        source: "plum_ingestion_timeout",
+        summary: "Dunn ingestion run timed out",
+        metadata: {
+          timedOutRunCount: timedOutDunnRunCount,
+          timeoutMinutes: Math.max(dryRunTimeoutMins, 60),
+        },
+        dedupeKey: `dunn_plum_timeout:${timedOutDunnRunCount}:${dryRunTimeoutMins}`,
+        recipients: dunnConfig?.alert_recipients,
       });
     }
 

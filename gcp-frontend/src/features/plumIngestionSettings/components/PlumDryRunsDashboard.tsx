@@ -7,10 +7,12 @@ import React, {
   useState,
 } from "react";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import {
   Alert,
   Badge,
   Button,
+  ButtonGroup,
   Card,
   Form,
   Modal,
@@ -23,13 +25,14 @@ import { withBase } from "@/src/lib/api/client";
 import { getRustyPlumSettings } from "@/src/features/rustyPlumDailySales/api/rustyPlumDailySalesApi";
 
 import { getPlumIngestionRuns } from "../api/plumIngestionSettingsApi";
-import type { PlumIngestionRun } from "../api/types";
+import type { PlumIngestionBrandKey, PlumIngestionRun } from "../api/types";
 
 function runStatusVariant(
   status: string,
 ): "success" | "warning" | "danger" | "secondary" {
   if (status === "succeeded") return "success";
-  if (status === "running" || status === "pending") return "warning";
+  if (status === "running" || status === "pending" || status === "partial")
+    return "warning";
   if (status === "failed") return "danger";
   return "secondary";
 }
@@ -74,6 +77,9 @@ function getTodayYmdInTimezone(timezone: string): string {
 }
 
 export default function PlumDryRunsDashboard() {
+  const router = useRouter();
+  const [brandKey, setBrandKey] = useState<PlumIngestionBrandKey>("rusty_taco");
+  const [brandReady, setBrandReady] = useState(false);
   const [runs, setRuns] = useState<PlumIngestionRun[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +91,8 @@ export default function PlumDryRunsDashboard() {
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const initialPdfAsOfRef = useRef(pdfAsOf);
+  const isRusty = brandKey === "rusty_taco";
+  const brandLabel = isRusty ? "Rusty Taco" : "Dunn Brothers";
 
   const selectedFailedRows = useMemo(
     () =>
@@ -103,6 +111,7 @@ export default function PlumDryRunsDashboard() {
       setLoading(true);
       setError(null);
       const payload = await getPlumIngestionRuns(25, {
+        brandKey,
         triggerType: "dry_run",
       });
       setRuns(Array.isArray(payload.runs) ? payload.runs : []);
@@ -112,7 +121,7 @@ export default function PlumDryRunsDashboard() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [brandKey]);
 
   const loadPdfPreview = useCallback(async (asOf: string) => {
     try {
@@ -155,15 +164,43 @@ export default function PlumDryRunsDashboard() {
   }, []);
 
   useEffect(() => {
+    if (!router.isReady) return;
+    const requestedBrand = Array.isArray(router.query.brand)
+      ? router.query.brand[0]
+      : router.query.brand;
+    setBrandKey(
+      requestedBrand === "dunn_brothers" ? "dunn_brothers" : "rusty_taco",
+    );
+    setBrandReady(true);
+  }, [router.isReady, router.query.brand]);
+
+  useEffect(() => {
+    if (!brandReady) return;
     void loadDryRuns();
-    void loadPdfPreview(initialPdfAsOfRef.current);
-  }, [loadDryRuns, loadPdfPreview]);
+    if (isRusty) void loadPdfPreview(initialPdfAsOfRef.current);
+  }, [brandReady, isRusty, loadDryRuns, loadPdfPreview]);
 
   useEffect(() => {
     return () => {
       if (pdfUrl) URL.revokeObjectURL(pdfUrl);
     };
   }, [pdfUrl]);
+
+  function selectBrand(nextBrandKey: PlumIngestionBrandKey) {
+    if (nextBrandKey === brandKey) return;
+    setBrandKey(nextBrandKey);
+    setRuns([]);
+    setSelectedRun(null);
+    setError(null);
+    void router.replace(
+      {
+        pathname: router.pathname,
+        query: { ...router.query, brand: nextBrandKey },
+      },
+      undefined,
+      { shallow: true },
+    );
+  }
 
   return (
     <Fragment>
@@ -177,8 +214,22 @@ export default function PlumDryRunsDashboard() {
           </div>
         </div>
         <div className="d-flex gap-2">
+          <ButtonGroup aria-label="Plum dry-run brand">
+            <Button
+              variant={isRusty ? "primary" : "outline-primary"}
+              onClick={() => selectBrand("rusty_taco")}
+            >
+              Rusty Taco
+            </Button>
+            <Button
+              variant={!isRusty ? "primary" : "outline-primary"}
+              onClick={() => selectBrand("dunn_brothers")}
+            >
+              Dunn Brothers
+            </Button>
+          </ButtonGroup>
           <Link
-            href="/app/analytics/plum-ingestion-settings"
+            href={`/app/analytics/plum-ingestion-settings?brand=${brandKey}`}
             passHref
             legacyBehavior
           >
@@ -211,7 +262,9 @@ export default function PlumDryRunsDashboard() {
 
       <Card className="custom-card">
         <Card.Header>
-          <Card.Title className="mb-0">Latest 25 Dry Runs</Card.Title>
+          <Card.Title className="mb-0">
+            Latest 25 {brandLabel} Dry Runs
+          </Card.Title>
         </Card.Header>
         <Card.Body>
           <div className="table-responsive">
@@ -283,7 +336,7 @@ export default function PlumDryRunsDashboard() {
         </Card.Body>
       </Card>
 
-      <Card className="custom-card mt-3">
+      <Card className={`custom-card mt-3${isRusty ? "" : " d-none"}`}>
         <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
           <Card.Title className="mb-0">PDF Preview</Card.Title>
           <div className="d-flex align-items-end gap-2 flex-wrap">

@@ -21,7 +21,10 @@ export default async function handler(
     });
   }
 
-  const url = `${BACKEND_ORIGIN}/api/rusty/plum/ingestion-sales-anomalies/${encodeURIComponent(anomalyId)}/resolve`;
+  const brandKey =
+    typeof req.query.brandKey === "string" ? req.query.brandKey.trim() : "";
+  const query = brandKey ? `?brandKey=${encodeURIComponent(brandKey)}` : "";
+  const url = `${BACKEND_ORIGIN}/api/rusty/plum/ingestion-sales-anomalies/${encodeURIComponent(anomalyId)}/resolve${query}`;
   const cookieHeader =
     typeof req.headers.cookie === "string" ? req.headers.cookie : "";
 

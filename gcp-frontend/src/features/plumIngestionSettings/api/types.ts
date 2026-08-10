@@ -2,7 +2,10 @@ export type PlumIngestionRunStatus =
   | "pending"
   | "running"
   | "succeeded"
+  | "partial"
   | "failed";
+
+export type PlumIngestionBrandKey = "rusty_taco" | "dunn_brothers";
 
 export type PlumIngestionRunTrigger = "manual" | "scheduled";
 export type PlumIngestionRunTriggerWithDryRun =
@@ -10,7 +13,7 @@ export type PlumIngestionRunTriggerWithDryRun =
   | "dry_run";
 
 export type PlumIngestionSettings = {
-  brandKey: string;
+  brandKey: PlumIngestionBrandKey;
   enabled: boolean;
   scheduleTimeLocal: string;
   scheduleTimezone: string;
@@ -125,6 +128,7 @@ export type PlumIngestionRunsResponse = {
 };
 
 export type PlumManualIngestionBody = {
+  brandKey?: PlumIngestionBrandKey;
   targetDate: string;
 };
 

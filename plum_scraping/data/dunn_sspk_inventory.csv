@@ -1,0 +1,61 @@
+store_id,ssPK,store_name,city,state,zip_code,address_line_1,franchise_group_pk,franchise_user_pk,franchise_name,franchise_customer_pk,is_corporate,has_pos_dashboard,pos_cust_app_pk,pos_site_app_pk,app_main_pks,is_dummy_site,discovered_from_contexts
+000,5941,Dunn Brothers -DBAC Wholesale,Minneapolis,MN,55401,201 3rd Ave S,25801,15328,Corporate,12003,true,true,12606,32353,1;2;6;13;14;17;18;20;49;24753,false,25801
+001,2443,Roseville Lab Store,Roseville,MN,55113-3819,2335 MN-36,25801,15328,Corporate,12003,true,true,12606,12705,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,25801
+006,2697,Freight House #006 Dunn Brothers Coffee,Minneapolis,MN,55401-2524,201 3rd Ave S,25801,15328,Corporate,12003,true,true,12606,14053,1;2;6;13;14;17;18;20;48;49;24752,false,25801
+007,6180,Hopkins #007 Dunn Brothers Coffee,Hopkins,MN,55343-8852,4 Shady Oak Rd,26661,15350,Mike Kollar,28711,false,true,12606,33987,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26661
+020,6161,Apple Valley #020 Dunn Brothers Coffee,Apple Valley,MN,55124,15265 Galaxie Ave,26651,15354,Hammad Malik,28701,false,true,12606,33853,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26651
+022,6241,Loring Park#022 Dunn Brothers Coffee,Minneapolis,MN,55403-2468,329 W 15th St,26801,15536,Shmuel Livneh,28851,false,true,12606,35553,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26801
+023,6179,Elk River #23 Dunn Brothers Coffee,Elk River,MN,55330,19344 US-169,26660,15349,Mickie Smith,28710,false,true,12606,33981,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26660
+029,6167,Andover #029 Dunn Brothers Coffee,Andover,MN,55304-3900,2218 Bunker Lake Blvd NW,26655,15343,Jason Herfel,28705,false,true,12606,33893,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26655
+031,6181,Excelsior #031 Dunn Brothers Coffee,Excelsior,MN,55331,11 Water St,26661,15350,Mike Kollar,28711,false,true,12606,33995,1;2;6;13;14;17;18;20;49;24753,false,26661
+033,6186,Duluth #033 Dunn Brothers Coffee,Duluth,MN,55812-2222,2401 London Rd,26664,15353,Scott Nelson,28714,false,true,12606,34031,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26664
+042,6182,Savage #042 Dunn Brothers Coffee,Savage,MN,55378-4918,5801 Egan Dr,26661,15350,Mike Kollar,28711,false,true,12606,34001,1;2;6;13;14;17;18;20;49;24753,false,26661
+047,6168,White Bear Lake #047 Dunn Brothers Coffee,White Bear Lake,MN,55110-4908,2671 County Rd E E,26655,15343,Jason Herfel,28705,false,true,12606,33906,6;13;14;17;18;20;48;49;24754,false,26655
+051,6172,Stillwater #051 Dunn Brothers Coffee,Stillwater,MN,55082-7537,1798 Market Dr,26657,15346,Libby Swanson,28707,false,true,12606,33929,1;2;6;13;14;17;18;20;49;24752,false,26657
+052,6173,Hudson #052 Dunn Brothers Coffee,Hudson,WI,54016-8723,2521 Hanley Rd,26657,15346,Libby Swanson,28707,false,true,12606,33940,1;2;6;13;14;17;18;20;49;24752,false,26657
+109,6021,West Bend #109 Dunn Brothers Coffee,West Bend,WI,53095,950 W Paradise Dr,26201,15329,Al Jung,28251,false,true,12606,32957,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26201
+110,6169,Hugo #110 Dunn Brothers Coffee,Hugo,MN,55038-4561,14775 Victor Hugo Blvd,26655,15343,Jason Herfel,28705,false,true,12606,33908,6;13;14;17;18;20;49;24755,false,26655
+120,6031,Sioux Falls #120 Dunn Brothers Coffee,Sioux Falls,SD,57110-2750,5320 E Arrowhead Pkwy,26251,15330,Alaina Huyser,28301,false,true,12606,33017,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26251
+1212,5531,Dunn Brothers Lab,Costa Mesa,CA,92626,3191 Red Hill Ave,25801,15328,Corporate,12003,true,true,12606,29159,14;17;18;20;49,false,25801
+144,6061,Woodbury East #144 Dunn Brothers Coffee,Woodbury,MN,55129-8559,10060 City Walk Dr,26401,15334,Blackwater Holdings,28451,false,true,12606,33158,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26401
+150,6174,Coon Rapids #150 Dunn Brothers Coffee,Minneapolis,MN,55448-3365,401 Northdale Blvd NW,26658,15347,Marta Swenson,28708,false,true,12606,33942,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26658
+152,6184,Lexington #152 Dunn Brothers Coffee,Circle Pines,MN,55014,9390 Lexington Ave NE,26662,15351,Misty Lawson,28712,false,true,12606,34012,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26662
+159,6301,Hutchinson #159 Dunn Brothers Coffee,Hutchinson,MN,55350-1819,114 Main St N,26951,16490,"Hutchinson Coffee, LLC",29001,false,true,12606,36451,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26951
+1591,6175,OLD - Hutchinson #159 Dunn Brothers Coffee,Hutchinson,MN,55350-1819,114 Main St N suite 102,26659,15348,Mick Thares,28709,false,true,12606,33950,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26659
+160,6261,DBC Willmar #160,Willmar,MN,56201-4268,2800 1st St S,26851,15987,Laura Ochsendorf,28901,false,true,12606,35951,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26851
+1602,6062,Willmar #160 Dunn Brothers Coffee (OLD),Willmar,MN,56201-4268,2800 1st St S,26401,15334,Blackwater Holdings,28451,false,true,12606,33168,1;2;6;13;14;17;18;20;49;24753,false,26401
+171,6063,Alexandria #171 Dunn Brothers Coffee,Alexandria,MN,56308-4893,405 50th Ave W suite 101,26402,15335,Courtney Keller,28452,false,true,12606,33177,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26402
+177,5861,"Dunn Brothers Coffee, Friendswood #177",Friendswood,TX,77546-3901,201 S Friendswood Dr,25801,15328,Corporate,12003,true,true,12606,31602,1;2;6;13;14;17;18;20;49;24752,false,25801
+184,6185,DBC MPLS Convention Center,Minneapolis,MN,55403-2735,1301 2nd Ave S,26663,15352,Nicole Dudziak,28713,false,true,12606,34022,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26663
+186,6042,Bettendorf #186 Dunn Brothers Coffee,Bettendorf,IA,52722,787 Middle Rd,26302,15338,Gina Bettini,28352,false,true,12606,33059,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26302
+190,6302,Eagan #190 Dunn Brothers Coffee,Eagan,MN,55123-1778,1012 Diffley Rd,26952,16535,Eagan Coffee Brothers LLC,29002,false,true,12606,36453,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26952
+1909,6176,OLD - Eagan #190 Dunn Brothers Coffee,Eagan,MN,55123-1778,1012 Diffley Rd,26659,15348,Mick Thares,28709,false,true,12606,33957,1;2;6;13;14;17;18;20;49;24752,false,26659
+198,6165,DBC MCTC,Minneapolis,MN,55403,"1501 Hennepin Ave, Minneapolis, MN 55403, USA",26654,15342,Jag Tiffin,28704,false,true,12606,33884,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26654
+199,6201,Bismarck North #199 Dunn Brothers Coffee,Bismarck,ND,58503-1299,1401 Skyline Blvd,26253,15344,Jason Locken,28303,false,true,12606,34305,1;2;14;17;18;20;48;49;24752,false,26253
+217,6231,Burlington #217 Dunn Brothers Coffee,Burlington,IA,52601-1552,1105 Lawrence Dr,25801,15328,Corporate,12003,true,true,12606,35502,1;2;6;13;14;17;18;20;49;24752,false,25801
+219,6164,St. Michael #219 Dunn Brothers Coffee,St Michael,MN,55376,201 Central Ave E,26653,15341,Heather Hurley,28703,false,true,12606,33873,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26653
+220,6043,Davenport #220 Dunn Brothers Coffee,Davenport,IA,52807-3102,4520 E 53rd St,26302,15338,Gina Bettini,28352,false,true,12606,33075,1;2;6;13;14;17;18;20;48;49;24752,false,26302
+221,6183,Minnetonka #221 Dunn Brothers Coffee,Minnetonka,MN,55345,MN-7,26661,15350,Mike Kollar,28711,false,true,12606,34008,1;2;6;13;14;17;18;20;49;24752,false,26661
+227,6171,Hudson Downton #227 Dunn Brothers Coffee,Hudson,WI,54016-1561,529 2nd St,26657,15346,Libby Swanson,28707,false,true,12606,33923,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26657
+232,6303,Lakeville #232 Dunn Brothers Coffee,Lakeville,MN,55044,16106 Pilot Knob Rd,26953,16580,Coffee Brothers LLC,29003,false,true,12606,36456,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26953
+2323,6177,OLD - Lakeville #232 Dunn Brothers Coffee,Lakeville,MN,55044,16106 Pilot Knob Rd suite 110,26659,15348,Mick Thares,28709,false,true,12606,33966,1;2;6;13;14;17;18;20;49;24752,false,26659
+235,6032,Coralville #235 Dunn Brothers Coffee,Coralville,IA,52241,3284 Crosspark Rd ste a,26252,15331,Alexandra Seay,28302,false,true,12606,33019,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26252
+236,5862,Eatery #236 Dunn Brothers Coffee,Minneapolis,MN,55404-1339,715 S 8th St,25801,15328,Corporate,12003,true,true,12606,31617,1;2;6;13;14;17;18;20;48;49;24752,false,25801
+237,6163,New Richmond #237 Dunn Brothers Coffee,New Richmond,WI,54017,1716 Dorset Ln,26652,15340,Hannah Blake,28702,false,true,12606,33869,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26652
+238,6071,Arden Hills Dunn Brothers Coffee,Arden Hills,MN,55112,1160 County Rd E,26451,15339,Greta Johnson,28501,false,true,12606,33251,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26451
+239,6051,Cashwise South Fargo #239 Dunn Brothers Coffee,Fargo,ND,58104-4843,4907 Timber Pkwy S,26351,15333,Coborn's,28401,false,true,12606,33102,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26351
+246,6166,DBC Normandale Community College,Bloomington,MN,55431-4309,"9700 France Ave S, Bloomington, MN 55431, USA",26654,15342,Jag Tiffin,28704,false,true,12606,33886,17;18,false,26654
+247,6033,Cedar Rapids #247 Dunn Brothers Coffee,Cedar Rapids,IA,52402-1222,1140 Blairs Ferry Rd NE,26252,15331,Alexandra Seay,28302,false,true,12606,33032,1;2;6;13;14;17;18;20;49;24752,false,26252
+248,6170,Sioux Falls West #248 Dunn Brothers Coffee,Sioux Falls,SD,57107,8220 W 12th St,26656,15345,Kim,28706,false,true,12606,33918,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26656
+249,6304,Dunn Brothers 249 Aberdeen,Aberdeen,SD,57401-3221,2020 8th Ave NE,26954,16625,Aberdeen Coffee LLC,29004,false,true,12606,36457,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26954
+2494,6178,OLD - Aberdeen #249 Dunn Brothers Coffee,Aberdeen,SD,57401-3221,2020 8th Ave NE,26659,15348,Mick Thares,28709,false,true,12606,33974,1;2;6;13;14;17;18;20;49;24752,false,26659
+250,6066,Rapid City South #250 Dunn Brothers Coffee,Rapid City,SD,57701-6029,4956 5th St,26404,15337,Diane O'Connor,28454,false,true,12606,33205,1;2;6;13;14;17;18;20;49;24752,false,26404
+251,5863,"Dunn Brothers #251, Washington Ave",Minneapolis,MN,55455,808 Washington Ave SE,25801,15328,Corporate,12003,true,true,12606,31621,1;2;6;13;14;17;18;20;49;24752,false,25801
+252,5864,Gaviidae Commons #252 Dunn Brothers Coffee,Minneapolis,MN,55402,651 Nicollet Mall suite 201,25801,15328,Corporate,12003,true,true,12606,31633,1;2;6;13;14;17;18;20;48;49;24753,false,25801
+253,6034,Bismarck South #253 Dunn Brothers Coffee,Bismarck,ND,58504,3005 Rock Island Pl,26253,15344,Jason Locken,28303,false,true,12606,33041,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26253
+31,6371,11 Water St,Excelsior,MN,55331,11 Water St,26661,15350,Mike Kollar,28711,false,true,12606,37152,17;18,false,26661
+41,6064,Hastings #41 Dunn Brothers Coffee,Hastings,MN,55033-2149,919 Vermillion St,26403,15336,Karen Senn,28453,false,true,12606,33191,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26403
+546654,5841,IND Testing Store,Costa Mesa,CA,92626,3191 Red Hill Ave,25801,15328,Corporate,12003,true,true,12606,31507,1;2;6;13;14;17;18;20;49;24753,false,25801
+94,6065,Rapid City #094 Dunn Brothers Coffee,Rapid City,SD,57701-2548,405 Canal St,26404,15337,Diane O'Connor,28454,false,true,12606,33195,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26404
+97,6041,Jefferson City #097 Dunn Brothers Coffee,Jefferson City,MO,65109,3218 W Edgewood Dr,26301,15332,Andy Vercelli,28351,false,true,12606,33058,1;2;6;13;14;17;18;20;48;49;24752;24753;24754;24755,false,26301
+Dummy Site,5532,Dummy Site,,,,,27147,,,,,false,,,62,true,25801;26201;26251;26252;26253;26301;26302;26351;26401;26402;26403;26404;26451;26651;26652;26653;26654;26655;26656;26657;26658;26659;26660;26661;26662;26663;26664;26801;26851;26951;26952;26953;26954
