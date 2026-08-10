@@ -2,6 +2,7 @@ import { withBase } from "@/src/lib/api/client";
 
 import type {
   PlumIngestionRunsResponse,
+  PlumIngestionBrandKey,
   PlumIngestionSalesAnomaly,
   PlumIngestionSettings,
   PlumIngestionSettingsPutBody,
@@ -17,8 +18,10 @@ async function readError(res: Response, method: string, path: string) {
   );
 }
 
-export async function getPlumIngestionSettings(): Promise<PlumIngestionSettings> {
-  const path = "/api/rusty/plum/ingestion-settings";
+export async function getPlumIngestionSettings(
+  brandKey: PlumIngestionBrandKey = "rusty_taco",
+): Promise<PlumIngestionSettings> {
+  const path = `/api/rusty/plum/ingestion-settings?brandKey=${brandKey}`;
   const res = await fetch(withBase(path), {
     method: "GET",
     credentials: "include",
@@ -29,10 +32,21 @@ export async function getPlumIngestionSettings(): Promise<PlumIngestionSettings>
   return (await res.json()) as PlumIngestionSettings;
 }
 
-export async function putPlumIngestionSettings(
+export function putPlumIngestionSettings(
   body: PlumIngestionSettingsPutBody,
+): Promise<PlumIngestionSettings>;
+export function putPlumIngestionSettings(
+  brandKey: PlumIngestionBrandKey,
+  body: PlumIngestionSettingsPutBody,
+): Promise<PlumIngestionSettings>;
+export async function putPlumIngestionSettings(
+  brandOrBody: PlumIngestionBrandKey | PlumIngestionSettingsPutBody,
+  maybeBody?: PlumIngestionSettingsPutBody,
 ): Promise<PlumIngestionSettings> {
-  const path = "/api/rusty/plum/ingestion-settings";
+  const brandKey = typeof brandOrBody === "string" ? brandOrBody : "rusty_taco";
+  const body = typeof brandOrBody === "string" ? maybeBody : brandOrBody;
+  if (!body) throw new Error("ingestion settings body is required");
+  const path = `/api/rusty/plum/ingestion-settings?brandKey=${brandKey}`;
   const res = await fetch(withBase(path), {
     method: "PUT",
     credentials: "include",
@@ -49,10 +63,14 @@ export async function putPlumIngestionSettings(
 
 export async function getPlumIngestionRuns(
   limit = 10,
-  opts: { triggerType?: PlumIngestionRunTriggerWithDryRun } = {},
+  opts: {
+    brandKey?: PlumIngestionBrandKey;
+    triggerType?: PlumIngestionRunTriggerWithDryRun;
+  } = {},
 ): Promise<PlumIngestionRunsResponse> {
   const params = new URLSearchParams({
     limit: String(limit),
+    brandKey: opts.brandKey ?? "rusty_taco",
   });
   if (opts.triggerType) {
     params.set("triggerType", opts.triggerType);
@@ -88,8 +106,9 @@ export async function triggerManualIngestion(
 
 export async function resolvePlumIngestionSalesAnomaly(
   anomalyId: number,
+  brandKey: PlumIngestionBrandKey = "rusty_taco",
 ): Promise<PlumIngestionSalesAnomaly> {
-  const path = `/api/rusty/plum/ingestion-sales-anomalies/${anomalyId}/resolve`;
+  const path = `/api/rusty/plum/ingestion-sales-anomalies/${anomalyId}/resolve?brandKey=${brandKey}`;
   const res = await fetch(withBase(path), {
     method: "POST",
     credentials: "include",

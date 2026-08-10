@@ -63,7 +63,9 @@ jobs:
           ls -la plum_scraping/scripts/plumpos_get_session_chrome.py
           ls -la plum_scraping/scripts/fetch_daily_sales.py
           ls -la plum_scraping/scripts/fetch_daily_labor.py
+          ls -la plum_scraping/scripts/backfill_dunn_daily_sales.py
           ls -la plum_scraping/scripts/rusty_plum_host_service.py
+          ls -la plum_scraping/data/dunn_sspk_inventory.csv
           ls -la plum_scraping/data/plum_store_mapping.json
           ls -la plum_scraping/deploy/install_rusty_plum_host.sh
           ls -la plum_scraping/deploy/rusty-plum-host.service
@@ -74,7 +76,7 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          source: "plum_scraping/requirements.txt,plum_scraping/scripts/plumpos_get_session_chrome.py,plum_scraping/scripts/fetch_daily_sales.py,plum_scraping/scripts/fetch_daily_labor.py,plum_scraping/scripts/rusty_plum_host_service.py,plum_scraping/data/plum_store_mapping.json,plum_scraping/deploy/install_rusty_plum_host.sh,plum_scraping/deploy/rusty-plum-host.service"
+          source: "plum_scraping/requirements.txt,plum_scraping/scripts/plumpos_get_session_chrome.py,plum_scraping/scripts/fetch_daily_sales.py,plum_scraping/scripts/fetch_daily_labor.py,plum_scraping/scripts/backfill_dunn_daily_sales.py,plum_scraping/scripts/rusty_plum_host_service.py,plum_scraping/data/dunn_sspk_inventory.csv,plum_scraping/data/plum_store_mapping.json,plum_scraping/deploy/install_rusty_plum_host.sh,plum_scraping/deploy/rusty-plum-host.service"
           target: /opt/gcp-analytics
           overwrite: true
 
