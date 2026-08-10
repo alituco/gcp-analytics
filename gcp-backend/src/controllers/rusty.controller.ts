@@ -81,14 +81,15 @@ import {
   type DailySalesTrafficExportColumn,
 } from "../services/rusty/rustyDataExport.service";
 import {
-  getRustyPlumIngestionSettings,
-  listRustyPlumInvoiceIngestionRuns,
-  listRustyPlumIngestionRuns,
-  listRustyPlumIngestionSalesAnomalies,
-  queueRustyPlumManualIngestion,
-  resolveRustyPlumIngestionSalesAnomaly,
+  getPlumIngestionSettingsForBrand,
+  listPlumInvoiceIngestionRunsForBrand,
+  listPlumIngestionRunsForBrand,
+  listPlumIngestionSalesAnomaliesForBrand,
+  parsePlumIngestionBrandKey,
+  queuePlumManualIngestion,
+  resolvePlumIngestionSalesAnomalyForBrand,
   RustyPlumIngestionValidationError,
-  saveRustyPlumIngestionSettings,
+  savePlumIngestionSettingsForBrand,
 } from "../services/rusty/rustyPlumIngestion.service";
 import { refreshPlumIngestionScheduler } from "../services/rusty/plumIngestionScheduler.service";
 import {
@@ -2550,9 +2551,15 @@ export async function getPlumIngestionSettings(req: Request, res: Response) {
   if (!scoped) return;
 
   try {
-    const settings = await getRustyPlumIngestionSettings();
+    const brandKey = parsePlumIngestionBrandKey(req.query.brandKey);
+    const settings = await getPlumIngestionSettingsForBrand(brandKey);
     return res.status(200).json(settings);
   } catch (err) {
+    if (err instanceof RustyPlumIngestionValidationError) {
+      return res
+        .status(400)
+        .json({ error: "bad_request", detail: err.message });
+    }
     console.error("[rusty/plum/ingestion-settings/get]", err);
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(500).json({ error: "internal_error", detail });
@@ -2570,7 +2577,12 @@ export async function putPlumIngestionSettings(req: Request, res: Response) {
   const updatedByUserId = scoped.authz.user.id;
 
   try {
-    const settings = await saveRustyPlumIngestionSettings({
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const brandKey = parsePlumIngestionBrandKey(
+      req.query.brandKey ?? body.brandKey,
+    );
+    const settings = await savePlumIngestionSettingsForBrand({
+      brandKey,
       rawBody: req.body ?? {},
       updatedByUserId,
     });
@@ -2615,17 +2627,23 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
       : undefined;
 
   try {
+    const brandKey = parsePlumIngestionBrandKey(req.query.brandKey);
     const [runs, invoiceRuns, salesAnomalies] = await Promise.all([
-      listRustyPlumIngestionRuns(safeLimit, triggerType),
+      listPlumIngestionRunsForBrand(brandKey, safeLimit, triggerType),
       triggerType
         ? Promise.resolve([])
-        : listRustyPlumInvoiceIngestionRuns(safeLimit),
+        : listPlumInvoiceIngestionRunsForBrand(brandKey, safeLimit),
       triggerType
         ? Promise.resolve([])
-        : listRustyPlumIngestionSalesAnomalies(100),
+        : listPlumIngestionSalesAnomaliesForBrand(brandKey, 100),
     ]);
     return res.status(200).json({ runs, invoiceRuns, salesAnomalies });
   } catch (err) {
+    if (err instanceof RustyPlumIngestionValidationError) {
+      return res
+        .status(400)
+        .json({ error: "bad_request", detail: err.message });
+    }
     console.error("[rusty/plum/ingestion-runs/get]", err);
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(500).json({ error: "internal_error", detail });
@@ -2647,7 +2665,11 @@ export async function resolvePlumIngestionSalesAnomaly(
   const anomalyId = Number.parseInt(String(req.params.id ?? ""), 10);
 
   try {
-    const anomaly = await resolveRustyPlumIngestionSalesAnomaly(anomalyId);
+    const brandKey = parsePlumIngestionBrandKey(req.query.brandKey);
+    const anomaly = await resolvePlumIngestionSalesAnomalyForBrand(
+      brandKey,
+      anomalyId,
+    );
     if (!anomaly) {
       return res.status(404).json({
         error: "not_found",
@@ -2677,12 +2699,19 @@ export async function runPlumManualIngestion(req: Request, res: Response) {
   const scoped = await resolveRustyPlumAdminScope(req, res);
   if (!scoped) return;
   const requestedByUserId = scoped.authz.user.id;
-  const body = (req.body || {}) as { targetDate?: unknown };
+  const body = (req.body || {}) as {
+    brandKey?: unknown;
+    targetDate?: unknown;
+  };
   const targetDate =
     typeof body.targetDate === "string" ? body.targetDate.trim() : "";
 
   try {
-    const run = await queueRustyPlumManualIngestion({
+    const brandKey = parsePlumIngestionBrandKey(
+      req.query.brandKey ?? body.brandKey,
+    );
+    const run = await queuePlumManualIngestion({
+      brandKey,
       targetDate,
       requestedByUserId,
     });

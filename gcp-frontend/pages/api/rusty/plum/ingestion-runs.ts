@@ -18,9 +18,12 @@ export default async function handler(
     typeof req.query.triggerType === "string"
       ? req.query.triggerType.trim()
       : "";
+  const brandKey =
+    typeof req.query.brandKey === "string" ? req.query.brandKey.trim() : "";
   const params = new URLSearchParams();
   if (limit) params.set("limit", limit);
   if (triggerType) params.set("triggerType", triggerType);
+  if (brandKey) params.set("brandKey", brandKey);
   const query = params.toString() ? `?${params.toString()}` : "";
   const url = `${BACKEND_ORIGIN}/api/rusty/plum/ingestion-runs${query}`;
   const cookieHeader =

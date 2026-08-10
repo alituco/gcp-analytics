@@ -19,6 +19,7 @@ export type DbPlumIngestionRunStatus =
   | "pending"
   | "running"
   | "succeeded"
+  | "partial"
   | "failed";
 
 export type DbPlumIngestionRunSource = "plum_pos" | "altametrics";
@@ -78,6 +79,12 @@ export type DbPlumIngestionRun = {
   created_at: Date;
   started_at: Date | null;
   finished_at: Date | null;
+};
+
+export type DbPlumIngestionStoreConfig = {
+  store_id: number;
+  store_key: string;
+  store_name: string;
 };
 
 export type DbPlumInvoiceIngestionRunStatus =
@@ -664,6 +671,33 @@ export async function getPlumIngestionConfig(
   );
 
   return rows[0] ?? null;
+}
+
+export async function listEnabledPlumIngestionStores(
+  brandKey: string,
+): Promise<DbPlumIngestionStoreConfig[]> {
+  const { rows } = await pool.query<DbPlumIngestionStoreConfig>(
+    `
+      SELECT
+        config.store_id,
+        store.store_key,
+        store.display_name AS store_name
+      FROM public.plum_ingestion_store_configs config
+      JOIN public.stores store
+        ON store.brand_key = config.brand_key
+       AND store.id = config.store_id
+      WHERE config.brand_key = $1
+        AND config.enabled = true
+      ORDER BY
+        CASE WHEN store.store_key ~ '^\\d+$'
+          THEN store.store_key::bigint
+          ELSE NULL
+        END,
+        store.store_key
+    `,
+    [brandKey],
+  );
+  return rows;
 }
 
 export async function upsertPlumIngestionConfig(input: {
@@ -1476,6 +1510,64 @@ export async function markPlumIngestionRunSucceeded(
   await pool.query(
     `
       UPDATE plum_ingestion_runs
+      SET ${sets.join(",\n          ")}
+      WHERE id = $1
+    `,
+    values,
+  );
+}
+
+/** Mark a run as partial after saving all valid rows. */
+export async function markPlumIngestionRunPartial(
+  runId: number,
+  counts: {
+    rowsAttempted: number;
+    rowsUpserted: number;
+    rowsFailed: number;
+  },
+  errorText: string,
+  details?: {
+    failedRows?: DbPlumIngestionRunFailedRow[];
+    upsertedRows?: DbPlumIngestionRunUpsertedRow[];
+  },
+): Promise<void> {
+  const columns = await getPlumIngestionRunsColumnPresence();
+  const sets = [
+    "status         = 'partial'",
+    "error_text     = $2",
+    "rows_attempted = $3",
+    "rows_upserted  = $4",
+    "rows_failed    = $5",
+    "finished_at    = now()",
+  ];
+  const values: unknown[] = [
+    runId,
+    errorText.slice(0, 2000),
+    counts.rowsAttempted,
+    counts.rowsUpserted,
+    counts.rowsFailed,
+  ];
+
+  if (columns.failedRows) {
+    values.push(
+      details?.failedRows ? JSON.stringify(details.failedRows) : null,
+    );
+    sets.push(
+      `failed_rows    = COALESCE($${values.length}::jsonb, failed_rows)`,
+    );
+  }
+  if (columns.upsertedRows) {
+    values.push(
+      details?.upsertedRows ? JSON.stringify(details.upsertedRows) : null,
+    );
+    sets.push(
+      `upserted_rows  = COALESCE($${values.length}::jsonb, upserted_rows)`,
+    );
+  }
+
+  await pool.query(
+    `
+      UPDATE public.plum_ingestion_runs
       SET ${sets.join(",\n          ")}
       WHERE id = $1
     `,

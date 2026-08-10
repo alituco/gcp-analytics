@@ -42,6 +42,14 @@ export type PlumSessionPayload = {
   cookies?: Record<string, string>;
   headers?: Record<string, string>;
   rawCookiesText?: string;
+  windowStart?: string;
+  windowEnd?: string;
+  expectedStoreKeys?: string[];
+  failedStores?: Array<{
+    storeKey: string;
+    reason: string;
+  }>;
+  rawArchivePath?: string;
 };
 
 export class PlumProxyError extends Error {
@@ -58,6 +66,7 @@ export class PlumProxyError extends Error {
 
 type PlumReportOptions = {
   timeoutMs?: number;
+  lookbackDays?: number;
 };
 
 function sanitizeTimeoutMs(raw: unknown): number | null {
@@ -222,6 +231,22 @@ function parseStringRecord(value: unknown): Record<string, string> | undefined {
 
 function parsePayload(payload: unknown): PlumSessionPayload {
   const body = payload as Record<string, unknown>;
+  const failedStores = Array.isArray(body.failedStores)
+    ? body.failedStores
+        .map((value) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) {
+            return null;
+          }
+          const row = value as Record<string, unknown>;
+          const storeKey = String(row.storeKey ?? "unknown").trim();
+          const reason = String(row.reason ?? "unknown_error").trim();
+          return { storeKey: storeKey || "unknown", reason };
+        })
+        .filter(
+          (value): value is { storeKey: string; reason: string } =>
+            value !== null,
+        )
+    : undefined;
   return {
     busiDate: typeof body.busiDate === "string" ? body.busiDate : "",
     stores: ensureStoreRows(body.stores),
@@ -235,14 +260,24 @@ function parsePayload(payload: unknown): PlumSessionPayload {
     headers: parseStringRecord(body.headers),
     rawCookiesText:
       typeof body.rawCookiesText === "string" ? body.rawCookiesText : undefined,
+    windowStart:
+      typeof body.windowStart === "string" ? body.windowStart : undefined,
+    windowEnd: typeof body.windowEnd === "string" ? body.windowEnd : undefined,
+    expectedStoreKeys: Array.isArray(body.expectedStoreKeys)
+      ? body.expectedStoreKeys.map((value) => String(value))
+      : undefined,
+    failedStores,
+    rawArchivePath:
+      typeof body.rawArchivePath === "string" ? body.rawArchivePath : undefined,
   };
 }
 
-async function runRustyPlumReport(
+async function runPlumReport(
   endpointPath:
     | "/rusty_plum_daily_sales_report"
     | "/rusty_plum_daily_flash_report"
-    | "/rusty_plum_daily_labor_report",
+    | "/rusty_plum_daily_labor_report"
+    | "/dunn_plum_daily_sales_report",
   busiDate: string,
   storeIds?: number[],
   options: PlumReportOptions = {},
@@ -298,6 +333,9 @@ async function runRustyPlumReport(
         const body: Record<string, unknown> = { busi_date: busiDate };
         if (storeIds && storeIds.length > 0) {
           body.store_ids = storeIds;
+        }
+        if (options.lookbackDays) {
+          body.lookback_days = options.lookbackDays;
         }
         response = await fetch(url, {
           method: "POST",
@@ -362,7 +400,7 @@ export async function runRustyPlumDailySalesReport(
   storeIds?: number[],
   options?: PlumReportOptions,
 ): Promise<PlumSessionPayload> {
-  return runRustyPlumReport(
+  return runPlumReport(
     "/rusty_plum_daily_sales_report",
     busiDate,
     storeIds,
@@ -375,7 +413,7 @@ export async function runRustyPlumDailyFlashReport(
   storeIds?: number[],
   options?: PlumReportOptions,
 ): Promise<PlumSessionPayload> {
-  return runRustyPlumReport(
+  return runPlumReport(
     "/rusty_plum_daily_flash_report",
     busiDate,
     storeIds,
@@ -388,8 +426,21 @@ export async function runRustyPlumDailyLaborReport(
   storeIds?: number[],
   options?: PlumReportOptions,
 ): Promise<PlumSessionPayload> {
-  return runRustyPlumReport(
+  return runPlumReport(
     "/rusty_plum_daily_labor_report",
+    busiDate,
+    storeIds,
+    options,
+  );
+}
+
+export async function runDunnPlumDailySalesReport(
+  busiDate: string,
+  storeIds?: number[],
+  options?: PlumReportOptions,
+): Promise<PlumSessionPayload> {
+  return runPlumReport(
+    "/dunn_plum_daily_sales_report",
     busiDate,
     storeIds,
     options,

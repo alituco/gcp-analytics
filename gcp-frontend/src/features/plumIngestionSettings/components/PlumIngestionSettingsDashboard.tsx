@@ -1,9 +1,11 @@
 import React, { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import {
   Alert,
   Badge,
   Button,
+  ButtonGroup,
   Card,
   Form,
   Modal,
@@ -16,6 +18,7 @@ import Seo from "@/shared/layouts-components/seo/seo";
 
 import type {
   PlumInvoiceIngestionRun,
+  PlumIngestionBrandKey,
   PlumIngestionRun,
   PlumIngestionSalesAnomaly,
   PlumIngestionSettingsPutBody,
@@ -37,7 +40,8 @@ function runStatusVariant(
   status: string,
 ): "success" | "warning" | "danger" | "secondary" {
   if (status === "succeeded") return "success";
-  if (status === "running" || status === "pending") return "warning";
+  if (status === "running" || status === "pending" || status === "partial")
+    return "warning";
   if (status === "failed") return "danger";
   return "secondary";
 }
@@ -87,6 +91,8 @@ function getYesterdayYmd(): string {
 }
 
 export default function PlumIngestionSettingsDashboard() {
+  const router = useRouter();
+  const [brandKey, setBrandKey] = useState<PlumIngestionBrandKey>("rusty_taco");
   const {
     settings,
     runs,
@@ -102,7 +108,10 @@ export default function PlumIngestionSettingsDashboard() {
     saveSettings,
     runManualIngestion,
     resolveSalesAnomaly,
-  } = usePlumIngestionSettings();
+  } = usePlumIngestionSettings(brandKey);
+
+  const isRusty = brandKey === "rusty_taco";
+  const brandLabel = isRusty ? "Rusty Taco" : "Dunn Brothers";
 
   const [draftSettings, setDraftSettings] =
     useState<PlumIngestionSettingsPutBody>({
@@ -136,6 +145,16 @@ export default function PlumIngestionSettingsDashboard() {
       alertRecipients: settings.alertRecipients,
     });
   }, [settings]);
+
+  useEffect(() => {
+    if (!router.isReady) return;
+    const requestedBrand = Array.isArray(router.query.brand)
+      ? router.query.brand[0]
+      : router.query.brand;
+    setBrandKey(
+      requestedBrand === "dunn_brothers" ? "dunn_brothers" : "rusty_taco",
+    );
+  }, [router.isReady, router.query.brand]);
 
   const isTimezoneValid = useMemo(
     () =>
@@ -284,6 +303,23 @@ export default function PlumIngestionSettingsDashboard() {
     }));
   }
 
+  function selectBrand(nextBrandKey: PlumIngestionBrandKey) {
+    if (nextBrandKey === brandKey) return;
+    setBrandKey(nextBrandKey);
+    setSettingsMessage(null);
+    setManualMessage(null);
+    setSelectedRun(null);
+    setSelectedInvoiceRun(null);
+    void router.replace(
+      {
+        pathname: router.pathname,
+        query: { ...router.query, brand: nextBrandKey },
+      },
+      undefined,
+      { shallow: true },
+    );
+  }
+
   return (
     <Fragment>
       <Seo title="Plum Ingestion Settings" />
@@ -298,7 +334,28 @@ export default function PlumIngestionSettingsDashboard() {
             run history.
           </div>
         </div>
+        <ButtonGroup aria-label="Plum ingestion brand">
+          <Button
+            variant={isRusty ? "primary" : "outline-primary"}
+            onClick={() => selectBrand("rusty_taco")}
+          >
+            Rusty Taco
+          </Button>
+          <Button
+            variant={!isRusty ? "primary" : "outline-primary"}
+            onClick={() => selectBrand("dunn_brothers")}
+          >
+            Dunn Brothers
+          </Button>
+        </ButtonGroup>
       </div>
+
+      {!isRusty ? (
+        <Alert variant="secondary" className="mb-3">
+          Dunn sales ingestion runs immediately after Rusty Taco. It currently
+          captures net sales, gross sales, tax, and transactions.
+        </Alert>
+      ) : null}
 
       {error ? (
         <Alert variant="danger" className="mb-3">
@@ -320,7 +377,9 @@ export default function PlumIngestionSettingsDashboard() {
 
       <Card className="custom-card">
         <Card.Header className="d-flex align-items-center justify-content-between">
-          <Card.Title className="mb-0">Last 10 Sales/Labor Runs</Card.Title>
+          <Card.Title className="mb-0">
+            Last 10 {isRusty ? "Sales/Labor" : "Sales"} Runs
+          </Card.Title>
           <Button
             size="sm"
             variant="outline-secondary"
@@ -350,7 +409,7 @@ export default function PlumIngestionSettingsDashboard() {
                   <th>Rows Attempted</th>
                   <th>Rows Upserted</th>
                   <th>Rows Failed</th>
-                  <th>Flags</th>
+                  <th>{isRusty ? "Flags" : "Issues"}</th>
                   <th>Started</th>
                   <th>Finished</th>
                   <th>Progress / Error</th>
@@ -376,7 +435,9 @@ export default function PlumIngestionSettingsDashboard() {
                               100,
                           )
                         : null;
-                    const flagCount = anomalyCountByRunId.get(run.id) ?? 0;
+                    const flagCount = isRusty
+                      ? (anomalyCountByRunId.get(run.id) ?? 0)
+                      : run.rowsFailed;
 
                     return (
                       <tr key={run.id}>
@@ -494,74 +555,78 @@ export default function PlumIngestionSettingsDashboard() {
                 </div>
               </div>
 
-              <h6 className="mb-2">Unresolved Closed Store Sales Flags</h6>
-              {selectedRunAnomalies.length === 0 ? (
-                <div className="text-muted mb-3">
-                  No unresolved closed-store sales flags.
-                </div>
-              ) : (
-                <div className="table-responsive mb-3">
-                  <Table bordered hover size="sm" className="mb-0">
-                    <thead>
-                      <tr>
-                        <th>Store ID</th>
-                        <th>Store</th>
-                        <th>Business Date</th>
-                        <th>Source</th>
-                        <th>Net Sales</th>
-                        <th>Transactions</th>
-                        <th>Status</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selectedRunAnomalies.map((row) => {
-                        const canResolve =
-                          row.status === "open" || row.status === "reviewed";
-                        const isResolving = resolvingSalesAnomalyIds.includes(
-                          row.id,
-                        );
-
-                        return (
-                          <tr key={`run-flag-${row.id}`}>
-                            <td>{row.storeKey}</td>
-                            <td>{row.storeName}</td>
-                            <td>{row.businessDate}</td>
-                            <td>
-                              <Badge bg={sourceVariant(row.source)}>
-                                {row.source}
-                              </Badge>
-                            </td>
-                            <td>{formatMoney(row.netSales)}</td>
-                            <td>{row.transCount}</td>
-                            <td>
-                              <Badge bg={anomalyStatusVariant(row.status)}>
-                                {row.status}
-                              </Badge>
-                            </td>
-                            <td>
-                              {canResolve ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline-success"
-                                  disabled={isResolving}
-                                  onClick={() =>
-                                    void onResolveSalesAnomaly(row)
-                                  }
-                                >
-                                  {isResolving ? "Resolving..." : "Resolve"}
-                                </Button>
-                              ) : (
-                                "-"
-                              )}
-                            </td>
+              {isRusty ? (
+                <>
+                  <h6 className="mb-2">Unresolved Closed Store Sales Flags</h6>
+                  {selectedRunAnomalies.length === 0 ? (
+                    <div className="text-muted mb-3">
+                      No unresolved closed-store sales flags.
+                    </div>
+                  ) : (
+                    <div className="table-responsive mb-3">
+                      <Table bordered hover size="sm" className="mb-0">
+                        <thead>
+                          <tr>
+                            <th>Store ID</th>
+                            <th>Store</th>
+                            <th>Business Date</th>
+                            <th>Source</th>
+                            <th>Net Sales</th>
+                            <th>Transactions</th>
+                            <th>Status</th>
+                            <th>Action</th>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </Table>
-                </div>
-              )}
+                        </thead>
+                        <tbody>
+                          {selectedRunAnomalies.map((row) => {
+                            const canResolve =
+                              row.status === "open" ||
+                              row.status === "reviewed";
+                            const isResolving =
+                              resolvingSalesAnomalyIds.includes(row.id);
+
+                            return (
+                              <tr key={`run-flag-${row.id}`}>
+                                <td>{row.storeKey}</td>
+                                <td>{row.storeName}</td>
+                                <td>{row.businessDate}</td>
+                                <td>
+                                  <Badge bg={sourceVariant(row.source)}>
+                                    {row.source}
+                                  </Badge>
+                                </td>
+                                <td>{formatMoney(row.netSales)}</td>
+                                <td>{row.transCount}</td>
+                                <td>
+                                  <Badge bg={anomalyStatusVariant(row.status)}>
+                                    {row.status}
+                                  </Badge>
+                                </td>
+                                <td>
+                                  {canResolve ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline-success"
+                                      disabled={isResolving}
+                                      onClick={() =>
+                                        void onResolveSalesAnomaly(row)
+                                      }
+                                    >
+                                      {isResolving ? "Resolving..." : "Resolve"}
+                                    </Button>
+                                  ) : (
+                                    "-"
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </Table>
+                    </div>
+                  )}
+                </>
+              ) : null}
 
               <h6 className="mb-2">Failed Rows (Store IDs)</h6>
               {selectedFailedRows.length === 0 ? (
@@ -641,7 +706,7 @@ export default function PlumIngestionSettingsDashboard() {
         </Modal.Body>
       </Modal>
 
-      <Card className="custom-card mt-3">
+      <Card className={`custom-card mt-3${isRusty ? "" : " d-none"}`}>
         <Card.Header className="d-flex align-items-center justify-content-between">
           <Card.Title className="mb-0">
             Unresolved Closed Store Sales Flags - Last 2 Weeks
@@ -741,7 +806,7 @@ export default function PlumIngestionSettingsDashboard() {
         </Card.Body>
       </Card>
 
-      <Card className="custom-card mt-3">
+      <Card className={`custom-card mt-3${isRusty ? "" : " d-none"}`}>
         <Card.Header className="d-flex align-items-center justify-content-between">
           <Card.Title className="mb-0">Last 10 Invoice Runs</Card.Title>
           <Button
@@ -882,7 +947,7 @@ export default function PlumIngestionSettingsDashboard() {
       </Card>
 
       <Modal
-        show={selectedInvoiceRun !== null}
+        show={isRusty && selectedInvoiceRun !== null}
         onHide={() => setSelectedInvoiceRun(null)}
         size="xl"
         centered
@@ -1009,9 +1074,15 @@ export default function PlumIngestionSettingsDashboard() {
 
       <Card className="custom-card mt-3">
         <Card.Header className="d-flex align-items-center justify-content-between">
-          <Card.Title className="mb-0">Ingestion Settings</Card.Title>
+          <Card.Title className="mb-0">
+            {brandLabel} Ingestion Settings
+          </Card.Title>
           <div className="d-flex gap-2">
-            <Link href="/app/analytics/plum-dry-runs" passHref legacyBehavior>
+            <Link
+              href={`/app/analytics/plum-dry-runs?brand=${brandKey}`}
+              passHref
+              legacyBehavior
+            >
               <Button as="a" variant="outline-secondary" size="sm">
                 View Dry Runs
               </Button>
@@ -1050,39 +1121,43 @@ export default function PlumIngestionSettingsDashboard() {
                 disabled={settingsLoading}
               />
             </div>
-            <div className="col-md-3">
-              <Form.Group controlId="ingestion-time-local">
-                <Form.Label>First Real Ingestion</Form.Label>
-                <Form.Control
-                  type="time"
-                  value={draftSettings.primaryIngestionTimeLocal}
-                  onChange={(e) =>
-                    setDraftSettings((prev) => ({
-                      ...prev,
-                      scheduleTimeLocal: e.target.value,
-                      primaryIngestionTimeLocal: e.target.value,
-                    }))
-                  }
-                  disabled={settingsLoading}
-                />
-              </Form.Group>
-            </div>
-            <div className="col-md-3">
-              <Form.Group controlId="ingestion-refresh-time-local">
-                <Form.Label>Updated Ingestion</Form.Label>
-                <Form.Control
-                  type="time"
-                  value={draftSettings.refreshIngestionTimeLocal}
-                  onChange={(e) =>
-                    setDraftSettings((prev) => ({
-                      ...prev,
-                      refreshIngestionTimeLocal: e.target.value,
-                    }))
-                  }
-                  disabled={settingsLoading}
-                />
-              </Form.Group>
-            </div>
+            {isRusty ? (
+              <>
+                <div className="col-md-3">
+                  <Form.Group controlId="ingestion-time-local">
+                    <Form.Label>First Real Ingestion</Form.Label>
+                    <Form.Control
+                      type="time"
+                      value={draftSettings.primaryIngestionTimeLocal}
+                      onChange={(e) =>
+                        setDraftSettings((prev) => ({
+                          ...prev,
+                          scheduleTimeLocal: e.target.value,
+                          primaryIngestionTimeLocal: e.target.value,
+                        }))
+                      }
+                      disabled={settingsLoading}
+                    />
+                  </Form.Group>
+                </div>
+                <div className="col-md-3">
+                  <Form.Group controlId="ingestion-refresh-time-local">
+                    <Form.Label>Updated Ingestion</Form.Label>
+                    <Form.Control
+                      type="time"
+                      value={draftSettings.refreshIngestionTimeLocal}
+                      onChange={(e) =>
+                        setDraftSettings((prev) => ({
+                          ...prev,
+                          refreshIngestionTimeLocal: e.target.value,
+                        }))
+                      }
+                      disabled={settingsLoading}
+                    />
+                  </Form.Group>
+                </div>
+              </>
+            ) : null}
             <div className="col-md-3">
               <Form.Check
                 id="ingestion-dry-run-enabled"
@@ -1098,74 +1173,82 @@ export default function PlumIngestionSettingsDashboard() {
                 disabled={settingsLoading}
               />
             </div>
-            <div className="col-md-6">
-              <Form.Group controlId="ingestion-timezone">
-                <Form.Label>Timezone</Form.Label>
-                <Form.Select
-                  value={draftSettings.scheduleTimezone}
-                  onChange={(e) =>
-                    setDraftSettings((prev) => ({
-                      ...prev,
-                      scheduleTimezone: e.target.value,
-                    }))
-                  }
-                  disabled={settingsLoading}
-                >
-                  {US_TIMEZONE_OPTIONS.map((tz) => (
-                    <option key={tz.value} value={tz.value}>
-                      {tz.label}
-                    </option>
-                  ))}
-                </Form.Select>
-              </Form.Group>
-            </div>
-            <div className="col-12">
-              <Form.Label>Dry Run Times</Form.Label>
-              <div className="d-flex gap-2 mb-2">
-                <Form.Control
-                  type="time"
-                  value={dryRunTimeInput}
-                  onChange={(e) => setDryRunTimeInput(e.target.value)}
-                  disabled={settingsLoading}
-                  style={{ maxWidth: 160 }}
-                />
-                <Button
-                  variant="outline-primary"
-                  onClick={addDryRunTime}
-                  disabled={settingsLoading}
-                >
-                  Add
-                </Button>
-              </div>
-              <div className="d-flex flex-wrap gap-2">
-                {draftSettings.dryRunTimesLocal.length === 0 ? (
-                  <span className="text-muted fs-13">
-                    No dry-run times configured.
-                  </span>
-                ) : (
-                  draftSettings.dryRunTimesLocal.map((time) => (
-                    <Badge
-                      bg="light"
-                      text="dark"
-                      key={time}
-                      className="d-flex align-items-center gap-2 border"
+            {isRusty ? (
+              <>
+                <div className="col-md-6">
+                  <Form.Group controlId="ingestion-timezone">
+                    <Form.Label>Timezone</Form.Label>
+                    <Form.Select
+                      value={draftSettings.scheduleTimezone}
+                      onChange={(e) =>
+                        setDraftSettings((prev) => ({
+                          ...prev,
+                          scheduleTimezone: e.target.value,
+                        }))
+                      }
+                      disabled={settingsLoading}
                     >
-                      <span>{time}</span>
-                      <button
-                        type="button"
-                        className="btn btn-sm p-0 border-0 bg-transparent text-danger"
-                        onClick={() => removeDryRunTime(time)}
-                        aria-label={`Remove dry-run time ${time}`}
-                      >
-                        x
-                      </button>
-                    </Badge>
-                  ))
-                )}
+                      {US_TIMEZONE_OPTIONS.map((tz) => (
+                        <option key={tz.value} value={tz.value}>
+                          {tz.label}
+                        </option>
+                      ))}
+                    </Form.Select>
+                  </Form.Group>
+                </div>
+                <div className="col-12">
+                  <Form.Label>Dry Run Times</Form.Label>
+                  <div className="d-flex gap-2 mb-2">
+                    <Form.Control
+                      type="time"
+                      value={dryRunTimeInput}
+                      onChange={(e) => setDryRunTimeInput(e.target.value)}
+                      disabled={settingsLoading}
+                      style={{ maxWidth: 160 }}
+                    />
+                    <Button
+                      variant="outline-primary"
+                      onClick={addDryRunTime}
+                      disabled={settingsLoading}
+                    >
+                      Add
+                    </Button>
+                  </div>
+                  <div className="d-flex flex-wrap gap-2">
+                    {draftSettings.dryRunTimesLocal.length === 0 ? (
+                      <span className="text-muted fs-13">
+                        No dry-run times configured.
+                      </span>
+                    ) : (
+                      draftSettings.dryRunTimesLocal.map((time) => (
+                        <Badge
+                          bg="light"
+                          text="dark"
+                          key={time}
+                          className="d-flex align-items-center gap-2 border"
+                        >
+                          <span>{time}</span>
+                          <button
+                            type="button"
+                            className="btn btn-sm p-0 border-0 bg-transparent text-danger"
+                            onClick={() => removeDryRunTime(time)}
+                            aria-label={`Remove dry-run time ${time}`}
+                          >
+                            x
+                          </button>
+                        </Badge>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="col-12 text-muted fs-13">
+                Schedule and dry-run times are inherited from Rusty Taco.
               </div>
-            </div>
+            )}
             <div className="col-12">
-              <Form.Label>Dry Run Alert Recipients</Form.Label>
+              <Form.Label>Failure Alert Recipients</Form.Label>
               <div className="d-flex gap-2 mb-2">
                 <Form.Control
                   type="email"
@@ -1215,7 +1298,9 @@ export default function PlumIngestionSettingsDashboard() {
 
       <Card className="custom-card mt-3">
         <Card.Header>
-          <Card.Title className="mb-0">Manual Ingestion</Card.Title>
+          <Card.Title className="mb-0">
+            {brandLabel} Manual Ingestion
+          </Card.Title>
         </Card.Header>
         <Card.Body>
           <div className="row g-3 align-items-end">

@@ -8,7 +8,8 @@ const DEFAULT_DEDUPE_WINDOW_MS = 30 * 60 * 1000;
 
 const lastSentByKey = new Map<string, number>();
 
-type RustyFailureAlertInput = {
+type PlumFailureAlertInput = {
+  brandKey: "rusty_taco" | "dunn_brothers";
   source: string;
   summary: string;
   detail?: string;
@@ -68,10 +69,16 @@ function shouldSuppressByDedupe(key: string): boolean {
   return false;
 }
 
-function buildBody(input: RustyFailureAlertInput): string {
+function brandLabel(brandKey: PlumFailureAlertInput["brandKey"]): string {
+  return brandKey === "dunn_brothers" ? "Dunn Brothers" : "Rusty Taco";
+}
+
+function buildBody(input: PlumFailureAlertInput): string {
+  const label = brandLabel(input.brandKey);
   const lines = [
-    "Rusty Ops Alert",
+    `${label} Ops Alert`,
     "",
+    `Brand: ${label} (${input.brandKey})`,
     `Source: ${input.source}`,
     `Summary: ${input.summary}`,
     `Time (UTC): ${new Date().toISOString()}`,
@@ -88,8 +95,8 @@ function buildBody(input: RustyFailureAlertInput): string {
   return lines.join("\n");
 }
 
-export async function sendRustyFailureAlert(
-  input: RustyFailureAlertInput,
+export async function sendPlumFailureAlert(
+  input: PlumFailureAlertInput,
 ): Promise<void> {
   const missing = missingSesSmtpEnvironment();
   if (missing.length > 0) {
@@ -104,10 +111,11 @@ export async function sendRustyFailureAlert(
     return;
   }
 
-  const subject = `[Rusty Ops Alert] ${input.source}: ${input.summary}`.slice(
-    0,
-    200,
-  );
+  const subject =
+    `[${brandLabel(input.brandKey)} Ops Alert] ${input.source}: ${input.summary}`.slice(
+      0,
+      200,
+    );
   const body = buildBody(input);
   const recipients = normalizeRecipients(input.recipients);
 
@@ -116,4 +124,10 @@ export async function sendRustyFailureAlert(
   } catch (error) {
     console.error("[rusty/ops-alert] send error:", error);
   }
+}
+
+export async function sendRustyFailureAlert(
+  input: Omit<PlumFailureAlertInput, "brandKey">,
+): Promise<void> {
+  return sendPlumFailureAlert({ ...input, brandKey: "rusty_taco" });
 }

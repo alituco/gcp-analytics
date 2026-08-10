@@ -12,10 +12,14 @@ import {
   type DbPlumIngestionSalesAnomaly,
 } from "../../repositories/plumIngestion.repo";
 import { executePlumIngestion } from "./plumIngestionExecutor.service";
+import { executeDunnPlumIngestion } from "../dunn/dunnPlumIngestionExecutor.service";
 import { runManualPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 
-const BRAND_KEY = "rusty_taco";
+export type PlumIngestionBrandKey = "rusty_taco" | "dunn_brothers";
+
+const RUSTY_BRAND_KEY: PlumIngestionBrandKey = "rusty_taco";
+const DUNN_BRAND_KEY: PlumIngestionBrandKey = "dunn_brothers";
 const TIME_LOCAL_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MIN_TARGET_DATE = "2025-01-01";
@@ -46,7 +50,7 @@ export type RustyPlumIngestionRun = {
   id: number;
   triggerType: "manual" | "scheduled" | "dry_run";
   targetBusiDate: string;
-  status: "pending" | "running" | "succeeded" | "failed";
+  status: "pending" | "running" | "succeeded" | "partial" | "failed";
   sourceUsed: "plum_pos" | "altametrics";
   rowsAttempted: number;
   rowsUpserted: number;
@@ -127,13 +131,25 @@ export type RustyPlumInvoiceIngestionRun = {
   finishedAt: string | null;
 };
 
-function defaultSettings(): RustyPlumIngestionSettings {
+export function parsePlumIngestionBrandKey(
+  raw: unknown,
+): PlumIngestionBrandKey {
+  const value = String(raw ?? RUSTY_BRAND_KEY).trim();
+  if (value === RUSTY_BRAND_KEY || value === DUNN_BRAND_KEY) return value;
+  throw new RustyPlumIngestionValidationError(
+    "brandKey must be rusty_taco or dunn_brothers",
+  );
+}
+
+function defaultSettings(
+  brandKey: PlumIngestionBrandKey,
+): RustyPlumIngestionSettings {
   return {
-    brandKey: BRAND_KEY,
+    brandKey,
     enabled: false,
     scheduleTimeLocal: "01:00",
     scheduleTimezone: "America/Los_Angeles",
-    dryRunEnabled: true,
+    dryRunEnabled: brandKey === RUSTY_BRAND_KEY,
     dryRunTimesLocal: ["17:00", "20:00", "23:00"],
     primaryIngestionTimeLocal: "01:00",
     refreshIngestionTimeLocal: "03:00",
@@ -142,7 +158,10 @@ function defaultSettings(): RustyPlumIngestionSettings {
   };
 }
 
-function normalizeSettingsInput(raw: unknown): {
+function normalizeSettingsInput(
+  raw: unknown,
+  brandKey: PlumIngestionBrandKey,
+): {
   enabled: boolean;
   scheduleTimeLocal: string;
   scheduleTimezone: string;
@@ -161,7 +180,7 @@ function normalizeSettingsInput(raw: unknown): {
     throw new RustyPlumIngestionValidationError("enabled must be a boolean");
   }
 
-  const fallback = defaultSettings();
+  const fallback = defaultSettings(brandKey);
   const primaryIngestionTimeLocal =
     typeof body.primaryIngestionTimeLocal === "string"
       ? body.primaryIngestionTimeLocal.trim()
@@ -346,12 +365,14 @@ function mapInvoiceRun(
   };
 }
 
-export async function getRustyPlumIngestionSettings(): Promise<RustyPlumIngestionSettings> {
-  const config = await getPlumIngestionConfig(BRAND_KEY);
-  if (!config) return defaultSettings();
+export async function getPlumIngestionSettingsForBrand(
+  brandKey: PlumIngestionBrandKey,
+): Promise<RustyPlumIngestionSettings> {
+  const config = await getPlumIngestionConfig(brandKey);
+  if (!config) return defaultSettings(brandKey);
 
   return {
-    brandKey: BRAND_KEY,
+    brandKey,
     enabled: config.enabled,
     scheduleTimeLocal: config.schedule_time_local,
     scheduleTimezone: config.schedule_timezone,
@@ -364,13 +385,14 @@ export async function getRustyPlumIngestionSettings(): Promise<RustyPlumIngestio
   };
 }
 
-export async function saveRustyPlumIngestionSettings(input: {
+export async function savePlumIngestionSettingsForBrand(input: {
+  brandKey: PlumIngestionBrandKey;
   rawBody: unknown;
   updatedByUserId: number | null;
 }): Promise<RustyPlumIngestionSettings> {
-  const normalized = normalizeSettingsInput(input.rawBody);
+  const normalized = normalizeSettingsInput(input.rawBody, input.brandKey);
   const config = await upsertPlumIngestionConfig({
-    brandKey: BRAND_KEY,
+    brandKey: input.brandKey,
     enabled: normalized.enabled,
     scheduleTimeLocal: normalized.scheduleTimeLocal,
     scheduleTimezone: normalized.scheduleTimezone,
@@ -383,7 +405,7 @@ export async function saveRustyPlumIngestionSettings(input: {
   });
 
   return {
-    brandKey: BRAND_KEY,
+    brandKey: input.brandKey,
     enabled: config.enabled,
     scheduleTimeLocal: config.schedule_time_local,
     scheduleTimezone: config.schedule_timezone,
@@ -396,25 +418,29 @@ export async function saveRustyPlumIngestionSettings(input: {
   };
 }
 
-export async function listRustyPlumIngestionRuns(
+export async function listPlumIngestionRunsForBrand(
+  brandKey: PlumIngestionBrandKey,
   limit: number,
   triggerType?: "manual" | "scheduled" | "dry_run",
 ): Promise<RustyPlumIngestionRun[]> {
-  const rows = await listPlumIngestionRuns(BRAND_KEY, limit, triggerType);
+  const rows = await listPlumIngestionRuns(brandKey, limit, triggerType);
   return rows.map(mapRun);
 }
 
-export async function listRustyPlumIngestionSalesAnomalies(
+export async function listPlumIngestionSalesAnomaliesForBrand(
+  brandKey: PlumIngestionBrandKey,
   limit: number,
 ): Promise<RustyPlumIngestionSalesAnomaly[]> {
-  const rows = await listPlumIngestionSalesAnomalies(BRAND_KEY, limit, {
+  if (brandKey !== RUSTY_BRAND_KEY) return [];
+  const rows = await listPlumIngestionSalesAnomalies(brandKey, limit, {
     businessDateLookbackDays: DEFAULT_SALES_ANOMALY_LOOKBACK_DAYS,
     onlyUnresolved: true,
   });
   return rows.map(mapSalesAnomaly);
 }
 
-export async function resolveRustyPlumIngestionSalesAnomaly(
+export async function resolvePlumIngestionSalesAnomalyForBrand(
+  brandKey: PlumIngestionBrandKey,
   anomalyId: number,
 ): Promise<RustyPlumIngestionSalesAnomaly | null> {
   if (!Number.isInteger(anomalyId) || anomalyId <= 0) {
@@ -423,13 +449,15 @@ export async function resolveRustyPlumIngestionSalesAnomaly(
     );
   }
 
-  const row = await resolvePlumIngestionSalesAnomaly(BRAND_KEY, anomalyId);
+  const row = await resolvePlumIngestionSalesAnomaly(brandKey, anomalyId);
   return row ? mapSalesAnomaly(row) : null;
 }
 
-export async function listRustyPlumInvoiceIngestionRuns(
+export async function listPlumInvoiceIngestionRunsForBrand(
+  brandKey: PlumIngestionBrandKey,
   limit: number,
 ): Promise<RustyPlumInvoiceIngestionRun[]> {
+  if (brandKey !== RUSTY_BRAND_KEY) return [];
   const timeoutMinutesRaw = Number.parseInt(
     String(
       process.env.PLUM_INVOICE_INGESTION_RUN_TIMEOUT_MINUTES ??
@@ -443,7 +471,7 @@ export async function listRustyPlumInvoiceIngestionRuns(
       : DEFAULT_INVOICE_RUN_TIMEOUT_MINUTES;
 
   const timedOutCount = await failTimedOutPlumInvoiceIngestionRuns({
-    brandKey: BRAND_KEY,
+    brandKey,
     timeoutMinutes,
   });
   if (timedOutCount > 0) {
@@ -461,11 +489,12 @@ export async function listRustyPlumInvoiceIngestionRuns(
     });
   }
 
-  const rows = await listPlumInvoiceIngestionRuns(BRAND_KEY, limit);
+  const rows = await listPlumInvoiceIngestionRuns(brandKey, limit);
   return rows.map(mapInvoiceRun);
 }
 
-export async function queueRustyPlumManualIngestion(input: {
+export async function queuePlumManualIngestion(input: {
+  brandKey: PlumIngestionBrandKey;
   targetDate: string;
   requestedByUserId: number | null;
 }): Promise<RustyPlumIngestionRun> {
@@ -473,14 +502,22 @@ export async function queueRustyPlumManualIngestion(input: {
   assertYmd(targetDate);
 
   const row = await createPlumIngestionRun({
-    brandKey: BRAND_KEY,
+    brandKey: input.brandKey,
     triggerType: "manual",
     targetBusiDate: targetDate,
     requestedByUserId: input.requestedByUserId,
   });
 
-  // Fire-and-forget: kick off sales/labor first, then invoices for same date.
-  // The frontend polls /ingestion-runs to see progress.
+  if (input.brandKey === DUNN_BRAND_KEY) {
+    const config = await getPlumIngestionConfig(DUNN_BRAND_KEY);
+    void executeDunnPlumIngestion(row.id, targetDate, {
+      lookbackDays: 1,
+      alertRecipients: config?.alert_recipients,
+    });
+    return mapRun(row);
+  }
+
+  // Rusty keeps its existing sales/labor then invoice sequence.
   void (async () => {
     try {
       await executePlumIngestion(row.id, targetDate);
@@ -523,4 +560,49 @@ export async function queueRustyPlumManualIngestion(input: {
   })();
 
   return mapRun(row);
+}
+
+// Preserve the Rusty-only service API while the shared admin surface adopts
+// brand-aware operations.
+export function getRustyPlumIngestionSettings() {
+  return getPlumIngestionSettingsForBrand(RUSTY_BRAND_KEY);
+}
+
+export function saveRustyPlumIngestionSettings(input: {
+  rawBody: unknown;
+  updatedByUserId: number | null;
+}) {
+  return savePlumIngestionSettingsForBrand({
+    brandKey: RUSTY_BRAND_KEY,
+    ...input,
+  });
+}
+
+export function listRustyPlumIngestionRuns(
+  limit: number,
+  triggerType?: "manual" | "scheduled" | "dry_run",
+) {
+  return listPlumIngestionRunsForBrand(RUSTY_BRAND_KEY, limit, triggerType);
+}
+
+export function listRustyPlumIngestionSalesAnomalies(limit: number) {
+  return listPlumIngestionSalesAnomaliesForBrand(RUSTY_BRAND_KEY, limit);
+}
+
+export function resolveRustyPlumIngestionSalesAnomaly(anomalyId: number) {
+  return resolvePlumIngestionSalesAnomalyForBrand(RUSTY_BRAND_KEY, anomalyId);
+}
+
+export function listRustyPlumInvoiceIngestionRuns(limit: number) {
+  return listPlumInvoiceIngestionRunsForBrand(RUSTY_BRAND_KEY, limit);
+}
+
+export function queueRustyPlumManualIngestion(input: {
+  targetDate: string;
+  requestedByUserId: number | null;
+}) {
+  return queuePlumManualIngestion({
+    brandKey: RUSTY_BRAND_KEY,
+    ...input,
+  });
 }

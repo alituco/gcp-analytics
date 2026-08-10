@@ -12,7 +12,10 @@ export default async function handler(
     return res.status(405).json({ error: "method_not_allowed" });
   }
 
-  const url = `${BACKEND_ORIGIN}/api/rusty/plum/ingestion-settings`;
+  const brandKey =
+    typeof req.query.brandKey === "string" ? req.query.brandKey.trim() : "";
+  const query = brandKey ? `?brandKey=${encodeURIComponent(brandKey)}` : "";
+  const url = `${BACKEND_ORIGIN}/api/rusty/plum/ingestion-settings${query}`;
   const cookieHeader =
     typeof req.headers.cookie === "string" ? req.headers.cookie : "";
   const contentType =

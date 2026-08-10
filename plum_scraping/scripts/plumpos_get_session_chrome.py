@@ -3,18 +3,19 @@
 Harvest Plum POS app-session cookies using an existing Chrome profile.
 
 This helper validates the captured browser session by replaying:
-  POST /hwot007/rest/auth/ajax/EOCustUser.custAppStoreList
+  POST /<app-root>/rest/auth/ajax/EOCustUser.custAppStoreList
 
 Outputs
 -------
 ../data/cookies.json  – cookie jar
-../data/headers.json  – {"host": "<gcpu-host>", "csrf": "<optional>"}
+../data/headers.json  – {"host": "<plum-host>", "app_root": "...", "csrf": "..."}
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import sys
 import time
@@ -29,6 +30,11 @@ from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from webdriver_manager.chrome import ChromeDriverManager
+
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover - optional outside the repo virtualenv
+    load_dotenv = None
 
 # ─── EDIT ME ────────────────────────────────────────────────────────────────
 USER_DATA_DIR = str(Path.home() / "chrome-profiles" / "plumpos")  # <― ①
@@ -49,12 +55,16 @@ DATA_DIR = SCRAPER_ROOT / "data"
 
 COOKIES_OUT = DATA_DIR / "cookies.json"
 HEADERS_OUT = DATA_DIR / "headers.json"
-PROBE_PATH = "/hwot007/rest/auth/ajax/EOCustUser.custAppStoreList"
 PROBE_ACTION_ID = "EOCustUser_custAppStoreList"
-VALID_HOSTS = {"gcpu1.plumpos.com", "gcpu2.plumpos.com"}
-HOST_RE = re.compile(r"https://(gcpu[0-9]+\.plumpos\.com)(?:/|$)", re.I)
+VALID_HOSTS = {
+    "gcpu1.plumpos.com",
+    "gcpu2.plumpos.com",
+    "dbcu1.plumpos.com",
+    "dbcu2.plumpos.com",
+}
+HOST_RE = re.compile(r"https://((?:gcpu|dbcu)[0-9]+\.plumpos\.com)(?:/|$)", re.I)
 HW_CONTEXT_RE = re.compile(
-    r"https://(gcpu[0-9]+\.plumpos\.com)/hwot007/#/hw/en/([^/?#]+)/",
+    r"https://((?:gcpu|dbcu)[0-9]+\.plumpos\.com)/(hwot007|dbc1?)/#/hw/en/([^/?#]+)/",
     re.I,
 )
 PLUMPOS_HOME_RE = re.compile(r"^https://(www\.)?plumpos\.com/?", re.I)
@@ -69,16 +79,20 @@ def start_driver(
     headful: bool,
     window_width: int,
     window_height: int,
+    debugger_address: str | None = None,
 ) -> webdriver.Chrome:
     opts = Options()
-    opts.add_argument(f"--user-data-dir={USER_DATA_DIR}")
-    opts.add_argument(f"--profile-directory={PROFILE_DIR}")
-    opts.add_argument(f"--window-size={window_width},{window_height}")
-    opts.add_argument("--force-device-scale-factor=1")
-    if not headful:
-        opts.add_argument("--headless=new")  # Chrome 118+
+    if debugger_address:
+        opts.add_experimental_option("debuggerAddress", debugger_address)
     else:
-        opts.add_argument("--start-maximized")
+        opts.add_argument(f"--user-data-dir={USER_DATA_DIR}")
+        opts.add_argument(f"--profile-directory={PROFILE_DIR}")
+        opts.add_argument(f"--window-size={window_width},{window_height}")
+        opts.add_argument("--force-device-scale-factor=1")
+        if not headful:
+            opts.add_argument("--headless=new")  # Chrome 118+
+        else:
+            opts.add_argument("--start-maximized")
     opts.set_capability("goog:loggingPrefs", {"browser": "ALL"})
     return webdriver.Chrome(
         service=Service(ChromeDriverManager().install()),
@@ -108,11 +122,28 @@ def normalize_gcpu_host(host: Optional[str]) -> Optional[str]:
 
 def fallback_host(host: Optional[str]) -> Optional[str]:
     h = normalize_gcpu_host(host)
-    if h == "gcpu1.plumpos.com":
-        return "gcpu2.plumpos.com"
-    if h == "gcpu2.plumpos.com":
-        return "gcpu1.plumpos.com"
+    if h in {"gcpu1.plumpos.com", "dbcu1.plumpos.com"}:
+        return h.replace("1.plumpos.com", "2.plumpos.com")
+    if h in {"gcpu2.plumpos.com", "dbcu2.plumpos.com"}:
+        return h.replace("2.plumpos.com", "1.plumpos.com")
     return None
+
+
+def app_root_for_host(host: str) -> str:
+    normalized = host.lower()
+    if normalized == "dbcu2.plumpos.com":
+        return "dbc1"
+    if normalized.startswith("dbcu"):
+        return "dbc"
+    return "hwot007"
+
+
+def app_roots_for_host(host: str) -> List[str]:
+    primary = app_root_for_host(host)
+    if not host.lower().startswith("dbcu"):
+        return [primary]
+    alternate = "dbc" if primary == "dbc1" else "dbc1"
+    return [primary, alternate]
 
 
 def extract_host_from_url(url: str) -> Optional[str]:
@@ -156,7 +187,7 @@ def extract_selected_object_hash_from_url(
     if not m:
         return None, None, {}
     host = normalize_gcpu_host(m.group(1))
-    blob = m.group(2)
+    blob = m.group(3)
     return host, blob, decode_hw_context_blob(blob)
 
 
@@ -444,6 +475,76 @@ def maybe_click_plumpos_login(driver: webdriver.Chrome, timeout: int = 8) -> boo
         except Exception:
             pass
         time.sleep(0.3)
+    return False
+
+
+def maybe_submit_sso_login(
+    driver: webdriver.Chrome,
+    timeout: float = 2.0,
+) -> bool:
+    """Fill from environment when needed, then submit the SSO login form."""
+    username = str(os.getenv("PLUM_ALTAMETRICS_USERNAME") or "").strip()
+    password = str(os.getenv("PLUM_ALTAMETRICS_PASSWORD") or "").strip()
+    end = time.time() + max(timeout, 0.1)
+    while time.time() < end:
+        switch_to_latest_window(driver)
+        if not is_login_url(driver.current_url or ""):
+            return False
+        try:
+            clicked = bool(
+                driver.execute_script(
+                    """
+                    const suppliedUsername = String(arguments[0] || '');
+                    const suppliedPassword = String(arguments[1] || '');
+                    const username = document.querySelector(
+                      '#sso-cust-email,input[name="rname"],input[name="username"],input[type="email"],input[autocomplete="username"]'
+                    );
+                    const password = document.querySelector(
+                      '#sso-cust-pwd,input[name="rpass"],input[name="password"],input[type="password"],input[autocomplete="current-password"]'
+                    );
+                    const setValue = (node, value) => {
+                      if (!node || !value || node.value) return;
+                      const setter = Object.getOwnPropertyDescriptor(
+                        HTMLInputElement.prototype,
+                        'value'
+                      )?.set;
+                      if (setter) setter.call(node, value);
+                      else node.value = value;
+                      node.dispatchEvent(new Event('input', { bubbles: true }));
+                      node.dispatchEvent(new Event('change', { bubbles: true }));
+                    };
+                    setValue(username, suppliedUsername);
+                    setValue(password, suppliedPassword);
+                    if (!username?.value || !password?.value) return false;
+
+                    const candidates = Array.from(document.querySelectorAll(
+                      'button,input[type="submit"],input[type="button"],[role="button"]'
+                    ));
+                    for (const node of candidates) {
+                      const text = String(node.textContent || node.value || '')
+                        .trim()
+                        .toLowerCase();
+                      if (!text.includes('sign in') && !text.includes('login') && !text.includes('log in')) {
+                        continue;
+                      }
+                      const rect = node.getBoundingClientRect();
+                      if (rect.width < 2 || rect.height < 2 || node.disabled) continue;
+                      node.click();
+                      return true;
+                    }
+                    return false;
+                    """,
+                    username,
+                    password,
+                )
+            )
+            if clicked:
+                print("[•] submitted SSO login form")
+                time.sleep(1.0)
+                return True
+        except Exception:
+            pass
+        time.sleep(0.2)
     return False
 
 
@@ -849,6 +950,96 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
     return False
 
 
+def maybe_click_dunn_franchise_group(
+    driver: webdriver.Chrome,
+    timeout: int = 10,
+) -> bool:
+    """Enter Dunn through the first accessible franchise-group card.
+
+    Dunn's SSO flow lands on a ``Franchise Groups`` page rather than an
+    organization card bearing the Dunn name. The Corporate card is preferred
+    because its session context can access every Dunn site available to this
+    user.
+    """
+    end = time.time() + timeout
+    while time.time() < end:
+        switch_to_latest_window(driver)
+        if is_post_org_app_context(driver.current_url or ""):
+            return True
+        try:
+            selection = driver.execute_script(
+                r"""
+                const visible = (node) => {
+                  if (!node) return false;
+                  const rect = node.getBoundingClientRect();
+                  const style = window.getComputedStyle(node);
+                  return rect.width >= 2 && rect.height >= 2 &&
+                    style.display !== 'none' && style.visibility !== 'hidden';
+                };
+
+                const orgHeading = Array.from(document.querySelectorAll('h4'))
+                  .find((node) =>
+                    visible(node) &&
+                    (node.getAttribute('title') || node.textContent || '')
+                      .toLowerCase()
+                      .includes('dunn brothers')
+                  );
+                if (orgHeading) {
+                  const orgCard =
+                    orgHeading.closest('.org_wrap') ||
+                    orgHeading.closest('.text-center.d-inline-block') ||
+                    orgHeading.parentElement ||
+                    orgHeading;
+                  return { kind: 'organization', element: orgCard };
+                }
+
+                const cards = Array.from(document.querySelectorAll(
+                  '.apps-view[ng-click*="changeFranchise"], [ng-click*="changeFranchise"]'
+                )).filter(visible);
+                if (!cards.length) return null;
+                const groupCard = cards.find((node) =>
+                  (node.innerText || node.textContent || '')
+                    .toLowerCase()
+                    .includes('corporate')
+                ) || cards[0];
+                return { kind: 'franchise_group', element: groupCard };
+                """
+            )
+            if selection and selection.get("element"):
+                card = selection["element"]
+                selection_kind = str(selection.get("kind") or "context")
+                driver.execute_script(
+                    "arguments[0].scrollIntoView({block:'center'});",
+                    card,
+                )
+                ActionChains(driver).move_to_element(card).pause(0.1).click().perform()
+                print(f"[•] selected Dunn {selection_kind.replace('_', ' ')}")
+                navigation_deadline = time.time() + 12.0
+                while time.time() < navigation_deadline:
+                    switch_to_latest_window(driver)
+                    if is_post_org_app_context(driver.current_url or ""):
+                        print("[•] Dunn franchise group confirmed by app navigation")
+                        return True
+                    if selection_kind == "organization":
+                        body_text = str(
+                            driver.execute_script(
+                                "return document.body ? document.body.innerText : '';"
+                            )
+                            or ""
+                        ).lower()
+                        if "franchise groups" in body_text:
+                            break
+                    time.sleep(0.25)
+                continue
+        except Exception as exc:
+            print(
+                "[WARN] Dunn franchise-group interaction error: "
+                f"{type(exc).__name__}: {exc}"
+            )
+        time.sleep(0.4)
+    return False
+
+
 def is_on_org_chooser_page(driver: webdriver.Chrome) -> bool:
     """Detect if the current page looks like the SSO org-chooser screen.
 
@@ -1144,7 +1335,12 @@ def force_gcpu_host(url: str, host: str) -> str:
     target = normalize_gcpu_host(host)
     if not target:
         return url
-    return re.sub(r"gcpu[0-9]+\.plumpos\.com", target, url, flags=re.I)
+    return re.sub(
+        r"(?:gcpu|dbcu)[0-9]+\.plumpos\.com",
+        target,
+        url,
+        flags=re.I,
+    )
 
 
 def redirect_if_plumpos_home(
@@ -1186,7 +1382,14 @@ def redirect_if_plumpos_home(
 
 def is_post_org_app_context(url: str) -> bool:
     lower = (url or "").lower()
-    if "/hwot007/hwposdashboard/" in lower:
+    if any(
+        route in lower
+        for route in (
+            "/hwot007/hwposdashboard/",
+            "/dbc/hwposdashboard/",
+            "/dbc1/hwposdashboard/",
+        )
+    ):
         return True
     if "/appredirection" in lower:
         return True
@@ -1295,6 +1498,7 @@ def build_probe_payload(selected_object_hash: Dict[str, Any]) -> Dict[str, Any]:
 
 def build_probe_headers(
     host: str,
+    app_root: str,
     cookie_header: str,
     user_agent: str,
     csrf_token: str,
@@ -1304,7 +1508,7 @@ def build_probe_headers(
         "Accept": "application/json, text/plain, */*",
         "Content-Type": "application/json;charset=utf-8",
         "Origin": f"https://{host}",
-        "Referer": f"https://{host}/hwot007/",
+        "Referer": f"https://{host}/{app_root}/",
         "Connection": "keep-alive",
         "Cookie": cookie_header,
         "X-Requested-With": "XMLHttpRequest",
@@ -1321,12 +1525,12 @@ def run_validation_probe(
     cookie_dict: Dict[str, str],
     csrf_candidates: List[str],
     user_agent: str,
-) -> Tuple[Optional[str], str]:
+) -> Tuple[Optional[str], str, Optional[str]]:
     payload = build_probe_payload(selected_object_hash)
     body = json.dumps(payload, separators=(",", ":"))
     cookie_header = build_cookie_header(cookie_dict)
     if not cookie_header:
-        return None, ""
+        return None, "", None
 
     unique_hosts: List[str] = []
     for host in hosts:
@@ -1343,37 +1547,43 @@ def run_validation_probe(
         tokens.append("")
 
     for host in unique_hosts:
-        url = f"https://{host}{PROBE_PATH}"
-        for token in tokens:
-            token_kind = "set" if token else "empty"
-            print(f"[probe] host={host} csrf={token_kind} -> POST {PROBE_PATH}")
-            headers = build_probe_headers(
-                host=host,
-                cookie_header=cookie_header,
-                user_agent=user_agent,
-                csrf_token=token,
+        for app_root in app_roots_for_host(host):
+            probe_path = (
+                f"/{app_root}/rest/auth/ajax/"
+                f"{PROBE_ACTION_ID.split('_', 1)[0]}.custAppStoreList"
             )
-            try:
-                req = Request(
-                    url=url,
-                    data=body.encode("utf-8"),
-                    headers=headers,
-                    method="POST",
+            url = f"https://{host}{probe_path}"
+            for token in tokens:
+                token_kind = "set" if token else "empty"
+                print(f"[probe] host={host} csrf={token_kind} -> POST {probe_path}")
+                headers = build_probe_headers(
+                    host=host,
+                    app_root=app_root,
+                    cookie_header=cookie_header,
+                    user_agent=user_agent,
+                    csrf_token=token,
                 )
-                with urlopen(req, timeout=45) as resp:
-                    status = int(resp.getcode() or 0)
-            except HTTPError as exc:
-                status = int(exc.code or 0)
-            except URLError as exc:
-                print(f"[probe] host={host} request failed: {exc}")
-                break
+                try:
+                    req = Request(
+                        url=url,
+                        data=body.encode("utf-8"),
+                        headers=headers,
+                        method="POST",
+                    )
+                    with urlopen(req, timeout=45) as resp:
+                        status = int(resp.getcode() or 0)
+                except HTTPError as exc:
+                    status = int(exc.code or 0)
+                except URLError as exc:
+                    print(f"[probe] host={host} request failed: {exc}")
+                    break
 
-            print(f"[probe] host={host} status={status}")
-            if status == 200:
-                return host, token
-            if status not in {401, 403}:
-                break
-    return None, ""
+                print(f"[probe] host={host} status={status}")
+                if status == 200:
+                    return host, token, app_root
+                if status not in {401, 403, 404}:
+                    break
+    return None, "", None
 
 
 def main() -> None:
@@ -1401,7 +1611,7 @@ def main() -> None:
     ap.add_argument(
         "--host",
         default=None,
-        help="prefer app host (gcpu1.plumpos.com or gcpu2.plumpos.com); probe will fallback if needed",
+        help="prefer a supported gcpu/dbcu Plum app host; probe will fallback if needed",
     )
     ap.add_argument(
         "--launch-url",
@@ -1438,16 +1648,30 @@ def main() -> None:
         default=30.0,
         help="if browser state is unchanged for this many seconds, force refresh (default: 30)",
     )
+    ap.add_argument(
+        "--debugger-address",
+        default=None,
+        help="attach to an existing Chrome debugging endpoint, e.g. 127.0.0.1:9223",
+    )
+    ap.add_argument(
+        "--use-current-page",
+        action="store_true",
+        help="when attaching to Chrome, keep the currently open page instead of navigating",
+    )
     ns = ap.parse_args()
+
+    if load_dotenv is not None:
+        load_dotenv(SCRIPT_DIR.parents[1] / "gcp-backend" / ".env", override=False)
 
     pinned_host = normalize_gcpu_host(ns.host)
     if ns.host and not pinned_host:
-        raise SystemExit("--host must be gcpu1.plumpos.com or gcpu2.plumpos.com")
+        raise SystemExit("--host must be a supported gcpu/dbcu Plum host")
 
     drv = start_driver(
         headful=ns.headful,
         window_width=max(ns.window_width, 1200),
         window_height=max(ns.window_height, 800),
+        debugger_address=(ns.debugger_address or "").strip() or None,
     )
     try:
         start_url = (ns.launch_url or SSO_URL).strip() or SSO_URL
@@ -1459,8 +1683,11 @@ def main() -> None:
             active_launch_url = force_gcpu_host(active_launch_url, pinned_host)
 
         plumpos_hits = 0
-        print(f"[•] opening start URL: {start_url}")
-        drv.get(start_url)
+        if ns.use_current_page:
+            print(f"[•] attaching to current page: {_summarize_browser_url(drv.current_url)}")
+        else:
+            print(f"[•] opening start URL: {start_url}")
+            drv.get(start_url)
 
         reached_session_context = False
         org_selection_done = False
@@ -1473,6 +1700,7 @@ def main() -> None:
         last_progress_at = time.time()
         last_signature: Optional[Tuple[str, bool, bool]] = None
         refresh_count = 0
+        next_login_submit_at = 0.0
 
         for _ in range(180):
             switch_to_latest_window(drv)
@@ -1497,6 +1725,11 @@ def main() -> None:
 
             switch_to_latest_window(drv)
             mid_cur = (drv.current_url or "").strip()
+            if is_login_url(mid_cur) and time.time() >= next_login_submit_at:
+                maybe_submit_sso_login(drv, timeout=0.6)
+                next_login_submit_at = time.time() + 3.0
+                switch_to_latest_window(drv)
+                mid_cur = (drv.current_url or "").strip()
             if is_on_org_chooser_page(drv):
                 if org_selection_done:
                     print("[•] org chooser appeared; resuming org selection")
@@ -1519,6 +1752,12 @@ def main() -> None:
                     # Use longer timeout on early attempts since page may still be loading
                     click_timeout = 5 if org_click_attempts < 3 else 2
                     org_selection_submitted = maybe_click_rusty_org_card(
+                        drv,
+                        timeout=click_timeout,
+                    )
+                elif target_org == "dunn":
+                    click_timeout = 5 if org_click_attempts < 3 else 2
+                    org_selection_submitted = maybe_click_dunn_franchise_group(
                         drv,
                         timeout=click_timeout,
                     )
@@ -1635,7 +1874,7 @@ def main() -> None:
             hosts_to_try.append(secondary_host)
 
         print(f"[•] probe host order: {hosts_to_try}")
-        validated_host, validated_token = run_validation_probe(
+        validated_host, validated_token, validated_app_root = run_validation_probe(
             hosts=hosts_to_try,
             selected_object_hash=latest_context,
             cookie_dict=jar,
@@ -1649,17 +1888,34 @@ def main() -> None:
 
         host = validated_host
         token = validated_token
+        app_root = validated_app_root or app_root_for_host(host)
 
         ns.cookies_file.parent.mkdir(parents=True, exist_ok=True)
         ns.headers_file.parent.mkdir(parents=True, exist_ok=True)
         ns.cookies_file.write_text(json.dumps(jar, indent=2))
-        ns.headers_file.write_text(json.dumps({"csrf": token, "host": host}, indent=2))
+        ns.headers_file.write_text(
+            json.dumps(
+                {
+                    "csrf": token,
+                    "host": host,
+                    "app_root": app_root,
+                    "selected_object_hash": latest_context,
+                },
+                indent=2,
+            )
+        )
         print(f"✔ cookies saved to {ns.cookies_file}")
         print(f"✔ csrf  = {token or '<empty>'}")
         print(f"✔ host  = {host}")
         print(f"✔ final_url = {final_url or '<empty>'}")
     finally:
-        drv.quit()
+        if ns.debugger_address:
+            try:
+                drv.service.stop()
+            except Exception:
+                pass
+        else:
+            drv.quit()
 
 
 if __name__ == "__main__":
