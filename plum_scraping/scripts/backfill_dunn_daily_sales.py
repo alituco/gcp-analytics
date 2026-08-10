@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Backfill Dunn Brothers daily Plum dashboard totals into Neon.
+"""Backfill Dunn Brothers daily Plum sales totals into Neon.
 
-The Plum dashboard returns a trailing seven-day rollup for one Plum site. This
-script requests those windows, archives each response as gzip JSON, reconciles
-old/new Plum site IDs to one Dunn store, writes QA artifacts, and optionally
-upserts the resolved store-days into ``public.plum_daily_store_sales``.
+The Plum weekly cash report returns a seven-day rollup for one Plum site. This
+script uses that report as the authoritative source, falls back to the POS
+dashboard when needed, archives each response as gzip JSON, reconciles old/new
+Plum site IDs, writes QA artifacts, and optionally upserts the resolved
+store-days into ``public.plum_daily_store_sales``.
 """
 
 from __future__ import annotations
@@ -38,7 +39,8 @@ DEFAULT_INVENTORY = REPO_ROOT / "plum_scraping/data/dunn_sspk_inventory.csv"
 DEFAULT_COOKIES = DEFAULT_RUN_DIR / "session/cookies.json"
 DEFAULT_HEADERS = DEFAULT_RUN_DIR / "session/headers.json"
 BRAND_KEY = "dunn_brothers"
-ACTION_ID = "EOSiteMain_posDashBoard"
+WEEKLY_ACTION_ID = "EOSiteCSGroup_weeklyCashReportData"
+DASHBOARD_ACTION_ID = "EOSiteMain_posDashBoard"
 STORE_NUMBER_RE = re.compile(r"#0*(\d+)")
 MONEY_QUANTUM = Decimal("0.01")
 THREAD_LOCAL = threading.local()
@@ -66,6 +68,7 @@ class Candidate:
     trans_count: int
     is_old: bool
     window_end: date
+    report_mode: str
     is_no_data: bool = False
 
     @property
@@ -161,6 +164,7 @@ def load_neon_stores(connection_url: str) -> dict[str, int]:
                 SELECT store_key, id
                 FROM public.stores
                 WHERE brand_key = %s
+                  AND is_active = true
                 ORDER BY store_key
                 """,
                 (BRAND_KEY,),
@@ -227,8 +231,15 @@ def load_site_variants(
     return dict(variants)
 
 
+def calendar_week_start(value: date) -> date:
+    return value - timedelta(days=value.weekday())
+
+
 def window_ends(start: date, end: date) -> list[date]:
-    current = min(start + timedelta(days=6), end)
+    current = min(
+        start + timedelta(days=6 - start.weekday()),
+        end,
+    )
     values: list[date] = []
     while current <= end:
         values.append(current)
@@ -252,11 +263,10 @@ class DunnDashboardClient:
         if not isinstance(self.selected, dict) or not self.selected:
             raise RuntimeError("Dunn session metadata is missing selected_object_hash")
 
-    @property
-    def url(self) -> str:
+    def url(self, action_id: str) -> str:
         return (
             f"https://{self.host}/{self.app_root}/rest/auth/ajax/"
-            f"{ACTION_ID}"
+            f"{action_id}"
         )
 
     def _session(self) -> requests.Session:
@@ -266,7 +276,12 @@ class DunnDashboardClient:
             THREAD_LOCAL.session = session
         return session
 
-    def payload(self, sspk: int, end: date) -> dict[str, Any]:
+    def payload(
+        self,
+        sspk: int,
+        business_date: date,
+        action_id: str,
+    ) -> dict[str, Any]:
         selected = dict(self.selected)
         selected.update(
             {
@@ -278,37 +293,57 @@ class DunnDashboardClient:
                 "scuPK": int(selected.get("scuPK") or 44552),
                 "sauPK": int(selected.get("sauPK") or 43802),
                 "wIndex": 0,
-                "mid": "Menu_ZipPosRpt_Dashboard",
+                "mid": (
+                    "Menu_ZipPosRpt_WeeklySalesRpt"
+                    if action_id == WEEKLY_ACTION_ID
+                    else "Menu_ZipPosRpt_Dashboard"
+                ),
                 "frnchGrpPk": int(selected.get("frnchGrpPk") or 25801),
                 "frnchUserPk": int(selected.get("frnchUserPk") or 15328),
                 "isSSOMultipleOrgExists": True,
             }
         )
+        object_hash: dict[str, Any] = {
+            "busiDate": business_date.strftime("%m/%d/%Y"),
+        }
+        if action_id == DASHBOARD_ACTION_ID:
+            object_hash["isRefresh"] = True
         return {
-            "queryParamHash": {"langId": "en", "actionID": ACTION_ID},
-            "objectHash": {
-                "busiDate": end.strftime("%m/%d/%Y"),
-                "isRefresh": True,
-            },
+            "queryParamHash": {"langId": "en", "actionID": action_id},
+            "objectHash": object_hash,
             "selectedObjectHash": selected,
         }
 
-    def fetch(self, sspk: int, end: date) -> dict[str, Any]:
+    def fetch(
+        self,
+        sspk: int,
+        business_date: date,
+        action_id: str,
+    ) -> dict[str, Any]:
         headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:154.0) "
+                "Gecko/20100101 Firefox/154.0"
+            ),
             "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "en-US,en;q=0.9",
             "Content-Type": "application/json",
             "Origin": f"https://{self.host}",
             "Referer": f"https://{self.host}/{self.app_root}/hwPOSDashBoard/",
+            "Connection": "keep-alive",
             "Cookie": self.cookies,
+            "Sec-Fetch-Dest": "empty",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Site": "same-origin",
             "X-Requested-With": "XMLHttpRequest",
         }
         last_error = "request failed"
         for attempt in range(self.retries + 1):
             try:
                 response = self._session().post(
-                    self.url,
+                    self.url(action_id),
                     headers=headers,
-                    json=self.payload(sspk, end),
+                    json=self.payload(sspk, business_date, action_id),
                     timeout=(15, 60),
                 )
                 if response.status_code in {401, 403}:
@@ -334,8 +369,18 @@ class DunnDashboardClient:
         raise RuntimeError(last_error)
 
 
-def raw_path(raw_dir: Path, sspk: int, end: date) -> Path:
-    return raw_dir / f"sspk={sspk}" / f"window_end={end.isoformat()}.json.gz"
+def raw_path(
+    raw_dir: Path,
+    report_mode: str,
+    sspk: int,
+    request_date: date,
+) -> Path:
+    return (
+        raw_dir
+        / f"report={report_mode}"
+        / f"sspk={sspk}"
+        / f"request_date={request_date.isoformat()}.json.gz"
+    )
 
 
 def read_raw(path: Path) -> dict[str, Any]:
@@ -358,15 +403,56 @@ def fetch_job(
     client: DunnDashboardClient,
     raw_dir: Path,
     variant: SiteVariant,
-    end: date,
+    window_end: date,
     force_refetch: bool,
-) -> tuple[SiteVariant, date, dict[str, Any], bool]:
-    path = raw_path(raw_dir, variant.sspk, end)
-    if path.exists() and not force_refetch:
-        return variant, end, read_raw(path), True
-    payload = client.fetch(variant.sspk, end)
-    write_raw(path, payload)
-    return variant, end, payload, False
+) -> tuple[SiteVariant, date, dict[str, Any], bool, str]:
+    weekly_date = calendar_week_start(window_end)
+    weekly_path = raw_path(raw_dir, "weekly", variant.sspk, weekly_date)
+    weekly_error = "unknown weekly failure"
+    try:
+        if weekly_path.exists() and not force_refetch:
+            weekly_payload = read_raw(weekly_path)
+            from_cache = True
+        else:
+            weekly_payload = client.fetch(
+                variant.sspk,
+                weekly_date,
+                WEEKLY_ACTION_ID,
+            )
+            write_raw(weekly_path, weekly_payload)
+            from_cache = False
+        if has_valid_weekly_data(weekly_payload):
+            return variant, window_end, weekly_payload, from_cache, "weekly"
+        weekly_error = "Plum response has invalid weekly cash data"
+    except Exception as exc:
+        weekly_error = f"{type(exc).__name__}: {exc}"
+
+    dashboard_path = raw_path(
+        raw_dir,
+        "dashboard",
+        variant.sspk,
+        window_end,
+    )
+    try:
+        if dashboard_path.exists() and not force_refetch:
+            dashboard_payload = read_raw(dashboard_path)
+            from_cache = True
+        else:
+            dashboard_payload = client.fetch(
+                variant.sspk,
+                window_end,
+                DASHBOARD_ACTION_ID,
+            )
+            write_raw(dashboard_path, dashboard_payload)
+            from_cache = False
+        if not has_valid_dashboard_data(dashboard_payload):
+            raise RuntimeError("Plum response has invalid dashboard data")
+        return variant, window_end, dashboard_payload, from_cache, "dashboard"
+    except Exception as exc:
+        dashboard_error = f"{type(exc).__name__}: {exc}"
+        raise RuntimeError(
+            f"weekly={weekly_error}; dashboard={dashboard_error}"
+        ) from exc
 
 
 def extract_candidates(
@@ -375,13 +461,17 @@ def extract_candidates(
     payload: dict[str, Any],
     start_date: date,
     end_date: date,
+    report_mode: str,
 ) -> list[Candidate]:
     data = (
         payload.get("responseResult", {})
         .get("result", {})
         .get("data", {})
     )
-    rows = data.get("dayDetailArray") if isinstance(data, dict) else None
+    if report_mode == "weekly":
+        rows = data if isinstance(data, list) else None
+    else:
+        rows = data.get("dayDetailArray") if isinstance(data, dict) else None
     if not isinstance(rows, list):
         return []
 
@@ -392,8 +482,18 @@ def extract_candidates(
         business_date = parse_plum_date(row.get("busiDate"))
         if not business_date or not (start_date <= business_date <= end_date):
             continue
+        source_row = row
+        if report_mode == "weekly":
+            csh_main = row.get("cshMain")
+            if not isinstance(csh_main, dict):
+                continue
+            source_row = csh_main
         tax_raw = next(
-            (row[key] for key in ("taxes", "tax", "taxAmount") if key in row),
+            (
+                source_row[key]
+                for key in ("taxes", "tax", "revTax", "taxAmount", "totalTax")
+                if key in source_row
+            ),
             0,
         )
         candidates.append(
@@ -403,15 +503,36 @@ def extract_candidates(
                 inventory_store_id=variant.inventory_store_id,
                 store_name=variant.store_name,
                 business_date=business_date,
-                net_sales=cents_to_dollars(row.get("sales")),
-                gross_sales=cents_to_dollars(row.get("grossSales")),
+                net_sales=cents_to_dollars(
+                    source_row.get("sales", source_row.get("netSales"))
+                ),
+                gross_sales=cents_to_dollars(source_row.get("grossSales")),
                 tax=cents_to_dollars(tax_raw),
-                trans_count=count_value(row.get("transCount")),
+                trans_count=count_value(
+                    source_row.get("transCount", source_row.get("qnt"))
+                ),
                 is_old=variant.is_old,
                 window_end=end,
+                report_mode=report_mode,
             )
         )
     return candidates
+
+
+def has_valid_weekly_data(payload: dict[str, Any]) -> bool:
+    response_result = payload.get("responseResult")
+    if not isinstance(response_result, dict):
+        return False
+    result = response_result.get("result")
+    if not isinstance(result, dict) or "data" not in result:
+        return False
+    data = result.get("data")
+    return (
+        isinstance(data, list)
+        and bool(data)
+        and all(isinstance(row, dict) for row in data)
+        and any(parse_plum_date(row.get("busiDate")) for row in data)
+    )
 
 
 def has_valid_dashboard_data(payload: dict[str, Any]) -> bool:
@@ -430,7 +551,7 @@ def has_valid_dashboard_data(payload: dict[str, Any]) -> bool:
 
 def synthesize_no_data_candidates(
     variants: dict[str, list[SiteVariant]],
-    successful_jobs: set[tuple[str, int, date]],
+    successful_jobs: set[tuple[str, int, date, date, date, str]],
     candidates: list[Candidate],
     start_date: date,
     end_date: date,
@@ -446,18 +567,30 @@ def synthesize_no_data_candidates(
             if (store_key, business_date) in existing_days:
                 continue
             covering_jobs = [
-                (variant, window_end)
+                (variant, window_end, report_mode)
                 for variant in store_variants
-                for successful_store_key, successful_sspk, window_end in successful_jobs
+                for (
+                    successful_store_key,
+                    successful_sspk,
+                    window_end,
+                    coverage_start,
+                    coverage_end,
+                    report_mode,
+                ) in successful_jobs
                 if successful_store_key == store_key
                 and successful_sspk == variant.sspk
-                and window_end - timedelta(days=6) <= business_date <= window_end
+                and coverage_start <= business_date <= coverage_end
             ]
             if not covering_jobs:
                 continue
-            variant, window_end = max(
+            variant, window_end, report_mode = max(
                 covering_jobs,
-                key=lambda value: (value[1], value[0].is_old, value[0].sspk),
+                key=lambda value: (
+                    value[2] == "weekly",
+                    value[1],
+                    value[0].is_old,
+                    value[0].sspk,
+                ),
             )
             synthetic.append(
                 Candidate(
@@ -472,6 +605,7 @@ def synthesize_no_data_candidates(
                     trans_count=0,
                     is_old=variant.is_old,
                     window_end=window_end,
+                    report_mode=report_mode,
                     is_no_data=True,
                 )
             )
@@ -507,7 +641,15 @@ def reconcile_candidates(
                     ),
                 }
             )
-        site_rows.append(max(rows, key=lambda row: row.window_end))
+        site_rows.append(
+            max(
+                rows,
+                key=lambda row: (
+                    row.report_mode == "weekly",
+                    row.window_end,
+                ),
+            )
+        )
 
     logical_days: dict[tuple[str, date], list[Candidate]] = defaultdict(list)
     for row in site_rows:
@@ -682,7 +824,11 @@ def main() -> None:
     missing_jobs: list[tuple[SiteVariant, date]] = []
     for job in all_jobs:
         variant, window_end = job
-        if raw_path(raw_dir, variant.sspk, window_end).exists() and not args.force_refetch:
+        weekly_date = calendar_week_start(window_end)
+        if (
+            raw_path(raw_dir, "weekly", variant.sspk, weekly_date).exists()
+            and not args.force_refetch
+        ):
             cached_jobs.append(job)
         else:
             missing_jobs.append(job)
@@ -700,7 +846,7 @@ def main() -> None:
     print(f"[INFO] range={start_date}..{end_date} workers={max(1, args.workers)}")
 
     all_candidates: list[Candidate] = []
-    successful_jobs: set[tuple[str, int, date]] = set()
+    successful_jobs: set[tuple[str, int, date, date, date, str]] = set()
     errors: list[dict[str, Any]] = []
     cache_hits = 0
     completed = 0
@@ -720,12 +866,23 @@ def main() -> None:
             variant, window_end = pending[future]
             completed += 1
             try:
-                _, _, payload, from_cache = future.result()
+                _, _, payload, from_cache, report_mode = future.result()
                 cache_hits += int(from_cache)
-                if not has_valid_dashboard_data(payload):
-                    raise RuntimeError("Plum response has invalid dashboard data")
+                if report_mode == "weekly":
+                    coverage_start = calendar_week_start(window_end)
+                    coverage_end = coverage_start + timedelta(days=6)
+                else:
+                    coverage_start = window_end - timedelta(days=6)
+                    coverage_end = window_end
                 successful_jobs.add(
-                    (variant.logical_store_key, variant.sspk, window_end)
+                    (
+                        variant.logical_store_key,
+                        variant.sspk,
+                        window_end,
+                        coverage_start,
+                        coverage_end,
+                        report_mode,
+                    )
                 )
                 all_candidates.extend(
                     extract_candidates(
@@ -734,6 +891,7 @@ def main() -> None:
                         payload,
                         start_date,
                         end_date,
+                        report_mode,
                     )
                 )
             except Exception as exc:
@@ -770,6 +928,7 @@ def main() -> None:
             "sspk": row.sspk,
             "inventory_store_id": row.inventory_store_id,
             "store_name": row.store_name,
+            "report_mode": row.report_mode,
             "net_sales": f"{row.net_sales:.2f}",
             "gross_sales": f"{row.gross_sales:.2f}",
             "tax": f"{row.tax:.2f}",
@@ -788,6 +947,7 @@ def main() -> None:
             "sspk",
             "inventory_store_id",
             "store_name",
+            "report_mode",
             "net_sales",
             "gross_sales",
             "tax",
@@ -868,6 +1028,10 @@ def main() -> None:
         "resolved_store_days": len(resolved),
         "positive_store_days": sum(row.has_activity for row in resolved),
         "no_data_store_days": sum(row.is_no_data for row in resolved),
+        "weekly_store_days": sum(row.report_mode == "weekly" for row in resolved),
+        "dashboard_store_days": sum(
+            row.report_mode == "dashboard" for row in resolved
+        ),
         "site_conflicts": len(site_conflicts),
         "unresolved_site_conflicts": unresolved_site_conflicts,
         "window_conflicts": len(window_conflicts),
@@ -893,13 +1057,25 @@ def main() -> None:
                     "busiDate": row.business_date.isoformat(),
                     "status_code": "no_data" if row.is_no_data else "200",
                     "host_used": client.host,
-                    "action_used": ACTION_ID,
-                    "url_used": client.url,
+                    "action_used": (
+                        WEEKLY_ACTION_ID
+                        if row.report_mode == "weekly"
+                        else DASHBOARD_ACTION_ID
+                    ),
+                    "url_used": client.url(
+                        WEEKLY_ACTION_ID
+                        if row.report_mode == "weekly"
+                        else DASHBOARD_ACTION_ID
+                    ),
                     "net_sales": f"{row.net_sales:.2f}",
                     "gross_sales": f"{row.gross_sales:.2f}",
                     "tax": f"{row.tax:.2f}",
                     "trans_count": str(row.trans_count),
-                    "net_sales_source_field": "dayDetailArray.sales",
+                    "net_sales_source_field": (
+                        "responseResult.result.data[].cshMain.sales"
+                        if row.report_mode == "weekly"
+                        else "dayDetailArray.sales"
+                    ),
                 }
                 for row in resolved
             ],
