@@ -665,10 +665,17 @@ test("keeps prepared financials when invoice test delivery fails and never repla
       failed: 1,
       missingRateWarnings: 0,
     });
-    assert.deepEqual(first.accountingExport, {
-      status: "attached",
-      filename: `TEST_ONLY_RT_Royalty_and_Advertising_Fund_P7W4_${period.end}.csv`,
-      rowCount: 2,
+    assert.deepEqual(first.accountingExports, {
+      royalty: {
+        status: "attached",
+        filename: `TEST_ONLY_RT_Royalty_Fund_P7W4_${period.end}.csv`,
+        rowCount: 1,
+      },
+      adFund: {
+        status: "attached",
+        filename: `TEST_ONLY_RT_Advertising_Fund_P7W4_${period.end}.csv`,
+        rowCount: 1,
+      },
     });
     assert.match(
       first.failures[0]?.detail ?? "",
@@ -692,14 +699,25 @@ test("keeps prepared financials when invoice test delivery fails and never repla
     assert.match(summaryInput.text, /Last week royalty: \$50\.00/);
     assert.match(summaryInput.text, /Last week ad fund: \$20\.00/);
     assert.match(summaryInput.text, /Total billed: \$70\.00/);
-    assert.equal(summaryInput.attachments?.length, 1);
-    const attachment = summaryInput.attachments?.[0];
-    assert.ok(attachment);
-    assert.match(attachment.filename, /^TEST_ONLY_/);
-    const csv = attachment.content.toString("utf8");
-    assert.match(csv, /TEST ONLY - DO NOT IMPORT/);
-    assert.match(csv, /,Royalty,32,50\.00,United States/);
-    assert.match(csv, /,Advertising Fund,32,20\.00,United States/);
+    assert.equal(summaryInput.attachments?.length, 2);
+    const royaltyAttachment = summaryInput.attachments?.find((attachment) =>
+      attachment.filename.includes("Royalty_Fund"),
+    );
+    const adFundAttachment = summaryInput.attachments?.find((attachment) =>
+      attachment.filename.includes("Advertising_Fund"),
+    );
+    assert.ok(royaltyAttachment);
+    assert.ok(adFundAttachment);
+    assert.match(royaltyAttachment.filename, /^TEST_ONLY_/);
+    assert.match(adFundAttachment.filename, /^TEST_ONLY_/);
+    const royaltyCsv = royaltyAttachment.content.toString("utf8");
+    const adFundCsv = adFundAttachment.content.toString("utf8");
+    assert.match(royaltyCsv, /TEST ONLY - DO NOT IMPORT/);
+    assert.match(royaltyCsv, /,Royalty,32,50\.00,United States/);
+    assert.doesNotMatch(royaltyCsv, /,Advertising Fund,/);
+    assert.match(adFundCsv, /TEST ONLY - DO NOT IMPORT/);
+    assert.match(adFundCsv, /,Advertising Fund,32,20\.00,United States/);
+    assert.doesNotMatch(adFundCsv, /,Royalty,/);
 
     assert.equal(auditState.status, "partial");
     assert.deepEqual(

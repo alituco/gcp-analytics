@@ -476,7 +476,8 @@ export default function FranchiseeInvoicesAdminDashboard() {
         result.counts.missingRateWarnings > 0 ||
         result.counts.failed > 0 ||
         !result.summaryEmailSent ||
-        result.accountingExport.status !== "attached";
+        result.accountingExports.royalty.status !== "attached" ||
+        result.accountingExports.adFund.status !== "attached";
       if (hasWarnings) {
         setError(`${detail} The test completed with items to review.`);
         setMessage(null);

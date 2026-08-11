@@ -10,7 +10,7 @@ import {
 type QueryResult = { rows: unknown[] };
 type QueryFunction = (sql: string, values?: unknown[]) => Promise<QueryResult>;
 
-test("scopes automated accounting exports without changing the page export", async () => {
+test("builds separate scoped fund exports without changing the page export", async () => {
   const mutablePool = pool as unknown as { query: QueryFunction };
   const originalQuery = mutablePool.query;
   const invoiceFilters: unknown[] = [];
@@ -53,9 +53,14 @@ test("scopes automated accounting exports without changing the page export", asy
   };
 
   try {
-    const runExport = await buildAccountingInvoiceCsv({
+    const royaltyExport = await buildAccountingInvoiceCsv({
       weekEnd: "2026-08-02",
-      fund: "both",
+      fund: "royalty",
+      invoiceIds: [102, 101, 102],
+    });
+    const adFundExport = await buildAccountingInvoiceCsv({
+      weekEnd: "2026-08-02",
+      fund: "adFund",
       invoiceIds: [102, 101, 102],
     });
     const pageExport = await buildAccountingInvoiceCsv({
@@ -63,10 +68,21 @@ test("scopes automated accounting exports without changing the page export", asy
       fund: "both",
     });
 
-    assert.deepEqual(invoiceFilters, [[102, 101], null]);
-    assert.equal(runExport.rowCount, 2);
+    assert.deepEqual(invoiceFilters, [[102, 101], [102, 101], null]);
+    assert.equal(royaltyExport.rowCount, 1);
+    assert.equal(royaltyExport.filename, "RT_Royalty_Fund_P7W4_2026-08-02.csv");
+    assert.match(royaltyExport.csv, /,Royalty,/);
+    assert.doesNotMatch(royaltyExport.csv, /,Advertising Fund,/);
+    assert.equal(adFundExport.rowCount, 1);
+    assert.equal(
+      adFundExport.filename,
+      "RT_Advertising_Fund_P7W4_2026-08-02.csv",
+    );
+    assert.match(adFundExport.csv, /,Advertising Fund,/);
+    assert.doesNotMatch(adFundExport.csv, /,Royalty,/);
     assert.equal(pageExport.rowCount, 2);
-    assert.doesNotMatch(runExport.csv, /TEST ONLY|TEST-ONLY/);
+    assert.doesNotMatch(royaltyExport.csv, /TEST ONLY|TEST-ONLY/);
+    assert.doesNotMatch(adFundExport.csv, /TEST ONLY|TEST-ONLY/);
     assert.doesNotMatch(pageExport.csv, /TEST ONLY|TEST-ONLY/);
   } finally {
     mutablePool.query = originalQuery;

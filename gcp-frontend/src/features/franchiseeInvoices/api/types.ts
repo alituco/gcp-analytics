@@ -347,11 +347,19 @@ export type SendInvoiceTestRunResponse = {
     failed: number;
   };
   summaryEmailSent: boolean;
-  accountingExport: {
-    status: "attached" | "empty" | "failed";
-    filename: string | null;
-    rowCount: number;
-    error?: string;
+  accountingExports: {
+    royalty: {
+      status: "attached" | "empty" | "failed";
+      filename: string | null;
+      rowCount: number;
+      error?: string;
+    };
+    adFund: {
+      status: "attached" | "empty" | "failed";
+      filename: string | null;
+      rowCount: number;
+      error?: string;
+    };
   };
   failures: Array<{
     storeKey: string;

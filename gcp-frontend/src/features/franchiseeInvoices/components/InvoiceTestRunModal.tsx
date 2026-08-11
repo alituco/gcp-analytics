@@ -106,7 +106,7 @@ function formatGeneratedAt(value: string): string {
 }
 
 function accountingExportLabel(
-  accountingExport: SendInvoiceTestRunResponse["accountingExport"],
+  accountingExport: SendInvoiceTestRunResponse["accountingExports"]["royalty"],
 ): string {
   if (accountingExport.status === "attached") {
     return `${accountingExport.filename ?? "Accounting CSV"} (${accountingExport.rowCount} rows)`;
@@ -239,7 +239,8 @@ export default function InvoiceTestRunModal({
       result.counts.missingRateWarnings > 0 ||
       result.counts.failed > 0 ||
       !result.summaryEmailSent ||
-      result.accountingExport.status !== "attached"
+      result.accountingExports.royalty.status !== "attached" ||
+      result.accountingExports.adFund.status !== "attached"
     : false;
 
   return (
@@ -290,9 +291,15 @@ export default function InvoiceTestRunModal({
                   </Badge>
                 </div>
                 <div className="d-flex justify-content-between gap-3">
-                  <span className="text-muted">Accounting CSV</span>
+                  <span className="text-muted">Royalty CSV</span>
                   <span className="text-end">
-                    {accountingExportLabel(result.accountingExport)}
+                    {accountingExportLabel(result.accountingExports.royalty)}
+                  </span>
+                </div>
+                <div className="d-flex justify-content-between gap-3">
+                  <span className="text-muted">Advertising Fund CSV</span>
+                  <span className="text-end">
+                    {accountingExportLabel(result.accountingExports.adFund)}
                   </span>
                 </div>
                 <div className="d-flex justify-content-between gap-3">

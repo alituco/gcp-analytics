@@ -10,6 +10,7 @@ import { sendRustyFailureAlert } from "../rusty/rustyOpsAlert.service";
 import {
   buildAccountingInvoiceCsv,
   buildAccountingInvoicePreviewCsv,
+  type AccountingExportFund,
 } from "./franchiseeInvoiceAccountingExport.service";
 import { FranchiseeInvoiceRunError } from "./franchiseeInvoiceRunError";
 import { prepareInvoiceSummaryAccountingDelivery } from "./franchiseeInvoiceSummaryAttachment";
@@ -45,6 +46,12 @@ const DEFAULT_TEST_EMAIL_ALLOWLIST = [
   "@galacapitalpartners.com",
   "@dashboard360.cloud",
 ];
+const SUMMARY_ACCOUNTING_FUNDS = [
+  "royalty",
+  "adFund",
+] as const satisfies readonly AccountingExportFund[];
+
+type SummaryAccountingFund = (typeof SUMMARY_ACCOUNTING_FUNDS)[number];
 
 type Queryable = Pick<PoolClient, "query">;
 
@@ -337,12 +344,15 @@ export type FranchiseeInvoiceTestEmailResult = {
     missingRateWarnings: number;
   };
   summaryEmailSent: boolean;
-  accountingExport: {
-    status: "attached" | "empty" | "failed";
-    filename: string | null;
-    rowCount: number;
-    error?: string;
-  };
+  accountingExports: Record<
+    SummaryAccountingFund,
+    {
+      status: "attached" | "empty" | "failed";
+      filename: string | null;
+      rowCount: number;
+      error?: string;
+    }
+  >;
   failures: Array<{ storeKey: string; detail: string }>;
 };
 
@@ -3276,60 +3286,73 @@ async function sendInvoiceRunSummaryEmail(input: {
     loadInvoiceRunCreatedAt(input.runId),
   ]);
   const runCreatedAtDisplay = formatInvoiceRunCreatedAt(runCreatedAt);
-  let accountingExport: Awaited<
-    ReturnType<typeof buildAccountingInvoiceCsv>
-  > | null = null;
-  let accountingExportError: string | undefined;
-  let accountingDelivery: ReturnType<
-    typeof prepareInvoiceSummaryAccountingDelivery
-  >;
-  try {
-    accountingExport = await buildAccountingInvoiceCsv({
-      weekEnd: input.periodEnd,
-      fund: "both",
-      invoiceIds: input.invoiceIds,
-    });
-    if (
-      accountingExport.periodStart !== input.periodStart ||
-      accountingExport.periodEnd !== input.periodEnd
-    ) {
-      throw new Error(
-        `accounting export period ${accountingExport.periodStart} to ${accountingExport.periodEnd} does not match invoice summary period ${input.periodStart} to ${input.periodEnd}`,
-      );
-    }
-    accountingDelivery =
-      prepareInvoiceSummaryAccountingDelivery(accountingExport);
-  } catch (error) {
-    accountingExport = null;
-    accountingExportError =
-      error instanceof Error ? error.message : String(error);
-    console.error(
-      `[franchisee-invoices] accounting CSV failed run_id=${input.runId}: ${accountingExportError}`,
-    );
-    accountingDelivery = prepareInvoiceSummaryAccountingDelivery(
-      null,
-      accountingExportError,
-    );
-  }
-  const accountingExportMetadata = accountingExport
-    ? {
-        status: accountingDelivery.status,
-        filename: accountingExport.filename,
-        rowCount: accountingExport.rowCount,
-        fund: "both",
-        fiscalLabel: accountingExport.fiscalLabel,
-        periodStart: accountingExport.periodStart,
-        periodEnd: accountingExport.periodEnd,
-        scopedInvoiceCount: input.invoiceIds.length,
+  const accountingResults = await Promise.all(
+    SUMMARY_ACCOUNTING_FUNDS.map(async (fund) => {
+      const label = fund === "royalty" ? "Royalty" : "Advertising Fund";
+      try {
+        const accountingExport = await buildAccountingInvoiceCsv({
+          weekEnd: input.periodEnd,
+          fund,
+          invoiceIds: input.invoiceIds,
+        });
+        if (
+          accountingExport.periodStart !== input.periodStart ||
+          accountingExport.periodEnd !== input.periodEnd
+        ) {
+          throw new Error(
+            `accounting export period ${accountingExport.periodStart} to ${accountingExport.periodEnd} does not match invoice summary period ${input.periodStart} to ${input.periodEnd}`,
+          );
+        }
+        return {
+          fund,
+          accountingExport,
+          delivery: prepareInvoiceSummaryAccountingDelivery(
+            accountingExport,
+            undefined,
+            label,
+          ),
+        };
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        console.error(
+          `[franchisee-invoices] ${fund} accounting CSV failed run_id=${input.runId}: ${detail}`,
+        );
+        return {
+          fund,
+          accountingExport: null,
+          delivery: prepareInvoiceSummaryAccountingDelivery(
+            null,
+            detail,
+            label,
+          ),
+        };
       }
-    : {
-        status: accountingDelivery.status,
-        error: (accountingDelivery.error ?? "unknown error").slice(0, 1000),
-        scopedInvoiceCount: input.invoiceIds.length,
-      };
+    }),
+  );
+  const accountingExportMetadata = Object.fromEntries(
+    accountingResults.map(({ fund, accountingExport, delivery }) => [
+      fund,
+      accountingExport
+        ? {
+            status: delivery.status,
+            filename: accountingExport.filename,
+            rowCount: accountingExport.rowCount,
+            fund,
+            fiscalLabel: accountingExport.fiscalLabel,
+            periodStart: accountingExport.periodStart,
+            periodEnd: accountingExport.periodEnd,
+            scopedInvoiceCount: input.invoiceIds.length,
+          }
+        : {
+            status: delivery.status,
+            error: (delivery.error ?? "unknown error").slice(0, 1000),
+            scopedInvoiceCount: input.invoiceIds.length,
+          },
+    ]),
+  );
   try {
     await mergeInvoiceRunMetadata(input.runId, {
-      summaryEmailAccountingExport: accountingExportMetadata,
+      summaryEmailAccountingExports: accountingExportMetadata,
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -3337,17 +3360,19 @@ async function sendInvoiceRunSummaryEmail(input: {
       `[franchisee-invoices] accounting CSV metadata failed run_id=${input.runId}: ${detail}`,
     );
   }
-  if (accountingDelivery.status === "failed") {
+  for (const { fund, delivery } of accountingResults) {
+    if (delivery.status !== "failed") continue;
     await sendRustyFailureAlert({
       source: "franchisee_invoice_summary_accounting_export",
-      summary: "Weekly invoice summary CSV generation failed",
-      detail: accountingDelivery.error,
+      summary: `Weekly invoice summary ${fund === "royalty" ? "Royalty" : "Advertising Fund"} CSV generation failed`,
+      detail: delivery.error,
       metadata: {
         runId: input.runId,
         periodStart: input.periodStart,
         periodEnd: input.periodEnd,
+        fund,
       },
-      dedupeKey: `franchisee_invoice_summary_accounting_export:${input.periodEnd}`,
+      dedupeKey: `franchisee_invoice_summary_accounting_export:${fund}:${input.periodEnd}`,
     });
   }
   const { subject, html, text } = buildInvoiceRunSummaryEmail({
@@ -3358,7 +3383,9 @@ async function sendInvoiceRunSummaryEmail(input: {
     runCreatedAtDisplay,
     totals,
     stores,
-    accountingNote: accountingDelivery.note,
+    accountingNote: accountingResults
+      .map(({ delivery }) => delivery.note)
+      .join(" "),
   });
 
   await sendSesSmtpEmail({
@@ -3366,9 +3393,9 @@ async function sendInvoiceRunSummaryEmail(input: {
     subject,
     text,
     html,
-    attachments: accountingDelivery.attachment
-      ? [accountingDelivery.attachment]
-      : undefined,
+    attachments: accountingResults.flatMap(({ delivery }) =>
+      delivery.attachment ? [delivery.attachment] : [],
+    ),
   });
   await mergeInvoiceRunMetadata(input.runId, {
     summaryEmailSentAt: new Date().toISOString(),
@@ -3518,10 +3545,12 @@ async function executeWeeklyFranchiseeInvoiceTestEmail(
   const preparedInvoices: PreparedInvoice[] = [];
   let settings!: FranchiseeInvoiceRunSettings;
   let stores: InvoiceStore[] = [];
-  let accountingDelivery!: ReturnType<
-    typeof prepareInvoiceSummaryAccountingDelivery
+  const accountingDeliveries = {} as Record<
+    SummaryAccountingFund,
+    ReturnType<typeof prepareInvoiceSummaryAccountingDelivery>
   >;
-  let accountingExportResponse!: FranchiseeInvoiceTestEmailResult["accountingExport"];
+  const accountingExportsResponse =
+    {} as FranchiseeInvoiceTestEmailResult["accountingExports"];
 
   try {
     const snapshot = await pool.connect();
@@ -3620,51 +3649,67 @@ async function executeWeeklyFranchiseeInvoiceTestEmail(
       }
 
       if (preparedInvoices.length === 0) {
-        accountingDelivery = prepareInvoiceSummaryAccountingDelivery({
-          csv: "",
-          filename: `TEST_ONLY_RT_Royalty_and_Advertising_Fund_${period.end}.csv`,
-          rowCount: 0,
-        });
-        accountingExportResponse = {
-          status: "empty",
-          filename: null,
-          rowCount: 0,
-        };
-      } else {
-        assertBeforeRunDeadline();
-        await snapshot.query("SAVEPOINT invoice_test_accounting");
-        try {
-          const accountingExport = await buildAccountingInvoicePreviewCsv({
-            weekEnd: period.end,
-            fund: "both",
-            invoices: buildAccountingInvoicePreviewDrafts(preparedInvoices),
-            db: snapshot,
-          });
-          accountingDelivery =
-            prepareInvoiceSummaryAccountingDelivery(accountingExport);
-          accountingExportResponse = {
-            status: accountingDelivery.status,
-            filename:
-              accountingDelivery.status === "attached"
-                ? accountingExport.filename
-                : null,
-            rowCount: accountingExport.rowCount,
-          };
-          await snapshot.query("RELEASE SAVEPOINT invoice_test_accounting");
-        } catch (error) {
-          await snapshot.query("ROLLBACK TO SAVEPOINT invoice_test_accounting");
-          await snapshot.query("RELEASE SAVEPOINT invoice_test_accounting");
-          const detail = error instanceof Error ? error.message : String(error);
-          accountingDelivery = prepareInvoiceSummaryAccountingDelivery(
-            null,
-            detail,
+        for (const fund of SUMMARY_ACCOUNTING_FUNDS) {
+          const label = fund === "royalty" ? "Royalty" : "Advertising Fund";
+          accountingDeliveries[fund] = prepareInvoiceSummaryAccountingDelivery(
+            {
+              csv: "",
+              filename: `TEST_ONLY_RT_${fund === "royalty" ? "Royalty_Fund" : "Advertising_Fund"}_${period.end}.csv`,
+              rowCount: 0,
+            },
+            undefined,
+            label,
           );
-          accountingExportResponse = {
-            status: "failed",
+          accountingExportsResponse[fund] = {
+            status: "empty",
             filename: null,
             rowCount: 0,
-            error: detail,
           };
+        }
+      } else {
+        const previewDrafts =
+          buildAccountingInvoicePreviewDrafts(preparedInvoices);
+        for (const fund of SUMMARY_ACCOUNTING_FUNDS) {
+          assertBeforeRunDeadline();
+          const label = fund === "royalty" ? "Royalty" : "Advertising Fund";
+          const savepoint = `invoice_test_accounting_${fund.toLowerCase()}`;
+          await snapshot.query(`SAVEPOINT ${savepoint}`);
+          try {
+            const accountingExport = await buildAccountingInvoicePreviewCsv({
+              weekEnd: period.end,
+              fund,
+              invoices: previewDrafts,
+              db: snapshot,
+            });
+            const delivery = prepareInvoiceSummaryAccountingDelivery(
+              accountingExport,
+              undefined,
+              label,
+            );
+            accountingDeliveries[fund] = delivery;
+            accountingExportsResponse[fund] = {
+              status: delivery.status,
+              filename:
+                delivery.status === "attached"
+                  ? accountingExport.filename
+                  : null,
+              rowCount: accountingExport.rowCount,
+            };
+            await snapshot.query(`RELEASE SAVEPOINT ${savepoint}`);
+          } catch (error) {
+            await snapshot.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+            await snapshot.query(`RELEASE SAVEPOINT ${savepoint}`);
+            const detail =
+              error instanceof Error ? error.message : String(error);
+            accountingDeliveries[fund] =
+              prepareInvoiceSummaryAccountingDelivery(null, detail, label);
+            accountingExportsResponse[fund] = {
+              status: "failed",
+              filename: null,
+              rowCount: 0,
+              error: detail,
+            };
+          }
         }
       }
       assertBeforeRunDeadline();
@@ -3756,7 +3801,9 @@ async function executeWeeklyFranchiseeInvoiceTestEmail(
       runCreatedAtDisplay: formatInvoiceRunCreatedAt(audit.createdAt),
       totals,
       stores: summaryStores,
-      accountingNote: accountingDelivery.note,
+      accountingNote: SUMMARY_ACCOUNTING_FUNDS.map(
+        (fund) => accountingDeliveries[fund].note,
+      ).join(" "),
       test: {
         recipientEmail,
         invoiceEmailsPrepared: preparedInvoices.length,
@@ -3780,9 +3827,10 @@ async function executeWeeklyFranchiseeInvoiceTestEmail(
           text: summary.text,
           html: summary.html,
           sendEmail,
-          attachments: accountingDelivery.attachment
-            ? [accountingDelivery.attachment]
-            : undefined,
+          attachments: SUMMARY_ACCOUNTING_FUNDS.flatMap((fund) => {
+            const attachment = accountingDeliveries[fund].attachment;
+            return attachment ? [attachment] : [];
+          }),
           onAttempted: () => {
             smtpAttempted = true;
           },
@@ -3817,7 +3865,7 @@ async function executeWeeklyFranchiseeInvoiceTestEmail(
         missingRateWarnings,
       },
       summaryEmailSent,
-      accountingExport: accountingExportResponse,
+      accountingExports: accountingExportsResponse,
       failures,
     };
     const hasProblems =
@@ -3826,7 +3874,9 @@ async function executeWeeklyFranchiseeInvoiceTestEmail(
       failed > 0 ||
       preparedInvoices.length === 0 ||
       !summaryEmailSent ||
-      accountingExportResponse.status === "failed";
+      SUMMARY_ACCOUNTING_FUNDS.some(
+        (fund) => accountingExportsResponse[fund].status === "failed",
+      );
     await finishTestBillingRun({
       runId,
       status: hasProblems ? "partial" : "succeeded",
@@ -3844,7 +3894,7 @@ async function executeWeeklyFranchiseeInvoiceTestEmail(
         completedAt: new Date().toISOString(),
         previewCounts: result.counts,
         summaryEmailSent,
-        accountingExport: accountingExportResponse,
+        accountingExports: accountingExportsResponse,
         financialWrites: false,
       },
     });
