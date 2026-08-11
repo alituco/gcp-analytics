@@ -12,11 +12,13 @@ import {
 } from "../repositories/franchiseeInvoiceAdmin.repo";
 import {
   generateWeeklyFranchiseeInvoices,
+  getWeeklyFranchiseeInvoiceTestEmailStatus,
   getFranchiseeInvoiceDetail,
   getFranchiseeInvoiceRunSettings,
   listRecentFranchiseeInvoices,
   refreshFranchiseeInvoiceScheduler,
   saveFranchiseeInvoiceRunSettings,
+  queueWeeklyFranchiseeInvoiceTestEmail,
 } from "../services/franchiseeInvoices/franchiseeInvoiceRun.service";
 import { FranchiseeInvoiceRunError } from "../services/franchiseeInvoices/franchiseeInvoiceRunError";
 import {
@@ -555,6 +557,75 @@ export async function postFranchiseeInvoiceAdminGenerateRun(
     return res
       .status(statusCode)
       .json({ error: "invoice_generation_failed", detail });
+  }
+}
+
+export async function postFranchiseeInvoiceAdminTestEmail(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  try {
+    if (req.body?.confirmation !== true) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "confirmation must be true before sending test emails",
+      });
+    }
+    const asOf =
+      req.body?.asOf === undefined
+        ? undefined
+        : parseYmd(req.body.asOf, "asOf");
+    const result = await queueWeeklyFranchiseeInvoiceTestEmail({
+      asOf,
+      recipientEmail: String(req.body?.recipientEmail ?? ""),
+      idempotencyKey: String(req.body?.idempotencyKey ?? ""),
+      requestedByUserId: authz.user.id,
+    });
+    return res.status("status" in result ? 202 : 200).json(result);
+  } catch (error) {
+    const statusCode =
+      error instanceof FranchiseeInvoiceRunError ? error.statusCode : 500;
+    const detail =
+      error instanceof Error ? error.message : "failed to send test emails";
+    return res
+      .status(statusCode)
+      .json({ error: "invoice_test_email_failed", detail });
+  }
+}
+
+export async function getFranchiseeInvoiceAdminTestEmailStatus(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireInvoiceAdmin(req, res);
+  if (!authz) return;
+
+  const testRunId = parsePositiveInt(req.params.testRunId);
+  if (!testRunId) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "testRunId must be a positive integer",
+    });
+  }
+  try {
+    const result = await getWeeklyFranchiseeInvoiceTestEmailStatus({
+      testRunId,
+      requestedByUserId: authz.user.id,
+    });
+    return res.status("status" in result ? 202 : 200).json(result);
+  } catch (error) {
+    const statusCode =
+      error instanceof FranchiseeInvoiceRunError ? error.statusCode : 500;
+    const detail =
+      error instanceof Error
+        ? error.message
+        : "failed to load test email status";
+    return res
+      .status(statusCode)
+      .json({ error: "invoice_test_email_status_failed", detail });
   }
 }
 
