@@ -16,6 +16,16 @@ import {
   getDunnLtoExportReadiness,
 } from "../controllers/dunn.controller";
 import { requireAuth } from "../middleware/requireAuth";
+import {
+  downloadDunnSalesReport,
+  downloadDunnTrafficReport,
+  getDunnReportReadiness,
+  getDunnReportRuns,
+  getDunnReportSettings,
+  putDunnReportSettings,
+  putDunnReportStoreOptions,
+  sendDunnReportManually,
+} from "../controllers/dunnDailyReport.controller";
 
 export const dunnRoutes = Router();
 
@@ -46,3 +56,36 @@ dunnRoutes.post(
   requireAuth,
   exportDunnLtoDailyFrequencyCsv,
 );
+
+dunnRoutes.get(
+  "/dunn/plum/report-settings",
+  requireAuth,
+  getDunnReportSettings,
+);
+dunnRoutes.put(
+  "/dunn/plum/report-settings",
+  requireAuth,
+  putDunnReportSettings,
+);
+dunnRoutes.put(
+  "/dunn/plum/report-store-options",
+  requireAuth,
+  putDunnReportStoreOptions,
+);
+dunnRoutes.get(
+  "/dunn/plum/report-readiness",
+  requireAuth,
+  getDunnReportReadiness,
+);
+dunnRoutes.post(
+  "/dunn/plum/daily-sales-pdf",
+  requireAuth,
+  downloadDunnSalesReport,
+);
+dunnRoutes.post(
+  "/dunn/plum/daily-traffic-pdf",
+  requireAuth,
+  downloadDunnTrafficReport,
+);
+dunnRoutes.post("/dunn/plum/manual-send", requireAuth, sendDunnReportManually);
+dunnRoutes.get("/dunn/plum/report-runs", requireAuth, getDunnReportRuns);

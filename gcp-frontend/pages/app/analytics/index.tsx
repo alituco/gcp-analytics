@@ -57,6 +57,7 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
     icon: "ri-file-chart-line",
     tone: "cyan",
   },
+  "dunn-daily-reports": { icon: "ri-file-chart-line", tone: "green" },
   "plum-ingestion-settings": { icon: "ri-database-2-line", tone: "green" },
   "franchisee-invoices": { icon: "ri-bill-line", tone: "orange" },
   "cogs-model": { icon: "ri-node-tree", tone: "blue" },
