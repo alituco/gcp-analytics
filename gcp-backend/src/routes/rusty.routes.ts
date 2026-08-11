@@ -62,7 +62,9 @@ import {
   getFranchiseeInvoiceAccountingExport,
   getFranchiseeInvoiceAccountingExportSettings,
   getFranchiseeInvoiceAdminStore,
+  getFranchiseeInvoiceAdminTestEmailStatus,
   postFranchiseeInvoiceAdminGenerateRun,
+  postFranchiseeInvoiceAdminTestEmail,
   postFranchiseeInvoiceAdminStoreInvoiceSend,
   postFranchiseeInvoiceAdminStoreRate,
   putFranchiseeInvoiceAdminSettings,
@@ -236,6 +238,16 @@ rustyRoutes.post(
   "/rusty/franchisee-invoices/admin/runs/generate",
   requireAuth,
   postFranchiseeInvoiceAdminGenerateRun,
+);
+rustyRoutes.post(
+  "/rusty/franchisee-invoices/admin/runs/test-email",
+  requireAuth,
+  postFranchiseeInvoiceAdminTestEmail,
+);
+rustyRoutes.get(
+  "/rusty/franchisee-invoices/admin/runs/test-email/:testRunId",
+  requireAuth,
+  getFranchiseeInvoiceAdminTestEmailStatus,
 );
 rustyRoutes.get(
   "/rusty/franchisee-invoices/admin/invoices/:invoiceId",

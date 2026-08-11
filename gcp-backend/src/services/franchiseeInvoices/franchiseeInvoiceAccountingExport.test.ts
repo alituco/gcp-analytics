@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { pool } from "../../config/db";
-import { buildAccountingInvoiceCsv } from "./franchiseeInvoiceAccountingExport.service";
+import {
+  buildAccountingInvoiceCsv,
+  buildAccountingInvoicePreviewCsv,
+} from "./franchiseeInvoiceAccountingExport.service";
 
 type QueryResult = { rows: unknown[] };
 type QueryFunction = (sql: string, values?: unknown[]) => Promise<QueryResult>;
@@ -63,6 +66,8 @@ test("scopes automated accounting exports without changing the page export", asy
     assert.deepEqual(invoiceFilters, [[102, 101], null]);
     assert.equal(runExport.rowCount, 2);
     assert.equal(pageExport.rowCount, 2);
+    assert.doesNotMatch(runExport.csv, /TEST ONLY|TEST-ONLY/);
+    assert.doesNotMatch(pageExport.csv, /TEST ONLY|TEST-ONLY/);
   } finally {
     mutablePool.query = originalQuery;
   }
@@ -77,4 +82,130 @@ test("rejects non-integer invoice IDs before querying", async () => {
     }),
     /invoiceIds must contain positive integers/,
   );
+});
+
+test("builds a TEST_ONLY preview CSV from included customer mappings", async () => {
+  const mutablePool = pool as unknown as { query: QueryFunction };
+  const originalQuery = mutablePool.query;
+  const observedQueries: string[] = [];
+
+  mutablePool.query = async (sql, values = []) => {
+    observedQueries.push(sql);
+    if (sql.includes("franchisee_invoice_accounting_export_settings")) {
+      assert.deepEqual(values, ["rusty_taco"]);
+      return {
+        rows: [
+          {
+            brand_key: "rusty_taco",
+            tran_id_template:
+              "{customer}|{storeKey}|{period}|{weekEnd}|{invoiceNumber}",
+            account: "12100",
+            subsidiary: "32",
+            updated_at: null,
+          },
+        ],
+      };
+    }
+    if (sql.includes("FROM public.fiscal_periods")) {
+      assert.deepEqual(values, ["rusty_taco", "2026-08-02"]);
+      return { rows: [{ period_number: 7, week_number: 4 }] };
+    }
+    if (
+      sql.includes("FROM public.stores s") &&
+      sql.includes("franchisee_invoice_accounting_customers")
+    ) {
+      assert.deepEqual(values, ["rusty_taco"]);
+      return {
+        rows: [
+          {
+            store_id: 101,
+            store_key: "3770",
+            store_name: "Denton",
+            customer_name: "Ormi Ploutou, LLC",
+            include_in_export: true,
+          },
+          {
+            store_id: 102,
+            store_key: "3826",
+            store_name: "Hurst",
+            customer_name: "Excluded Franchisee",
+            include_in_export: false,
+          },
+          {
+            store_id: 103,
+            store_key: "536",
+            store_name: "Las Colinas",
+            customer_name: null,
+            include_in_export: null,
+          },
+        ],
+      };
+    }
+    throw new Error(`unexpected query: ${sql}`);
+  };
+
+  try {
+    const result = await buildAccountingInvoicePreviewCsv({
+      weekEnd: "2026-08-02",
+      fund: "both",
+      invoices: [
+        {
+          invoiceNumber: "PREVIEW-3770",
+          issueDate: "2026-08-02",
+          storeId: 101,
+          storeKey: "3770",
+          storeName: "Denton",
+          royaltyAmount: 123.456,
+          adFundAmount: 20,
+        },
+        {
+          invoiceNumber: "PREVIEW-3826",
+          issueDate: "2026-08-02",
+          storeId: 102,
+          storeKey: "3826",
+          storeName: "Hurst",
+          royaltyAmount: 999,
+          adFundAmount: 999,
+        },
+        {
+          invoiceNumber: "PREVIEW-0536",
+          issueDate: "2026-08-02",
+          storeId: 103,
+          storeKey: "536",
+          storeName: "Las Colinas",
+          royaltyAmount: 0,
+          adFundAmount: 12.34,
+        },
+      ],
+    });
+
+    assert.equal(
+      result.filename,
+      "TEST_ONLY_RT_Royalty_and_Advertising_Fund_P7W4_2026-08-02.csv",
+    );
+    assert.equal(result.periodStart, "2026-07-27");
+    assert.equal(result.periodEnd, "2026-08-02");
+    assert.equal(result.fiscalLabel, "P7W4");
+    assert.equal(result.rowCount, 3);
+    assert.equal(
+      result.csv,
+      [
+        "customer,memo,tranDate,tranId,Account,itemLine_Item,Subsidiary,itemLine_Rate,billCountry",
+        '"Ormi Ploutou, LLC","TEST ONLY - DO NOT IMPORT - Ormi Ploutou, LLC,Royalty Fund (P7W4)",8/2/2026,"TEST-ONLY-Ormi Ploutou, LLC|3770|P7W4|8/2/2026|PREVIEW-3770",TEST ONLY - DO NOT IMPORT,Royalty,32,123.46,United States',
+        '"Ormi Ploutou, LLC","TEST ONLY - DO NOT IMPORT - Ormi Ploutou, LLC,Advertising Fund (P7W4)",8/2/2026,"TEST-ONLY-Ormi Ploutou, LLC|3770|P7W4|8/2/2026|PREVIEW-3770",TEST ONLY - DO NOT IMPORT,Advertising Fund,32,20.00,United States',
+        '0536-Las Colinas,"TEST ONLY - DO NOT IMPORT - 0536-Las Colinas,Advertising Fund (P7W4)",8/2/2026,TEST-ONLY-0536-Las Colinas|536|P7W4|8/2/2026|PREVIEW-0536,TEST ONLY - DO NOT IMPORT,Advertising Fund,32,12.34,United States',
+        "",
+      ].join("\r\n"),
+    );
+    assert.doesNotMatch(result.csv, /Excluded Franchisee|PREVIEW-3826|999\.00/);
+    assert.equal(observedQueries.length, 3);
+    assert.equal(
+      observedQueries.some((sql) =>
+        sql.includes("FROM public.franchisee_invoices i"),
+      ),
+      false,
+    );
+  } finally {
+    mutablePool.query = originalQuery;
+  }
 });

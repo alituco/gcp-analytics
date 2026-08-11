@@ -14,13 +14,51 @@ import type {
   SaveAccountingExportSettingsBody,
   SaveInvoiceStoreConfigBody,
   SaveInvoiceStoreRateBody,
+  SendInvoiceTestRunAccepted,
+  SendInvoiceTestRunBody,
+  SendInvoiceTestRunResponse,
   UpdateInvoiceStoreRateBody,
 } from "./types";
 
+class ApiResponseError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "ApiResponseError";
+  }
+}
+
+async function readErrorDetail(res: Response): Promise<string> {
+  const text = await res.text().catch(() => "");
+  if (!text) return res.statusText;
+
+  try {
+    const payload = JSON.parse(text) as {
+      detail?: unknown;
+      error?: unknown;
+    };
+    if (typeof payload.detail === "string" && payload.detail.trim()) {
+      return payload.detail.trim();
+    }
+    if (typeof payload.error === "string" && payload.error.trim()) {
+      return payload.error.trim();
+    }
+  } catch {
+    // Preserve non-JSON upstream errors as-is.
+  }
+
+  return text;
+}
+
 async function parseJsonResponse<T>(res: Response, label: string): Promise<T> {
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`${label} → ${res.status}: ${text || res.statusText}`);
+    const detail = await readErrorDetail(res);
+    throw new ApiResponseError(
+      `${label} → ${res.status}: ${detail}`,
+      res.status,
+    );
   }
   return (await res.json()) as T;
 }
@@ -105,6 +143,71 @@ export async function generateInvoiceRun(
     body: JSON.stringify(body),
   });
   return parseJsonResponse<GenerateInvoiceRunResponse>(res, `POST ${path}`);
+}
+
+export async function sendInvoiceTestRun(
+  body: SendInvoiceTestRunBody,
+): Promise<SendInvoiceTestRunResponse> {
+  const path = "/api/rusty/franchisee-invoices/admin/runs/test-email";
+  const requestBody = JSON.stringify(body);
+  const initialDeadline = Date.now() + 30 * 60 * 1000;
+  let response: SendInvoiceTestRunAccepted | SendInvoiceTestRunResponse | null =
+    null;
+
+  while (Date.now() < initialDeadline && response === null) {
+    try {
+      const res = await fetch(withBase(path), {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: requestBody,
+      });
+      response = await parseJsonResponse<
+        SendInvoiceTestRunAccepted | SendInvoiceTestRunResponse
+      >(res, `POST ${path}`);
+    } catch (error) {
+      if (error instanceof ApiResponseError && error.status < 500) {
+        throw error;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 2_000));
+    }
+  }
+
+  if (response === null) {
+    throw new Error(
+      "Could not confirm whether the test email run started after 30 minutes. Refresh before starting another run.",
+    );
+  }
+  if (!("status" in response)) return response;
+
+  const deadline = Date.now() + 30 * 60 * 1000;
+  const statusPath = `${path}/${response.testRunId}`;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, 2_000));
+    try {
+      const statusResponse = await fetch(withBase(statusPath), {
+        method: "GET",
+        credentials: "include",
+      });
+      response = await parseJsonResponse<
+        SendInvoiceTestRunAccepted | SendInvoiceTestRunResponse
+      >(statusResponse, `GET ${statusPath}`);
+      if (!("status" in response)) return response;
+    } catch (error) {
+      if (
+        error instanceof ApiResponseError &&
+        error.status < 500 &&
+        error.status !== 429
+      ) {
+        throw error;
+      }
+      // A transient proxy/server failure should not unlock production actions
+      // while the background test batch may still be delivering.
+    }
+  }
+  throw new Error(
+    `Test audit #${response.testRunId} is still running after 30 minutes. Refresh before starting another run.`,
+  );
 }
 
 export async function generateStoreInvoiceRun(

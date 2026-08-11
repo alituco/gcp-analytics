@@ -304,6 +304,61 @@ export type GenerateInvoiceRunResponse = {
   invoices: FranchiseeInvoiceSummary[];
 };
 
+export type SendInvoiceTestRunBody = {
+  asOf: string;
+  recipientEmail: string;
+  idempotencyKey: string;
+  confirmation: true;
+};
+
+export type SendInvoiceTestRunAccepted = {
+  ok: true;
+  mode: "test";
+  status: "accepted" | "running";
+  testRunId: number;
+  idempotencyKey: string;
+  recipientEmail: string;
+  asOf: string;
+  periodStart: string;
+  periodEnd: string;
+  generatedAt: string;
+  dryRunAuditOnly: true;
+};
+
+export type SendInvoiceTestRunResponse = {
+  ok: true;
+  mode: "test";
+  testRunId: number;
+  idempotencyKey: string;
+  idempotentReplay: boolean;
+  recipientEmail: string;
+  asOf: string;
+  periodStart: string;
+  periodEnd: string;
+  generatedAt: string;
+  dryRunAuditOnly: true;
+  counts: {
+    storesExamined: number;
+    invoiceEmailsPrepared: number;
+    invoiceEmailsSent: number;
+    missingData: number;
+    missingEmail: number;
+    missingRateWarnings: number;
+    failed: number;
+  };
+  summaryEmailSent: boolean;
+  accountingExport: {
+    status: "attached" | "empty" | "failed";
+    filename: string | null;
+    rowCount: number;
+    error?: string;
+  };
+  failures: Array<{
+    storeKey: string;
+    detail: string;
+  }>;
+};
+
 export type InvoiceDetailResponse = {
   brandKey: string;
   invoice: FranchiseeInvoiceDetail;

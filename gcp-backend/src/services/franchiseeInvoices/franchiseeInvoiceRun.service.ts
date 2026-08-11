@@ -2,12 +2,27 @@ import { createHash } from "crypto";
 import type { PoolClient } from "pg";
 
 import { pool } from "../../config/db";
-import { sendSesSmtpEmail } from "../email/sesSmtp.service";
+import {
+  sendSesSmtpEmail,
+  type SesSmtpAttachment,
+} from "../email/sesSmtp.service";
 import { sendRustyFailureAlert } from "../rusty/rustyOpsAlert.service";
-import { buildAccountingInvoiceCsv } from "./franchiseeInvoiceAccountingExport.service";
+import {
+  buildAccountingInvoiceCsv,
+  buildAccountingInvoicePreviewCsv,
+} from "./franchiseeInvoiceAccountingExport.service";
 import { FranchiseeInvoiceRunError } from "./franchiseeInvoiceRunError";
 import { prepareInvoiceSummaryAccountingDelivery } from "./franchiseeInvoiceSummaryAttachment";
 import { formatInvoiceRunCreatedAt } from "./franchiseeInvoiceSummaryTime";
+import {
+  buildAccountingInvoicePreviewDrafts,
+  buildInvoiceRunSummaryEmail,
+  buildTestInvoiceEmail,
+  summarizeInvoicePreviews,
+  type BlockedInvoicePreviewStore,
+  type InvoiceRunSummaryStore,
+  type InvoiceRunSummaryTotals,
+} from "./franchiseeInvoiceTestEmail";
 
 export { FranchiseeInvoiceRunError };
 
@@ -20,6 +35,16 @@ const ADJUSTMENT_LOOKBACK_DAYS = 56;
 const DEFAULT_SCHEDULER_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const MIN_SCHEDULER_REFRESH_INTERVAL_MS = 5_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
+const MAX_TEST_INVOICE_EMAILS = 60;
+const TEST_RUN_STALE_MINUTES = 25;
+const TEST_RUN_MAX_RUNTIME_MS = 20 * 60 * 1000;
+const MAX_CONSECUTIVE_TEST_DELIVERY_FAILURES = 3;
+const TEST_EMAIL_ALLOWLIST_ENV = "FRANCHISEE_INVOICE_TEST_EMAIL_ALLOWLIST";
+const INVOICE_BUSINESS_TIMEZONE = "America/Los_Angeles";
+const DEFAULT_TEST_EMAIL_ALLOWLIST = [
+  "@galacapitalpartners.com",
+  "@dashboard360.cloud",
+];
 
 type Queryable = Pick<PoolClient, "query">;
 
@@ -290,6 +315,51 @@ export type FranchiseeInvoiceRunResult = {
   invoices: FranchiseeInvoiceSummary[];
 };
 
+export type FranchiseeInvoiceTestEmailResult = {
+  ok: true;
+  mode: "test";
+  testRunId: number;
+  idempotencyKey: string;
+  idempotentReplay: boolean;
+  recipientEmail: string;
+  asOf: string;
+  periodStart: string;
+  periodEnd: string;
+  generatedAt: string;
+  dryRunAuditOnly: true;
+  counts: {
+    storesExamined: number;
+    invoiceEmailsPrepared: number;
+    invoiceEmailsSent: number;
+    missingData: number;
+    missingEmail: number;
+    failed: number;
+    missingRateWarnings: number;
+  };
+  summaryEmailSent: boolean;
+  accountingExport: {
+    status: "attached" | "empty" | "failed";
+    filename: string | null;
+    rowCount: number;
+    error?: string;
+  };
+  failures: Array<{ storeKey: string; detail: string }>;
+};
+
+export type FranchiseeInvoiceTestEmailAccepted = {
+  ok: true;
+  mode: "test";
+  status: "accepted" | "running";
+  testRunId: number;
+  idempotencyKey: string;
+  recipientEmail: string;
+  asOf: string;
+  periodStart: string;
+  periodEnd: string;
+  generatedAt: string;
+  dryRunAuditOnly: true;
+};
+
 function num(value: unknown): number {
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;
   if (typeof value === "string") {
@@ -347,13 +417,33 @@ function mondayOfWeek(ymd: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-function previousWeekForAsOf(asOf: string): { start: string; end: string } {
+export function previousWeekForAsOf(asOf: string): {
+  start: string;
+  end: string;
+} {
   assertYmd(asOf);
   const currentWeekMonday = mondayOfWeek(asOf);
   return {
     start: addDays(currentWeekMonday, -7),
     end: addDays(currentWeekMonday, -1),
   };
+}
+
+export function currentInvoiceBusinessDate(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: INVOICE_BUSINESS_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const values = Object.fromEntries(
+    parts
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+  const ymd = `${values.year}-${values.month}-${values.day}`;
+  assertYmd(ymd);
+  return ymd;
 }
 
 function roundMoney(value: number): number {
@@ -403,6 +493,50 @@ function normalizeEmail(raw: unknown): string | null {
     throw new FranchiseeInvoiceRunError(`invalid email: ${email}`, 400);
   }
   return email;
+}
+
+function normalizeTestEmail(raw: unknown): string {
+  const email = normalizeEmail(raw);
+  if (!email) {
+    throw new FranchiseeInvoiceRunError(
+      "recipientEmail is required and must be a valid email address",
+      400,
+    );
+  }
+  const configuredAllowlist = String(
+    process.env[TEST_EMAIL_ALLOWLIST_ENV] ?? "",
+  )
+    .split(/[\s,;]+/)
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  const allowlist =
+    configuredAllowlist.length > 0
+      ? configuredAllowlist
+      : DEFAULT_TEST_EMAIL_ALLOWLIST;
+  if (
+    allowlist.length > 0 &&
+    !allowlist.some((entry) =>
+      entry.startsWith("@") ? email.endsWith(entry) : email === entry,
+    )
+  ) {
+    throw new FranchiseeInvoiceRunError(
+      `recipientEmail is not allowed by ${TEST_EMAIL_ALLOWLIST_ENV}`,
+      403,
+    );
+  }
+  return email;
+}
+
+function normalizeIdempotencyKey(raw: unknown): string {
+  const value = String(raw ?? "").trim();
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      value,
+    )
+  ) {
+    throw new FranchiseeInvoiceRunError("idempotencyKey must be a UUID", 400);
+  }
+  return value.toLowerCase();
 }
 
 function normalizeEmailList(raw: unknown): string[] {
@@ -508,8 +642,10 @@ function mapSettings(row: {
   };
 }
 
-export async function getFranchiseeInvoiceRunSettings(): Promise<FranchiseeInvoiceRunSettings> {
-  const { rows } = await pool.query<{
+export async function getFranchiseeInvoiceRunSettings(
+  db: Queryable = pool,
+): Promise<FranchiseeInvoiceRunSettings> {
+  const { rows } = await db.query<{
     brand_key: string;
     schedule_enabled: boolean;
     schedule_frequency: string;
@@ -1131,12 +1267,15 @@ async function loadEnabledInvoiceStores(
   }));
 }
 
-async function loadSalesRows(input: {
-  storeId: number;
-  periodStart: string;
-  periodEnd: string;
-}): Promise<SalesRateRow[]> {
-  const { rows } = await pool.query<{
+async function loadSalesRows(
+  input: {
+    storeId: number;
+    periodStart: string;
+    periodEnd: string;
+  },
+  db: Queryable = pool,
+): Promise<SalesRateRow[]> {
+  const { rows } = await db.query<{
     source_sales_id: string | number;
     business_date: string;
     trans_count: string | number | null;
@@ -1232,12 +1371,15 @@ async function loadSalesRows(input: {
   }));
 }
 
-async function loadPriorPeriodAdjustments(input: {
-  storeId: number;
-  lookbackStartDate: string;
-  currentPeriodStart: string;
-}): Promise<PriorPeriodAdjustment[]> {
-  const { rows } = await pool.query<{
+async function loadPriorPeriodAdjustments(
+  input: {
+    storeId: number;
+    lookbackStartDate: string;
+    currentPeriodStart: string;
+  },
+  db: Queryable = pool,
+): Promise<PriorPeriodAdjustment[]> {
+  const { rows } = await db.query<{
     prior_invoice_line_id: string | number;
     prior_invoice_id: string | number;
     prior_invoice_number: string;
@@ -1689,6 +1831,7 @@ Stores included: ${invoiceStoreLabel(input.store)}${warnings}${review}`;
 function prepareInvoice(input: {
   settings: FranchiseeInvoiceRunSettings;
   billingRunId: number;
+  invoiceNumberMode?: "production" | "test";
   store: InvoiceStore;
   periodStart: string;
   periodEnd: string;
@@ -1696,10 +1839,10 @@ function prepareInvoice(input: {
   adjustmentRows: PriorPeriodAdjustment[];
 }): PreparedInvoice {
   const issueDate = input.periodEnd;
-  const invoiceNumber = `RT-${input.store.storeKey}-${input.periodEnd.replace(
-    /-/g,
-    "",
-  )}-R${input.billingRunId}`;
+  const invoiceNumber =
+    input.invoiceNumberMode === "test"
+      ? `TEST-ONLY-RT-${input.store.storeKey}-${input.periodEnd.replace(/-/g, "")}-D${input.billingRunId}`
+      : `RT-${input.store.storeKey}-${input.periodEnd.replace(/-/g, "")}-R${input.billingRunId}`;
   const recipients = recipientsForInvoice(input.settings, input.store);
   const netSalesBasis = roundMoney(
     input.salesRows.reduce((sum, row) => sum + row.netSales, 0),
@@ -2349,6 +2492,471 @@ async function createBillingRun(input: {
   return Number(row.id);
 }
 
+type TestBillingRunStart =
+  | {
+      kind: "created";
+      runId: number;
+      createdAt: Date | string;
+      requestFingerprint: string;
+    }
+  | {
+      kind: "running";
+      runId: number;
+      createdAt: Date | string;
+    }
+  | {
+      kind: "replay";
+      result: FranchiseeInvoiceTestEmailResult;
+    };
+
+function testRunRequestFingerprint(input: {
+  requestedByUserId: number;
+  recipientEmail: string;
+  periodStart: string;
+  periodEnd: string;
+}): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        brandKey: BRAND_KEY,
+        packageVersion: "v1",
+        requestedByUserId: input.requestedByUserId,
+        recipientEmail: input.recipientEmail,
+        periodStart: input.periodStart,
+        periodEnd: input.periodEnd,
+      }),
+    )
+    .digest("hex");
+}
+
+async function startTestBillingRun(input: {
+  requestedByUserId: number;
+  recipientEmail: string;
+  idempotencyKey: string;
+  asOf: string;
+  periodStart: string;
+  periodEnd: string;
+  lookbackStartDate: string;
+}): Promise<TestBillingRunStart> {
+  const requestFingerprint = testRunRequestFingerprint(input);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))",
+      [`franchisee_invoice_test_email:${BRAND_KEY}`],
+    );
+
+    await client.query(
+      `
+        UPDATE public.franchisee_billing_runs r
+        SET
+          status = CASE
+            WHEN EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements(
+                COALESCE(r.metadata->'deliveryEvents', '[]'::jsonb)
+              ) event
+              WHERE event->>'event' = 'attempted'
+            ) THEN 'partial'
+            ELSE 'failed'
+          END,
+          finished_at = now(),
+          error_text = COALESCE(
+            r.error_text,
+            'Interrupted test email run was not resumed.'
+          ),
+          metadata = r.metadata || jsonb_build_object(
+            'staleRecoveredAt', now(),
+            'staleRecoveryReason', 'heartbeat expired; delivery was not resumed'
+          ),
+          updated_at = now()
+        WHERE r.brand_key = $1
+          AND r.trigger_type = 'dry_run'
+          AND r.status = 'running'
+          AND r.metadata->>'kind' = 'invoice_test_email'
+          AND r.updated_at < now() - ($2::int * interval '1 minute')
+      `,
+      [BRAND_KEY, TEST_RUN_STALE_MINUTES],
+    );
+
+    const existing = await client.query<{
+      id: string | number;
+      status: BillingRunStatus;
+      metadata: unknown;
+      created_at: Date | string;
+    }>(
+      `
+        SELECT id, status, metadata, created_at
+        FROM public.franchisee_billing_runs
+        WHERE brand_key = $1
+          AND trigger_type = 'dry_run'
+          AND metadata->>'kind' = 'invoice_test_email'
+          AND metadata->>'idempotencyKey' = $2
+        ORDER BY id DESC
+        LIMIT 1
+      `,
+      [BRAND_KEY, input.idempotencyKey],
+    );
+    const existingRow = existing.rows[0];
+    if (existingRow) {
+      const metadata = asJsonObject(existingRow.metadata);
+      if (metadata.requestFingerprint !== requestFingerprint) {
+        throw new FranchiseeInvoiceRunError(
+          "idempotencyKey was already used for a different test request",
+          409,
+        );
+      }
+      const storedResult = asJsonObject(metadata.result);
+      if (
+        storedResult.ok === true &&
+        storedResult.mode === "test" &&
+        Number(storedResult.testRunId) === Number(existingRow.id)
+      ) {
+        await client.query("COMMIT");
+        return {
+          kind: "replay",
+          result: {
+            ...(storedResult as unknown as FranchiseeInvoiceTestEmailResult),
+            idempotentReplay: true,
+          },
+        };
+      }
+      if (existingRow.status === "running") {
+        await client.query("COMMIT");
+        return {
+          kind: "running",
+          runId: Number(existingRow.id),
+          createdAt: existingRow.created_at,
+        };
+      }
+      throw new FranchiseeInvoiceRunError(
+        "this test email run was already submitted and will not be resent",
+        409,
+      );
+    }
+
+    const currentAsOf = currentInvoiceBusinessDate();
+    if (input.asOf !== currentAsOf) {
+      throw new FranchiseeInvoiceRunError(
+        `test email runs always use the current Los Angeles business date (${currentAsOf})`,
+        400,
+      );
+    }
+
+    const active = await client.query<{ id: string | number }>(
+      `
+        SELECT id
+        FROM public.franchisee_billing_runs
+        WHERE brand_key = $1
+          AND trigger_type = 'dry_run'
+          AND status = 'running'
+          AND metadata->>'kind' = 'invoice_test_email'
+        ORDER BY id DESC
+        LIMIT 1
+      `,
+      [BRAND_KEY],
+    );
+    if (active.rows[0]) {
+      throw new FranchiseeInvoiceRunError(
+        `test email run ${active.rows[0].id} is already in progress`,
+        409,
+      );
+    }
+
+    const recent = await client.query<{ id: string | number }>(
+      `
+        SELECT id
+        FROM public.franchisee_billing_runs
+        WHERE brand_key = $1
+          AND trigger_type = 'dry_run'
+          AND invoice_period_start = $2::date
+          AND invoice_period_end = $3::date
+          AND lower(metadata->>'testRecipient') = $4
+          AND metadata->>'kind' = 'invoice_test_email'
+          AND COALESCE(finished_at, updated_at, created_at)
+            >= now() - interval '5 minutes'
+        ORDER BY id DESC
+        LIMIT 1
+      `,
+      [BRAND_KEY, input.periodStart, input.periodEnd, input.recipientEmail],
+    );
+    if (recent.rows[0]) {
+      throw new FranchiseeInvoiceRunError(
+        "wait five minutes before explicitly sending another test package to this address",
+        429,
+      );
+    }
+
+    const requestedAt = new Date().toISOString();
+    const inserted = await client.query<{
+      id: string | number;
+      created_at: Date | string;
+    }>(
+      `
+        INSERT INTO public.franchisee_billing_runs (
+          brand_key,
+          trigger_type,
+          status,
+          invoice_period_start,
+          invoice_period_end,
+          lookback_start_date,
+          lookback_end_date,
+          requested_by_user_id,
+          started_at,
+          invoices_created,
+          invoices_sent,
+          sales_rows_examined,
+          invoice_lines_created,
+          adjustment_lines_created,
+          metadata
+        )
+        VALUES (
+          $1,
+          'dry_run',
+          'running',
+          $2::date,
+          $3::date,
+          $4::date,
+          $3::date,
+          $5,
+          now(),
+          0,
+          0,
+          0,
+          0,
+          0,
+          $6::jsonb
+        )
+        RETURNING id, created_at
+      `,
+      [
+        BRAND_KEY,
+        input.periodStart,
+        input.periodEnd,
+        input.lookbackStartDate,
+        input.requestedByUserId,
+        JSON.stringify({
+          auditSchema: 1,
+          kind: "invoice_test_email",
+          packageVersion: "v1",
+          idempotencyKey: input.idempotencyKey,
+          requestFingerprint,
+          testRecipient: input.recipientEmail,
+          asOf: input.asOf,
+          periodTimezone: INVOICE_BUSINESS_TIMEZONE,
+          requestedAt,
+          financialWrites: false,
+          deliveryEvents: [],
+        }),
+      ],
+    );
+    const row = inserted.rows[0];
+    if (!row) throw new Error("failed to create test billing audit run");
+    await client.query("COMMIT");
+    return {
+      kind: "created",
+      runId: Number(row.id),
+      createdAt: row.created_at,
+      requestFingerprint,
+    };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+type TestDeliveryEvent = {
+  key: string;
+  event: "attempted" | "sent" | "failed_or_unknown";
+  at: string;
+  contentSha256: string;
+  providerMessageId?: string | null;
+  detail?: string;
+};
+
+async function heartbeatTestBillingRun(
+  runId: number,
+  stage: "preparing" | "delivering",
+): Promise<void> {
+  const { rowCount } = await pool.query(
+    `
+      UPDATE public.franchisee_billing_runs
+      SET
+        metadata = jsonb_set(
+          metadata,
+          '{heartbeatAt}',
+          to_jsonb(clock_timestamp()::text),
+          true
+        ) || jsonb_build_object('stage', $2::text),
+        updated_at = now()
+      WHERE id = $1
+        AND brand_key = $3
+        AND trigger_type = 'dry_run'
+        AND status = 'running'
+    `,
+    [runId, stage, BRAND_KEY],
+  );
+  if (rowCount !== 1) {
+    throw new Error(`test billing audit run ${runId} is not active`);
+  }
+}
+
+async function appendTestBillingRunDeliveryEvent(
+  runId: number,
+  event: TestDeliveryEvent,
+): Promise<void> {
+  const { rowCount } = await pool.query(
+    `
+      UPDATE public.franchisee_billing_runs
+      SET
+        metadata = jsonb_set(
+          jsonb_set(
+            metadata,
+            '{deliveryEvents}',
+            COALESCE(metadata->'deliveryEvents', '[]'::jsonb) || $2::jsonb,
+            true
+          ),
+          '{heartbeatAt}',
+          to_jsonb(clock_timestamp()::text),
+          true
+        ),
+        updated_at = now()
+      WHERE id = $1
+        AND brand_key = $3
+        AND trigger_type = 'dry_run'
+        AND status = 'running'
+    `,
+    [runId, JSON.stringify([event]), BRAND_KEY],
+  );
+  if (rowCount !== 1) {
+    throw new Error(`test billing audit run ${runId} is not active`);
+  }
+}
+
+function testEmailContentHash(input: {
+  subject: string;
+  text: string;
+  html: string;
+  attachment?: { filename: string; content: Buffer } | null;
+}): string {
+  const hash = createHash("sha256")
+    .update(input.subject)
+    .update("\0")
+    .update(input.text)
+    .update("\0")
+    .update(input.html);
+  if (input.attachment) {
+    hash
+      .update("\0")
+      .update(input.attachment.filename)
+      .update("\0")
+      .update(input.attachment.content);
+  }
+  return hash.digest("hex");
+}
+
+async function finishTestBillingRun(input: {
+  runId: number;
+  status: BillingRunStatus;
+  salesRowsExamined: number;
+  errorText: string | null;
+  metadata: Record<string, unknown>;
+}): Promise<void> {
+  const { rowCount } = await pool.query(
+    `
+      UPDATE public.franchisee_billing_runs
+      SET
+        status = $2,
+        finished_at = now(),
+        invoices_created = 0,
+        invoices_sent = 0,
+        sales_rows_examined = $3,
+        invoice_lines_created = 0,
+        adjustment_lines_created = 0,
+        error_text = $4,
+        metadata = metadata || $5::jsonb,
+        updated_at = now()
+      WHERE id = $1
+        AND brand_key = $6
+        AND trigger_type = 'dry_run'
+        AND status = 'running'
+    `,
+    [
+      input.runId,
+      input.status,
+      input.salesRowsExamined,
+      input.errorText,
+      JSON.stringify(input.metadata),
+      BRAND_KEY,
+    ],
+  );
+  if (rowCount !== 1) {
+    throw new Error(`test billing audit run ${input.runId} is not active`);
+  }
+}
+
+async function sendAuditedTestEmail(input: {
+  runId: number;
+  eventKey: string;
+  recipientEmail: string;
+  subject: string;
+  text: string;
+  html: string;
+  attachments?: SesSmtpAttachment[];
+  onAttempted?: () => void;
+  sendEmail: typeof sendSesSmtpEmail;
+}): Promise<string | null> {
+  const contentSha256 = testEmailContentHash({
+    subject: input.subject,
+    text: input.text,
+    html: input.html,
+    attachment: input.attachments?.[0] ?? null,
+  });
+  await appendTestBillingRunDeliveryEvent(input.runId, {
+    key: input.eventKey,
+    event: "attempted",
+    at: new Date().toISOString(),
+    contentSha256,
+  });
+  input.onAttempted?.();
+  try {
+    const providerMessageId = await input.sendEmail({
+      recipients: [input.recipientEmail],
+      subject: input.subject,
+      text: input.text,
+      html: input.html,
+      attachments: input.attachments,
+    });
+    await appendTestBillingRunDeliveryEvent(input.runId, {
+      key: input.eventKey,
+      event: "sent",
+      at: new Date().toISOString(),
+      contentSha256,
+      providerMessageId,
+    });
+    return providerMessageId;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    try {
+      await appendTestBillingRunDeliveryEvent(input.runId, {
+        key: input.eventKey,
+        event: "failed_or_unknown",
+        at: new Date().toISOString(),
+        contentSha256,
+        detail: detail.slice(0, 1000),
+      });
+    } catch (auditError) {
+      console.error(
+        `[franchisee-invoices] failed to audit test delivery run_id=${input.runId} key=${input.eventKey}: ${auditError instanceof Error ? auditError.message : String(auditError)}`,
+      );
+    }
+    throw error;
+  }
+}
+
 async function sendPreparedInvoice(input: {
   invoiceId: number;
   deliveryIds: number[];
@@ -2465,28 +3073,6 @@ async function sendPreparedInvoice(input: {
     return false;
   }
 }
-
-type InvoiceRunSummaryTotals = {
-  invoiceCount: number;
-  storeCount: number;
-  currentNetSales: number;
-  currentRoyaltyAmount: number;
-  currentAdFundAmount: number;
-  currentChargesAmount: number;
-  priorRoyaltyAdditionalAmount: number;
-  priorAdFundAdditionalAmount: number;
-  priorRoyaltyCreditAmount: number;
-  priorAdFundCreditAmount: number;
-  priorAdditionalAmount: number;
-  priorCreditAmount: number;
-  netPriorAdjustmentAmount: number;
-  totalBilledAmount: number;
-};
-
-type InvoiceRunSummaryStore = {
-  storeKey: string;
-  displayName: string;
-};
 
 async function loadInvoiceRunSummaryTotals(
   invoiceIds: number[],
@@ -2659,17 +3245,6 @@ async function loadInvoiceRunCreatedAt(runId: number): Promise<Date | string> {
   return createdAt;
 }
 
-function renderSummaryRows(rows: Array<[string, number]>): string {
-  return rows
-    .map(
-      ([label, amount]) => `<tr>
-        <td style="padding:10px;border:1px solid #d8dee9;color:#475569;">${escapeHtml(label)}</td>
-        <td style="padding:10px;border:1px solid #d8dee9;text-align:right;font-weight:700;">${moneyDisplay(amount)}</td>
-      </tr>`,
-    )
-    .join("");
-}
-
 async function mergeInvoiceRunMetadata(
   runId: number,
   metadata: Record<string, unknown>,
@@ -2775,85 +3350,16 @@ async function sendInvoiceRunSummaryEmail(input: {
       dedupeKey: `franchisee_invoice_summary_accounting_export:${input.periodEnd}`,
     });
   }
-  const storeListText = stores.map(invoiceStoreLabel).join(" · ");
-  const storeListHtml =
-    stores.length === 0
-      ? ""
-      : `<div style="margin-top:20px;padding-top:14px;border-top:1px solid #e2e8f0;color:#94a3b8;font-size:11px;line-height:1.5;word-break:break-word;">
-          <div style="font-weight:700;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;">Stores included</div>
-          ${escapeHtml(storeListText)}
-        </div>`;
-
-  const label = input.settings.subjectLabel.trim();
-  const prefix = label ? `[${label}] ` : "";
-  const subject =
-    `${prefix}${BRAND_NAME} Weekly Invoice Summary - ${displayUsDate(input.periodStart)} to ${displayUsDate(input.periodEnd)}`.slice(
-      0,
-      200,
-    );
-  const html = `<!doctype html>
-<html>
-  <head><meta charset="utf-8" /><title>${escapeHtml(subject)}</title></head>
-  <body style="margin:0;background:#f8fafc;color:#0f172a;font-family:Arial,Helvetica,sans-serif;">
-    <div style="max-width:720px;margin:0 auto;padding:28px;">
-      <div style="background:#ffffff;border:1px solid #d8dee9;border-radius:8px;padding:24px;">
-        <div style="border-bottom:2px solid #0f172a;padding-bottom:16px;">
-          ${label ? `<div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;margin-bottom:6px;">${escapeHtml(label)}</div>` : ""}
-          <h1 style="margin:0;font-size:24px;line-height:1.2;">${BRAND_NAME} Weekly Invoice Summary</h1>
-          <div style="margin-top:8px;color:#475569;">${escapeHtml(displayUsDate(input.periodStart))} to ${escapeHtml(displayUsDate(input.periodEnd))}</div>
-          <div style="margin-top:4px;color:#475569;">Run created ${escapeHtml(runCreatedAtDisplay)} · ${escapeHtml(totals.invoiceCount)} invoices sent · ${escapeHtml(totals.storeCount)} stores</div>
-        </div>
-
-        <div style="margin:22px 0 18px;padding:18px;border:1px solid #d8dee9;background:#f8fafc;border-radius:8px;">
-          <div style="font-size:13px;color:#64748b;">Total billed</div>
-          <div style="font-size:34px;font-weight:700;line-height:1.1;margin-top:4px;">${moneyDisplay(totals.totalBilledAmount)}</div>
-        </div>
-
-        <table style="width:100%;border-collapse:collapse;background:#ffffff;">
-          <tbody>
-            ${renderSummaryRows([
-              ["Last week net sales", totals.currentNetSales],
-              ["Last week royalty", totals.currentRoyaltyAmount],
-              ["Last week ad fund", totals.currentAdFundAmount],
-              ["Last week royalty + ad fund", totals.currentChargesAmount],
-              ["Prior-period additional charges", totals.priorAdditionalAmount],
-              ["Prior-period credits", totals.priorCreditAmount],
-              ["Net prior-period adjustment", totals.netPriorAdjustmentAmount],
-              ["Total billed", totals.totalBilledAmount],
-            ])}
-          </tbody>
-        </table>
-
-        <div style="margin-top:16px;color:#64748b;font-size:12px;line-height:1.5;">
-          Amounts are billed invoice totals, not payment receipts. Prior-period credits are shown as positive credit amounts and are already netted into total billed.
-        </div>
-        <div style="margin-top:8px;color:#64748b;font-size:12px;line-height:1.5;">
-          ${escapeHtml(accountingDelivery.note)}
-        </div>
-        ${storeListHtml}
-      </div>
-    </div>
-  </body>
-</html>`;
-
-  const text = `${BRAND_NAME} weekly invoice summary
-Period: ${displayUsDate(input.periodStart)} to ${displayUsDate(input.periodEnd)}
-Run created: ${runCreatedAtDisplay}
-Invoices sent: ${totals.invoiceCount}
-Stores: ${totals.storeCount}
-Last week net sales: ${moneyDisplay(totals.currentNetSales)}
-Last week royalty: ${moneyDisplay(totals.currentRoyaltyAmount)}
-Last week ad fund: ${moneyDisplay(totals.currentAdFundAmount)}
-Last week royalty + ad fund: ${moneyDisplay(totals.currentChargesAmount)}
-Prior-period additional charges: ${moneyDisplay(totals.priorAdditionalAmount)}
-Prior-period credits: ${moneyDisplay(totals.priorCreditAmount)}
-Net prior-period adjustment: ${moneyDisplay(totals.netPriorAdjustmentAmount)}
-Total billed: ${moneyDisplay(totals.totalBilledAmount)}
-${accountingDelivery.note}
-
-Amounts are billed invoice totals, not payment receipts.${
-    storeListText ? `\n\nStores included: ${storeListText}` : ""
-  }`;
+  const { subject, html, text } = buildInvoiceRunSummaryEmail({
+    brandName: BRAND_NAME,
+    subjectLabel: input.settings.subjectLabel,
+    periodStart: input.periodStart,
+    periodEnd: input.periodEnd,
+    runCreatedAtDisplay,
+    totals,
+    stores,
+    accountingNote: accountingDelivery.note,
+  });
 
   await sendSesSmtpEmail({
     recipients,
@@ -2870,6 +3376,669 @@ Amounts are billed invoice totals, not payment receipts.${
     summaryEmailTotals: totals,
   });
   return true;
+}
+
+type FranchiseeInvoiceTestEmailInput = {
+  asOf?: string;
+  recipientEmail: string;
+  idempotencyKey: string;
+  requestedByUserId: number;
+};
+
+type CreatedTestEmailContext = {
+  audit: Extract<TestBillingRunStart, { kind: "created" }>;
+  recipientEmail: string;
+  idempotencyKey: string;
+  asOf: string;
+  period: { start: string; end: string };
+  lookbackStartDate: string;
+};
+
+type InitializedTestEmailRun =
+  | { kind: "replay"; result: FranchiseeInvoiceTestEmailResult }
+  | { kind: "running"; accepted: FranchiseeInvoiceTestEmailAccepted }
+  | { kind: "created"; context: CreatedTestEmailContext };
+
+function acceptedTestEmailRun(input: {
+  status: "accepted" | "running";
+  runId: number;
+  createdAt: Date | string;
+  recipientEmail: string;
+  idempotencyKey: string;
+  asOf: string;
+  period: { start: string; end: string };
+}): FranchiseeInvoiceTestEmailAccepted {
+  return {
+    ok: true,
+    mode: "test",
+    status: input.status,
+    testRunId: input.runId,
+    idempotencyKey: input.idempotencyKey,
+    recipientEmail: input.recipientEmail,
+    asOf: input.asOf,
+    periodStart: input.period.start,
+    periodEnd: input.period.end,
+    generatedAt:
+      dateText(input.createdAt) ?? new Date(input.createdAt).toISOString(),
+    dryRunAuditOnly: true,
+  };
+}
+
+async function initializeWeeklyFranchiseeInvoiceTestEmail(
+  input: FranchiseeInvoiceTestEmailInput,
+): Promise<InitializedTestEmailRun> {
+  if (
+    !Number.isSafeInteger(input.requestedByUserId) ||
+    input.requestedByUserId <= 0
+  ) {
+    throw new FranchiseeInvoiceRunError(
+      "requestedByUserId must be a positive integer",
+      400,
+    );
+  }
+  const recipientEmail = normalizeTestEmail(input.recipientEmail);
+  const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
+  const currentAsOf = currentInvoiceBusinessDate();
+  const asOf = input.asOf ?? currentAsOf;
+  assertYmd(asOf);
+  const period = previousWeekForAsOf(asOf);
+  const lookbackStartDate = addDays(period.start, -ADJUSTMENT_LOOKBACK_DAYS);
+  const audit = await startTestBillingRun({
+    requestedByUserId: input.requestedByUserId,
+    recipientEmail,
+    idempotencyKey,
+    asOf,
+    periodStart: period.start,
+    periodEnd: period.end,
+    lookbackStartDate,
+  });
+  if (audit.kind === "replay") {
+    return { kind: "replay", result: audit.result };
+  }
+  if (audit.kind === "running") {
+    return {
+      kind: "running",
+      accepted: acceptedTestEmailRun({
+        status: "running",
+        runId: audit.runId,
+        createdAt: audit.createdAt,
+        recipientEmail,
+        idempotencyKey,
+        asOf,
+        period,
+      }),
+    };
+  }
+  return {
+    kind: "created",
+    context: {
+      audit,
+      recipientEmail,
+      idempotencyKey,
+      asOf,
+      period,
+      lookbackStartDate,
+    },
+  };
+}
+
+async function executeWeeklyFranchiseeInvoiceTestEmail(
+  context: CreatedTestEmailContext,
+  sendEmail: typeof sendSesSmtpEmail = sendSesSmtpEmail,
+): Promise<FranchiseeInvoiceTestEmailResult> {
+  const {
+    audit,
+    recipientEmail,
+    idempotencyKey,
+    asOf,
+    period,
+    lookbackStartDate,
+  } = context;
+  const runId = audit.runId;
+  const deadlineAt = Date.now() + TEST_RUN_MAX_RUNTIME_MS;
+  const runtimeLimitDetail = `Test delivery was not attempted because the ${TEST_RUN_MAX_RUNTIME_MS / 60_000}-minute safety window elapsed.`;
+  const assertBeforeRunDeadline = () => {
+    if (Date.now() >= deadlineAt) {
+      throw new Error(runtimeLimitDetail);
+    }
+  };
+  const generatedAt =
+    dateText(audit.createdAt) ?? new Date(audit.createdAt).toISOString();
+  let salesRowsExamined = 0;
+  let missingData = 0;
+  let missingEmail = 0;
+  let failed = 0;
+  let missingRateWarnings = 0;
+  let invoiceEmailsSent = 0;
+  let summaryEmailSent = false;
+  let smtpAttempted = false;
+  let deliveryStoppedReason: string | null = null;
+  const failures: Array<{ storeKey: string; detail: string }> = [];
+  const blockedStores: BlockedInvoicePreviewStore[] = [];
+  const preparedInvoices: PreparedInvoice[] = [];
+  let settings!: FranchiseeInvoiceRunSettings;
+  let stores: InvoiceStore[] = [];
+  let accountingDelivery!: ReturnType<
+    typeof prepareInvoiceSummaryAccountingDelivery
+  >;
+  let accountingExportResponse!: FranchiseeInvoiceTestEmailResult["accountingExport"];
+
+  try {
+    const snapshot = await pool.connect();
+    try {
+      await snapshot.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      await snapshot.query("SET LOCAL statement_timeout = '60s'");
+      await heartbeatTestBillingRun(runId, "preparing");
+      settings = await getFranchiseeInvoiceRunSettings(snapshot);
+      stores = await loadEnabledInvoiceStores(snapshot);
+
+      for (const store of stores) {
+        assertBeforeRunDeadline();
+        await heartbeatTestBillingRun(runId, "preparing");
+        await snapshot.query("SAVEPOINT invoice_test_store");
+        try {
+          const salesRows = await loadSalesRows(
+            {
+              storeId: store.storeId,
+              periodStart: period.start,
+              periodEnd: period.end,
+            },
+            snapshot,
+          );
+          const adjustmentRows = await loadPriorPeriodAdjustments(
+            {
+              storeId: store.storeId,
+              lookbackStartDate,
+              currentPeriodStart: period.start,
+            },
+            snapshot,
+          );
+          salesRowsExamined += salesRows.length;
+          const prepared = prepareInvoice({
+            settings,
+            billingRunId: runId,
+            invoiceNumberMode: "test",
+            store,
+            periodStart: period.start,
+            periodEnd: period.end,
+            salesRows,
+            adjustmentRows,
+          });
+          if (
+            prepared.warnings.some(
+              (warning) =>
+                warning.includes("Royalty rate missing") ||
+                warning.includes("Ad fund rate missing"),
+            )
+          ) {
+            missingRateWarnings += 1;
+          }
+          if (prepared.status === "missing_data") {
+            missingData += 1;
+            blockedStores.push({
+              storeKey: store.storeKey,
+              displayName: store.displayName,
+              reason: "missing_data",
+              detail:
+                prepared.reviewReason ??
+                "Weekly sales are below the configured readiness threshold.",
+            });
+          } else if (prepared.status === "missing_email") {
+            missingEmail += 1;
+            blockedStores.push({
+              storeKey: store.storeKey,
+              displayName: store.displayName,
+              reason: "missing_email",
+              detail:
+                prepared.reviewReason ??
+                "The production invoice recipient configuration is incomplete.",
+            });
+          } else {
+            preparedInvoices.push(prepared);
+          }
+          await snapshot.query("RELEASE SAVEPOINT invoice_test_store");
+        } catch (error) {
+          await snapshot.query("ROLLBACK TO SAVEPOINT invoice_test_store");
+          await snapshot.query("RELEASE SAVEPOINT invoice_test_store");
+          failed += 1;
+          const detail = error instanceof Error ? error.message : String(error);
+          failures.push({ storeKey: store.storeKey, detail });
+          blockedStores.push({
+            storeKey: store.storeKey,
+            displayName: store.displayName,
+            reason: "failed",
+            detail,
+          });
+        }
+      }
+
+      if (preparedInvoices.length > MAX_TEST_INVOICE_EMAILS) {
+        throw new FranchiseeInvoiceRunError(
+          `test package would send ${preparedInvoices.length + 1} emails; the safety limit is ${MAX_TEST_INVOICE_EMAILS + 1}`,
+          409,
+        );
+      }
+
+      if (preparedInvoices.length === 0) {
+        accountingDelivery = prepareInvoiceSummaryAccountingDelivery({
+          csv: "",
+          filename: `TEST_ONLY_RT_Royalty_and_Advertising_Fund_${period.end}.csv`,
+          rowCount: 0,
+        });
+        accountingExportResponse = {
+          status: "empty",
+          filename: null,
+          rowCount: 0,
+        };
+      } else {
+        assertBeforeRunDeadline();
+        await snapshot.query("SAVEPOINT invoice_test_accounting");
+        try {
+          const accountingExport = await buildAccountingInvoicePreviewCsv({
+            weekEnd: period.end,
+            fund: "both",
+            invoices: buildAccountingInvoicePreviewDrafts(preparedInvoices),
+            db: snapshot,
+          });
+          accountingDelivery =
+            prepareInvoiceSummaryAccountingDelivery(accountingExport);
+          accountingExportResponse = {
+            status: accountingDelivery.status,
+            filename:
+              accountingDelivery.status === "attached"
+                ? accountingExport.filename
+                : null,
+            rowCount: accountingExport.rowCount,
+          };
+          await snapshot.query("RELEASE SAVEPOINT invoice_test_accounting");
+        } catch (error) {
+          await snapshot.query("ROLLBACK TO SAVEPOINT invoice_test_accounting");
+          await snapshot.query("RELEASE SAVEPOINT invoice_test_accounting");
+          const detail = error instanceof Error ? error.message : String(error);
+          accountingDelivery = prepareInvoiceSummaryAccountingDelivery(
+            null,
+            detail,
+          );
+          accountingExportResponse = {
+            status: "failed",
+            filename: null,
+            rowCount: 0,
+            error: detail,
+          };
+        }
+      }
+      assertBeforeRunDeadline();
+      await snapshot.query("COMMIT");
+    } catch (error) {
+      try {
+        await snapshot.query("ROLLBACK");
+      } catch {
+        // Preserve the preparation error.
+      }
+      throw error;
+    } finally {
+      snapshot.release();
+    }
+
+    await heartbeatTestBillingRun(runId, "delivering");
+    let consecutiveDeliveryFailures = 0;
+    const markRemainingDeliveriesNotAttempted = (
+      startIndex: number,
+      detail: string,
+    ) => {
+      for (const remaining of preparedInvoices.slice(startIndex)) {
+        failed += 1;
+        failures.push({ storeKey: remaining.store.storeKey, detail });
+        blockedStores.push({
+          storeKey: remaining.store.storeKey,
+          displayName: remaining.store.displayName,
+          reason: "failed",
+          detail,
+        });
+      }
+    };
+
+    for (let index = 0; index < preparedInvoices.length; index += 1) {
+      const prepared = preparedInvoices[index]!;
+      if (Date.now() >= deadlineAt) {
+        deliveryStoppedReason = runtimeLimitDetail;
+        markRemainingDeliveriesNotAttempted(index, runtimeLimitDetail);
+        break;
+      }
+      const email = buildTestInvoiceEmail({
+        invoice: prepared,
+        recipientEmail,
+      });
+      try {
+        await sendAuditedTestEmail({
+          runId,
+          eventKey: `invoice:${prepared.store.storeId}`,
+          recipientEmail,
+          subject: email.subject,
+          text: email.text,
+          html: email.html,
+          sendEmail,
+          onAttempted: () => {
+            smtpAttempted = true;
+          },
+        });
+        invoiceEmailsSent += 1;
+        consecutiveDeliveryFailures = 0;
+      } catch (error) {
+        consecutiveDeliveryFailures += 1;
+        failed += 1;
+        const detail =
+          error instanceof Error ? error.message : "unknown SMTP error";
+        failures.push({ storeKey: prepared.store.storeKey, detail });
+        blockedStores.push({
+          storeKey: prepared.store.storeKey,
+          displayName: prepared.store.displayName,
+          reason: "failed",
+          detail: `Test delivery failed or has an unknown outcome: ${detail}`,
+        });
+        if (
+          consecutiveDeliveryFailures >= MAX_CONSECUTIVE_TEST_DELIVERY_FAILURES
+        ) {
+          deliveryStoppedReason = `Remaining test deliveries were not attempted after ${MAX_CONSECUTIVE_TEST_DELIVERY_FAILURES} consecutive delivery failures.`;
+          markRemainingDeliveriesNotAttempted(index + 1, deliveryStoppedReason);
+          break;
+        }
+      }
+    }
+
+    const { totals, stores: summaryStores } =
+      summarizeInvoicePreviews(preparedInvoices);
+    const summary = buildInvoiceRunSummaryEmail({
+      brandName: BRAND_NAME,
+      subjectLabel: settings.subjectLabel,
+      periodStart: period.start,
+      periodEnd: period.end,
+      runCreatedAtDisplay: formatInvoiceRunCreatedAt(audit.createdAt),
+      totals,
+      stores: summaryStores,
+      accountingNote: accountingDelivery.note,
+      test: {
+        recipientEmail,
+        invoiceEmailsPrepared: preparedInvoices.length,
+        invoiceEmailsSent,
+        blockedStores,
+      },
+    });
+    if (deliveryStoppedReason) {
+      failures.push({
+        storeKey: "summary",
+        detail: deliveryStoppedReason,
+      });
+    } else {
+      try {
+        assertBeforeRunDeadline();
+        await sendAuditedTestEmail({
+          runId,
+          eventKey: "summary",
+          recipientEmail,
+          subject: summary.subject,
+          text: summary.text,
+          html: summary.html,
+          sendEmail,
+          attachments: accountingDelivery.attachment
+            ? [accountingDelivery.attachment]
+            : undefined,
+          onAttempted: () => {
+            smtpAttempted = true;
+          },
+        });
+        summaryEmailSent = true;
+      } catch (error) {
+        const detail =
+          error instanceof Error ? error.message : "unknown SMTP error";
+        failures.push({ storeKey: "summary", detail });
+      }
+    }
+
+    const result: FranchiseeInvoiceTestEmailResult = {
+      ok: true,
+      mode: "test",
+      testRunId: runId,
+      idempotencyKey,
+      idempotentReplay: false,
+      recipientEmail,
+      asOf,
+      periodStart: period.start,
+      periodEnd: period.end,
+      generatedAt,
+      dryRunAuditOnly: true,
+      counts: {
+        storesExamined: stores.length,
+        invoiceEmailsPrepared: preparedInvoices.length,
+        invoiceEmailsSent,
+        missingData,
+        missingEmail,
+        failed,
+        missingRateWarnings,
+      },
+      summaryEmailSent,
+      accountingExport: accountingExportResponse,
+      failures,
+    };
+    const hasProblems =
+      missingData > 0 ||
+      missingEmail > 0 ||
+      failed > 0 ||
+      preparedInvoices.length === 0 ||
+      !summaryEmailSent ||
+      accountingExportResponse.status === "failed";
+    await finishTestBillingRun({
+      runId,
+      status: hasProblems ? "partial" : "succeeded",
+      salesRowsExamined,
+      errorText:
+        failures.length > 0
+          ? failures
+              .map((failure) => `#${failure.storeKey}: ${failure.detail}`)
+              .join("\n")
+              .slice(0, 4000)
+          : null,
+      metadata: {
+        result,
+        requestFingerprint: audit.requestFingerprint,
+        completedAt: new Date().toISOString(),
+        previewCounts: result.counts,
+        summaryEmailSent,
+        accountingExport: accountingExportResponse,
+        financialWrites: false,
+      },
+    });
+    return result;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    try {
+      await finishTestBillingRun({
+        runId,
+        status: smtpAttempted ? "partial" : "failed",
+        salesRowsExamined,
+        errorText: detail.slice(0, 4000),
+        metadata: {
+          fatalError: detail.slice(0, 1000),
+          failedAt: new Date().toISOString(),
+          financialWrites: false,
+        },
+      });
+    } catch (auditError) {
+      console.error(
+        `[franchisee-invoices] failed to finalize test audit run_id=${runId}: ${auditError instanceof Error ? auditError.message : String(auditError)}`,
+      );
+    }
+    throw error;
+  }
+}
+
+export async function sendWeeklyFranchiseeInvoiceTestEmail(
+  input: FranchiseeInvoiceTestEmailInput,
+  dependencies: {
+    sendEmail?: typeof sendSesSmtpEmail;
+  } = {},
+): Promise<FranchiseeInvoiceTestEmailResult> {
+  const initialized = await initializeWeeklyFranchiseeInvoiceTestEmail(input);
+  if (initialized.kind === "replay") return initialized.result;
+  if (initialized.kind === "running") {
+    throw new FranchiseeInvoiceRunError(
+      `test email run ${initialized.accepted.testRunId} is already in progress`,
+      409,
+    );
+  }
+  return executeWeeklyFranchiseeInvoiceTestEmail(
+    initialized.context,
+    dependencies.sendEmail,
+  );
+}
+
+export async function queueWeeklyFranchiseeInvoiceTestEmail(
+  input: FranchiseeInvoiceTestEmailInput,
+): Promise<
+  FranchiseeInvoiceTestEmailAccepted | FranchiseeInvoiceTestEmailResult
+> {
+  const initialized = await initializeWeeklyFranchiseeInvoiceTestEmail(input);
+  if (initialized.kind === "replay") return initialized.result;
+  if (initialized.kind === "running") return initialized.accepted;
+
+  const { context } = initialized;
+  setImmediate(() => {
+    void executeWeeklyFranchiseeInvoiceTestEmail(context).catch((error) => {
+      console.error(
+        `[franchisee-invoices] background test run failed run_id=${context.audit.runId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+  });
+  return acceptedTestEmailRun({
+    status: "accepted",
+    runId: context.audit.runId,
+    createdAt: context.audit.createdAt,
+    recipientEmail: context.recipientEmail,
+    idempotencyKey: context.idempotencyKey,
+    asOf: context.asOf,
+    period: context.period,
+  });
+}
+
+export async function getWeeklyFranchiseeInvoiceTestEmailStatus(input: {
+  testRunId: number;
+  requestedByUserId: number;
+}): Promise<
+  FranchiseeInvoiceTestEmailAccepted | FranchiseeInvoiceTestEmailResult
+> {
+  if (!Number.isSafeInteger(input.testRunId) || input.testRunId <= 0) {
+    throw new FranchiseeInvoiceRunError(
+      "testRunId must be a positive integer",
+      400,
+    );
+  }
+  await pool.query(
+    `
+      UPDATE public.franchisee_billing_runs r
+      SET
+        status = CASE
+          WHEN EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(
+              COALESCE(r.metadata->'deliveryEvents', '[]'::jsonb)
+            ) event
+            WHERE event->>'event' = 'attempted'
+          ) THEN 'partial'
+          ELSE 'failed'
+        END,
+        finished_at = now(),
+        error_text = CASE
+          WHEN EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(
+              COALESCE(r.metadata->'deliveryEvents', '[]'::jsonb)
+            ) event
+            WHERE event->>'event' = 'attempted'
+          )
+            THEN 'Test email run stopped responding after delivery began. It was not resumed to avoid duplicate emails.'
+          ELSE 'Test email run stopped before delivery began. No test email was sent.'
+        END,
+        metadata = r.metadata || jsonb_build_object(
+          'staleRecoveredAt', now(),
+          'staleRecoveryReason', 'status polling found an expired heartbeat; delivery was not resumed'
+        ),
+        updated_at = now()
+      WHERE r.id = $1
+        AND r.brand_key = $2
+        AND r.trigger_type = 'dry_run'
+        AND r.requested_by_user_id = $3
+        AND r.metadata->>'kind' = 'invoice_test_email'
+        AND r.status IN ('queued', 'running')
+        AND r.updated_at < now() - ($4::int * interval '1 minute')
+    `,
+    [
+      input.testRunId,
+      BRAND_KEY,
+      input.requestedByUserId,
+      TEST_RUN_STALE_MINUTES,
+    ],
+  );
+  const { rows } = await pool.query<{
+    id: string | number;
+    status: BillingRunStatus;
+    invoice_period_start: string;
+    invoice_period_end: string;
+    requested_by_user_id: string | number;
+    error_text: string | null;
+    metadata: unknown;
+    created_at: Date | string;
+  }>(
+    `
+      SELECT
+        id,
+        status,
+        invoice_period_start::text,
+        invoice_period_end::text,
+        requested_by_user_id,
+        error_text,
+        metadata,
+        created_at
+      FROM public.franchisee_billing_runs
+      WHERE id = $1
+        AND brand_key = $2
+        AND trigger_type = 'dry_run'
+        AND requested_by_user_id = $3
+        AND metadata->>'kind' = 'invoice_test_email'
+      LIMIT 1
+    `,
+    [input.testRunId, BRAND_KEY, input.requestedByUserId],
+  );
+  const row = rows[0];
+  if (!row) {
+    throw new FranchiseeInvoiceRunError("test email run was not found", 404);
+  }
+  const metadata = asJsonObject(row.metadata);
+  const storedResult = asJsonObject(metadata.result);
+  if (
+    storedResult.ok === true &&
+    storedResult.mode === "test" &&
+    Number(storedResult.testRunId) === Number(row.id)
+  ) {
+    return storedResult as unknown as FranchiseeInvoiceTestEmailResult;
+  }
+  if (row.status !== "running" && row.status !== "queued") {
+    throw new FranchiseeInvoiceRunError(
+      row.error_text || `test email run ended with status ${row.status}`,
+      409,
+    );
+  }
+  return acceptedTestEmailRun({
+    status: "running",
+    runId: Number(row.id),
+    createdAt: row.created_at,
+    recipientEmail: String(metadata.testRecipient ?? ""),
+    idempotencyKey: String(metadata.idempotencyKey ?? ""),
+    asOf: String(metadata.asOf ?? ""),
+    period: {
+      start: row.invoice_period_start,
+      end: row.invoice_period_end,
+    },
+  });
 }
 
 export async function generateWeeklyFranchiseeInvoices(input: {
