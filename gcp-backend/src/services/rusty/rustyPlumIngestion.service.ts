@@ -15,6 +15,7 @@ import { executePlumIngestion } from "./plumIngestionExecutor.service";
 import { executeDunnPlumIngestion } from "../dunn/dunnPlumIngestionExecutor.service";
 import { runManualPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
+import { formatPlumError } from "../plum/rustyPlumProxy.service";
 
 export type PlumIngestionBrandKey = "rusty_taco" | "dunn_brothers";
 
@@ -526,7 +527,7 @@ export async function queuePlumManualIngestion(input: {
         `[plum-ingestion] background sales/labor execution failed for run=${row.id}:`,
         err,
       );
-      const detail = err instanceof Error ? err.message : String(err);
+      const detail = formatPlumError(err);
       await sendRustyFailureAlert({
         source: "plum_ingestion_manual_sales_labor",
         summary: "Manual sales/labor execution threw unexpectedly",
@@ -546,7 +547,7 @@ export async function queuePlumManualIngestion(input: {
         `[plum-ingestion] background invoice execution failed for target_date=${targetDate}:`,
         err,
       );
-      const detail = err instanceof Error ? err.message : String(err);
+      const detail = formatPlumError(err);
       await sendRustyFailureAlert({
         source: "plum_ingestion_manual_invoice",
         summary: "Manual invoice execution threw",

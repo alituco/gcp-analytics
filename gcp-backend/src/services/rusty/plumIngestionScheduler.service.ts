@@ -27,6 +27,7 @@ import { runScheduledPlumInvoiceIngestion } from "../../scripts/backfill_plum_in
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 import { sendPlumFailureAlert } from "./rustyOpsAlert.service";
 import { executeDunnPlumIngestion } from "../dunn/dunnPlumIngestionExecutor.service";
+import { formatPlumError } from "../plum/rustyPlumProxy.service";
 
 const BRAND_KEY = "rusty_taco";
 const DUNN_BRAND_KEY = "dunn_brothers";
@@ -71,7 +72,7 @@ async function runChainedDunnIngestion(input: {
       dryRun: input.triggerType === "dry_run",
     });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = formatPlumError(error);
     await sendPlumFailureAlert({
       brandKey: DUNN_BRAND_KEY,
       source: "plum_ingestion_scheduler",
@@ -392,7 +393,7 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
             alertRecipients: config.alert_recipients,
           });
         } catch (err) {
-          const detail = err instanceof Error ? err.message : String(err);
+          const detail = formatPlumError(err);
           await sendRustyFailureAlert({
             source: "plum_ingestion_dry_run",
             summary: "Plum dry-run scraper check failed",
@@ -448,7 +449,7 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
           `${LOG_PREFIX} background sales/labor execution failed for run=${row.id}:`,
           err,
         );
-        const detail = err instanceof Error ? err.message : String(err);
+        const detail = formatPlumError(err);
         await sendRustyFailureAlert({
           source: "plum_ingestion_scheduler_sales_labor",
           summary: "Scheduled sales/labor execution threw unexpectedly",
@@ -482,7 +483,7 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
           `${LOG_PREFIX} background invoice execution failed for target_date=${targetDate}:`,
           err,
         );
-        const detail = err instanceof Error ? err.message : String(err);
+        const detail = formatPlumError(err);
         await sendRustyFailureAlert({
           source: "plum_ingestion_scheduler_invoice",
           summary: "Scheduled invoice execution threw",
@@ -557,7 +558,7 @@ async function alertSchedulerFailure(
   context: string,
   error: unknown,
 ): Promise<void> {
-  const detail = error instanceof Error ? error.message : "unknown error";
+  const detail = formatPlumError(error);
   console.error(`${LOG_PREFIX} ${context} failed:`, detail);
   await sendRustyFailureAlert({
     source: `plum_ingestion_scheduler_${context}`,

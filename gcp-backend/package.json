@@ -10,7 +10,7 @@
     "start": "node dist/server.js",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test src/services/cogs/comboAttribution.test.ts src/services/dunn/dunnLtoReadiness.test.ts src/services/franchiseeInvoices/franchiseeInvoiceAccountingExport.test.ts src/services/franchiseeInvoices/franchiseeInvoiceSummaryAttachment.test.ts src/services/franchiseeInvoices/franchiseeInvoiceSummaryTime.test.ts",
+    "test": "tsx --test src/services/cogs/comboAttribution.test.ts src/services/dunn/dunnLtoReadiness.test.ts src/services/franchiseeInvoices/franchiseeInvoiceAccountingExport.test.ts src/services/franchiseeInvoices/franchiseeInvoiceSummaryAttachment.test.ts src/services/franchiseeInvoices/franchiseeInvoiceSummaryTime.test.ts src/services/plum/plumHostQueue.service.test.ts src/services/plum/rustyPlumProxy.test.ts",
     "format": "prettier -w .",
     "format:check": "prettier -c .",
     "ci": "npm run format:check && npm run lint && npm run typecheck && npm run test",

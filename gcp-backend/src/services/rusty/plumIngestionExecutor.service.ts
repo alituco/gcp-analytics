@@ -29,6 +29,7 @@ import {
 } from "../../repositories/plumIngestion.repo";
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 import {
+  formatPlumError,
   runRustyPlumDailyFlashReport,
   runRustyPlumDailyLaborReport,
   type PlumSessionPayload,
@@ -628,6 +629,7 @@ export async function executePlumDryRun(
           busiDate,
           activeReportStoreIds,
           {
+            queuePriority: "dry_run",
             timeoutMs: remainingDryRunMs(
               deadlineAtMs,
               `daily flash scrape for ${busiDate}`,
@@ -635,7 +637,7 @@ export async function executePlumDryRun(
           },
         );
       } catch (err) {
-        primaryDetail = err instanceof Error ? err.message : String(err);
+        primaryDetail = formatPlumError(err);
         console.error(
           `[plum-ingestion-dry-run] run=${runId} date=${busiDate} primary scrape failed: ${primaryDetail}`,
         );
@@ -691,8 +693,7 @@ export async function executePlumDryRun(
             activeReportStoreIds,
           );
         } catch (err) {
-          const fallbackDetail =
-            err instanceof Error ? err.message : String(err);
+          const fallbackDetail = formatPlumError(err);
           const combined = [
             primaryDetail || "primary source failed",
             `fallback failed: ${fallbackDetail}`,
@@ -754,6 +755,7 @@ export async function executePlumDryRun(
         busiDate,
         activeReportStoreIds,
         {
+          queuePriority: "dry_run",
           timeoutMs: remainingDryRunMs(
             deadlineAtMs,
             `daily labor scrape for ${busiDate}`,
@@ -811,7 +813,7 @@ export async function executePlumDryRun(
       `[plum-ingestion-dry-run] run=${runId} DONE attempted=${counts.rowsAttempted} upserted=${counts.rowsUpserted} failed=${counts.rowsFailed}`,
     );
   } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
+    const detail = formatPlumError(err);
     console.error(
       `[plum-ingestion-dry-run] run=${runId} unexpected error: ${detail}`,
     );
@@ -876,7 +878,7 @@ export async function executePlumIngestion(
           activeReportStoreIds,
         );
       } catch (err) {
-        primaryDetail = err instanceof Error ? err.message : String(err);
+        primaryDetail = formatPlumError(err);
         console.error(
           `[plum-ingestion] run=${runId} date=${busiDate} primary scrape failed: ${primaryDetail}`,
         );
@@ -925,8 +927,7 @@ export async function executePlumIngestion(
             activeReportStoreIds,
           );
         } catch (err) {
-          const fallbackDetail =
-            err instanceof Error ? err.message : String(err);
+          const fallbackDetail = formatPlumError(err);
           const combined = [
             primaryDetail || "primary source failed",
             `fallback failed: ${fallbackDetail}`,
@@ -1050,7 +1051,7 @@ export async function executePlumIngestion(
       `[plum-ingestion] run=${runId} DONE — attempted=${counts.rowsAttempted} upserted=${counts.rowsUpserted} failed=${counts.rowsFailed}`,
     );
   } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
+    const detail = formatPlumError(err);
     console.error(`[plum-ingestion] run=${runId} unexpected error: ${detail}`);
     await markPlumIngestionRunFailed(runId, detail.slice(0, 2000), counts, {
       failedRows: failedRowsForRun,
