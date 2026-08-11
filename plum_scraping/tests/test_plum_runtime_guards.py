@@ -214,6 +214,19 @@ class BatchRefreshTests(unittest.TestCase):
 
 
 class ChildProcessDiagnosticsTests(unittest.TestCase):
+    def test_child_python_output_is_unbuffered(self) -> None:
+        with mock.patch.object(host_service.subprocess, "Popen") as popen:
+            process = popen.return_value
+            process.stdout.__iter__.return_value = iter([])
+            process.wait.return_value = 0
+            host_service._run_cmd(
+                [sys.executable, "-c", "print('ok')"],
+                timeout_sec=5,
+                label="test child environment",
+            )
+
+        self.assertEqual(popen.call_args.kwargs["env"]["PYTHONUNBUFFERED"], "1")
+
     def test_streamed_failure_keeps_output_tail(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "visible failure"):
             host_service._run_cmd(

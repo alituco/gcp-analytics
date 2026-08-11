@@ -217,6 +217,10 @@ def _load_auth_debug_payload(
 
 def _run_cmd(cmd: list[str], *, timeout_sec: int, label: str) -> None:
     print(f"[host-service] {label}: {shlex.join(cmd)}")
+    child_env = os.environ.copy()
+    # Python buffers stdout when it is piped. Force child logs through so a
+    # stalled browser/session flow is visible in journald while it is running.
+    child_env["PYTHONUNBUFFERED"] = "1"
     if STREAM_CHILD_LOGS:
         output_tail: deque[str] = deque(maxlen=80)
         proc = subprocess.Popen(
@@ -226,6 +230,7 @@ def _run_cmd(cmd: list[str], *, timeout_sec: int, label: str) -> None:
             text=True,
             bufsize=1,
             start_new_session=True,
+            env=child_env,
         )
 
         def stream_output() -> None:
@@ -278,6 +283,7 @@ def _run_cmd(cmd: list[str], *, timeout_sec: int, label: str) -> None:
         capture_output=True,
         text=True,
         timeout=timeout_sec,
+        env=child_env,
     )
     if proc.returncode != 0:
         stderr = (proc.stderr or "").strip()
