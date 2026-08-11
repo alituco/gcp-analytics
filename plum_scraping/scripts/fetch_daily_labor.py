@@ -406,6 +406,9 @@ def post_with_host_fallback(
     return resp, host_used, url, headers
 
 
+_SESSION_REFRESH_ATTEMPTED = False
+
+
 def maybe_refresh_session(
     enabled: bool,
     already_refreshed: bool,
@@ -416,8 +419,14 @@ def maybe_refresh_session(
     launch_url: Optional[str],
     headful: bool,
 ) -> bool:
-    if not enabled or already_refreshed:
+    global _SESSION_REFRESH_ATTEMPTED
+
+    if not enabled:
         return False
+    if already_refreshed or _SESSION_REFRESH_ATTEMPTED:
+        print("[WARN] session refresh already attempted for this labor batch; skipping")
+        return False
+    _SESSION_REFRESH_ATTEMPTED = True
     if not SESSION_HELPER.exists():
         print(f"[WARN] helper missing: {SESSION_HELPER}")
         return False
