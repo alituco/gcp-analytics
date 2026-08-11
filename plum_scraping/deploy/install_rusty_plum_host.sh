@@ -7,6 +7,7 @@ REQ_FILE="$REPO_ROOT/plum_scraping/requirements.txt"
 UNIT_SRC="$REPO_ROOT/plum_scraping/deploy/rusty-plum-host.service"
 UNIT_DEST="/etc/systemd/system/rusty-plum-host.service"
 ENV_DEST="/etc/default/rusty-plum-host"
+BACKEND_ENV_SRC="${GCP_BACKEND_ENV_FILE:-$REPO_ROOT/backend.env}"
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo "python3 is required"
@@ -64,6 +65,37 @@ PLUM_SALES_AUTO_LAUNCH_SESSION=1
 PLUM_SALES_REFRESH_ON_401=1
 EOF
 fi
+
+# The backend container and the host-side browser service are separate
+# processes. Copy only the shared values the host service needs, while keeping
+# the resulting EnvironmentFile root-readable only.
+shared_env_keys=(
+  DATABASE_URL
+  PLUM_ALTAMETRICS_USERNAME
+  PLUM_ALTAMETRICS_PASSWORD
+)
+env_tmp="$(mktemp)"
+trap 'rm -f "$env_tmp"' EXIT
+
+shared_key_pattern="^($(IFS='|'; echo "${shared_env_keys[*]}"))="
+grep -Ev "$shared_key_pattern" "$ENV_DEST" >"$env_tmp" || true
+
+for key in "${shared_env_keys[@]}"; do
+  value_line=""
+  if [ -f "$BACKEND_ENV_SRC" ]; then
+    value_line="$(grep -m1 -E "^${key}=" "$BACKEND_ENV_SRC" || true)"
+  fi
+  if [ -z "$value_line" ]; then
+    value_line="$(grep -m1 -E "^${key}=" "$ENV_DEST" || true)"
+  fi
+  if [ -n "$value_line" ]; then
+    printf '%s\n' "$value_line" >>"$env_tmp"
+  else
+    echo "warning: $key is not configured for rusty-plum-host.service"
+  fi
+done
+
+install -o root -g root -m 0600 "$env_tmp" "$ENV_DEST"
 
 chown -R opsgui:opsgui "$REPO_ROOT/plum_scraping"
 chmod +x "$REPO_ROOT/plum_scraping/scripts/"*.py
