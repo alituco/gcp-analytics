@@ -555,6 +555,18 @@ export default function PlumIngestionSettingsDashboard() {
                 </div>
               </div>
 
+              {selectedRun.errorText ? (
+                <Alert variant="danger" className="mb-3">
+                  <div className="fw-semibold mb-1">Run error</div>
+                  <div
+                    className="font-monospace small"
+                    style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                  >
+                    {selectedRun.errorText}
+                  </div>
+                </Alert>
+              ) : null}
+
               {isRusty ? (
                 <>
                   <h6 className="mb-2">Unresolved Closed Store Sales Flags</h6>

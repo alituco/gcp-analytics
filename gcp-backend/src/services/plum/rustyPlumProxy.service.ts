@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs";
 
+import {
+  enqueuePlumHostRequest,
+  type PlumHostQueuePriority,
+} from "./plumHostQueue.service";
+
 export type PlumStoreNetSales = {
   ssPK: string;
   store_id: string;
@@ -64,10 +69,28 @@ export class PlumProxyError extends Error {
   }
 }
 
-type PlumReportOptions = {
+export type PlumReportOptions = {
   timeoutMs?: number;
   lookbackDays?: number;
+  queuePriority?: PlumHostQueuePriority;
 };
+
+const DEFAULT_QUEUE_WAIT_TIMEOUT_MS = 30 * 60 * 1000;
+const MAX_ERROR_DETAIL_LENGTH = 2_000;
+
+export function formatPlumError(
+  error: unknown,
+  maxLength = MAX_ERROR_DETAIL_LENGTH,
+): string {
+  const limit = Math.max(1, Math.floor(maxLength));
+  const message = error instanceof Error ? error.message : String(error);
+  if (!(error instanceof PlumProxyError)) return message.slice(0, limit);
+
+  return [message, `status=${error.statusCode}`, error.detail?.trim() || null]
+    .filter((part): part is string => Boolean(part))
+    .join(" | ")
+    .slice(0, limit);
+}
 
 function sanitizeTimeoutMs(raw: unknown): number | null {
   const n = typeof raw === "number" ? raw : Number(raw);
@@ -272,7 +295,7 @@ function parsePayload(payload: unknown): PlumSessionPayload {
   };
 }
 
-async function runPlumReport(
+async function requestPlumReport(
   endpointPath:
     | "/rusty_plum_daily_sales_report"
     | "/rusty_plum_daily_flash_report"
@@ -361,7 +384,7 @@ async function runPlumReport(
         const text = await response.text().catch(() => "");
         throw new PlumProxyError(
           "plum host service request failed",
-          502,
+          response.status,
           `url=${url} status=${response.status} body=${text || response.statusText}`,
         );
       }
@@ -393,6 +416,30 @@ async function runPlumReport(
     502,
     networkErrors.join(" | ") || "no reachable host-service endpoint",
   );
+}
+
+async function runPlumReport(
+  endpointPath:
+    | "/rusty_plum_daily_sales_report"
+    | "/rusty_plum_daily_flash_report"
+    | "/rusty_plum_daily_labor_report"
+    | "/dunn_plum_daily_sales_report",
+  busiDate: string,
+  storeIds?: number[],
+  options: PlumReportOptions = {},
+): Promise<PlumSessionPayload> {
+  const priority = options.queuePriority ?? "production";
+  const waitTimeoutMs = parseTimeoutEnv(
+    "PLUM_HOST_QUEUE_WAIT_TIMEOUT_MS",
+    DEFAULT_QUEUE_WAIT_TIMEOUT_MS,
+  );
+
+  return enqueuePlumHostRequest({
+    label: `${endpointPath}:${busiDate}`,
+    priority,
+    waitTimeoutMs,
+    task: () => requestPlumReport(endpointPath, busiDate, storeIds, options),
+  });
 }
 
 export async function runRustyPlumDailySalesReport(
