@@ -14,13 +14,16 @@ Outputs
 from __future__ import annotations
 
 import base64
+import fcntl
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, TextIO, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
@@ -29,6 +32,7 @@ from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
+from selenium.common.exceptions import WebDriverException
 from webdriver_manager.chrome import ChromeDriverManager
 
 try:
@@ -68,6 +72,177 @@ HW_CONTEXT_RE = re.compile(
     re.I,
 )
 PLUMPOS_HOME_RE = re.compile(r"^https://(www\.)?plumpos\.com/?", re.I)
+PROFILE_LOCK_FILE = USER_DATA_DIR + ".automation.lock"
+
+
+def _positive_float_env(name: str, default: float) -> float:
+    try:
+        return max(0.1, float(os.getenv(name, str(default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def acquire_browser_profile_lock(
+    lock_path: Path,
+    timeout_seconds: float,
+) -> TextIO:
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = lock_path.open("a+", encoding="utf-8")
+    deadline = time.monotonic() + max(0.1, timeout_seconds)
+    last_wait_log_at = 0.0
+
+    while True:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            now = time.monotonic()
+            if now >= deadline:
+                handle.seek(0)
+                holder = handle.read().strip() or "unknown"
+                handle.close()
+                raise TimeoutError(
+                    f"timed out waiting {timeout_seconds:.1f}s for Plum browser lock; "
+                    f"lock={lock_path} holder={holder}"
+                )
+            if now - last_wait_log_at >= 5:
+                handle.seek(0)
+                holder = handle.read().strip() or "unknown"
+                print(
+                    "[browser-lock] waiting for shared Plum browser profile; "
+                    f"lock={lock_path} holder={holder}"
+                )
+                last_wait_log_at = now
+            time.sleep(0.25)
+
+    handle.seek(0)
+    handle.truncate()
+    handle.write(
+        json.dumps(
+            {
+                "pid": os.getpid(),
+                "acquiredAtEpoch": round(time.time(), 3),
+            },
+            separators=(",", ":"),
+        )
+    )
+    handle.flush()
+    print(f"[browser-lock] acquired lock={lock_path} pid={os.getpid()}")
+    return handle
+
+
+def release_browser_profile_lock(handle: TextIO, lock_path: Path) -> None:
+    try:
+        handle.seek(0)
+        handle.truncate()
+        handle.write(
+            json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "releasedAtEpoch": round(time.time(), 3),
+                },
+                separators=(",", ":"),
+            )
+        )
+        handle.flush()
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finally:
+        handle.close()
+    print(f"[browser-lock] released lock={lock_path} pid={os.getpid()}")
+
+
+def active_profile_processes(user_data_dir: str = USER_DATA_DIR) -> List[Tuple[int, str]]:
+    try:
+        result = subprocess.run(
+            ["ps", "-eo", "pid=,args="],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except Exception as exc:
+        print(f"[WARN] unable to inspect Chrome profile processes: {exc}")
+        return []
+
+    needles = (
+        f"--user-data-dir={user_data_dir}",
+        f"--user-data-dir {user_data_dir}",
+    )
+    processes: List[Tuple[int, str]] = []
+    for raw_line in result.stdout.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        pid_text, separator, command = line.partition(" ")
+        if not separator or not pid_text.isdigit():
+            continue
+        pid = int(pid_text)
+        if pid == os.getpid() or not any(needle in command for needle in needles):
+            continue
+        processes.append((pid, command[:500]))
+    return processes
+
+
+def wait_for_profile_processes_to_exit(timeout_seconds: float) -> List[Tuple[int, str]]:
+    deadline = time.monotonic() + max(0.0, timeout_seconds)
+    processes = active_profile_processes()
+    if processes:
+        print(
+            "[browser-lock] waiting for Chrome profile processes to exit; "
+            f"pids={[pid for pid, _ in processes]}"
+        )
+    while processes and time.monotonic() < deadline:
+        time.sleep(0.25)
+        processes = active_profile_processes()
+    return processes
+
+
+def remove_stale_chrome_singletons() -> List[str]:
+    active = active_profile_processes()
+    if active:
+        print(
+            "[browser-lock] refusing stale-lock cleanup while Chrome is active; "
+            f"pids={[pid for pid, _ in active]}"
+        )
+        return []
+
+    removed: List[str] = []
+    profile_root = Path(USER_DATA_DIR)
+    for name in ("SingletonCookie", "SingletonLock", "SingletonSocket"):
+        path = profile_root / name
+        try:
+            if path.exists() or path.is_symlink():
+                path.unlink()
+                removed.append(str(path))
+        except OSError as exc:
+            print(f"[WARN] unable to remove stale Chrome singleton {path}: {exc}")
+    if removed:
+        print(f"[browser-lock] removed stale Chrome singleton files: {removed}")
+    return removed
+
+
+def _driver_log_tail(path: Path, max_chars: int = 6000) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")[-max_chars:]
+    except OSError:
+        return ""
+
+
+def _prune_driver_logs(keep: int = 20) -> None:
+    log_dir = Path(tempfile.gettempdir())
+    try:
+        paths = sorted(
+            log_dir.glob("plum-chromedriver-*.log"),
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return
+    for path in paths[max(1, keep) :]:
+        try:
+            path.unlink()
+        except OSError:
+            pass
 
 
 def is_login_url(url: str) -> bool:
@@ -80,6 +255,7 @@ def start_driver(
     window_width: int,
     window_height: int,
     debugger_address: str | None = None,
+    driver_log_path: Path | None = None,
 ) -> webdriver.Chrome:
     opts = Options()
     if debugger_address:
@@ -94,10 +270,92 @@ def start_driver(
         else:
             opts.add_argument("--start-maximized")
     opts.set_capability("goog:loggingPrefs", {"browser": "ALL"})
+    service_kwargs: Dict[str, Any] = {}
+    if driver_log_path is not None:
+        service_kwargs = {
+            "log_output": str(driver_log_path),
+            "service_args": ["--verbose"],
+        }
     return webdriver.Chrome(
-        service=Service(ChromeDriverManager().install()),
+        service=Service(ChromeDriverManager().install(), **service_kwargs),
         options=opts,
     )
+
+
+def start_driver_with_retries(
+    *,
+    headful: bool,
+    window_width: int,
+    window_height: int,
+    debugger_address: str | None,
+    attempts: int,
+    retry_seconds: float,
+    profile_release_wait_seconds: float,
+) -> Tuple[webdriver.Chrome, Path]:
+    safe_attempts = max(1, attempts)
+    last_error: Exception | None = None
+    last_log_path: Path | None = None
+    _prune_driver_logs()
+
+    for attempt in range(1, safe_attempts + 1):
+        if not debugger_address:
+            active = wait_for_profile_processes_to_exit(profile_release_wait_seconds)
+            if active:
+                last_error = RuntimeError(
+                    "Chrome profile is still in use by process IDs "
+                    f"{[pid for pid, _ in active]}"
+                )
+                print(
+                    f"[browser-start] attempt={attempt}/{safe_attempts} "
+                    f"profile_busy_pids={[pid for pid, _ in active]}"
+                )
+                if attempt < safe_attempts:
+                    time.sleep(retry_seconds)
+                    continue
+                break
+            remove_stale_chrome_singletons()
+
+        log_path = Path(tempfile.gettempdir()) / (
+            f"plum-chromedriver-{os.getpid()}-{int(time.time() * 1000)}-{attempt}.log"
+        )
+        last_log_path = log_path
+        print(
+            f"[browser-start] attempt={attempt}/{safe_attempts} "
+            f"driver_log={log_path}"
+        )
+        try:
+            driver = start_driver(
+                headful=headful,
+                window_width=window_width,
+                window_height=window_height,
+                debugger_address=debugger_address,
+                driver_log_path=log_path,
+            )
+            print(f"[browser-start] started attempt={attempt}/{safe_attempts}")
+            return driver, log_path
+        except WebDriverException as exc:
+            last_error = exc
+            processes = active_profile_processes()
+            log_tail = _driver_log_tail(log_path)
+            print(
+                f"[browser-start] failed attempt={attempt}/{safe_attempts} "
+                f"error={type(exc).__name__}: {exc} "
+                f"profile_pids={[pid for pid, _ in processes]}"
+            )
+            if log_tail:
+                print(f"[browser-start] chromedriver_log_tail:\n{log_tail}")
+            if not processes and not debugger_address:
+                remove_stale_chrome_singletons()
+            if attempt < safe_attempts:
+                time.sleep(retry_seconds)
+
+    log_tail = _driver_log_tail(last_log_path) if last_log_path else ""
+    detail = f"; chromedriver_log={last_log_path}" if last_log_path else ""
+    if log_tail:
+        detail += f"; chromedriver_log_tail={log_tail}"
+    raise RuntimeError(
+        f"Chrome session could not start after {safe_attempts} attempts: {last_error}{detail}"
+    ) from last_error
 
 
 def cookies_to_dict(driver: webdriver.Chrome) -> Dict[str, str]:
@@ -1687,6 +1945,36 @@ def main() -> None:
         help="attach to an existing Chrome debugging endpoint, e.g. 127.0.0.1:9223",
     )
     ap.add_argument(
+        "--profile-lock-file",
+        type=Path,
+        default=Path(os.getenv("PLUM_BROWSER_LOCK_FILE", PROFILE_LOCK_FILE)),
+        help="cross-process lock used to serialize the shared Chrome profile",
+    )
+    ap.add_argument(
+        "--profile-lock-timeout-seconds",
+        type=float,
+        default=_positive_float_env("PLUM_BROWSER_LOCK_TIMEOUT_SEC", 300.0),
+        help="maximum time to wait for another session helper (default: 300)",
+    )
+    ap.add_argument(
+        "--chrome-start-attempts",
+        type=int,
+        default=3,
+        help="number of Chrome startup attempts (default: 3)",
+    )
+    ap.add_argument(
+        "--chrome-start-retry-seconds",
+        type=float,
+        default=_positive_float_env("PLUM_CHROME_START_RETRY_SEC", 3.0),
+        help="delay between Chrome startup attempts (default: 3)",
+    )
+    ap.add_argument(
+        "--profile-release-wait-seconds",
+        type=float,
+        default=_positive_float_env("PLUM_BROWSER_RELEASE_WAIT_SEC", 15.0),
+        help="time to wait for the shared profile to be released (default: 15)",
+    )
+    ap.add_argument(
         "--use-current-page",
         action="store_true",
         help="when attaching to Chrome, keep the currently open page instead of navigating",
@@ -1707,13 +1995,27 @@ def main() -> None:
         )
         pinned_host = None
 
-    drv = start_driver(
-        headful=ns.headful,
-        window_width=max(ns.window_width, 1200),
-        window_height=max(ns.window_height, 800),
-        debugger_address=(ns.debugger_address or "").strip() or None,
+    lock_path = ns.profile_lock_file.expanduser()
+    lock_handle = acquire_browser_profile_lock(
+        lock_path,
+        max(0.1, float(ns.profile_lock_timeout_seconds)),
     )
+    drv: webdriver.Chrome | None = None
+    driver_log_path: Path | None = None
+    session_completed = False
     try:
+        debugger_address = (ns.debugger_address or "").strip() or None
+        drv, driver_log_path = start_driver_with_retries(
+            headful=ns.headful,
+            window_width=max(ns.window_width, 1200),
+            window_height=max(ns.window_height, 800),
+            debugger_address=debugger_address,
+            attempts=max(1, int(ns.chrome_start_attempts)),
+            retry_seconds=max(0.1, float(ns.chrome_start_retry_seconds)),
+            profile_release_wait_seconds=max(
+                0.0, float(ns.profile_release_wait_seconds)
+            ),
+        )
         start_url = (ns.launch_url or SSO_URL).strip() or SSO_URL
         active_launch_url = (
             start_url if "/launch-app" in start_url.lower() else DEFAULT_LAUNCH_URL
@@ -2019,14 +2321,35 @@ def main() -> None:
         print(f"✔ csrf  = {token or '<empty>'}")
         print(f"✔ host  = {host}")
         print(f"✔ final_url = {final_url or '<empty>'}")
+        session_completed = True
     finally:
-        if ns.debugger_address:
+        if drv is not None:
+            if ns.debugger_address:
+                try:
+                    drv.service.stop()
+                except Exception as exc:
+                    print(f"[WARN] failed to stop attached ChromeDriver service: {exc}")
+            else:
+                try:
+                    drv.quit()
+                except Exception as exc:
+                    print(f"[WARN] Chrome quit failed: {exc}")
+                remaining = wait_for_profile_processes_to_exit(
+                    max(0.0, float(ns.profile_release_wait_seconds))
+                )
+                if remaining:
+                    print(
+                        "[WARN] Chrome profile processes remained after quit; "
+                        f"pids={[pid for pid, _ in remaining]}"
+                    )
+        if session_completed and driver_log_path is not None:
             try:
-                drv.service.stop()
-            except Exception:
+                driver_log_path.unlink(missing_ok=True)
+            except OSError:
                 pass
-        else:
-            drv.quit()
+        elif driver_log_path is not None:
+            print(f"[browser-start] retaining failed-session log={driver_log_path}")
+        release_browser_profile_lock(lock_handle, lock_path)
 
 
 if __name__ == "__main__":
