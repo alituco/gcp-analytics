@@ -502,6 +502,16 @@ export async function queuePlumManualIngestion(input: {
   const targetDate = String(input.targetDate ?? "").trim();
   assertYmd(targetDate);
 
+  let dunnConfig: Awaited<ReturnType<typeof getPlumIngestionConfig>> = null;
+  if (input.brandKey === DUNN_BRAND_KEY) {
+    dunnConfig = await getPlumIngestionConfig(DUNN_BRAND_KEY);
+    if (!dunnConfig?.enabled) {
+      throw new RustyPlumIngestionValidationError(
+        "Dunn Brothers ingestion is currently disabled",
+      );
+    }
+  }
+
   const row = await createPlumIngestionRun({
     brandKey: input.brandKey,
     triggerType: "manual",
@@ -510,10 +520,9 @@ export async function queuePlumManualIngestion(input: {
   });
 
   if (input.brandKey === DUNN_BRAND_KEY) {
-    const config = await getPlumIngestionConfig(DUNN_BRAND_KEY);
     void executeDunnPlumIngestion(row.id, targetDate, {
       lookbackDays: 1,
-      alertRecipients: config?.alert_recipients,
+      alertRecipients: dunnConfig?.alert_recipients,
     });
     return mapRun(row);
   }

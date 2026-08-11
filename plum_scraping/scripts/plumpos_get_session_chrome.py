@@ -120,6 +120,23 @@ def normalize_gcpu_host(host: Optional[str]) -> Optional[str]:
     return None
 
 
+def expected_host_prefix_for_org(org: str) -> Optional[str]:
+    normalized = str(org or "").strip().lower()
+    if normalized == "rusty":
+        return "gcpu"
+    if normalized == "dunn":
+        return "dbcu"
+    return None
+
+
+def host_matches_org(host: Optional[str], org: str) -> bool:
+    expected_prefix = expected_host_prefix_for_org(org)
+    if expected_prefix is None:
+        return True
+    normalized = normalize_gcpu_host(host)
+    return bool(normalized and normalized.startswith(expected_prefix))
+
+
 def fallback_host(host: Optional[str]) -> Optional[str]:
     h = normalize_gcpu_host(host)
     if h in {"gcpu1.plumpos.com", "dbcu1.plumpos.com"}:
@@ -1397,6 +1414,22 @@ def is_post_org_app_context(url: str) -> bool:
     return bool(selected_obj)
 
 
+def is_target_org_app_context(url: str, org: str) -> bool:
+    if not is_post_org_app_context(url):
+        return False
+    expected_prefix = expected_host_prefix_for_org(org)
+    if expected_prefix is None:
+        return True
+    return host_matches_org(extract_host_from_url(url), org)
+
+
+def is_wrong_org_app_context(url: str, org: str) -> bool:
+    if not is_post_org_app_context(url):
+        return False
+    host = extract_host_from_url(url)
+    return bool(host and not host_matches_org(host, org))
+
+
 def build_cookie_header(cookie_dict: Dict[str, str]) -> str:
     pairs: List[str] = []
     for key, value in cookie_dict.items():
@@ -1663,9 +1696,16 @@ def main() -> None:
     if load_dotenv is not None:
         load_dotenv(SCRIPT_DIR.parents[1] / "gcp-backend" / ".env", override=False)
 
+    target_org = (ns.org or "").strip().lower()
     pinned_host = normalize_gcpu_host(ns.host)
     if ns.host and not pinned_host:
         raise SystemExit("--host must be a supported gcpu/dbcu Plum host")
+    if pinned_host and not host_matches_org(pinned_host, target_org):
+        print(
+            "[WARN] ignoring stale host from a different Plum organization; "
+            f"org={target_org or '<unspecified>'} host={pinned_host}"
+        )
+        pinned_host = None
 
     drv = start_driver(
         headful=ns.headful,
@@ -1701,16 +1741,41 @@ def main() -> None:
         last_signature: Optional[Tuple[str, bool, bool]] = None
         refresh_count = 0
         next_login_submit_at = 0.0
+        wrong_org_resets = 0
 
         for _ in range(180):
             switch_to_latest_window(drv)
             pre_cur = (drv.current_url or "").strip()
+            if is_wrong_org_app_context(pre_cur, target_org):
+                wrong_org_resets += 1
+                wrong_host = extract_host_from_url(pre_cur) or "unknown"
+                print(
+                    "[WARN] current Plum context does not match requested org; "
+                    f"org={target_org} host={wrong_host} reset={wrong_org_resets}"
+                )
+                try:
+                    drv.delete_all_cookies()
+                    drv.get(DEFAULT_LAUNCH_URL if target_org == "rusty" else SSO_URL)
+                    time.sleep(1.0)
+                except Exception as exc:
+                    print(f"[WARN] failed to reset wrong-org browser context: {exc}")
+                latest_context = {}
+                latest_blob = None
+                latest_host_from_context = None
+                org_selection_done = False
+                next_org_click_at = 0.0
+                last_progress_at = time.time()
+                if wrong_org_resets >= 3:
+                    raise SystemExit(
+                        f"Could not leave wrong Plum organization context for {target_org}."
+                    )
+                continue
             if is_on_org_chooser_page(drv):
                 if org_selection_done:
                     print("[•] org chooser appeared; resuming org selection")
                     next_org_click_at = 0.0
                 org_selection_done = False
-            elif is_post_org_app_context(pre_cur):
+            elif is_target_org_app_context(pre_cur, target_org):
                 org_selection_done = True
 
             _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(
@@ -1725,6 +1790,30 @@ def main() -> None:
 
             switch_to_latest_window(drv)
             mid_cur = (drv.current_url or "").strip()
+            if is_wrong_org_app_context(mid_cur, target_org):
+                wrong_org_resets += 1
+                wrong_host = extract_host_from_url(mid_cur) or "unknown"
+                print(
+                    "[WARN] browser entered the wrong Plum organization; "
+                    f"org={target_org} host={wrong_host} reset={wrong_org_resets}"
+                )
+                try:
+                    drv.delete_all_cookies()
+                    drv.get(DEFAULT_LAUNCH_URL if target_org == "rusty" else SSO_URL)
+                    time.sleep(1.0)
+                except Exception as exc:
+                    print(f"[WARN] failed to reset wrong-org browser context: {exc}")
+                latest_context = {}
+                latest_blob = None
+                latest_host_from_context = None
+                org_selection_done = False
+                next_org_click_at = 0.0
+                last_progress_at = time.time()
+                if wrong_org_resets >= 3:
+                    raise SystemExit(
+                        f"Could not leave wrong Plum organization context for {target_org}."
+                    )
+                continue
             if is_login_url(mid_cur) and time.time() >= next_login_submit_at:
                 maybe_submit_sso_login(drv, timeout=0.6)
                 next_login_submit_at = time.time() + 3.0
@@ -1735,7 +1824,7 @@ def main() -> None:
                     print("[•] org chooser appeared; resuming org selection")
                     next_org_click_at = 0.0
                 org_selection_done = False
-            elif is_post_org_app_context(mid_cur):
+            elif is_target_org_app_context(mid_cur, target_org):
                 org_selection_done = True
 
             if not org_selection_done and time.time() >= next_org_click_at:
@@ -1747,7 +1836,6 @@ def main() -> None:
                         time.sleep(1.0)  # extra settle time for JS rendering
 
                 org_selection_submitted = False
-                target_org = (ns.org or "").strip().lower()
                 if target_org == "rusty":
                     # Use longer timeout on early attempts since page may still be loading
                     click_timeout = 5 if org_click_attempts < 3 else 2
@@ -1788,11 +1876,12 @@ def main() -> None:
             switch_to_latest_window(drv)
             cur = (drv.current_url or "").strip()
             host_from_cur, blob, selected_obj = extract_selected_object_hash_from_url(cur)
-            if host_from_cur:
+            context_matches_org = is_target_org_app_context(cur, target_org)
+            if host_from_cur and context_matches_org:
                 latest_host_from_context = host_from_cur
-            if blob:
+            if blob and context_matches_org:
                 latest_blob = blob
-            if selected_obj:
+            if selected_obj and context_matches_org:
                 latest_context = selected_obj
 
             jar = cookies_to_dict(drv)
@@ -1825,7 +1914,12 @@ def main() -> None:
                 last_progress_at = time.time()
                 continue
 
-            if selected_obj and has_jsession and not is_login_url(cur):
+            if (
+                selected_obj
+                and has_jsession
+                and not is_login_url(cur)
+                and context_matches_org
+            ):
                 reached_session_context = True
                 break
             time.sleep(0.5)
@@ -1850,6 +1944,11 @@ def main() -> None:
             raise SystemExit(
                 "Did not reach post-org app context with decoded session data; aborting."
             )
+        if not is_target_org_app_context(final_url, target_org):
+            final_host = extract_host_from_url(final_url) or "unknown"
+            raise SystemExit(
+                f"Refusing to save {final_host} session for requested org {target_org}."
+            )
         if not latest_context:
             raise SystemExit(
                 "Could not decode selectedObjectHash from post-org app URL; aborting."
@@ -1869,9 +1968,17 @@ def main() -> None:
         inferred_host = infer_host_from_cookie_values(jar)
         primary_host = pinned_host or live_host or inferred_host or "gcpu2.plumpos.com"
         secondary_host = fallback_host(primary_host)
-        hosts_to_try = [primary_host]
-        if secondary_host and secondary_host not in hosts_to_try:
-            hosts_to_try.append(secondary_host)
+        hosts_to_try = [
+            host
+            for host in (primary_host, secondary_host)
+            if host and host_matches_org(host, target_org)
+        ]
+        if not hosts_to_try:
+            hosts_to_try = (
+                ["dbcu1.plumpos.com", "dbcu2.plumpos.com"]
+                if target_org == "dunn"
+                else ["gcpu2.plumpos.com", "gcpu1.plumpos.com"]
+            )
 
         print(f"[•] probe host order: {hosts_to_try}")
         validated_host, validated_token, validated_app_root = run_validation_probe(
@@ -1884,6 +1991,10 @@ def main() -> None:
         if not validated_host:
             raise SystemExit(
                 "Session validation probe failed on both hosts; not writing cookies/headers."
+            )
+        if not host_matches_org(validated_host, target_org):
+            raise SystemExit(
+                f"Refusing to save {validated_host} session for requested org {target_org}."
             )
 
         host = validated_host
