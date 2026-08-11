@@ -91,6 +91,24 @@ class HostRequestQueueTests(unittest.TestCase):
 
 
 class BrowserProfileGuardTests(unittest.TestCase):
+    def test_detects_locked_sso_account(self) -> None:
+        driver = mock.MagicMock()
+        driver.current_url = "https://growthsso.altametrics.com/hwsso/#/login"
+        driver.execute_script.return_value = (
+            "Your account is temporarily locked after 5 failed login attempts."
+        )
+
+        result = session_helper.detect_sso_auth_failure(driver)
+
+        self.assertEqual(result, "the Plum SSO account is temporarily locked")
+
+    def test_ignores_normal_sso_login_page(self) -> None:
+        driver = mock.MagicMock()
+        driver.current_url = "https://growthsso.altametrics.com/hwsso/#/login"
+        driver.execute_script.return_value = "Email ID Password Remember Me Login"
+
+        self.assertIsNone(session_helper.detect_sso_auth_failure(driver))
+
     def test_profile_lock_releases_for_next_helper(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             lock_path = Path(tmp_dir) / "browser.lock"
