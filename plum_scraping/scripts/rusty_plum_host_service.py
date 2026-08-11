@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import shlex
 import subprocess
 import sys
@@ -20,6 +21,7 @@ import threading
 import csv
 import tempfile
 import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -51,6 +53,9 @@ HOST = os.getenv("PLUM_HOST_SERVICE_BIND", "127.0.0.1")
 PORT = int(os.getenv("PLUM_HOST_SERVICE_PORT", "8787"))
 TIMEOUT_SEC = int(os.getenv("PLUM_HOST_SERVICE_TIMEOUT_SEC", "600"))
 SALES_TIMEOUT_SEC = int(os.getenv("PLUM_HOST_SERVICE_SALES_TIMEOUT_SEC", "600"))
+QUEUE_WAIT_TIMEOUT_SEC = int(
+    os.getenv("PLUM_HOST_SERVICE_QUEUE_WAIT_TIMEOUT_SEC", "600")
+)
 ORG = os.getenv("PLUM_SESSION_ORG", "rusty")
 WINDOW_WIDTH = int(os.getenv("PLUM_SESSION_WINDOW_WIDTH", "1400"))
 WINDOW_HEIGHT = int(os.getenv("PLUM_SESSION_WINDOW_HEIGHT", "900"))
@@ -105,7 +110,69 @@ SALES_FAIL_ON_ALL_401 = os.getenv("PLUM_SALES_FAIL_ON_ALL_401", "0").strip().low
     "no",
 }
 
-_run_lock = threading.Lock()
+
+class HostQueueTimeoutError(TimeoutError):
+    pass
+
+
+class HostRequestQueue:
+    """Serialize all browser-backed requests, with Rusty ahead of queued Dunn work."""
+
+    def __init__(self) -> None:
+        self._condition = threading.Condition()
+        self._waiting: list[dict[str, Any]] = []
+        self._active_label: str | None = None
+        self._next_ticket = 1
+
+    def acquire(self, *, label: str, priority: int, timeout_sec: float) -> Dict[str, Any]:
+        enqueued_at = time.monotonic()
+        deadline = enqueued_at + max(0.1, timeout_sec)
+        with self._condition:
+            ticket = self._next_ticket
+            self._next_ticket += 1
+            waiter: dict[str, Any] = {
+                "ticket": ticket,
+                "label": label,
+                "priority": priority,
+            }
+            queued_ahead = len(self._waiting) + (1 if self._active_label else 0)
+            self._waiting.append(waiter)
+
+            while True:
+                next_waiter = min(
+                    self._waiting,
+                    key=lambda item: (int(item["priority"]), int(item["ticket"])),
+                )
+                if self._active_label is None and next_waiter is waiter:
+                    self._waiting.remove(waiter)
+                    self._active_label = label
+                    return {
+                        "ticket": ticket,
+                        "queuedAhead": queued_ahead,
+                        "waitedSec": round(time.monotonic() - enqueued_at, 3),
+                    }
+
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._waiting.remove(waiter)
+                    active_label = self._active_label or "none"
+                    raise HostQueueTimeoutError(
+                        f"queue wait timed out after {timeout_sec:.1f}s; "
+                        f"active={active_label} label={label}"
+                    )
+                self._condition.wait(timeout=remaining)
+
+    def release(self, *, label: str) -> None:
+        with self._condition:
+            if self._active_label != label:
+                raise RuntimeError(
+                    f"queue release mismatch: active={self._active_label} label={label}"
+                )
+            self._active_label = None
+            self._condition.notify_all()
+
+
+_request_queue = HostRequestQueue()
 
 
 def _utc_now_iso() -> str:
@@ -151,9 +218,59 @@ def _load_auth_debug_payload(
 def _run_cmd(cmd: list[str], *, timeout_sec: int, label: str) -> None:
     print(f"[host-service] {label}: {shlex.join(cmd)}")
     if STREAM_CHILD_LOGS:
-        proc = subprocess.run(cmd, text=True, timeout=timeout_sec)
-        if proc.returncode != 0:
-            raise RuntimeError(f"{label} failed with exit code {proc.returncode}")
+        output_tail: deque[str] = deque(maxlen=80)
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            start_new_session=True,
+        )
+
+        def stream_output() -> None:
+            if proc.stdout is None:
+                return
+            for line in proc.stdout:
+                print(line, end="", flush=True)
+                output_tail.append(line.rstrip())
+
+        output_thread = threading.Thread(
+            target=stream_output,
+            name=f"{label}-output",
+            daemon=True,
+        )
+        output_thread.start()
+        try:
+            return_code = proc.wait(timeout=timeout_sec)
+        except subprocess.TimeoutExpired as exc:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=5)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait(timeout=5)
+            output_thread.join(timeout=5)
+            if proc.stdout is not None:
+                proc.stdout.close()
+            detail = "\n".join(output_tail)[-6000:]
+            raise RuntimeError(
+                f"{label} timed out after {timeout_sec}s"
+                + (f"; output_tail={detail}" if detail else "")
+            ) from exc
+
+        output_thread.join(timeout=5)
+        if proc.stdout is not None:
+            proc.stdout.close()
+        if return_code != 0:
+            detail = "\n".join(output_tail)[-6000:]
+            raise RuntimeError(
+                f"{label} failed with exit code {return_code}"
+                + (f"; output_tail={detail}" if detail else "")
+            )
         return
 
     proc = subprocess.run(
@@ -465,15 +582,27 @@ def _run_dunn_daily_sales_fetch(
     store_ids: list[int] | None = None,
     lookback_days: int = 7,
 ) -> Dict[str, Any]:
-    auth_files_missing = (
-        not DUNN_COOKIES_FILE.exists() or not DUNN_HEADERS_FILE.exists()
-    )
-    if auth_files_missing:
+    session_refresh_attempted = False
+
+    def refresh_session_once(reason: str) -> None:
+        nonlocal session_refresh_attempted
+        if session_refresh_attempted:
+            raise RuntimeError(
+                f"Dunn session remained invalid after its single refresh attempt; reason={reason}"
+            )
+        session_refresh_attempted = True
+        print(f"[host-service] Dunn session refresh reason={reason}")
         _run_session_helper(
             org="dunn",
             cookies_file=DUNN_COOKIES_FILE,
             headers_file=DUNN_HEADERS_FILE,
         )
+
+    auth_files_missing = (
+        not DUNN_COOKIES_FILE.exists() or not DUNN_HEADERS_FILE.exists()
+    )
+    if auth_files_missing:
+        refresh_session_once("auth_files_missing")
 
     try:
         payload = _run_dunn_sales_command(
@@ -482,12 +611,8 @@ def _run_dunn_daily_sales_fetch(
             lookback_days,
             attempt=1,
         )
-    except Exception:
-        _run_session_helper(
-            org="dunn",
-            cookies_file=DUNN_COOKIES_FILE,
-            headers_file=DUNN_HEADERS_FILE,
-        )
+    except Exception as exc:
+        refresh_session_once(f"fetch_failed:{type(exc).__name__}")
         return _run_dunn_sales_command(
             busi_date,
             store_ids,
@@ -496,11 +621,7 @@ def _run_dunn_daily_sales_fetch(
         )
 
     if _dunn_payload_requires_session_refresh(payload):
-        _run_session_helper(
-            org="dunn",
-            cookies_file=DUNN_COOKIES_FILE,
-            headers_file=DUNN_HEADERS_FILE,
-        )
+        refresh_session_once("payload_requires_refresh")
         return _run_dunn_sales_command(
             busi_date,
             store_ids,
@@ -679,13 +800,31 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
 
-        if not _run_lock.acquire(blocking=False):
-            self._write_json(409, {"error": "busy", "detail": "helper is already running"})
+        queue_label = f"{self.path}:{busi_date}"
+        queue_priority = 1 if self.path == "/dunn_plum_daily_sales_report" else 0
+        try:
+            queue_meta = _request_queue.acquire(
+                label=queue_label,
+                priority=queue_priority,
+                timeout_sec=QUEUE_WAIT_TIMEOUT_SEC,
+            )
+        except HostQueueTimeoutError as exc:
+            self._write_json(
+                409,
+                {
+                    "error": "queue_timeout",
+                    "detail": str(exc),
+                    "path": self.path,
+                    "busiDate": busi_date,
+                },
+            )
             return
 
         start = time.monotonic()
         print(
-            f"[host-service] request start path={self.path} busi_date={busi_date} store_ids={store_ids}"
+            f"[host-service] request start path={self.path} busi_date={busi_date} "
+            f"store_ids={store_ids} queue_ticket={queue_meta['ticket']} "
+            f"queued_ahead={queue_meta['queuedAhead']} waited_sec={queue_meta['waitedSec']}"
         )
         try:
             if RUN_SESSION_HELPER:
@@ -709,6 +848,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload = _run_daily_labor_fetch(busi_date, store_ids=store_ids)
             else:
                 payload = _run_daily_sales_fetch(busi_date, store_ids=store_ids)
+            payload["hostQueue"] = queue_meta
             self._write_json(200, payload)
             elapsed = round(time.monotonic() - start, 3)
             print(f"[host-service] request done path={self.path} busi_date={busi_date} elapsed_sec={elapsed}")
@@ -720,7 +860,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             self._write_json(500, {"error": "script_failed", "detail": str(exc)})
         finally:
-            _run_lock.release()
+            _request_queue.release(label=queue_label)
 
 
 def main() -> None:
