@@ -7,6 +7,8 @@ const BRAND_KEY = "rusty_taco";
 const BILL_COUNTRY = "United States";
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+type Queryable = Pick<PoolClient, "query">;
+
 export type AccountingExportFund = "royalty" | "adFund" | "both";
 
 export type AccountingExportSettings = {
@@ -61,6 +63,25 @@ type ExportInvoiceRow = {
   customer_name: string | null;
   royalty_amount: string | number;
   ad_fund_amount: string | number;
+};
+
+export type AccountingInvoicePreviewDraft = {
+  invoiceNumber: string;
+  issueDate: string;
+  storeId: number;
+  storeKey: string;
+  storeName: string;
+  royaltyAmount: number;
+  adFundAmount: number;
+};
+
+type AccountingCsvResult = {
+  csv: string;
+  filename: string;
+  rowCount: number;
+  periodStart: string;
+  periodEnd: string;
+  fiscalLabel: string;
 };
 
 function requiredText(value: unknown, field: string, maxLength = 200): string {
@@ -136,8 +157,10 @@ function renderTemplate(
   );
 }
 
-async function loadBaseSettings(): Promise<ExportSettingsRow> {
-  const { rows } = await pool.query<ExportSettingsRow>(
+async function loadBaseSettings(
+  db: Queryable = pool,
+): Promise<ExportSettingsRow> {
+  const { rows } = await db.query<ExportSettingsRow>(
     `
       SELECT
         brand_key,
@@ -161,8 +184,10 @@ async function loadBaseSettings(): Promise<ExportSettingsRow> {
   return row;
 }
 
-async function loadCustomerRows(): Promise<ExportCustomerRow[]> {
-  const { rows } = await pool.query<ExportCustomerRow>(
+async function loadCustomerRows(
+  db: Queryable = pool,
+): Promise<ExportCustomerRow[]> {
+  const { rows } = await db.query<ExportCustomerRow>(
     `
       SELECT
         s.id AS store_id,
@@ -318,8 +343,11 @@ async function upsertCustomer(
   }
 }
 
-async function fiscalWeekLabel(weekEnd: string): Promise<string> {
-  const { rows } = await pool.query<{
+async function fiscalWeekLabel(
+  weekEnd: string,
+  db: Queryable = pool,
+): Promise<string> {
+  const { rows } = await db.query<{
     period_number: number;
     week_number: number;
   }>(
@@ -400,46 +428,31 @@ async function loadExportInvoices(
   return rows;
 }
 
-export async function buildAccountingInvoiceCsv(input: {
-  weekEnd: string;
-  fund: AccountingExportFund;
-  /** Restricts automated exports to invoices from one run; omitted for the page export. */
-  invoiceIds?: number[];
-}): Promise<{
-  csv: string;
-  filename: string;
-  rowCount: number;
-  periodStart: string;
-  periodEnd: string;
-  fiscalLabel: string;
-}> {
-  assertYmd(input.weekEnd, "weekEnd");
-  if (new Date(`${input.weekEnd}T00:00:00Z`).getUTCDay() !== 0) {
+function validateExportRequest(
+  weekEnd: string,
+  fund: AccountingExportFund,
+): void {
+  assertYmd(weekEnd, "weekEnd");
+  if (new Date(`${weekEnd}T00:00:00Z`).getUTCDay() !== 0) {
     throw new FranchiseeInvoiceRunError("weekEnd must be a Sunday", 400);
   }
-  if (!(["royalty", "adFund", "both"] as string[]).includes(input.fund)) {
+  if (!(["royalty", "adFund", "both"] as string[]).includes(fund)) {
     throw new FranchiseeInvoiceRunError(
       "fund must be royalty, adFund, or both",
       400,
     );
   }
+}
 
-  const invoiceIds =
-    input.invoiceIds === undefined ? null : [...new Set(input.invoiceIds)];
-  if (invoiceIds?.some((id) => !Number.isSafeInteger(id) || id <= 0) ?? false) {
-    throw new FranchiseeInvoiceRunError(
-      "invoiceIds must contain positive integers",
-      400,
-    );
-  }
-
-  const periodStart = addDays(input.weekEnd, -6);
-  const [settings, fiscalLabel, invoices] = await Promise.all([
-    loadBaseSettings(),
-    fiscalWeekLabel(input.weekEnd),
-    loadExportInvoices(periodStart, input.weekEnd, invoiceIds),
-  ]);
-
+function renderAccountingInvoiceCsv(input: {
+  weekEnd: string;
+  fund: AccountingExportFund;
+  settings: ExportSettingsRow;
+  fiscalLabel: string;
+  invoices: ExportInvoiceRow[];
+  filenamePrefix?: string;
+  testOnly?: boolean;
+}): AccountingCsvResult {
   const headers = [
     "customer",
     "memo",
@@ -455,7 +468,7 @@ export async function buildAccountingInvoiceCsv(input: {
   const feeKinds: Array<"royalty" | "adFund"> =
     input.fund === "both" ? ["royalty", "adFund"] : [input.fund];
 
-  for (const invoice of invoices) {
+  for (const invoice of input.invoices) {
     const customer =
       invoice.customer_name ??
       defaultCustomerName(invoice.store_key, invoice.store_name);
@@ -463,11 +476,17 @@ export async function buildAccountingInvoiceCsv(input: {
       customer,
       storeKey: invoice.store_key,
       storeName: invoice.store_name,
-      period: fiscalLabel,
+      period: input.fiscalLabel,
       weekEnd: usDate(input.weekEnd),
       invoiceNumber: invoice.invoice_number,
     };
-    const tranId = renderTemplate(settings.tran_id_template, templateValues);
+    const renderedTranId = renderTemplate(
+      input.settings.tran_id_template,
+      templateValues,
+    );
+    const tranId = input.testOnly
+      ? `TEST-ONLY-${renderedTranId}`
+      : renderedTranId;
 
     for (const feeKind of feeKinds) {
       const royalty = feeKind === "royalty";
@@ -477,12 +496,12 @@ export async function buildAccountingInvoiceCsv(input: {
       const fundLabel = royalty ? "Royalty Fund" : "Advertising Fund";
       outputRows.push([
         customer,
-        `${customer},${fundLabel} (${fiscalLabel})`,
+        `${input.testOnly ? "TEST ONLY - DO NOT IMPORT - " : ""}${customer},${fundLabel} (${input.fiscalLabel})`,
         usDate(invoice.issue_date),
         tranId,
-        settings.account,
+        input.testOnly ? "TEST ONLY - DO NOT IMPORT" : input.settings.account,
         royalty ? "Royalty" : "Advertising Fund",
-        settings.subsidiary,
+        input.settings.subsidiary,
         moneyText(amount),
         BILL_COUNTRY,
       ]);
@@ -501,10 +520,98 @@ export async function buildAccountingInvoiceCsv(input: {
 
   return {
     csv: `${csv}\r\n`,
-    filename: `RT_${fundName}_${fiscalLabel}_${input.weekEnd}.csv`,
+    filename: `${input.filenamePrefix ?? ""}RT_${fundName}_${input.fiscalLabel}_${input.weekEnd}.csv`,
     rowCount: outputRows.length,
-    periodStart,
+    periodStart: addDays(input.weekEnd, -6),
     periodEnd: input.weekEnd,
-    fiscalLabel,
+    fiscalLabel: input.fiscalLabel,
   };
+}
+
+export async function buildAccountingInvoiceCsv(input: {
+  weekEnd: string;
+  fund: AccountingExportFund;
+  /** Restricts automated exports to invoices from one run; omitted for the page export. */
+  invoiceIds?: number[];
+}): Promise<AccountingCsvResult> {
+  validateExportRequest(input.weekEnd, input.fund);
+
+  const invoiceIds =
+    input.invoiceIds === undefined ? null : [...new Set(input.invoiceIds)];
+  if (invoiceIds?.some((id) => !Number.isSafeInteger(id) || id <= 0) ?? false) {
+    throw new FranchiseeInvoiceRunError(
+      "invoiceIds must contain positive integers",
+      400,
+    );
+  }
+
+  const periodStart = addDays(input.weekEnd, -6);
+  const [settings, fiscalLabel, invoices] = await Promise.all([
+    loadBaseSettings(),
+    fiscalWeekLabel(input.weekEnd),
+    loadExportInvoices(periodStart, input.weekEnd, invoiceIds),
+  ]);
+
+  return renderAccountingInvoiceCsv({
+    weekEnd: input.weekEnd,
+    fund: input.fund,
+    settings,
+    fiscalLabel,
+    invoices,
+  });
+}
+
+export async function buildAccountingInvoicePreviewCsv(input: {
+  weekEnd: string;
+  fund: AccountingExportFund;
+  invoices: AccountingInvoicePreviewDraft[];
+  /** Uses the caller's read snapshot when provided. */
+  db?: Queryable;
+}): Promise<AccountingCsvResult> {
+  validateExportRequest(input.weekEnd, input.fund);
+  if (
+    input.invoices.some(
+      (invoice) =>
+        !Number.isSafeInteger(invoice.storeId) || invoice.storeId <= 0,
+    )
+  ) {
+    throw new FranchiseeInvoiceRunError(
+      "preview invoice storeId must be a positive integer",
+      400,
+    );
+  }
+
+  const [settings, fiscalLabel, customers] = await Promise.all([
+    loadBaseSettings(input.db),
+    fiscalWeekLabel(input.weekEnd, input.db),
+    loadCustomerRows(input.db),
+  ]);
+  const customersByStoreId = new Map(
+    customers.map((customer) => [Number(customer.store_id), customer]),
+  );
+  const invoices: ExportInvoiceRow[] = input.invoices.flatMap((invoice) => {
+    const customer = customersByStoreId.get(invoice.storeId);
+    if (customer?.include_in_export === false) return [];
+    return [
+      {
+        invoice_number: invoice.invoiceNumber,
+        issue_date: invoice.issueDate,
+        store_key: invoice.storeKey,
+        store_name: invoice.storeName,
+        customer_name: customer?.customer_name ?? null,
+        royalty_amount: invoice.royaltyAmount,
+        ad_fund_amount: invoice.adFundAmount,
+      },
+    ];
+  });
+
+  return renderAccountingInvoiceCsv({
+    weekEnd: input.weekEnd,
+    fund: input.fund,
+    settings,
+    fiscalLabel,
+    invoices,
+    filenamePrefix: "TEST_ONLY_",
+    testOnly: true,
+  });
 }

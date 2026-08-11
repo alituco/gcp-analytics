@@ -29,13 +29,16 @@ import {
   generateStoreInvoiceRun,
   getInvoiceAdmin,
   saveInvoiceRunSettings,
+  sendInvoiceTestRun,
 } from "../api/franchiseeInvoicesApi";
 import type {
   FranchiseeInvoiceRunSettings,
   GenerateInvoiceRunResponse,
   InvoiceAdminResponse,
   InvoiceAdminStoreSummary,
+  SendInvoiceTestRunResponse,
 } from "../api/types";
+import InvoiceTestRunModal from "./InvoiceTestRunModal";
 
 const USD = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -330,6 +333,8 @@ export default function FranchiseeInvoicesAdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [testRunModalOpen, setTestRunModalOpen] = useState(false);
+  const [testEmailSending, setTestEmailSending] = useState(false);
   const [sendingStoreId, setSendingStoreId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -447,6 +452,41 @@ export default function FranchiseeInvoicesAdminDashboard() {
       }
     },
     [asOf, loadAdmin],
+  );
+
+  const openTestRunModal = useCallback(() => {
+    setError(null);
+    setMessage(null);
+    setTestRunModalOpen(true);
+  }, []);
+
+  const handleTestRunCompleted = useCallback(
+    (result: SendInvoiceTestRunResponse) => {
+      const summary = result.summaryEmailSent
+        ? "and the master summary"
+        : "but the master summary was not sent";
+      const detail = `Test audit #${result.testRunId} sent ${result.counts.invoiceEmailsSent} invoice email${
+        result.counts.invoiceEmailsSent === 1 ? "" : "s"
+      } ${summary} to ${result.recipientEmail}.`;
+      const hasWarnings =
+        result.counts.invoiceEmailsPrepared !==
+          result.counts.invoiceEmailsSent ||
+        result.counts.missingData > 0 ||
+        result.counts.missingEmail > 0 ||
+        result.counts.missingRateWarnings > 0 ||
+        result.counts.failed > 0 ||
+        !result.summaryEmailSent ||
+        result.accountingExports.royalty.status !== "attached" ||
+        result.accountingExports.adFund.status !== "attached";
+      if (hasWarnings) {
+        setError(`${detail} The test completed with items to review.`);
+        setMessage(null);
+      } else {
+        setMessage(detail);
+        setError(null);
+      }
+    },
+    [],
   );
 
   useEffect(() => {
@@ -705,7 +745,7 @@ export default function FranchiseeInvoicesAdminDashboard() {
                       variant="primary"
                       size="sm"
                       onClick={() => void saveSettings()}
-                      disabled={savingSettings}
+                      disabled={savingSettings || testEmailSending}
                     >
                       {savingSettings ? (
                         <Spinner animation="border" size="sm" />
@@ -728,10 +768,11 @@ export default function FranchiseeInvoicesAdminDashboard() {
               <div>
                 <Card.Title className="mb-0">Manual Run</Card.Title>
                 <div className="text-muted fs-12">
-                  Uses the week before the selected as-of date.
+                  Live runs use the selected date. Test runs always use the
+                  current previous completed week in Los Angeles time.
                 </div>
               </div>
-              <div className="d-flex align-items-end gap-2">
+              <div className="d-flex align-items-end flex-wrap gap-2">
                 <div>
                   <Form.Label className="mb-1">As of</Form.Label>
                   <Form.Control
@@ -739,13 +780,35 @@ export default function FranchiseeInvoicesAdminDashboard() {
                     size="sm"
                     value={asOf}
                     onChange={(e) => setAsOf(e.target.value)}
+                    disabled={generating || testEmailSending}
                   />
                 </div>
+                <Button
+                  variant="outline-info"
+                  size="sm"
+                  onClick={openTestRunModal}
+                  disabled={
+                    testEmailSending ||
+                    generating ||
+                    loading ||
+                    savingSettings ||
+                    sendingStoreId !== null
+                  }
+                  title="Tests the current previous completed week in Los Angeles time"
+                >
+                  <i className="ri-mail-send-line me-1" />
+                  Send Test Run
+                </Button>
                 <Button
                   variant="primary"
                   size="sm"
                   onClick={() => void runInvoices(false)}
-                  disabled={generating || loading}
+                  disabled={
+                    generating ||
+                    testEmailSending ||
+                    loading ||
+                    sendingStoreId !== null
+                  }
                 >
                   {generating ? (
                     <Spinner animation="border" size="sm" />
@@ -757,7 +820,12 @@ export default function FranchiseeInvoicesAdminDashboard() {
                   variant="outline-danger"
                   size="sm"
                   onClick={() => void runInvoices(true)}
-                  disabled={generating || loading}
+                  disabled={
+                    generating ||
+                    testEmailSending ||
+                    loading ||
+                    sendingStoreId !== null
+                  }
                 >
                   Override + Send
                 </Button>
@@ -957,6 +1025,7 @@ export default function FranchiseeInvoicesAdminDashboard() {
                             onClick={() => void sendStoreInvoice(store)}
                             disabled={
                               generating ||
+                              testEmailSending ||
                               loading ||
                               sendingStoreId === store.storeId
                             }
@@ -1002,6 +1071,22 @@ export default function FranchiseeInvoicesAdminDashboard() {
           </div>
         </Card.Body>
       </Card>
+
+      <InvoiceTestRunModal
+        show={testRunModalOpen}
+        expectedInvoiceCount={
+          admin
+            ? admin.stores.filter(
+                (store) =>
+                  store.storeIsActive && store.invoiceGenerationEnabled,
+              ).length
+            : null
+        }
+        onHide={() => setTestRunModalOpen(false)}
+        onSend={sendInvoiceTestRun}
+        onSendingChange={setTestEmailSending}
+        onCompleted={handleTestRunCompleted}
+      />
     </Fragment>
   );
 }

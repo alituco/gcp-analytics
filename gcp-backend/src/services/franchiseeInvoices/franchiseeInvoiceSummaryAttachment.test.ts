@@ -5,21 +5,23 @@ import { prepareInvoiceSummaryAccountingDelivery } from "./franchiseeInvoiceSumm
 
 test("builds an exact UTF-8 accounting CSV attachment", () => {
   const csv = 'customer,memo\r\n"Ormi Ploutou, LLC",Royalty – café\r\n';
-  const delivery = prepareInvoiceSummaryAccountingDelivery({
-    csv,
-    filename: "RT_Royalty_and_Advertising_Fund_FW32_2026-08-02.csv",
-    rowCount: 2,
-  });
+  const delivery = prepareInvoiceSummaryAccountingDelivery(
+    {
+      csv,
+      filename: "RT_Royalty_Fund_FW32_2026-08-02.csv",
+      rowCount: 2,
+    },
+    undefined,
+    "Royalty",
+  );
   const attachment = delivery.attachment;
 
   assert.equal(delivery.status, "attached");
   assert.ok(attachment);
-  assert.equal(
-    attachment.filename,
-    "RT_Royalty_and_Advertising_Fund_FW32_2026-08-02.csv",
-  );
+  assert.equal(attachment.filename, "RT_Royalty_Fund_FW32_2026-08-02.csv");
   assert.equal(attachment.contentType, "text/csv; charset=utf-8");
   assert.equal(attachment.content.toString("utf8"), csv);
+  assert.match(delivery.note, /Attached Royalty CSV/);
 });
 
 test("rejects an attachment without a filename", () => {

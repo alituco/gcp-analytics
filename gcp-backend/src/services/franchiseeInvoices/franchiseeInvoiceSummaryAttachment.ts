@@ -30,13 +30,15 @@ function buildAttachment(
 export function prepareInvoiceSummaryAccountingDelivery(
   input: InvoiceSummaryAccountingCsv | null,
   error?: string,
+  label = "Accounting",
 ): InvoiceSummaryAccountingDelivery {
+  const csvLabel = `${String(label).trim() || "Accounting"} CSV`;
   if (!input) {
     const detail = String(error ?? "accounting export failed").trim();
     return {
       status: "failed",
       attachment: null,
-      note: "Accounting CSV was unavailable; the invoice summary was sent without it.",
+      note: `${csvLabel} was unavailable; the invoice summary was sent without it.`,
       error: detail || "accounting export failed",
     };
   }
@@ -49,12 +51,12 @@ export function prepareInvoiceSummaryAccountingDelivery(
     return {
       status: "empty",
       attachment: null,
-      note: "No accounting CSV was attached because the export contained no rows.",
+      note: `No ${csvLabel} was attached because the export contained no rows.`,
     };
   }
   return {
     status: "attached",
     attachment: buildAttachment(input),
-    note: `Attached accounting CSV: ${input.filename} (${input.rowCount} rows).`,
+    note: `Attached ${csvLabel}: ${input.filename} (${input.rowCount} rows).`,
   };
 }
