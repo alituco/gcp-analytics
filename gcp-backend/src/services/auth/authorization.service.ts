@@ -10,6 +10,7 @@ export type AuthCapability =
   | "analytics.read"
   | "data_validation.admin"
   | "dunn.lto.export"
+  | "dunn.plum.admin"
   | "rusty.plum.admin"
   | "store_profiles.edit";
 
@@ -48,6 +49,7 @@ type ScopedStoreIdsErr = {
 export type ScopedStoreIdsResult = ScopedStoreIdsOk | ScopedStoreIdsErr;
 
 const RUSTY_BRAND_KEY = "rusty_taco";
+const DUNN_BRAND_KEY = "dunn_brothers";
 
 function parseEnvLowerSet(
   value: string | undefined,
@@ -159,6 +161,9 @@ export async function buildRequestAuthContext(
   if (ADMIN_ROLES.has(role) && accessibleBrands.includes(RUSTY_BRAND_KEY)) {
     capabilitySet.add("data_validation.admin");
     capabilitySet.add("rusty.plum.admin");
+  }
+  if (ADMIN_ROLES.has(role) && accessibleBrands.includes(DUNN_BRAND_KEY)) {
+    capabilitySet.add("dunn.plum.admin");
   }
   if (ADMIN_ROLES.has(role) && accessibleBrands.length > 0) {
     capabilitySet.add("store_profiles.edit");

@@ -13,6 +13,7 @@ export type AnalyticsEntry = {
   requiredCapability?:
     | "analytics.read"
     | "data_validation.admin"
+    | "dunn.plum.admin"
     | "rusty.plum.admin"
     | "store_profiles.edit";
   requiredBrand?: string;
@@ -80,6 +81,16 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     category: "plum_admin",
     requiredCapability: "rusty.plum.admin",
     requiredBrand: "rusty_taco",
+  },
+  {
+    id: "dunn-daily-reports",
+    title: "Dunn Brothers Daily Reports",
+    description: "Configure and deliver Dunn sales and traffic reports",
+    href: "/app/analytics/dunn-daily-reports",
+    status: "ready",
+    category: "plum_admin",
+    requiredCapability: "dunn.plum.admin",
+    requiredBrand: "dunn_brothers",
   },
   {
     id: "rusty-plum-labor-report",

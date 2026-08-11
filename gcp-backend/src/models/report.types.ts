@@ -29,7 +29,7 @@ export interface StoreFlashRow {
 
 /** One row in Section 1 (summary: Corporate / Franchise / Total) */
 export interface SummaryFlashRow {
-  label: "Corporate" | "Franchise" | "Total";
+  label: string;
   days: (DaySales | null)[];
   wtd: DaySales;
   ptd: DaySales;

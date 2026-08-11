@@ -5,12 +5,14 @@ import { startPlumIngestionScheduler } from "./services/rusty/plumIngestionSched
 import { startFranchiseeInvoiceScheduler } from "./services/franchiseeInvoices/franchiseeInvoiceRun.service";
 import { startCogsSalesSyncScheduler } from "./services/cogs/cogsSalesSyncScheduler.service";
 import { getMomosRatingsMap } from "./services/momos/momos.service";
+import { startDunnDailyReportScheduler } from "./services/dunn/dunnDailyReportScheduler.service";
 
 const app = createApp();
 
 app.listen(env.PORT, () => {
   console.log(`Backend listening on http://localhost:${env.PORT}`);
   startRustyPlumScheduler();
+  startDunnDailyReportScheduler();
   startPlumIngestionScheduler();
   startFranchiseeInvoiceScheduler();
   startCogsSalesSyncScheduler();

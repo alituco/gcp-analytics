@@ -5,6 +5,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import Link from "next/link";
 import {
   Alert,
   Badge,
@@ -13,10 +14,8 @@ import {
   Card,
   Form,
   Modal,
-  OverlayTrigger,
   Spinner,
   Table,
-  Tooltip,
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
@@ -699,20 +698,15 @@ export default function RustyPlumDailySalesDashboard() {
             <Button variant="primary" disabled>
               Rusty
             </Button>
-            <OverlayTrigger
-              placement="top"
-              overlay={<Tooltip id="dunn-tooltip">In Development</Tooltip>}
+            <Link
+              href="/app/analytics/dunn-daily-reports"
+              passHref
+              legacyBehavior
             >
-              <span className="d-inline-block">
-                <Button
-                  variant="outline-secondary"
-                  disabled
-                  style={{ pointerEvents: "none" }}
-                >
-                  Dunn
-                </Button>
-              </span>
-            </OverlayTrigger>
+              <Button as="a" variant="outline-secondary">
+                Dunn
+              </Button>
+            </Link>
           </ButtonGroup>
         </Card.Header>
       </Card>

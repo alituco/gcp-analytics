@@ -20,6 +20,8 @@ export type DailyFlashPdfValueFormat = "currency" | "integer";
 export type DailyFlashPdfOptions = {
   title?: string;
   valueFormat?: DailyFlashPdfValueFormat;
+  systemSummaryMode?: "full" | "total-only";
+  hideEmptyStoreSections?: boolean;
 };
 
 // ── layout constants ────────────────────────────────────────────────────────
@@ -96,6 +98,7 @@ function drawReport(
   let y = MARGIN;
   const title = options.title ?? "Rusty Taco Daily Sales Report";
   const valueFormat = options.valueFormat ?? "currency";
+  const summaryGap = options.systemSummaryMode === "total-only" ? 6 : 8;
   const obligationRows = data.obligationRows ?? [];
   const hasObligationRows = obligationRows.length > 0;
   const obligationReserve = hasObligationRows
@@ -137,12 +140,16 @@ function drawReport(
     y = drawSummaryRow(doc, row.label, row, y, valueFormat, bg, bold);
   }
 
-  y += 8;
+  y += summaryGap;
 
   // ── Section 1b: System Summary ──────────────────────────────────────────
   y = drawSectionLabel(doc, "SYSTEM SUMMARY", y);
   y = drawSummaryHeader(doc, data.dayHeaders, y);
-  for (const row of data.summary) {
+  const systemSummaryRows =
+    options.systemSummaryMode === "total-only"
+      ? data.summary.filter((row) => row.label === "Total")
+      : data.summary;
+  for (const row of systemSummaryRows) {
     const bg =
       row.label === "Corporate"
         ? CORP_BG
@@ -153,13 +160,14 @@ function drawReport(
     y = drawSummaryRow(doc, row.label, row, y, valueFormat, bg, bold);
   }
 
-  y += 8;
+  y += summaryGap;
 
   // ── Section 2: Store Detail (split non-comp vs comp) ───────────────────
   const nonCompStores = data.stores.filter((s) => !s.comp);
   const compStores = data.stores.filter((s) => s.comp);
 
   const drawStoreTable = (title: string, rows: StoreFlashRow[]) => {
+    if (rows.length === 0 && options.hideEmptyStoreSections) return;
     y = drawSectionLabel(doc, title, y);
     y = drawStoreHeader(doc, data.dayHeaders, y);
 
@@ -191,8 +199,10 @@ function drawReport(
   };
 
   drawStoreTable("STORE DETAIL - COMP STORES", compStores);
-  y += 8;
-  drawStoreTable("STORE DETAIL - NON-COMP", nonCompStores);
+  if (nonCompStores.length > 0 || !options.hideEmptyStoreSections) {
+    y += 8;
+    drawStoreTable("STORE DETAIL - NON-COMP", nonCompStores);
+  }
 
   if (hasObligationRows) {
     y += 8;
