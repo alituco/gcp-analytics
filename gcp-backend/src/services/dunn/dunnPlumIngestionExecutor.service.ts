@@ -9,7 +9,10 @@ import {
   updatePlumIngestionRunProgress,
   upsertPlumDailyStoreSales,
 } from "../../repositories/plumIngestion.repo";
-import { runDunnPlumDailySalesReport } from "../plum/rustyPlumProxy.service";
+import {
+  formatPlumError,
+  runDunnPlumDailySalesReport,
+} from "../plum/rustyPlumProxy.service";
 import { sendPlumFailureAlert } from "../rusty/rustyOpsAlert.service";
 import { refreshDunnDailyStoreSales } from "./dunnDailyStoreSalesRefresh.service";
 
@@ -131,7 +134,10 @@ export async function executeDunnPlumIngestion(
     const payload = await runDunnPlumDailySalesReport(
       targetBusiDate,
       expectedStoreNumbers,
-      { lookbackDays: windowDates.length },
+      {
+        lookbackDays: windowDates.length,
+        queuePriority: options.dryRun ? "dry_run" : "production",
+      },
     );
     const scrapedAt = new Date();
     const allowedDates = new Set(windowDates);
@@ -288,7 +294,7 @@ export async function executeDunnPlumIngestion(
       `[dunn-plum-ingestion] run=${runId} completed rows=${counts.rowsUpserted} dry_run=${options.dryRun === true}`,
     );
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = formatPlumError(error);
     const failedRows = [...failures.values()];
     counts.rowsFailed = Math.max(failedRows.length, counts.rowsFailed);
     await markPlumIngestionRunFailed(runId, detail, counts, {
