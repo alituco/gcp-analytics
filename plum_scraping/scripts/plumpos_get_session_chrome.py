@@ -250,6 +250,40 @@ def is_login_url(url: str) -> bool:
     return "#/login" in u or "/hwsso/#/login" in u or u.endswith("/login")
 
 
+def detect_sso_auth_failure(driver: webdriver.Chrome) -> Optional[str]:
+    if not is_login_url(driver.current_url or ""):
+        return None
+    try:
+        page_text = str(
+            driver.execute_script(
+                "return String(document.body?.innerText || '').toLowerCase();"
+            )
+            or ""
+        )
+    except Exception:
+        return None
+
+    failure_markers = (
+        ("temporarily locked", "the Plum SSO account is temporarily locked"),
+        ("invalid credentials", "Plum SSO rejected the configured credentials"),
+        (
+            "invalid username or password",
+            "Plum SSO rejected the configured credentials",
+        ),
+        (
+            "invalid user name or password",
+            "Plum SSO rejected the configured credentials",
+        ),
+        ("incorrect password", "Plum SSO rejected the configured credentials"),
+        ("password does not match", "Plum SSO rejected the configured credentials"),
+        ("login failed", "Plum SSO rejected the configured credentials"),
+    )
+    for marker, message in failure_markers:
+        if marker in page_text:
+            return message
+    return None
+
+
 def start_driver(
     headful: bool,
     window_width: int,
@@ -2043,11 +2077,18 @@ def main() -> None:
         last_signature: Optional[Tuple[str, bool, bool]] = None
         refresh_count = 0
         next_login_submit_at = 0.0
+        login_submit_attempted = False
         wrong_org_resets = 0
 
         for _ in range(180):
             switch_to_latest_window(drv)
             pre_cur = (drv.current_url or "").strip()
+            login_failure = detect_sso_auth_failure(drv)
+            if login_failure:
+                raise SystemExit(
+                    f"SSO authentication failed: {login_failure}. "
+                    "Unlock the account or update PLUM_ALTAMETRICS_PASSWORD before retrying."
+                )
             if is_wrong_org_app_context(pre_cur, target_org):
                 wrong_org_resets += 1
                 wrong_host = extract_host_from_url(pre_cur) or "unknown"
@@ -2116,11 +2157,21 @@ def main() -> None:
                         f"Could not leave wrong Plum organization context for {target_org}."
                     )
                 continue
-            if is_login_url(mid_cur) and time.time() >= next_login_submit_at:
-                maybe_submit_sso_login(drv, timeout=0.6)
+            if (
+                is_login_url(mid_cur)
+                and not login_submit_attempted
+                and time.time() >= next_login_submit_at
+            ):
+                login_submit_attempted = maybe_submit_sso_login(drv, timeout=0.6)
                 next_login_submit_at = time.time() + 3.0
                 switch_to_latest_window(drv)
                 mid_cur = (drv.current_url or "").strip()
+                login_failure = detect_sso_auth_failure(drv)
+                if login_failure:
+                    raise SystemExit(
+                        f"SSO authentication failed: {login_failure}. "
+                        "Unlock the account or update PLUM_ALTAMETRICS_PASSWORD before retrying."
+                    )
             if is_on_org_chooser_page(drv):
                 if org_selection_done:
                     print("[•] org chooser appeared; resuming org selection")
@@ -2229,6 +2280,12 @@ def main() -> None:
         switch_to_latest_window(drv)
         final_url = (drv.current_url or "").strip()
         if is_login_url(final_url):
+            login_failure = detect_sso_auth_failure(drv)
+            if login_failure:
+                raise SystemExit(
+                    f"SSO authentication failed: {login_failure}. "
+                    "Unlock the account or update PLUM_ALTAMETRICS_PASSWORD before retrying."
+                )
             print(f"[!] still on login page after flow: {final_url}")
             raise SystemExit(
                 "Session is not authenticated. Sign in with this Chrome profile, then rerun helper."
