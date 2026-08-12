@@ -318,15 +318,19 @@ function buildReport(
 
   const aggregate = (
     predicate: (store: DunnDailyReportStore) => boolean,
-    population: DunnDailyReportStore[] = stores,
+    currentPopulation: DunnDailyReportStore[] = stores,
+    priorPopulation: DunnDailyReportStore[] = currentPopulation,
   ): Omit<SummaryFlashRow, "label"> => {
-    const selected = population.filter(predicate);
+    const selectedCurrent = currentPopulation.filter(predicate);
+    const selectedPrior = priorPopulation.filter(predicate);
     const days = dates.map((date) => {
       if (date > asOf) return null;
       let current = 0;
       let prior = 0;
-      for (const store of selected) {
+      for (const store of selectedCurrent) {
         current += valueFor(values, store.storeIdNum, date);
+      }
+      for (const store of selectedPrior) {
         prior += valueFor(values, store.storeIdNum, shiftWeeks(date, -52));
       }
       return {
@@ -343,8 +347,10 @@ function buildReport(
     ): DaySales => {
       let current = 0;
       let prior = 0;
-      for (const store of selected) {
+      for (const store of selectedCurrent) {
         current += sumRange(values, store.storeIdNum, currentStart, currentEnd);
+      }
+      for (const store of selectedPrior) {
         prior += sumRange(values, store.storeIdNum, priorStart, priorEnd);
       }
       return {
@@ -357,8 +363,10 @@ function buildReport(
     let wtdPrior = 0;
     for (const date of dates) {
       if (date > asOf) break;
-      for (const store of selected) {
+      for (const store of selectedCurrent) {
         wtdCurrent += valueFor(values, store.storeIdNum, date);
+      }
+      for (const store of selectedPrior) {
         wtdPrior += valueFor(values, store.storeIdNum, shiftWeeks(date, -52));
       }
     }
@@ -441,16 +449,21 @@ function buildReport(
 
   const compSummaryRows: SummaryFlashRow[] = [
     ...GROUP_ORDER.map((group) => ({
-      label: GROUP_LABELS[group],
+      label: group === "corporate" ? "Company" : GROUP_LABELS[group],
       ...aggregate(
         (store) => store.reportGroup === group && store.comp === true,
       ),
     })),
-    {
-      label: "Total",
-      ...aggregate((store) => store.comp === true),
-    },
   ];
+  const metricLabel = metric === "traffic" ? "Traffic" : "Sales";
+  const compTotal = aggregate((store) => store.comp === true);
+  // System totals retain sales from stores that operated during either period,
+  // even when those stores are no longer shown in the current detail rows.
+  const systemTotal = aggregate(
+    () => true,
+    context.systemStores,
+    context.systemStores,
+  );
 
   return {
     weekLabel: `Week of ${formatDate(context.monday)}`,
@@ -462,8 +475,12 @@ function buildReport(
     dayDates: dates.map(formatDate),
     summary: [
       {
-        label: "Total",
-        ...aggregate(() => true, context.systemStores),
+        label: `System ${metricLabel}`,
+        ...systemTotal,
+      },
+      {
+        label: `Comp ${metricLabel}`,
+        ...compTotal,
       },
     ],
     compSummary: compSummaryRows,
@@ -471,6 +488,10 @@ function buildReport(
     corporateStoreId: 6,
   };
 }
+
+export const dunnDailyFlashTestUtils = {
+  buildReport,
+};
 
 export async function buildDunnDailyReportPair(
   asOf: string,

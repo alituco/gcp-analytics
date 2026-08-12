@@ -211,54 +211,38 @@ export async function executeDunnPlumIngestion(
       );
     }
 
-    if (options.dryRun) {
-      for (const row of rows) {
+    // Match Rusty's dry-run semantics: it is a short-window ingestion that
+    // persists report data, while queue priority controls when it is scraped.
+    for (let index = 0; index < rows.length; index += BATCH_SIZE) {
+      const batch = rows.slice(index, index + BATCH_SIZE);
+      const saved = await upsertPlumDailyStoreSales(batch);
+      const inputByKey = new Map(
+        batch.map((row) => [`${row.storeId}|${row.businessDate}`, row]),
+      );
+      for (const row of saved) {
+        const input = inputByKey.get(`${row.store_id}|${row.business_date}`);
         upsertedRows.push({
-          storeId: row.storeId,
-          storeKey: row.storeKey,
-          businessDate: row.businessDate,
-          transCount: row.transCount,
-          netSales: row.netSales,
-          grossSales: row.grossSales,
+          storeId: row.store_id,
+          storeKey: input?.storeKey ?? String(row.store_id),
+          businessDate: row.business_date,
+          transCount: row.trans_count,
+          netSales: row.net_sales,
+          grossSales: row.gross_sales,
           tax: row.tax,
-          noData: row.noData,
+          noData: row.no_data,
           source: row.source,
         });
       }
-      counts.rowsUpserted = rows.length;
+      counts.rowsUpserted += saved.length;
       await updatePlumIngestionRunProgress(runId, counts);
-    } else {
-      for (let index = 0; index < rows.length; index += BATCH_SIZE) {
-        const batch = rows.slice(index, index + BATCH_SIZE);
-        const saved = await upsertPlumDailyStoreSales(batch);
-        const inputByKey = new Map(
-          batch.map((row) => [`${row.storeId}|${row.businessDate}`, row]),
-        );
-        for (const row of saved) {
-          const input = inputByKey.get(`${row.store_id}|${row.business_date}`);
-          upsertedRows.push({
-            storeId: row.store_id,
-            storeKey: input?.storeKey ?? String(row.store_id),
-            businessDate: row.business_date,
-            transCount: row.trans_count,
-            netSales: row.net_sales,
-            grossSales: row.gross_sales,
-            tax: row.tax,
-            noData: row.no_data,
-            source: row.source,
-          });
-        }
-        counts.rowsUpserted += saved.length;
-        await updatePlumIngestionRunProgress(runId, counts);
-      }
-
-      await refreshDunnDailyStoreSales(windowStart, targetBusiDate);
     }
+
+    await refreshDunnDailyStoreSales(windowStart, targetBusiDate);
 
     const failedRows = [...failures.values()];
 
     if (counts.rowsFailed > 0) {
-      const summary = `${counts.rowsFailed} Dunn store-day(s) were missing; valid rows ${options.dryRun ? "were usable" : "were saved"}`;
+      const summary = `${counts.rowsFailed} Dunn store-day(s) were missing; valid rows were saved`;
       await markPlumIngestionRunPartial(runId, counts, summary, {
         failedRows,
         upsertedRows,

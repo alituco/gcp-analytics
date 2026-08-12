@@ -162,14 +162,20 @@ async function dispatch(input: {
     const [salesPdf, trafficPdf] = await Promise.all([
       generateDailyFlashPdf(reports.sales, {
         title: "Dunn Brothers Daily Sales Report",
-        systemSummaryMode: "total-only",
+        systemSummaryMode: "full",
         hideEmptyStoreSections: true,
+        storeGroupMode: "label",
+        singlePage: true,
+        hierarchyMode: "dunn-reference",
       }),
       generateDailyFlashPdf(reports.traffic, {
         title: "Dunn Brothers Daily Traffic Report",
         valueFormat: "integer",
-        systemSummaryMode: "total-only",
+        systemSummaryMode: "full",
         hideEmptyStoreSections: true,
+        storeGroupMode: "label",
+        singlePage: true,
+        hierarchyMode: "dunn-reference",
       }),
     ]);
     const filenames = [

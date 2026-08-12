@@ -5,12 +5,10 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import Link from "next/link";
 import {
   Alert,
   Badge,
   Button,
-  ButtonGroup,
   Card,
   Form,
   Modal,
@@ -19,6 +17,8 @@ import {
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
+import RecentReportSends from "@/src/features/dailyReports/components/RecentReportSends";
+import ReportStoreChecklist from "@/src/features/dailyReports/components/ReportStoreChecklist";
 import { fetchStores, type Store } from "@/src/lib/api/stores";
 
 import {
@@ -45,21 +45,15 @@ function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
-function formatTimestamp(value: string | null): string {
-  if (!value) return "-";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  return d.toLocaleString();
-}
+type RustyPlumDailySalesDashboardProps = {
+  embedded?: boolean;
+};
 
-function runStatusVariant(
-  status: string,
-): "success" | "warning" | "danger" | "secondary" {
-  if (status === "succeeded") return "success";
-  if (status === "running" || status === "queued") return "warning";
-  if (status === "failed") return "danger";
-  return "secondary";
-}
+type RustyReportStore = {
+  idNum: number;
+  label: string;
+  comp: boolean;
+};
 
 function defaultSettings(): RustyPlumSettingsPutBody {
   return {
@@ -173,7 +167,9 @@ function toIngestionSettingsBody(
   };
 }
 
-export default function RustyPlumDailySalesDashboard() {
+export default function RustyPlumDailySalesDashboard({
+  embedded = false,
+}: RustyPlumDailySalesDashboardProps) {
   const {
     loading,
     trafficPdfLoading,
@@ -193,13 +189,8 @@ export default function RustyPlumDailySalesDashboard() {
     setError,
   } = useRustyPlumDailySales();
 
-  const [stores, setStores] = useState<
-    Array<{ idNum: number; label: string; comp: boolean }>
-  >([]);
+  const [stores, setStores] = useState<RustyReportStore[]>([]);
   const [storeCompDraftById, setStoreCompDraftById] = useState<
-    Record<number, boolean>
-  >({});
-  const [storeCompInitialById, setStoreCompInitialById] = useState<
     Record<number, boolean>
   >({});
   const [settings, setSettings] =
@@ -222,33 +213,17 @@ export default function RustyPlumDailySalesDashboard() {
   const [alertRecipientInput, setAlertRecipientInput] = useState("");
   const [dryRunTimeInput, setDryRunTimeInput] = useState("17:00");
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [managementOpen, setManagementOpen] = useState(false);
 
   const allStoreIds = useMemo(() => stores.map((s) => s.idNum), [stores]);
   const selectedStoreSet = useMemo(
     () => new Set(settings.selectedStoreIds),
     [settings.selectedStoreIds],
   );
-  const allStoresSelected = useMemo(
-    () =>
-      stores.length > 0 &&
-      stores.every((store) => selectedStoreSet.has(store.idNum)),
-    [selectedStoreSet, stores],
-  );
-
   const effectiveStoreIds = useMemo(() => {
     const selectedSet = new Set(settings.selectedStoreIds);
     return allStoreIds.filter((id) => selectedSet.has(id));
   }, [allStoreIds, settings.selectedStoreIds]);
-
-  const hasStoreCompChanges = useMemo(
-    () =>
-      stores.some(
-        (store) =>
-          (storeCompDraftById[store.idNum] ?? store.comp) !==
-          (storeCompInitialById[store.idNum] ?? store.comp),
-      ),
-    [storeCompDraftById, storeCompInitialById, stores],
-  );
 
   useEffect(() => {
     let cancelled = false;
@@ -267,10 +242,7 @@ export default function RustyPlumDailySalesDashboard() {
               comp: s.comp !== false,
             };
           })
-          .filter(
-            (x): x is { idNum: number; label: string; comp: boolean } =>
-              x !== null,
-          )
+          .filter((x): x is RustyReportStore => x !== null)
           .sort((a, b) => a.idNum - b.idNum);
         setStores(parsed);
         const compMap: Record<number, boolean> = {};
@@ -278,7 +250,6 @@ export default function RustyPlumDailySalesDashboard() {
           compMap[store.idNum] = store.comp;
         }
         setStoreCompDraftById(compMap);
-        setStoreCompInitialById(compMap);
       } catch (err) {
         if (cancelled) return;
         const detail = err instanceof Error ? err.message : "unknown error";
@@ -383,14 +354,6 @@ export default function RustyPlumDailySalesDashboard() {
       }
       return next;
     });
-    setStoreCompInitialById((prev) => {
-      const next: Record<number, boolean> = {};
-      for (const store of stores) {
-        if (!allowed.has(store.idNum)) continue;
-        next[store.idNum] = prev[store.idNum] ?? store.comp;
-      }
-      return next;
-    });
   }, [stores, allStoreIds]);
 
   const toggleStore = useCallback((storeId: number) => {
@@ -408,15 +371,22 @@ export default function RustyPlumDailySalesDashboard() {
     });
   }, []);
 
-  const toggleSelectAllStores = useCallback(() => {
-    setSettings((prev) => ({
-      ...prev,
-      selectedStoreIds:
-        prev.selectedStoreIds.length === allStoreIds.length
-          ? []
-          : [...allStoreIds],
-    }));
-  }, [allStoreIds]);
+  const setStoreSelection = useCallback(
+    (storeIds: number[], selected: boolean) => {
+      setSettings((prev) => {
+        const next = new Set(prev.selectedStoreIds);
+        for (const storeId of storeIds) {
+          if (selected) next.add(storeId);
+          else next.delete(storeId);
+        }
+        return {
+          ...prev,
+          selectedStoreIds: [...next].sort((a, b) => a - b),
+        };
+      });
+    },
+    [],
+  );
 
   const toggleStoreComp = useCallback((storeId: number) => {
     setStoreCompDraftById((prev) => ({
@@ -425,42 +395,61 @@ export default function RustyPlumDailySalesDashboard() {
     }));
   }, []);
 
-  const saveStoreComp = useCallback(async () => {
+  const saveStoreChecklist = useCallback(async () => {
     if (stores.length === 0) return;
+    if (settings.selectedStoreIds.length === 0) {
+      setStoreCompMessage("Select at least one store.");
+      return;
+    }
 
     try {
       setStoreCompSaving(true);
       setStoreCompMessage(null);
-      const payload = await putRustyPlumStoreComp({
-        stores: stores.map((store) => ({
-          storeIdNum: store.idNum,
-          comp: storeCompDraftById[store.idNum] ?? store.comp,
-        })),
-      });
+      setSettingsMessage(null);
+      const [reportPayload, compPayload] = await Promise.all([
+        putRustyPlumSettings({
+          ...settings,
+          storeMode: "include",
+        }),
+        putRustyPlumStoreComp({
+          stores: stores.map((store) => ({
+            storeIdNum: store.idNum,
+            comp: storeCompDraftById[store.idNum] ?? store.comp,
+          })),
+        }),
+      ]);
 
       const nextMap: Record<number, boolean> = {};
       for (const store of stores) {
         nextMap[store.idNum] = storeCompDraftById[store.idNum] ?? store.comp;
       }
 
+      setSettings(
+        toSettingsBody({
+          storeMode: "include",
+          selectedStoreIds: reportPayload.selectedStoreIds,
+          recipients: reportPayload.recipients,
+          schedule: reportPayload.schedule,
+          emailTemplate: reportPayload.emailTemplate,
+        }),
+      );
       setStores((prev) =>
         prev.map((store) => ({
           ...store,
           comp: nextMap[store.idNum] ?? store.comp,
         })),
       );
-      setStoreCompInitialById(nextMap);
       setStoreCompDraftById(nextMap);
       setStoreCompMessage(
-        `Comp flags saved (${payload.updatedCount} updated).`,
+        `Store checklist saved (${reportPayload.selectedStoreIds.length} included, ${compPayload.updatedCount} comp flags updated).`,
       );
     } catch (err) {
       const detail = err instanceof Error ? err.message : "unknown error";
-      setStoreCompMessage(`Failed to save comp flags: ${detail}`);
+      setStoreCompMessage(`Failed to save store checklist: ${detail}`);
     } finally {
       setStoreCompSaving(false);
     }
-  }, [storeCompDraftById, stores]);
+  }, [settings, storeCompDraftById, stores]);
 
   const addRecipient = useCallback(() => {
     const normalized = recipientInput.trim().toLowerCase();
@@ -678,475 +667,502 @@ export default function RustyPlumDailySalesDashboard() {
 
   return (
     <Fragment>
-      <Seo title="Rusty Plum Daily Sales Report" />
-
-      <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
-        <div>
-          <h1 className="page-title fw-semibold fs-20 mb-1">
-            Rusty Plum Daily Sales Report
-          </h1>
-          <div className="text-muted fs-13">
-            Configure stores/recipients and run Plum table or hybrid PDF output.
+      {!embedded ? (
+        <>
+          <Seo title="Rusty Taco Daily Reports" />
+          <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
+            <div>
+              <h1 className="page-title fw-semibold fs-20 mb-1">
+                Rusty Taco Daily Reports
+              </h1>
+            </div>
           </div>
-        </div>
-      </div>
+        </>
+      ) : null}
 
       <Card className="custom-card">
-        <Card.Header className="d-flex align-items-center justify-content-between">
-          <Card.Title className="mb-0">Brand</Card.Title>
-          <ButtonGroup>
-            <Button variant="primary" disabled>
-              Rusty
-            </Button>
-            <Link
-              href="/app/analytics/dunn-daily-reports"
-              passHref
-              legacyBehavior
-            >
-              <Button as="a" variant="outline-secondary">
-                Dunn
-              </Button>
-            </Link>
-          </ButtonGroup>
-        </Card.Header>
-      </Card>
-
-      <Card className="custom-card mt-3">
-        <Card.Header className="d-flex align-items-center justify-content-between">
-          <Card.Title className="mb-0">Last 10 Runs</Card.Title>
+        <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <Card.Title className="mb-0">Report Controls</Card.Title>
           <Button
             size="sm"
-            variant="outline-secondary"
-            onClick={() => void loadRuns(10)}
-            disabled={runsLoading}
+            variant={managementOpen ? "secondary" : "outline-secondary"}
+            onClick={() => setManagementOpen((current) => !current)}
+            aria-expanded={managementOpen}
           >
-            {runsLoading ? (
-              <>
-                <Spinner animation="border" size="sm" className="me-2" />
-                Refreshing...
-              </>
-            ) : (
-              "Refresh"
-            )}
+            <i className="ri-settings-3-line me-1" />
+            Settings &amp; history
           </Button>
         </Card.Header>
         <Card.Body>
-          <div className="table-responsive">
-            <Table bordered hover size="sm" className="mb-0">
-              <thead>
-                <tr>
-                  <th>Run ID</th>
-                  <th>Trigger</th>
-                  <th>As Of</th>
-                  <th>Status</th>
-                  <th>Requested By</th>
-                  <th>Created</th>
-                  <th>Started</th>
-                  <th>Finished</th>
-                  <th>Error</th>
-                </tr>
-              </thead>
-              <tbody>
-                {runs.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="text-center text-muted">
-                      {runsLoading ? "Loading runs..." : "No runs yet."}
-                    </td>
-                  </tr>
-                ) : (
-                  runs.map((run) => (
-                    <tr key={run.id}>
-                      <td>{run.id}</td>
-                      <td>{run.triggerType}</td>
-                      <td>{run.asOfDate}</td>
-                      <td>
-                        <Badge bg={runStatusVariant(run.status)}>
-                          {run.status}
-                        </Badge>
-                      </td>
-                      <td>{run.requestedByEmail ?? "-"}</td>
-                      <td>{formatTimestamp(run.createdAt)}</td>
-                      <td>{formatTimestamp(run.startedAt)}</td>
-                      <td>{formatTimestamp(run.finishedAt)}</td>
-                      <td>
-                        {run.errorText
-                          ? String(run.errorText).slice(0, 120)
-                          : "-"}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </Table>
+          <div className="d-flex align-items-end gap-3 flex-wrap">
+            <Form.Group controlId="busiDateInput">
+              <Form.Label className="mb-1">Report date</Form.Label>
+              <Form.Control
+                type="date"
+                value={busiDate}
+                onChange={(event) => setBusiDate(event.target.value)}
+                disabled={loading || trafficPdfLoading}
+              />
+            </Form.Group>
+
+            <Button
+              variant="outline-secondary"
+              disabled={
+                loading ||
+                trafficPdfLoading ||
+                pdfLoading ||
+                manualSendLoading ||
+                storesLoading ||
+                settingsLoading
+              }
+              onClick={runReportWithFilters}
+            >
+              {loading ? (
+                <Spinner animation="border" size="sm" className="me-2" />
+              ) : (
+                <i className="ri-table-line me-2" />
+              )}
+              Data Preview
+            </Button>
+
+            <Button
+              variant="success"
+              disabled={
+                loading ||
+                trafficPdfLoading ||
+                pdfLoading ||
+                manualSendLoading ||
+                storesLoading ||
+                settingsLoading
+              }
+              onClick={runPdfWithFilters}
+            >
+              {pdfLoading ? (
+                <Spinner animation="border" size="sm" className="me-2" />
+              ) : (
+                <i className="ri-file-download-line me-2" />
+              )}
+              Sales PDF
+            </Button>
+
+            <Button
+              variant="outline-info"
+              disabled={
+                loading ||
+                trafficPdfLoading ||
+                pdfLoading ||
+                manualSendLoading ||
+                storesLoading ||
+                settingsLoading
+              }
+              onClick={runTrafficPdfWithFilters}
+            >
+              {trafficPdfLoading ? (
+                <Spinner animation="border" size="sm" className="me-2" />
+              ) : (
+                <i className="ri-file-download-line me-2" />
+              )}
+              Traffic PDF
+            </Button>
+
+            <Button
+              variant="primary"
+              disabled={
+                loading ||
+                trafficPdfLoading ||
+                pdfLoading ||
+                manualSendLoading ||
+                storesLoading ||
+                settingsLoading
+              }
+              onClick={
+                oneOffRecipientInput.trim()
+                  ? handleOneOffManualSend
+                  : handleManualSend
+              }
+            >
+              {manualSendLoading ? (
+                <Spinner animation="border" size="sm" className="me-2" />
+              ) : (
+                <i className="ri-mail-send-line me-2" />
+              )}
+              Send Both
+            </Button>
+
+            <Form.Group controlId="oneOffRecipientInput">
+              <Form.Label className="mb-1">One-off recipient</Form.Label>
+              <Form.Control
+                type="email"
+                placeholder="Uses configured recipients"
+                value={oneOffRecipientInput}
+                onChange={(event) =>
+                  setOneOffRecipientInput(event.target.value)
+                }
+                disabled={
+                  loading ||
+                  trafficPdfLoading ||
+                  pdfLoading ||
+                  manualSendLoading ||
+                  storesLoading ||
+                  settingsLoading
+                }
+                style={{ minWidth: 240 }}
+              />
+            </Form.Group>
           </div>
+
+          {manualSendMessage ? (
+            <Alert variant="info" className="mt-3 mb-0">
+              {manualSendMessage}
+            </Alert>
+          ) : null}
         </Card.Body>
       </Card>
 
-      <Card className="custom-card mt-3">
-        <Card.Header className="d-flex align-items-center justify-content-between">
-          <Card.Title className="mb-0">Dashboard Settings</Card.Title>
-          <div className="d-flex gap-2">
-            <Button
-              variant="outline-secondary"
-              size="sm"
-              disabled={settingsLoading || ingestionSettingsLoading}
-              onClick={() => setAdvancedOpen(true)}
-            >
-              Advanced Admin Config
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={settingsLoading || settingsSaving}
-              onClick={saveSettings}
-            >
-              {settingsSaving ? (
-                <>
-                  <Spinner animation="border" size="sm" className="me-2" />
-                  Saving...
-                </>
-              ) : (
-                "Save Settings"
-              )}
-            </Button>
-          </div>
-        </Card.Header>
-        <Card.Body>
-          {settingsMessage ? (
-            <Alert
-              variant={
-                settingsMessage.toLowerCase().startsWith("failed")
-                  ? "danger"
-                  : "success"
-              }
-              className="mb-3"
-            >
-              {settingsMessage}
-            </Alert>
-          ) : null}
-
-          <div className="row g-3">
-            <div className="col-12">
-              <Form.Label className="mb-1">Recipients</Form.Label>
-              <div className="d-flex gap-2 mb-2">
-                <Form.Control
-                  type="email"
-                  placeholder="name@example.com"
-                  value={recipientInput}
-                  onChange={(e) => setRecipientInput(e.target.value)}
-                  disabled={settingsLoading}
-                />
-                <Button
-                  variant="outline-primary"
-                  disabled={settingsLoading}
-                  onClick={addRecipient}
-                >
-                  Add
-                </Button>
-              </div>
-              <div className="d-flex flex-wrap gap-2">
-                {settings.recipients.length === 0 ? (
-                  <span className="text-muted fs-13">
-                    No recipients configured.
-                  </span>
-                ) : (
-                  settings.recipients.map((email) => (
-                    <Badge
-                      bg="light"
-                      text="dark"
-                      key={email}
-                      className="d-flex align-items-center gap-2 border"
-                    >
-                      <span>{email}</span>
-                      <button
-                        type="button"
-                        className="btn btn-sm p-0 border-0 bg-transparent text-danger"
-                        onClick={() => removeRecipient(email)}
-                        aria-label={`Remove ${email}`}
-                      >
-                        x
-                      </button>
-                    </Badge>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="col-12">
-              <Form.Label>Store Checklist</Form.Label>
-              <div
-                className="border rounded p-2"
-                style={{ maxHeight: 240, overflowY: "auto" }}
+      {managementOpen ? (
+        <>
+          <Card className="custom-card mt-3">
+            <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+              <Card.Title className="mb-0">Store Checklist</Card.Title>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => void saveStoreChecklist()}
+                disabled={
+                  storesLoading ||
+                  settingsLoading ||
+                  settingsSaving ||
+                  storeCompSaving
+                }
               >
-                {storesLoading || settingsLoading ? (
-                  <div className="text-muted fs-13">
-                    <Spinner animation="border" size="sm" className="me-2" />
-                    Loading stores...
-                  </div>
-                ) : stores.length === 0 ? (
-                  <div className="text-muted fs-13">
-                    No Rusty stores available.
-                  </div>
+                {storeCompSaving ? (
+                  <Spinner animation="border" size="sm" className="me-2" />
                 ) : (
-                  <>
-                    <Form.Check
-                      id="stores-select-all"
-                      type="checkbox"
-                      label={
-                        <span className="fw-semibold">Select all stores</span>
-                      }
-                      checked={allStoresSelected}
-                      onChange={toggleSelectAllStores}
-                      disabled={settingsLoading || stores.length === 0}
-                      className="mb-2 pb-1 border-bottom"
-                    />
-                    {stores.map((store) => (
-                      <Form.Check
-                        key={store.idNum}
-                        id={`store-${store.idNum}`}
-                        type="checkbox"
-                        label={
-                          <span className="d-inline-flex align-items-center gap-2">
-                            <span>{store.label}</span>
-                            <Badge
-                              bg={
-                                (storeCompDraftById[store.idNum] ?? store.comp)
-                                  ? "primary"
-                                  : "secondary"
-                              }
-                            >
-                              {(storeCompDraftById[store.idNum] ?? store.comp)
-                                ? "Comp"
-                                : "Non-Comp"}
-                            </Badge>
-                          </span>
-                        }
-                        checked={selectedStoreSet.has(store.idNum)}
-                        onChange={() => toggleStore(store.idNum)}
-                        disabled={settingsLoading}
-                        className="mb-1"
-                      />
-                    ))}
-                  </>
+                  <i className="ri-save-line me-2" />
                 )}
-              </div>
-              <div className="text-muted fs-13 mt-2">
+                Save Settings
+              </Button>
+            </Card.Header>
+            <Card.Body className="p-0">
+              {storeCompMessage ? (
+                <Alert
+                  variant={
+                    storeCompMessage.toLowerCase().startsWith("failed") ||
+                    storeCompMessage.toLowerCase().startsWith("select")
+                      ? "danger"
+                      : "success"
+                  }
+                  className="m-3 mb-0"
+                >
+                  {storeCompMessage}
+                </Alert>
+              ) : null}
+              <ReportStoreChecklist
+                idPrefix="rusty-report"
+                stores={stores}
+                selectedStoreIds={selectedStoreSet}
+                getStoreId={(store) => store.idNum}
+                getSearchText={(store) =>
+                  [
+                    store.idNum,
+                    store.label,
+                    (storeCompDraftById[store.idNum] ?? store.comp)
+                      ? "comp"
+                      : "non-comp",
+                  ].join(" ")
+                }
+                renderStore={(store) => (
+                  <div className="fw-semibold">{store.label}</div>
+                )}
+                columns={[
+                  {
+                    key: "comp",
+                    label: "Comp classification",
+                    width: 180,
+                    render: (store: RustyReportStore) => {
+                      const comp =
+                        storeCompDraftById[store.idNum] ?? store.comp;
+                      return (
+                        <Form.Check
+                          id={"rusty-comp-" + store.idNum}
+                          type="switch"
+                          checked={comp}
+                          onChange={() => toggleStoreComp(store.idNum)}
+                          disabled={storeCompSaving}
+                          label={comp ? "Comp" : "Non-comp"}
+                        />
+                      );
+                    },
+                  },
+                ]}
+                loading={storesLoading || settingsLoading}
+                disabled={settingsLoading || settingsSaving}
+                emptyText="No Rusty Taco stores available."
+                onToggleStore={toggleStore}
+                onSetStoreSelection={setStoreSelection}
+              />
+              <div className="p-3 border-top text-muted fs-13">
                 Effective run set: {effectiveStoreIds.length} store
                 {effectiveStoreIds.length === 1 ? "" : "s"}.
               </div>
-            </div>
+            </Card.Body>
+          </Card>
 
-            <div className="col-12">
-              <Form.Label>Comp Store Classification</Form.Label>
-              <div
-                className="border rounded p-2"
-                style={{ maxHeight: 240, overflowY: "auto" }}
-              >
-                {storesLoading || settingsLoading ? (
-                  <div className="text-muted fs-13">
-                    <Spinner animation="border" size="sm" className="me-2" />
-                    Loading stores...
-                  </div>
-                ) : stores.length === 0 ? (
-                  <div className="text-muted fs-13">
-                    No Rusty stores available.
-                  </div>
-                ) : (
-                  stores.map((store) => (
-                    <Form.Check
-                      key={`store-comp-${store.idNum}`}
-                      id={`store-comp-${store.idNum}`}
-                      type="switch"
-                      label={store.label}
-                      checked={storeCompDraftById[store.idNum] ?? store.comp}
-                      onChange={() => toggleStoreComp(store.idNum)}
-                      disabled={storeCompSaving}
-                      className="mb-1"
-                    />
-                  ))
-                )}
-              </div>
-              <div className="d-flex align-items-center gap-2 mt-2">
+          <Card className="custom-card mt-3">
+            <Card.Header className="d-flex align-items-center justify-content-between">
+              <Card.Title className="mb-0">Delivery Options</Card.Title>
+              <div className="d-flex gap-2">
                 <Button
+                  variant="outline-secondary"
                   size="sm"
-                  variant="outline-primary"
                   disabled={
-                    storeCompSaving ||
-                    storesLoading ||
                     settingsLoading ||
-                    stores.length === 0 ||
-                    !hasStoreCompChanges
+                    ingestionSettingsLoading ||
+                    storeCompSaving
                   }
-                  onClick={() => void saveStoreComp()}
+                  onClick={() => setAdvancedOpen(true)}
                 >
-                  {storeCompSaving ? (
+                  Advanced Admin Config
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={
+                    settingsLoading || settingsSaving || storeCompSaving
+                  }
+                  onClick={saveSettings}
+                >
+                  {settingsSaving ? (
                     <>
                       <Spinner animation="border" size="sm" className="me-2" />
-                      Saving Comp Flags...
+                      Saving...
                     </>
                   ) : (
-                    "Save Comp Flags"
+                    "Save Settings"
                   )}
                 </Button>
-                {storeCompMessage ? (
-                  <span
-                    className={
-                      storeCompMessage.toLowerCase().startsWith("failed")
-                        ? "text-danger fs-13"
-                        : "text-success fs-13"
-                    }
-                  >
-                    {storeCompMessage}
-                  </span>
-                ) : null}
               </div>
-            </div>
+            </Card.Header>
+            <Card.Body>
+              {settingsMessage ? (
+                <Alert
+                  variant={
+                    settingsMessage.toLowerCase().startsWith("failed")
+                      ? "danger"
+                      : "success"
+                  }
+                  className="mb-3"
+                >
+                  {settingsMessage}
+                </Alert>
+              ) : null}
 
-            <div className="col-12">
-              <div className="border rounded p-3">
-                <h6 className="mb-3">Schedule (Configuration Only)</h6>
-                <div className="row g-3">
-                  <div className="col-md-3">
-                    <Form.Check
-                      id="schedule-enabled"
-                      type="switch"
-                      label="Schedule Enabled"
-                      checked={settings.schedule.enabled}
-                      onChange={(e) =>
-                        setSettings((prev) => ({
-                          ...prev,
-                          schedule: {
-                            ...prev.schedule,
-                            enabled: e.target.checked,
-                          },
-                        }))
-                      }
+              <div className="row g-3">
+                <div className="col-12">
+                  <Form.Label className="mb-1">Recipients</Form.Label>
+                  <div className="d-flex gap-2 mb-2">
+                    <Form.Control
+                      type="email"
+                      placeholder="name@example.com"
+                      value={recipientInput}
+                      onChange={(e) => setRecipientInput(e.target.value)}
+                      disabled={settingsLoading}
                     />
+                    <Button
+                      variant="outline-primary"
+                      disabled={settingsLoading}
+                      onClick={addRecipient}
+                    >
+                      Add
+                    </Button>
                   </div>
-                  <div className="col-md-3">
-                    <Form.Group controlId="schedule-frequency">
-                      <Form.Label>Frequency</Form.Label>
-                      <Form.Select
-                        value={settings.schedule.frequency}
-                        onChange={(e) =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            schedule: {
-                              ...prev.schedule,
-                              frequency:
-                                e.target.value === "weekly" ||
-                                e.target.value === "monthly"
-                                  ? e.target.value
-                                  : "daily",
-                            },
-                          }))
-                        }
-                      >
-                        <option value="daily">Daily</option>
-                        <option value="weekly">Weekly</option>
-                        <option value="monthly">Monthly</option>
-                      </Form.Select>
-                    </Form.Group>
-                  </div>
-                  <div className="col-md-3">
-                    <Form.Group controlId="schedule-time-local">
-                      <Form.Label>Time</Form.Label>
-                      <Form.Control
-                        type="time"
-                        value={settings.schedule.timeLocal}
-                        onChange={(e) =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            schedule: {
-                              ...prev.schedule,
-                              timeLocal: e.target.value,
-                            },
-                          }))
-                        }
-                      />
-                    </Form.Group>
-                  </div>
-
-                  <div className="col-md-6">
-                    <Form.Group controlId="schedule-timezone">
-                      <Form.Label>Timezone</Form.Label>
-                      <Form.Select
-                        value={settings.schedule.timezone}
-                        onChange={(e) =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            schedule: {
-                              ...prev.schedule,
-                              timezone: e.target.value,
-                            },
-                          }))
-                        }
-                      >
-                        {US_TIMEZONE_OPTIONS.map((tz) => (
-                          <option key={tz.value} value={tz.value}>
-                            {tz.label}
-                          </option>
-                        ))}
-                      </Form.Select>
-                    </Form.Group>
-                  </div>
-
-                  {settings.schedule.frequency === "weekly" ? (
-                    <div className="col-md-3">
-                      <Form.Group controlId="schedule-day-of-week">
-                        <Form.Label>Day of Week</Form.Label>
-                        <Form.Select
-                          value={settings.schedule.dayOfWeek ?? 1}
-                          onChange={(e) =>
-                            setSettings((prev) => ({
-                              ...prev,
-                              schedule: {
-                                ...prev.schedule,
-                                dayOfWeek: Number.parseInt(e.target.value, 10),
-                              },
-                            }))
-                          }
+                  <div className="d-flex flex-wrap gap-2">
+                    {settings.recipients.length === 0 ? (
+                      <span className="text-muted fs-13">
+                        No recipients configured.
+                      </span>
+                    ) : (
+                      settings.recipients.map((email) => (
+                        <Badge
+                          bg="light"
+                          text="dark"
+                          key={email}
+                          className="d-flex align-items-center gap-2 border"
                         >
-                          <option value={0}>Sunday</option>
-                          <option value={1}>Monday</option>
-                          <option value={2}>Tuesday</option>
-                          <option value={3}>Wednesday</option>
-                          <option value={4}>Thursday</option>
-                          <option value={5}>Friday</option>
-                          <option value={6}>Saturday</option>
-                        </Form.Select>
-                      </Form.Group>
-                    </div>
-                  ) : null}
+                          <span>{email}</span>
+                          <button
+                            type="button"
+                            className="btn btn-sm p-0 border-0 bg-transparent text-danger"
+                            onClick={() => removeRecipient(email)}
+                            aria-label={`Remove ${email}`}
+                          >
+                            x
+                          </button>
+                        </Badge>
+                      ))
+                    )}
+                  </div>
+                </div>
 
-                  {settings.schedule.frequency === "monthly" ? (
-                    <div className="col-md-3">
-                      <Form.Group controlId="schedule-day-of-month">
-                        <Form.Label>Day of Month</Form.Label>
-                        <Form.Control
-                          type="number"
-                          min={1}
-                          max={31}
-                          value={settings.schedule.dayOfMonth ?? 1}
+                <div className="col-12">
+                  <div className="border rounded p-3">
+                    <h6 className="mb-3">Schedule (Configuration Only)</h6>
+                    <div className="row g-3">
+                      <div className="col-md-3">
+                        <Form.Check
+                          id="schedule-enabled"
+                          type="switch"
+                          label="Schedule Enabled"
+                          checked={settings.schedule.enabled}
                           onChange={(e) =>
                             setSettings((prev) => ({
                               ...prev,
                               schedule: {
                                 ...prev.schedule,
-                                dayOfMonth: Number.parseInt(e.target.value, 10),
+                                enabled: e.target.checked,
                               },
                             }))
                           }
                         />
-                      </Form.Group>
+                      </div>
+                      <div className="col-md-3">
+                        <Form.Group controlId="schedule-frequency">
+                          <Form.Label>Frequency</Form.Label>
+                          <Form.Select
+                            value={settings.schedule.frequency}
+                            onChange={(e) =>
+                              setSettings((prev) => ({
+                                ...prev,
+                                schedule: {
+                                  ...prev.schedule,
+                                  frequency:
+                                    e.target.value === "weekly" ||
+                                    e.target.value === "monthly"
+                                      ? e.target.value
+                                      : "daily",
+                                },
+                              }))
+                            }
+                          >
+                            <option value="daily">Daily</option>
+                            <option value="weekly">Weekly</option>
+                            <option value="monthly">Monthly</option>
+                          </Form.Select>
+                        </Form.Group>
+                      </div>
+                      <div className="col-md-3">
+                        <Form.Group controlId="schedule-time-local">
+                          <Form.Label>Time</Form.Label>
+                          <Form.Control
+                            type="time"
+                            value={settings.schedule.timeLocal}
+                            onChange={(e) =>
+                              setSettings((prev) => ({
+                                ...prev,
+                                schedule: {
+                                  ...prev.schedule,
+                                  timeLocal: e.target.value,
+                                },
+                              }))
+                            }
+                          />
+                        </Form.Group>
+                      </div>
+
+                      <div className="col-md-6">
+                        <Form.Group controlId="schedule-timezone">
+                          <Form.Label>Timezone</Form.Label>
+                          <Form.Select
+                            value={settings.schedule.timezone}
+                            onChange={(e) =>
+                              setSettings((prev) => ({
+                                ...prev,
+                                schedule: {
+                                  ...prev.schedule,
+                                  timezone: e.target.value,
+                                },
+                              }))
+                            }
+                          >
+                            {US_TIMEZONE_OPTIONS.map((tz) => (
+                              <option key={tz.value} value={tz.value}>
+                                {tz.label}
+                              </option>
+                            ))}
+                          </Form.Select>
+                        </Form.Group>
+                      </div>
+
+                      {settings.schedule.frequency === "weekly" ? (
+                        <div className="col-md-3">
+                          <Form.Group controlId="schedule-day-of-week">
+                            <Form.Label>Day of Week</Form.Label>
+                            <Form.Select
+                              value={settings.schedule.dayOfWeek ?? 1}
+                              onChange={(e) =>
+                                setSettings((prev) => ({
+                                  ...prev,
+                                  schedule: {
+                                    ...prev.schedule,
+                                    dayOfWeek: Number.parseInt(
+                                      e.target.value,
+                                      10,
+                                    ),
+                                  },
+                                }))
+                              }
+                            >
+                              <option value={0}>Sunday</option>
+                              <option value={1}>Monday</option>
+                              <option value={2}>Tuesday</option>
+                              <option value={3}>Wednesday</option>
+                              <option value={4}>Thursday</option>
+                              <option value={5}>Friday</option>
+                              <option value={6}>Saturday</option>
+                            </Form.Select>
+                          </Form.Group>
+                        </div>
+                      ) : null}
+
+                      {settings.schedule.frequency === "monthly" ? (
+                        <div className="col-md-3">
+                          <Form.Group controlId="schedule-day-of-month">
+                            <Form.Label>Day of Month</Form.Label>
+                            <Form.Control
+                              type="number"
+                              min={1}
+                              max={31}
+                              value={settings.schedule.dayOfMonth ?? 1}
+                              onChange={(e) =>
+                                setSettings((prev) => ({
+                                  ...prev,
+                                  schedule: {
+                                    ...prev.schedule,
+                                    dayOfMonth: Number.parseInt(
+                                      e.target.value,
+                                      10,
+                                    ),
+                                  },
+                                }))
+                              }
+                            />
+                          </Form.Group>
+                        </div>
+                      ) : null}
                     </div>
-                  ) : null}
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
-        </Card.Body>
-      </Card>
+            </Card.Body>
+          </Card>
+
+          <RecentReportSends
+            runs={runs}
+            loading={runsLoading}
+            onRefresh={() => loadRuns(10)}
+          />
+        </>
+      ) : null}
 
       <Modal
         show={advancedOpen}
@@ -1497,158 +1513,6 @@ export default function RustyPlumDailySalesDashboard() {
           </Button>
         </Modal.Footer>
       </Modal>
-
-      <Card className="custom-card">
-        <Card.Body>
-          <div className="d-flex align-items-end gap-3 flex-wrap">
-            <Form.Group controlId="busiDateInput">
-              <Form.Label className="mb-1">busi_date</Form.Label>
-              <Form.Control
-                type="date"
-                value={busiDate}
-                onChange={(e) => setBusiDate(e.target.value)}
-                disabled={loading || trafficPdfLoading}
-              />
-            </Form.Group>
-
-            <Button
-              variant="primary"
-              disabled={
-                loading ||
-                trafficPdfLoading ||
-                pdfLoading ||
-                manualSendLoading ||
-                storesLoading ||
-                settingsLoading
-              }
-              onClick={runReportWithFilters}
-            >
-              {loading ? (
-                <>
-                  <Spinner animation="border" size="sm" className="me-2" />
-                  Running...
-                </>
-              ) : (
-                "rusty_plum_daily_sales_report"
-              )}
-            </Button>
-
-            <Button
-              variant="success"
-              disabled={
-                loading ||
-                trafficPdfLoading ||
-                pdfLoading ||
-                manualSendLoading ||
-                storesLoading ||
-                settingsLoading
-              }
-              onClick={runPdfWithFilters}
-            >
-              {pdfLoading ? (
-                <>
-                  <Spinner animation="border" size="sm" className="me-2" />
-                  Generating PDF...
-                </>
-              ) : (
-                "Generate Rusty Taco Daily Sales Report PDF"
-              )}
-            </Button>
-
-            <Button
-              variant="outline-info"
-              disabled={
-                loading ||
-                trafficPdfLoading ||
-                pdfLoading ||
-                manualSendLoading ||
-                storesLoading ||
-                settingsLoading
-              }
-              onClick={runTrafficPdfWithFilters}
-            >
-              {trafficPdfLoading ? (
-                <>
-                  <Spinner animation="border" size="sm" className="me-2" />
-                  Generating PDF...
-                </>
-              ) : (
-                "Generate Rusty Taco Daily Traffic Report PDF"
-              )}
-            </Button>
-
-            <Button
-              variant="outline-primary"
-              disabled={
-                loading ||
-                trafficPdfLoading ||
-                pdfLoading ||
-                manualSendLoading ||
-                storesLoading ||
-                settingsLoading
-              }
-              onClick={handleManualSend}
-            >
-              {manualSendLoading ? (
-                <>
-                  <Spinner animation="border" size="sm" className="me-2" />
-                  Sending...
-                </>
-              ) : (
-                "Manual Send"
-              )}
-            </Button>
-
-            <Form.Group controlId="oneOffRecipientInput">
-              <Form.Label className="mb-1">One-Off Recipient</Form.Label>
-              <Form.Control
-                type="email"
-                placeholder="name@example.com"
-                value={oneOffRecipientInput}
-                onChange={(e) => setOneOffRecipientInput(e.target.value)}
-                disabled={
-                  loading ||
-                  trafficPdfLoading ||
-                  pdfLoading ||
-                  manualSendLoading ||
-                  storesLoading ||
-                  settingsLoading
-                }
-                style={{ minWidth: 240 }}
-              />
-            </Form.Group>
-
-            <Button
-              variant="outline-primary"
-              disabled={
-                loading ||
-                trafficPdfLoading ||
-                pdfLoading ||
-                manualSendLoading ||
-                storesLoading ||
-                settingsLoading ||
-                !oneOffRecipientInput.trim()
-              }
-              onClick={handleOneOffManualSend}
-            >
-              {manualSendLoading ? (
-                <>
-                  <Spinner animation="border" size="sm" className="me-2" />
-                  Sending...
-                </>
-              ) : (
-                "Send One-Off"
-              )}
-            </Button>
-          </div>
-
-          {manualSendMessage ? (
-            <Alert variant="info" className="mt-3 mb-0">
-              {manualSendMessage}
-            </Alert>
-          ) : null}
-        </Card.Body>
-      </Card>
 
       {error ? (
         <Alert variant="danger" className="mt-3 mb-0">
