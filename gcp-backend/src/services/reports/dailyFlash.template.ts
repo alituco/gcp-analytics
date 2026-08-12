@@ -21,7 +21,13 @@ export type DailyFlashPdfOptions = {
   title?: string;
   valueFormat?: DailyFlashPdfValueFormat;
   systemSummaryMode?: "full" | "total-only";
+  summaryOrder?: "comp-first" | "system-first";
+  systemSummaryTitle?: string;
+  compSummaryTitle?: string;
   hideEmptyStoreSections?: boolean;
+  storeGroupMode?: "comp-status" | "label";
+  singlePage?: boolean;
+  hierarchyMode?: "standard" | "dunn-reference";
 };
 
 // ── layout constants ────────────────────────────────────────────────────────
@@ -71,12 +77,18 @@ export function generateDailyFlashPdf(
   options: DailyFlashPdfOptions = {},
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({
-      size: "LETTER",
-      layout: "landscape",
-      margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
-      bufferPages: true,
-    });
+    const doc = options.singlePage
+      ? new PDFDocument({
+          size: [PAGE_W, singlePageHeight(data, options)],
+          margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
+          bufferPages: true,
+        })
+      : new PDFDocument({
+          size: "LETTER",
+          layout: "landscape",
+          margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
+          bufferPages: true,
+        });
 
     const chunks: Buffer[] = [];
     doc.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -126,41 +138,51 @@ function drawReport(
     });
   y += 14;
 
-  // ── Section 1: Comp Summary ─────────────────────────────────────────────
-  y = drawSectionLabel(doc, "COMP SUMMARY", y);
-  y = drawSummaryHeader(doc, data.dayHeaders, y);
-  for (const row of data.compSummary) {
-    const bg =
-      row.label === "Corporate"
-        ? CORP_BG
-        : row.label === "Total"
-          ? TOTAL_BG
-          : undefined;
-    const bold = row.label === "Total";
-    y = drawSummaryRow(doc, row.label, row, y, valueFormat, bg, bold);
+  if (options.hierarchyMode === "dunn-reference") {
+    y = drawDunnReferenceBody(doc, data, y, valueFormat);
+    if (hasObligationRows) {
+      y += 8;
+      y = drawObligationSection(doc, data.dayHeaders, obligationRows, y);
+    }
+    return;
   }
 
-  y += summaryGap;
-
-  // ── Section 1b: System Summary ──────────────────────────────────────────
-  y = drawSectionLabel(doc, "SYSTEM SUMMARY", y);
-  y = drawSummaryHeader(doc, data.dayHeaders, y);
   const systemSummaryRows =
     options.systemSummaryMode === "total-only"
       ? data.summary.filter((row) => row.label === "Total")
       : data.summary;
-  for (const row of systemSummaryRows) {
-    const bg =
-      row.label === "Corporate"
-        ? CORP_BG
-        : row.label === "Total"
-          ? TOTAL_BG
-          : undefined;
-    const bold = row.label === "Total";
-    y = drawSummaryRow(doc, row.label, row, y, valueFormat, bg, bold);
-  }
+  const summarySections = [
+    {
+      key: "comp",
+      title: options.compSummaryTitle ?? "COMP SUMMARY",
+      rows: data.compSummary,
+    },
+    {
+      key: "system",
+      title: options.systemSummaryTitle ?? "SYSTEM SUMMARY",
+      rows: systemSummaryRows,
+    },
+  ];
+  if (options.summaryOrder === "system-first") summarySections.reverse();
 
-  y += summaryGap;
+  for (const section of summarySections) {
+    y = drawSectionLabel(doc, section.title, y);
+    y = drawSummaryHeader(doc, data.dayHeaders, y);
+    for (const row of section.rows) {
+      const bg =
+        row.label === "Corporate" || row.label === "Company"
+          ? CORP_BG
+          : row.label === "Total"
+            ? TOTAL_BG
+            : undefined;
+      const bold =
+        row.label === "Total" ||
+        row.label.startsWith("System ") ||
+        row.label.startsWith("Comp ");
+      y = drawSummaryRow(doc, row.label, row, y, valueFormat, bg, bold);
+    }
+    y += summaryGap;
+  }
 
   // ── Section 2: Store Detail (split non-comp vs comp) ───────────────────
   const nonCompStores = data.stores.filter((s) => !s.comp);
@@ -185,7 +207,10 @@ function drawReport(
 
     for (let i = 0; i < rows.length; i += 1) {
       // Check if we need a new page
-      if (y + DATA_ROW_H > PAGE_H - MARGIN - obligationReserve) {
+      if (
+        !options.singlePage &&
+        y + DATA_ROW_H > doc.page.height - MARGIN - obligationReserve
+      ) {
         doc.addPage();
         y = MARGIN;
         y = drawSectionLabel(doc, `${title} (continued)`, y);
@@ -198,21 +223,181 @@ function drawReport(
     }
   };
 
-  drawStoreTable("STORE DETAIL - COMP STORES", compStores);
-  if (nonCompStores.length > 0 || !options.hideEmptyStoreSections) {
-    y += 8;
-    drawStoreTable("STORE DETAIL - NON-COMP", nonCompStores);
+  if (options.storeGroupMode === "label") {
+    let groupIndex = 0;
+    for (const [label, rows] of groupStoresByLabel(data.stores)) {
+      if (groupIndex > 0) y += 8;
+      drawStoreTable(storeGroupTitle(label), rows);
+      groupIndex += 1;
+    }
+  } else {
+    drawStoreTable("STORE DETAIL - COMP STORES", compStores);
+    if (nonCompStores.length > 0 || !options.hideEmptyStoreSections) {
+      y += 8;
+      drawStoreTable("STORE DETAIL - NON-COMP", nonCompStores);
+    }
   }
 
   if (hasObligationRows) {
     y += 8;
     const needed = obligationSectionHeight(obligationRows.length);
-    if (y + needed > PAGE_H - MARGIN) {
+    if (!options.singlePage && y + needed > doc.page.height - MARGIN) {
       doc.addPage();
       y = MARGIN;
     }
     y = drawObligationSection(doc, data.dayHeaders, obligationRows, y);
   }
+}
+
+function drawDunnReferenceBody(
+  doc: PDFKit.PDFDocument,
+  data: DailyFlashReportData,
+  y: number,
+  valueFormat: DailyFlashPdfValueFormat,
+): number {
+  const summaryRows = data.summary;
+  y = drawSummaryHeader(doc, data.dayHeaders, y, "");
+  for (const row of summaryRows) {
+    y = drawSummaryRow(
+      doc,
+      row.label,
+      row,
+      y,
+      valueFormat,
+      undefined,
+      true,
+      STORE_ID_COL_W,
+    );
+  }
+
+  y += 8;
+  y = drawReferenceSectionLabel(
+    doc,
+    summaryRows.find((row) => row.label.startsWith("Comp "))?.label ??
+      "Comp Summary",
+    y,
+  );
+  for (const row of data.compSummary) {
+    y = drawSummaryRow(
+      doc,
+      row.label,
+      row,
+      y,
+      valueFormat,
+      undefined,
+      true,
+      STORE_ID_COL_W + 12,
+    );
+  }
+
+  let groupIndex = 0;
+  for (const [label, stores] of groupStoresByLabel(data.stores)) {
+    y += groupIndex === 0 ? 12 : 8;
+    y = drawReferenceSectionLabel(doc, referenceStoreGroupTitle(label), y);
+    for (let index = 0; index < stores.length; index += 1) {
+      const bg = index % 2 === 1 ? ALT_ROW_BG : undefined;
+      y = drawReferenceStoreRow(doc, stores[index], y, valueFormat, bg);
+    }
+    groupIndex += 1;
+  }
+
+  return y;
+}
+
+function groupStoresByLabel(
+  stores: StoreFlashRow[],
+): Map<string, StoreFlashRow[]> {
+  const groups = new Map<string, StoreFlashRow[]>();
+  for (const store of stores) {
+    const label = store.label.trim() || "Other";
+    const rows = groups.get(label) ?? [];
+    rows.push(store);
+    groups.set(label, rows);
+  }
+  return groups;
+}
+
+function singlePageHeight(
+  data: DailyFlashReportData,
+  options: DailyFlashPdfOptions,
+): number {
+  const summaryGap = options.systemSummaryMode === "total-only" ? 6 : 8;
+  const systemSummaryRows =
+    options.systemSummaryMode === "total-only"
+      ? data.summary.filter((row) => row.label === "Total")
+      : data.summary;
+  const tableHeight = (rowCount: number) =>
+    10 + HEADER_ROW_H + Math.max(rowCount, 1) * DATA_ROW_H;
+  const visibleTableHeight = (rowCount: number) =>
+    rowCount === 0 && options.hideEmptyStoreSections
+      ? 0
+      : tableHeight(rowCount);
+
+  if (options.hierarchyMode === "dunn-reference") {
+    let height = MARGIN + 28 + HEADER_ROW_H;
+    height += systemSummaryRows.length * DATA_ROW_H;
+    height += 8 + 10 + data.compSummary.length * DATA_ROW_H;
+    let groupIndex = 0;
+    for (const rows of groupStoresByLabel(data.stores).values()) {
+      height += groupIndex === 0 ? 12 : 8;
+      height += 10 + rows.length * DATA_ROW_H;
+      groupIndex += 1;
+    }
+    if ((data.obligationRows?.length ?? 0) > 0) {
+      height += 8 + obligationSectionHeight(data.obligationRows!.length);
+    }
+    return Math.max(PAGE_H, Math.ceil(height + MARGIN + 2));
+  }
+
+  let height = MARGIN + 28;
+  height += tableHeight(data.compSummary.length) + summaryGap;
+  height += tableHeight(systemSummaryRows.length) + summaryGap;
+
+  if (options.storeGroupMode === "label") {
+    let groupIndex = 0;
+    for (const rows of groupStoresByLabel(data.stores).values()) {
+      if (groupIndex > 0) height += 8;
+      height += visibleTableHeight(rows.length);
+      groupIndex += 1;
+    }
+  } else {
+    const compStoreCount = data.stores.filter((store) => store.comp).length;
+    const nonCompStoreCount = data.stores.length - compStoreCount;
+    height += visibleTableHeight(compStoreCount);
+    if (nonCompStoreCount > 0 || !options.hideEmptyStoreSections) {
+      height += 8 + visibleTableHeight(nonCompStoreCount);
+    }
+  }
+
+  if ((data.obligationRows?.length ?? 0) > 0) {
+    height += 8 + obligationSectionHeight(data.obligationRows!.length);
+  }
+
+  return Math.max(PAGE_H, Math.ceil(height + MARGIN + 2));
+}
+
+function storeGroupTitle(label: string): string {
+  const normalized = label.trim().toLowerCase();
+  if (normalized === "corporate") return "CORPORATE STORES";
+  if (normalized === "zone 1" || normalized === "zone_1") {
+    return "ZONE 1 STORES";
+  }
+  if (normalized === "zone 2" || normalized === "zone_2") {
+    return "ZONE 2 STORES";
+  }
+  return `${label.trim().toUpperCase()} STORES`;
+}
+
+function referenceStoreGroupTitle(label: string): string {
+  const normalized = label.trim().toLowerCase();
+  if (normalized === "corporate") return "Corporate Stores";
+  if (normalized === "zone 1" || normalized === "zone_1") {
+    return "Zone 1 Stores";
+  }
+  if (normalized === "zone 2" || normalized === "zone_2") {
+    return "Zone 2 Stores";
+  }
+  return `${label.trim()} Stores`;
 }
 
 // ── table header ────────────────────────────────────────────────────────────
@@ -221,6 +406,7 @@ function drawSummaryHeader(
   doc: PDFKit.PDFDocument,
   dayHeaders: string[],
   y: number,
+  leftLabel = "Entity",
 ): number {
   // Background
   doc.rect(MARGIN, y, USABLE_W, HEADER_ROW_H).fill(HEADER_BG);
@@ -229,7 +415,7 @@ function drawSummaryHeader(
 
   let x = MARGIN;
 
-  doc.text("Entity", x + 1, y + 2, { width: LEFT_COLS_W - 2 });
+  doc.text(leftLabel, x + 1, y + 2, { width: LEFT_COLS_W - 2 });
   x += LEFT_COLS_W;
 
   // Day columns
@@ -389,6 +575,7 @@ function drawSummaryRow(
   valueFormat: DailyFlashPdfValueFormat,
   bgColor?: string,
   bold?: boolean,
+  labelIndent = 0,
 ): number {
   // Background
   if (bgColor) {
@@ -401,16 +588,51 @@ function drawSummaryRow(
   let x = MARGIN;
   const textY = y + 2;
 
-  const labelMaxWidth = LEFT_COLS_W - 2;
+  const labelMaxWidth = LEFT_COLS_W - labelIndent - 2;
   const fittedLabel = truncateToWidth(doc, label, labelMaxWidth);
-  doc.fillColor("#1a1a1a").text(fittedLabel, x + 1, textY, {
-    width: LEFT_COLS_W - 2,
+  doc.fillColor("#1a1a1a").text(fittedLabel, x + labelIndent + 1, textY, {
+    width: labelMaxWidth,
     lineBreak: false,
   });
   x += LEFT_COLS_W;
 
   drawMetricCells(doc, row, x, textY, valueFormat);
 
+  return y + DATA_ROW_H;
+}
+
+function drawReferenceStoreRow(
+  doc: PDFKit.PDFDocument,
+  store: StoreFlashRow,
+  y: number,
+  valueFormat: DailyFlashPdfValueFormat,
+  bgColor?: string,
+): number {
+  if (bgColor) {
+    doc.rect(MARGIN, y, USABLE_W, DATA_ROW_H).fill(bgColor);
+  }
+
+  const textY = y + 2;
+  const storeLabel =
+    `${String(store.storeIdNum).padStart(3, "0")} ${store.storeName ?? ""}`.trim();
+  const storeLabelWidth = ENTITY_COL_W + STORE_NAME_COL_W - 2;
+
+  doc.font("Helvetica").fontSize(FONT_SIZE_DATA).fillColor("#1a1a1a");
+  doc.text(store.comp ? "Comp" : "", MARGIN + 1, textY, {
+    width: STORE_ID_COL_W - 2,
+    lineBreak: false,
+  });
+
+  doc.font("Helvetica-Bold").fontSize(FONT_SIZE_DATA);
+  doc.text(
+    truncateToWidth(doc, storeLabel, storeLabelWidth),
+    MARGIN + STORE_ID_COL_W + 1,
+    textY,
+    { width: storeLabelWidth, lineBreak: false },
+  );
+
+  doc.font("Helvetica").fontSize(FONT_SIZE_DATA);
+  drawMetricCells(doc, store, MARGIN + LEFT_COLS_W, textY, valueFormat);
   return y + DATA_ROW_H;
 }
 
@@ -480,6 +702,22 @@ function drawSectionLabel(
     .fontSize(FONT_SIZE_SECTION)
     .fillColor("#1a365d")
     .text(text, MARGIN, y);
+  return y + 10;
+}
+
+function drawReferenceSectionLabel(
+  doc: PDFKit.PDFDocument,
+  text: string,
+  y: number,
+): number {
+  doc
+    .font("Helvetica-Bold")
+    .fontSize(FONT_SIZE_SECTION)
+    .fillColor("#1a1a1a")
+    .text(text, MARGIN + STORE_ID_COL_W, y, {
+      width: LEFT_COLS_W - STORE_ID_COL_W,
+      lineBreak: false,
+    });
   return y + 10;
 }
 

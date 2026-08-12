@@ -30,6 +30,7 @@ type MenuCard = {
   tone: "green" | "blue" | "orange" | "purple" | "pink" | "cyan" | "slate";
   requiredBrand?: string;
   requiredCapability?: string;
+  requiredAnyCapabilities?: string[];
   pathLabel?: string;
   statusLabel?: string;
 };
@@ -53,11 +54,7 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
   catering: { icon: "ri-restaurant-line", tone: "orange" },
   "dashboard-builder": { icon: "ri-layout-grid-line", tone: "purple" },
   royalty: { icon: "ri-bank-line", tone: "orange" },
-  "rusty-plum-daily-sales-report": {
-    icon: "ri-file-chart-line",
-    tone: "cyan",
-  },
-  "dunn-daily-reports": { icon: "ri-file-chart-line", tone: "green" },
+  "daily-reports": { icon: "ri-file-chart-line", tone: "cyan" },
   "plum-ingestion-settings": { icon: "ri-database-2-line", tone: "green" },
   "franchisee-invoices": { icon: "ri-bill-line", tone: "orange" },
   "cogs-model": { icon: "ri-node-tree", tone: "blue" },
@@ -82,7 +79,7 @@ const inProgressStatusById: Record<string, string> = {
 
 type AccessControlled = Pick<
   AnalyticsEntry,
-  "requiredBrand" | "requiredCapability"
+  "requiredBrand" | "requiredCapability" | "requiredAnyCapabilities"
 >;
 
 function hasAccess(
@@ -96,6 +93,15 @@ function hasAccess(
   if (
     entry.requiredCapability &&
     !capabilities.includes(entry.requiredCapability)
+  ) {
+    return false;
+  }
+  if (
+    entry.requiredAnyCapabilities &&
+    entry.requiredAnyCapabilities.length > 0 &&
+    !entry.requiredAnyCapabilities.some((capability) =>
+      capabilities.includes(capability),
+    )
   ) {
     return false;
   }

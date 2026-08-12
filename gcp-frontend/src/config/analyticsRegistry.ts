@@ -16,6 +16,7 @@ export type AnalyticsEntry = {
     | "dunn.plum.admin"
     | "rusty.plum.admin"
     | "store_profiles.edit";
+  requiredAnyCapabilities?: string[];
   requiredBrand?: string;
 };
 
@@ -73,24 +74,13 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     requiredBrand: "rusty_taco",
   },
   {
-    id: "rusty-plum-daily-sales-report",
-    title: "Rusty Plum Daily Sales Report",
-    description: "Trigger Plum cookie refresh and show raw cookies JSON",
-    href: "/app/analytics/rusty-plum-daily-sales-report",
+    id: "daily-reports",
+    title: "Daily Reports",
+    description: "Preview, send, and configure brand sales reports",
+    href: "/app/analytics/daily-reports",
     status: "ready",
     category: "plum_admin",
-    requiredCapability: "rusty.plum.admin",
-    requiredBrand: "rusty_taco",
-  },
-  {
-    id: "dunn-daily-reports",
-    title: "Dunn Brothers Daily Reports",
-    description: "Configure and deliver Dunn sales and traffic reports",
-    href: "/app/analytics/dunn-daily-reports",
-    status: "ready",
-    category: "plum_admin",
-    requiredCapability: "dunn.plum.admin",
-    requiredBrand: "dunn_brothers",
+    requiredAnyCapabilities: ["rusty.plum.admin", "dunn.plum.admin"],
   },
   {
     id: "rusty-plum-labor-report",
