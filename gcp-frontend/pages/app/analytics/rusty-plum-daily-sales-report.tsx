@@ -1,11 +1,15 @@
-import { RustyPlumDailySalesDashboard } from "@/src/features/rustyPlumDailySales";
+import { DailyReportsDashboard } from "@/src/features/dailyReports";
 import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
-export default createAuthenticatedPage(RustyPlumDailySalesDashboard, {
+const RustyDailyReportsEntry = () => (
+  <DailyReportsDashboard initialBrand="rusty_taco" />
+);
+
+export default createAuthenticatedPage(RustyDailyReportsEntry, {
   auth: {
     requiredCapability: "rusty.plum.admin",
     requiredBrand: "rusty_taco",
     unauthorizedRedirect: "/app/analytics",
   },
-  displayName: "RustyPlumDailySalesReportPage",
+  displayName: "RustyDailyReportsEntryPage",
 });

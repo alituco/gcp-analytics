@@ -320,8 +320,11 @@ async function downloadReport(
           ? "Dunn Brothers Daily Traffic Report"
           : "Dunn Brothers Daily Sales Report",
       valueFormat: kind === "traffic" ? "integer" : "currency",
-      systemSummaryMode: "total-only",
+      systemSummaryMode: "full",
       hideEmptyStoreSections: true,
+      storeGroupMode: "label",
+      singlePage: true,
+      hierarchyMode: "dunn-reference",
     });
     const filename = `Dunn_Brothers_Daily_${kind === "traffic" ? "Traffic" : "Sales"}_Report_${asOf}.pdf`;
     res.setHeader("Content-Type", "application/pdf");

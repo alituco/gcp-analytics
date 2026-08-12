@@ -141,44 +141,86 @@ export async function saveDunnDailyReportStoreOptions(
       throw new Error(`unknown Dunn store IDs: ${missing.join(", ")}`);
     }
 
-    for (const option of options) {
-      const storeId = storeIdByNumber.get(option.storeIdNum) as number;
-      await client.query(
-        `
-          UPDATE public.stores
-          SET comp = $2,
-              updated_at = now()
-          WHERE id = $1
-            AND brand_key = 'dunn_brothers'
-        `,
-        [storeId, option.comp],
-      );
+    const values = options.map((option) => ({
+      store_id: storeIdByNumber.get(option.storeIdNum) as number,
+      comp: option.comp,
+      report_group: option.reportGroup,
+      display_order: option.displayOrder,
+    }));
+    const valuesJson = JSON.stringify(values);
 
-      if (option.reportGroup == null) {
-        await client.query(
-          `DELETE FROM public.dunn_daily_report_store_groups WHERE store_id = $1`,
-          [storeId],
-        );
-        continue;
-      }
-
-      await client.query(
-        `
-          INSERT INTO public.dunn_daily_report_store_groups (
-            store_id,
-            brand_key,
-            report_group,
-            display_order
+    await client.query(
+      `
+        WITH input AS (
+          SELECT *
+          FROM jsonb_to_recordset($1::jsonb) AS value(
+            store_id bigint,
+            comp boolean,
+            report_group text,
+            display_order integer
           )
-          VALUES ($1, 'dunn_brothers', $2, $3)
-          ON CONFLICT (store_id) DO UPDATE SET
-            report_group = EXCLUDED.report_group,
-            display_order = EXCLUDED.display_order,
+        )
+        UPDATE public.stores AS store
+        SET comp = input.comp,
             updated_at = now()
-        `,
-        [storeId, option.reportGroup, option.displayOrder],
-      );
-    }
+        FROM input
+        WHERE store.id = input.store_id
+          AND store.brand_key = 'dunn_brothers'
+          AND store.comp IS DISTINCT FROM input.comp
+      `,
+      [valuesJson],
+    );
+
+    await client.query(
+      `
+        WITH input AS (
+          SELECT *
+          FROM jsonb_to_recordset($1::jsonb) AS value(
+            store_id bigint,
+            comp boolean,
+            report_group text,
+            display_order integer
+          )
+        )
+        DELETE FROM public.dunn_daily_report_store_groups AS store_group
+        USING input
+        WHERE store_group.store_id = input.store_id
+          AND input.report_group IS NULL
+      `,
+      [valuesJson],
+    );
+
+    await client.query(
+      `
+        WITH input AS (
+          SELECT *
+          FROM jsonb_to_recordset($1::jsonb) AS value(
+            store_id bigint,
+            comp boolean,
+            report_group text,
+            display_order integer
+          )
+        )
+        INSERT INTO public.dunn_daily_report_store_groups (
+          store_id,
+          brand_key,
+          report_group,
+          display_order
+        )
+        SELECT
+          input.store_id,
+          'dunn_brothers',
+          input.report_group,
+          input.display_order
+        FROM input
+        WHERE input.report_group IS NOT NULL
+        ON CONFLICT (store_id) DO UPDATE SET
+          report_group = EXCLUDED.report_group,
+          display_order = EXCLUDED.display_order,
+          updated_at = now()
+      `,
+      [valuesJson],
+    );
 
     await client.query("COMMIT");
     return options.length;

@@ -548,7 +548,7 @@ export default function FranchiseeInvoicesAdminDashboard() {
               </div>
               <div className="text-muted fs-12">
                 Synced from{" "}
-                <Link href="/app/analytics/rusty-plum-daily-sales-report">
+                <Link href="/app/analytics/daily-reports?brand=rusty_taco">
                   Plum Daily Sales Report
                 </Link>
               </div>

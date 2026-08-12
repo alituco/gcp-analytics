@@ -1,8 +1,8 @@
-import { defaultEnabledInProduction } from "../../config/env";
 import {
-  getReportDeliveryConfig,
-  hasScheduledRunForDate,
-} from "../../repositories/reportDelivery.repo";
+  defaultEnabledInProduction,
+  getOptionalBooleanEnv,
+} from "../../config/env";
+import { getReportDeliveryConfig } from "../../repositories/reportDelivery.repo";
 import { sendPlumFailureAlert } from "../rusty/rustyOpsAlert.service";
 import { sendDunnDailyReportOnSchedule } from "./dunnDailyReportDelivery.service";
 import {
@@ -32,7 +32,15 @@ type ParsedCron = {
 let dueTimer: NodeJS.Timeout | null = null;
 let refreshTimer: NodeJS.Timeout | null = null;
 let refreshRunning = false;
+let pendingRefreshReason: string | null = null;
 let runInProgress = false;
+let lastScheduledMinuteKey: string | null = null;
+
+export function isDunnDailyReportSchedulerEnabled(): boolean {
+  const explicit = getOptionalBooleanEnv("DUNN_DAILY_REPORT_SCHEDULER_ENABLED");
+  if (explicit != null) return explicit;
+  return defaultEnabledInProduction("RUSTY_PLUM_SCHEDULER_ENABLED");
+}
 
 function parseCron(value: string): ParsedCron | null {
   const parts = value.trim().split(/\s+/);
@@ -68,6 +76,13 @@ function parseCron(value: string): ParsedCron | null {
   }
   if (dayOfMonth != null && dayOfWeek != null) return null;
   return { minute, hour, dayOfMonth, dayOfWeek };
+}
+
+function isCronDue(cron: ParsedCron, parts: LocalParts): boolean {
+  if (parts.minute !== cron.minute || parts.hour !== cron.hour) return false;
+  if (cron.dayOfMonth != null && parts.day !== cron.dayOfMonth) return false;
+  if (cron.dayOfWeek != null && parts.weekday !== cron.dayOfWeek) return false;
+  return true;
 }
 
 function localParts(date: Date, timezone: string): LocalParts {
@@ -122,7 +137,12 @@ function localDateToUtc(input: Omit<LocalParts, "weekday">, timezone: string) {
   return candidate;
 }
 
-function nextRunAt(now: Date, cron: ParsedCron, timezone: string): Date | null {
+function nextRunAt(
+  now: Date,
+  cron: ParsedCron,
+  timezone: string,
+  includeCurrentMinute = false,
+): Date | null {
   const nowLocal = localParts(now, timezone);
   const localStart = new Date(
     Date.UTC(nowLocal.year, nowLocal.month - 1, nowLocal.day),
@@ -134,6 +154,14 @@ function nextRunAt(now: Date, cron: ParsedCron, timezone: string): Date | null {
     const weekday = date.getUTCDay();
     if (cron.dayOfMonth != null && day !== cron.dayOfMonth) continue;
     if (cron.dayOfWeek != null && weekday !== cron.dayOfWeek) continue;
+    if (
+      includeCurrentMinute &&
+      dayOffset === 0 &&
+      nowLocal.hour === cron.hour &&
+      nowLocal.minute === cron.minute
+    ) {
+      return new Date(now.getTime());
+    }
     const candidate = localDateToUtc(
       {
         year: date.getUTCFullYear(),
@@ -148,6 +176,16 @@ function nextRunAt(now: Date, cron: ParsedCron, timezone: string): Date | null {
   }
   return null;
 }
+
+function scheduledMinuteKey(configId: number, parts: LocalParts): string {
+  return `${configId}:${ymd(parts)}:${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+}
+
+export const dunnDailyReportSchedulerTestUtils = {
+  parseCron,
+  nextRunAt,
+  scheduledMinuteKey,
+};
 
 function ymd(parts: Pick<LocalParts, "year" | "month" | "day">): string {
   return `${String(parts.year).padStart(4, "0")}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
@@ -193,13 +231,23 @@ async function runScheduledReport() {
       return;
     }
     const timezone = config.config.schedule_timezone || "America/Los_Angeles";
-    const asOf = priorDay(ymd(localParts(new Date(), timezone)));
-    if (await hasScheduledRunForDate(config.config.id, asOf)) {
+    const cron = parseCron(config.config.schedule_cron ?? "");
+    const nowParts = localParts(new Date(), timezone);
+    if (!cron || !isCronDue(cron, nowParts)) {
       console.log(
-        `[dunn/report/scheduler] skip as_of=${asOf} reason=already_recorded`,
+        "[dunn/report/scheduler] skip reason=not_due_after_config_refresh",
       );
       return;
     }
+    const minuteKey = scheduledMinuteKey(config.config.id, nowParts);
+    if (lastScheduledMinuteKey === minuteKey) {
+      console.log(
+        `[dunn/report/scheduler] skip reason=already_triggered_this_minute minute_key=${minuteKey}`,
+      );
+      return;
+    }
+    lastScheduledMinuteKey = minuteKey;
+    const asOf = priorDay(ymd(nowParts));
     const result = await sendDunnDailyReportOnSchedule(asOf);
     console.log(
       `[dunn/report/scheduler] sent run_id=${result.runId} as_of=${asOf} stores=${result.storeIds.length} recipients=${result.recipients.length}`,
@@ -213,11 +261,17 @@ async function runScheduledReport() {
 }
 
 export async function refreshDunnDailyReportScheduler(reason = "manual") {
-  if (refreshRunning) return;
+  if (refreshRunning) {
+    pendingRefreshReason = reason;
+    console.log(
+      `[dunn/report/scheduler] refresh queued reason=${reason} active_refresh=true`,
+    );
+    return;
+  }
   refreshRunning = true;
   try {
     clearDueTimer();
-    if (!defaultEnabledInProduction("DUNN_DAILY_REPORT_SCHEDULER_ENABLED")) {
+    if (!isDunnDailyReportSchedulerEnabled()) {
       console.log("[dunn/report/scheduler] disabled by environment");
       return;
     }
@@ -239,7 +293,14 @@ export async function refreshDunnDailyReportScheduler(reason = "manual") {
     if (!cron) throw new Error("Dunn report schedule cron is invalid");
     const timezone = config.config.schedule_timezone || "America/Los_Angeles";
     const now = new Date();
-    const next = nextRunAt(now, cron, timezone);
+    const nowParts = localParts(now, timezone);
+    const currentMinuteKey = scheduledMinuteKey(config.config.id, nowParts);
+    const next = nextRunAt(
+      now,
+      cron,
+      timezone,
+      lastScheduledMinuteKey !== currentMinuteKey,
+    );
     if (!next) throw new Error("unable to calculate next Dunn report run");
     const exactDelay = next.getTime() - now.getTime();
     const delay = Math.min(exactDelay, MAX_TIMEOUT_MS);
@@ -258,12 +319,17 @@ export async function refreshDunnDailyReportScheduler(reason = "manual") {
     await alertFailure("refresh", error);
   } finally {
     refreshRunning = false;
+    const queuedReason = pendingRefreshReason;
+    pendingRefreshReason = null;
+    if (queuedReason) {
+      void refreshDunnDailyReportScheduler(queuedReason);
+    }
   }
 }
 
 export function startDunnDailyReportScheduler() {
   if (refreshTimer) return;
-  if (!defaultEnabledInProduction("DUNN_DAILY_REPORT_SCHEDULER_ENABLED")) {
+  if (!isDunnDailyReportSchedulerEnabled()) {
     console.log("[dunn/report/scheduler] disabled by environment");
     return;
   }
@@ -278,5 +344,6 @@ export function stopDunnDailyReportScheduler() {
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = null;
   refreshRunning = false;
+  pendingRefreshReason = null;
   runInProgress = false;
 }
