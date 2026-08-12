@@ -1,6 +1,9 @@
 import { ApiError, withBase } from "@/src/lib/api/client";
 
-import type { RustyDataValidationResponse } from "./types";
+import type {
+  OloPipelineValidationResponse,
+  RustyDataValidationResponse,
+} from "./types";
 
 export async function getRustyDataValidation(
   refresh = false,
@@ -33,4 +36,26 @@ export async function getRustyDataValidation(
     );
   }
   return (await response.json()) as RustyDataValidationResponse;
+}
+
+export async function getOloPipelineValidation(
+  refresh = false,
+): Promise<OloPipelineValidationResponse> {
+  const query = refresh ? "?refresh=true" : "";
+  const path = `/api/admin/data-validation/olo${query}`;
+  const response = await fetch(withBase(path), {
+    credentials: "include",
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    const message = `GET ${path} failed (${response.status})`;
+    throw new ApiError(
+      body || response.statusText
+        ? `${message}: ${body || response.statusText}`
+        : message,
+      response.status,
+      body,
+    );
+  }
+  return (await response.json()) as OloPipelineValidationResponse;
 }

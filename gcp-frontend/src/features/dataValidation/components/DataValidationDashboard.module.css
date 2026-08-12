@@ -5,6 +5,72 @@
   margin-bottom: 1.25rem;
 }
 
+.pipelineEntry {
+  border-left: 3px solid var(--primary-color);
+}
+
+.pipelineEntryBody {
+  align-items: center;
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: minmax(260px, 1fr) auto auto;
+  padding: 1rem 1.125rem;
+}
+
+.pipelineIdentity {
+  align-items: center;
+  display: flex;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.pipelineIcon {
+  align-items: center;
+  background: rgba(var(--primary-rgb), 0.1);
+  border-radius: 6px;
+  color: var(--primary-color);
+  display: inline-flex;
+  flex: 0 0 38px;
+  font-size: 1.15rem;
+  height: 38px;
+  justify-content: center;
+  width: 38px;
+}
+
+.pipelineTitle {
+  color: var(--default-text-color);
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.pipelineFacts {
+  align-items: center;
+  display: flex;
+  gap: 1.5rem;
+}
+
+.pipelineFacts div {
+  min-width: 92px;
+}
+
+.pipelineFacts span,
+.pipelineFacts strong {
+  display: block;
+}
+
+.pipelineFacts span {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  margin-bottom: 0.15rem;
+}
+
+.pipelineFacts strong {
+  color: var(--default-text-color);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
 .summaryCard {
   min-width: 0;
   min-height: 116px;
@@ -143,12 +209,38 @@
 }
 
 @media (max-width: 1199px) {
+  .pipelineEntryBody {
+    grid-template-columns: minmax(240px, 1fr) auto;
+  }
+
+  .pipelineFacts {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
   .summaryGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 575px) {
+  .pipelineEntryBody {
+    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pipelineFacts {
+    display: grid;
+    gap: 0.75rem;
+    grid-column: auto;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-row: auto;
+  }
+
+  .pipelineFacts div {
+    min-width: 0;
+  }
+
   .summaryGrid {
     grid-template-columns: minmax(0, 1fr);
   }
