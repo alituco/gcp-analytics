@@ -179,7 +179,7 @@ export type OloPosReconciliationResponse = {
   brandKey: "rusty_taco";
   pipelineKey: "olo_pos_reconciliation";
   generatedAtUtc: string;
-  materializedAtUtc: string | null;
+  queriedAtUtc: string;
   status: OloPipelineStatus;
   statusDetail: string;
   range: {
@@ -193,8 +193,7 @@ export type OloPosReconciliationResponse = {
     pendingDates: number;
   };
   definitions: {
-    aggregateTable: string;
-    orderTable: string;
+    comparisonMode: string;
     oloSource: string;
     posSource: string;
     exactMatch: string;

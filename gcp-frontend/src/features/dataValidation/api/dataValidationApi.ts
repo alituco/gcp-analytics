@@ -63,26 +63,17 @@ export async function getOloPipelineValidation(
 
 export async function getOloPosReconciliation(
   refresh = false,
+  days = 7,
 ): Promise<OloPosReconciliationResponse> {
-  const query = refresh ? "?refresh=true" : "";
-  const path = `/api/admin/data-validation/olo/pos-reconciliation${query}`;
+  const query = new URLSearchParams({ days: String(days) });
+  if (refresh) query.set("refresh", "true");
+  const path = `/api/admin/data-validation/olo/pos-reconciliation?${query.toString()}`;
   const response = await fetch(withBase(path), {
     credentials: "include",
   });
   if (!response.ok) {
     const body = await response.text().catch(() => "");
-    let message = `GET ${path} failed (${response.status})`;
-    try {
-      const payload = JSON.parse(body) as { error?: string };
-      if (
-        payload.error === "olo_pos_reconciliation_materialization_not_ready"
-      ) {
-        message =
-          "Olo/POS reconciliation is not materialized yet. Run the initial Silver bootstrap.";
-      }
-    } catch {
-      // Preserve the HTTP response when the backend did not return JSON.
-    }
+    const message = `GET ${path} failed (${response.status})`;
     throw new ApiError(
       body || response.statusText
         ? `${message}: ${body || response.statusText}`

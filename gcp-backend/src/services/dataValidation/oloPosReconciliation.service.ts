@@ -1,22 +1,21 @@
 import { runAthenaQuery } from "../athena/athena.service";
+import { buildOloPosReconciliationQuery } from "./oloPosReconciliation.query";
 
-const TABLE = athenaTableName(
-  process.env.OLO_POS_RECONCILIATION_TABLE ??
-    "gcp_silver.rusty_olo_pos_store_day_channel_v1",
+const DEFAULT_WINDOW_DAYS = positiveInteger(
+  process.env.OLO_POS_RECONCILIATION_DEFAULT_WINDOW_DAYS,
+  7,
 );
-const WINDOW_DAYS = positiveInteger(
-  process.env.OLO_POS_RECONCILIATION_WINDOW_DAYS,
-  35,
-);
+const MAX_WINDOW_DAYS = 35;
 const CACHE_TTL_MS = positiveInteger(
   process.env.OLO_POS_RECONCILIATION_CACHE_TTL_MS,
-  15 * 60 * 1000,
+  6 * 60 * 60 * 1000,
 );
-const STALE_AFTER_HOURS = positiveInteger(
-  process.env.OLO_POS_RECONCILIATION_STALE_AFTER_HOURS,
-  36,
+const SOURCE_LOOKBACK_DAYS = positiveInteger(
+  process.env.OLO_POS_RECONCILIATION_SOURCE_LOOKBACK_DAYS,
+  120,
 );
 const ATHENA_TIMEOUT_MS = 300_000;
+const BUSINESS_TIMEZONE = "America/Los_Angeles";
 
 export type OloPosReconciliationStatus =
   | "healthy"
@@ -58,7 +57,7 @@ export type OloPosReconciliationResponse = {
   brandKey: "rusty_taco";
   pipelineKey: "olo_pos_reconciliation";
   generatedAtUtc: string;
-  materializedAtUtc: string | null;
+  queriedAtUtc: string;
   status: OloPosReconciliationStatus;
   statusDetail: string;
   range: {
@@ -72,8 +71,7 @@ export type OloPosReconciliationResponse = {
     pendingDates: number;
   };
   definitions: {
-    aggregateTable: string;
-    orderTable: string;
+    comparisonMode: string;
     oloSource: string;
     posSource: string;
     exactMatch: string;
@@ -83,11 +81,10 @@ export type OloPosReconciliationResponse = {
   days: OloPosReconciliationDay[];
 };
 
-type MaterializedRow = OloPosReconciliationMetric & {
+type LiveReconciliationRow = OloPosReconciliationMetric & {
   businessDate: string;
   storeId: string;
   channel: string;
-  materializedAtUtc: string | null;
 };
 
 type CacheEntry = {
@@ -95,16 +92,8 @@ type CacheEntry = {
   value: OloPosReconciliationResponse;
 };
 
-let cached: CacheEntry | null = null;
-let inFlight: Promise<OloPosReconciliationResponse> | null = null;
-
-function athenaTableName(value: string): string {
-  const normalized = value.trim().toLowerCase();
-  if (!/^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/.test(normalized)) {
-    throw new Error(`Invalid Athena table name: ${value}`);
-  }
-  return normalized;
-}
+const cache = new Map<number, CacheEntry>();
+const inFlight = new Map<number, Promise<OloPosReconciliationResponse>>();
 
 function positiveInteger(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
@@ -116,21 +105,27 @@ function integer(value: unknown): number {
   return Number.isFinite(parsed) ? Math.round(parsed) : 0;
 }
 
-function athenaUtcTimestamp(value: unknown): string | null {
-  const raw = String(value ?? "").trim();
-  if (!raw) return null;
-  const timestamp = raw.match(
-    /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)/,
-  );
-  const normalized = timestamp
-    ? `${timestamp[1]}T${timestamp[2]}Z`
-    : raw.replace(/ UTC$/i, "Z");
-  const parsed = new Date(normalized);
-  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
-}
-
 function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+function dateInTimezone(now: Date, timezone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const values = Object.fromEntries(
+    parts.map((part) => [part.type, part.value]),
+  );
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+export function normalizeOloPosWindowDays(value: unknown): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) return DEFAULT_WINDOW_DAYS;
+  return Math.min(parsed, MAX_WINDOW_DAYS);
 }
 
 function dateSequence(startDate: string, endDate: string): string[] {
@@ -146,11 +141,9 @@ function dateSequence(startDate: string, endDate: string): string[] {
 
 export function oloPosReconciliationDateRange(
   now = new Date(),
-  windowDays = WINDOW_DAYS,
+  windowDays = DEFAULT_WINDOW_DAYS,
 ) {
-  const end = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-  );
+  const end = new Date(`${dateInTimezone(now, BUSINESS_TIMEZONE)}T00:00:00Z`);
   const start = new Date(end);
   start.setUTCDate(start.getUTCDate() - Math.max(1, windowDays) + 1);
   const completedThrough = new Date(end);
@@ -224,9 +217,9 @@ function statusForDay(
   return businessDate > completedThroughDate ? "pending" : "review";
 }
 
-function materializedRows(
+function liveReconciliationRows(
   rows: Record<string, string | null>[],
-): MaterializedRow[] {
+): LiveReconciliationRow[] {
   return rows.map((row) => {
     const oloSalesCents = integer(row.olo_sales_cents);
     const posSalesCents = integer(row.pos_sales_cents);
@@ -246,18 +239,17 @@ function materializedRows(
       posSalesCents,
       differenceCents: posSalesCents - oloSalesCents,
       matchRatePct: null,
-      materializedAtUtc: athenaUtcTimestamp(row.materialized_at),
     };
   });
 }
 
 export function buildOloPosReconciliationResponse(
-  rows: MaterializedRow[],
+  rows: LiveReconciliationRow[],
   range: ReturnType<typeof oloPosReconciliationDateRange>,
-  windowDays = WINDOW_DAYS,
+  windowDays = DEFAULT_WINDOW_DAYS,
   now = new Date(),
 ): OloPosReconciliationResponse {
-  const byDate = new Map<string, MaterializedRow[]>();
+  const byDate = new Map<string, LiveReconciliationRow[]>();
   for (const row of rows) {
     const group = byDate.get(row.businessDate) ?? [];
     group.push(row);
@@ -268,7 +260,7 @@ export function buildOloPosReconciliationResponse(
     .map((businessDate) => {
       const dateRows = byDate.get(businessDate) ?? [];
       const dayMetric = emptyMetric();
-      const byChannel = new Map<string, MaterializedRow[]>();
+      const byChannel = new Map<string, LiveReconciliationRow[]>();
       for (const row of dateRows) {
         addMetric(dayMetric, row);
         const channelRows = byChannel.get(row.channel) ?? [];
@@ -323,7 +315,7 @@ export function buildOloPosReconciliationResponse(
   let statusDetail = "Completed business dates reconcile with POS checks.";
   if (rows.length === 0) {
     status = "no_data";
-    statusDetail = "No materialized Olo/POS reconciliation rows were found.";
+    statusDetail = "No Olo or matching POS channel rows were found.";
   } else if (completedIssueDates > 0) {
     status = "review";
     statusDetail =
@@ -333,29 +325,11 @@ export function buildOloPosReconciliationResponse(
     statusDetail = "Recent business dates are still receiving source updates.";
   }
 
-  const materializedAtUtc =
-    rows
-      .map((row) => row.materializedAtUtc)
-      .filter((value): value is string => Boolean(value))
-      .sort()
-      .at(-1) ?? null;
-  const materializationAgeMs = materializedAtUtc
-    ? now.getTime() - new Date(materializedAtUtc).getTime()
-    : null;
-  const materializationStale =
-    materializationAgeMs !== null &&
-    materializationAgeMs > STALE_AFTER_HOURS * 60 * 60 * 1000;
-
-  if (rows.length > 0 && materializationStale) {
-    status = "review";
-    statusDetail = `The Silver reconciliation has not refreshed in more than ${STALE_AFTER_HOURS} hours.`;
-  }
-
   return {
     brandKey: "rusty_taco",
     pipelineKey: "olo_pos_reconciliation",
     generatedAtUtc: now.toISOString(),
-    materializedAtUtc,
+    queriedAtUtc: now.toISOString(),
     status,
     statusDetail,
     range: { ...range, windowDays },
@@ -365,8 +339,7 @@ export function buildOloPosReconciliationResponse(
       pendingDates,
     },
     definitions: {
-      aggregateTable: TABLE,
-      orderTable: "gcp_silver.rusty_olo_pos_order_reconciliation_v1",
+      comparisonMode: "Live cached Athena query over existing Bronze sources",
       oloSource: "gcp_bronze.olo_orders_clean",
       posSource: "gcp_bronze.rusty_checks_plum_current_source_v2",
       exactMatch: "Olo pos_ref or order_id equals POS onlineID",
@@ -380,56 +353,53 @@ export function buildOloPosReconciliationResponse(
 
 async function loadOloPosReconciliation(input?: {
   refresh?: boolean;
+  windowDays?: number;
 }): Promise<OloPosReconciliationResponse> {
-  const range = oloPosReconciliationDateRange(new Date(), WINDOW_DAYS);
+  const now = new Date();
+  const windowDays = normalizeOloPosWindowDays(input?.windowDays);
+  const range = oloPosReconciliationDateRange(now, windowDays);
   const rows = await runAthenaQuery(
-    `
-SELECT
-  CAST(business_date AS varchar) AS business_date,
-  store_id,
-  channel,
-  olo_orders,
-  pos_checks,
-  exact_matches,
-  inferred_matches,
-  date_shifted_matches,
-  ambiguous_orders,
-  olo_only,
-  pos_only,
-  olo_sales_cents,
-  pos_sales_cents,
-  CAST(materialized_at AS varchar) AS materialized_at
-FROM ${TABLE}
-WHERE business_date BETWEEN DATE '${range.startDate}' AND DATE '${range.endDate}'
-ORDER BY business_date DESC, channel, store_id
-    `.trim(),
+    buildOloPosReconciliationQuery({
+      startDate: range.startDate,
+      endDate: range.endDate,
+      sourceLookbackDays: SOURCE_LOOKBACK_DAYS,
+    }),
     {
       timeoutMs: ATHENA_TIMEOUT_MS,
-      cacheTtlSeconds: input?.refresh ? 0 : 5 * 60,
+      cacheTtlSeconds: input?.refresh ? 0 : Math.ceil(CACHE_TTL_MS / 1000),
     },
   );
   return buildOloPosReconciliationResponse(
-    materializedRows(rows),
+    liveReconciliationRows(rows),
     range,
-    WINDOW_DAYS,
+    windowDays,
+    now,
   );
 }
 
 export async function getOloPosReconciliation(input?: {
   refresh?: boolean;
+  windowDays?: number;
 }): Promise<OloPosReconciliationResponse> {
+  const windowDays = normalizeOloPosWindowDays(input?.windowDays);
+  const cached = cache.get(windowDays);
   if (!input?.refresh && cached && cached.expiresAt > Date.now()) {
     return cached.value;
   }
-  if (inFlight) return inFlight;
+  const active = inFlight.get(windowDays);
+  if (active) return active;
 
-  inFlight = loadOloPosReconciliation(input)
+  const request = loadOloPosReconciliation({ ...input, windowDays })
     .then((value) => {
-      cached = { expiresAt: Date.now() + CACHE_TTL_MS, value };
+      cache.set(windowDays, {
+        expiresAt: Date.now() + CACHE_TTL_MS,
+        value,
+      });
       return value;
     })
     .finally(() => {
-      inFlight = null;
+      inFlight.delete(windowDays);
     });
-  return inFlight;
+  inFlight.set(windowDays, request);
+  return request;
 }

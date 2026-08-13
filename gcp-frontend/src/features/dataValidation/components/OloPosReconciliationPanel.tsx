@@ -132,11 +132,11 @@ export default function OloPosReconciliationPanel() {
   const [showRules, setShowRules] = useState(false);
   const [expandedDates, setExpandedDates] = useState<Set<string>>(new Set());
 
-  const load = useCallback(async (refresh = false) => {
+  const load = useCallback(async (refresh = false, days = 7) => {
     try {
       refresh ? setRefreshing(true) : setLoading(true);
       setError(null);
-      setReport(await getOloPosReconciliation(refresh));
+      setReport(await getOloPosReconciliation(refresh, days));
     } catch (loadError) {
       setError(
         loadError instanceof Error
@@ -155,7 +155,7 @@ export default function OloPosReconciliationPanel() {
 
   const visibleDays = useMemo(() => {
     if (!report) return [];
-    const selected = showOverview ? report.days : report.days.slice(0, 5);
+    const selected = showOverview ? report.days : report.days.slice(0, 7);
     return issuesOnly
       ? selected.filter((day) => day.status !== "healthy")
       : selected;
@@ -190,13 +190,16 @@ export default function OloPosReconciliationPanel() {
               <Button
                 variant={showOverview ? "secondary" : "outline-secondary"}
                 aria-pressed={showOverview}
+                disabled={loading || refreshing}
                 onClick={() => {
-                  setShowOverview((value) => !value);
+                  const next = !showOverview;
+                  setShowOverview(next);
                   setIssuesOnly(false);
+                  void load(false, next ? 35 : 7);
                 }}
               >
                 <i className="ri-calendar-line me-1" aria-hidden="true" />
-                {showOverview ? "Latest 5" : "35-day overview"}
+                {showOverview ? "Latest 7" : "35-day overview"}
               </Button>
               {showOverview ? (
                 <Button
@@ -225,8 +228,8 @@ export default function OloPosReconciliationPanel() {
                 className="btn-icon"
                 title="Refresh Olo/POS reconciliation"
                 aria-label="Refresh Olo/POS reconciliation"
-                disabled={refreshing}
-                onClick={() => void load(true)}
+                disabled={loading || refreshing}
+                onClick={() => void load(true, showOverview ? 35 : 7)}
               >
                 {refreshing ? (
                   <Spinner animation="border" size="sm" />
@@ -266,7 +269,7 @@ export default function OloPosReconciliationPanel() {
               <span>{report.statusDetail}</span>
             </div>
             <span className={styles.generatedAt}>
-              Materialized {formatTimestamp(report.materializedAtUtc)}
+              Queried {formatTimestamp(report.queriedAtUtc)}
             </span>
           </div>
 

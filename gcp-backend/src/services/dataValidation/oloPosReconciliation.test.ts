@@ -3,8 +3,10 @@ import test from "node:test";
 
 import {
   buildOloPosReconciliationResponse,
+  normalizeOloPosWindowDays,
   oloPosReconciliationDateRange,
 } from "./oloPosReconciliation.service";
+import { buildOloPosReconciliationQuery } from "./oloPosReconciliation.query";
 
 const NOW = new Date("2026-08-13T20:00:00Z");
 
@@ -29,7 +31,6 @@ function row(
     posSalesCents: 25_000,
     differenceCents: 0,
     matchRatePct: null,
-    materializedAtUtc: "2026-08-13T19:00:00.000Z",
     ...overrides,
   };
 }
@@ -51,6 +52,37 @@ test("treats T-2 as the latest completed business date", () => {
       completedThroughDate: "2026-08-11",
     },
   );
+});
+
+test("uses the Los Angeles business date at UTC boundaries", () => {
+  assert.deepEqual(
+    oloPosReconciliationDateRange(new Date("2026-08-14T01:00:00Z"), 7),
+    {
+      startDate: "2026-08-07",
+      endDate: "2026-08-13",
+      completedThroughDate: "2026-08-11",
+    },
+  );
+});
+
+test("bounds live reconciliation windows to 35 days", () => {
+  assert.equal(normalizeOloPosWindowDays(undefined), 7);
+  assert.equal(normalizeOloPosWindowDays(7), 7);
+  assert.equal(normalizeOloPosWindowDays(35), 35);
+  assert.equal(normalizeOloPosWindowDays(90), 35);
+});
+
+test("builds a Bronze-only bounded reconciliation query", () => {
+  const sql = buildOloPosReconciliationQuery({
+    startDate: "2026-08-07",
+    endDate: "2026-08-13",
+  });
+
+  assert.match(sql, /gcp_bronze\.olo_orders_clean/);
+  assert.match(sql, /gcp_bronze\.rusty_checks_plum_current_source_v2/);
+  assert.match(sql, /p\.online_id = o\.pos_ref/);
+  assert.match(sql, /p\.online_id = o\.order_id/);
+  assert.doesNotMatch(sql, /gcp_silver/i);
 });
 
 test("reports exact completed reconciliation as healthy", () => {
@@ -108,20 +140,7 @@ test("flags an unresolved completed mismatch for review", () => {
   assert.equal(report.summary.completedIssueDates, 1);
 });
 
-test("flags a stale materialization even when its stored rows reconcile", () => {
-  const range = rangeFor("2026-08-10");
-  const report = buildOloPosReconciliationResponse(
-    [row({ materializedAtUtc: "2026-08-11T06:00:00.000Z" })],
-    range,
-    35,
-    NOW,
-  );
-
-  assert.equal(report.status, "review");
-  assert.match(report.statusDetail, /not refreshed/i);
-});
-
-test("flags a completed calendar date missing from materialization", () => {
+test("flags a completed calendar date missing from both live sources", () => {
   const report = buildOloPosReconciliationResponse(
     [row()],
     rangeFor("2026-08-09", "2026-08-10"),
