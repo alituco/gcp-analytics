@@ -95,9 +95,14 @@ function downloadFilename(
 export async function downloadDunnReport(input: {
   asOf: string;
   storeIds: number[];
-  kind: "sales" | "traffic";
+  kind: "sales" | "traffic" | "daily-comparison" | "wtd";
 }): Promise<void> {
-  const path = `/api/dunn/plum/daily-${input.kind}-pdf`;
+  const path =
+    input.kind === "wtd"
+      ? "/api/dunn/plum/wtd-summary-pdf"
+      : input.kind === "daily-comparison"
+        ? "/api/dunn/plum/daily-comparison-pdf"
+        : `/api/dunn/plum/daily-${input.kind}-pdf`;
   const response = await fetch(withBase(path), {
     method: "POST",
     credentials: "include",
@@ -110,7 +115,11 @@ export async function downloadDunnReport(input: {
   anchor.href = blobUrl;
   anchor.download = downloadFilename(
     response.headers.get("content-disposition"),
-    `Dunn_Brothers_Daily_${input.kind === "sales" ? "Sales" : "Traffic"}_Report_${input.asOf}.pdf`,
+    input.kind === "wtd"
+      ? `Dunn_Brothers_WTD_Summary_${input.asOf}.pdf`
+      : input.kind === "daily-comparison"
+        ? `Dunn_Brothers_Daily_Comparison_${input.asOf}.pdf`
+        : `Dunn_Brothers_Daily_${input.kind === "sales" ? "Sales" : "Traffic"}_Report_${input.asOf}.pdf`,
   );
   document.body.appendChild(anchor);
   anchor.click();

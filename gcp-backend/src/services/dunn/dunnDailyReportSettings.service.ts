@@ -10,7 +10,25 @@ export const DUNN_DAILY_REPORT_KEY = "plum_daily_sales";
 export const DEFAULT_DUNN_REPORT_EMAIL_SUBJECT =
   "Dunn Brothers Daily Sales Reports ({asOf})";
 export const DEFAULT_DUNN_REPORT_EMAIL_BODY =
+  "Attached are the Dunn Brothers Daily Sales, Traffic, Daily Comparison, and WTD Summary reports for {asOf}. Stores included: {storeCount}.";
+const LEGACY_DEFAULT_DUNN_REPORT_EMAIL_BODY =
   "Attached are the Dunn Brothers Daily Sales and Traffic reports for {asOf}. Stores included: {storeCount}.";
+const WTD_DEFAULT_DUNN_REPORT_EMAIL_BODY =
+  "Attached are the Dunn Brothers Daily Sales, Traffic, and WTD Summary reports for {asOf}. Stores included: {storeCount}.";
+
+export function resolveDunnReportEmailBodyTemplate(
+  value: string | null | undefined,
+): string {
+  const normalized = value?.trim();
+  if (
+    !normalized ||
+    normalized === LEGACY_DEFAULT_DUNN_REPORT_EMAIL_BODY ||
+    normalized === WTD_DEFAULT_DUNN_REPORT_EMAIL_BODY
+  ) {
+    return DEFAULT_DUNN_REPORT_EMAIL_BODY;
+  }
+  return normalized;
+}
 
 export type DunnReportScheduleFrequency = "daily" | "weekly" | "monthly";
 
@@ -257,7 +275,7 @@ function toResponse(
         stored.config.email_subject_template?.trim() ||
         fallback.emailTemplate.subject,
       body:
-        stored.config.email_body_template?.trim() ||
+        resolveDunnReportEmailBodyTemplate(stored.config.email_body_template) ||
         fallback.emailTemplate.body,
     },
     updatedAt: stored.config.updated_at?.toISOString?.() ?? null,

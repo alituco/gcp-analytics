@@ -6,6 +6,10 @@ import {
 } from "../../repositories/reportDelivery.repo";
 import { generateDailyFlashPdf } from "../reports/dailyFlash.template";
 import {
+  generateDunnDailyComparisonPdf,
+  generateDunnWtdSummaryPdf,
+} from "../reports/dunnWtdSummary.template";
+import {
   buildDunnDailyReportPair,
   DunnDailyReportCoverageError,
 } from "../reports/dunnDailyFlash.service";
@@ -16,6 +20,7 @@ import {
   DEFAULT_DUNN_REPORT_EMAIL_SUBJECT,
   DUNN_BRAND_KEY,
   DUNN_DAILY_REPORT_KEY,
+  resolveDunnReportEmailBodyTemplate,
 } from "./dunnDailyReportSettings.service";
 
 export type DunnDailyReportRun = {
@@ -159,28 +164,33 @@ async function dispatch(input: {
       input.asOf,
       effectiveStoreIds,
     );
-    const [salesPdf, trafficPdf] = await Promise.all([
-      generateDailyFlashPdf(reports.sales, {
-        title: "Dunn Brothers Daily Sales Report",
-        systemSummaryMode: "full",
-        hideEmptyStoreSections: true,
-        storeGroupMode: "label",
-        singlePage: true,
-        hierarchyMode: "dunn-reference",
-      }),
-      generateDailyFlashPdf(reports.traffic, {
-        title: "Dunn Brothers Daily Traffic Report",
-        valueFormat: "integer",
-        systemSummaryMode: "full",
-        hideEmptyStoreSections: true,
-        storeGroupMode: "label",
-        singlePage: true,
-        hierarchyMode: "dunn-reference",
-      }),
-    ]);
+    const [salesPdf, trafficPdf, dailyComparisonPdf, wtdPdf] =
+      await Promise.all([
+        generateDailyFlashPdf(reports.sales, {
+          title: "Dunn Brothers Daily Sales Report",
+          systemSummaryMode: "full",
+          hideEmptyStoreSections: true,
+          storeGroupMode: "label",
+          singlePage: true,
+          hierarchyMode: "dunn-reference",
+        }),
+        generateDailyFlashPdf(reports.traffic, {
+          title: "Dunn Brothers Daily Traffic Report",
+          valueFormat: "integer",
+          systemSummaryMode: "full",
+          hideEmptyStoreSections: true,
+          storeGroupMode: "label",
+          singlePage: true,
+          hierarchyMode: "dunn-reference",
+        }),
+        generateDunnDailyComparisonPdf(reports.dailyComparison),
+        generateDunnWtdSummaryPdf(reports.wtd),
+      ]);
     const filenames = [
       `Dunn_Brothers_Daily_Sales_Report_${input.asOf}.pdf`,
       `Dunn_Brothers_Daily_Traffic_Report_${input.asOf}.pdf`,
+      `Dunn_Brothers_Daily_Comparison_${input.asOf}.pdf`,
+      `Dunn_Brothers_WTD_Summary_${input.asOf}.pdf`,
     ];
     const subject = renderTemplate({
       template: configured.config.email_subject_template,
@@ -189,7 +199,9 @@ async function dispatch(input: {
       storeCount: effectiveStoreIds.length,
     }).slice(0, 200);
     const body = renderTemplate({
-      template: configured.config.email_body_template,
+      template: resolveDunnReportEmailBodyTemplate(
+        configured.config.email_body_template,
+      ),
       fallback: DEFAULT_DUNN_REPORT_EMAIL_BODY,
       asOf: input.asOf,
       storeCount: effectiveStoreIds.length,
@@ -207,6 +219,16 @@ async function dispatch(input: {
         {
           filename: filenames[1],
           content: trafficPdf,
+          contentType: "application/pdf",
+        },
+        {
+          filename: filenames[2],
+          content: dailyComparisonPdf,
+          contentType: "application/pdf",
+        },
+        {
+          filename: filenames[3],
+          content: wtdPdf,
           contentType: "application/pdf",
         },
       ],

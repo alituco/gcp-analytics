@@ -18,7 +18,9 @@ import {
 import { requireAuth } from "../middleware/requireAuth";
 import {
   downloadDunnSalesReport,
+  downloadDunnDailyComparisonReport,
   downloadDunnTrafficReport,
+  downloadDunnWtdReport,
   getDunnReportReadiness,
   getDunnReportRuns,
   getDunnReportSettings,
@@ -86,6 +88,16 @@ dunnRoutes.post(
   "/dunn/plum/daily-traffic-pdf",
   requireAuth,
   downloadDunnTrafficReport,
+);
+dunnRoutes.post(
+  "/dunn/plum/wtd-summary-pdf",
+  requireAuth,
+  downloadDunnWtdReport,
+);
+dunnRoutes.post(
+  "/dunn/plum/daily-comparison-pdf",
+  requireAuth,
+  downloadDunnDailyComparisonReport,
 );
 dunnRoutes.post("/dunn/plum/manual-send", requireAuth, sendDunnReportManually);
 dunnRoutes.get("/dunn/plum/report-runs", requireAuth, getDunnReportRuns);
