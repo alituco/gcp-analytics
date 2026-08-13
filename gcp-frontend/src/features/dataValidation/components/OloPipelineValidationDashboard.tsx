@@ -10,6 +10,7 @@ import {
   Alert,
   Badge,
   Button,
+  ButtonGroup,
   Card,
   Collapse,
   Spinner,
@@ -25,6 +26,7 @@ import type {
   OloPipelineValidationResponse,
 } from "../api/types";
 import styles from "./OloPipelineValidationDashboard.module.css";
+import OloPosReconciliationPanel from "./OloPosReconciliationPanel";
 
 const moneyFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -111,6 +113,7 @@ function SummaryItem({
 }
 
 export default function OloPipelineValidationDashboard() {
+  const [activeView, setActiveView] = useState<"pipeline" | "pos">("pipeline");
   const [report, setReport] = useState<OloPipelineValidationResponse | null>(
     null,
   );
@@ -159,44 +162,66 @@ export default function OloPipelineValidationDashboard() {
 
   return (
     <Fragment>
-      <Seo title="Olo Pipeline Validation" />
+      <Seo title="Olo Data Validation" />
 
       <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-3 mb-4">
         <div>
           <div className="d-flex align-items-center gap-2 mb-1">
             <h1 className="page-title fw-semibold fs-20 mb-0">
-              Olo Pipeline Validation
+              Olo Data Validation
             </h1>
             <Badge bg="dark">Rusty Taco</Badge>
-            {report ? (
+            {activeView === "pipeline" && report ? (
               <Badge bg={statusVariant(report.status)}>
                 {statusLabel(report.status)}
               </Badge>
             ) : null}
           </div>
           <div className="text-muted fs-13">
-            Raw webhook events reconciled to canonical Bronze entities
+            {activeView === "pipeline"
+              ? "Raw webhook events reconciled to canonical Bronze entities"
+              : "Olo orders reconciled to matching AnyConnector POS channels"}
           </div>
         </div>
         <div className="d-flex align-items-center gap-2 flex-wrap">
+          <ButtonGroup aria-label="Olo validation view">
+            <Button
+              variant={
+                activeView === "pipeline" ? "secondary" : "outline-secondary"
+              }
+              aria-pressed={activeView === "pipeline"}
+              onClick={() => setActiveView("pipeline")}
+            >
+              Pipeline Health
+            </Button>
+            <Button
+              variant={activeView === "pos" ? "secondary" : "outline-secondary"}
+              aria-pressed={activeView === "pos"}
+              onClick={() => setActiveView("pos")}
+            >
+              Olo vs POS
+            </Button>
+          </ButtonGroup>
           <Link href="/admin/data-validation" passHref legacyBehavior>
             <Button as="a" variant="outline-secondary">
               <i className="ri-arrow-left-line me-1" aria-hidden="true" />
               Data Validation
             </Button>
           </Link>
-          <Button
-            variant={showOverview ? "secondary" : "outline-secondary"}
-            aria-pressed={showOverview}
-            onClick={() => {
-              setShowOverview((value) => !value);
-              setIssuesOnly(false);
-            }}
-          >
-            <i className="ri-calendar-line me-1" aria-hidden="true" />
-            {showOverview ? "Latest 5" : "35-day overview"}
-          </Button>
-          {showOverview ? (
+          {activeView === "pipeline" ? (
+            <Button
+              variant={showOverview ? "secondary" : "outline-secondary"}
+              aria-pressed={showOverview}
+              onClick={() => {
+                setShowOverview((value) => !value);
+                setIssuesOnly(false);
+              }}
+            >
+              <i className="ri-calendar-line me-1" aria-hidden="true" />
+              {showOverview ? "Latest 5" : "35-day overview"}
+            </Button>
+          ) : null}
+          {activeView === "pipeline" && showOverview ? (
             <Button
               variant={issuesOnly ? "secondary" : "outline-secondary"}
               aria-pressed={issuesOnly}
@@ -206,42 +231,50 @@ export default function OloPipelineValidationDashboard() {
               Issues only
             </Button>
           ) : null}
-          <Button
-            variant={showSources ? "secondary" : "outline-secondary"}
-            className="btn-icon"
-            title="Data sources and comparison rules"
-            aria-label="Data sources and comparison rules"
-            aria-expanded={showSources}
-            aria-controls="olo-validation-sources"
-            onClick={() => setShowSources((value) => !value)}
-          >
-            <i className="ri-information-line" aria-hidden="true" />
-          </Button>
-          <Button
-            variant="outline-secondary"
-            className="btn-icon"
-            title="Refresh Olo validation"
-            aria-label="Refresh Olo validation"
-            disabled={loading || refreshing}
-            onClick={() => void load(true)}
-          >
-            {refreshing ? (
-              <Spinner animation="border" size="sm" />
-            ) : (
-              <i className="ri-refresh-line" aria-hidden="true" />
-            )}
-          </Button>
+          {activeView === "pipeline" ? (
+            <Button
+              variant={showSources ? "secondary" : "outline-secondary"}
+              className="btn-icon"
+              title="Data sources and comparison rules"
+              aria-label="Data sources and comparison rules"
+              aria-expanded={showSources}
+              aria-controls="olo-validation-sources"
+              onClick={() => setShowSources((value) => !value)}
+            >
+              <i className="ri-information-line" aria-hidden="true" />
+            </Button>
+          ) : null}
+          {activeView === "pipeline" ? (
+            <Button
+              variant="outline-secondary"
+              className="btn-icon"
+              title="Refresh Olo validation"
+              aria-label="Refresh Olo validation"
+              disabled={loading || refreshing}
+              onClick={() => void load(true)}
+            >
+              {refreshing ? (
+                <Spinner animation="border" size="sm" />
+              ) : (
+                <i className="ri-refresh-line" aria-hidden="true" />
+              )}
+            </Button>
+          ) : null}
         </div>
       </div>
 
-      {error ? <Alert variant="danger">{error}</Alert> : null}
+      {activeView === "pos" ? <OloPosReconciliationPanel /> : null}
 
-      {loading && !report ? (
+      {activeView === "pipeline" && error ? (
+        <Alert variant="danger">{error}</Alert>
+      ) : null}
+
+      {activeView === "pipeline" && loading && !report ? (
         <div className={styles.emptyState}>
           <Spinner animation="border" className="me-2" />
           Loading Olo pipeline validation...
         </div>
-      ) : report ? (
+      ) : activeView === "pipeline" && report ? (
         <>
           <Collapse in={showSources}>
             <div id="olo-validation-sources" className={styles.sourceStrip}>

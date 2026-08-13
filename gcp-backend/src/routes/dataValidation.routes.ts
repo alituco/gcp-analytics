@@ -2,6 +2,7 @@ import { Router } from "express";
 
 import {
   getOloPipelineValidationReport,
+  getOloPosReconciliationReport,
   getRustyDataValidationReport,
 } from "../controllers/dataValidation.controller";
 import { requireAuth } from "../middleware/requireAuth";
@@ -18,4 +19,10 @@ dataValidationRoutes.get(
   "/admin/data-validation/olo",
   requireAuth,
   getOloPipelineValidationReport,
+);
+
+dataValidationRoutes.get(
+  "/admin/data-validation/olo/pos-reconciliation",
+  requireAuth,
+  getOloPosReconciliationReport,
 );

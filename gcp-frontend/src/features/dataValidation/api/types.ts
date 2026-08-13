@@ -144,3 +144,62 @@ export type OloPipelineValidationResponse = {
   };
   days: OloPipelineValidationDay[];
 };
+
+export type OloPosReconciliationMetric = {
+  oloOrders: number;
+  posChecks: number;
+  exactMatches: number;
+  inferredMatches: number;
+  dateShiftedMatches: number;
+  ambiguousOrders: number;
+  oloOnly: number;
+  posOnly: number;
+  oloSalesCents: number;
+  posSalesCents: number;
+  differenceCents: number;
+  matchRatePct: number | null;
+};
+
+export type OloPosReconciliationStore = OloPosReconciliationMetric & {
+  storeId: string;
+};
+
+export type OloPosReconciliationChannel = OloPosReconciliationMetric & {
+  channel: string;
+  stores: OloPosReconciliationStore[];
+};
+
+export type OloPosReconciliationDay = OloPosReconciliationMetric & {
+  businessDate: string;
+  status: Exclude<OloPipelineStatus, "no_data">;
+  channels: OloPosReconciliationChannel[];
+};
+
+export type OloPosReconciliationResponse = {
+  brandKey: "rusty_taco";
+  pipelineKey: "olo_pos_reconciliation";
+  generatedAtUtc: string;
+  materializedAtUtc: string | null;
+  status: OloPipelineStatus;
+  statusDetail: string;
+  range: {
+    startDate: string;
+    endDate: string;
+    completedThroughDate: string;
+    windowDays: number;
+  };
+  summary: OloPosReconciliationMetric & {
+    completedIssueDates: number;
+    pendingDates: number;
+  };
+  definitions: {
+    aggregateTable: string;
+    orderTable: string;
+    oloSource: string;
+    posSource: string;
+    exactMatch: string;
+    inferredMatch: string;
+    comparableSales: string;
+  };
+  days: OloPosReconciliationDay[];
+};

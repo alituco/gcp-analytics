@@ -8,6 +8,13 @@
   padding: 0.85rem 1rem;
 }
 
+.viewToolbar {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
 .statusLead {
   align-items: center;
   display: flex;
@@ -98,6 +105,10 @@
 
 .table {
   min-width: 1240px;
+}
+
+.reconciliationTable {
+  min-width: 1080px;
 }
 
 .table thead th {
@@ -197,6 +208,22 @@
   padding: 0.2rem 0.35rem;
 }
 
+.channelTable {
+  font-size: 0.75rem;
+  min-width: 920px;
+}
+
+.channelTable thead th {
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--default-border);
+  position: static;
+}
+
+.channelTable td,
+.channelTable th {
+  padding: 0.55rem 0.65rem;
+}
+
 .emptyState {
   align-items: center;
   color: var(--text-muted);
@@ -224,7 +251,8 @@
 
 @media (max-width: 575px) {
   .statusBand,
-  .statusLead {
+  .statusLead,
+  .viewToolbar {
     align-items: flex-start;
     flex-direction: column;
   }

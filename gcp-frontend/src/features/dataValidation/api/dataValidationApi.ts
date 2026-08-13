@@ -2,6 +2,7 @@ import { ApiError, withBase } from "@/src/lib/api/client";
 
 import type {
   OloPipelineValidationResponse,
+  OloPosReconciliationResponse,
   RustyDataValidationResponse,
 } from "./types";
 
@@ -58,4 +59,37 @@ export async function getOloPipelineValidation(
     );
   }
   return (await response.json()) as OloPipelineValidationResponse;
+}
+
+export async function getOloPosReconciliation(
+  refresh = false,
+): Promise<OloPosReconciliationResponse> {
+  const query = refresh ? "?refresh=true" : "";
+  const path = `/api/admin/data-validation/olo/pos-reconciliation${query}`;
+  const response = await fetch(withBase(path), {
+    credentials: "include",
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    let message = `GET ${path} failed (${response.status})`;
+    try {
+      const payload = JSON.parse(body) as { error?: string };
+      if (
+        payload.error === "olo_pos_reconciliation_materialization_not_ready"
+      ) {
+        message =
+          "Olo/POS reconciliation is not materialized yet. Run the initial Silver bootstrap.";
+      }
+    } catch {
+      // Preserve the HTTP response when the backend did not return JSON.
+    }
+    throw new ApiError(
+      body || response.statusText
+        ? `${message}: ${body || response.statusText}`
+        : message,
+      response.status,
+      body,
+    );
+  }
+  return (await response.json()) as OloPosReconciliationResponse;
 }
