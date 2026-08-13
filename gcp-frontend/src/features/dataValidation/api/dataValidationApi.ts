@@ -1,6 +1,10 @@
 import { ApiError, withBase } from "@/src/lib/api/client";
 
-import type { RustyDataValidationResponse } from "./types";
+import type {
+  OloPipelineValidationResponse,
+  OloPosReconciliationResponse,
+  RustyDataValidationResponse,
+} from "./types";
 
 export async function getRustyDataValidation(
   refresh = false,
@@ -33,4 +37,73 @@ export async function getRustyDataValidation(
     );
   }
   return (await response.json()) as RustyDataValidationResponse;
+}
+
+export async function getOloPipelineValidation(
+  refresh = false,
+): Promise<OloPipelineValidationResponse> {
+  const query = refresh ? "?refresh=true" : "";
+  const path = `/api/admin/data-validation/olo${query}`;
+  const response = await fetch(withBase(path), {
+    credentials: "include",
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    const message = `GET ${path} failed (${response.status})`;
+    throw new ApiError(
+      body || response.statusText
+        ? `${message}: ${body || response.statusText}`
+        : message,
+      response.status,
+      body,
+    );
+  }
+  return (await response.json()) as OloPipelineValidationResponse;
+}
+
+export async function getOloPosReconciliation(
+  refresh = false,
+  days = 7,
+): Promise<OloPosReconciliationResponse> {
+  const maxAttempts = 100;
+  let requestRefresh = refresh;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const query = new URLSearchParams({ days: String(days) });
+    if (requestRefresh) query.set("refresh", "true");
+    const path = `/api/admin/data-validation/olo/pos-reconciliation?${query.toString()}`;
+    const response = await fetch(withBase(path), {
+      credentials: "include",
+    });
+
+    if (response.status === 202) {
+      requestRefresh = false;
+      const retryAfterSeconds = Number(response.headers.get("retry-after"));
+      const waitMs =
+        Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+          ? retryAfterSeconds * 1000
+          : 3000;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      continue;
+    }
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      const message = `GET ${path} failed (${response.status})`;
+      throw new ApiError(
+        body || response.statusText
+          ? `${message}: ${body || response.statusText}`
+          : message,
+        response.status,
+        body,
+      );
+    }
+
+    return (await response.json()) as OloPosReconciliationResponse;
+  }
+
+  throw new ApiError(
+    "Olo/POS reconciliation did not finish within five minutes.",
+    504,
+  );
 }

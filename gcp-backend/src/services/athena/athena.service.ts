@@ -16,12 +16,25 @@ import {
 } from "@aws-sdk/client-athena";
 import { defaultProvider } from "@aws-sdk/credential-provider-node";
 
+const envAccessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim();
+const envSecretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim();
+const envCredentials =
+  envAccessKeyId && envSecretAccessKey
+    ? {
+        accessKeyId: envAccessKeyId,
+        secretAccessKey: envSecretAccessKey,
+        sessionToken: process.env.AWS_SESSION_TOKEN?.trim() || undefined,
+      }
+    : undefined;
+
 // ── client singleton ────────────────────────────────────────────────────────
 const athena = new AthenaClient({
   region: process.env.AWS_REGION ?? "us-east-1",
-  credentials: process.env.AWS_PROFILE
-    ? defaultProvider({ profile: process.env.AWS_PROFILE })
-    : undefined,
+  credentials:
+    envCredentials ??
+    (process.env.AWS_PROFILE
+      ? defaultProvider({ profile: process.env.AWS_PROFILE })
+      : undefined),
 });
 
 const ATHENA_DATABASE = process.env.ATHENA_DATABASE ?? "gcp_bronze";

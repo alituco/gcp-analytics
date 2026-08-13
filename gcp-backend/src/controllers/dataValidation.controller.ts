@@ -4,6 +4,8 @@ import {
   requireCapability,
   requireRequestAuthContext,
 } from "../services/auth/authorization.service";
+import { getOloPipelineValidation } from "../services/dataValidation/oloPipelineValidation.service";
+import { requestOloPosReconciliation } from "../services/dataValidation/oloPosReconciliation.service";
 import { getRustyDataValidation } from "../services/dataValidation/rustyDataValidation.service";
 
 function isMaterializationNotReady(error: unknown): boolean {
@@ -40,6 +42,74 @@ export async function getRustyDataValidationReport(
       error: materializationNotReady
         ? "data_validation_materialization_not_ready"
         : "data_validation_failed",
+      detail,
+    });
+  }
+}
+
+export async function getOloPipelineValidationReport(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return;
+
+  const capability = requireCapability(authz, "data_validation.admin");
+  if (!capability.ok) {
+    return res.status(capability.status).json({
+      error: capability.error,
+      detail: capability.detail,
+    });
+  }
+
+  try {
+    const refresh = String(req.query.refresh ?? "").toLowerCase() === "true";
+    const report = await getOloPipelineValidation({ refresh });
+    return res.json(report);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("[data-validation] Olo pipeline report failed", error);
+    return res.status(500).json({
+      error: "olo_pipeline_validation_failed",
+      detail,
+    });
+  }
+}
+
+export async function getOloPosReconciliationReport(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return;
+
+  const capability = requireCapability(authz, "data_validation.admin");
+  if (!capability.ok) {
+    return res.status(capability.status).json({
+      error: capability.error,
+      detail: capability.detail,
+    });
+  }
+
+  try {
+    const refresh = String(req.query.refresh ?? "").toLowerCase() === "true";
+    const request = requestOloPosReconciliation({
+      refresh,
+      windowDays: Number(req.query.days ?? 7),
+    });
+    if (request.state === "loading") {
+      res.setHeader("Retry-After", "3");
+      return res.status(202).json({
+        status: "processing",
+        detail: "Olo/POS reconciliation is running in Athena.",
+      });
+    }
+    return res.json(request.value);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("[data-validation] Olo/POS reconciliation failed", error);
+    return res.status(500).json({
+      error: "olo_pos_reconciliation_failed",
       detail,
     });
   }

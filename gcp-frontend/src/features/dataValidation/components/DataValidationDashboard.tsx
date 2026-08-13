@@ -5,6 +5,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import Link from "next/link";
 import {
   Alert,
   Badge,
@@ -18,10 +19,15 @@ import {
 
 import Seo from "@/shared/layouts-components/seo/seo";
 
-import { getRustyDataValidation } from "../api/dataValidationApi";
+import {
+  getOloPipelineValidation,
+  getRustyDataValidation,
+} from "../api/dataValidationApi";
 import type {
   DataValidationDay,
   DataValidationMonth,
+  OloPipelineStatus,
+  OloPipelineValidationResponse,
   RustyDataValidationResponse,
   ValidationMetric,
 } from "../api/types";
@@ -96,6 +102,22 @@ function metricFor(
   return mode === "checks" ? period.checks : period.items;
 }
 
+function oloStatusVariant(
+  status: OloPipelineStatus,
+): "success" | "warning" | "danger" | "secondary" {
+  if (status === "healthy") return "success";
+  if (status === "pending") return "warning";
+  if (status === "review") return "danger";
+  return "secondary";
+}
+
+function oloStatusLabel(status: OloPipelineStatus): string {
+  if (status === "healthy") return "Healthy";
+  if (status === "pending") return "Pending";
+  if (status === "review") return "Review required";
+  return "No data";
+}
+
 function SummaryCard({
   label,
   value,
@@ -125,6 +147,9 @@ export default function DataValidationDashboard() {
   const [showOverview, setShowOverview] = useState(false);
   const [showTechnicalColumns, setShowTechnicalColumns] = useState(false);
   const [showSources, setShowSources] = useState(false);
+  const [oloReport, setOloReport] =
+    useState<OloPipelineValidationResponse | null>(null);
+  const [oloError, setOloError] = useState<string | null>(null);
 
   const load = useCallback(async (refresh = false) => {
     try {
@@ -146,6 +171,27 @@ export default function DataValidationDashboard() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    void getOloPipelineValidation()
+      .then((value) => {
+        if (!active) return;
+        setOloReport(value);
+        setOloError(null);
+      })
+      .catch((loadError: unknown) => {
+        if (!active) return;
+        setOloError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Failed to load Olo pipeline status.",
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const months = useMemo(
     () => [...(report?.months ?? [])].reverse(),
@@ -226,6 +272,66 @@ export default function DataValidationDashboard() {
       </div>
 
       {error ? <Alert variant="danger">{error}</Alert> : null}
+
+      <Card className={`custom-card ${styles.pipelineEntry}`}>
+        <Card.Body className={styles.pipelineEntryBody}>
+          <div className={styles.pipelineIdentity}>
+            <span className={styles.pipelineIcon} aria-hidden="true">
+              <i className="ri-route-line" />
+            </span>
+            <div>
+              <div className="d-flex align-items-center gap-2 flex-wrap mb-1">
+                <h2 className={styles.pipelineTitle}>Olo Pipeline</h2>
+                {oloReport ? (
+                  <Badge bg={oloStatusVariant(oloReport.status)}>
+                    {oloStatusLabel(oloReport.status)}
+                  </Badge>
+                ) : oloError ? (
+                  <Badge bg="secondary">Unavailable</Badge>
+                ) : null}
+              </div>
+              <span className="text-muted fs-12">
+                {oloReport?.statusDetail ??
+                  (oloError
+                    ? "Pipeline status could not be loaded."
+                    : "Loading Raw-to-Bronze status...")}
+              </span>
+            </div>
+          </div>
+          <div className={styles.pipelineFacts}>
+            <div>
+              <span>Raw</span>
+              <strong>
+                {oloReport
+                  ? formatDate(oloReport.freshness.latestRawLandingDate)
+                  : "-"}
+              </strong>
+            </div>
+            <div>
+              <span>Bronze</span>
+              <strong>
+                {oloReport
+                  ? formatDate(oloReport.freshness.latestBronzeLandingDate)
+                  : "-"}
+              </strong>
+            </div>
+            <div>
+              <span>Completed issues</span>
+              <strong>
+                {oloReport
+                  ? formatInteger(oloReport.summary.incompleteDates)
+                  : "-"}
+              </strong>
+            </div>
+          </div>
+          <Link href="/admin/data-validation/olo" passHref legacyBehavior>
+            <Button as="a" variant="outline-secondary">
+              View details
+              <i className="ri-arrow-right-line ms-1" aria-hidden="true" />
+            </Button>
+          </Link>
+        </Card.Body>
+      </Card>
 
       {loading && !report ? (
         <div className={styles.emptyState}>
