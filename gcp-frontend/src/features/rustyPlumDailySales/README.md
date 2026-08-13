@@ -1,6 +1,7 @@
 # Rusty Plum Daily Sales
 
-- Route: `/app/analytics/rusty-plum-daily-sales-report`
+- Canonical route: `/app/analytics/daily-reports?brand=rusty_taco`
+- Compatibility route: `/app/analytics/rusty-plum-daily-sales-report`
 - Frontend: `src/features/rustyPlumDailySales/`
 - API: `/api/rusty/plum/daily-sales-report`, `/api/rusty/plum/daily-flash-pdf`, `/api/rusty/plum/daily-traffic-pdf`, `/api/rusty/plum/manual-send`
 - Backend: `rustyPlumManualSend.service.ts`, `rustyPlumSettings.service.ts`, `rustyPlumDailyFlashHybrid.service.ts`

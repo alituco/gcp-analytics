@@ -495,18 +495,17 @@ export async function upsertReportDeliveryConfig(
         );
 
         if (input.selectedStoreIds.length > 0) {
-          for (const storeIdNum of input.selectedStoreIds) {
-            await client.query(
-              `
-                INSERT INTO report_delivery_selected_stores (
-                  config_id,
-                  store_id_num
-                )
-                VALUES ($1, $2)
-              `,
-              [config.id, storeIdNum],
-            );
-          }
+          await client.query(
+            `
+              INSERT INTO report_delivery_selected_stores (
+                config_id,
+                store_id_num
+              )
+              SELECT $1, store_id_num
+              FROM unnest($2::int[]) AS store_id_num
+            `,
+            [config.id, input.selectedStoreIds],
+          );
         }
       }
 
@@ -520,18 +519,17 @@ export async function upsertReportDeliveryConfig(
         );
 
         if (input.recipients.length > 0) {
-          for (const email of input.recipients) {
-            await client.query(
-              `
-                INSERT INTO report_delivery_recipients (
-                  config_id,
-                  email
-                )
-                VALUES ($1, $2)
-              `,
-              [config.id, email],
-            );
-          }
+          await client.query(
+            `
+              INSERT INTO report_delivery_recipients (
+                config_id,
+                email
+              )
+              SELECT $1, email
+              FROM unnest($2::text[]) AS email
+            `,
+            [config.id, input.recipients],
+          );
         }
       }
 

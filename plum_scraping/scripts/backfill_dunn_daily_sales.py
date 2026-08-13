@@ -120,6 +120,59 @@ def count_value(raw: Any) -> int:
         return 0
 
 
+def first_money_value(row: dict[str, Any], keys: tuple[str, ...]) -> Decimal:
+    for key in keys:
+        if key in row:
+            try:
+                return Decimal(str(row[key] or 0))
+            except Exception:
+                return Decimal(0)
+    return Decimal(0)
+
+
+def source_metrics(
+    row: dict[str, Any],
+) -> tuple[Decimal, Decimal, Decimal, int]:
+    tax_cents = first_money_value(
+        row,
+        ("taxes", "tax", "revTax", "taxAmount", "totalTax"),
+    )
+    return (
+        cents_to_dollars(row.get("sales", row.get("netSales"))),
+        cents_to_dollars(row.get("grossSales")),
+        cents_to_dollars(tax_cents),
+        count_value(row.get("transCount", row.get("qnt"))),
+    )
+
+
+def revenue_center_metrics(
+    rows: Any,
+) -> tuple[Decimal, Decimal, Decimal, int]:
+    if not isinstance(rows, list):
+        return (Decimal(0), Decimal(0), Decimal(0), 0)
+
+    net_sales = Decimal(0)
+    gross_sales = Decimal(0)
+    tax = Decimal(0)
+    trans_count = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        net_sales += cents_to_dollars(row.get("netSales", row.get("sales")))
+        gross_sales += cents_to_dollars(row.get("grossSales"))
+        if "exclusiveTaxs" in row or "inclusiveTaxs" in row:
+            tax_cents = first_money_value(row, ("exclusiveTaxs",))
+            tax_cents += first_money_value(row, ("inclusiveTaxs",))
+        else:
+            tax_cents = first_money_value(
+                row,
+                ("taxes", "tax", "revTax", "taxAmount", "totalTax"),
+            )
+        tax += cents_to_dollars(tax_cents)
+        trans_count += count_value(row.get("transCount", row.get("qnt")))
+    return (net_sales, gross_sales, tax, trans_count)
+
+
 def write_json_atomic(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(path.suffix + ".tmp")
@@ -483,19 +536,20 @@ def extract_candidates(
         if not business_date or not (start_date <= business_date <= end_date):
             continue
         source_row = row
+        detail_metrics = (Decimal(0), Decimal(0), Decimal(0), 0)
         if report_mode == "weekly":
             csh_main = row.get("cshMain")
             if not isinstance(csh_main, dict):
                 continue
             source_row = csh_main
-        tax_raw = next(
-            (
-                source_row[key]
-                for key in ("taxes", "tax", "revTax", "taxAmount", "totalTax")
-                if key in source_row
-            ),
-            0,
-        )
+            detail_metrics = revenue_center_metrics(
+                row.get("eoCshRevCenterDetailArray")
+            )
+        net_sales, gross_sales, tax, trans_count = source_metrics(source_row)
+        if not any((net_sales, gross_sales, tax, trans_count)) and any(
+            detail_metrics
+        ):
+            net_sales, gross_sales, tax, trans_count = detail_metrics
         candidates.append(
             Candidate(
                 logical_store_key=variant.logical_store_key,
@@ -503,17 +557,16 @@ def extract_candidates(
                 inventory_store_id=variant.inventory_store_id,
                 store_name=variant.store_name,
                 business_date=business_date,
-                net_sales=cents_to_dollars(
-                    source_row.get("sales", source_row.get("netSales"))
-                ),
-                gross_sales=cents_to_dollars(source_row.get("grossSales")),
-                tax=cents_to_dollars(tax_raw),
-                trans_count=count_value(
-                    source_row.get("transCount", source_row.get("qnt"))
-                ),
+                net_sales=net_sales,
+                gross_sales=gross_sales,
+                tax=tax,
+                trans_count=trans_count,
                 is_old=variant.is_old,
                 window_end=end,
                 report_mode=report_mode,
+                is_no_data=not any(
+                    (net_sales, gross_sales, tax, trans_count)
+                ),
             )
         )
     return candidates

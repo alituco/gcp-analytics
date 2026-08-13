@@ -25,6 +25,7 @@ export type AuthUser = {
 export type UseRequireAuthOptions = {
   redirectIfNoBrand?: boolean;
   requiredCapability?: string;
+  requiredAnyCapabilities?: string[];
   requiredBrand?: string;
   unauthorizedRedirect?: string;
 };
@@ -38,6 +39,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
   const {
     redirectIfNoBrand = true,
     requiredCapability,
+    requiredAnyCapabilities,
     requiredBrand,
     unauthorizedRedirect = "/app/analytics/daily-sales",
   } = options;
@@ -124,6 +126,18 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           return;
         }
 
+        if (
+          requiredAnyCapabilities &&
+          requiredAnyCapabilities.length > 0 &&
+          !requiredAnyCapabilities.some((capability) =>
+            nextCapabilities.includes(capability),
+          )
+        ) {
+          keepCheckingForRedirect = true;
+          router.replace(unauthorizedRedirect);
+          return;
+        }
+
         if (redirectIfNoBrand && nextAccessibleBrands.length > 0) {
           const selectedBrand = localStorage.getItem("selectedBrand");
           if (!selectedBrand || !nextAccessibleBrands.includes(selectedBrand)) {
@@ -144,6 +158,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
     redirectIfNoBrand,
     requiredBrand,
     requiredCapability,
+    requiredAnyCapabilities,
     router,
     unauthorizedRedirect,
   ]);
