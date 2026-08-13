@@ -5,7 +5,7 @@ import {
   requireRequestAuthContext,
 } from "../services/auth/authorization.service";
 import { getOloPipelineValidation } from "../services/dataValidation/oloPipelineValidation.service";
-import { getOloPosReconciliation } from "../services/dataValidation/oloPosReconciliation.service";
+import { requestOloPosReconciliation } from "../services/dataValidation/oloPosReconciliation.service";
 import { getRustyDataValidation } from "../services/dataValidation/rustyDataValidation.service";
 
 function isMaterializationNotReady(error: unknown): boolean {
@@ -93,11 +93,18 @@ export async function getOloPosReconciliationReport(
 
   try {
     const refresh = String(req.query.refresh ?? "").toLowerCase() === "true";
-    const report = await getOloPosReconciliation({
+    const request = requestOloPosReconciliation({
       refresh,
       windowDays: Number(req.query.days ?? 7),
     });
-    return res.json(report);
+    if (request.state === "loading") {
+      res.setHeader("Retry-After", "3");
+      return res.status(202).json({
+        status: "processing",
+        detail: "Olo/POS reconciliation is running in Athena.",
+      });
+    }
+    return res.json(request.value);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     console.error("[data-validation] Olo/POS reconciliation failed", error);

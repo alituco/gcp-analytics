@@ -92,8 +92,19 @@ type CacheEntry = {
   value: OloPosReconciliationResponse;
 };
 
+type FailureEntry = {
+  expiresAt: number;
+  error: Error;
+};
+
+export type OloPosReconciliationRequestState =
+  | { state: "ready"; value: OloPosReconciliationResponse }
+  | { state: "loading" };
+
 const cache = new Map<number, CacheEntry>();
 const inFlight = new Map<number, Promise<OloPosReconciliationResponse>>();
+const failures = new Map<number, FailureEntry>();
+const FAILURE_TTL_MS = 60_000;
 
 function positiveInteger(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
@@ -377,29 +388,53 @@ async function loadOloPosReconciliation(input?: {
   );
 }
 
-export async function getOloPosReconciliation(input?: {
+export function requestOloPosReconciliation(input?: {
   refresh?: boolean;
   windowDays?: number;
-}): Promise<OloPosReconciliationResponse> {
+}): OloPosReconciliationRequestState {
   const windowDays = normalizeOloPosWindowDays(input?.windowDays);
+
+  if (input?.refresh) {
+    cache.delete(windowDays);
+    failures.delete(windowDays);
+  }
+
   const cached = cache.get(windowDays);
   if (!input?.refresh && cached && cached.expiresAt > Date.now()) {
-    return cached.value;
+    return { state: "ready", value: cached.value };
   }
+
+  const failure = failures.get(windowDays);
+  if (!input?.refresh && failure) {
+    if (failure.expiresAt > Date.now()) throw failure.error;
+    failures.delete(windowDays);
+  }
+
   const active = inFlight.get(windowDays);
-  if (active) return active;
+  if (active) return { state: "loading" };
 
   const request = loadOloPosReconciliation({ ...input, windowDays })
     .then((value) => {
+      failures.delete(windowDays);
       cache.set(windowDays, {
         expiresAt: Date.now() + CACHE_TTL_MS,
         value,
       });
       return value;
     })
+    .catch((error: unknown) => {
+      const normalized =
+        error instanceof Error ? error : new Error(String(error));
+      failures.set(windowDays, {
+        expiresAt: Date.now() + FAILURE_TTL_MS,
+        error: normalized,
+      });
+      throw normalized;
+    })
     .finally(() => {
       inFlight.delete(windowDays);
     });
   inFlight.set(windowDays, request);
-  return request;
+  void request.catch(() => undefined);
+  return { state: "loading" };
 }
