@@ -82,6 +82,19 @@ test("builds a Bronze-only bounded reconciliation query", () => {
   assert.match(sql, /gcp_bronze\.rusty_checks_plum_current_source_v2/);
   assert.match(sql, /p\.online_id = o\.pos_ref/);
   assert.match(sql, /p\.online_id = o\.order_id/);
+  assert.match(
+    sql,
+    /PARTITION BY store_id, logical_order_key\s+ORDER BY ingested_at DESC/,
+  );
+  assert.match(
+    sql,
+    /channel NOT IN \('ezcater_delivery', 'ezcater_pickup'\)\s+OR lifecycle_rank = 1/,
+  );
+  assert.ok(
+    sql.indexOf("FROM olo_source") <
+      sql.indexOf("AND fulfillment_date\n      BETWEEN"),
+    "ezCater lifecycle selection must happen before fulfillment filtering",
+  );
   assert.doesNotMatch(sql, /gcp_silver/i);
 });
 

@@ -19,7 +19,7 @@ export function buildOloPosReconciliationQuery(input: {
     : DEFAULT_SOURCE_LOOKBACK_DAYS;
 
   return `
-WITH olo_variants AS (
+WITH olo_source AS (
   SELECT
     CASE
       WHEN lower(coalesce(ordering_provider_slug, '')) = 'ezcater'
@@ -73,7 +73,32 @@ WITH olo_variants AS (
   FROM gcp_bronze.olo_orders_clean
   WHERE landing_date BETWEEN date_add('day', -${sourceLookbackDays}, DATE '${startDate}')
       AND date_add('day', 2, DATE '${endDate}')
-    AND CAST(coalesce(time_wanted_ts, time_placed_ts) AS date)
+),
+olo_lifecycle_ranked AS (
+  SELECT
+    *,
+    row_number() OVER (
+      PARTITION BY store_id, logical_order_key
+      ORDER BY ingested_at DESC, fulfillment_date DESC, order_id DESC
+    ) AS lifecycle_rank
+  FROM olo_source
+),
+olo_variants AS (
+  SELECT
+    logical_order_key,
+    order_id,
+    pos_ref,
+    store_id,
+    fulfillment_date,
+    channel,
+    comparable_sales_cents,
+    ingested_at
+  FROM olo_lifecycle_ranked
+  WHERE (
+      channel NOT IN ('ezcater_delivery', 'ezcater_pickup')
+      OR lifecycle_rank = 1
+    )
+    AND fulfillment_date
       BETWEEN date_add('day', -1, DATE '${startDate}')
       AND date_add('day', 1, DATE '${endDate}')
 ),
