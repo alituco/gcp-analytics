@@ -21,6 +21,13 @@ const GROUP_LABELS: Record<DunnReportGroup, string> = {
   zone_2: "Zone 2",
 };
 
+// Preserve the row order used by the operating workbook for the WTD summary.
+const WTD_REFERENCE_STORE_ORDER = [
+  6, 236, 252, 217, 7, 20, 22, 23, 29, 31, 33, 41, 42, 47, 51, 52, 94, 97, 109,
+  110, 120, 144, 150, 152, 159, 160, 171, 186, 190, 219, 220, 221, 227, 235,
+  237, 238, 239, 199, 247, 249, 253, 250,
+];
+
 type DunnReportMetric = "net_sales" | "traffic";
 type ValueByStoreDate = Map<number, Map<string, number>>;
 
@@ -38,6 +45,33 @@ export type DunnDailyReportReadiness = {
   presentStoreDays: number;
   missingStoreDays: DunnDailyReportMissingStoreDay[];
   unassignedStoreIds: number[];
+};
+
+export type DunnWtdComparison = {
+  current: number;
+  prior: number;
+  change: number;
+  changePct: number | null;
+};
+
+export type DunnWtdRowMetrics = {
+  revenue: DunnWtdComparison;
+  traffic: DunnWtdComparison;
+  checkAverage: DunnWtdComparison;
+};
+
+export type DunnWtdSummaryRow = {
+  kind: "group" | "store" | "total";
+  label: string;
+  comp: boolean | null;
+  metrics: DunnWtdRowMetrics | null;
+};
+
+export type DunnWtdSummaryData = {
+  asOf: string;
+  currentPeriodLabel: string;
+  priorPeriodLabel: string;
+  rows: DunnWtdSummaryRow[];
 };
 
 export class DunnDailyReportCoverageError extends Error {
@@ -122,6 +156,26 @@ function percentChange(current: number, prior: number): number | null {
   return Math.round(((current - prior) / Math.abs(prior)) * 1_000_000) / 10_000;
 }
 
+function reportingWeek(ymd: string): { year: number; week: number } {
+  const monday = new Date(`${ymd}T00:00:00Z`);
+  let year = monday.getUTCFullYear();
+  const firstMonday = (reportingYear: number): Date => {
+    const januaryFirst = new Date(Date.UTC(reportingYear, 0, 1));
+    const daysUntilMonday = (8 - januaryFirst.getUTCDay()) % 7;
+    januaryFirst.setUTCDate(januaryFirst.getUTCDate() + daysUntilMonday);
+    return januaryFirst;
+  };
+  let start = firstMonday(year);
+  if (monday < start) {
+    year -= 1;
+    start = firstMonday(year);
+  }
+  return {
+    year,
+    week: Math.floor((monday.getTime() - start.getTime()) / 604_800_000) + 1,
+  };
+}
+
 function normalizedStoreIds(raw: unknown): number[] {
   const values = Array.isArray(raw) ? raw : [];
   const storeIds = new Set<number>();
@@ -146,6 +200,30 @@ function orderedStores(stores: DunnDailyReportStore[]): DunnDailyReportStore[] {
       (b.displayOrder ?? Number.MAX_SAFE_INTEGER);
     if (orderDifference !== 0) return orderDifference;
     return a.storeIdNum - b.storeIdNum;
+  });
+}
+
+function orderedWtdStores(
+  stores: DunnDailyReportStore[],
+): DunnDailyReportStore[] {
+  const referenceRank = new Map(
+    WTD_REFERENCE_STORE_ORDER.map((storeId, index) => [storeId, index]),
+  );
+  const fallbackRank = new Map(
+    stores.map((store, index) => [store.storeIdNum, index]),
+  );
+  return [...stores].sort((a, b) => {
+    const aRank = referenceRank.get(a.storeIdNum);
+    const bRank = referenceRank.get(b.storeIdNum);
+    if (aRank != null || bRank != null) {
+      if (aRank == null) return 1;
+      if (bRank == null) return -1;
+      return aRank - bRank;
+    }
+    return (
+      (fallbackRank.get(a.storeIdNum) ?? Number.MAX_SAFE_INTEGER) -
+      (fallbackRank.get(b.storeIdNum) ?? Number.MAX_SAFE_INTEGER)
+    );
   });
 }
 
@@ -489,8 +567,165 @@ function buildReport(
   };
 }
 
+function comparison(current: number, prior: number): DunnWtdComparison {
+  return {
+    current,
+    prior,
+    change: current - prior,
+    changePct: percentChange(current, prior),
+  };
+}
+
+function buildComparisonSummary(
+  context: ReportContext,
+  period: {
+    currentStart: string;
+    currentEnd: string;
+    priorStart: string;
+    priorEnd: string;
+    currentLabel: string;
+    priorLabel: string;
+  },
+): DunnWtdSummaryData {
+  const {
+    currentStart,
+    currentEnd,
+    priorStart,
+    priorEnd,
+    currentLabel,
+    priorLabel,
+  } = period;
+
+  const metricsFor = (
+    selectedStores: DunnDailyReportStore[],
+  ): DunnWtdRowMetrics => {
+    let currentRevenue = 0;
+    let priorRevenue = 0;
+    let currentTraffic = 0;
+    let priorTraffic = 0;
+
+    for (const store of selectedStores) {
+      currentRevenue += sumRange(
+        context.sales,
+        store.storeIdNum,
+        currentStart,
+        currentEnd,
+      );
+      priorRevenue += sumRange(
+        context.sales,
+        store.storeIdNum,
+        priorStart,
+        priorEnd,
+      );
+      currentTraffic += sumRange(
+        context.traffic,
+        store.storeIdNum,
+        currentStart,
+        currentEnd,
+      );
+      priorTraffic += sumRange(
+        context.traffic,
+        store.storeIdNum,
+        priorStart,
+        priorEnd,
+      );
+    }
+
+    const revenue = comparison(round2(currentRevenue), round2(priorRevenue));
+    const traffic = comparison(currentTraffic, priorTraffic);
+    const currentCheckAverage =
+      currentTraffic === 0 ? 0 : currentRevenue / currentTraffic;
+    const priorCheckAverage =
+      priorTraffic === 0 ? 0 : priorRevenue / priorTraffic;
+
+    return {
+      revenue,
+      traffic,
+      checkAverage: comparison(currentCheckAverage, priorCheckAverage),
+    };
+  };
+
+  const stores = orderedWtdStores(context.stores);
+  const corporateStores = stores.filter(
+    (store) => store.reportGroup === "corporate",
+  );
+  const otherStores = stores.filter(
+    (store) => store.reportGroup !== "corporate",
+  );
+  const storeRow = (store: DunnDailyReportStore): DunnWtdSummaryRow => ({
+    kind: "store",
+    label: `${String(store.storeIdNum).padStart(3, "0")} ${store.displayName}`,
+    comp: store.comp,
+    metrics: metricsFor([store]),
+  });
+  return {
+    asOf: context.asOf,
+    currentPeriodLabel: currentLabel,
+    priorPeriodLabel: priorLabel,
+    rows: [
+      {
+        kind: "group",
+        label: "Corporate",
+        comp: null,
+        metrics: metricsFor(corporateStores),
+      },
+      ...corporateStores.map(storeRow),
+      {
+        kind: "group",
+        label: "All Other Stores",
+        comp: null,
+        metrics: null,
+      },
+      ...otherStores.map(storeRow),
+      {
+        kind: "total",
+        label: "Comp Total",
+        comp: true,
+        metrics: metricsFor(stores.filter((store) => store.comp)),
+      },
+      {
+        kind: "total",
+        label: "Total Sales",
+        comp: null,
+        metrics: metricsFor(stores),
+      },
+    ],
+  };
+}
+
+function buildWtdSummary(context: ReportContext): DunnWtdSummaryData {
+  const currentStart = context.monday;
+  const priorStart = shiftWeeks(currentStart, -52);
+  const currentWeek = reportingWeek(currentStart);
+  const priorWeek = reportingWeek(priorStart);
+  return buildComparisonSummary(context, {
+    currentStart,
+    currentEnd: context.asOf,
+    priorStart,
+    priorEnd: shiftWeeks(context.asOf, -52),
+    currentLabel: `${currentWeek.year} - ${currentWeek.week}`,
+    priorLabel: `${priorWeek.year} - ${priorWeek.week}`,
+  });
+}
+
+function buildDailyComparisonSummary(
+  context: ReportContext,
+): DunnWtdSummaryData {
+  const priorDate = shiftWeeks(context.asOf, -52);
+  return buildComparisonSummary(context, {
+    currentStart: context.asOf,
+    currentEnd: context.asOf,
+    priorStart: priorDate,
+    priorEnd: priorDate,
+    currentLabel: formatDate(context.asOf),
+    priorLabel: formatDate(priorDate),
+  });
+}
+
 export const dunnDailyFlashTestUtils = {
   buildReport,
+  buildWtdSummary,
+  buildDailyComparisonSummary,
 };
 
 export async function buildDunnDailyReportPair(
@@ -499,12 +734,16 @@ export async function buildDunnDailyReportPair(
 ): Promise<{
   sales: DailyFlashReportData;
   traffic: DailyFlashReportData;
+  dailyComparison: DunnWtdSummaryData;
+  wtd: DunnWtdSummaryData;
   readiness: DunnDailyReportReadiness;
 }> {
   const context = await loadContext(asOf, storeIds);
   return {
     sales: buildReport(context, "net_sales"),
     traffic: buildReport(context, "traffic"),
+    dailyComparison: buildDailyComparisonSummary(context),
+    wtd: buildWtdSummary(context),
     readiness: await getDunnDailyReportReadiness(
       asOf,
       context.stores.map((store) => store.storeIdNum),
@@ -524,4 +763,18 @@ export async function buildDunnDailyTrafficReport(
   storeIds: unknown,
 ): Promise<DailyFlashReportData> {
   return buildReport(await loadContext(asOf, storeIds), "traffic");
+}
+
+export async function buildDunnWtdSummaryReport(
+  asOf: string,
+  storeIds: unknown,
+): Promise<DunnWtdSummaryData> {
+  return buildWtdSummary(await loadContext(asOf, storeIds));
+}
+
+export async function buildDunnDailyComparisonReport(
+  asOf: string,
+  storeIds: unknown,
+): Promise<DunnWtdSummaryData> {
+  return buildDailyComparisonSummary(await loadContext(asOf, storeIds));
 }

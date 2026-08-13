@@ -1,8 +1,14 @@
 import type { Request, Response } from "express";
 import { generateDailyFlashPdf } from "../services/reports/dailyFlash.template";
 import {
+  generateDunnDailyComparisonPdf,
+  generateDunnWtdSummaryPdf,
+} from "../services/reports/dunnWtdSummary.template";
+import {
+  buildDunnDailyComparisonReport,
   buildDunnDailySalesReport,
   buildDunnDailyTrafficReport,
+  buildDunnWtdSummaryReport,
   DunnDailyReportCoverageError,
   getDunnDailyReportReadiness,
 } from "../services/reports/dunnDailyFlash.service";
@@ -342,6 +348,47 @@ export function downloadDunnSalesReport(req: Request, res: Response) {
 
 export function downloadDunnTrafficReport(req: Request, res: Response) {
   return downloadReport(req, res, "traffic");
+}
+
+export async function downloadDunnWtdReport(req: Request, res: Response) {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const asOf = requireAsOf(body.asOf, res);
+  if (!asOf) return;
+  const scoped = await resolveReportStoreIds(req, res, body.storeIds);
+  if (!scoped) return;
+  try {
+    const report = await buildDunnWtdSummaryReport(asOf, scoped.storeIds);
+    const pdf = await generateDunnWtdSummaryPdf(report);
+    const filename = `Dunn_Brothers_WTD_Summary_${asOf}.pdf`;
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Length", pdf.length);
+    return res.send(pdf);
+  } catch (error) {
+    return reportError(res, error);
+  }
+}
+
+export async function downloadDunnDailyComparisonReport(
+  req: Request,
+  res: Response,
+) {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const asOf = requireAsOf(body.asOf, res);
+  if (!asOf) return;
+  const scoped = await resolveReportStoreIds(req, res, body.storeIds);
+  if (!scoped) return;
+  try {
+    const report = await buildDunnDailyComparisonReport(asOf, scoped.storeIds);
+    const pdf = await generateDunnDailyComparisonPdf(report);
+    const filename = `Dunn_Brothers_Daily_Comparison_${asOf}.pdf`;
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Length", pdf.length);
+    return res.send(pdf);
+  } catch (error) {
+    return reportError(res, error);
+  }
 }
 
 export async function sendDunnReportManually(req: Request, res: Response) {
