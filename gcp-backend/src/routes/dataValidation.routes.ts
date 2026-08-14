@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import {
+  getDunnDataValidationReport,
   getOloPipelineValidationReport,
   getOloPosReconciliationReport,
   getRustyDataValidationReport,
@@ -13,6 +14,12 @@ dataValidationRoutes.get(
   "/admin/data-validation/rusty",
   requireAuth,
   getRustyDataValidationReport,
+);
+
+dataValidationRoutes.get(
+  "/admin/data-validation/dunn",
+  requireAuth,
+  getDunnDataValidationReport,
 );
 
 dataValidationRoutes.get(

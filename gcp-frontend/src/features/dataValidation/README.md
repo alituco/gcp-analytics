@@ -1,4 +1,6 @@
-# Rusty Data Validation
+# Data Validation
+
+## Rusty Taco
 
 - Route: `/admin/data-validation`
 - Frontend: `src/features/dataValidation/`
@@ -42,6 +44,40 @@ See [Rusty Taco Data Pipelines](../../../../docs/data-pipelines/rusty-taco.md)
 for the full flow and
 [Rusty Taco Athena Table Catalog](../../../../docs/athena/rusty-taco-table-catalog.md)
 for schemas and dependencies.
+
+## Dunn Brothers
+
+- Detail route: `/admin/data-validation/dunn`
+- API: `GET /api/admin/data-validation/dunn`
+- Capability: `data_validation.admin`
+- Brand access: `dunn_brothers`
+- Backend: `dunnDataValidation.service.ts` and
+  `dunnDataValidation.query.ts`
+
+The Dunn report compares two independent sources by numeric store ID and
+business date:
+
+- Direct scrape reference: Neon `public.plum_daily_store_sales`, filtered to
+  `brand_key = 'dunn_brothers'` and `source = 'plum_pos'`.
+- AnyConnector webhook checks: Athena
+  `gcp_bronze.dunn_checks_combined_latest`.
+
+Comparable webhook sales retain raw closed-check sales for lineage and
+subtract closed `GiftCardActivate`, `GiftCardAddValue`, and `BulkGiftCard`
+amounts from `gcp_bronze.plum_items_latest`. Transactions are unchanged. The
+API and UI expose raw sales, the gift-card exclusion, and adjusted sales.
+
+The report does not use `public.dunn_daily_store_sales` because that serving
+table can select webhook checks as a fallback and would make validation
+circular. Closed webhook checks provide sales and transaction totals;
+non-closed checks remain visible as a separate diagnostic. January 1-18, 2026
+predates the available webhook feed and is excluded from accuracy while still
+being reported as pre-webhook history.
+
+The latest five business dates are shown first with expandable store detail.
+The monthly view begins in January 2026 and is hidden under Overview. Data runs
+through T-1 in `America/Los_Angeles`, treats T-1 as pending, and is cached by
+the backend for six hours by default.
 
 ## Olo Pipeline Validation
 
