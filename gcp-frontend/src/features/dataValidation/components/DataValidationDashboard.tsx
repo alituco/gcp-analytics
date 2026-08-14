@@ -31,6 +31,7 @@ import type {
   RustyDataValidationResponse,
   ValidationMetric,
 } from "../api/types";
+import DataValidationBrandSwitch from "./DataValidationBrandSwitch";
 import styles from "./DataValidationDashboard.module.css";
 
 type ViewMode = "checks" | "items";
@@ -205,21 +206,21 @@ export default function DataValidationDashboard() {
 
   return (
     <Fragment>
-      <Seo title="Data Validation" />
+      <Seo title="Rusty Taco Data Validation" />
 
       <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-3 mb-4">
         <div>
           <div className="d-flex align-items-center gap-2 mb-1">
             <h1 className="page-title fw-semibold fs-20 mb-0">
-              Data Validation
+              Rusty Taco Data Validation
             </h1>
-            <Badge bg="dark">Rusty Taco</Badge>
           </div>
           <div className="text-muted fs-13">
             Daily report vs AnyConnector and historical POS data
           </div>
         </div>
         <div className="d-flex align-items-center gap-2 flex-wrap">
+          <DataValidationBrandSwitch activeBrand="rusty_taco" />
           <ButtonGroup aria-label="Validation dataset">
             <Button
               variant={mode === "checks" ? "primary" : "outline-secondary"}

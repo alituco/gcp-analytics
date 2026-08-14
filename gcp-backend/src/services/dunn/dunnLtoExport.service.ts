@@ -27,6 +27,28 @@ const DUNN_LTO_ITEM_VALUES = `
       ('3952', 'CinnamonTwist',              'Cinnamon Twist')
 `.trim();
 
+const DUNN_CANONICAL_STORE_ID_SQL = `
+    CASE
+      WHEN trim(p.site_id) = '1601' THEN '160'
+      WHEN regexp_like(lower(trim(p.site_id)), '^new[0-9]+$') THEN
+        lpad(
+          regexp_extract(trim(p.site_id), '([0-9]+)$', 1),
+          greatest(
+            3,
+            length(regexp_extract(trim(p.site_id), '([0-9]+)$', 1))
+          ),
+          '0'
+        )
+      WHEN regexp_like(trim(p.site_id), '^[0-9]+$') THEN
+        lpad(
+          trim(p.site_id),
+          greatest(3, length(trim(p.site_id))),
+          '0'
+        )
+      ELSE trim(p.site_id)
+    END
+`.trim();
+
 function assertYmd(value: string, field: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     throw new Error(`${field} must use YYYY-MM-DD`);
@@ -44,10 +66,19 @@ export function buildDunnLtoDailyFrequencySql(input: {
 WITH item_map (item_id, button_name, item_name) AS (
   ${DUNN_LTO_ITEM_VALUES}
 ),
+normalized_items AS (
+  SELECT
+    p.*,
+    ${DUNN_CANONICAL_STORE_ID_SQL} AS canonical_store_id
+  FROM gcp_bronze.plum_items_latest AS p
+  WHERE p.restaurant = 'dunn_brothers'
+    AND p.check_status = 'Closed'
+    AND p.busi_date BETWEEN DATE '${input.startDate}' AND DATE '${input.endDate}'
+),
 daily AS (
   SELECT
     p.busi_date AS business_date,
-    p.site_id AS store_id,
+    p.canonical_store_id AS store_id,
     m.item_id,
     m.item_name,
     SUM(COALESCE(p.qty, 0)) AS quantity,
@@ -62,16 +93,13 @@ daily AS (
           0
         )
     ) AS net_sales_cents
-  FROM gcp_bronze.plum_items_latest AS p
+  FROM normalized_items AS p
   INNER JOIN item_map AS m
     ON CAST(p.item_id AS varchar) = m.item_id
    AND p.button_name = m.button_name
-  WHERE p.restaurant = 'dunn_brothers'
-    AND p.check_status = 'Closed'
-    AND p.busi_date BETWEEN DATE '${input.startDate}' AND DATE '${input.endDate}'
   GROUP BY
     p.busi_date,
-    p.site_id,
+    p.canonical_store_id,
     m.item_id,
     m.item_name
 )
@@ -90,6 +118,10 @@ ORDER BY
   item_id
   `.trim();
 }
+
+export const dunnLtoExportTestUtils = {
+  canonicalStoreIdSql: DUNN_CANONICAL_STORE_ID_SQL,
+};
 
 function csvCell(value: string | null): string {
   return `"${String(value ?? "").replace(/"/g, '""')}"`;
