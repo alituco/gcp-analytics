@@ -54,30 +54,28 @@ for schemas and dependencies.
 - Backend: `dunnDataValidation.service.ts` and
   `dunnDataValidation.query.ts`
 
-The Dunn report compares two independent sources by numeric store ID and
-business date:
+The Dunn report reads the physical Athena table
+`gcp_silver.dunn_check_validation_store_day_v1`. Each row contains the direct
+Plum control total and the canonical check total selected by the audited
+per-store source handoff:
 
-- Direct scrape reference: Neon `public.plum_daily_store_sales`, filtered to
-  `brand_key = 'dunn_brothers'` and `source = 'plum_pos'`.
-- AnyConnector webhook checks: Athena
-  `gcp_bronze.dunn_checks_combined_latest`.
+- QU is authoritative before each store's Plum start date.
+- Historical Plum TLOG is authoritative from the store's handoff through
+  January 18, 2026.
+- AnyConnector webhook checks are authoritative from January 19, 2026 onward.
 
-Comparable webhook sales retain raw closed-check sales for lineage and
-subtract closed `GiftCardActivate`, `GiftCardAddValue`, and `BulkGiftCard`
-amounts from `gcp_bronze.plum_items_latest`. Transactions are unchanged. The
-API and UI expose raw sales, the gift-card exclusion, and adjusted sales.
+Canonical report sales retain raw check sales for lineage and exclude gift-card
+issuance and reload activity. Transactions use report-eligible canonical
+checks. Missing required sources remain missing; the page does not fall back to
+a lower-priority source or query a serving table that may already contain a
+fallback.
 
-The report does not use `public.dunn_daily_store_sales` because that serving
-table can select webhook checks as a fallback and would make validation
-circular. Closed webhook checks provide sales and transaction totals;
-non-closed checks remain visible as a separate diagnostic. January 1-18, 2026
-predates the available webhook feed and is excluded from accuracy while still
-being reported as pre-webhook history.
-
-The latest five business dates are shown first with expandable store detail.
-The monthly view begins in January 2026 and is hidden under Overview. Data runs
-through T-1 in `America/Los_Angeles`, treats T-1 as pending, and is cached by
-the backend for six hours by default.
+The latest five materialized business dates are shown first with expandable
+store detail. The monthly view begins in January 2025 and is hidden under
+Overview. T-1 in `America/Los_Angeles` is the target and remains pending. If
+Silver is behind T-1, the page stops at the latest materialized date and shows a
+staleness warning. API responses are cached by the backend for six hours by
+default.
 
 ## Olo Pipeline Validation
 

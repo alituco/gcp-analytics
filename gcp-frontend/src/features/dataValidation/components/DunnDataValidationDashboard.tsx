@@ -20,7 +20,6 @@ import Seo from "@/shared/layouts-components/seo/seo";
 import { getDunnDataValidation } from "../api/dataValidationApi";
 import type {
   DunnDataValidationDay,
-  DunnDataValidationMetric,
   DunnDataValidationResponse,
   DunnDataValidationStatus,
 } from "../api/types";
@@ -67,20 +66,27 @@ function formatMonth(value: string): string {
 
 function formatTimestamp(value: string | null): string {
   if (!value) return "-";
-  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(value)
-    ? `${value.replace(" ", "T")}Z`
-    : value;
+  let normalized = value.trim().replace(/ UTC$/, "Z");
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(normalized)) {
+    normalized = normalized.replace(" ", "T");
+  }
+  normalized = normalized.replace(/\.(\d{3})\d*(Z)?$/, ".$1$2");
+  if (
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(normalized) &&
+    !/[Z+-]/.test(normalized.slice(10))
+  ) {
+    normalized += "Z";
+  }
   const parsed = new Date(normalized);
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
 }
 
 function statusVariant(
   status: DunnDataValidationStatus,
-): "success" | "warning" | "danger" | "info" | "secondary" {
+): "success" | "warning" | "danger" | "secondary" {
   if (status === "healthy") return "success";
-  if (status === "pending") return "warning";
-  if (status === "review") return "danger";
-  if (status === "pre_webhook") return "info";
+  if (status === "pending" || status === "review") return "warning";
+  if (status === "missing") return "danger";
   return "secondary";
 }
 
@@ -88,8 +94,8 @@ function statusLabel(status: DunnDataValidationStatus): string {
   if (status === "healthy") return "Healthy";
   if (status === "pending") return "Pending";
   if (status === "review") return "Review required";
-  if (status === "pre_webhook") return "Pre-webhook";
-  return "No data";
+  if (status === "missing") return "Missing source data";
+  return "No data expected";
 }
 
 function differenceVariant(
@@ -100,6 +106,13 @@ function differenceVariant(
   if (absolute <= 0.1) return "success";
   if (absolute <= 1) return "warning";
   return "danger";
+}
+
+function sourceLabel(value: string): string {
+  if (value === "qu_legacy") return "QU historical";
+  if (value === "plum_historical_tlog") return "Historical Plum";
+  if (value === "anyconnector_webhook") return "AnyConnector webhook";
+  return value || "Unknown";
 }
 
 function storeNumber(value: string): string {
@@ -131,10 +144,14 @@ function StoreDetails({ day }: { day: DunnDataValidationDay }) {
   const stores = useMemo(
     () =>
       [...day.stores].sort((left, right) => {
-        const leftIssue = left.status === "review" ? 0 : 1;
-        const rightIssue = right.status === "review" ? 0 : 1;
+        const rank = (status: DunnDataValidationStatus) => {
+          if (status === "missing") return 0;
+          if (status === "review") return 1;
+          return 2;
+        };
         return (
-          leftIssue - rightIssue || Number(left.storeId) - Number(right.storeId)
+          rank(left.status) - rank(right.status) ||
+          Number(left.storeId) - Number(right.storeId)
         );
       }),
     [day.stores],
@@ -146,14 +163,11 @@ function StoreDetails({ day }: { day: DunnDataValidationDay }) {
         <div>
           <strong>Store comparison</strong>
           <span>
-            {formatInteger(day.missingWebhookStoreDays)} missing webhook
-            store-days
-            {day.webhookOnlyStoreDays > 0
-              ? `; ${formatInteger(day.webhookOnlyStoreDays)} webhook-only`
-              : ""}
+            {formatInteger(day.missingCanonicalStoreDays)} missing source;{" "}
+            {formatInteger(day.reviewStoreDays)} outside tolerance
           </span>
         </div>
-        <span>{formatInteger(stores.length)} stores represented</span>
+        <span>{formatInteger(stores.length)} control store-days</span>
       </div>
       <div className={styles.nestedTableWrap}>
         <Table size="sm" hover className={`mb-0 ${styles.nestedTable}`}>
@@ -161,12 +175,12 @@ function StoreDetails({ day }: { day: DunnDataValidationDay }) {
             <tr>
               <th>Status</th>
               <th>Store</th>
-              <th className="text-end">Direct Scrape</th>
-              <th className="text-end">Webhook Adjusted</th>
+              <th className="text-end">Direct Plum Control</th>
+              <th className="text-end">Canonical Checks</th>
               <th className="text-end">Sales Difference</th>
               <th className="text-end">Transaction Difference</th>
-              <th className="text-end">Non-closed</th>
-              <th>Webhook Source</th>
+              <th className="text-end">Check QA</th>
+              <th>Authoritative Source</th>
             </tr>
           </thead>
           <tbody>
@@ -174,7 +188,9 @@ function StoreDetails({ day }: { day: DunnDataValidationDay }) {
               <tr
                 key={store.storeId}
                 className={
-                  store.status === "review" ? styles.issueRow : undefined
+                  store.status === "review" || store.status === "missing"
+                    ? styles.issueRow
+                    : undefined
                 }
               >
                 <td>
@@ -189,21 +205,22 @@ function StoreDetails({ day }: { day: DunnDataValidationDay }) {
                   </span>
                 </td>
                 <td className={styles.numberCell}>
-                  {store.scrapedNoData
-                    ? "No data"
-                    : formatMoney(store.scrapedSalesCents)}
+                  {formatMoney(store.controlSalesCents)}
                   <span className={styles.subValue}>
-                    {formatInteger(store.scrapedTransactions)} tx
+                    {formatInteger(store.controlTransactions)} tx
+                  </span>
+                  <span className={styles.subValue}>
+                    {store.expectedSalesSource || "Control snapshot"}
                   </span>
                 </td>
                 <td className={styles.numberCell}>
-                  {formatMoney(store.webhookSalesCents)}
+                  {formatMoney(store.canonicalSalesCents)}
                   <span className={styles.subValue}>
-                    Raw {formatMoney(store.rawWebhookSalesCents)}; gift cards -
-                    {formatMoney(store.excludedGiftCardCents)}
+                    Raw {formatMoney(store.rawCanonicalSalesCents)}; adjustment
+                    -{formatMoney(store.reportingAdjustmentCents)}
                   </span>
                   <span className={styles.subValue}>
-                    {formatInteger(store.webhookChecks)} closed checks
+                    {formatInteger(store.canonicalChecks)} eligible checks
                   </span>
                 </td>
                 <td className={styles.numberCell}>
@@ -219,15 +236,18 @@ function StoreDetails({ day }: { day: DunnDataValidationDay }) {
                   </span>
                 </td>
                 <td className={styles.numberCell}>
-                  {formatInteger(store.nonClosedChecks)}
+                  {formatInteger(store.sourceCheckRows)} source rows
                   <span className={styles.subValue}>
-                    {formatMoney(store.nonClosedSalesCents)}
+                    {formatInteger(store.nonReportingChecks)} excluded
                   </span>
                 </td>
                 <td>
-                  {store.sourceSystems.join(", ") || "-"}
+                  {sourceLabel(store.sourceDataset)}
                   <span className={styles.subValue}>
-                    {formatTimestamp(store.latestWebhookIngestedAtUtc)}
+                    {store.authorityReason}
+                  </span>
+                  <span className={styles.subValue}>
+                    {formatTimestamp(store.latestSourceIngestedAtUtc)}
                   </span>
                 </td>
               </tr>
@@ -308,7 +328,7 @@ export default function DunnDataValidationDashboard() {
             ) : null}
           </div>
           <div className="text-muted fs-13">
-            Direct Plum dashboard scrape vs AnyConnector webhook checks
+            Direct Plum control vs authoritative canonical checks
           </div>
         </div>
         <div className="d-flex align-items-center gap-2 flex-wrap">
@@ -352,43 +372,40 @@ export default function DunnDataValidationDashboard() {
 
       {error ? <Alert variant="danger">{error}</Alert> : null}
 
-      {report?.summary.preWebhookStoreDays ? (
-        <Alert variant="info" className={styles.preWebhookNote}>
-          January 1-18 predates the Dunn webhook feed. The page keeps those
-          scrape rows visible as history but excludes them from accuracy:{" "}
-          {formatInteger(report.summary.preWebhookStoreDays)} store-days,{" "}
-          {formatMoney(report.summary.preWebhookSalesCents)}.
+      {report?.freshness.stale ? (
+        <Alert variant="warning" className={styles.preWebhookNote}>
+          Silver is materialized through{" "}
+          {formatDate(report.freshness.materializedThroughDate)}; the current
+          T-1 target is {formatDate(report.range.targetEndDate)}.
         </Alert>
       ) : null}
 
       <Collapse in={showSources}>
         <div id="dunn-validation-sources" className={styles.sourceStrip}>
           <div className={styles.sourceItem}>
-            Direct scrape
-            <strong>{report?.definitions.reference ?? "-"}</strong>
+            Direct control
+            <strong>{report?.definitions.control ?? "-"}</strong>
           </div>
           <div className={styles.sourceItem}>
-            Webhook checks
-            <strong>{report?.definitions.webhook ?? "-"}</strong>
+            Canonical checks
+            <strong>{report?.definitions.canonical ?? "-"}</strong>
           </div>
           <div className={styles.sourceItem}>
-            Comparison
-            <strong>{report?.definitions.comparison ?? "-"}</strong>
+            Source selection
+            <strong>{report?.definitions.sourceSelection ?? "-"}</strong>
           </div>
           <div className={styles.sourceItem}>
-            Gift-card adjustment
-            <strong>{report?.definitions.giftCardExclusion ?? "-"}</strong>
+            Reporting adjustment
+            <strong>{report?.definitions.reportingAdjustment ?? "-"}</strong>
           </div>
           <div className={styles.sourceItem}>
             Timing
             <strong>{report?.definitions.timing ?? "-"}</strong>
           </div>
           <div className={`${styles.sourceItem} ms-lg-auto`}>
-            Latest webhook arrival
+            Silver materialized
             <strong>
-              {formatTimestamp(
-                report?.freshness.latestWebhookIngestedAtUtc ?? null,
-              )}
+              {formatTimestamp(report?.freshness.materializedAtUtc ?? null)}
             </strong>
           </div>
         </div>
@@ -406,8 +423,7 @@ export default function DunnDataValidationDashboard() {
               <div>
                 <Card.Title className="mb-1">Latest Business Days</Card.Title>
                 <span className="text-muted fs-12">
-                  Select a row to inspect every store represented by either
-                  source
+                  Select a row to inspect the required source for every store
                 </span>
               </div>
               <Badge bg="light" text="dark">
@@ -421,12 +437,12 @@ export default function DunnDataValidationDashboard() {
                     <tr>
                       <th aria-label="Expand store details" />
                       <th>Business Date</th>
-                      <th className="text-end">Direct Scrape</th>
-                      <th className="text-end">Webhook Adjusted</th>
+                      <th className="text-end">Direct Plum Control</th>
+                      <th className="text-end">Canonical Checks</th>
                       <th className="text-end">Sales Difference</th>
                       <th className="text-end">Transaction Difference</th>
                       <th className="text-end">Coverage</th>
-                      <th className="text-end">Non-closed</th>
+                      <th className="text-end">QA</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -478,20 +494,21 @@ export default function DunnDataValidationDashboard() {
                               </span>
                             </td>
                             <td className={styles.numberCell}>
-                              {formatMoney(day.scrapedSalesCents)}
+                              {formatMoney(day.controlSalesCents)}
                               <span className={styles.subValue}>
-                                {formatInteger(day.scrapedTransactions)} tx
+                                {formatInteger(day.controlTransactions)} tx
                               </span>
                             </td>
                             <td className={styles.numberCell}>
-                              {formatMoney(day.webhookSalesCents)}
+                              {formatMoney(day.canonicalSalesCents)}
                               <span className={styles.subValue}>
-                                Raw {formatMoney(day.rawWebhookSalesCents)};
-                                gift cards -
-                                {formatMoney(day.excludedGiftCardCents)}
+                                Raw {formatMoney(day.rawCanonicalSalesCents)};
+                                adjustment -
+                                {formatMoney(day.reportingAdjustmentCents)}
                               </span>
                               <span className={styles.subValue}>
-                                {formatInteger(day.webhookChecks)} closed checks
+                                {formatInteger(day.canonicalChecks)} eligible
+                                checks
                               </span>
                             </td>
                             <td className={styles.numberCell}>
@@ -514,13 +531,15 @@ export default function DunnDataValidationDashboard() {
                               {formatPercent(day.coveragePct, 1)}
                               <span className={styles.subValue}>
                                 {formatInteger(day.coveredPositiveStoreDays)} /{" "}
-                                {formatInteger(day.scrapedPositiveStoreDays)}
+                                {formatInteger(day.positiveControlStoreDays)}
                               </span>
                             </td>
                             <td className={styles.numberCell}>
-                              {formatInteger(day.nonClosedChecks)}
+                              {formatInteger(day.missingCanonicalStoreDays)}
+                              missing
                               <span className={styles.subValue}>
-                                {formatMoney(day.nonClosedSalesCents)}
+                                {formatInteger(day.reviewStoreDays)} review;{" "}
+                                {formatInteger(day.nonReportingChecks)} excluded
                               </span>
                             </td>
                           </tr>
@@ -547,19 +566,17 @@ export default function DunnDataValidationDashboard() {
             >
               <div className={styles.summaryGrid}>
                 <SummaryCard
-                  label="Direct Scrape Sales"
-                  value={formatMoney(report.summary.scrapedSalesCents)}
-                  meta={`Compared from ${formatDate(
-                    report.range.comparisonStartDate,
-                  )}`}
+                  label="Direct Plum Control Sales"
+                  value={formatMoney(report.summary.controlSalesCents)}
+                  meta={`Compared from ${formatDate(report.range.startDate)}`}
                 />
                 <SummaryCard
-                  label="Webhook Adjusted Sales"
-                  value={formatMoney(report.summary.webhookSalesCents)}
+                  label="Canonical Check Sales"
+                  value={formatMoney(report.summary.canonicalSalesCents)}
                   meta={`Raw ${formatMoney(
-                    report.summary.rawWebhookSalesCents,
-                  )}; gift cards -${formatMoney(
-                    report.summary.excludedGiftCardCents,
+                    report.summary.rawCanonicalSalesCents,
+                  )}; adjustment -${formatMoney(
+                    report.summary.reportingAdjustmentCents,
                   )}`}
                 />
                 <SummaryCard
@@ -577,10 +594,10 @@ export default function DunnDataValidationDashboard() {
                   label="Store-day Coverage"
                   value={formatPercent(report.summary.coveragePct, 1)}
                   meta={`${formatInteger(
-                    report.summary.missingWebhookStoreDays,
+                    report.summary.missingCanonicalStoreDays,
                   )} missing; ${formatInteger(
-                    report.summary.webhookOnlyStoreDays,
-                  )} webhook-only`}
+                    report.summary.reviewStoreDays,
+                  )} review`}
                 />
               </div>
 
@@ -590,7 +607,7 @@ export default function DunnDataValidationDashboard() {
                     Monthly Dunn Validation
                   </Card.Title>
                   <span className="text-muted fs-12">
-                    January 2026 through {formatMonth(months[0]?.month ?? "")}
+                    January 2025 through {formatMonth(months[0]?.month ?? "")}
                   </span>
                 </Card.Header>
                 <Card.Body className="p-0">
@@ -599,13 +616,13 @@ export default function DunnDataValidationDashboard() {
                       <thead>
                         <tr>
                           <th>Month</th>
-                          <th className="text-end">Direct Scrape</th>
-                          <th className="text-end">Webhook Adjusted</th>
+                          <th className="text-end">Direct Plum Control</th>
+                          <th className="text-end">Canonical Checks</th>
                           <th className="text-end">Sales Difference</th>
                           <th className="text-end">Transaction Difference</th>
                           <th className="text-end">Accuracy</th>
                           <th className="text-end">Coverage</th>
-                          <th className="text-end">Missing</th>
+                          <th className="text-end">QA</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -617,28 +634,28 @@ export default function DunnDataValidationDashboard() {
                                 <Badge bg={statusVariant(month.status)}>
                                   {statusLabel(month.status)}
                                 </Badge>
-                                {month.preWebhookStoreDays > 0
-                                  ? `; ${formatInteger(
-                                      month.preWebhookStoreDays,
-                                    )} pre-webhook`
+                                {month.sourceDatasets.length > 0
+                                  ? `; ${month.sourceDatasets
+                                      .map(sourceLabel)
+                                      .join(", ")}`
                                   : ""}
                               </span>
                             </td>
                             <td className={styles.numberCell}>
-                              {formatMoney(month.scrapedSalesCents)}
+                              {formatMoney(month.controlSalesCents)}
                               <span className={styles.subValue}>
-                                {formatInteger(month.scrapedTransactions)} tx
+                                {formatInteger(month.controlTransactions)} tx
                               </span>
                             </td>
                             <td className={styles.numberCell}>
-                              {formatMoney(month.webhookSalesCents)}
+                              {formatMoney(month.canonicalSalesCents)}
                               <span className={styles.subValue}>
-                                Raw {formatMoney(month.rawWebhookSalesCents)};
-                                gift cards -
-                                {formatMoney(month.excludedGiftCardCents)}
+                                Raw {formatMoney(month.rawCanonicalSalesCents)};
+                                adjustment -
+                                {formatMoney(month.reportingAdjustmentCents)}
                               </span>
                               <span className={styles.subValue}>
-                                {formatInteger(month.webhookChecks)} closed
+                                {formatInteger(month.canonicalChecks)} eligible
                                 checks
                               </span>
                             </td>
@@ -676,14 +693,16 @@ export default function DunnDataValidationDashboard() {
                               <span className={styles.subValue}>
                                 {formatInteger(month.coveredPositiveStoreDays)}{" "}
                                 /{" "}
-                                {formatInteger(month.scrapedPositiveStoreDays)}
+                                {formatInteger(month.positiveControlStoreDays)}
                               </span>
                             </td>
                             <td className={styles.numberCell}>
-                              {formatInteger(month.missingWebhookStoreDays)}
+                              {formatInteger(month.missingCanonicalStoreDays)}{" "}
+                              missing
                               <span className={styles.subValue}>
-                                {formatInteger(month.webhookOnlyStoreDays)}{" "}
-                                webhook-only
+                                {formatInteger(month.reviewStoreDays)} review;{" "}
+                                {formatInteger(month.noDataExpectedStoreDays)}{" "}
+                                no data expected
                               </span>
                             </td>
                           </tr>
