@@ -42,3 +42,24 @@ See [Rusty Taco Data Pipelines](../../../../docs/data-pipelines/rusty-taco.md)
 for the full flow and
 [Rusty Taco Athena Table Catalog](../../../../docs/athena/rusty-taco-table-catalog.md)
 for schemas and dependencies.
+
+## Olo Pipeline Validation
+
+- Detail route: `/admin/data-validation/olo`
+- API: `GET /api/admin/data-validation/olo`
+- Capability: `data_validation.admin`
+- Backend: `oloPipelineValidation.service.ts`
+
+The main validation page shows a compact Olo status entry. The detail page
+compares a bounded 35-day window from
+`gcp_raw.olo_rusty_taco_orders_raw` with the canonical Olo Bronze order, item,
+modifier, payment, and store/vendor-map tables. Each Bronze order is compared
+with the exact Raw object recorded in its `source_file_path`; repeated webhook
+events are displayed as superseded events rather than treated as duplicates in
+Bronze.
+
+Unmatched Raw orders from the current or immediately preceding landing date
+are `pending`, allowing for the daily Bronze schedule. Older differences are
+`review`. This is pipeline completeness validation, not an independent
+sales-accuracy comparison. Future Olo-to-ezCater reconciliation belongs in a
+separate source-reconciliation section on the detail page.

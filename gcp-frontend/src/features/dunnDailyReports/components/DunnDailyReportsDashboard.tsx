@@ -64,7 +64,7 @@ function defaultSettings(): DunnDailyReportSettings {
     },
     emailTemplate: {
       subject: "Dunn Brothers Daily Sales Reports ({asOf})",
-      body: "Attached are the Dunn Brothers Daily Sales and Traffic reports for {asOf}. Stores included: {storeCount}.",
+      body: "Attached are the Dunn Brothers Daily Sales, Traffic, Daily Comparison, and WTD Summary reports for {asOf}. Stores included: {storeCount}.",
     },
     updatedAt: null,
   };
@@ -104,9 +104,9 @@ export default function DunnDailyReportsDashboard({
   const [runsLoading, setRunsLoading] = useState(false);
   const [managementOpen, setManagementOpen] = useState(false);
   const [readinessLoading, setReadinessLoading] = useState(false);
-  const [action, setAction] = useState<"sales" | "traffic" | "send" | null>(
-    null,
-  );
+  const [action, setAction] = useState<
+    "sales" | "traffic" | "daily-comparison" | "wtd" | "send" | null
+  >(null);
   const [recipientInput, setRecipientInput] = useState("");
   const [oneOffRecipient, setOneOffRecipient] = useState("");
   const [message, setMessage] = useState<{
@@ -301,7 +301,9 @@ export default function DunnDailyReportsDashboard({
     setRecipientInput("");
   };
 
-  const runDownload = async (kind: "sales" | "traffic") => {
+  const runDownload = async (
+    kind: "sales" | "traffic" | "daily-comparison" | "wtd",
+  ) => {
     setAction(kind);
     setMessage(null);
     try {
@@ -446,6 +448,30 @@ export default function DunnDailyReportsDashboard({
               Traffic PDF
             </Button>
             <Button
+              variant="outline-primary"
+              onClick={() => void runDownload("daily-comparison")}
+              disabled={!reportsReady || action != null}
+            >
+              {action === "daily-comparison" ? (
+                <Spinner animation="border" size="sm" className="me-2" />
+              ) : (
+                <i className="ri-file-download-line me-2" />
+              )}
+              Daily Comparison PDF
+            </Button>
+            <Button
+              variant="outline-primary"
+              onClick={() => void runDownload("wtd")}
+              disabled={!reportsReady || action != null}
+            >
+              {action === "wtd" ? (
+                <Spinner animation="border" size="sm" className="me-2" />
+              ) : (
+                <i className="ri-file-download-line me-2" />
+              )}
+              WTD PDF
+            </Button>
+            <Button
               variant="primary"
               onClick={() => void send()}
               disabled={!reportsReady || action != null}
@@ -455,7 +481,7 @@ export default function DunnDailyReportsDashboard({
               ) : (
                 <i className="ri-mail-send-line me-2" />
               )}
-              Send Both
+              Send Reports
             </Button>
             <Form.Group controlId="dunn-one-off-email">
               <Form.Label>One-off recipient</Form.Label>
