@@ -145,6 +145,14 @@
   min-width: 900px;
 }
 
+.dunnRecentTable {
+  min-width: 1120px;
+}
+
+.dunnMonthlyTable {
+  min-width: 1180px;
+}
+
 .recentTable thead th {
   background: var(--custom-white);
   box-shadow: inset 0 -1px 0 var(--default-border);
@@ -154,6 +162,89 @@
 .recentTable td {
   vertical-align: middle;
   white-space: nowrap;
+}
+
+.dunnRecentTable thead th,
+.dunnMonthlyTable thead th,
+.nestedTable thead th {
+  background: var(--custom-white);
+  box-shadow: inset 0 -1px 0 var(--default-border);
+  white-space: nowrap;
+}
+
+.dunnRecentTable td,
+.dunnMonthlyTable td,
+.nestedTable td {
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.expandableRow {
+  cursor: pointer;
+}
+
+.expandCell {
+  padding-inline: 0.5rem !important;
+  text-align: center;
+  width: 44px;
+}
+
+.expandedDetailRow > td {
+  background: var(--default-background);
+  padding: 0 !important;
+}
+
+.storeDetail {
+  border-block: 1px solid var(--default-border);
+}
+
+.storeDetailHeader {
+  align-items: center;
+  background: var(--custom-white);
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+}
+
+.storeDetailHeader strong,
+.storeDetailHeader span {
+  display: block;
+}
+
+.storeDetailHeader strong {
+  color: var(--default-text-color);
+  font-size: 0.8125rem;
+}
+
+.storeDetailHeader span {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  margin-top: 0.1rem;
+}
+
+.nestedTableWrap {
+  max-height: 420px;
+  overflow: auto;
+}
+
+.nestedTable {
+  min-width: 1080px;
+}
+
+.nestedTable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.issueRow > td {
+  background: rgba(var(--danger-rgb), 0.035);
+}
+
+.preWebhookNote {
+  border-radius: 6px;
+  font-size: 0.8125rem;
 }
 
 .overviewSection {

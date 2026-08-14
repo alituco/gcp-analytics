@@ -158,8 +158,14 @@ export async function buildRequestAuthContext(
   if (accessibleBrands.length > 0) {
     capabilitySet.add("analytics.read");
   }
-  if (ADMIN_ROLES.has(role) && accessibleBrands.includes(RUSTY_BRAND_KEY)) {
+  if (
+    ADMIN_ROLES.has(role) &&
+    (accessibleBrands.includes(RUSTY_BRAND_KEY) ||
+      accessibleBrands.includes(DUNN_BRAND_KEY))
+  ) {
     capabilitySet.add("data_validation.admin");
+  }
+  if (ADMIN_ROLES.has(role) && accessibleBrands.includes(RUSTY_BRAND_KEY)) {
     capabilitySet.add("rusty.plum.admin");
   }
   if (ADMIN_ROLES.has(role) && accessibleBrands.includes(DUNN_BRAND_KEY)) {

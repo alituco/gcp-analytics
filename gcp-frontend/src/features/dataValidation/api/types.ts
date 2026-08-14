@@ -68,6 +68,114 @@ export type RustyDataValidationResponse = {
   months: DataValidationMonth[];
 };
 
+export type DunnDataValidationStatus =
+  | "healthy"
+  | "pending"
+  | "review"
+  | "pre_webhook"
+  | "no_data";
+
+export type DunnDataValidationMetric = {
+  scrapedStoreDays: number;
+  scrapedPositiveStoreDays: number;
+  scrapedNoDataStoreDays: number;
+  webhookStoreDays: number;
+  matchedStoreDays: number;
+  coveredPositiveStoreDays: number;
+  missingWebhookStoreDays: number;
+  webhookOnlyStoreDays: number;
+  coveragePct: number | null;
+  exactSalesStoreDays: number;
+  exactSalesStoreDayPct: number | null;
+  withinOnePctSalesStoreDays: number;
+  withinOnePctSalesStoreDayPct: number | null;
+  withinOnePctTransactionStoreDays: number;
+  withinOnePctTransactionStoreDayPct: number | null;
+  scrapedSalesCents: number;
+  rawWebhookSalesCents: number;
+  excludedGiftCardCents: number;
+  webhookSalesCents: number;
+  salesDifferenceCents: number;
+  salesDifferencePct: number | null;
+  salesAccuracyPct: number | null;
+  scrapedTransactions: number;
+  webhookChecks: number;
+  transactionDifference: number;
+  transactionDifferencePct: number | null;
+  transactionAccuracyPct: number | null;
+  nonClosedChecks: number;
+  nonClosedSalesCents: number;
+  preWebhookStoreDays: number;
+  preWebhookSalesCents: number;
+  preWebhookTransactions: number;
+  sourceSystems: string[];
+};
+
+export type DunnDataValidationStore = {
+  storeId: string;
+  storeName: string;
+  status: DunnDataValidationStatus;
+  scrapedAvailable: boolean;
+  scrapedNoData: boolean;
+  scrapedSalesCents: number | null;
+  scrapedTransactions: number | null;
+  webhookAvailable: boolean;
+  rawWebhookSalesCents: number | null;
+  excludedGiftCardCents: number;
+  webhookSalesCents: number | null;
+  webhookChecks: number | null;
+  salesDifferenceCents: number | null;
+  salesDifferencePct: number | null;
+  transactionDifference: number | null;
+  transactionDifferencePct: number | null;
+  nonClosedChecks: number;
+  nonClosedSalesCents: number;
+  sourceSystems: string[];
+  latestWebhookIngestedAtUtc: string | null;
+};
+
+export type DunnDataValidationDay = DunnDataValidationMetric & {
+  businessDate: string;
+  status: DunnDataValidationStatus;
+  stores: DunnDataValidationStore[];
+};
+
+export type DunnDataValidationMonth = DunnDataValidationMetric & {
+  month: string;
+  status: DunnDataValidationStatus;
+};
+
+export type DunnDataValidationResponse = {
+  brandKey: "dunn_brothers";
+  generatedAtUtc: string;
+  status: DunnDataValidationStatus;
+  statusDetail: string;
+  range: {
+    startDate: string;
+    comparisonStartDate: string;
+    endDate: string;
+    referenceFirstDate: string | null;
+    referenceLastDate: string | null;
+    webhookFirstDate: string | null;
+    webhookLastDate: string | null;
+  };
+  freshness: {
+    latestWebhookIngestedAtUtc: string | null;
+  };
+  definitions: {
+    reference: string;
+    webhook: string;
+    comparison: string;
+    giftCardExclusion: string;
+    transactionComparison: string;
+    preWebhookHandling: string;
+    timing: string;
+  };
+  summary: DunnDataValidationMetric;
+  days: DunnDataValidationDay[];
+  months: DunnDataValidationMonth[];
+};
+
 export type OloPipelineStatus = "healthy" | "pending" | "review" | "no_data";
 
 export type OloPipelineValidationDay = {
