@@ -29,8 +29,11 @@ Validated from live Neon and current backend code:
 - Rusty AWS resources, schedules, regions, table dependencies, and application
   consumers were audited on 2026-08-05. See
   [Rusty Taco Data Pipelines](data-pipelines/rusty-taco.md).
+- The additive Dunn canonical check bootstrap, source handoffs, physical Silver
+  tables, and remaining coverage gaps were audited on 2026-08-14. See
+  [Dunn Brothers Canonical Checks v1](data-pipelines/dunn-brothers-checks.md).
 
-Needs AWS-side confirmation outside the audited Rusty scope:
+Needs AWS-side confirmation outside the audited Rusty and Dunn check scope:
 
 - Dunn Lambda/API/schedule details should be confirmed separately when the Dunn
   documentation pass begins.

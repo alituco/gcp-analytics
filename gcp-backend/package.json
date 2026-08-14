@@ -15,6 +15,7 @@
     "format:check": "prettier -c .",
     "ci": "npm run format:check && npm run lint && npm run typecheck && npm run test",
     "backfill:dunn": "tsx src/scripts/backfill_dunn_daily.ts",
+    "dunn:export-check-control": "tsx src/scripts/export_dunn_check_control.ts",
     "cogs:sync-sales": "tsx src/scripts/sync_cogs_item_sales.ts",
     "cogs:rebuild-fact": "tsx src/scripts/rebuild_cogs_fact.ts",
     "cogs:import-item-catalog": "tsx src/scripts/import_cogs_item_catalog.ts",
