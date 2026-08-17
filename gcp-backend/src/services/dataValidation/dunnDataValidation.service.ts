@@ -1,10 +1,8 @@
-import { pool } from "../../config/db";
 import { runAthenaQuery } from "../athena/athena.service";
 import { buildDunnDataValidationQuery } from "./dunnDataValidation.query";
 
 const BRAND_KEY = "dunn_brothers";
-const START_DATE = "2026-01-01";
-const WEBHOOK_START_DATE = "2026-01-19";
+const START_DATE = "2025-01-01";
 const BUSINESS_TIMEZONE = "America/Los_Angeles";
 const ATHENA_TIMEOUT_MS = 300_000;
 const CACHE_TTL_MS = Number(
@@ -15,42 +13,50 @@ export type DunnDataValidationStatus =
   | "healthy"
   | "pending"
   | "review"
-  | "pre_webhook"
+  | "missing"
   | "no_data";
 
-export type DunnWebhookStoreDay = {
-  storeId: string;
-  storeName: string;
-  businessDate: string;
-  closedCheckCount: number;
-  closedSalesCents: number;
-  excludedGiftCardCents: number;
-  adjustedClosedSalesCents: number;
-  nonClosedCheckCount: number;
-  nonClosedSalesCents: number;
-  sourceSystems: string[];
-  latestIngestedAt: string | null;
-};
+export type DunnCanonicalQualityStatus =
+  | "healthy"
+  | "missing"
+  | "review_required"
+  | "no_data_expected";
 
-export type DunnScrapedStoreDay = {
+export type DunnCanonicalStoreDay = {
   storeId: string;
   storeName: string;
   businessDate: string;
-  transactions: number;
-  salesCents: number;
-  noData: boolean;
-  source: string;
+  requiredSourceDataset: string;
+  authorityReason: string;
+  sourceStoreDayPresent: boolean;
+  expectedTransactions: number;
+  expectedSalesCents: number;
+  expectedSalesSource: string;
+  expectedTransactionsSource: string;
+  actualTransactions: number | null;
+  actualSalesCents: number | null;
+  rawSalesCents: number | null;
+  sourceCheckRows: number;
+  nonReportingCheckRows: number;
+  latestIngestedAt: string | null;
+  transactionDifference: number | null;
+  salesDifferenceCents: number | null;
+  rawSalesDifferenceCents: number | null;
+  salesToleranceCents: number;
+  qualityStatus: DunnCanonicalQualityStatus;
+  materializedAt: string | null;
 };
 
 export type DunnDataValidationMetric = {
-  scrapedStoreDays: number;
-  scrapedPositiveStoreDays: number;
-  scrapedNoDataStoreDays: number;
-  webhookStoreDays: number;
-  matchedStoreDays: number;
+  controlStoreDays: number;
+  positiveControlStoreDays: number;
+  noDataExpectedStoreDays: number;
+  canonicalStoreDays: number;
+  comparedStoreDays: number;
   coveredPositiveStoreDays: number;
-  missingWebhookStoreDays: number;
-  webhookOnlyStoreDays: number;
+  missingCanonicalStoreDays: number;
+  healthyStoreDays: number;
+  reviewStoreDays: number;
   coveragePct: number | null;
   exactSalesStoreDays: number;
   exactSalesStoreDayPct: number | null;
@@ -58,47 +64,46 @@ export type DunnDataValidationMetric = {
   withinOnePctSalesStoreDayPct: number | null;
   withinOnePctTransactionStoreDays: number;
   withinOnePctTransactionStoreDayPct: number | null;
-  scrapedSalesCents: number;
-  rawWebhookSalesCents: number;
-  excludedGiftCardCents: number;
-  webhookSalesCents: number;
+  controlSalesCents: number;
+  rawCanonicalSalesCents: number;
+  reportingAdjustmentCents: number;
+  canonicalSalesCents: number;
   salesDifferenceCents: number;
   salesDifferencePct: number | null;
   salesAccuracyPct: number | null;
-  scrapedTransactions: number;
-  webhookChecks: number;
+  controlTransactions: number;
+  canonicalChecks: number;
   transactionDifference: number;
   transactionDifferencePct: number | null;
   transactionAccuracyPct: number | null;
-  nonClosedChecks: number;
-  nonClosedSalesCents: number;
-  preWebhookStoreDays: number;
-  preWebhookSalesCents: number;
-  preWebhookTransactions: number;
-  sourceSystems: string[];
+  sourceCheckRows: number;
+  nonReportingChecks: number;
+  sourceDatasets: string[];
 };
 
 export type DunnDataValidationStore = {
   storeId: string;
   storeName: string;
   status: DunnDataValidationStatus;
-  scrapedAvailable: boolean;
-  scrapedNoData: boolean;
-  scrapedSalesCents: number | null;
-  scrapedTransactions: number | null;
-  webhookAvailable: boolean;
-  rawWebhookSalesCents: number | null;
-  excludedGiftCardCents: number;
-  webhookSalesCents: number | null;
-  webhookChecks: number | null;
+  qualityStatus: DunnCanonicalQualityStatus;
+  controlSalesCents: number;
+  controlTransactions: number;
+  expectedSalesSource: string;
+  expectedTransactionsSource: string;
+  canonicalAvailable: boolean;
+  rawCanonicalSalesCents: number | null;
+  reportingAdjustmentCents: number;
+  canonicalSalesCents: number | null;
+  canonicalChecks: number | null;
   salesDifferenceCents: number | null;
   salesDifferencePct: number | null;
   transactionDifference: number | null;
   transactionDifferencePct: number | null;
-  nonClosedChecks: number;
-  nonClosedSalesCents: number;
-  sourceSystems: string[];
-  latestWebhookIngestedAtUtc: string | null;
+  sourceCheckRows: number;
+  nonReportingChecks: number;
+  sourceDataset: string;
+  authorityReason: string;
+  latestSourceIngestedAtUtc: string | null;
 };
 
 export type DunnDataValidationDay = DunnDataValidationMetric & {
@@ -119,23 +124,26 @@ export type DunnDataValidationResponse = {
   statusDetail: string;
   range: {
     startDate: string;
-    comparisonStartDate: string;
     endDate: string;
-    referenceFirstDate: string | null;
-    referenceLastDate: string | null;
-    webhookFirstDate: string | null;
-    webhookLastDate: string | null;
+    targetEndDate: string;
+    controlFirstDate: string | null;
+    controlLastDate: string | null;
+    canonicalFirstDate: string | null;
+    canonicalLastDate: string | null;
   };
   freshness: {
-    latestWebhookIngestedAtUtc: string | null;
+    latestSourceIngestedAtUtc: string | null;
+    materializedAtUtc: string | null;
+    materializedThroughDate: string | null;
+    stale: boolean;
   };
   definitions: {
-    reference: string;
-    webhook: string;
+    control: string;
+    canonical: string;
+    sourceSelection: string;
     comparison: string;
-    giftCardExclusion: string;
+    reportingAdjustment: string;
     transactionComparison: string;
-    preWebhookHandling: string;
     timing: string;
   };
   summary: DunnDataValidationMetric;
@@ -155,9 +163,9 @@ type MetricBuilder = Omit<
   | "transactionDifference"
   | "transactionDifferencePct"
   | "transactionAccuracyPct"
-  | "sourceSystems"
+  | "sourceDatasets"
 > & {
-  sourceSystems: Set<string>;
+  sourceDatasets: Set<string>;
 };
 
 type CacheEntry = {
@@ -173,14 +181,33 @@ function integer(value: unknown): number {
   return Number.isFinite(parsed) ? Math.round(parsed) : 0;
 }
 
+function integerOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.round(parsed) : null;
+}
+
+function boolean(value: unknown): boolean {
+  return value === true || value === "true" || value === 1 || value === "1";
+}
+
+function qualityStatus(value: unknown): DunnCanonicalQualityStatus {
+  const normalized = String(value ?? "");
+  if (
+    normalized === "healthy" ||
+    normalized === "missing" ||
+    normalized === "review_required" ||
+    normalized === "no_data_expected"
+  ) {
+    return normalized;
+  }
+  return "review_required";
+}
+
 function normalizedStoreId(value: unknown): string {
   const raw = String(value ?? "").trim();
   if (!/^\d+$/.test(raw)) return raw;
   return String(Number.parseInt(raw, 10));
-}
-
-function storeDayKey(storeId: string, businessDate: string): string {
-  return `${normalizedStoreId(storeId)}|${businessDate}`;
 }
 
 function percentage(numerator: number, denominator: number): number | null {
@@ -256,279 +283,215 @@ function latestTimestamp(values: Array<string | null>): string | null {
 
 function emptyMetric(): MetricBuilder {
   return {
-    scrapedStoreDays: 0,
-    scrapedPositiveStoreDays: 0,
-    scrapedNoDataStoreDays: 0,
-    webhookStoreDays: 0,
-    matchedStoreDays: 0,
+    controlStoreDays: 0,
+    positiveControlStoreDays: 0,
+    noDataExpectedStoreDays: 0,
+    canonicalStoreDays: 0,
+    comparedStoreDays: 0,
     coveredPositiveStoreDays: 0,
-    missingWebhookStoreDays: 0,
-    webhookOnlyStoreDays: 0,
+    missingCanonicalStoreDays: 0,
+    healthyStoreDays: 0,
+    reviewStoreDays: 0,
     exactSalesStoreDays: 0,
     withinOnePctSalesStoreDays: 0,
     withinOnePctTransactionStoreDays: 0,
-    scrapedSalesCents: 0,
-    rawWebhookSalesCents: 0,
-    excludedGiftCardCents: 0,
-    webhookSalesCents: 0,
-    scrapedTransactions: 0,
-    webhookChecks: 0,
-    nonClosedChecks: 0,
-    nonClosedSalesCents: 0,
-    preWebhookStoreDays: 0,
-    preWebhookSalesCents: 0,
-    preWebhookTransactions: 0,
-    sourceSystems: new Set<string>(),
+    controlSalesCents: 0,
+    rawCanonicalSalesCents: 0,
+    reportingAdjustmentCents: 0,
+    canonicalSalesCents: 0,
+    controlTransactions: 0,
+    canonicalChecks: 0,
+    sourceCheckRows: 0,
+    nonReportingChecks: 0,
+    sourceDatasets: new Set<string>(),
   };
 }
 
-function addPreWebhookReference(
-  metric: MetricBuilder,
-  scraped: DunnScrapedStoreDay | undefined,
-) {
-  if (!scraped || scraped.noData) return;
-  metric.preWebhookStoreDays += 1;
-  metric.preWebhookSalesCents += scraped.salesCents;
-  metric.preWebhookTransactions += scraped.transactions;
-}
+function addStoreDay(metric: MetricBuilder, row: DunnCanonicalStoreDay) {
+  const positiveControl =
+    row.expectedSalesCents !== 0 || row.expectedTransactions !== 0;
+  const actualSales = row.actualSalesCents ?? 0;
+  const rawSales = row.rawSalesCents ?? 0;
+  const actualTransactions = row.actualTransactions ?? 0;
 
-function addStoreDay(
-  metric: MetricBuilder,
-  scraped: DunnScrapedStoreDay | undefined,
-  webhook: DunnWebhookStoreDay | undefined,
-) {
-  const hasScrape = Boolean(scraped && !scraped.noData);
-  const positiveScrape = Boolean(
-    hasScrape &&
-    scraped &&
-    (scraped.salesCents !== 0 || scraped.transactions !== 0),
-  );
+  metric.controlStoreDays += 1;
+  metric.positiveControlStoreDays += positiveControl ? 1 : 0;
+  metric.noDataExpectedStoreDays +=
+    row.qualityStatus === "no_data_expected" ? 1 : 0;
+  metric.controlSalesCents += row.expectedSalesCents;
+  metric.controlTransactions += row.expectedTransactions;
+  metric.sourceDatasets.add(row.requiredSourceDataset);
 
-  if (scraped?.noData) metric.scrapedNoDataStoreDays += 1;
-  if (hasScrape && scraped) {
-    metric.scrapedStoreDays += 1;
-    metric.scrapedPositiveStoreDays += positiveScrape ? 1 : 0;
-    metric.scrapedSalesCents += scraped.salesCents;
-    metric.scrapedTransactions += scraped.transactions;
+  if (row.sourceStoreDayPresent) {
+    metric.canonicalStoreDays += 1;
+    metric.comparedStoreDays += 1;
+    metric.rawCanonicalSalesCents += rawSales;
+    metric.reportingAdjustmentCents += rawSales - actualSales;
+    metric.canonicalSalesCents += actualSales;
+    metric.canonicalChecks += actualTransactions;
+    metric.sourceCheckRows += row.sourceCheckRows;
+    metric.nonReportingChecks += row.nonReportingCheckRows;
+    metric.exactSalesStoreDays +=
+      actualSales === row.expectedSalesCents ? 1 : 0;
+    metric.withinOnePctSalesStoreDays += withinOnePct(
+      actualSales,
+      row.expectedSalesCents,
+    )
+      ? 1
+      : 0;
+    metric.withinOnePctTransactionStoreDays += withinOnePct(
+      actualTransactions,
+      row.expectedTransactions,
+    )
+      ? 1
+      : 0;
   }
 
-  if (webhook) {
-    metric.webhookStoreDays += 1;
-    metric.rawWebhookSalesCents += webhook.closedSalesCents;
-    metric.excludedGiftCardCents += webhook.excludedGiftCardCents;
-    metric.webhookSalesCents += webhook.adjustedClosedSalesCents;
-    metric.webhookChecks += webhook.closedCheckCount;
-    metric.nonClosedChecks += webhook.nonClosedCheckCount;
-    metric.nonClosedSalesCents += webhook.nonClosedSalesCents;
-    for (const source of webhook.sourceSystems) {
-      metric.sourceSystems.add(source);
-    }
-  }
-
-  if (hasScrape && webhook && scraped) {
-    metric.matchedStoreDays += 1;
-    if (webhook.adjustedClosedSalesCents === scraped.salesCents) {
-      metric.exactSalesStoreDays += 1;
-    }
-    if (withinOnePct(webhook.adjustedClosedSalesCents, scraped.salesCents)) {
-      metric.withinOnePctSalesStoreDays += 1;
-    }
-    if (withinOnePct(webhook.closedCheckCount, scraped.transactions)) {
-      metric.withinOnePctTransactionStoreDays += 1;
-    }
-  }
-
-  const hasClosedWebhook = Boolean(
-    webhook &&
-    (webhook.closedCheckCount !== 0 || webhook.closedSalesCents !== 0),
-  );
-  if (positiveScrape && hasClosedWebhook) {
-    metric.coveredPositiveStoreDays += 1;
-  } else if (positiveScrape) {
-    metric.missingWebhookStoreDays += 1;
-  }
-  if (webhook && !hasScrape) metric.webhookOnlyStoreDays += 1;
+  metric.coveredPositiveStoreDays +=
+    positiveControl && row.sourceStoreDayPresent ? 1 : 0;
+  metric.missingCanonicalStoreDays += row.qualityStatus === "missing" ? 1 : 0;
+  metric.healthyStoreDays += row.qualityStatus === "healthy" ? 1 : 0;
+  metric.reviewStoreDays += row.qualityStatus === "review_required" ? 1 : 0;
 }
 
 function metricOutput(metric: MetricBuilder): DunnDataValidationMetric {
   const salesDifferenceCents =
-    metric.webhookSalesCents - metric.scrapedSalesCents;
+    metric.canonicalSalesCents - metric.controlSalesCents;
   const transactionDifference =
-    metric.webhookChecks - metric.scrapedTransactions;
+    metric.canonicalChecks - metric.controlTransactions;
   return {
     ...metric,
-    sourceSystems: [...metric.sourceSystems].sort(),
+    sourceDatasets: [...metric.sourceDatasets].sort(),
     coveragePct: percentage(
       metric.coveredPositiveStoreDays,
-      metric.scrapedPositiveStoreDays,
+      metric.positiveControlStoreDays,
     ),
     exactSalesStoreDayPct: percentage(
       metric.exactSalesStoreDays,
-      metric.matchedStoreDays,
+      metric.comparedStoreDays,
     ),
     withinOnePctSalesStoreDayPct: percentage(
       metric.withinOnePctSalesStoreDays,
-      metric.matchedStoreDays,
+      metric.comparedStoreDays,
     ),
     withinOnePctTransactionStoreDayPct: percentage(
       metric.withinOnePctTransactionStoreDays,
-      metric.matchedStoreDays,
+      metric.comparedStoreDays,
     ),
     salesDifferenceCents,
     salesDifferencePct: percentage(
       salesDifferenceCents,
-      metric.scrapedSalesCents,
+      metric.controlSalesCents,
     ),
     salesAccuracyPct: accuracy(
-      metric.webhookSalesCents,
-      metric.scrapedSalesCents,
+      metric.canonicalSalesCents,
+      metric.controlSalesCents,
     ),
     transactionDifference,
     transactionDifferencePct: percentage(
       transactionDifference,
-      metric.scrapedTransactions,
+      metric.controlTransactions,
     ),
     transactionAccuracyPct: accuracy(
-      metric.webhookChecks,
-      metric.scrapedTransactions,
+      metric.canonicalChecks,
+      metric.controlTransactions,
     ),
   };
 }
 
 function statusForMetric(
   metric: DunnDataValidationMetric,
-  input: { pending?: boolean; preWebhookOnly?: boolean } = {},
+  pending = false,
 ): DunnDataValidationStatus {
-  if (input.preWebhookOnly) return "pre_webhook";
-  if (input.pending) return "pending";
-  if (metric.scrapedStoreDays === 0 && metric.webhookStoreDays === 0) {
-    return "no_data";
-  }
-  const salesWithinTolerance =
-    metric.salesDifferencePct !== null &&
-    Math.abs(metric.salesDifferencePct) <= 1;
-  const transactionsWithinTolerance =
-    metric.transactionDifferencePct !== null &&
-    Math.abs(metric.transactionDifferencePct) <= 1;
-  if (
-    metric.missingWebhookStoreDays === 0 &&
-    metric.webhookOnlyStoreDays === 0 &&
-    salesWithinTolerance &&
-    transactionsWithinTolerance
-  ) {
-    return "healthy";
-  }
-  return "review";
+  if (pending) return "pending";
+  if (metric.controlStoreDays === 0) return "no_data";
+  if (metric.missingCanonicalStoreDays > 0) return "missing";
+  if (metric.reviewStoreDays > 0) return "review";
+  return "healthy";
 }
 
 function storeStatus(
-  businessDate: string,
+  row: DunnCanonicalStoreDay,
   endDate: string,
-  scraped: DunnScrapedStoreDay | undefined,
-  webhook: DunnWebhookStoreDay | undefined,
 ): DunnDataValidationStatus {
-  if (businessDate < WEBHOOK_START_DATE) return "pre_webhook";
-  if (businessDate === endDate) return "pending";
-  const hasScrape = Boolean(scraped && !scraped.noData);
-  if (!hasScrape && !webhook) return "no_data";
-  if (hasScrape && scraped && !webhook) {
-    return scraped.salesCents === 0 && scraped.transactions === 0
-      ? "healthy"
-      : "review";
-  }
-  if (!hasScrape || !scraped || !webhook) return "review";
-  return withinOnePct(webhook.adjustedClosedSalesCents, scraped.salesCents) &&
-    withinOnePct(webhook.closedCheckCount, scraped.transactions)
-    ? "healthy"
-    : "review";
+  if (row.businessDate === endDate) return "pending";
+  if (row.qualityStatus === "missing") return "missing";
+  if (row.qualityStatus === "review_required") return "review";
+  if (row.qualityStatus === "no_data_expected") return "no_data";
+  return "healthy";
 }
 
 function storeOutput(
-  businessDate: string,
+  row: DunnCanonicalStoreDay,
   endDate: string,
-  scraped: DunnScrapedStoreDay | undefined,
-  webhook: DunnWebhookStoreDay | undefined,
 ): DunnDataValidationStore {
-  const scrapedAvailable = Boolean(scraped && !scraped.noData);
-  const scrapedSalesCents = scrapedAvailable
-    ? (scraped?.salesCents ?? 0)
-    : null;
-  const scrapedTransactions = scrapedAvailable
-    ? (scraped?.transactions ?? 0)
-    : null;
-  const rawWebhookSalesCents = webhook?.closedSalesCents ?? null;
-  const excludedGiftCardCents = webhook?.excludedGiftCardCents ?? 0;
-  const webhookSalesCents = webhook?.adjustedClosedSalesCents ?? null;
-  const webhookChecks = webhook?.closedCheckCount ?? null;
-  const salesDifferenceCents =
-    scrapedSalesCents === null && webhookSalesCents === null
-      ? null
-      : (webhookSalesCents ?? 0) - (scrapedSalesCents ?? 0);
-  const transactionDifference =
-    scrapedTransactions === null && webhookChecks === null
-      ? null
-      : (webhookChecks ?? 0) - (scrapedTransactions ?? 0);
+  const reportingAdjustmentCents =
+    row.rawSalesCents === null || row.actualSalesCents === null
+      ? 0
+      : row.rawSalesCents - row.actualSalesCents;
   return {
-    storeId: normalizedStoreId(scraped?.storeId ?? webhook?.storeId ?? ""),
-    storeName:
-      scraped?.storeName || webhook?.storeName || "Unknown Dunn Brothers store",
-    status: storeStatus(businessDate, endDate, scraped, webhook),
-    scrapedAvailable,
-    scrapedNoData: Boolean(scraped?.noData),
-    scrapedSalesCents,
-    scrapedTransactions,
-    webhookAvailable: Boolean(webhook),
-    rawWebhookSalesCents,
-    excludedGiftCardCents,
-    webhookSalesCents,
-    webhookChecks,
-    salesDifferenceCents,
+    storeId: row.storeId,
+    storeName: row.storeName,
+    status: storeStatus(row, endDate),
+    qualityStatus: row.qualityStatus,
+    controlSalesCents: row.expectedSalesCents,
+    controlTransactions: row.expectedTransactions,
+    expectedSalesSource: row.expectedSalesSource,
+    expectedTransactionsSource: row.expectedTransactionsSource,
+    canonicalAvailable: row.sourceStoreDayPresent,
+    rawCanonicalSalesCents: row.rawSalesCents,
+    reportingAdjustmentCents,
+    canonicalSalesCents: row.actualSalesCents,
+    canonicalChecks: row.actualTransactions,
+    salesDifferenceCents: row.salesDifferenceCents,
     salesDifferencePct:
-      salesDifferenceCents === null || scrapedSalesCents === null
+      row.salesDifferenceCents === null
         ? null
-        : percentage(salesDifferenceCents, scrapedSalesCents),
-    transactionDifference,
+        : percentage(row.salesDifferenceCents, row.expectedSalesCents),
+    transactionDifference: row.transactionDifference,
     transactionDifferencePct:
-      transactionDifference === null || scrapedTransactions === null
+      row.transactionDifference === null
         ? null
-        : percentage(transactionDifference, scrapedTransactions),
-    nonClosedChecks: webhook?.nonClosedCheckCount ?? 0,
-    nonClosedSalesCents: webhook?.nonClosedSalesCents ?? 0,
-    sourceSystems: webhook?.sourceSystems ?? [],
-    latestWebhookIngestedAtUtc: webhook?.latestIngestedAt ?? null,
+        : percentage(row.transactionDifference, row.expectedTransactions),
+    sourceCheckRows: row.sourceCheckRows,
+    nonReportingChecks: row.nonReportingCheckRows,
+    sourceDataset: row.requiredSourceDataset,
+    authorityReason: row.authorityReason,
+    latestSourceIngestedAtUtc: row.latestIngestedAt,
   };
 }
 
 function reportStatusDetail(
   status: DunnDataValidationStatus,
   summary: DunnDataValidationMetric,
+  stale: boolean,
 ): string {
+  if (stale) {
+    return "The Silver validation snapshot is behind T-1 and needs to be refreshed.";
+  }
   if (status === "healthy") {
-    return "Completed Dunn business dates are within the validation tolerance.";
+    return "All authoritative Dunn source store-days are within validation tolerance.";
   }
   if (status === "no_data") {
-    return "No comparable Dunn scrape or webhook rows were found.";
+    return "No Dunn validation rows were found for the selected period.";
+  }
+  if (status === "missing") {
+    return `${summary.missingCanonicalStoreDays} positive control store-days are missing from their authoritative source.`;
   }
   if (status === "pending") {
-    return "The latest Dunn business date may still receive webhook updates.";
+    return "The latest Dunn business date may still receive source updates.";
   }
-  if (status === "pre_webhook") {
-    return "The selected period predates the Dunn webhook feed.";
-  }
-  return `${summary.missingWebhookStoreDays} positive scraped store-days have no closed webhook checks.`;
+  return `${summary.reviewStoreDays} authoritative source store-days are outside validation tolerance.`;
 }
 
 export function buildDunnDataValidationResponse(
-  webhookRows: DunnWebhookStoreDay[],
-  scrapedRows: DunnScrapedStoreDay[],
+  rows: DunnCanonicalStoreDay[],
   endDate: string,
   now = new Date(),
+  targetEndDate = endDate,
 ): DunnDataValidationResponse {
-  const webhookByStoreDay = new Map(
-    webhookRows.map((row) => [storeDayKey(row.storeId, row.businessDate), row]),
-  );
-  const scrapedByStoreDay = new Map(
-    scrapedRows.map((row) => [storeDayKey(row.storeId, row.businessDate), row]),
+  const filteredRows = rows.filter(
+    (row) => row.businessDate >= START_DATE && row.businessDate <= endDate,
   );
   const recentDates = dateSequence(START_DATE, endDate).slice(-5).reverse();
   const recentDateSet = new Set(recentDates);
@@ -548,95 +511,84 @@ export function buildDunnDataValidationResponse(
     ]),
   );
   const summaryBuilder = emptyMetric();
-  const allKeys = new Set([
-    ...webhookByStoreDay.keys(),
-    ...scrapedByStoreDay.keys(),
-  ]);
 
-  for (const key of allKeys) {
-    const webhook = webhookByStoreDay.get(key);
-    const scraped = scrapedByStoreDay.get(key);
-    const businessDate = scraped?.businessDate ?? webhook?.businessDate ?? "";
-    if (!businessDate || businessDate > endDate) continue;
-    const month = monthBuilders.get(businessDate.slice(0, 7));
-    const day = dayBuilders.get(businessDate);
-
-    if (businessDate < WEBHOOK_START_DATE) {
-      addPreWebhookReference(summaryBuilder, scraped);
-      if (month) addPreWebhookReference(month, scraped);
-      if (day) addPreWebhookReference(day, scraped);
-    } else {
-      addStoreDay(summaryBuilder, scraped, webhook);
-      if (month) addStoreDay(month, scraped, webhook);
-      if (day) addStoreDay(day, scraped, webhook);
-    }
-
-    if (recentDateSet.has(businessDate)) {
-      dayStores
-        .get(businessDate)
-        ?.push(storeOutput(businessDate, endDate, scraped, webhook));
+  for (const row of filteredRows) {
+    addStoreDay(summaryBuilder, row);
+    const month = monthBuilders.get(row.businessDate.slice(0, 7));
+    if (month) addStoreDay(month, row);
+    const day = dayBuilders.get(row.businessDate);
+    if (day) addStoreDay(day, row);
+    if (recentDateSet.has(row.businessDate)) {
+      dayStores.get(row.businessDate)?.push(storeOutput(row, endDate));
     }
   }
 
   const summary = metricOutput(summaryBuilder);
+  const materializedThroughDate = dateRange(
+    filteredRows.map((row) => row.businessDate),
+  ).lastDate;
+  const stale =
+    !materializedThroughDate || materializedThroughDate < targetEndDate;
   const status = statusForMetric(summary);
   const months = [...monthBuilders.entries()].map(([month, builder]) => {
     const metric = metricOutput(builder);
-    return {
-      month,
-      status: statusForMetric(metric),
-      ...metric,
-    };
+    return { month, status: statusForMetric(metric), ...metric };
   });
   const days = recentDates.map((businessDate) => {
     const metric = metricOutput(dayBuilders.get(businessDate) ?? emptyMetric());
-    const preWebhookOnly = businessDate < WEBHOOK_START_DATE;
     return {
       businessDate,
-      status: statusForMetric(metric, {
-        pending: businessDate === endDate && !preWebhookOnly,
-        preWebhookOnly,
-      }),
+      status: statusForMetric(metric, businessDate === endDate),
       ...metric,
       stores: (dayStores.get(businessDate) ?? []).sort(
         (left, right) => Number(left.storeId) - Number(right.storeId),
       ),
     };
   });
-  const referenceRange = dateRange(scrapedRows.map((row) => row.businessDate));
-  const webhookRange = dateRange(webhookRows.map((row) => row.businessDate));
+  const controlRange = dateRange(filteredRows.map((row) => row.businessDate));
+  const canonicalRows = filteredRows.filter((row) => row.sourceStoreDayPresent);
+  const canonicalRange = dateRange(
+    canonicalRows.map((row) => row.businessDate),
+  );
 
   return {
     brandKey: BRAND_KEY,
     generatedAtUtc: now.toISOString(),
     status,
-    statusDetail: reportStatusDetail(status, summary),
+    statusDetail: reportStatusDetail(status, summary, stale),
     range: {
       startDate: START_DATE,
-      comparisonStartDate: WEBHOOK_START_DATE,
       endDate,
-      referenceFirstDate: referenceRange.firstDate,
-      referenceLastDate: referenceRange.lastDate,
-      webhookFirstDate: webhookRange.firstDate,
-      webhookLastDate: webhookRange.lastDate,
+      targetEndDate,
+      controlFirstDate: controlRange.firstDate,
+      controlLastDate: controlRange.lastDate,
+      canonicalFirstDate: canonicalRange.firstDate,
+      canonicalLastDate: canonicalRange.lastDate,
     },
     freshness: {
-      latestWebhookIngestedAtUtc: latestTimestamp(
-        webhookRows.map((row) => row.latestIngestedAt),
+      latestSourceIngestedAtUtc: latestTimestamp(
+        canonicalRows.map((row) => row.latestIngestedAt),
       ),
+      materializedAtUtc: latestTimestamp(
+        filteredRows.map((row) => row.materializedAt),
+      ),
+      materializedThroughDate,
+      stale,
     },
     definitions: {
-      reference: "Neon public.plum_daily_store_sales (dunn_brothers, plum_pos)",
-      webhook: "Athena gcp_bronze.dunn_checks_combined_latest",
+      control:
+        "Neon Dunn daily sales control snapshot (direct Plum scrape with audited overrides)",
+      canonical: "Athena gcp_silver.dunn_checks_canonical_v1",
+      sourceSelection:
+        "QU before each store's Plum handoff, historical Plum through January 18, 2026, then AnyConnector webhook",
       comparison:
-        "Store and business-date net sales using closed webhook checks after gift-card exclusions",
-      giftCardExclusion:
-        "Subtracts GiftCardActivate, GiftCardAddValue, and BulkGiftCard item amounts; raw webhook sales remain available for audit",
+        "Store and business-date control sales and transactions compared with the required canonical check source",
+      reportingAdjustment:
+        "Canonical report sales exclude gift-card issuance and reload activity while retaining raw check sales for lineage",
       transactionComparison:
-        "Direct Plum transactions compared with closed webhook check count",
-      preWebhookHandling:
-        "January 1-18 scrape rows are shown as pre-webhook and excluded from accuracy",
-      timing: "Runs through T-1 in America/Los_Angeles; T-1 remains pending",
+        "Direct Plum transactions compared with report-eligible canonical checks",
+      timing:
+        "Runs through the latest materialized Silver date, with T-1 in America/Los_Angeles as the target",
     },
     summary,
     days,
@@ -644,10 +596,10 @@ export function buildDunnDataValidationResponse(
   };
 }
 
-async function fetchWebhookStoreDays(
+async function fetchCanonicalStoreDays(
   endDate: string,
   refresh: boolean,
-): Promise<DunnWebhookStoreDay[]> {
+): Promise<DunnCanonicalStoreDay[]> {
   const rows = await runAthenaQuery(
     buildDunnDataValidationQuery({ startDate: START_DATE, endDate }),
     {
@@ -659,79 +611,45 @@ async function fetchWebhookStoreDays(
     storeId: normalizedStoreId(row.store_id),
     storeName: String(row.store_name ?? ""),
     businessDate: String(row.business_date ?? ""),
-    closedCheckCount: integer(row.closed_check_count),
-    closedSalesCents: integer(row.closed_sales_cents),
-    excludedGiftCardCents: integer(row.excluded_gift_card_cents),
-    adjustedClosedSalesCents: integer(row.adjusted_closed_sales_cents),
-    nonClosedCheckCount: integer(row.non_closed_check_count),
-    nonClosedSalesCents: integer(row.non_closed_sales_cents),
-    sourceSystems: String(row.source_systems ?? "")
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean),
+    requiredSourceDataset: String(row.required_source_dataset ?? "unknown"),
+    authorityReason: String(row.authority_reason ?? ""),
+    sourceStoreDayPresent: boolean(row.source_store_day_present),
+    expectedTransactions: integer(row.expected_transactions),
+    expectedSalesCents: integer(row.expected_net_sales_cents),
+    expectedSalesSource: String(row.expected_net_sales_source ?? ""),
+    expectedTransactionsSource: String(row.expected_transactions_source ?? ""),
+    actualTransactions: integerOrNull(row.actual_transactions),
+    actualSalesCents: integerOrNull(row.actual_net_sales_cents),
+    rawSalesCents: integerOrNull(row.raw_net_sales_cents),
+    sourceCheckRows: integer(row.source_check_rows),
+    nonReportingCheckRows: integer(row.non_reporting_check_rows),
     latestIngestedAt: row.latest_ingested_at
       ? String(row.latest_ingested_at)
       : null,
-  }));
-}
-
-async function fetchScrapedStoreDays(
-  endDate: string,
-): Promise<DunnScrapedStoreDay[]> {
-  const result = await pool.query<{
-    store_id: string;
-    store_name: string;
-    business_date: string;
-    transactions: number;
-    sales_cents: string;
-    no_data: boolean;
-    source: string;
-  }>(
-    `
-      SELECT
-        CAST(
-          COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
-          AS text
-        ) AS store_id,
-        COALESCE(NULLIF(s.display_name, ''), s.store_key) AS store_name,
-        d.business_date::text AS business_date,
-        d.trans_count::int AS transactions,
-        round(d.net_sales::numeric * 100)::bigint::text AS sales_cents,
-        COALESCE(d.no_data, false) AS no_data,
-        d.source
-      FROM public.plum_daily_store_sales AS d
-      INNER JOIN public.stores AS s
-        ON s.id = d.store_id
-       AND s.brand_key = d.brand_key
-      WHERE d.brand_key = $1
-        AND d.source = 'plum_pos'
-        AND s.store_key ~ '^[0-9]+$'
-        AND d.business_date BETWEEN $2::date AND $3::date
-      ORDER BY d.business_date, store_id
-    `,
-    [BRAND_KEY, START_DATE, endDate],
-  );
-
-  return result.rows.map((row) => ({
-    storeId: normalizedStoreId(row.store_id),
-    storeName: row.store_name,
-    businessDate: row.business_date,
-    transactions: integer(row.transactions),
-    salesCents: integer(row.sales_cents),
-    noData: Boolean(row.no_data),
-    source: row.source,
+    transactionDifference: integerOrNull(row.transaction_difference),
+    salesDifferenceCents: integerOrNull(row.sales_difference_cents),
+    rawSalesDifferenceCents: integerOrNull(row.raw_sales_difference_cents),
+    salesToleranceCents: integer(row.sales_tolerance_cents),
+    qualityStatus: qualityStatus(row.quality_status),
+    materializedAt: row.materialized_at ? String(row.materialized_at) : null,
   }));
 }
 
 async function loadDunnDataValidation(
   refresh: boolean,
 ): Promise<DunnDataValidationResponse> {
-  const endDate = dunnDataValidationEndDate();
-  const [webhookRows, scrapedRows] = await Promise.all([
-    fetchWebhookStoreDays(endDate, refresh),
-    fetchScrapedStoreDays(endDate),
-  ]);
-  return buildDunnDataValidationResponse(webhookRows, scrapedRows, endDate);
+  const targetEndDate = dunnDataValidationEndDate();
+  const rows = await fetchCanonicalStoreDays(targetEndDate, refresh);
+  const materializedThroughDate = dateRange(
+    rows.map((row) => row.businessDate),
+  ).lastDate;
+  const endDate = materializedThroughDate ?? targetEndDate;
+  return buildDunnDataValidationResponse(
+    rows,
+    endDate,
+    new Date(),
+    targetEndDate,
+  );
 }
 
 export async function getDunnDataValidation(input?: {

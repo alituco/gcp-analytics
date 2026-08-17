@@ -72,18 +72,19 @@ export type DunnDataValidationStatus =
   | "healthy"
   | "pending"
   | "review"
-  | "pre_webhook"
+  | "missing"
   | "no_data";
 
 export type DunnDataValidationMetric = {
-  scrapedStoreDays: number;
-  scrapedPositiveStoreDays: number;
-  scrapedNoDataStoreDays: number;
-  webhookStoreDays: number;
-  matchedStoreDays: number;
+  controlStoreDays: number;
+  positiveControlStoreDays: number;
+  noDataExpectedStoreDays: number;
+  canonicalStoreDays: number;
+  comparedStoreDays: number;
   coveredPositiveStoreDays: number;
-  missingWebhookStoreDays: number;
-  webhookOnlyStoreDays: number;
+  missingCanonicalStoreDays: number;
+  healthyStoreDays: number;
+  reviewStoreDays: number;
   coveragePct: number | null;
   exactSalesStoreDays: number;
   exactSalesStoreDayPct: number | null;
@@ -91,47 +92,46 @@ export type DunnDataValidationMetric = {
   withinOnePctSalesStoreDayPct: number | null;
   withinOnePctTransactionStoreDays: number;
   withinOnePctTransactionStoreDayPct: number | null;
-  scrapedSalesCents: number;
-  rawWebhookSalesCents: number;
-  excludedGiftCardCents: number;
-  webhookSalesCents: number;
+  controlSalesCents: number;
+  rawCanonicalSalesCents: number;
+  reportingAdjustmentCents: number;
+  canonicalSalesCents: number;
   salesDifferenceCents: number;
   salesDifferencePct: number | null;
   salesAccuracyPct: number | null;
-  scrapedTransactions: number;
-  webhookChecks: number;
+  controlTransactions: number;
+  canonicalChecks: number;
   transactionDifference: number;
   transactionDifferencePct: number | null;
   transactionAccuracyPct: number | null;
-  nonClosedChecks: number;
-  nonClosedSalesCents: number;
-  preWebhookStoreDays: number;
-  preWebhookSalesCents: number;
-  preWebhookTransactions: number;
-  sourceSystems: string[];
+  sourceCheckRows: number;
+  nonReportingChecks: number;
+  sourceDatasets: string[];
 };
 
 export type DunnDataValidationStore = {
   storeId: string;
   storeName: string;
   status: DunnDataValidationStatus;
-  scrapedAvailable: boolean;
-  scrapedNoData: boolean;
-  scrapedSalesCents: number | null;
-  scrapedTransactions: number | null;
-  webhookAvailable: boolean;
-  rawWebhookSalesCents: number | null;
-  excludedGiftCardCents: number;
-  webhookSalesCents: number | null;
-  webhookChecks: number | null;
+  qualityStatus: "healthy" | "missing" | "review_required" | "no_data_expected";
+  controlSalesCents: number;
+  controlTransactions: number;
+  expectedSalesSource: string;
+  expectedTransactionsSource: string;
+  canonicalAvailable: boolean;
+  rawCanonicalSalesCents: number | null;
+  reportingAdjustmentCents: number;
+  canonicalSalesCents: number | null;
+  canonicalChecks: number | null;
   salesDifferenceCents: number | null;
   salesDifferencePct: number | null;
   transactionDifference: number | null;
   transactionDifferencePct: number | null;
-  nonClosedChecks: number;
-  nonClosedSalesCents: number;
-  sourceSystems: string[];
-  latestWebhookIngestedAtUtc: string | null;
+  sourceCheckRows: number;
+  nonReportingChecks: number;
+  sourceDataset: string;
+  authorityReason: string;
+  latestSourceIngestedAtUtc: string | null;
 };
 
 export type DunnDataValidationDay = DunnDataValidationMetric & {
@@ -152,23 +152,26 @@ export type DunnDataValidationResponse = {
   statusDetail: string;
   range: {
     startDate: string;
-    comparisonStartDate: string;
     endDate: string;
-    referenceFirstDate: string | null;
-    referenceLastDate: string | null;
-    webhookFirstDate: string | null;
-    webhookLastDate: string | null;
+    targetEndDate: string;
+    controlFirstDate: string | null;
+    controlLastDate: string | null;
+    canonicalFirstDate: string | null;
+    canonicalLastDate: string | null;
   };
   freshness: {
-    latestWebhookIngestedAtUtc: string | null;
+    latestSourceIngestedAtUtc: string | null;
+    materializedAtUtc: string | null;
+    materializedThroughDate: string | null;
+    stale: boolean;
   };
   definitions: {
-    reference: string;
-    webhook: string;
+    control: string;
+    canonical: string;
+    sourceSelection: string;
     comparison: string;
-    giftCardExclusion: string;
+    reportingAdjustment: string;
     transactionComparison: string;
-    preWebhookHandling: string;
     timing: string;
   };
   summary: DunnDataValidationMetric;

@@ -5,43 +5,34 @@ import { buildDunnDataValidationQuery } from "./dunnDataValidation.query";
 import {
   buildDunnDataValidationResponse,
   dunnDataValidationEndDate,
-  type DunnScrapedStoreDay,
-  type DunnWebhookStoreDay,
+  type DunnCanonicalStoreDay,
 } from "./dunnDataValidation.service";
 
-function webhookRow(
-  input: Partial<DunnWebhookStoreDay> &
-    Pick<DunnWebhookStoreDay, "storeId" | "businessDate">,
-): DunnWebhookStoreDay {
-  const row = {
+function canonicalRow(
+  input: Partial<DunnCanonicalStoreDay> &
+    Pick<DunnCanonicalStoreDay, "storeId" | "businessDate">,
+): DunnCanonicalStoreDay {
+  return {
     storeName: `Store ${input.storeId}`,
-    closedCheckCount: 10,
-    closedSalesCents: 10_000,
-    excludedGiftCardCents: 0,
-    nonClosedCheckCount: 0,
-    nonClosedSalesCents: 0,
-    sourceSystems: ["plum"],
+    requiredSourceDataset: "qu_legacy",
+    authorityReason: "Business date precedes the Plum handoff.",
+    sourceStoreDayPresent: true,
+    expectedTransactions: 10,
+    expectedSalesCents: 10_000,
+    expectedSalesSource: "plum_daily_scrape",
+    expectedTransactionsSource: "plum_daily_scrape",
+    actualTransactions: 10,
+    actualSalesCents: 10_000,
+    rawSalesCents: 10_000,
+    sourceCheckRows: 10,
+    nonReportingCheckRows: 0,
     latestIngestedAt: "2026-01-21 10:00:00.000",
-    ...input,
-  };
-  return {
-    ...row,
-    adjustedClosedSalesCents:
-      input.adjustedClosedSalesCents ??
-      row.closedSalesCents - row.excludedGiftCardCents,
-  };
-}
-
-function scrapedRow(
-  input: Partial<DunnScrapedStoreDay> &
-    Pick<DunnScrapedStoreDay, "storeId" | "businessDate">,
-): DunnScrapedStoreDay {
-  return {
-    storeName: `Store ${input.storeId}`,
-    transactions: 10,
-    salesCents: 10_000,
-    noData: false,
-    source: "plum_pos",
+    transactionDifference: 0,
+    salesDifferenceCents: 0,
+    rawSalesDifferenceCents: 0,
+    salesToleranceCents: 100,
+    qualityStatus: "healthy",
+    materializedAt: "2026-08-14 20:00:00.000",
     ...input,
   };
 }
@@ -57,131 +48,126 @@ test("Dunn validation ends on the prior Los Angeles business date", () => {
   );
 });
 
-test("Dunn query validates dates and aggregates only closed checks", () => {
+test("Dunn query reads only required rows from physical Silver validation", () => {
   const sql = buildDunnDataValidationQuery({
-    startDate: "2026-01-01",
+    startDate: "2025-01-01",
     endDate: "2026-01-31",
   });
-  assert.match(sql, /gcp_bronze\.dunn_checks_combined_latest/);
-  assert.match(sql, /gcp_bronze\.plum_items_latest/);
-  assert.match(sql, /check_status[\s\S]*'closed'/);
-  assert.match(sql, /GiftCardActivate/);
-  assert.match(sql, /GiftCardAddValue/);
-  assert.match(sql, /BulkGiftCard/);
-  assert.match(sql, /adjusted_closed_sales_cents/);
-  assert.match(sql, /restaurant = 'dunn_brothers'/);
+  assert.match(sql, /gcp_silver\.dunn_check_validation_store_day_v1/);
+  assert.match(sql, /WHERE is_required_source/);
+  assert.match(sql, /required_source_dataset/);
+  assert.match(sql, /quality_status/);
+  assert.doesNotMatch(sql, /dunn_checks_combined_latest/);
+  assert.doesNotMatch(sql, /plum_items_latest/);
   assert.throws(() =>
     buildDunnDataValidationQuery({
-      startDate: "2026-01-01' OR true",
+      startDate: "2025-01-01' OR true",
       endDate: "2026-01-31",
     }),
   );
 });
 
-test("compares adjusted webhook sales while retaining raw gift-card lineage", () => {
+test("includes January 2025 QU rows in canonical accuracy", () => {
+  const businessDate = "2025-01-10";
+  const report = buildDunnDataValidationResponse(
+    [canonicalRow({ storeId: "6", businessDate })],
+    "2025-01-11",
+    new Date("2025-01-12T12:00:00Z"),
+  );
+
+  assert.equal(report.range.startDate, "2025-01-01");
+  assert.equal(report.summary.controlStoreDays, 1);
+  assert.equal(report.summary.canonicalStoreDays, 1);
+  assert.equal(report.summary.controlSalesCents, 10_000);
+  assert.equal(report.summary.canonicalSalesCents, 10_000);
+  assert.equal(report.summary.salesAccuracyPct, 100);
+  assert.deepEqual(report.summary.sourceDatasets, ["qu_legacy"]);
+  assert.equal(report.status, "healthy");
+  assert.equal(
+    report.months.find((month) => month.month === "2025-01")?.status,
+    "healthy",
+  );
+});
+
+test("uses adjusted canonical sales while retaining raw lineage", () => {
   const businessDate = "2026-07-20";
   const report = buildDunnDataValidationResponse(
     [
-      webhookRow({
+      canonicalRow({
         storeId: "1",
         businessDate,
-        closedSalesCents: 11_500,
-        excludedGiftCardCents: 1_500,
-        adjustedClosedSalesCents: 10_000,
+        requiredSourceDataset: "anyconnector_webhook",
+        rawSalesCents: 11_500,
+        actualSalesCents: 10_000,
+        rawSalesDifferenceCents: 1_500,
       }),
     ],
-    [scrapedRow({ storeId: "1", businessDate, salesCents: 10_000 })],
     "2026-07-21",
   );
 
-  assert.equal(report.summary.rawWebhookSalesCents, 11_500);
-  assert.equal(report.summary.excludedGiftCardCents, 1_500);
-  assert.equal(report.summary.webhookSalesCents, 10_000);
+  assert.equal(report.summary.rawCanonicalSalesCents, 11_500);
+  assert.equal(report.summary.reportingAdjustmentCents, 1_500);
+  assert.equal(report.summary.canonicalSalesCents, 10_000);
   assert.equal(report.summary.salesDifferenceCents, 0);
   assert.equal(report.summary.salesAccuracyPct, 100);
-  assert.equal(report.status, "healthy");
 
   const store = report.days
     .find((day) => day.businessDate === businessDate)
     ?.stores.at(0);
-  assert.equal(store?.rawWebhookSalesCents, 11_500);
-  assert.equal(store?.excludedGiftCardCents, 1_500);
-  assert.equal(store?.webhookSalesCents, 10_000);
+  assert.equal(store?.rawCanonicalSalesCents, 11_500);
+  assert.equal(store?.reportingAdjustmentCents, 1_500);
+  assert.equal(store?.canonicalSalesCents, 10_000);
 });
 
-test("excludes pre-webhook scrape rows and exposes coverage gaps", () => {
-  const scrapedRows = [
-    scrapedRow({
-      storeId: "1",
-      businessDate: "2026-01-10",
-      salesCents: 5_000,
-      transactions: 5,
-    }),
-    scrapedRow({ storeId: "1", businessDate: "2026-01-20" }),
-    scrapedRow({
-      storeId: "2",
-      businessDate: "2026-01-20",
-      salesCents: 5_000,
-      transactions: 5,
-    }),
-  ];
-  const webhookRows = [
-    webhookRow({ storeId: "1", businessDate: "2026-01-20" }),
-    webhookRow({
-      storeId: "3",
-      businessDate: "2026-01-20",
-      closedSalesCents: 2_000,
-      closedCheckCount: 2,
-    }),
-  ];
-
+test("reports authoritative missing rows without falling back", () => {
+  const businessDate = "2025-11-07";
   const report = buildDunnDataValidationResponse(
-    webhookRows,
-    scrapedRows,
-    "2026-01-21",
-    new Date("2026-01-22T12:00:00Z"),
+    [
+      canonicalRow({
+        storeId: "7",
+        businessDate,
+        requiredSourceDataset: "plum_historical_tlog",
+      }),
+      canonicalRow({
+        storeId: "23",
+        businessDate,
+        requiredSourceDataset: "plum_historical_tlog",
+        sourceStoreDayPresent: false,
+        expectedTransactions: 5,
+        expectedSalesCents: 5_000,
+        actualTransactions: null,
+        actualSalesCents: null,
+        rawSalesCents: null,
+        sourceCheckRows: 0,
+        latestIngestedAt: null,
+        transactionDifference: null,
+        salesDifferenceCents: null,
+        rawSalesDifferenceCents: null,
+        qualityStatus: "missing",
+      }),
+    ],
+    "2025-11-08",
   );
 
-  assert.equal(report.summary.preWebhookStoreDays, 1);
-  assert.equal(report.summary.preWebhookSalesCents, 5_000);
-  assert.equal(report.summary.scrapedStoreDays, 2);
-  assert.equal(report.summary.webhookStoreDays, 2);
-  assert.equal(report.summary.matchedStoreDays, 1);
-  assert.equal(report.summary.missingWebhookStoreDays, 1);
-  assert.equal(report.summary.webhookOnlyStoreDays, 1);
+  assert.equal(report.summary.positiveControlStoreDays, 2);
+  assert.equal(report.summary.coveredPositiveStoreDays, 1);
+  assert.equal(report.summary.missingCanonicalStoreDays, 1);
   assert.equal(report.summary.coveragePct, 50);
-  assert.equal(report.summary.scrapedSalesCents, 15_000);
-  assert.equal(report.summary.webhookSalesCents, 12_000);
-  assert.equal(report.summary.salesDifferenceCents, -3_000);
-  assert.equal(report.status, "review");
-
-  const january = report.months.find((month) => month.month === "2026-01");
-  assert.equal(january?.preWebhookStoreDays, 1);
-  assert.equal(january?.scrapedSalesCents, 15_000);
-
-  const january20 = report.days.find(
-    (day) => day.businessDate === "2026-01-20",
-  );
-  assert.equal(january20?.stores.length, 3);
-  assert.equal(
-    january20?.stores.find((store) => store.storeId === "1")?.status,
-    "healthy",
-  );
-  assert.equal(
-    january20?.stores.find((store) => store.storeId === "2")?.status,
-    "review",
-  );
-  assert.equal(
-    january20?.stores.find((store) => store.storeId === "3")?.status,
-    "review",
-  );
+  assert.equal(report.summary.controlSalesCents, 15_000);
+  assert.equal(report.summary.canonicalSalesCents, 10_000);
+  assert.equal(report.status, "missing");
+  const missingStore = report.days
+    .find((day) => day.businessDate === businessDate)
+    ?.stores.find((store) => store.storeId === "23");
+  assert.equal(missingStore?.canonicalAvailable, false);
+  assert.equal(missingStore?.canonicalSalesCents, null);
+  assert.equal(missingStore?.sourceDataset, "plum_historical_tlog");
 });
 
-test("returns five recent dates and marks T-1 pending", () => {
+test("returns five recent dates and marks the latest materialized date pending", () => {
   const endDate = "2026-08-12";
   const report = buildDunnDataValidationResponse(
-    [webhookRow({ storeId: "1", businessDate: endDate })],
-    [scrapedRow({ storeId: "1", businessDate: endDate })],
+    [canonicalRow({ storeId: "1", businessDate: endDate })],
     endDate,
   );
 
@@ -191,4 +177,17 @@ test("returns five recent dates and marks T-1 pending", () => {
   );
   assert.equal(report.days[0].status, "pending");
   assert.equal(report.days[0].stores[0].status, "pending");
+});
+
+test("marks a Silver snapshot stale when it is behind the T-1 target", () => {
+  const report = buildDunnDataValidationResponse(
+    [canonicalRow({ storeId: "1", businessDate: "2026-08-12" })],
+    "2026-08-12",
+    new Date("2026-08-14T12:00:00Z"),
+    "2026-08-13",
+  );
+
+  assert.equal(report.freshness.materializedThroughDate, "2026-08-12");
+  assert.equal(report.freshness.stale, true);
+  assert.match(report.statusDetail, /behind T-1/);
 });
