@@ -1232,6 +1232,10 @@ SELECT
     0
   ) AS ad_fund
 FROM public.stores s
+JOIN public.franchisee_invoice_store_settings invoice_cfg
+  ON invoice_cfg.store_id = s.id
+ AND invoice_cfg.brand_key = s.brand_key
+ AND invoice_cfg.invoice_generation_enabled = true
 LEFT JOIN public.store_site_profile p
   ON p.store_id = s.id
 LEFT JOIN public.plum_daily_store_sales d
