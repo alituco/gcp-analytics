@@ -22,21 +22,12 @@ SELECT
   required_source_dataset,
   authority_reason,
   source_store_day_present,
-  expected_transactions,
-  expected_net_sales_cents,
-  expected_net_sales_source,
-  expected_transactions_source,
   actual_transactions,
   actual_net_sales_cents,
   raw_net_sales_cents,
   source_check_rows,
   non_reporting_check_rows,
   CAST(latest_ingested_at AS varchar) AS latest_ingested_at,
-  transaction_difference,
-  sales_difference_cents,
-  raw_sales_difference_cents,
-  sales_tolerance_cents,
-  quality_status,
   CAST(materialized_at AS varchar) AS materialized_at
 FROM ${DUNN_VALIDATION_TABLE}
 WHERE is_required_source
