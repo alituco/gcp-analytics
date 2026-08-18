@@ -3,7 +3,7 @@ import { REV_CENTER_COLORS } from "../revCenters";
 /**
  * Two-level hierarchy for the sales channel donut chart.
  *
- * Level 0 — root view: On-Premise, Off-Premise, Catering
+ * Level 0 — root view: On-Premise, Off-Premise, Catering, No Data
  * Level 1 — drill-down: individual rev center group IDs within each parent
  *
  * revCenterIds are the *grouped* IDs (after the 7→2 merge in revCenters.ts)
@@ -48,7 +48,13 @@ export const ROOT_NODES: HierarchyNode[] = [
     id: "catering",
     label: "Catering",
     color: "#1e40af",
-    childIds: ["3"],
+    childIds: ["3", "7777851", "7777852"],
+  },
+  {
+    id: "no-data",
+    label: "No Data",
+    color: "#6b7280",
+    childIds: ["no-data"],
   },
 ];
 
@@ -70,10 +76,13 @@ const REV_CENTER_LABELS: Record<string, string> = {
   "777780": "OLO Delivery",
   "777782": "OLO Dispatch",
   "777784": "OLO Pickup",
+  "7777851": "eZCater Delivery",
+  "7777852": "eZCater Pickup",
   "777788": "UberEats",
   "777789": "DoorDash",
   "777791": "Grubhub",
   "777794": "PostMates",
+  "no-data": "No Data",
 };
 
 export function getRevCenterLabel(id: string): string {
