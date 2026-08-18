@@ -12,6 +12,10 @@ import {
   getDaypartSales,
   getQuartiles,
   getSegments,
+  getStoreWeeklyHistory,
+  getWeeklyChannelMix,
+  getWeeklyStores,
+  getWeeklySummary,
   exportDunnLtoDailyFrequencyCsv,
   getDunnLtoExportReadiness,
 } from "../controllers/dunn.controller";
@@ -48,6 +52,14 @@ dunnRoutes.get("/dunn/sales-channels", requireAuth, getSalesChannels);
 dunnRoutes.get("/dunn/daypart-sales", requireAuth, getDaypartSales);
 dunnRoutes.get("/dunn/quartiles", requireAuth, getQuartiles);
 dunnRoutes.get("/dunn/segments", requireAuth, getSegments);
+dunnRoutes.get("/dunn/weekly-summary", requireAuth, getWeeklySummary);
+dunnRoutes.get("/dunn/weekly-stores", requireAuth, getWeeklyStores);
+dunnRoutes.get("/dunn/weekly-channel-mix", requireAuth, getWeeklyChannelMix);
+dunnRoutes.get(
+  "/dunn/store-weekly-history",
+  requireAuth,
+  getStoreWeeklyHistory,
+);
 dunnRoutes.get(
   "/dunn/export/lto-daily-frequency/readiness",
   requireAuth,

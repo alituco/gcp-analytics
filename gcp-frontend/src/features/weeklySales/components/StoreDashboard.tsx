@@ -4,6 +4,7 @@ import { Card, Col, Row, Badge, Button } from "react-bootstrap";
 import Link from "next/link";
 import Seo from "@/shared/layouts-components/seo/seo";
 import type { Store, WeeklyDataPoint } from "../types";
+import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 import { normalizeStoreState } from "../stateNames";
 import {
   fetchCateringFees,
@@ -48,6 +49,7 @@ const StoreDeliveryMap = dynamic(() => import("./StoreDeliveryMapInner"), {
 
 interface StoreDashboardProps {
   store: Store;
+  brandKey?: AnalyticsBrand;
   /** Geocoded catering delivery pins for this store's trade area */
   deliveries?: CateringDeliveryPin[];
 }
@@ -136,6 +138,7 @@ function KPITile({
 
 export default function StoreDashboard({
   store,
+  brandKey = "rusty_taco",
   deliveries = [],
 }: StoreDashboardProps) {
   const displayRegion = normalizeStoreState(store.storeName, store.region);
@@ -143,10 +146,14 @@ export default function StoreDashboard({
   // Catering fee breakdown
   const [fees, setFees] = useState<BackendFeeRow[]>([]);
   useEffect(() => {
+    if (brandKey !== "rusty_taco") {
+      setFees([]);
+      return;
+    }
     fetchCateringFees()
       .then((f) => setFees(f))
       .catch((err) => console.error("[StoreDashboard] fees:", err));
-  }, []);
+  }, [brandKey]);
 
   // Convert store's weekly history to chart data
   const chartData: WeeklyDataPoint[] = useMemo(() => {
@@ -390,7 +397,11 @@ export default function StoreDashboard({
       <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
         <div>
           <div className="d-flex align-items-center gap-2 mb-1">
-            <Link href="/app/analytics/weekly-sales" passHref legacyBehavior>
+            <Link
+              href={`/app/analytics/weekly-sales?brand=${brandKey}`}
+              passHref
+              legacyBehavior
+            >
               <Button as="a" variant="link" className="p-0 text-muted">
                 <i className="ri-arrow-left-line fs-18"></i>
               </Button>

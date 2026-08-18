@@ -1,0 +1,144 @@
+import { apiGet } from "@/src/lib/api/client";
+import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
+
+export interface WeeklyPoint {
+  week: string;
+  weekLabel: string;
+  sales: number;
+  grossSales: number;
+  tax: number;
+  traffic: number;
+  salesGrowthPercent: number;
+}
+
+export interface WeeklyStore {
+  storeId: string;
+  storeName: string;
+  type: "corporate" | "franchise";
+  franchisee_name?: string | null;
+  region: string;
+  salesBand: string;
+  geography: string;
+  state: string;
+  city: string;
+  latitude: number;
+  longitude: number;
+  weeklySales: number;
+  lastYearWeeklySales?: number;
+  yesterdaySales?: number;
+  salesChangePercent: number;
+  weeklyTraffic: number;
+  yesterdayTraffic?: number;
+  trafficChangePercent: number;
+  isComp: boolean;
+  tags: string[];
+  weeklyHistory: WeeklyPoint[];
+}
+
+export interface WeeklyChannelDatum {
+  revCenterId: string;
+  channel?: string;
+  netSales: number;
+  checkCount: number;
+  pct: number;
+}
+
+type WeeklySummaryResponse = {
+  brand: string;
+  asOf: string;
+  weeks: number;
+  weeklyData: WeeklyPoint[];
+};
+
+type WeeklyStoresResponse = {
+  brand: string;
+  weekStart: string;
+  weekEnd: string;
+  stores: WeeklyStore[];
+};
+
+type WeeklyChannelMixResponse = {
+  brand: string;
+  asOf: string;
+  weeks: number;
+  start: string;
+  channels: WeeklyChannelDatum[];
+};
+
+export type StoreWeeklyHistoryResponse = {
+  brand: string;
+  asOf: string;
+  weeks: number;
+  store: WeeklyStore;
+};
+
+function queryString(params: Record<string, string | number | undefined>) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) query.set(key, String(value));
+  }
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
+function brandPath(brand: AnalyticsBrand): "rusty" | "dunn" {
+  return brand === "dunn_brothers" ? "dunn" : "rusty";
+}
+
+export function fetchWeeklySummary(
+  brand: AnalyticsBrand,
+  weeks = 12,
+  asOf?: string,
+  storeIds?: number[],
+): Promise<WeeklySummaryResponse> {
+  return apiGet<WeeklySummaryResponse>(
+    `/api/${brandPath(brand)}/weekly-summary${queryString({
+      weeks,
+      asOf,
+      storeIds: storeIds?.join(","),
+    })}`,
+  );
+}
+
+export function fetchWeeklyStores(
+  brand: AnalyticsBrand,
+  asOf?: string,
+  storeIds?: number[],
+): Promise<WeeklyStoresResponse> {
+  return apiGet<WeeklyStoresResponse>(
+    `/api/${brandPath(brand)}/weekly-stores${queryString({
+      asOf,
+      storeIds: storeIds?.join(","),
+    })}`,
+  );
+}
+
+export function fetchWeeklyChannelMix(
+  brand: AnalyticsBrand,
+  weeks = 12,
+  asOf?: string,
+  storeIds?: number[],
+): Promise<WeeklyChannelMixResponse> {
+  return apiGet<WeeklyChannelMixResponse>(
+    `/api/${brandPath(brand)}/weekly-channel-mix${queryString({
+      weeks,
+      asOf,
+      storeIds: storeIds?.join(","),
+    })}`,
+  );
+}
+
+export function fetchStoreWeeklyHistory(
+  brand: AnalyticsBrand,
+  storeId: string,
+  weeks = 12,
+  asOf?: string,
+): Promise<StoreWeeklyHistoryResponse> {
+  return apiGet<StoreWeeklyHistoryResponse>(
+    `/api/${brandPath(brand)}/store-weekly-history${queryString({
+      storeId,
+      weeks,
+      asOf,
+    })}`,
+  );
+}

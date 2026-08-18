@@ -9,6 +9,7 @@ import type {
 } from "../api/types";
 import { fetchDashboard, fetchStores } from "../api/hourlySalesApi";
 import { num, pct } from "@/src/lib/format/number";
+import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 
 export type CardMode = "week" | "day";
 
@@ -34,6 +35,7 @@ function salesValue(r: HourlyRow) {
 }
 
 export function useHourlySales(params: {
+  brand: AnalyticsBrand | null;
   asOf: string; // YYYY-MM-DD
   period: HourlyPeriod;
   refreshKey: number;
@@ -44,42 +46,68 @@ export function useHourlySales(params: {
   const [err, setErr] = useState<string | null>(null);
   const [dash, setDash] = useState<DashboardResponse | null>(null);
 
-  // load Rusty stores
+  // Load stores for the selected brand.
   useEffect(() => {
+    const brand = params.brand;
+    if (!brand) {
+      setStores([]);
+      setSelectedStoreId("ALL");
+      setDash(null);
+      return;
+    }
+
+    let cancelled = false;
     (async () => {
       try {
         setErr(null);
-        const s = await fetchStores(params.asOf);
+        const s = await fetchStores(brand);
+        if (cancelled) return;
         setStores(s);
-        setSelectedStoreId((prev) =>
-          s.some((row) => row.id === prev) ? prev : (s[0]?.id ?? "ALL"),
-        );
+        setSelectedStoreId("ALL");
       } catch (e: any) {
-        setErr(e?.message ?? "Failed to load stores");
+        if (!cancelled) setErr(e?.message ?? "Failed to load stores");
       }
     })();
-  }, [params.asOf]);
+    return () => {
+      cancelled = true;
+    };
+  }, [params.brand]);
 
   // load dashboard when params change
   useEffect(() => {
+    const brand = params.brand;
+    if (!brand) return;
+    let cancelled = false;
     (async () => {
       setLoading(true);
       setErr(null);
       try {
         const d = await fetchDashboard({
+          brand,
           store: selectedStoreId,
           period: params.period,
           asOf: params.asOf,
         });
-        setDash(d);
+        if (!cancelled) setDash(d);
       } catch (e: any) {
-        setErr(e?.message ?? "Failed to load dashboard");
-        setDash(null);
+        if (!cancelled) {
+          setErr(e?.message ?? "Failed to load dashboard");
+          setDash(null);
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
-  }, [selectedStoreId, params.period, params.asOf, params.refreshKey]);
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    selectedStoreId,
+    params.brand,
+    params.period,
+    params.asOf,
+    params.refreshKey,
+  ]);
 
   const curHourly = useMemo(
     () => (dash?.current?.hourly ?? []) as HourlyRow[],

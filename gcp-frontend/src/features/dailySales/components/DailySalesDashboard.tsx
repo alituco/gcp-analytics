@@ -85,8 +85,8 @@ const SalesChannelChart = dynamic(() => import("./SalesChannelChart"), {
 
 const AS_OF_LOCK_TIMEZONE = "America/Los_Angeles";
 const AS_OF_UNLOCK_HOUR = 9;
-const DUNN_MIN_SELECTABLE_DATE_YMD = "2026-01-19";
-const DUNN_DISABLED_DATE_TOOLTIP = "normalization of data needed.";
+const DUNN_MIN_SELECTABLE_DATE_YMD = "2025-01-01";
+const DUNN_DISABLED_DATE_TOOLTIP = "Dunn Brothers data begins January 1, 2025.";
 
 /** Convert a Date to UTC YYYY-MM-DD */
 function toYMDUtc(d: Date): string {
@@ -725,10 +725,7 @@ export default function DailySalesDashboard() {
         if (!cancelled) {
           setLiveSalesChannels(
             isDunn
-              ? resp.salesChannels.map((d) => ({
-                  ...d,
-                  color: getRevCenterColor(d.revCenterId),
-                }))
+              ? resp.salesChannels
               : aggregateRustySalesChannels(resp.salesChannels),
           );
         }

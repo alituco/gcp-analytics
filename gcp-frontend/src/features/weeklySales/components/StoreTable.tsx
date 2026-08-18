@@ -9,9 +9,11 @@ import {
 } from "react-bootstrap";
 import Link from "next/link";
 import type { StoreGroup, Store, StoreViewFilter } from "../types";
+import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 
 interface StoreTableProps {
   storeGroups: StoreGroup[];
+  brandKey: AnalyticsBrand;
 }
 
 function formatCurrency(value: number): string {
@@ -56,7 +58,13 @@ const COL_WIDTHS = {
   action: "10%",
 };
 
-function StoreRow({ store }: { store: Store }) {
+function StoreRow({
+  store,
+  brandKey,
+}: {
+  store: Store;
+  brandKey: AnalyticsBrand;
+}) {
   return (
     <tr className="store-row">
       <td style={{ width: COL_WIDTHS.store, paddingLeft: "48px" }}>
@@ -79,9 +87,11 @@ function StoreRow({ store }: { store: Store }) {
             </Badge>
           )}
         </div>
-        <small className="text-muted">
-          {store.city}, {store.state}
-        </small>
+        {store.city || store.state ? (
+          <small className="text-muted">
+            {[store.city, store.state].filter(Boolean).join(", ")}
+          </small>
+        ) : null}
       </td>
       <td style={{ width: COL_WIDTHS.region }}>
         <Badge
@@ -109,7 +119,7 @@ function StoreRow({ store }: { store: Store }) {
       </td>
       <td style={{ width: COL_WIDTHS.action }}>
         <Link
-          href={`/app/analytics/store/${store.storeId}`}
+          href={`/app/analytics/store/${store.storeId}?brand=${brandKey}`}
           passHref
           legacyBehavior
         >
@@ -131,9 +141,11 @@ function StoreRow({ store }: { store: Store }) {
 function GroupRow({
   group,
   viewFilter,
+  brandKey,
 }: {
   group: StoreGroup;
   viewFilter: StoreViewFilter;
+  brandKey: AnalyticsBrand;
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -226,13 +238,13 @@ function GroupRow({
       </tr>
       {isExpanded &&
         filteredStores.map((store) => (
-          <StoreRow key={store.storeId} store={store} />
+          <StoreRow key={store.storeId} store={store} brandKey={brandKey} />
         ))}
     </>
   );
 }
 
-export default function StoreTable({ storeGroups }: StoreTableProps) {
+export default function StoreTable({ storeGroups, brandKey }: StoreTableProps) {
   const [viewFilter, setViewFilter] = useState<StoreViewFilter>("system");
 
   // Count comp stores
@@ -343,6 +355,7 @@ export default function StoreTable({ storeGroups }: StoreTableProps) {
                   key={group.type}
                   group={group}
                   viewFilter={viewFilter}
+                  brandKey={brandKey}
                 />
               ))}
             </tbody>

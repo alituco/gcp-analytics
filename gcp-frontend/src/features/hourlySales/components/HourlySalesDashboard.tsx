@@ -1,7 +1,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import React, { Fragment, useMemo, useState } from "react";
-import { Card, Col, Row } from "react-bootstrap";
+import React, { Fragment, useEffect, useMemo, useState } from "react";
+import { Card, Col, Form, Row } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
 import SpkBreadcrumb from "@/shared/@spk-reusable-components/reusable-uielements/spk-breadcrumb";
@@ -12,6 +12,15 @@ import { formatLocalYMD } from "@/src/lib/dates/ymd";
 import { money } from "@/src/lib/format/number";
 import { useHourlySales } from "../hooks/useHourlySales";
 import type { HourlyPeriod } from "../api/types";
+import {
+  analyticsBrandLabel,
+  fetchAccessibleAnalyticsBrands,
+  type AnalyticsBrand,
+} from "@/src/lib/api/analyticsBrands";
+import {
+  getSelectedBrand,
+  setSelectedBrand,
+} from "@/src/lib/auth/brandSelection";
 
 const Spkapexcharts = dynamic(
   () =>
@@ -20,6 +29,7 @@ const Spkapexcharts = dynamic(
 );
 
 const PERIOD_OPTIONS: HourlyPeriod[] = ["WTD", "PTD", "QTD", "YTD"];
+const DUNN_MIN_DATE = "2025-01-01";
 
 function defaultAsOfYmd(): string {
   const d = new Date();
@@ -28,10 +38,48 @@ function defaultAsOfYmd(): string {
 }
 
 export default function HourlySalesDashboard() {
+  const [brands, setBrands] = useState<AnalyticsBrand[]>([]);
+  const [brand, setBrand] = useState<AnalyticsBrand | null>(null);
+  const [brandError, setBrandError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [asOf, setAsOf] = useState<string>(defaultAsOfYmd);
   const [period, setPeriod] = useState<HourlyPeriod>("PTD");
   const maxAsOf = defaultAsOfYmd();
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAccessibleAnalyticsBrands()
+      .then((accessible) => {
+        if (cancelled) return;
+        setBrands(accessible);
+        const saved = getSelectedBrand();
+        const initial = accessible.includes(saved as AnalyticsBrand)
+          ? (saved as AnalyticsBrand)
+          : accessible.includes("rusty_taco")
+            ? "rusty_taco"
+            : (accessible[0] ?? null);
+        setBrand(initial);
+        if (!initial) {
+          setBrandError("No supported analytics brand is available.");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setBrandError(
+            error instanceof Error ? error.message : "Failed to load brands",
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (brand === "dunn_brothers" && asOf < DUNN_MIN_DATE) {
+      setAsOf(DUNN_MIN_DATE);
+    }
+  }, [asOf, brand]);
 
   const {
     stores,
@@ -43,6 +91,7 @@ export default function HourlySalesDashboard() {
     tableRows,
     days,
   } = useHourlySales({
+    brand,
     asOf,
     period,
     refreshKey,
@@ -113,6 +162,26 @@ export default function HourlySalesDashboard() {
 
         {/* Controls */}
         <div className="d-flex align-items-center gap-2 flex-wrap">
+          {brands.length > 1 ? (
+            <Form.Select
+              aria-label="Brand"
+              value={brand ?? ""}
+              onChange={(event) => {
+                const next = event.target.value as AnalyticsBrand;
+                setSelectedStoreId("ALL");
+                setBrand(next);
+                setSelectedBrand(next);
+              }}
+              style={{ minWidth: 180 }}
+            >
+              {brands.map((option) => (
+                <option key={option} value={option}>
+                  {analyticsBrandLabel(option)}
+                </option>
+              ))}
+            </Form.Select>
+          ) : null}
+
           <div className="d-flex align-items-center gap-2">
             <label className="text-muted fs-12 mb-0" htmlFor="hourly-as-of">
               As of
@@ -122,6 +191,7 @@ export default function HourlySalesDashboard() {
               type="date"
               className="form-control"
               value={asOf}
+              min={brand === "dunn_brothers" ? DUNN_MIN_DATE : undefined}
               max={maxAsOf}
               onChange={(e) => {
                 const next = e.target.value;
@@ -184,6 +254,11 @@ export default function HourlySalesDashboard() {
           {err ? (
             <div className="mb-3">
               <span className="badge bg-danger-transparent">{err}</span>
+            </div>
+          ) : null}
+          {brandError ? (
+            <div className="mb-3">
+              <span className="badge bg-danger-transparent">{brandError}</span>
             </div>
           ) : null}
 
