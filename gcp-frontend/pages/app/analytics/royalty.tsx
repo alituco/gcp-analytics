@@ -106,7 +106,7 @@ function fmt$(v: number) {
 }
 
 function fmtRate(v: number | null | undefined) {
-  if (v == null || !Number.isFinite(v)) return "--";
+  if (v == null || !Number.isFinite(v)) return "Not set";
   return `${(v * 100).toFixed(2)}%`;
 }
 
@@ -145,7 +145,6 @@ const RoyaltyPage = () => {
   const [loading, setLoading] = useState(true);
   const [sortKey, setSortKey] = useState<SortKey>("netSales");
   const [sortAsc, setSortAsc] = useState(false);
-  const [showExactRates, setShowExactRates] = useState(false);
   const [activeView, setActiveView] = useState<PageView>("report");
   const [exportWeekEnd, setExportWeekEnd] = useState(previousCompletedSunday);
   const [exportFund, setExportFund] = useState<AccountingExportFund>("both");
@@ -308,7 +307,7 @@ const RoyaltyPage = () => {
           <p className="text-muted fs-13 mb-0">
             {activeView === "report"
               ? data
-                ? `${data.stores.length} stores · ${periodLabel} · ${data.start} – ${data.end} · Royalty ${(data.royaltyRate * 100).toFixed(0)}% · Ad Fund ${(data.adFundRate * 100).toFixed(0)}%`
+                ? `${data.stores.length} invoice-enabled stores · ${periodLabel} · ${data.start} – ${data.end} · Blended royalty rate ${fmtRate(data.royaltyRate)} · Blended ad fund rate ${fmtRate(data.adFundRate)}`
                 : "Loading…"
               : activeView === "export"
                 ? "Accounting invoice upload"
@@ -376,13 +375,6 @@ const RoyaltyPage = () => {
                   </Button>
                 ))}
               </ButtonGroup>
-              <Button
-                size="sm"
-                variant={showExactRates ? "primary" : "outline-secondary"}
-                onClick={() => setShowExactRates((v) => !v)}
-              >
-                {showExactRates ? "Hide Exact Rates" : "Show Exact Rates"}
-              </Button>
             </>
           ) : null}
         </div>
@@ -603,7 +595,7 @@ const RoyaltyPage = () => {
                   color: "#10b981",
                 },
                 {
-                  label: `Royalty (${(data.royaltyRate * 100).toFixed(0)}%)`,
+                  label: `Royalty · Blended ${fmtRate(data.royaltyRate)}`,
                   value: fmt$(data.totals.royalty),
                   sub: `vs ${fmt$(data.totals.royaltyLY)} LY`,
                   yoy: data.totals.yoyPct,
@@ -611,7 +603,7 @@ const RoyaltyPage = () => {
                   color: "#6366f1",
                 },
                 {
-                  label: `Ad Fund (${(data.adFundRate * 100).toFixed(0)}%)`,
+                  label: `Ad Fund · Blended ${fmtRate(data.adFundRate)}`,
                   value: fmt$(data.totals.adFund),
                   sub: `vs ${fmt$(data.totals.adFundLY)} LY`,
                   yoy: data.totals.yoyPct,
@@ -619,7 +611,7 @@ const RoyaltyPage = () => {
                   color: "#f59e0b",
                 },
                 {
-                  label: "Total Obligation",
+                  label: `Total Obligation · Blended ${fmtRate(data.royaltyRate + data.adFundRate)}`,
                   value: fmt$(data.totals.total),
                   sub: `vs ${fmt$(data.totals.totalLY)} LY`,
                   yoy: data.totals.yoyPct,
@@ -687,16 +679,12 @@ const RoyaltyPage = () => {
                         >
                           YoY % <SortIcon col="yoyPct" />
                         </th>
-                        {showExactRates && (
-                          <>
-                            <th className="py-3 text-end text-muted fw-medium">
-                              Royalty Rate
-                            </th>
-                            <th className="py-3 text-end text-muted fw-medium">
-                              Ad Fund Rate
-                            </th>
-                          </>
-                        )}
+                        <th className="py-3 text-end text-muted fw-medium">
+                          Royalty Rate
+                        </th>
+                        <th className="py-3 text-end text-muted fw-medium">
+                          Ad Fund Rate
+                        </th>
                         <th
                           className="py-3 text-end text-muted fw-medium"
                           style={{ cursor: "pointer", whiteSpace: "nowrap" }}
@@ -743,16 +731,12 @@ const RoyaltyPage = () => {
                           <td className="py-3 text-end">
                             <YoyChip value={r.yoyPct} />
                           </td>
-                          {showExactRates && (
-                            <>
-                              <td className="py-3 text-end text-muted">
-                                {fmtRate(r.royaltyRateAsOf)}
-                              </td>
-                              <td className="py-3 text-end text-muted">
-                                {fmtRate(r.adFundRateAsOf)}
-                              </td>
-                            </>
-                          )}
+                          <td className="py-3 text-end text-muted">
+                            {fmtRate(r.royaltyRateAsOf)}
+                          </td>
+                          <td className="py-3 text-end text-muted">
+                            {fmtRate(r.adFundRateAsOf)}
+                          </td>
                           <td
                             className="py-3 text-end"
                             style={{ color: "#6366f1" }}
@@ -782,7 +766,7 @@ const RoyaltyPage = () => {
                       {rows.length === 0 && (
                         <tr>
                           <td
-                            colSpan={showExactRates ? 9 : 7}
+                            colSpan={9}
                             className="text-center py-5 text-muted"
                           >
                             No royalty data available
@@ -808,12 +792,14 @@ const RoyaltyPage = () => {
                           <td className="py-3 text-end">
                             <YoyChip value={data.totals.yoyPct} />
                           </td>
-                          {showExactRates && (
-                            <>
-                              <td className="py-3 text-end text-muted">--</td>
-                              <td className="py-3 text-end text-muted">--</td>
-                            </>
-                          )}
+                          <td className="py-3 text-end text-muted">
+                            {fmtRate(data.royaltyRate)}
+                            <div style={{ fontSize: "10px" }}>Blended</div>
+                          </td>
+                          <td className="py-3 text-end text-muted">
+                            {fmtRate(data.adFundRate)}
+                            <div style={{ fontSize: "10px" }}>Blended</div>
+                          </td>
                           <td
                             className="py-3 text-end fw-semibold"
                             style={{ color: "#6366f1" }}

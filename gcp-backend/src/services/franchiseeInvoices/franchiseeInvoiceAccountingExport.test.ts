@@ -5,10 +5,60 @@ import { pool } from "../../config/db";
 import {
   buildAccountingInvoiceCsv,
   buildAccountingInvoicePreviewCsv,
+  getAccountingExportSettings,
 } from "./franchiseeInvoiceAccountingExport.service";
 
 type QueryResult = { rows: unknown[] };
 type QueryFunction = (sql: string, values?: unknown[]) => Promise<QueryResult>;
+
+test("limits accounting customer options to invoice-enabled stores", async () => {
+  const mutablePool = pool as unknown as { query: QueryFunction };
+  const originalQuery = mutablePool.query;
+
+  mutablePool.query = async (sql, values = []) => {
+    if (sql.includes("franchisee_invoice_accounting_export_settings")) {
+      assert.deepEqual(values, ["rusty_taco"]);
+      return {
+        rows: [
+          {
+            brand_key: "rusty_taco",
+            tran_id_template: "{invoiceNumber}",
+            account: "12100",
+            subsidiary: "32",
+            updated_at: null,
+          },
+        ],
+      };
+    }
+    if (sql.includes("FROM public.stores s")) {
+      assert.match(sql, /JOIN public\.franchisee_invoice_store_settings cfg/);
+      assert.match(sql, /cfg\.invoice_generation_enabled = true/);
+      assert.deepEqual(values, ["rusty_taco"]);
+      return {
+        rows: [
+          {
+            store_id: 101,
+            store_key: "3770",
+            store_name: "Denton",
+            customer_name: null,
+            include_in_export: true,
+          },
+        ],
+      };
+    }
+    throw new Error(`unexpected query: ${sql}`);
+  };
+
+  try {
+    const settings = await getAccountingExportSettings();
+    assert.deepEqual(
+      settings.customers.map((customer) => customer.storeKey),
+      ["3770"],
+    );
+  } finally {
+    mutablePool.query = originalQuery;
+  }
+});
 
 test("builds separate scoped fund exports without changing the page export", async () => {
   const mutablePool = pool as unknown as { query: QueryFunction };

@@ -196,6 +196,10 @@ async function loadCustomerRows(
         c.customer_name,
         c.include_in_export
       FROM public.stores s
+      JOIN public.franchisee_invoice_store_settings cfg
+        ON cfg.store_id = s.id
+       AND cfg.brand_key = s.brand_key
+       AND cfg.invoice_generation_enabled = true
       LEFT JOIN public.franchisee_invoice_accounting_customers c
         ON c.brand_key = s.brand_key
        AND c.store_id = s.id
