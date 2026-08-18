@@ -5,7 +5,10 @@ import { buildDunnDataValidationQuery } from "./dunnDataValidation.query";
 import {
   buildDunnDataValidationResponse,
   dunnDataValidationEndDate,
+  mergeDunnValidationStoreDays,
   type DunnCanonicalStoreDay,
+  type DunnNeonStoreDay,
+  type DunnSilverStoreDay,
 } from "./dunnDataValidation.service";
 
 function canonicalRow(
@@ -14,6 +17,7 @@ function canonicalRow(
 ): DunnCanonicalStoreDay {
   return {
     storeName: `Store ${input.storeId}`,
+    controlAvailable: true,
     requiredSourceDataset: "qu_legacy",
     authorityReason: "Business date precedes the Plum handoff.",
     sourceStoreDayPresent: true,
@@ -56,7 +60,8 @@ test("Dunn query reads only required rows from physical Silver validation", () =
   assert.match(sql, /gcp_silver\.dunn_check_validation_store_day_v1/);
   assert.match(sql, /WHERE is_required_source/);
   assert.match(sql, /required_source_dataset/);
-  assert.match(sql, /quality_status/);
+  assert.match(sql, /actual_net_sales_cents/);
+  assert.doesNotMatch(sql, /expected_net_sales_cents/);
   assert.doesNotMatch(sql, /dunn_checks_combined_latest/);
   assert.doesNotMatch(sql, /plum_items_latest/);
   assert.throws(() =>
@@ -65,6 +70,79 @@ test("Dunn query reads only required rows from physical Silver validation", () =
       endDate: "2026-01-31",
     }),
   );
+});
+
+function silverRow(
+  input: Partial<DunnSilverStoreDay> &
+    Pick<DunnSilverStoreDay, "storeId" | "businessDate">,
+): DunnSilverStoreDay {
+  return {
+    storeName: `Store ${input.storeId}`,
+    requiredSourceDataset: "anyconnector_webhook",
+    authorityReason: "Business date is in the AnyConnector webhook window.",
+    sourceStoreDayPresent: true,
+    actualTransactions: 10,
+    actualSalesCents: 10_000,
+    rawSalesCents: 10_500,
+    sourceCheckRows: 10,
+    nonReportingCheckRows: 0,
+    latestIngestedAt: "2026-08-13 10:00:00.000",
+    materializedAt: "2026-08-13 11:00:00.000",
+    ...input,
+  };
+}
+
+function neonRow(
+  input: Partial<DunnNeonStoreDay> &
+    Pick<DunnNeonStoreDay, "storeId" | "businessDate">,
+): DunnNeonStoreDay {
+  return {
+    storeName: `Store ${input.storeId}`,
+    expectedTransactions: 10,
+    expectedSalesCents: 10_000,
+    expectedSalesSource: "plum_daily_scrape",
+    expectedTransactionsSource: "plum_daily_scrape",
+    plumStartDate: "2025-11-01",
+    transitionEvidence: "validated_transition",
+    ...input,
+  };
+}
+
+test("merges physical Silver results with live Neon controls", () => {
+  const rows = mergeDunnValidationStoreDays(
+    [silverRow({ storeId: "006", businessDate: "2026-08-12" })],
+    [neonRow({ storeId: "6", businessDate: "2026-08-12" })],
+  );
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].storeId, "6");
+  assert.equal(rows[0].controlAvailable, true);
+  assert.equal(rows[0].qualityStatus, "healthy");
+  assert.equal(rows[0].salesDifferenceCents, 0);
+  assert.equal(rows[0].rawSalesDifferenceCents, 500);
+});
+
+test("surfaces control-only and Silver-only store-days without cross-source fallback", () => {
+  const rows = mergeDunnValidationStoreDays(
+    [silverRow({ storeId: "7", businessDate: "2026-08-12" })],
+    [
+      neonRow({
+        storeId: "23",
+        businessDate: "2025-10-01",
+        plumStartDate: "2025-10-18",
+      }),
+    ],
+  );
+
+  const controlOnly = rows.find((row) => row.storeId === "23");
+  assert.equal(controlOnly?.requiredSourceDataset, "qu_legacy");
+  assert.equal(controlOnly?.sourceStoreDayPresent, false);
+  assert.equal(controlOnly?.qualityStatus, "missing");
+
+  const silverOnly = rows.find((row) => row.storeId === "7");
+  assert.equal(silverOnly?.controlAvailable, false);
+  assert.equal(silverOnly?.qualityStatus, "review_required");
+  assert.equal(silverOnly?.salesDifferenceCents, null);
 });
 
 test("includes January 2025 QU rows in canonical accuracy", () => {
