@@ -1,3 +1,4 @@
+import { pool } from "../../config/db";
 import { runAthenaQuery } from "../athena/athena.service";
 import { buildDunnDataValidationQuery } from "./dunnDataValidation.query";
 
@@ -26,6 +27,7 @@ export type DunnCanonicalStoreDay = {
   storeId: string;
   storeName: string;
   businessDate: string;
+  controlAvailable: boolean;
   requiredSourceDataset: string;
   authorityReason: string;
   sourceStoreDayPresent: boolean;
@@ -45,6 +47,35 @@ export type DunnCanonicalStoreDay = {
   salesToleranceCents: number;
   qualityStatus: DunnCanonicalQualityStatus;
   materializedAt: string | null;
+};
+
+export type DunnSilverStoreDay = Pick<
+  DunnCanonicalStoreDay,
+  | "storeId"
+  | "storeName"
+  | "businessDate"
+  | "requiredSourceDataset"
+  | "authorityReason"
+  | "sourceStoreDayPresent"
+  | "actualTransactions"
+  | "actualSalesCents"
+  | "rawSalesCents"
+  | "sourceCheckRows"
+  | "nonReportingCheckRows"
+  | "latestIngestedAt"
+  | "materializedAt"
+>;
+
+export type DunnNeonStoreDay = {
+  storeId: string;
+  storeName: string;
+  businessDate: string;
+  expectedTransactions: number;
+  expectedSalesCents: number;
+  expectedSalesSource: string;
+  expectedTransactionsSource: string;
+  plumStartDate: string | null;
+  transitionEvidence: string | null;
 };
 
 export type DunnDataValidationMetric = {
@@ -191,23 +222,161 @@ function boolean(value: unknown): boolean {
   return value === true || value === "true" || value === 1 || value === "1";
 }
 
-function qualityStatus(value: unknown): DunnCanonicalQualityStatus {
-  const normalized = String(value ?? "");
-  if (
-    normalized === "healthy" ||
-    normalized === "missing" ||
-    normalized === "review_required" ||
-    normalized === "no_data_expected"
-  ) {
-    return normalized;
-  }
-  return "review_required";
-}
-
 function normalizedStoreId(value: unknown): string {
   const raw = String(value ?? "").trim();
   if (!/^\d+$/.test(raw)) return raw;
   return String(Number.parseInt(raw, 10));
+}
+
+function storeDayKey(storeId: string, businessDate: string): string {
+  return `${normalizedStoreId(storeId)}|${businessDate}`;
+}
+
+function sourceAuthorityForControl(control: DunnNeonStoreDay): {
+  requiredSourceDataset: string;
+  authorityReason: string;
+} {
+  if (control.businessDate >= "2026-01-19") {
+    return {
+      requiredSourceDataset: "anyconnector_webhook",
+      authorityReason: "Business date is in the AnyConnector webhook window.",
+    };
+  }
+  if (!control.plumStartDate || control.businessDate < control.plumStartDate) {
+    return {
+      requiredSourceDataset: "qu_legacy",
+      authorityReason: control.plumStartDate
+        ? "Business date precedes the registered per-store Plum handoff."
+        : "No Plum handoff is registered; QU remains authoritative.",
+    };
+  }
+  return {
+    requiredSourceDataset: "plum_historical_tlog",
+    authorityReason:
+      "Business date is in the direct historical Plum transition window.",
+  };
+}
+
+function mergedQualityStatus(input: {
+  controlAvailable: boolean;
+  sourceStoreDayPresent: boolean;
+  expectedTransactions: number;
+  expectedSalesCents: number;
+  actualTransactions: number | null;
+  actualSalesCents: number | null;
+  salesToleranceCents: number;
+}): DunnCanonicalQualityStatus {
+  if (!input.controlAvailable) return "review_required";
+  if (!input.sourceStoreDayPresent) {
+    return input.expectedTransactions === 0 && input.expectedSalesCents === 0
+      ? "no_data_expected"
+      : "missing";
+  }
+  const transactionDifference =
+    (input.actualTransactions ?? 0) - input.expectedTransactions;
+  const salesDifference =
+    (input.actualSalesCents ?? 0) - input.expectedSalesCents;
+  return Math.abs(transactionDifference) <= 1 &&
+    Math.abs(salesDifference) <= input.salesToleranceCents
+    ? "healthy"
+    : "review_required";
+}
+
+export function mergeDunnValidationStoreDays(
+  silverRows: DunnSilverStoreDay[],
+  neonRows: DunnNeonStoreDay[],
+): DunnCanonicalStoreDay[] {
+  const silverByStoreDay = new Map(
+    silverRows.map((row) => [storeDayKey(row.storeId, row.businessDate), row]),
+  );
+  const merged: DunnCanonicalStoreDay[] = [];
+
+  for (const control of neonRows) {
+    const key = storeDayKey(control.storeId, control.businessDate);
+    const silver = silverByStoreDay.get(key);
+    silverByStoreDay.delete(key);
+    const fallbackAuthority = sourceAuthorityForControl(control);
+    const actualTransactions = silver?.actualTransactions ?? null;
+    const actualSalesCents = silver?.actualSalesCents ?? null;
+    const rawSalesCents = silver?.rawSalesCents ?? null;
+    const sourceStoreDayPresent = Boolean(
+      silver?.sourceStoreDayPresent && actualTransactions !== null,
+    );
+    const salesToleranceCents = Math.max(
+      100,
+      Math.round(Math.abs(control.expectedSalesCents) * 0.001),
+    );
+    const transactionDifference = sourceStoreDayPresent
+      ? (actualTransactions ?? 0) - control.expectedTransactions
+      : null;
+    const salesDifferenceCents = sourceStoreDayPresent
+      ? (actualSalesCents ?? 0) - control.expectedSalesCents
+      : null;
+    const rawSalesDifferenceCents = sourceStoreDayPresent
+      ? (rawSalesCents ?? 0) - control.expectedSalesCents
+      : null;
+
+    merged.push({
+      storeId: normalizedStoreId(control.storeId),
+      storeName:
+        control.storeName || silver?.storeName || `Store ${control.storeId}`,
+      businessDate: control.businessDate,
+      controlAvailable: true,
+      requiredSourceDataset:
+        silver?.requiredSourceDataset ??
+        fallbackAuthority.requiredSourceDataset,
+      authorityReason:
+        silver?.authorityReason ?? fallbackAuthority.authorityReason,
+      sourceStoreDayPresent,
+      expectedTransactions: control.expectedTransactions,
+      expectedSalesCents: control.expectedSalesCents,
+      expectedSalesSource: control.expectedSalesSource,
+      expectedTransactionsSource: control.expectedTransactionsSource,
+      actualTransactions,
+      actualSalesCents,
+      rawSalesCents,
+      sourceCheckRows: silver?.sourceCheckRows ?? 0,
+      nonReportingCheckRows: silver?.nonReportingCheckRows ?? 0,
+      latestIngestedAt: silver?.latestIngestedAt ?? null,
+      transactionDifference,
+      salesDifferenceCents,
+      rawSalesDifferenceCents,
+      salesToleranceCents,
+      qualityStatus: mergedQualityStatus({
+        controlAvailable: true,
+        sourceStoreDayPresent,
+        expectedTransactions: control.expectedTransactions,
+        expectedSalesCents: control.expectedSalesCents,
+        actualTransactions,
+        actualSalesCents,
+        salesToleranceCents,
+      }),
+      materializedAt: silver?.materializedAt ?? null,
+    });
+  }
+
+  for (const silver of silverByStoreDay.values()) {
+    merged.push({
+      ...silver,
+      storeId: normalizedStoreId(silver.storeId),
+      controlAvailable: false,
+      expectedTransactions: 0,
+      expectedSalesCents: 0,
+      expectedSalesSource: "missing_neon_control",
+      expectedTransactionsSource: "missing_neon_control",
+      transactionDifference: null,
+      salesDifferenceCents: null,
+      rawSalesDifferenceCents: null,
+      salesToleranceCents: 100,
+      qualityStatus: "review_required",
+    });
+  }
+
+  return merged.sort(
+    (left, right) =>
+      left.businessDate.localeCompare(right.businessDate) ||
+      Number(left.storeId) - Number(right.storeId),
+  );
 }
 
 function percentage(numerator: number, denominator: number): number | null {
@@ -309,42 +478,47 @@ function emptyMetric(): MetricBuilder {
 
 function addStoreDay(metric: MetricBuilder, row: DunnCanonicalStoreDay) {
   const positiveControl =
-    row.expectedSalesCents !== 0 || row.expectedTransactions !== 0;
+    row.controlAvailable &&
+    (row.expectedSalesCents !== 0 || row.expectedTransactions !== 0);
   const actualSales = row.actualSalesCents ?? 0;
   const rawSales = row.rawSalesCents ?? 0;
   const actualTransactions = row.actualTransactions ?? 0;
 
-  metric.controlStoreDays += 1;
+  metric.controlStoreDays += row.controlAvailable ? 1 : 0;
   metric.positiveControlStoreDays += positiveControl ? 1 : 0;
   metric.noDataExpectedStoreDays +=
-    row.qualityStatus === "no_data_expected" ? 1 : 0;
-  metric.controlSalesCents += row.expectedSalesCents;
-  metric.controlTransactions += row.expectedTransactions;
+    row.controlAvailable && row.qualityStatus === "no_data_expected" ? 1 : 0;
+  metric.controlSalesCents += row.controlAvailable ? row.expectedSalesCents : 0;
+  metric.controlTransactions += row.controlAvailable
+    ? row.expectedTransactions
+    : 0;
   metric.sourceDatasets.add(row.requiredSourceDataset);
 
   if (row.sourceStoreDayPresent) {
     metric.canonicalStoreDays += 1;
-    metric.comparedStoreDays += 1;
-    metric.rawCanonicalSalesCents += rawSales;
-    metric.reportingAdjustmentCents += rawSales - actualSales;
-    metric.canonicalSalesCents += actualSales;
-    metric.canonicalChecks += actualTransactions;
     metric.sourceCheckRows += row.sourceCheckRows;
     metric.nonReportingChecks += row.nonReportingCheckRows;
-    metric.exactSalesStoreDays +=
-      actualSales === row.expectedSalesCents ? 1 : 0;
-    metric.withinOnePctSalesStoreDays += withinOnePct(
-      actualSales,
-      row.expectedSalesCents,
-    )
-      ? 1
-      : 0;
-    metric.withinOnePctTransactionStoreDays += withinOnePct(
-      actualTransactions,
-      row.expectedTransactions,
-    )
-      ? 1
-      : 0;
+    if (row.controlAvailable) {
+      metric.comparedStoreDays += 1;
+      metric.rawCanonicalSalesCents += rawSales;
+      metric.reportingAdjustmentCents += rawSales - actualSales;
+      metric.canonicalSalesCents += actualSales;
+      metric.canonicalChecks += actualTransactions;
+      metric.exactSalesStoreDays +=
+        actualSales === row.expectedSalesCents ? 1 : 0;
+      metric.withinOnePctSalesStoreDays += withinOnePct(
+        actualSales,
+        row.expectedSalesCents,
+      )
+        ? 1
+        : 0;
+      metric.withinOnePctTransactionStoreDays += withinOnePct(
+        actualTransactions,
+        row.expectedTransactions,
+      )
+        ? 1
+        : 0;
+    }
   }
 
   metric.coveredPositiveStoreDays +=
@@ -404,9 +578,11 @@ function statusForMetric(
   pending = false,
 ): DunnDataValidationStatus {
   if (pending) return "pending";
-  if (metric.controlStoreDays === 0) return "no_data";
   if (metric.missingCanonicalStoreDays > 0) return "missing";
   if (metric.reviewStoreDays > 0) return "review";
+  if (metric.controlStoreDays === 0 && metric.canonicalStoreDays === 0) {
+    return "no_data";
+  }
   return "healthy";
 }
 
@@ -524,8 +700,9 @@ export function buildDunnDataValidationResponse(
   }
 
   const summary = metricOutput(summaryBuilder);
+  const materializedRows = filteredRows.filter((row) => row.materializedAt);
   const materializedThroughDate = dateRange(
-    filteredRows.map((row) => row.businessDate),
+    materializedRows.map((row) => row.businessDate),
   ).lastDate;
   const stale =
     !materializedThroughDate || materializedThroughDate < targetEndDate;
@@ -545,7 +722,8 @@ export function buildDunnDataValidationResponse(
       ),
     };
   });
-  const controlRange = dateRange(filteredRows.map((row) => row.businessDate));
+  const controlRows = filteredRows.filter((row) => row.controlAvailable);
+  const controlRange = dateRange(controlRows.map((row) => row.businessDate));
   const canonicalRows = filteredRows.filter((row) => row.sourceStoreDayPresent);
   const canonicalRange = dateRange(
     canonicalRows.map((row) => row.businessDate),
@@ -570,14 +748,14 @@ export function buildDunnDataValidationResponse(
         canonicalRows.map((row) => row.latestIngestedAt),
       ),
       materializedAtUtc: latestTimestamp(
-        filteredRows.map((row) => row.materializedAt),
+        materializedRows.map((row) => row.materializedAt),
       ),
       materializedThroughDate,
       stale,
     },
     definitions: {
       control:
-        "Neon Dunn daily sales control snapshot (direct Plum scrape with audited overrides)",
+        "Live Neon public.dunn_daily_store_sales (direct Plum scrape with audited overrides)",
       canonical: "Athena gcp_silver.dunn_checks_canonical_v1",
       sourceSelection:
         "QU before each store's Plum handoff, historical Plum through January 18, 2026, then AnyConnector webhook",
@@ -596,10 +774,10 @@ export function buildDunnDataValidationResponse(
   };
 }
 
-async function fetchCanonicalStoreDays(
+async function fetchSilverStoreDays(
   endDate: string,
   refresh: boolean,
-): Promise<DunnCanonicalStoreDay[]> {
+): Promise<DunnSilverStoreDay[]> {
   const rows = await runAthenaQuery(
     buildDunnDataValidationQuery({ startDate: START_DATE, endDate }),
     {
@@ -614,10 +792,6 @@ async function fetchCanonicalStoreDays(
     requiredSourceDataset: String(row.required_source_dataset ?? "unknown"),
     authorityReason: String(row.authority_reason ?? ""),
     sourceStoreDayPresent: boolean(row.source_store_day_present),
-    expectedTransactions: integer(row.expected_transactions),
-    expectedSalesCents: integer(row.expected_net_sales_cents),
-    expectedSalesSource: String(row.expected_net_sales_source ?? ""),
-    expectedTransactionsSource: String(row.expected_transactions_source ?? ""),
     actualTransactions: integerOrNull(row.actual_transactions),
     actualSalesCents: integerOrNull(row.actual_net_sales_cents),
     rawSalesCents: integerOrNull(row.raw_net_sales_cents),
@@ -626,12 +800,51 @@ async function fetchCanonicalStoreDays(
     latestIngestedAt: row.latest_ingested_at
       ? String(row.latest_ingested_at)
       : null,
-    transactionDifference: integerOrNull(row.transaction_difference),
-    salesDifferenceCents: integerOrNull(row.sales_difference_cents),
-    rawSalesDifferenceCents: integerOrNull(row.raw_sales_difference_cents),
-    salesToleranceCents: integer(row.sales_tolerance_cents),
-    qualityStatus: qualityStatus(row.quality_status),
     materializedAt: row.materialized_at ? String(row.materialized_at) : null,
+  }));
+}
+
+async function fetchNeonStoreDays(
+  endDate: string,
+): Promise<DunnNeonStoreDay[]> {
+  const result = await pool.query(
+    `
+      SELECT
+        stores.store_key AS store_id,
+        stores.display_name AS store_name,
+        sales.business_date::text AS business_date,
+        sales.trans_count AS expected_transactions,
+        round(sales.net_sales * 100)::bigint AS expected_sales_cents,
+        sales.net_sales_source AS expected_sales_source,
+        sales.trans_count_source AS expected_transactions_source,
+        transitions.plum_start_date::text AS plum_start_date,
+        transitions.evidence AS transition_evidence
+      FROM public.dunn_daily_store_sales sales
+      INNER JOIN public.stores stores
+        ON stores.brand_key = sales.brand_key
+       AND stores.id = sales.store_id
+      LEFT JOIN public.dunn_store_source_transitions transitions
+        ON transitions.brand_key = sales.brand_key
+       AND transitions.store_id = sales.store_id
+      WHERE sales.brand_key = $1
+        AND sales.business_date BETWEEN $2::date AND $3::date
+      ORDER BY sales.business_date, stores.id
+    `,
+    [BRAND_KEY, START_DATE, endDate],
+  );
+
+  return result.rows.map((row) => ({
+    storeId: normalizedStoreId(row.store_id),
+    storeName: String(row.store_name ?? ""),
+    businessDate: String(row.business_date ?? ""),
+    expectedTransactions: integer(row.expected_transactions),
+    expectedSalesCents: integer(row.expected_sales_cents),
+    expectedSalesSource: String(row.expected_sales_source ?? ""),
+    expectedTransactionsSource: String(row.expected_transactions_source ?? ""),
+    plumStartDate: row.plum_start_date ? String(row.plum_start_date) : null,
+    transitionEvidence: row.transition_evidence
+      ? String(row.transition_evidence)
+      : null,
   }));
 }
 
@@ -639,14 +852,14 @@ async function loadDunnDataValidation(
   refresh: boolean,
 ): Promise<DunnDataValidationResponse> {
   const targetEndDate = dunnDataValidationEndDate();
-  const rows = await fetchCanonicalStoreDays(targetEndDate, refresh);
-  const materializedThroughDate = dateRange(
-    rows.map((row) => row.businessDate),
-  ).lastDate;
-  const endDate = materializedThroughDate ?? targetEndDate;
+  const [silverRows, neonRows] = await Promise.all([
+    fetchSilverStoreDays(targetEndDate, refresh),
+    fetchNeonStoreDays(targetEndDate),
+  ]);
+  const rows = mergeDunnValidationStoreDays(silverRows, neonRows);
   return buildDunnDataValidationResponse(
     rows,
-    endDate,
+    targetEndDate,
     new Date(),
     targetEndDate,
   );
