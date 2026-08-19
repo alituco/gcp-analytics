@@ -240,10 +240,7 @@ function drawDataRow(
       y,
       cellWidth,
       DATA_ROW_HEIGHT,
-      {
-        ...cell,
-        bold: cell.bold || row.kind === "total",
-      },
+      resolveDataCellStyle(row, cell),
       background,
       6.55,
     );
@@ -259,6 +256,14 @@ function drawDataRow(
       .stroke()
       .restore();
   }
+}
+
+function resolveDataCellStyle(row: DunnWtdSummaryRow, cell: Cell): Cell {
+  return {
+    ...cell,
+    align: "center",
+    bold: cell.bold || row.kind === "group" || row.kind === "total",
+  };
 }
 
 function drawCell(
@@ -346,3 +351,7 @@ function changeColor(value: number): string {
   if (value < -0.0005) return NEGATIVE_COLOR;
   return TEXT_COLOR;
 }
+
+export const dunnWtdSummaryTemplateTestUtils = {
+  resolveDataCellStyle,
+};
