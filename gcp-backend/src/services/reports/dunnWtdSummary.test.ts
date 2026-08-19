@@ -4,6 +4,7 @@ import test from "node:test";
 import type { DunnDailyReportStore } from "../../repositories/dunnDailyReport.repo";
 import { dunnDailyFlashTestUtils } from "./dunnDailyFlash.service";
 import {
+  dunnWtdSummaryTemplateTestUtils,
   generateDunnDailyComparisonPdf,
   generateDunnWtdSummaryPdf,
 } from "./dunnWtdSummary.template";
@@ -137,6 +138,43 @@ test("WTD summary renderer produces one PDF page", async () => {
     .toString("latin1")
     .match(/\/Type\s*\/Page\b/g)?.length;
   assert.equal(pageObjects, 1);
+});
+
+test("comparison renderer centers results and bolds aggregate rows", () => {
+  const report = reportData();
+  const corporate = report.rows.find((row) => row.label === "Corporate");
+  const storeRow = report.rows.find((row) => row.kind === "store");
+  const total = report.rows.find((row) => row.label === "Total Sales");
+
+  assert.ok(corporate);
+  assert.ok(storeRow);
+  assert.ok(total);
+
+  const corporateResult = dunnWtdSummaryTemplateTestUtils.resolveDataCellStyle(
+    corporate,
+    {
+      text: "$ 1,234",
+    },
+  );
+  const storeResult = dunnWtdSummaryTemplateTestUtils.resolveDataCellStyle(
+    storeRow,
+    {
+      text: "$ 567",
+    },
+  );
+  const totalResult = dunnWtdSummaryTemplateTestUtils.resolveDataCellStyle(
+    total,
+    {
+      text: "$ 1,801",
+    },
+  );
+
+  assert.equal(corporateResult.align, "center");
+  assert.equal(corporateResult.bold, true);
+  assert.equal(storeResult.align, "center");
+  assert.equal(Boolean(storeResult.bold), false);
+  assert.equal(totalResult.align, "center");
+  assert.equal(totalResult.bold, true);
 });
 
 test("daily comparison uses the selected date and same weekday prior year", async () => {
