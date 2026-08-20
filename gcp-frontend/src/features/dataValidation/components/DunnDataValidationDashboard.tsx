@@ -108,6 +108,11 @@ function differenceVariant(
   return "danger";
 }
 
+function differenceTextVariant(differencePct: number | null): "dark" | "light" {
+  const variant = differenceVariant(differencePct);
+  return variant === "success" || variant === "warning" ? "dark" : "light";
+}
+
 function sourceLabel(value: string): string {
   if (value === "qu_legacy") return "QU historical";
   if (value === "plum_historical_tlog") return "Historical Plum";
@@ -170,7 +175,11 @@ function StoreDetails({ day }: { day: DunnDataValidationDay }) {
         <span>{formatInteger(stores.length)} control store-days</span>
       </div>
       <div className={styles.nestedTableWrap}>
-        <Table size="sm" hover className={`mb-0 ${styles.nestedTable}`}>
+        <Table
+          size="sm"
+          hover
+          className={`mb-0 ${styles.nestedTable} ${styles.centerMiddleColumns}`}
+        >
           <thead>
             <tr>
               <th>Status</th>
@@ -432,7 +441,10 @@ export default function DunnDataValidationDashboard() {
             </Card.Header>
             <Card.Body className="p-0">
               <div className={styles.recentTableWrap}>
-                <Table hover className={`mb-0 ${styles.dunnRecentTable}`}>
+                <Table
+                  hover
+                  className={`mb-0 ${styles.dunnRecentTable} ${styles.centerMiddleColumns}`}
+                >
                   <thead>
                     <tr>
                       <th aria-label="Expand store details" />
@@ -514,6 +526,10 @@ export default function DunnDataValidationDashboard() {
                             <td className={styles.numberCell}>
                               <Badge
                                 bg={differenceVariant(day.salesDifferencePct)}
+                                text={differenceTextVariant(
+                                  day.salesDifferencePct,
+                                )}
+                                className={styles.readableMetricBadge}
                               >
                                 {formatMoney(day.salesDifferenceCents)}
                               </Badge>
@@ -612,7 +628,10 @@ export default function DunnDataValidationDashboard() {
                 </Card.Header>
                 <Card.Body className="p-0">
                   <div className={styles.tableWrap}>
-                    <Table hover className={`mb-0 ${styles.dunnMonthlyTable}`}>
+                    <Table
+                      hover
+                      className={`mb-0 ${styles.dunnMonthlyTable} ${styles.centerMiddleColumns}`}
+                    >
                       <thead>
                         <tr>
                           <th>Month</th>
@@ -662,6 +681,10 @@ export default function DunnDataValidationDashboard() {
                             <td className={styles.numberCell}>
                               <Badge
                                 bg={differenceVariant(month.salesDifferencePct)}
+                                text={differenceTextVariant(
+                                  month.salesDifferencePct,
+                                )}
+                                className={styles.readableMetricBadge}
                               >
                                 {formatMoney(month.salesDifferenceCents)}
                               </Badge>

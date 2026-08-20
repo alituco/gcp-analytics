@@ -5,11 +5,19 @@ import {
   getDunnDaypartSales,
   getDunnKpis,
   getDunnLeaderboard,
+  getDunnHourlySales,
   getDunnQuartiles,
   getDunnSalesChannels,
   getDunnSegments,
   getDunnTimeHorizons,
+  type DunnHourlyPeriod,
 } from "../services/dunn/dunnDailySales.service";
+import {
+  getDunnStoreWeeklyHistory,
+  getDunnWeeklyChannelMix,
+  getDunnWeeklyStores,
+  getDunnWeeklySummary,
+} from "../services/dunn/dunnWeeklySales.service";
 import {
   requireCapability,
   requireRequestAuthContext,
@@ -171,6 +179,36 @@ function parseStoreIds(raw: unknown): number[] | undefined {
   return ids.length > 0 ? ids : undefined;
 }
 
+function parseSingleStoreId(raw: unknown): number | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const parsed = Number.parseInt(String(value ?? "").trim(), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function parseOptionalAsOf(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const value = String(Array.isArray(raw) ? raw[0] : raw).trim();
+  return isYMD(value) ? value : null;
+}
+
+function parseWeeks(raw: unknown, fallback = 12): number | null {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  const value = Number.parseInt(String(Array.isArray(raw) ? raw[0] : raw), 10);
+  return Number.isFinite(value) && value >= 1 && value <= 52 ? value : null;
+}
+
+function parseDunnHourlyPeriod(raw: unknown): DunnHourlyPeriod | null {
+  const value = String(Array.isArray(raw) ? raw[0] : (raw ?? "WTD"))
+    .trim()
+    .toUpperCase();
+  return value === "WTD" ||
+    value === "PTD" ||
+    value === "QTD" ||
+    value === "YTD"
+    ? value
+    : null;
+}
+
 function parseLeadingStoreIdNum(value: string): number | null {
   const match = String(value)
     .trim()
@@ -237,64 +275,6 @@ type Totals = {
   gross_sales: number;
   tips: number;
 };
-
-type HourlyTotals = {
-  orders_count?: number;
-  net_sales?: number;
-};
-
-type HourlyRow = {
-  hour: number;
-  net_sales?: number;
-  orders_count?: number;
-};
-
-async function queryHourly(params: {
-  brand: string;
-  store: string;
-  start: string;
-  end: string;
-  allowedStoreIds: number[];
-}): Promise<{ rows: HourlyRow[]; totals: HourlyTotals }> {
-  const { brand, store, start, end, allowedStoreIds } = params;
-  const storeFilterSql = store === "ALL" ? "" : " AND store_name = $5 ";
-
-  // hour column is timestamptz; filter by timestamp range for the selected days.
-  const sql = `
-    SELECT
-      EXTRACT(HOUR FROM hour)::int AS hour,
-      SUM(net_sales)::float8 AS net_sales,
-      SUM(orders_count)::int AS orders_count
-    FROM hourly_store_metrics
-    WHERE brand = $1
-      AND hour >= ($2::date)::timestamptz
-      AND hour < (($3::date + 1)::timestamptz)
-      AND CASE
-            WHEN split_part(store_name, ' ', 1) ~ '^[0-9]+$'
-              THEN COALESCE(NULLIF(ltrim(split_part(store_name, ' ', 1), '0'), ''), '0')::int
-            ELSE NULL
-          END = ANY($4::int[])
-      ${storeFilterSql}
-    GROUP BY 1
-    ORDER BY 1 ASC
-  `;
-
-  const qParams: unknown[] = [brand, start, end, allowedStoreIds];
-  if (store !== "ALL") qParams.push(store);
-
-  const result = await pool.query(sql, qParams);
-
-  const totals: HourlyTotals = { orders_count: 0, net_sales: 0 };
-  for (const r of result.rows as Array<Record<string, unknown>>) {
-    totals.orders_count =
-      (totals.orders_count ?? 0) + Number(r.orders_count ?? 0);
-    totals.net_sales = (totals.net_sales ?? 0) + Number(r.net_sales ?? 0);
-  }
-  if (typeof totals.net_sales === "number")
-    totals.net_sales = Math.round(totals.net_sales * 100) / 100;
-
-  return { rows: result.rows as HourlyRow[], totals };
-}
 
 export async function listStores(req: Request, res: Response) {
   const allowedStoreIds = await resolveDunnScopedStoreIds(req, res);
@@ -645,50 +625,206 @@ export async function getDashboard(req: Request, res: Response) {
 }
 
 export async function getHourlySales(req: Request, res: Response) {
-  const allowedStoreIds = await resolveDunnScopedStoreIds(req, res);
-  if (!allowedStoreIds) return;
+  try {
+    const asOf = requireAsOf(req, res);
+    if (!asOf) return;
 
-  const brand = DUNN_BRAND_KEY;
-  const store = String(req.query.store ?? "ALL");
-  if (store !== "ALL") {
-    const selectedStoreId = parseLeadingStoreIdNum(store);
-    if (!selectedStoreId || !allowedStoreIds.includes(selectedStoreId)) {
-      return res.status(403).json({
-        error: "forbidden",
-        detail: `unauthorized store selection: ${store}`,
+    const allowedStoreIds = await resolveDunnScopedStoreIds(req, res);
+    if (!allowedStoreIds) return;
+
+    const rawStore = String(
+      Array.isArray(req.query.store)
+        ? req.query.store[0]
+        : (req.query.store ?? "ALL"),
+    )
+      .trim()
+      .toUpperCase();
+    const selectedStoreId =
+      rawStore === "ALL" ? null : parseSingleStoreId(rawStore);
+    if (rawStore !== "ALL" && selectedStoreId === null) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "store must be ALL or a positive integer store id",
       });
     }
+    if (
+      selectedStoreId !== null &&
+      !allowedStoreIds.includes(selectedStoreId)
+    ) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: `unauthorized store selection: ${selectedStoreId}`,
+      });
+    }
+
+    const period = parseDunnHourlyPeriod(req.query.period);
+    if (!period) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "period must be one of: WTD, PTD, QTD, YTD",
+      });
+    }
+
+    const payload = await getDunnHourlySales({
+      asOf,
+      period,
+      allowedStoreIdNums: allowedStoreIds,
+      selectedStoreIdNum: selectedStoreId,
+    });
+    return res.json({
+      ...payload,
+      store: selectedStoreId === null ? "ALL" : String(selectedStoreId),
+    });
+  } catch (err) {
+    console.error("[dunn/hourly-sales]", err);
+    return res.status(500).json({ error: "internal error" });
   }
-  const daysRaw = parseInt(String(req.query.days ?? "7"), 10) || 7;
-  const days = Math.max(1, daysRaw);
+}
 
-  const asOfRaw = req.query.asOf ? String(req.query.asOf) : null;
-  const endDateUTC =
-    asOfRaw && isYMD(asOfRaw) ? toUtcDate(asOfRaw) : new Date();
-  const end = toYMD(endDateUTC);
+export async function getWeeklySummary(req: Request, res: Response) {
+  try {
+    const weeks = parseWeeks(req.query.weeks);
+    if (!weeks) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "weeks must be an integer between 1 and 52",
+      });
+    }
+    const asOf = parseOptionalAsOf(req.query.asOf);
+    if (req.query.asOf !== undefined && !asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+    const storeIds = await resolveDunnScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
 
-  const startDateUTC = addDaysUTC(endDateUTC, -(days - 1));
-  const start = toYMD(startDateUTC);
+    return res.json(
+      await getDunnWeeklySummary({
+        weeks,
+        asOf: asOf ?? undefined,
+        storeIds,
+      }),
+    );
+  } catch (err) {
+    console.error("[dunn/weekly-summary]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
 
-  const endLY = toYMD(addYearsUTC(endDateUTC, -1));
-  const startLY = toYMD(addYearsUTC(startDateUTC, -1));
+export async function getWeeklyStores(req: Request, res: Response) {
+  try {
+    const asOf = parseOptionalAsOf(req.query.asOf);
+    if (req.query.asOf !== undefined && !asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+    const storeIds = await resolveDunnScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
 
-  const [cur, ly] = await Promise.all([
-    queryHourly({ brand, store, start, end, allowedStoreIds }),
-    queryHourly({
-      brand,
-      store,
-      start: startLY,
-      end: endLY,
-      allowedStoreIds,
-    }),
-  ]);
+    return res.json(
+      await getDunnWeeklyStores({ asOf: asOf ?? undefined, storeIds }),
+    );
+  } catch (err) {
+    console.error("[dunn/weekly-stores]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
 
-  res.json({
-    brand,
-    store,
-    range: { start, end, days },
-    current: { hourly: cur.rows, totals: cur.totals },
-    last_year: { hourly: ly.rows, totals: ly.totals },
-  });
+export async function getWeeklyChannelMix(req: Request, res: Response) {
+  try {
+    const weeks = parseWeeks(req.query.weeks);
+    if (!weeks) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "weeks must be an integer between 1 and 52",
+      });
+    }
+    const asOf = parseOptionalAsOf(req.query.asOf);
+    if (req.query.asOf !== undefined && !asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+    const storeIds = await resolveDunnScopedStoreIds(
+      req,
+      res,
+      parseStoreIds(req.query.storeIds),
+    );
+    if (!storeIds) return;
+
+    return res.json(
+      await getDunnWeeklyChannelMix({
+        weeks,
+        asOf: asOf ?? undefined,
+        storeIds,
+      }),
+    );
+  } catch (err) {
+    console.error("[dunn/weekly-channel-mix]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
+}
+
+export async function getStoreWeeklyHistory(req: Request, res: Response) {
+  try {
+    const storeId = parseSingleStoreId(req.query.storeId);
+    if (!storeId) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "storeId is required and must be a positive integer",
+      });
+    }
+    const weeks = parseWeeks(req.query.weeks);
+    if (!weeks) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "weeks must be an integer between 1 and 52",
+      });
+    }
+    const asOf = parseOptionalAsOf(req.query.asOf);
+    if (req.query.asOf !== undefined && !asOf) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "asOf must be YYYY-MM-DD",
+      });
+    }
+    const storeIds = await resolveDunnScopedStoreIds(req, res);
+    if (!storeIds) return;
+    if (!storeIds.includes(storeId)) {
+      return res.status(403).json({
+        error: "forbidden",
+        detail: `storeId is outside your Dunn Brothers store scope: ${storeId}`,
+      });
+    }
+
+    const payload = await getDunnStoreWeeklyHistory({
+      storeId,
+      weeks,
+      asOf: asOf ?? undefined,
+      storeIds,
+    });
+    if (!payload) {
+      return res.status(404).json({
+        error: "not_found",
+        detail: `No weekly history found for storeId=${storeId}`,
+      });
+    }
+    return res.json(payload);
+  } catch (err) {
+    console.error("[dunn/store-weekly-history]", err);
+    return res.status(500).json({ error: "internal error" });
+  }
 }

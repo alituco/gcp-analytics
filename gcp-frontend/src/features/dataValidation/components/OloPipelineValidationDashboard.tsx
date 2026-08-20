@@ -355,7 +355,10 @@ export default function OloPipelineValidationDashboard() {
             </Card.Header>
             <Card.Body className="p-0">
               <div className={styles.tableWrap}>
-                <Table hover className={`mb-0 ${styles.table}`}>
+                <Table
+                  hover
+                  className={`mb-0 ${styles.table} ${styles.centerMiddleColumns}`}
+                >
                   <thead>
                     <tr>
                       <th>Landing Date</th>

@@ -15,6 +15,29 @@
   margin-bottom: 1rem;
 }
 
+.loadingNotice {
+  align-items: center;
+  background: rgba(var(--primary-rgb), 0.08);
+  border: 1px solid rgba(var(--primary-rgb), 0.24);
+  border-radius: 6px;
+  color: var(--default-text-color);
+  display: flex;
+  font-size: 0.8rem;
+  font-weight: 600;
+  gap: 0.625rem;
+  justify-content: center;
+  margin-bottom: 1rem;
+  min-height: 52px;
+  padding: 0.75rem 1rem;
+}
+
+.loadingData {
+  opacity: 0.42;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+  user-select: none;
+}
+
 .statusLead {
   align-items: center;
   display: flex;
@@ -109,6 +132,11 @@
 
 .reconciliationTable {
   min-width: 1080px;
+}
+
+.centerMiddleColumns > thead > tr > th:not(:first-child):not(:last-child),
+.centerMiddleColumns > tbody > tr > td:not(:first-child):not(:last-child) {
+  text-align: center !important;
 }
 
 .table thead th {

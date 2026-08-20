@@ -1,5 +1,13 @@
 import { withBase } from "./client";
 
+export type StoreRatePeriod = {
+  kind: "royalty" | "adFund";
+  rateBps: number;
+  effectiveStartDate: string;
+  effectiveEndDate: string | null;
+  status: "current" | "scheduled";
+};
+
 export type StoreSiteProfile = {
   storeId: number;
   storeKey: string;
@@ -21,6 +29,7 @@ export type StoreSiteProfile = {
   tags: string[];
   royaltyRate: number | null;
   adFundRate: number | null;
+  ratePeriods: StoreRatePeriod[];
   updatedAt: string | null;
 };
 

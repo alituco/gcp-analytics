@@ -2,8 +2,8 @@
 
 - Route: `/app/analytics/hourly-sales`
 - Frontend: `src/features/hourlySales/`
-- API: `GET /api/rusty/hourly-sales`, `GET /api/rusty/stores`
-- Backend: `getRustyHourlySales()` in `rusty.service.ts`
+- APIs: `GET /api/rusty/hourly-sales`, `GET /api/dunn/hourly-sales`
+- Backend: brand-specific hourly services backed by the shared serving facts
 
 ## Main Source
 
@@ -18,3 +18,4 @@
 
 - Money is stored as cents.
 - Store filters use normalized `public.stores.store_key`.
+- Dunn Brothers is available from January 1, 2025.

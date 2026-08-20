@@ -2,15 +2,6 @@ import type { NumLike } from "@/src/lib/format/number";
 
 export type HourlyPeriod = "WTD" | "PTD" | "QTD" | "YTD";
 
-export type StoresResponse = {
-  brand: string;
-  stores: Array<{
-    storeId: string;
-    storeIdNum: number;
-    storeName: string;
-  }>;
-};
-
 export type HourlyRow = {
   hour: number | string;
   net_sales?: NumLike;

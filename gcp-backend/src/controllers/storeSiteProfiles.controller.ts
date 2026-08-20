@@ -1,10 +1,12 @@
 import type { Request, Response } from "express";
 import { pool } from "../config/db";
 import {
+  getCurrentAndFutureStoreRatePeriods,
   getUserAccessibleStores,
   getUserAccessibleStoresWithSiteProfile,
   upsertStoreSiteProfile,
   upsertStoreRateWithEffectiveDate,
+  type DbStoreRatePeriod,
 } from "../repositories/stores.repo";
 import {
   requireCapability,
@@ -102,6 +104,34 @@ function currentDateYmd(): string {
   return `${year}-${month}-${day}`;
 }
 
+function groupRatePeriodsByStore(rows: DbStoreRatePeriod[]) {
+  const grouped = new Map<
+    number,
+    Array<{
+      kind: "royalty" | "adFund";
+      rateBps: number;
+      effectiveStartDate: string;
+      effectiveEndDate: string | null;
+      status: "current" | "scheduled";
+    }>
+  >();
+
+  for (const row of rows) {
+    const storeId = Number(row.store_id);
+    const periods = grouped.get(storeId) ?? [];
+    periods.push({
+      kind: row.rate_kind,
+      rateBps: Number(row.rate_bps),
+      effectiveStartDate: row.effective_start_date,
+      effectiveEndDate: row.effective_end_date,
+      status: row.is_current ? "current" : "scheduled",
+    });
+    grouped.set(storeId, periods);
+  }
+
+  return grouped;
+}
+
 export async function getStoreSiteProfiles(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
@@ -126,6 +156,12 @@ export async function getStoreSiteProfiles(req: Request, res: Response) {
   const rows = await getUserAccessibleStoresWithSiteProfile(
     authz.user.franchisee_id,
     brandKey,
+  );
+  const ratePeriodsByStore = groupRatePeriodsByStore(
+    await getCurrentAndFutureStoreRatePeriods(
+      rows.map((row) => Number(row.id)),
+      brandKey,
+    ),
   );
   const canEdit = authz.hasCapability("store_profiles.edit");
 
@@ -153,6 +189,7 @@ export async function getStoreSiteProfiles(req: Request, res: Response) {
       tags: Array.isArray(r.tags) ? r.tags : [],
       royaltyRate: r.royalty_rate,
       adFundRate: r.ad_fund_rate,
+      ratePeriods: ratePeriodsByStore.get(Number(r.id)) ?? [],
       updatedAt: r.profile_updated_at,
     })),
   });
@@ -305,6 +342,9 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
       brandKey,
     );
     const refreshed = refreshedProfiles.find((r) => Number(r.id) === storeId);
+    const ratePeriodsByStore = groupRatePeriodsByStore(
+      await getCurrentAndFutureStoreRatePeriods([storeId], brandKey),
+    );
 
     return res.json({
       ok: true,
@@ -337,6 +377,7 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
             : [],
         royaltyRate: refreshed?.royalty_rate ?? null,
         adFundRate: refreshed?.ad_fund_rate ?? null,
+        ratePeriods: ratePeriodsByStore.get(storeId) ?? [],
         updatedAt: refreshed?.profile_updated_at ?? saved.updated_at,
       },
     });

@@ -66,12 +66,14 @@ export interface StorePerformanceResponse {
 
 export interface SalesChannelResponse {
   channel: string;
+  revCenterId?: string;
   value: number; // percentage
   color: string;
 }
 
 export interface SegmentResponse {
   segment: string;
+  revCenterId?: string;
   sales: number;
   traffic: number;
   avgCheck: number;

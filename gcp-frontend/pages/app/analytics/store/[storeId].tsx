@@ -1,7 +1,7 @@
 import { useRouter } from "next/router";
 import { useState, useEffect } from "react";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
-import { fetchStoreWeeklyHistory } from "@/src/lib/api/dunn";
+import { fetchStoreWeeklyHistory } from "@/src/features/weeklySales/api/weeklySalesApi";
 import StoreDashboard from "@/src/features/weeklySales/components/StoreDashboard";
 import type { Store } from "@/src/features/weeklySales/types";
 import {
@@ -10,11 +10,18 @@ import {
 } from "@/src/features/cateringDashboard/api/cateringApi";
 import { Card, Spinner } from "react-bootstrap";
 import Link from "next/link";
+import {
+  isAnalyticsBrand,
+  type AnalyticsBrand,
+} from "@/src/lib/api/analyticsBrands";
 
 const StoreDashboardPage = () => {
   const { checking } = useRequireAuth();
   const router = useRouter();
   const { storeId } = router.query;
+  const brandKey: AnalyticsBrand = isAnalyticsBrand(router.query.brand)
+    ? router.query.brand
+    : "rusty_taco";
 
   const [store, setStore] = useState<Store | null>(null);
   const [loading, setLoading] = useState(false);
@@ -25,7 +32,7 @@ const StoreDashboardPage = () => {
     if (!storeId || typeof storeId !== "string") return;
     setLoading(true);
     setError(null);
-    fetchStoreWeeklyHistory(storeId, 12)
+    fetchStoreWeeklyHistory(brandKey, storeId, 12)
       .then((resp) => {
         // DunnWeeklyStore is structurally compatible with Store
         setStore(resp.store as Store);
@@ -34,16 +41,20 @@ const StoreDashboardPage = () => {
         setError(err instanceof Error ? err.message : "Failed to load store");
       })
       .finally(() => setLoading(false));
-  }, [storeId]);
+  }, [brandKey, storeId]);
 
   // Fetch geocoded delivery pins once (lazy — doesn't block page render)
   useEffect(() => {
+    if (brandKey !== "rusty_taco") {
+      setDeliveries([]);
+      return;
+    }
     fetchCateringGeocoded()
       .then(setDeliveries)
       .catch(() => {
         /* silently degrade — map shows without delivery pins */
       });
-  }, []);
+  }, [brandKey]);
 
   if (checking) return null;
 
@@ -71,7 +82,10 @@ const StoreDashboardPage = () => {
           <p className="text-muted mb-4">
             {error ?? `The store with ID "${storeId}" could not be found.`}
           </p>
-          <Link href="/app/analytics/weekly-sales" className="btn btn-primary">
+          <Link
+            href={`/app/analytics/weekly-sales?brand=${brandKey}`}
+            className="btn btn-primary"
+          >
             Back to Weekly Sales
           </Link>
         </Card.Body>
@@ -79,7 +93,9 @@ const StoreDashboardPage = () => {
     );
   }
 
-  return <StoreDashboard store={store} deliveries={deliveries} />;
+  return (
+    <StoreDashboard store={store} brandKey={brandKey} deliveries={deliveries} />
+  );
 };
 
 StoreDashboardPage.layout = "ContentLayout";

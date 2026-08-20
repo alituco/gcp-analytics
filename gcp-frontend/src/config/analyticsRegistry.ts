@@ -139,15 +139,6 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     category: "analytics",
   },
   {
-    id: "cogs-model",
-    title: "COGS Model",
-    description: "Unmapped queue, item costs, and daily food cost metrics",
-    href: "/app/analytics/cogs-model",
-    status: "ready",
-    category: "plum_admin",
-    requiredCapability: "rusty.plum.admin",
-  },
-  {
     id: "momos",
     title: "Guest Sentiment & Ops Scorecard",
     description:

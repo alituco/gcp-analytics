@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Card } from "react-bootstrap";
+import { Card, OverlayTrigger, Tooltip } from "react-bootstrap";
 import type { SalesChannelDatum } from "../types";
 import {
-  ROOT_NODES,
-  getChildIds,
-  getLeafColor,
-  getLabelForRevCenter,
+  RUSTY_REV_CENTER_HIERARCHY,
+  getHierarchyChildIds,
+  getHierarchyLabel,
+  getHierarchyLeafColor,
+  getHierarchyTooltip,
+  type RevCenterHierarchyConfig,
 } from "../data/revCenterHierarchy";
 
 const SpkApexcharts = dynamic(
@@ -20,6 +22,7 @@ interface SalesChannelChartProps {
   title?: string;
   hidePercentagesOnMobileUntilTap?: boolean;
   loading?: boolean;
+  hierarchy?: RevCenterHierarchyConfig;
 }
 
 const defaultData: SalesChannelDatum[] = [
@@ -37,6 +40,7 @@ type ChartSlice = {
   nodeId: string;
   isLeaf: boolean;
   isNoData?: boolean;
+  tooltip?: string;
 };
 
 const NO_DATA_SLICE: ChartSlice = {
@@ -48,11 +52,21 @@ const NO_DATA_SLICE: ChartSlice = {
   isNoData: true,
 };
 
+function escapeTooltipHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
 export default function SalesChannelChart({
   data = defaultData,
   title = "Sales Channel",
   hidePercentagesOnMobileUntilTap = false,
   loading = false,
+  hierarchy = RUSTY_REV_CENTER_HIERARCHY,
 }: SalesChannelChartProps) {
   const [isMobile, setIsMobile] = useState(false);
   const [drillNode, setDrillNode] = useState<DrillNode>(null);
@@ -102,6 +116,18 @@ export default function SalesChannelChart({
 
   const hidePercentages = hidePercentagesOnMobileUntilTap && isMobile;
 
+  const unmatchedRevCenterIds = useMemo(() => {
+    const configuredIds = new Set(
+      hierarchy.rootNodes.flatMap((node) => node.childIds ?? []),
+    );
+    return data
+      .map((row) => row.revCenterId)
+      .filter(
+        (revCenterId): revCenterId is string =>
+          Boolean(revCenterId) && !configuredIds.has(revCenterId as string),
+      );
+  }, [data, hierarchy]);
+
   /**
    * Build the slice data for the current view:
    *  - null drillNode → root view: group rev centers into On-Premise / Off-Premise / Catering
@@ -110,36 +136,60 @@ export default function SalesChannelChart({
   const slices = useMemo<ChartSlice[]>(() => {
     if (!drillNode) {
       // Root level — sum by parent group
-      return ROOT_NODES.map((node) => {
-        const childIds = new Set(node.childIds ?? []);
-        const total = data
-          .filter((d) => d.revCenterId && childIds.has(d.revCenterId))
-          .reduce((s, d) => s + d.value, 0);
-        return {
-          label: node.label,
-          value: Math.round(total * 10) / 10,
-          color: node.color,
-          nodeId: node.id,
+      const rootSlices = hierarchy.rootNodes
+        .map((node) => {
+          const childIds = new Set(node.childIds ?? []);
+          const total = data
+            .filter((d) => d.revCenterId && childIds.has(d.revCenterId))
+            .reduce((s, d) => s + d.value, 0);
+          return {
+            label: node.label,
+            value: Math.round(total * 10) / 10,
+            color: node.color,
+            nodeId: node.id,
+            isLeaf: false,
+          };
+        })
+        .filter((s) => s.value > 0);
+
+      const unmatchedTotal = data
+        .filter(
+          (row) =>
+            row.revCenterId && unmatchedRevCenterIds.includes(row.revCenterId),
+        )
+        .reduce((sum, row) => sum + row.value, 0);
+      if (unmatchedTotal > 0) {
+        rootSlices.push({
+          label: "Other / Unmapped",
+          value: Math.round(unmatchedTotal * 10) / 10,
+          color: "#6b7280",
+          nodeId: "other",
           isLeaf: false,
-        };
-      }).filter((s) => s.value > 0);
+        });
+      }
+
+      return rootSlices;
     } else {
       // Drill-down level — show children of drillNode
-      const childIds = getChildIds(drillNode.id);
+      const childIds =
+        drillNode.id === "other"
+          ? unmatchedRevCenterIds
+          : getHierarchyChildIds(hierarchy, drillNode.id);
       return childIds
         .map((cid) => {
           const match = data.find((d) => d.revCenterId === cid);
           return {
-            label: getLabelForRevCenter(cid),
+            label: getHierarchyLabel(hierarchy, cid),
             value: match ? Math.round(match.value * 10) / 10 : 0,
-            color: getLeafColor(cid),
+            color: getHierarchyLeafColor(hierarchy, cid),
             nodeId: cid,
             isLeaf: true,
+            tooltip: getHierarchyTooltip(hierarchy, cid),
           };
         })
         .filter((s) => s.value > 0);
     }
-  }, [data, drillNode]);
+  }, [data, drillNode, hierarchy, unmatchedRevCenterIds]);
 
   const chartSlices = useMemo<ChartSlice[]>(
     () => (slices.length > 0 ? slices : [NO_DATA_SLICE]),
@@ -160,6 +210,7 @@ export default function SalesChannelChart({
         nodeId: item.nodeId,
         isLeaf: item.isLeaf,
         isNoData: item.isNoData ?? false,
+        tooltip: item.tooltip,
       })),
     [chartSlices, totalValue],
   );
@@ -247,17 +298,31 @@ export default function SalesChannelChart({
       tooltip: {
         enabled: !loading,
         theme: "dark",
-        y: {
-          formatter: (_val: number, ctx: any) => {
-            const totals = ctx?.w?.globals?.seriesTotals ?? [];
-            const current = totals?.[ctx?.seriesIndex] ?? 0;
-            const total = totals.reduce(
-              (sum: number, n: number) => sum + (Number.isFinite(n) ? n : 0),
-              0,
-            );
-            const pct = total > 0 ? (current / total) * 100 : 0;
-            return `${pct.toFixed(1)}%`;
-          },
+        custom: ({ series, seriesIndex, dataPointIndex }: any) => {
+          const index = Number.isInteger(seriesIndex)
+            ? seriesIndex
+            : dataPointIndex;
+          const slice = chartSlices[index];
+          if (!slice) return "";
+
+          const seriesValue = Number(series?.[index]);
+          const percent = Number.isFinite(seriesValue)
+            ? seriesValue
+            : slice.value;
+          const note = slice.tooltip
+            ? `<div class="sales-channel-apex-tooltip__note">${escapeTooltipHtml(slice.tooltip)}</div>`
+            : "";
+
+          return `
+            <div class="sales-channel-apex-tooltip">
+              <div class="sales-channel-apex-tooltip__heading">
+                <span class="sales-channel-apex-tooltip__dot" style="background:${escapeTooltipHtml(slice.color)}"></span>
+                <span>${escapeTooltipHtml(slice.label)}</span>
+              </div>
+              <div class="sales-channel-apex-tooltip__value">${percent.toFixed(1)}%</div>
+              ${note}
+            </div>
+          `;
         },
       },
     }),
@@ -394,44 +459,78 @@ export default function SalesChannelChart({
           role="list"
           aria-label={`${title} legend`}
         >
-          {legendItems.map((item) => (
-            <div
-              key={item.nodeId}
-              className={`sales-channel-legend__item${!item.isLeaf ? " sales-channel-legend__item--drillable" : ""}`}
-              role="listitem"
-              title={
-                item.isLeaf ? item.label : `${item.label} — click to drill in`
-              }
-              onClick={
-                !loading && !item.isLeaf
-                  ? () => drillInto(item.nodeId, item.label)
-                  : undefined
-              }
-              style={{ cursor: item.isLeaf || loading ? "default" : "pointer" }}
-            >
-              <span
-                className="sales-channel-legend__dot"
-                style={{ backgroundColor: item.color }}
-                aria-hidden="true"
-              />
-              <span className="sales-channel-legend__text">{item.label}</span>
-              {!isMobile ? (
-                <span className="sales-channel-legend__pct">
-                  {item.percent.toFixed(0)}%
-                  {!item.isLeaf && (
+          {legendItems.map((item) => {
+            const legendItem = (
+              <div
+                className={`sales-channel-legend__item${!item.isLeaf ? " sales-channel-legend__item--drillable" : ""}`}
+                role="listitem"
+                title={
+                  item.tooltip
+                    ? undefined
+                    : item.isLeaf
+                      ? item.label
+                      : `${item.label} — click to drill in`
+                }
+                onClick={
+                  !loading && !item.isLeaf
+                    ? () => drillInto(item.nodeId, item.label)
+                    : undefined
+                }
+                style={{
+                  cursor: item.isLeaf || loading ? "default" : "pointer",
+                }}
+              >
+                <span
+                  className="sales-channel-legend__dot"
+                  style={{ backgroundColor: item.color }}
+                  aria-hidden="true"
+                />
+                <span className="sales-channel-legend__text">
+                  {item.label}
+                  {item.tooltip ? (
                     <i
-                      className="ri-arrow-right-s-line"
-                      style={{
-                        fontSize: "0.75rem",
-                        marginLeft: "2px",
-                        opacity: 0.6,
-                      }}
+                      className="ri-information-line ms-1 text-muted"
+                      aria-hidden="true"
                     />
-                  )}
+                  ) : null}
                 </span>
-              ) : null}
-            </div>
-          ))}
+                {!isMobile ? (
+                  <span className="sales-channel-legend__pct">
+                    {item.percent.toFixed(0)}%
+                    {!item.isLeaf && (
+                      <i
+                        className="ri-arrow-right-s-line"
+                        style={{
+                          fontSize: "0.75rem",
+                          marginLeft: "2px",
+                          opacity: 0.6,
+                        }}
+                      />
+                    )}
+                  </span>
+                ) : null}
+              </div>
+            );
+
+            return item.tooltip ? (
+              <OverlayTrigger
+                key={item.nodeId}
+                placement="top"
+                overlay={
+                  <Tooltip
+                    className="daily-sales-rev-center-tooltip"
+                    id={`sales-channel-${item.nodeId}`}
+                  >
+                    {item.tooltip}
+                  </Tooltip>
+                }
+              >
+                {legendItem}
+              </OverlayTrigger>
+            ) : (
+              <React.Fragment key={item.nodeId}>{legendItem}</React.Fragment>
+            );
+          })}
         </div>
       </Card.Body>
 
@@ -472,6 +571,49 @@ export default function SalesChannelChart({
           font-size: 0.74rem;
           font-weight: 600;
           letter-spacing: 0;
+        }
+
+        :global(.sales-channel-apex-tooltip) {
+          background: #111820;
+          border: 1px solid #283646;
+          border-radius: 6px;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+          color: #e9eff7;
+          min-width: 150px;
+          padding: 0.65rem 0.75rem;
+        }
+
+        :global(.sales-channel-apex-tooltip__heading) {
+          align-items: center;
+          display: flex;
+          font-size: 0.76rem;
+          font-weight: 600;
+          gap: 0.45rem;
+        }
+
+        :global(.sales-channel-apex-tooltip__dot) {
+          border-radius: 999px;
+          flex: 0 0 9px;
+          height: 9px;
+          width: 9px;
+        }
+
+        :global(.sales-channel-apex-tooltip__value) {
+          color: #fff;
+          font-size: 0.9rem;
+          font-weight: 700;
+          margin-top: 0.3rem;
+        }
+
+        :global(.sales-channel-apex-tooltip__note) {
+          border-top: 1px solid #283646;
+          color: #9bacc0;
+          font-size: 0.7rem;
+          line-height: 1rem;
+          margin-top: 0.45rem;
+          max-width: 230px;
+          padding-top: 0.45rem;
+          white-space: normal;
         }
 
         @keyframes salesChannelSpin {

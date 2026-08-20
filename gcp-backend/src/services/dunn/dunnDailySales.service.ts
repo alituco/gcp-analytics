@@ -78,18 +78,6 @@ function shiftWeeks(ymd: string, n: number): string {
   return toYMD(d);
 }
 
-/** First day of the month containing `ymd` */
-function monthStart(ymd: string): string {
-  return ymd.slice(0, 8) + "01";
-}
-
-/** First day of the quarter containing `ymd` */
-function quarterStart(ymd: string): string {
-  const m = parseInt(ymd.slice(5, 7), 10);
-  const qm = Math.floor((m - 1) / 3) * 3 + 1;
-  return ymd.slice(0, 5) + String(qm).padStart(2, "0") + "-01";
-}
-
 /** First day of the year containing `ymd` */
 function yearStart(ymd: string): string {
   return ymd.slice(0, 5) + "01-01";
@@ -203,26 +191,72 @@ ORDER BY net_sales_cents DESC
   `.trim();
 }
 
-function channelAggSql() {
+function revCenterAggSql() {
   return `
-SELECT
-  COALESCE(NULLIF(d.order_type, ''), 'Unknown') AS order_type,
-  COALESCE(SUM(d.check_count), 0)               AS check_count,
-  COALESCE(SUM(d.guest_count), 0)               AS guest_count,
-  COALESCE(SUM(d.net_sales_cents), 0)           AS net_sales_cents,
-  COALESCE(SUM(d.gross_sales_cents), 0)         AS gross_sales_cents
-FROM serving.fact_store_day_channel d
-JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
-WHERE d.brand_key = $1
-  AND d.business_date BETWEEN $2::date AND $3::date
-  AND (
-    $4::int[] IS NULL
-    OR (
-      s.store_key ~ '^[0-9]+$'
-      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+WITH channel_rows AS (
+  SELECT
+    d.business_date,
+    d.store_id,
+    COALESCE(NULLIF(d.rev_center_id, ''), 'Unknown') AS rev_center_id,
+    d.check_count,
+    d.guest_count,
+    d.net_sales_cents,
+    d.gross_sales_cents
+  FROM serving.fact_store_day_channel d
+  JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
+  WHERE d.brand_key = $1
+    AND d.business_date BETWEEN $2::date AND $3::date
+    AND (
+      $4::int[] IS NULL
+      OR (
+        s.store_key ~ '^[0-9]+$'
+        AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+      )
     )
-  )
-GROUP BY COALESCE(NULLIF(d.order_type, ''), 'Unknown')
+    AND NOT EXISTS (
+      SELECT 1
+      FROM serving.dunn_qu_store_hour_rev_center_v1 q
+      WHERE q.brand_key = d.brand_key
+        AND q.business_date = d.business_date
+        AND q.store_id = d.store_id
+    )
+
+  UNION ALL
+
+  SELECT
+    q.business_date,
+    q.store_id,
+    CASE
+      WHEN NULLIF(q.rev_center_id, '') IS NOT NULL THEN q.rev_center_id
+      WHEN lower(trim(q.source_order_channel)) = 'web'
+        AND lower(regexp_replace(trim(q.source_order_type), '[^a-zA-Z]+', '', 'g')) = 'takeout'
+        THEN 'qu_web_take_out'
+      ELSE 'Unknown'
+    END AS rev_center_id,
+    q.check_count,
+    q.guest_count,
+    q.net_sales_cents,
+    q.gross_sales_cents
+  FROM serving.dunn_qu_store_hour_rev_center_v1 q
+  JOIN public.stores s ON s.id = q.store_id AND s.brand_key = q.brand_key
+  WHERE q.brand_key = $1
+    AND q.business_date BETWEEN $2::date AND $3::date
+    AND (
+      $4::int[] IS NULL
+      OR (
+        s.store_key ~ '^[0-9]+$'
+        AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+      )
+    )
+)
+SELECT
+  rev_center_id,
+  COALESCE(SUM(check_count), 0)       AS check_count,
+  COALESCE(SUM(guest_count), 0)       AS guest_count,
+  COALESCE(SUM(net_sales_cents), 0)   AS net_sales_cents,
+  COALESCE(SUM(gross_sales_cents), 0) AS gross_sales_cents
+FROM channel_rows
+GROUP BY rev_center_id
 ORDER BY net_sales_cents DESC
   `.trim();
 }
@@ -291,12 +325,12 @@ async function queryStorePeriodAgg(
   return rows as Array<Record<string, string | number | null>>;
 }
 
-async function queryChannelAgg(
+async function queryRevCenterAgg(
   startDate: string,
   endDate: string,
   storeIds?: number[],
 ) {
-  const { rows } = await pool.query(channelAggSql(), [
+  const { rows } = await pool.query(revCenterAggSql(), [
     BRAND_KEY,
     startDate,
     endDate,
@@ -454,6 +488,122 @@ export async function getDunnDaypartSales(
   return fetchDaypartSales(asOf, range, storeIds);
 }
 
+export type DunnHourlyPeriod = "WTD" | "PTD" | "QTD" | "YTD";
+
+function startOfWeekMonday(ymd: string): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  const daysSinceMonday = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - daysSinceMonday);
+  return toYMD(d);
+}
+
+async function resolveHourlyPeriodWindow(
+  asOf: string,
+  period: DunnHourlyPeriod,
+): Promise<{
+  startDate: string;
+  endDate: string;
+  lyStartDate: string;
+  lyEndDate: string;
+}> {
+  if (period === "WTD") {
+    const startDate = startOfWeekMonday(asOf);
+    return {
+      startDate,
+      endDate: asOf,
+      lyStartDate: shiftWeeks(startDate, -52),
+      lyEndDate: shiftWeeks(asOf, -52),
+    };
+  }
+
+  const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
+  if (period === "PTD") {
+    return {
+      startDate: fiscalBounds.ptd.startDate,
+      endDate: fiscalBounds.ptd.endDate,
+      lyStartDate: fiscalBounds.lyPtd.startDate,
+      lyEndDate: fiscalBounds.lyPtd.endDate,
+    };
+  }
+  if (period === "QTD") {
+    return {
+      startDate: fiscalBounds.qtd.startDate,
+      endDate: fiscalBounds.qtd.endDate,
+      lyStartDate: fiscalBounds.lyQtd.startDate,
+      lyEndDate: fiscalBounds.lyQtd.endDate,
+    };
+  }
+  return {
+    startDate: fiscalBounds.ytd.startDate,
+    endDate: fiscalBounds.ytd.endDate,
+    lyStartDate: fiscalBounds.lyYtd.startDate,
+    lyEndDate: fiscalBounds.lyYtd.endDate,
+  };
+}
+
+function sumHourlyRows(rows: HourlyRow[]): {
+  net_sales: number;
+  orders_count: number;
+} {
+  return rows.reduce(
+    (totals, row) => ({
+      net_sales: round2(totals.net_sales + c2d(row.netSalesCents)),
+      orders_count: totals.orders_count + row.ordersCount,
+    }),
+    { net_sales: 0, orders_count: 0 },
+  );
+}
+
+export async function getDunnHourlySales(input: {
+  asOf: string;
+  period: DunnHourlyPeriod;
+  allowedStoreIdNums: number[];
+  selectedStoreIdNum: number | null;
+}) {
+  const { startDate, endDate, lyStartDate, lyEndDate } =
+    await resolveHourlyPeriodWindow(input.asOf, input.period);
+  const selectedStoreIds =
+    input.selectedStoreIdNum === null
+      ? input.allowedStoreIdNums
+      : [input.selectedStoreIdNum];
+
+  const emptyResult = { hourly: [], totals: sumHourlyRows([]) };
+  const [currentRows, lastYearRows] =
+    selectedStoreIds.length === 0
+      ? [[], []]
+      : await Promise.all([
+          queryHourlyAgg(startDate, endDate, selectedStoreIds),
+          queryHourlyAgg(lyStartDate, lyEndDate, selectedStoreIds),
+        ]);
+
+  const toPayload = (rows: HourlyRow[]) => ({
+    hourly: rows.map((row) => ({
+      hour: row.hour,
+      net_sales: c2d(row.netSalesCents),
+      orders_count: row.ordersCount,
+    })),
+    totals: sumHourlyRows(rows),
+  });
+
+  const daySpanMs =
+    new Date(`${endDate}T00:00:00Z`).getTime() -
+    new Date(`${startDate}T00:00:00Z`).getTime();
+
+  return {
+    brand: BRAND_KEY,
+    range: {
+      period: input.period,
+      start: startDate,
+      end: endDate,
+      days: Math.max(1, Math.floor(daySpanMs / 86_400_000) + 1),
+    },
+    current:
+      selectedStoreIds.length === 0 ? emptyResult : toPayload(currentRows),
+    last_year:
+      selectedStoreIds.length === 0 ? emptyResult : toPayload(lastYearRows),
+  };
+}
+
 // ── internal: KPIs ──────────────────────────────────────────────────────────
 
 async function fetchKpis(
@@ -551,20 +701,36 @@ async function fetchTimeHorizons(
   asOf: string,
   storeIds?: number[],
 ): Promise<TimeHorizonResponse[]> {
+  const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
   const horizons = [
-    { label: "PTD" as const, startDate: monthStart(asOf), endDate: asOf },
-    { label: "QTD" as const, startDate: quarterStart(asOf), endDate: asOf },
-    { label: "YTD" as const, startDate: yearStart(asOf), endDate: asOf },
+    {
+      label: "PTD" as const,
+      startDate: fiscalBounds.ptd.startDate,
+      endDate: fiscalBounds.ptd.endDate,
+      lyStartDate: fiscalBounds.lyPtd.startDate,
+      lyEndDate: fiscalBounds.lyPtd.endDate,
+    },
+    {
+      label: "QTD" as const,
+      startDate: fiscalBounds.qtd.startDate,
+      endDate: fiscalBounds.qtd.endDate,
+      lyStartDate: fiscalBounds.lyQtd.startDate,
+      lyEndDate: fiscalBounds.lyQtd.endDate,
+    },
+    {
+      label: "YTD" as const,
+      startDate: fiscalBounds.ytd.startDate,
+      endDate: fiscalBounds.ytd.endDate,
+      lyStartDate: fiscalBounds.lyYtd.startDate,
+      lyEndDate: fiscalBounds.lyYtd.endDate,
+    },
   ];
 
   const results = await Promise.all(
     horizons.map(async (h) => {
-      const lyStart = shiftWeeks(h.startDate, -52);
-      const lyEnd = shiftWeeks(h.endDate, -52);
-
       const [cur, ly] = await Promise.all([
         queryPeriodAgg(h.startDate, h.endDate, storeIds),
-        queryPeriodAgg(lyStart, lyEnd, storeIds),
+        queryPeriodAgg(h.lyStartDate, h.lyEndDate, storeIds),
       ]);
 
       const sales = c2d(num(cur.net_sales_cents));
@@ -654,18 +820,16 @@ async function fetchLeaderboard(
 
 // ── internal: sales channels ────────────────────────────────────────────────
 
-const CHANNEL_COLORS: Record<string, string> = {
-  "Dine-In": "#10b981",
-  "Dine In": "#10b981",
-  Togo: "#ef4444",
-  "To Go": "#ef4444",
-  "To-Go": "#ef4444",
-  Catering: "#1e40af",
-  Delivery: "#f59e0b",
-  Kiosk: "#8b5cf6",
-  plum: "#14b8a6",
-  QuickSale: "#f59e0b",
-  Refund: "#6b7280",
+const REV_CENTER_COLORS: Record<string, string> = {
+  "1": "#10b981",
+  "3": "#3b82f6",
+  "5": "#2563eb",
+  "6": "#1e40af",
+  "7777810": "#60a5fa",
+  "7777832": "#f97316",
+  "7777833": "#ec4899",
+  "7777834": "#14b8a6",
+  qu_web_take_out: "#93c5fd",
   Unknown: "#6b7280",
 };
 
@@ -674,7 +838,7 @@ async function fetchSalesChannels(
   storeIds?: number[],
 ): Promise<SalesChannelResponse[]> {
   const startDate = addDays(asOf, -29);
-  const rows = await queryChannelAgg(startDate, asOf, storeIds);
+  const rows = await queryRevCenterAgg(startDate, asOf, storeIds);
 
   const totalCents = rows.reduce((s, r) => s + num(r.net_sales_cents), 0);
   if (totalCents === 0) return [];
@@ -683,12 +847,13 @@ async function fetchSalesChannels(
   let colorIdx = 0;
 
   return rows.map((r) => {
-    const channel = normalizedText(r.order_type);
+    const revCenterId = normalizedText(r.rev_center_id);
     const color =
-      CHANNEL_COLORS[channel] ??
+      REV_CENTER_COLORS[revCenterId] ??
       fallbackColors[colorIdx++ % fallbackColors.length];
     return {
-      channel,
+      channel: revCenterId,
+      revCenterId,
       value: Math.round((num(r.net_sales_cents) / totalCents) * 1000) / 10,
       color,
     };
@@ -707,26 +872,27 @@ async function fetchSegments(
   const lyEnd = shiftWeeks(endDate, -52);
 
   const [curRows, lyRows] = await Promise.all([
-    queryChannelAgg(startDate, endDate, storeIds),
-    queryChannelAgg(lyStart, lyEnd, storeIds),
+    queryRevCenterAgg(startDate, endDate, storeIds),
+    queryRevCenterAgg(lyStart, lyEnd, storeIds),
   ]);
 
   const lyMap = new Map<string, number>();
   for (const r of lyRows) {
-    lyMap.set(normalizedText(r.order_type), num(r.net_sales_cents));
+    lyMap.set(normalizedText(r.rev_center_id), num(r.net_sales_cents));
   }
 
   return curRows.map((r) => {
-    const channel = normalizedText(r.order_type);
+    const revCenterId = normalizedText(r.rev_center_id);
     const salesCents = num(r.net_sales_cents);
     const checks = num(r.check_count);
     const sales = c2d(salesCents);
     const avgCheck = checks > 0 ? Math.round((sales / checks) * 100) / 100 : 0;
-    const lySalesCents = lyMap.get(channel) ?? 0;
+    const lySalesCents = lyMap.get(revCenterId) ?? 0;
     const compSales = pctChange(salesCents, lySalesCents);
 
     return {
-      segment: channel,
+      segment: revCenterId,
+      revCenterId,
       sales,
       traffic: checks,
       avgCheck,

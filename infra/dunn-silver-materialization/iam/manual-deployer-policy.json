@@ -1,0 +1,41 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadDunnMaterializerRole",
+      "Effect": "Allow",
+      "Action": "iam:GetRole",
+      "Resource": "arn:aws:iam::377790490017:role/gcp-dunn-silver-materializer-runtime"
+    },
+    {
+      "Sid": "PassDunnMaterializerRoleToLambda",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::377790490017:role/gcp-dunn-silver-materializer-runtime",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "lambda.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "CreateDunnMaterializerLambda",
+      "Effect": "Allow",
+      "Action": "lambda:CreateFunction",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ManageDunnMaterializerLambda",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:GetFunction",
+        "lambda:GetFunctionConfiguration",
+        "lambda:PutFunctionConcurrency",
+        "lambda:TagResource",
+        "lambda:UpdateFunctionCode",
+        "lambda:UpdateFunctionConfiguration"
+      ],
+      "Resource": "arn:aws:lambda:us-west-1:377790490017:function:gcp-dunn-silver-materializer"
+    }
+  ]
+}

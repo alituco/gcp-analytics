@@ -19,12 +19,15 @@ import TimeHorizonGrid from "./TimeHorizonGrid";
 import SegmentTable from "./SegmentTable";
 import DaypartSalesCard from "./DaypartSalesCard";
 import Leaderboard from "./Leaderboard";
-import QuartileTable from "./QuartileTable";
 import {
   getRevCenterGroupId,
   getRevCenterColor,
   shouldDisplayRevCenter,
 } from "../revCenters";
+import {
+  DUNN_REV_CENTER_HIERARCHY,
+  RUSTY_REV_CENTER_HIERARCHY,
+} from "../data/revCenterHierarchy";
 
 import type {
   DailyDataPoint,
@@ -43,7 +46,6 @@ import {
   fetchDunnTimeHorizons,
   fetchDunnLeaderboard,
   fetchDunnSalesChannels,
-  fetchDunnQuartiles,
   fetchDunnSegments,
   fetchDunnDaypartSales,
 } from "../../../lib/api/dunn";
@@ -53,7 +55,6 @@ import {
   fetchRustyTimeHorizons,
   fetchRustyLeaderboard,
   fetchRustySalesChannels,
-  fetchRustyQuartiles,
   fetchRustySegments,
   fetchRustyDaypartSales,
 } from "../../../lib/api/rusty";
@@ -85,8 +86,8 @@ const SalesChannelChart = dynamic(() => import("./SalesChannelChart"), {
 
 const AS_OF_LOCK_TIMEZONE = "America/Los_Angeles";
 const AS_OF_UNLOCK_HOUR = 9;
-const DUNN_MIN_SELECTABLE_DATE_YMD = "2026-01-19";
-const DUNN_DISABLED_DATE_TOOLTIP = "normalization of data needed.";
+const DUNN_MIN_SELECTABLE_DATE_YMD = "2025-01-01";
+const DUNN_DISABLED_DATE_TOOLTIP = "Dunn Brothers data begins January 1, 2025.";
 
 /** Convert a Date to UTC YYYY-MM-DD */
 function toYMDUtc(d: Date): string {
@@ -287,12 +288,6 @@ export default function DailySalesDashboard() {
   const [salesChannelsError, setSalesChannelsError] = useState<string | null>(
     null,
   );
-
-  const [liveQuartiles, setLiveQuartiles] = useState<
-    { quartile: string; auv: number; delta: number; isHighlighted?: boolean }[]
-  >([]);
-  const [loadingQuartiles, setLoadingQuartiles] = useState(false);
-  const [quartilesError, setQuartilesError] = useState<string | null>(null);
 
   const [liveSegments, setLiveSegments] = useState<SegmentRow[]>([]);
   const [loadingSegments, setLoadingSegments] = useState(false);
@@ -725,10 +720,7 @@ export default function DailySalesDashboard() {
         if (!cancelled) {
           setLiveSalesChannels(
             isDunn
-              ? resp.salesChannels.map((d) => ({
-                  ...d,
-                  color: getRevCenterColor(d.revCenterId),
-                }))
+              ? resp.salesChannels
               : aggregateRustySalesChannels(resp.salesChannels),
           );
         }
@@ -738,37 +730,6 @@ export default function DailySalesDashboard() {
           setSalesChannelsError(err.message ?? "Failed to load sales channels");
       } finally {
         if (!cancelled) setLoadingSalesChannels(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [asOf, selectedStoreIds, loadingStores, isDunn]);
-
-  // ── Fetch quartiles from backend ────────────────────────────────────────
-  useEffect(() => {
-    if (loadingStores) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        setLoadingQuartiles(true);
-        setQuartilesError(null);
-        const resp = isDunn
-          ? await fetchDunnQuartiles({
-              asOf,
-              storeIds: selectedStoreIds,
-            })
-          : await fetchRustyQuartiles({
-              asOf,
-              storeIds: selectedStoreIds,
-            });
-        if (!cancelled) setLiveQuartiles(resp.quartiles);
-      } catch (err: any) {
-        console.error("[Quartiles fetch]", err);
-        if (!cancelled)
-          setQuartilesError(err.message ?? "Failed to load quartiles");
-      } finally {
-        if (!cancelled) setLoadingQuartiles(false);
       }
     })();
     return () => {
@@ -1134,7 +1095,13 @@ export default function DailySalesDashboard() {
               ) : (
                 <SegmentTable
                   data={liveSegments}
-                  title={isDunn ? "Segment Breakdown" : "Rev Center Breakdown"}
+                  title="Rev Center Breakdown"
+                  showComparison={!isDunn}
+                  hierarchy={
+                    isDunn
+                      ? DUNN_REV_CENTER_HIERARCHY
+                      : RUSTY_REV_CENTER_HIERARCHY
+                  }
                 />
               )}
             </Col>
@@ -1171,7 +1138,7 @@ export default function DailySalesDashboard() {
             )}
           </div>
 
-          {/* Sales Channel Chart — live from backend */}
+          {/* Revenue-center chart — live from backend */}
           <div className="mb-4">
             {salesChannelsError ? (
               <Card className="custom-card">
@@ -1185,7 +1152,7 @@ export default function DailySalesDashboard() {
             ) : loadingSalesChannels ? (
               <Card className="custom-card">
                 <Card.Header>
-                  <Card.Title className="mb-0">Sales Channel</Card.Title>
+                  <Card.Title className="mb-0">Rev Center Sales Mix</Card.Title>
                 </Card.Header>
                 <Card.Body style={{ height: 280 }}>
                   <div className="daily-sales-skeleton daily-sales-skeleton--chart-sm" />
@@ -1194,39 +1161,14 @@ export default function DailySalesDashboard() {
             ) : (
               <SalesChannelChart
                 data={liveSalesChannels}
-                title={isDunn ? "Sales Channel" : "Rev Center Sales Mix"}
+                title="Rev Center Sales Mix"
                 hidePercentagesOnMobileUntilTap={!isDunn}
+                hierarchy={
+                  isDunn
+                    ? DUNN_REV_CENTER_HIERARCHY
+                    : RUSTY_REV_CENTER_HIERARCHY
+                }
               />
-            )}
-          </div>
-
-          {/* Quartile Table — live from backend */}
-          <div className="mb-4">
-            {quartilesError ? (
-              <Card className="custom-card">
-                <Card.Body>
-                  <div className="alert alert-danger mb-0" role="alert">
-                    <i className="ri-error-warning-line me-2"></i>
-                    Failed to load quartiles: {quartilesError}
-                  </div>
-                </Card.Body>
-              </Card>
-            ) : loadingQuartiles ? (
-              <Card className="custom-card">
-                <Card.Header>
-                  <Card.Title className="mb-1">AUV by Quartile</Card.Title>
-                  <div className="text-muted fs-12">
-                    Based on current quarter-to-date ending on the selected
-                    date.
-                  </div>
-                </Card.Header>
-                <Card.Body style={{ height: 120 }}>
-                  <div className="daily-sales-skeleton daily-sales-skeleton--table-row mb-2" />
-                  <div className="daily-sales-skeleton daily-sales-skeleton--table-row" />
-                </Card.Body>
-              </Card>
-            ) : (
-              <QuartileTable data={liveQuartiles} />
             )}
           </div>
         </Col>

@@ -174,7 +174,10 @@ export async function buildRequestAuthContext(
   if (ADMIN_ROLES.has(role) && accessibleBrands.length > 0) {
     capabilitySet.add("store_profiles.edit");
   }
-  if (DUNN_LTO_EXPORT_EMAILS.has(user.email.trim().toLowerCase())) {
+  if (
+    ADMIN_ROLES.has(role) ||
+    DUNN_LTO_EXPORT_EMAILS.has(user.email.trim().toLowerCase())
+  ) {
     capabilitySet.add("dunn.lto.export");
   }
 

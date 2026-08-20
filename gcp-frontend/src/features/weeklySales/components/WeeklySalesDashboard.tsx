@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Col,
+  Form,
   Placeholder,
   Row,
 } from "react-bootstrap";
@@ -16,13 +17,13 @@ import StoreTable from "./StoreTable";
 
 import { getStoreGroups, calculateKPIs } from "../data/placeholderData";
 import {
-  fetchDunnWeeklySummary,
-  fetchDunnWeeklyStores,
   fetchWeeklyChannelMix,
-  type DunnWeeklyStore,
-  type DunnWeeklyPoint,
+  fetchWeeklyStores,
+  fetchWeeklySummary,
+  type WeeklyStore,
+  type WeeklyPoint,
   type WeeklyChannelDatum,
-} from "../../../lib/api/dunn";
+} from "../api/weeklySalesApi";
 import {
   getRevCenterColor,
   formatRevCenterLabel,
@@ -34,6 +35,16 @@ import {
   fetchCateringFees,
   type BackendFeeRow,
 } from "../../cateringDashboard/api/cateringApi";
+import {
+  analyticsBrandLabel,
+  fetchAccessibleAnalyticsBrands,
+  isAnalyticsBrand,
+  type AnalyticsBrand,
+} from "@/src/lib/api/analyticsBrands";
+import {
+  getSelectedBrand,
+  setSelectedBrand,
+} from "@/src/lib/auth/brandSelection";
 
 // Dynamic imports for chart components to avoid SSR issues
 const SalesCashFlowChart = dynamic(() => import("./SalesCashFlowChart"), {
@@ -123,6 +134,12 @@ const initialFilters: FilterState = {
 const WEEK_OPTIONS = [4, 8, 12] as const;
 type WeekOption = (typeof WEEK_OPTIONS)[number];
 const DEFAULT_WEEKS: WeekOption = 12;
+const DUNN_CHANNEL_COLORS: Record<string, string> = {
+  QuickSale: "#f59e0b",
+  plum: "#14b8a6",
+  Kiosk: "#8b5cf6",
+  Refund: "#6b7280",
+};
 
 function SummaryTileSkeleton() {
   return (
@@ -158,7 +175,7 @@ function PanelSkeleton({ height }: { height: number }) {
   );
 }
 
-function mapWeeklyPoint(w: DunnWeeklyPoint): WeeklyDataPoint {
+function mapWeeklyPoint(w: WeeklyPoint): WeeklyDataPoint {
   return {
     week: w.week,
     weekLabel: w.weekLabel,
@@ -213,6 +230,10 @@ function applyLastYearSalesQuartiles(stores: Store[]): Store[] {
 }
 
 export default function WeeklySalesDashboard() {
+  const [brands, setBrands] = useState<AnalyticsBrand[]>([]);
+  const [selectedBrandKey, setSelectedBrandKey] =
+    useState<AnalyticsBrand | null>(null);
+  const [brandError, setBrandError] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>(initialFilters);
   const [weeks, setWeeks] = useState<WeekOption>(DEFAULT_WEEKS);
 
@@ -226,18 +247,65 @@ export default function WeeklySalesDashboard() {
   const [weeklyAsOf, setWeeklyAsOf] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [loadingScopedVisuals, setLoadingScopedVisuals] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    fetchAccessibleAnalyticsBrands()
+      .then((accessible) => {
+        if (cancelled) return;
+        setBrands(accessible);
+        const requested = new URLSearchParams(window.location.search).get(
+          "brand",
+        );
+        const saved = getSelectedBrand();
+        const initial =
+          isAnalyticsBrand(requested) && accessible.includes(requested)
+            ? requested
+            : accessible.includes(saved as AnalyticsBrand)
+              ? (saved as AnalyticsBrand)
+              : accessible.includes("rusty_taco")
+                ? "rusty_taco"
+                : (accessible[0] ?? null);
+        setSelectedBrandKey(initial);
+        if (!initial) {
+          setBrandError("No supported analytics brand is available.");
+          setLoading(false);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setBrandError(
+            error instanceof Error ? error.message : "Failed to load brands",
+          );
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedBrandKey) return;
+    let cancelled = false;
     (async () => {
       try {
         setLoading(true);
+        setLoadError(null);
+        setFilters(initialFilters);
+        setLiveStores([]);
+        setLiveChartData([]);
+        setChannelMixData([]);
+        setCateringFees([]);
         const [storesResp, summaryResp] = await Promise.all([
-          fetchDunnWeeklyStores(),
-          fetchDunnWeeklySummary(DEFAULT_WEEKS),
+          fetchWeeklyStores(selectedBrandKey),
+          fetchWeeklySummary(selectedBrandKey, DEFAULT_WEEKS),
         ]);
+        if (cancelled) return;
 
         // Map backend stores to frontend Store type
-        const mapped: Store[] = storesResp.stores.map((s: DunnWeeklyStore) => {
+        const mapped: Store[] = storesResp.stores.map((s: WeeklyStore) => {
           const region = normalizeStoreState(
             s.storeName,
             s.region || "Unknown",
@@ -273,11 +341,19 @@ export default function WeeklySalesDashboard() {
         setWeeklyAsOf(summaryResp.asOf ?? "");
       } catch (err) {
         console.error("[WeeklySales] Failed to load:", err);
+        if (!cancelled) {
+          setLoadError(
+            err instanceof Error ? err.message : "Failed to load weekly sales",
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedBrandKey]);
 
   // Derive filter options dynamically from loaded stores
   const filterOptions = useMemo(() => {
@@ -418,7 +494,7 @@ export default function WeeklySalesDashboard() {
   );
 
   useEffect(() => {
-    if (loading || !weeklyAsOf) return;
+    if (loading || !weeklyAsOf || !selectedBrandKey) return;
 
     if (filteredStoreIds.length === 0) {
       setLiveChartData([]);
@@ -431,8 +507,13 @@ export default function WeeklySalesDashboard() {
     setLoadingScopedVisuals(true);
 
     Promise.all([
-      fetchDunnWeeklySummary(weeks, weeklyAsOf, filteredStoreIds),
-      fetchWeeklyChannelMix(weeks, weeklyAsOf, filteredStoreIds),
+      fetchWeeklySummary(selectedBrandKey, weeks, weeklyAsOf, filteredStoreIds),
+      fetchWeeklyChannelMix(
+        selectedBrandKey,
+        weeks,
+        weeklyAsOf,
+        filteredStoreIds,
+      ),
     ])
       .then(([summaryResp, channelResp]) => {
         if (cancelled) return;
@@ -452,7 +533,7 @@ export default function WeeklySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [filteredStoreIds, loading, weeklyAsOf, weeks]);
+  }, [filteredStoreIds, loading, selectedBrandKey, weeklyAsOf, weeks]);
 
   // Use live chart data from the summary endpoint scoped to the current filters
   const chartData = liveChartData;
@@ -461,19 +542,28 @@ export default function WeeklySalesDashboard() {
   const channelSlices = useMemo((): SalesChannelDatum[] => {
     if (!channelMixData.length) return [];
     return channelMixData.map((c) => ({
-      channel: formatRevCenterLabel(c.revCenterId),
+      channel:
+        selectedBrandKey === "dunn_brothers"
+          ? (c.channel ?? c.revCenterId)
+          : formatRevCenterLabel(c.revCenterId),
       value: c.pct,
-      color: getRevCenterColor(c.revCenterId),
+      color:
+        selectedBrandKey === "dunn_brothers"
+          ? (DUNN_CHANNEL_COLORS[c.channel ?? c.revCenterId] ?? "#6b7280")
+          : getRevCenterColor(c.revCenterId),
       revCenterId: c.revCenterId,
     }));
-  }, [channelMixData]);
+  }, [channelMixData, selectedBrandKey]);
 
   const feeScopeLabel =
     filteredStoreIds.length === 1 ? "this store" : "selected stores";
 
   // Keep fee composition scoped to the current weekly filters
   useEffect(() => {
-    if (!weeklyAsOf) return;
+    if (!weeklyAsOf || selectedBrandKey !== "rusty_taco") {
+      setCateringFees([]);
+      return;
+    }
     if (filteredStoreIds.length === 0) {
       setCateringFees([]);
       return;
@@ -485,7 +575,7 @@ export default function WeeklySalesDashboard() {
         console.error("[WeeklySales] catering fees:", err);
         setCateringFees([]);
       });
-  }, [filteredStoreIds, weeklyAsOf]);
+  }, [filteredStoreIds, selectedBrandKey, weeklyAsOf]);
 
   // Format currency for display
   const formatCurrency = (value: number) => {
@@ -520,7 +610,31 @@ export default function WeeklySalesDashboard() {
             )}
           </p>
         </div>
+        {brands.length > 1 ? (
+          <Form.Select
+            aria-label="Brand"
+            value={selectedBrandKey ?? ""}
+            onChange={(event) => {
+              const next = event.target.value as AnalyticsBrand;
+              setSelectedBrandKey(next);
+              setSelectedBrand(next);
+            }}
+            style={{ width: 200 }}
+          >
+            {brands.map((brand) => (
+              <option key={brand} value={brand}>
+                {analyticsBrandLabel(brand)}
+              </option>
+            ))}
+          </Form.Select>
+        ) : null}
       </div>
+
+      {brandError || loadError ? (
+        <div className="alert alert-danger py-2" role="alert">
+          {brandError ?? loadError}
+        </div>
+      ) : null}
 
       {/* Filter Bar - Above tiles */}
       <Card className="custom-card mb-4">
@@ -648,16 +762,18 @@ export default function WeeklySalesDashboard() {
       )}
 
       {/* EzCater Fee Composition */}
-      {!loading && cateringFees.length > 0 && (
-        <Row className="mb-4">
-          <Col xs={12}>
-            <CateringFeeBreakdown
-              fees={cateringFees}
-              scopeLabel={feeScopeLabel}
-            />
-          </Col>
-        </Row>
-      )}
+      {!loading &&
+        selectedBrandKey === "rusty_taco" &&
+        cateringFees.length > 0 && (
+          <Row className="mb-4">
+            <Col xs={12}>
+              <CateringFeeBreakdown
+                fees={cateringFees}
+                scopeLabel={feeScopeLabel}
+              />
+            </Col>
+          </Row>
+        )}
 
       {/* Store Table */}
       <Row>
@@ -665,7 +781,10 @@ export default function WeeklySalesDashboard() {
           {loading ? (
             <PanelSkeleton height={380} />
           ) : (
-            <StoreTable storeGroups={storeGroups} />
+            <StoreTable
+              storeGroups={storeGroups}
+              brandKey={selectedBrandKey ?? "rusty_taco"}
+            />
           )}
         </Col>
       </Row>

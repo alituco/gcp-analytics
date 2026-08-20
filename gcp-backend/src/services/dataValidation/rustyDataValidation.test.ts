@@ -38,6 +38,7 @@ test("returns the five newest business days with adjusted daily metrics", () => 
   ];
   const neonRows = dates.map((businessDate, index) => ({
     storeId: "0001",
+    storeName: "Test Store",
     businessDate,
     transactions: 10 + index,
     salesCents: 10_000 + index,
@@ -69,4 +70,88 @@ test("returns the five newest business days with adjusted daily metrics", () => 
   assert.equal(report.days[0].items.adjustedSalesCents, 10_005);
   assert.equal(report.days[0].items.differenceCents, 0);
   assert.equal(report.days[0].reference.transactions, 15);
+  assert.equal(report.days[0].stores[0].storeName, "Test Store");
+  assert.equal(report.days[0].stores[0].checks.rowDifference, 0);
+});
+
+test("returns store-level shortfalls for recent daily differences", () => {
+  const report = buildResponse(
+    [
+      {
+        storeId: "0001",
+        businessDate: "2026-08-03",
+        checkCount: 8,
+        checkSalesCents: 8_500,
+        itemRows: 16,
+        itemCheckCount: 8,
+        itemSalesCents: 8_500,
+        reconciledItemSalesCents: 8_500,
+        excludedGiftCardCents: 500,
+        excludedDispatchTipCents: 0,
+        materializedAt: "2026-08-04 13:00:00.000",
+      },
+    ],
+    [
+      {
+        storeId: "0001",
+        storeName: "Covered Store",
+        businessDate: "2026-08-03",
+        transactions: 10,
+        salesCents: 10_000,
+        source: "plum_pos",
+      },
+      {
+        storeId: "0002",
+        storeName: "Missing Store",
+        businessDate: "2026-08-03",
+        transactions: 4,
+        salesCents: 4_000,
+        source: "plum_pos",
+      },
+    ],
+    "2026-08-03",
+  );
+
+  assert.deepEqual(report.days[0].stores, [
+    {
+      storeId: "0001",
+      storeName: "Covered Store",
+      referenceSalesCents: 10_000,
+      referenceTransactions: 10,
+      checks: {
+        adjustedSalesCents: 8_000,
+        differenceCents: -2_000,
+        historicalRows: 8,
+        rowDifference: -2,
+        covered: true,
+      },
+      items: {
+        adjustedSalesCents: 8_000,
+        differenceCents: -2_000,
+        historicalRows: 8,
+        rowDifference: -2,
+        covered: true,
+      },
+    },
+    {
+      storeId: "0002",
+      storeName: "Missing Store",
+      referenceSalesCents: 4_000,
+      referenceTransactions: 4,
+      checks: {
+        adjustedSalesCents: 0,
+        differenceCents: -4_000,
+        historicalRows: 0,
+        rowDifference: -4,
+        covered: false,
+      },
+      items: {
+        adjustedSalesCents: 0,
+        differenceCents: -4_000,
+        historicalRows: 0,
+        rowDifference: -4,
+        covered: false,
+      },
+    },
+  ]);
 });
