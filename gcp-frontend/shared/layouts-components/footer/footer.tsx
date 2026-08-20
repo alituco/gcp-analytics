@@ -8,7 +8,7 @@ const Footer = () => {
         <div className="container">
           <span className="text-muted">
             {" "}
-            GCP Dunn Brothers Demo @ <span id="year"> 2025 </span>
+            Dashboard360 @ <span id="year"> 2026 </span>
           </span>
         </div>
       </footer>
