@@ -28,6 +28,11 @@ import {
   getRevCenterColor,
   formatRevCenterLabel,
 } from "../../dailySales/revCenters";
+import {
+  DUNN_REV_CENTER_HIERARCHY,
+  getHierarchyLabel,
+  getHierarchyLeafColor,
+} from "../../dailySales/data/revCenterHierarchy";
 import type { SalesChannelDatum } from "../../dailySales/types";
 import type { Store, FilterState, WeeklyDataPoint } from "../types";
 import { normalizeStoreState } from "../stateNames";
@@ -134,12 +139,6 @@ const initialFilters: FilterState = {
 const WEEK_OPTIONS = [4, 8, 12] as const;
 type WeekOption = (typeof WEEK_OPTIONS)[number];
 const DEFAULT_WEEKS: WeekOption = 12;
-const DUNN_CHANNEL_COLORS: Record<string, string> = {
-  QuickSale: "#f59e0b",
-  plum: "#14b8a6",
-  Kiosk: "#8b5cf6",
-  Refund: "#6b7280",
-};
 
 function SummaryTileSkeleton() {
   return (
@@ -544,12 +543,12 @@ export default function WeeklySalesDashboard() {
     return channelMixData.map((c) => ({
       channel:
         selectedBrandKey === "dunn_brothers"
-          ? (c.channel ?? c.revCenterId)
+          ? getHierarchyLabel(DUNN_REV_CENTER_HIERARCHY, c.revCenterId)
           : formatRevCenterLabel(c.revCenterId),
       value: c.pct,
       color:
         selectedBrandKey === "dunn_brothers"
-          ? (DUNN_CHANNEL_COLORS[c.channel ?? c.revCenterId] ?? "#6b7280")
+          ? getHierarchyLeafColor(DUNN_REV_CENTER_HIERARCHY, c.revCenterId)
           : getRevCenterColor(c.revCenterId),
       revCenterId: c.revCenterId,
     }));
@@ -747,6 +746,11 @@ export default function WeeklySalesDashboard() {
               data={channelSlices}
               title="Channel Mix"
               loading={loadingScopedVisuals}
+              hierarchy={
+                selectedBrandKey === "dunn_brothers"
+                  ? DUNN_REV_CENTER_HIERARCHY
+                  : undefined
+              }
             />
           )}
         </Col>

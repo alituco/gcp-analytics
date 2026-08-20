@@ -126,6 +126,12 @@ export const DUNN_REV_CENTER_HIERARCHY: RevCenterHierarchyConfig = {
       color: "#1e40af",
       childIds: ["6"],
     },
+    {
+      id: "no-data",
+      label: "No Data",
+      color: "#6b7280",
+      childIds: ["Unknown", "2", "4", "7", "11"],
+    },
   ],
   labels: {
     "1": "Dine-In",
@@ -138,6 +144,10 @@ export const DUNN_REV_CENTER_HIERARCHY: RevCenterHierarchyConfig = {
     "7777834": "Grubhub",
     qu_web_take_out: "Web / Take Out",
     Unknown: "No Revenue Center Data",
+    "2": "No Data (Rev Center 2)",
+    "4": "No Data (Rev Center 4)",
+    "7": "No Data (Rev Center 7)",
+    "11": "No Data (Rev Center 11)",
   },
   leafColors: {
     "1": "#10b981",
@@ -150,6 +160,10 @@ export const DUNN_REV_CENTER_HIERARCHY: RevCenterHierarchyConfig = {
     "7777834": "#14b8a6",
     qu_web_take_out: "#93c5fd",
     Unknown: "#6b7280",
+    "2": "#6b7280",
+    "4": "#6b7280",
+    "7": "#6b7280",
+    "11": "#6b7280",
   },
   tooltips: {
     qu_web_take_out: "Limited data was available on QU. Can't specify more.",

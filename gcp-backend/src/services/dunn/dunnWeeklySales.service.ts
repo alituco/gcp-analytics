@@ -550,6 +550,96 @@ export async function getDunnWeeklyStores(input: {
   };
 }
 
+function weeklyChannelMixSql(): string {
+  return `
+    WITH channel_rows AS (
+      SELECT
+        channel.business_date,
+        channel.store_id,
+        COALESCE(NULLIF(channel.rev_center_id, ''), 'Unknown') AS rev_center_id,
+        channel.net_sales_cents,
+        channel.check_count
+      FROM serving.fact_store_day_channel channel
+      JOIN public.stores s
+        ON s.id = channel.store_id
+       AND s.brand_key = channel.brand_key
+      WHERE channel.brand_key = $1
+        AND channel.business_date BETWEEN $2::date AND $3::date
+        AND (
+          $4::int[] IS NULL
+          OR (
+            s.store_key ~ '^[0-9]+$'
+            AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+          )
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM serving.dunn_qu_store_hour_rev_center_v1 qu
+          WHERE qu.brand_key = channel.brand_key
+            AND qu.business_date = channel.business_date
+            AND qu.store_id = channel.store_id
+        )
+
+      UNION ALL
+
+      SELECT
+        qu.business_date,
+        qu.store_id,
+        CASE
+          WHEN NULLIF(qu.rev_center_id, '') IS NOT NULL THEN qu.rev_center_id
+          WHEN lower(trim(qu.source_order_channel)) = 'web'
+            AND lower(regexp_replace(trim(qu.source_order_type), '[^a-zA-Z]+', '', 'g')) = 'takeout'
+            THEN 'qu_web_take_out'
+          ELSE 'Unknown'
+        END AS rev_center_id,
+        qu.net_sales_cents,
+        qu.check_count
+      FROM serving.dunn_qu_store_hour_rev_center_v1 qu
+      JOIN public.stores s
+        ON s.id = qu.store_id
+       AND s.brand_key = qu.brand_key
+      WHERE qu.brand_key = $1
+        AND qu.business_date BETWEEN $2::date AND $3::date
+        AND (
+          $4::int[] IS NULL
+          OR (
+            s.store_key ~ '^[0-9]+$'
+            AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+          )
+        )
+    )
+    SELECT
+      rev_center_id,
+      COALESCE(sum(net_sales_cents), 0)::bigint AS net_sales_cents,
+      COALESCE(sum(check_count), 0)::bigint AS check_count
+    FROM channel_rows
+    GROUP BY rev_center_id
+    ORDER BY net_sales_cents DESC
+  `;
+}
+
+function mapWeeklyChannelRows(
+  rows: Array<Record<string, unknown>>,
+): DunnWeeklyChannelDatum[] {
+  const totalCents = rows.reduce(
+    (total, row) => total + num(row.net_sales_cents),
+    0,
+  );
+  if (totalCents === 0) return [];
+
+  return rows.map((row) => {
+    const revCenterId = String(row.rev_center_id ?? "Unknown");
+    const netSalesCents = num(row.net_sales_cents);
+    return {
+      revCenterId,
+      channel: revCenterId,
+      netSales: c2d(netSalesCents),
+      checkCount: num(row.check_count),
+      pct: Math.round((netSalesCents / totalCents) * 1000) / 10,
+    };
+  });
+}
+
 export async function getDunnWeeklyChannelMix(input: {
   weeks?: number;
   asOf?: string;
@@ -562,47 +652,20 @@ export async function getDunnWeeklyChannelMix(input: {
     return { brand: BRAND_KEY, asOf, weeks, start, channels: [] };
   }
 
-  const { rows } = await pool.query(
-    `
-      SELECT
-        COALESCE(NULLIF(channel.order_type, ''), 'Unknown') AS channel,
-        COALESCE(sum(channel.net_sales_cents), 0)::bigint AS net_sales_cents,
-        COALESCE(sum(channel.check_count), 0)::bigint AS check_count
-      FROM serving.fact_store_day_channel channel
-      JOIN public.stores s
-        ON s.id = channel.store_id
-       AND s.brand_key = channel.brand_key
-      WHERE channel.brand_key = $1
-        AND channel.business_date BETWEEN $2::date AND $3::date
-        AND (
-          $4::int[] IS NULL
-          OR COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
-        )
-      GROUP BY COALESCE(NULLIF(channel.order_type, ''), 'Unknown')
-      ORDER BY net_sales_cents DESC
-    `,
-    [BRAND_KEY, start, asOf, storeIdsParam(input.storeIds)],
-  );
-  const totalCents = rows.reduce(
-    (total, row) => total + num(row.net_sales_cents),
-    0,
-  );
-  const channels =
-    totalCents === 0
-      ? []
-      : rows.map((row) => {
-          const channel = String(row.channel ?? "Unknown");
-          const netSalesCents = num(row.net_sales_cents);
-          return {
-            revCenterId: channel,
-            channel,
-            netSales: c2d(netSalesCents),
-            checkCount: num(row.check_count),
-            pct: Math.round((netSalesCents / totalCents) * 1000) / 10,
-          };
-        });
+  const { rows } = await pool.query(weeklyChannelMixSql(), [
+    BRAND_KEY,
+    start,
+    asOf,
+    storeIdsParam(input.storeIds),
+  ]);
+  const channels = mapWeeklyChannelRows(rows as Array<Record<string, unknown>>);
   return { brand: BRAND_KEY, asOf, weeks, start, channels };
 }
+
+export const dunnWeeklySalesTestUtils = {
+  mapWeeklyChannelRows,
+  weeklyChannelMixSql,
+};
 
 export async function getDunnStoreWeeklyHistory(input: {
   storeId: number;

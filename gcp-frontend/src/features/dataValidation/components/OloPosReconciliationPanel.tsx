@@ -450,7 +450,6 @@ export default function OloPosReconciliationPanel() {
                                       <th className="text-end">Olo</th>
                                       <th className="text-end">POS</th>
                                       <th className="text-end">Exact</th>
-                                      <th className="text-end">Inferred</th>
                                       <th className="text-end">Olo only</th>
                                       <th className="text-end">POS only</th>
                                       <th className="text-end">Delta</th>
@@ -482,11 +481,6 @@ export default function OloPosReconciliationPanel() {
                                           <td className="text-end">
                                             {formatInteger(
                                               channel.exactMatches,
-                                            )}
-                                          </td>
-                                          <td className="text-end">
-                                            {formatInteger(
-                                              channel.inferredMatches,
                                             )}
                                           </td>
                                           <td className="text-end">

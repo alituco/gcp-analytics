@@ -606,15 +606,6 @@ export default function DunnDataValidationDashboard() {
                     3,
                   )} accuracy`}
                 />
-                <SummaryCard
-                  label="Store-day Coverage"
-                  value={formatPercent(report.summary.coveragePct, 1)}
-                  meta={`${formatInteger(
-                    report.summary.missingCanonicalStoreDays,
-                  )} missing; ${formatInteger(
-                    report.summary.reviewStoreDays,
-                  )} review`}
-                />
               </div>
 
               <Card className="custom-card mb-0">
