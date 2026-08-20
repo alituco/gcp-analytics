@@ -198,7 +198,11 @@ export default function OloPosReconciliationPanel() {
                   void load(false, next ? 35 : 7);
                 }}
               >
-                <i className="ri-calendar-line me-1" aria-hidden="true" />
+                {loading ? (
+                  <Spinner animation="border" size="sm" className="me-1" />
+                ) : (
+                  <i className="ri-calendar-line me-1" aria-hidden="true" />
+                )}
                 {showOverview ? "Latest 7" : "35-day overview"}
               </Button>
               {showOverview ? (
@@ -240,8 +244,24 @@ export default function OloPosReconciliationPanel() {
             </div>
           </div>
 
+          {loading ? (
+            <div
+              className={styles.loadingNotice}
+              role="status"
+              aria-live="polite"
+            >
+              <Spinner animation="border" size="sm" />
+              <span>
+                Loading {showOverview ? "35-day overview" : "latest 7 days"}
+                ...
+              </span>
+            </div>
+          ) : null}
+
           <Collapse in={showRules}>
-            <div className={styles.sourceStrip}>
+            <div
+              className={`${styles.sourceStrip} ${loading ? styles.loadingData : ""}`}
+            >
               <div>
                 Olo source
                 <strong>{report.definitions.oloSource}</strong>
@@ -261,7 +281,9 @@ export default function OloPosReconciliationPanel() {
             </div>
           </Collapse>
 
-          <div className={styles.statusBand}>
+          <div
+            className={`${styles.statusBand} ${loading ? styles.loadingData : ""}`}
+          >
             <div className={styles.statusLead}>
               <Badge bg={statusVariant(report.status)}>
                 {statusLabel(report.status)}
@@ -273,7 +295,9 @@ export default function OloPosReconciliationPanel() {
             </span>
           </div>
 
-          <div className={styles.summaryGrid}>
+          <div
+            className={`${styles.summaryGrid} ${loading ? styles.loadingData : ""}`}
+          >
             <SummaryItem
               label="Match Coverage"
               value={formatPercent(report.summary.matchRatePct)}
@@ -296,7 +320,10 @@ export default function OloPosReconciliationPanel() {
             />
           </div>
 
-          <Card className="custom-card mb-0">
+          <Card
+            className={`custom-card mb-0 ${loading ? styles.loadingData : ""}`}
+            aria-busy={loading}
+          >
             <Card.Header className="d-flex align-items-center justify-content-between gap-2 flex-wrap">
               <div>
                 <Card.Title className="mb-1">
@@ -315,7 +342,10 @@ export default function OloPosReconciliationPanel() {
             </Card.Header>
             <Card.Body className="p-0">
               <div className={styles.tableWrap}>
-                <Table hover className={`mb-0 ${styles.reconciliationTable}`}>
+                <Table
+                  hover
+                  className={`mb-0 ${styles.reconciliationTable} ${styles.centerMiddleColumns}`}
+                >
                   <thead>
                     <tr>
                       <th>Business Date</th>
@@ -412,7 +442,7 @@ export default function OloPosReconciliationPanel() {
                                 <Table
                                   responsive
                                   size="sm"
-                                  className={`mb-0 ${styles.channelTable}`}
+                                  className={`mb-0 ${styles.channelTable} ${styles.centerMiddleColumns}`}
                                 >
                                   <thead>
                                     <tr>

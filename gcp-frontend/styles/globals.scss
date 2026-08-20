@@ -4020,3 +4020,22 @@ html[data-theme-variant="robinhood"] .page {
   --bs-tooltip-bg: #111827;
   --bs-tooltip-color: #f9fafb;
 }
+
+/* Daily Sales: QU revenue-center context must remain readable in every theme */
+.daily-sales-rev-center-tooltip {
+  --bs-tooltip-bg: #0f172a;
+  --bs-tooltip-color: #f8fafc;
+  --bs-tooltip-opacity: 1;
+}
+
+.daily-sales-rev-center-tooltip .tooltip-inner {
+  background-color: #0f172a;
+  border: 1px solid #334155;
+  color: #f8fafc;
+  font-weight: 500;
+}
+
+[data-theme-mode="light"] .daily-sales-rev-center-tooltip {
+  --bs-tooltip-bg: #111827;
+  --bs-tooltip-color: #f9fafb;
+}

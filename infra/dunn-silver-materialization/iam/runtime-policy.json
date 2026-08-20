@@ -1,0 +1,111 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RunAthenaQueries",
+      "Effect": "Allow",
+      "Action": [
+        "athena:GetQueryExecution",
+        "athena:GetQueryResults",
+        "athena:StartQueryExecution",
+        "athena:StopQueryExecution"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadSourceGlueCatalog",
+      "Effect": "Allow",
+      "Action": [
+        "glue:BatchGetPartition",
+        "glue:GetDatabase",
+        "glue:GetDatabases",
+        "glue:GetPartition",
+        "glue:GetPartitions",
+        "glue:GetTable",
+        "glue:GetTables",
+        "glue:GetTableVersion",
+        "glue:GetTableVersions"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-west-1:377790490017:catalog",
+        "arn:aws:glue:us-west-1:377790490017:database/gcp_raw",
+        "arn:aws:glue:us-west-1:377790490017:database/gcp_bronze",
+        "arn:aws:glue:us-west-1:377790490017:database/gcp_silver",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_raw/*",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_bronze/*",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/*"
+      ]
+    },
+    {
+      "Sid": "CommitTargetGlueTables",
+      "Effect": "Allow",
+      "Action": [
+        "glue:CreateTable",
+        "glue:UpdateTable"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-west-1:377790490017:catalog",
+        "arn:aws:glue:us-west-1:377790490017:database/gcp_silver",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/dunn_check_source_day_quality_v1",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/dunn_checks_canonical_v1",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/dunn_checks_quarantine_v1",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_silver/dunn_check_validation_store_day_v1"
+      ]
+    },
+    {
+      "Sid": "ReadLakeBuckets",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetBucketLocation",
+        "s3:ListBucket"
+      ],
+      "Resource": "arn:aws:s3:::gcp-lake-dev",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "raw/*",
+            "bronze/*",
+            "silver/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ManageMaterializedMultipartUploads",
+      "Effect": "Allow",
+      "Action": "s3:ListBucketMultipartUploads",
+      "Resource": "arn:aws:s3:::gcp-lake-dev"
+    },
+    {
+      "Sid": "ReadLakeSourceObjects",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": [
+        "arn:aws:s3:::gcp-lake-dev/raw/*",
+        "arn:aws:s3:::gcp-lake-dev/bronze/*",
+        "arn:aws:s3:::gcp-lake-dev/silver/*"
+      ]
+    },
+    {
+      "Sid": "WriteDunnSilver",
+      "Effect": "Allow",
+      "Action": [
+        "s3:AbortMultipartUpload",
+        "s3:DeleteObject",
+        "s3:GetObject",
+        "s3:ListMultipartUploadParts",
+        "s3:PutObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::gcp-lake-dev/silver/dunn_brothers/materialized/*",
+        "arn:aws:s3:::gcp-lake-dev/silver/dunn_brothers/audit/*"
+      ]
+    },
+    {
+      "Sid": "LakeFormationAccess",
+      "Effect": "Allow",
+      "Action": "lakeformation:GetDataAccess",
+      "Resource": "*"
+    }
+  ]
+}

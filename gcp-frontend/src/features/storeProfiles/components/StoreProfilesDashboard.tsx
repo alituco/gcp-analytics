@@ -9,6 +9,7 @@ import {
   InputGroup,
   Row,
   Spinner,
+  Table,
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
@@ -39,6 +40,27 @@ function tagColor(tag: string): string {
   for (let i = 0; i < tag.length; i++)
     hash = tag.charCodeAt(i) + ((hash << 5) - hash);
   return TAG_COLORS[Math.abs(hash) % TAG_COLORS.length];
+}
+
+const RATE_PERCENT_FORMATTER = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+function formatRatePercent(rateBps: number): string {
+  return `${RATE_PERCENT_FORMATTER.format(rateBps / 100)}%`;
+}
+
+function formatRateDate(value: string | null): string {
+  if (!value) return "Open-ended";
+  const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month || !day) return value;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
 }
 
 export default function StoreProfilesDashboard() {
@@ -74,6 +96,13 @@ export default function StoreProfilesDashboard() {
     onSave,
     onReset,
   } = useStoreProfiles();
+
+  const ratePeriods = [...(selectedProfile?.ratePeriods ?? [])].sort((a, b) => {
+    if (a.status !== b.status) return a.status === "current" ? -1 : 1;
+    const dateOrder = a.effectiveStartDate.localeCompare(b.effectiveStartDate);
+    if (dateOrder !== 0) return dateOrder;
+    return a.kind === b.kind ? 0 : a.kind === "royalty" ? -1 : 1;
+  });
 
   return (
     <Fragment>
@@ -475,6 +504,88 @@ export default function StoreProfilesDashboard() {
                           </Form.Text>
                         </Col>
 
+                        <Col md={12}>
+                          <section className="rate-schedule-section">
+                            <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                              <div>
+                                <div className="fw-semibold">
+                                  Saved Rate Schedule
+                                </div>
+                                <div className="text-muted fs-12">
+                                  Current rates and future changes already on
+                                  file.
+                                </div>
+                              </div>
+                              <Badge bg="light" text="dark" className="border">
+                                {ratePeriods.length}{" "}
+                                {ratePeriods.length === 1 ? "rate" : "rates"}
+                              </Badge>
+                            </div>
+
+                            {ratePeriods.length === 0 ? (
+                              <div className="rate-schedule-empty text-muted">
+                                No current or scheduled rates are saved for this
+                                store.
+                              </div>
+                            ) : (
+                              <Table
+                                responsive
+                                size="sm"
+                                className="rate-schedule-table align-middle mb-0"
+                              >
+                                <thead>
+                                  <tr>
+                                    <th>Rate Type</th>
+                                    <th>Rate</th>
+                                    <th>Effective</th>
+                                    <th>Ends</th>
+                                    <th className="text-end">Status</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {ratePeriods.map((period) => (
+                                    <tr
+                                      key={`${period.kind}-${period.effectiveStartDate}`}
+                                    >
+                                      <td className="fw-semibold">
+                                        {period.kind === "royalty"
+                                          ? "Royalty"
+                                          : "Ad Fund"}
+                                      </td>
+                                      <td>
+                                        {formatRatePercent(period.rateBps)}
+                                      </td>
+                                      <td>
+                                        {formatRateDate(
+                                          period.effectiveStartDate,
+                                        )}
+                                      </td>
+                                      <td>
+                                        {formatRateDate(
+                                          period.effectiveEndDate,
+                                        )}
+                                      </td>
+                                      <td className="text-end">
+                                        <Badge
+                                          bg={
+                                            period.status === "current"
+                                              ? "success"
+                                              : "primary"
+                                          }
+                                        >
+                                          {period.status === "current"
+                                            ? "Current"
+                                            : "Scheduled"}
+                                        </Badge>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </Table>
+                            )}
+                          </section>
+                        </Col>
+
                         {/* ── Tag Editor ──────────────────────────────── */}
                         <Col md={12}>
                           <Form.Label>
@@ -671,6 +782,27 @@ export default function StoreProfilesDashboard() {
         .store-row.active {
           background: rgba(var(--bs-primary-rgb), 0.12);
           box-shadow: inset 3px 0 0 var(--bs-primary);
+        }
+        .rate-schedule-section {
+          border-top: 1px solid var(--default-border, #e5e7eb);
+          border-bottom: 1px solid var(--default-border, #e5e7eb);
+          padding: 1rem 0;
+        }
+        .rate-schedule-empty {
+          padding: 0.75rem;
+          border: 1px dashed var(--default-border, #d1d5db);
+          border-radius: 6px;
+          font-size: 0.82rem;
+          text-align: center;
+        }
+        .rate-schedule-table {
+          font-size: 0.82rem;
+        }
+        .rate-schedule-table th {
+          color: var(--text-muted, #64748b);
+          font-size: 0.7rem;
+          font-weight: 600;
+          text-transform: uppercase;
         }
         .tag-pill-container {
           display: flex;

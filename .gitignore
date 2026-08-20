@@ -11,6 +11,8 @@ build/
 .next/
 out/
 coverage/
+__pycache__/
+*.py[cod]
 
 # Env / secrets
 .env

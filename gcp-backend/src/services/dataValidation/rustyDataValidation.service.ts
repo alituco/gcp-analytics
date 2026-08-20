@@ -29,6 +29,7 @@ type AthenaStoreDay = {
 
 type NeonStoreDay = {
   storeId: string;
+  storeName: string;
   businessDate: string;
   transactions: number;
   salesCents: number;
@@ -99,6 +100,24 @@ export type RustyDataValidationDay = {
   reference: RustyDataValidationMonth["reference"];
   checks: ValidationMetric;
   items: ValidationMetric;
+  stores: RustyDataValidationStoreComparison[];
+};
+
+export type RustyDataValidationStoreMetric = {
+  adjustedSalesCents: number;
+  differenceCents: number;
+  historicalRows: number;
+  rowDifference: number;
+  covered: boolean;
+};
+
+export type RustyDataValidationStoreComparison = {
+  storeId: string;
+  storeName: string;
+  referenceSalesCents: number;
+  referenceTransactions: number;
+  checks: RustyDataValidationStoreMetric;
+  items: RustyDataValidationStoreMetric;
 };
 
 export type RustyDataValidationResponse = {
@@ -339,6 +358,7 @@ ORDER BY 1, 2
 async function fetchNeonStoreDays(endDate: string): Promise<NeonStoreDay[]> {
   const result = await pool.query<{
     store_id: string;
+    store_name: string;
     business_date: string;
     transactions: number;
     sales_cents: string;
@@ -354,6 +374,7 @@ async function fetchNeonStoreDays(endDate: string): Promise<NeonStoreDay[]> {
           4,
           '0'
         ) AS store_id,
+        s.display_name AS store_name,
         d.business_date::text AS business_date,
         d.trans_count::int AS transactions,
         round(d.net_sales::numeric * 100)::bigint::text AS sales_cents,
@@ -373,6 +394,7 @@ async function fetchNeonStoreDays(endDate: string): Promise<NeonStoreDay[]> {
 
   return result.rows.map((row) => ({
     storeId: normalizedStoreId(row.store_id),
+    storeName: String(row.store_name ?? "Unknown store"),
     businessDate: row.business_date,
     transactions: integer(row.transactions),
     salesCents: integer(row.sales_cents),
@@ -473,6 +495,48 @@ function periodOutput(period: MonthBuilder) {
   };
 }
 
+function storeMetric(
+  reference: NeonStoreDay,
+  historical: AthenaStoreDay | undefined,
+  mode: "checks" | "items",
+): RustyDataValidationStoreMetric {
+  const excluded = historical
+    ? historical.excludedGiftCardCents + historical.excludedDispatchTipCents
+    : 0;
+  const historicalRows = historical
+    ? mode === "checks"
+      ? historical.checkCount
+      : historical.itemCheckCount
+    : 0;
+  const adjustedSalesCents = historical
+    ? mode === "checks"
+      ? historical.checkSalesCents - excluded
+      : historical.reconciledItemSalesCents - excluded
+    : 0;
+
+  return {
+    adjustedSalesCents,
+    differenceCents: adjustedSalesCents - reference.salesCents,
+    historicalRows,
+    rowDifference: historicalRows - reference.transactions,
+    covered: historicalRows > 0,
+  };
+}
+
+function storeComparison(
+  reference: NeonStoreDay,
+  historical: AthenaStoreDay | undefined,
+): RustyDataValidationStoreComparison {
+  return {
+    storeId: reference.storeId,
+    storeName: reference.storeName,
+    referenceSalesCents: reference.salesCents,
+    referenceTransactions: reference.transactions,
+    checks: storeMetric(reference, historical, "checks"),
+    items: storeMetric(reference, historical, "items"),
+  };
+}
+
 export function buildResponse(
   athenaRows: AthenaStoreDay[],
   neonRows: NeonStoreDay[],
@@ -488,6 +552,12 @@ export function buildResponse(
     .slice(0, 5);
   const days = new Map(
     recentDates.map((businessDate) => [businessDate, emptyMonth(businessDate)]),
+  );
+  const recentStoreComparisons = new Map(
+    recentDates.map((businessDate) => [
+      businessDate,
+      [] as RustyDataValidationStoreComparison[],
+    ]),
   );
   const athenaByStoreDay = new Map<string, AthenaStoreDay>();
 
@@ -507,7 +577,12 @@ export function buildResponse(
     );
     addReferenceComparison(month, reference, historical);
     const day = days.get(reference.businessDate);
-    if (day) addReferenceComparison(day, reference, historical);
+    if (day) {
+      addReferenceComparison(day, reference, historical);
+      recentStoreComparisons
+        .get(reference.businessDate)
+        ?.push(storeComparison(reference, historical));
+    }
   }
 
   const outputMonths = [...months.values()].map((month) => {
@@ -519,6 +594,9 @@ export function buildResponse(
   const outputDays = recentDates.map((businessDate) => ({
     businessDate,
     ...periodOutput(days.get(businessDate) ?? emptyMonth(businessDate)),
+    stores: (recentStoreComparisons.get(businessDate) ?? []).sort((a, b) =>
+      a.storeId.localeCompare(b.storeId),
+    ),
   }));
 
   const summaryBuilder = emptyMonth("all");

@@ -1,12 +1,19 @@
 import React, { useMemo, useState } from "react";
-import { Card, Table } from "react-bootstrap";
+import { Card, OverlayTrigger, Table, Tooltip } from "react-bootstrap";
 import type { SegmentRow } from "../types";
 import { formatRevCenterLabel } from "../revCenters";
-import { ROOT_NODES, getLabelForRevCenter } from "../data/revCenterHierarchy";
+import {
+  RUSTY_REV_CENTER_HIERARCHY,
+  getHierarchyLabel,
+  getHierarchyTooltip,
+  type RevCenterHierarchyConfig,
+} from "../data/revCenterHierarchy";
 
 interface SegmentTableProps {
   data: SegmentRow[];
   title?: string;
+  showComparison?: boolean;
+  hierarchy?: RevCenterHierarchyConfig;
 }
 
 const formatCurrency = (value: number): string => {
@@ -75,12 +82,49 @@ function withAlpha(hexColor: string, alpha: number): string {
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
+function RevenueCenterLabel({
+  hierarchy,
+  revCenterId,
+  label,
+}: {
+  hierarchy: RevCenterHierarchyConfig;
+  revCenterId: string;
+  label: string;
+}) {
+  const tooltip = getHierarchyTooltip(hierarchy, revCenterId);
+  if (!tooltip) return <>{label}</>;
+
+  const tooltipId = `rev-center-${revCenterId.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+  return (
+    <OverlayTrigger
+      placement="top"
+      overlay={
+        <Tooltip className="daily-sales-rev-center-tooltip" id={tooltipId}>
+          {tooltip}
+        </Tooltip>
+      }
+    >
+      <span
+        className="d-inline-flex align-items-center gap-1"
+        role="note"
+        tabIndex={0}
+        aria-label={`${label}. ${tooltip}`}
+      >
+        <span>{label}</span>
+        <i className="ri-information-line text-muted" aria-hidden="true" />
+      </span>
+    </OverlayTrigger>
+  );
+}
+
 export default function SegmentTable({
   data,
   title = "Segment Breakdown",
+  showComparison = true,
+  hierarchy = RUSTY_REV_CENTER_HIERARCHY,
 }: SegmentTableProps) {
   const showRevCenter = data.some((row) => row.revCenterId);
-  const showCompSalesColumn = !showRevCenter;
+  const showCompSalesColumn = showComparison && !showRevCenter;
   const [expandedGroupIds, setExpandedGroupIds] = useState<string[]>([]);
 
   const revCenterGroups = useMemo<RevCenterGroupRow[]>(() => {
@@ -95,7 +139,7 @@ export default function SegmentTable({
         return {
           ...row,
           revCenterId,
-          label: getLabelForRevCenter(revCenterId),
+          label: getHierarchyLabel(hierarchy, revCenterId),
         };
       });
 
@@ -105,7 +149,7 @@ export default function SegmentTable({
     const handledRevCenterIds = new Set<string>();
     const groups: RevCenterGroupRow[] = [];
 
-    ROOT_NODES.forEach((rootNode) => {
+    hierarchy.rootNodes.forEach((rootNode) => {
       const children = (rootNode.childIds ?? [])
         .map((childId) => byRevCenterId.get(childId))
         .filter((row): row is RevCenterLeafRow => Boolean(row));
@@ -140,7 +184,7 @@ export default function SegmentTable({
     }
 
     return groups;
-  }, [data, showRevCenter]);
+  }, [data, hierarchy, showRevCenter]);
 
   const toggleGroup = (groupId: string) => {
     setExpandedGroupIds((prev) =>
@@ -227,7 +271,11 @@ export default function SegmentTable({
                                       style={{ backgroundColor: group.color }}
                                     />
                                     <span className="fw-medium">
-                                      {child.label}
+                                      <RevenueCenterLabel
+                                        hierarchy={hierarchy}
+                                        revCenterId={child.revCenterId}
+                                        label={child.label}
+                                      />
                                     </span>
                                   </div>
                                 </td>
@@ -353,7 +401,13 @@ export default function SegmentTable({
                                 className="daily-sales-segment-table__child-dot"
                                 style={{ backgroundColor: group.color }}
                               />
-                              <span>{child.label}</span>
+                              <span>
+                                <RevenueCenterLabel
+                                  hierarchy={hierarchy}
+                                  revCenterId={child.revCenterId}
+                                  label={child.label}
+                                />
+                              </span>
                             </div>
                             <div className="daily-sales-segment-mobile__metrics">
                               <span>

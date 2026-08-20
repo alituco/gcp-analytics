@@ -46,6 +46,15 @@ export type DbStoreWithSiteProfile = DbStore & {
   ad_fund_rate: number | null;
 };
 
+export type DbStoreRatePeriod = {
+  store_id: number;
+  rate_kind: "royalty" | "adFund";
+  rate_bps: number;
+  effective_start_date: string;
+  effective_end_date: string | null;
+  is_current: boolean;
+};
+
 type Queryable = Pick<PoolClient, "query">;
 
 /**
@@ -258,6 +267,77 @@ export async function getUserAccessibleStoresWithSiteProfile(
       s.display_name
     `,
     [storeIds],
+  );
+
+  return rows;
+}
+
+export async function getCurrentAndFutureStoreRatePeriods(
+  storeIds: number[],
+  brandKey: string,
+): Promise<DbStoreRatePeriod[]> {
+  if (storeIds.length === 0) return [];
+
+  const { rows } = await pool.query<DbStoreRatePeriod>(
+    `
+      WITH rate_periods AS (
+        SELECT
+          s.id AS store_id,
+          'royalty'::text AS rate_kind,
+          r.royalty_rate_bps AS rate_bps,
+          r.effective_start_date,
+          r.effective_end_date,
+          CURRENT_DATE BETWEEN r.effective_start_date
+            AND COALESCE(r.effective_end_date, 'infinity'::date) AS is_current
+        FROM public.stores s
+        JOIN public.store_royalty_rates r
+          ON r.brand_key = s.brand_key
+         AND r.store_key = s.store_key
+        WHERE s.id = ANY($1::bigint[])
+          AND s.brand_key = $2
+          AND (
+            CURRENT_DATE BETWEEN r.effective_start_date
+              AND COALESCE(r.effective_end_date, 'infinity'::date)
+            OR r.effective_start_date > CURRENT_DATE
+          )
+
+        UNION ALL
+
+        SELECT
+          s.id AS store_id,
+          'adFund'::text AS rate_kind,
+          r.ad_fund_rate_bps AS rate_bps,
+          r.effective_start_date,
+          r.effective_end_date,
+          CURRENT_DATE BETWEEN r.effective_start_date
+            AND COALESCE(r.effective_end_date, 'infinity'::date) AS is_current
+        FROM public.stores s
+        JOIN public.store_ad_fund_rates r
+          ON r.brand_key = s.brand_key
+         AND r.store_key = s.store_key
+        WHERE s.id = ANY($1::bigint[])
+          AND s.brand_key = $2
+          AND (
+            CURRENT_DATE BETWEEN r.effective_start_date
+              AND COALESCE(r.effective_end_date, 'infinity'::date)
+            OR r.effective_start_date > CURRENT_DATE
+          )
+      )
+      SELECT
+        store_id,
+        rate_kind,
+        rate_bps,
+        effective_start_date::text AS effective_start_date,
+        effective_end_date::text AS effective_end_date,
+        is_current
+      FROM rate_periods
+      ORDER BY
+        store_id,
+        CASE WHEN is_current THEN 0 ELSE 1 END,
+        effective_start_date,
+        rate_kind
+    `,
+    [storeIds, brandKey],
   );
 
   return rows;

@@ -153,6 +153,11 @@
   min-width: 1180px;
 }
 
+.centerMiddleColumns > thead > tr > th:not(:first-child):not(:last-child),
+.centerMiddleColumns > tbody > tr > td:not(:first-child):not(:last-child) {
+  text-align: center !important;
+}
+
 .recentTable thead th {
   background: var(--custom-white);
   box-shadow: inset 0 -1px 0 var(--default-border);
@@ -283,6 +288,116 @@
   display: block;
   font-size: 0.7rem;
   margin-top: 0.15rem;
+}
+
+.differenceTrigger {
+  border-radius: 4px;
+  cursor: help;
+  display: inline-flex;
+  outline: none;
+}
+
+.differenceTrigger:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.3);
+}
+
+.readableMetricBadge {
+  border: 1px solid transparent;
+  font-weight: 700;
+  line-height: 1.25;
+  padding: 0.3rem 0.5rem;
+}
+
+.readableMetricBadge:global(.bg-success) {
+  background-color: #bbf7d0 !important;
+  border-color: #86efac;
+  color: #14532d !important;
+}
+
+.readableMetricBadge:global(.bg-warning) {
+  background-color: #fef3c7 !important;
+  border-color: #fcd34d;
+  color: #78350f !important;
+}
+
+.readableMetricBadge:global(.bg-danger) {
+  background-color: #fee2e2 !important;
+  border-color: #fca5a5;
+  color: #7f1d1d !important;
+}
+
+.readableMetricBadge:global(.bg-secondary) {
+  background-color: #e5e7eb !important;
+  border-color: #cbd5e1;
+  color: #1f2937 !important;
+}
+
+.differencePopover {
+  --bs-popover-max-width: 390px;
+  max-width: min(390px, calc(100vw - 24px));
+  pointer-events: auto;
+}
+
+.differenceTotals {
+  align-items: baseline;
+  border-bottom: 1px solid var(--default-border);
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+  padding-bottom: 0.625rem;
+}
+
+.differenceTotals strong {
+  color: var(--default-text-color);
+  font-size: 0.9rem;
+}
+
+.differenceTotals span,
+.differenceStoreValues,
+.differenceNote,
+.differenceEmpty {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.differenceStoreList {
+  max-height: 260px;
+  overflow-y: auto;
+  padding-block: 0.25rem;
+}
+
+.differenceStoreRow {
+  align-items: center;
+  display: grid;
+  gap: 0.125rem 0.75rem;
+  grid-template-columns: minmax(145px, 1fr) auto;
+  padding-block: 0.4rem;
+}
+
+.differenceStoreRow + .differenceStoreRow {
+  border-top: 1px solid var(--default-border);
+}
+
+.differenceStoreName {
+  color: var(--default-text-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.differenceStoreValues {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.differenceNote {
+  border-top: 1px solid var(--default-border);
+  line-height: 1.4;
+  padding-top: 0.625rem;
 }
 
 .emptyState {

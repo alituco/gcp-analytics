@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import Link from "next/link";
@@ -13,6 +14,8 @@ import {
   ButtonGroup,
   Card,
   Collapse,
+  OverlayTrigger,
+  Popover,
   Spinner,
   Table,
 } from "react-bootstrap";
@@ -134,6 +137,153 @@ function SummaryCard({
       <span className={styles.summaryValue}>{value}</span>
       <span className={styles.summaryMeta}>{meta}</span>
     </div>
+  );
+}
+
+function storeLabel(storeId: string, storeName: string): string {
+  const normalizedId = storeId.replace(/^0+/, "") || "0";
+  return `#${normalizedId} ${storeName}`;
+}
+
+function DifferenceBreakdown({
+  day,
+  mode,
+}: {
+  day: DataValidationDay;
+  mode: ViewMode;
+}) {
+  const [showBreakdown, setShowBreakdown] = useState(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const metric = metricFor(day, mode);
+  const stores = day.stores
+    .map((store) => {
+      const storeMetric = store[mode];
+      return {
+        ...store,
+        storeMetric,
+        missingSalesCents: Math.max(0, -storeMetric.differenceCents),
+        missingRows: Math.max(0, -storeMetric.rowDifference),
+      };
+    })
+    .filter((store) => store.missingSalesCents > 0 || store.missingRows > 0)
+    .sort(
+      (a, b) =>
+        b.missingSalesCents - a.missingSalesCents ||
+        b.missingRows - a.missingRows ||
+        a.storeId.localeCompare(b.storeId),
+    );
+  const grossMissingSalesCents = stores.reduce(
+    (total, store) => total + store.missingSalesCents,
+    0,
+  );
+  const grossMissingRows = stores.reduce(
+    (total, store) => total + store.missingRows,
+    0,
+  );
+  const excessSalesCents = day.stores.reduce(
+    (total, store) => total + Math.max(0, store[mode].differenceCents),
+    0,
+  );
+
+  const keepBreakdownOpen = () => {
+    if (hideTimer.current) {
+      clearTimeout(hideTimer.current);
+      hideTimer.current = null;
+    }
+    setShowBreakdown(true);
+  };
+
+  const scheduleBreakdownClose = () => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => {
+      setShowBreakdown(false);
+      hideTimer.current = null;
+    }, 250);
+  };
+
+  useEffect(
+    () => () => {
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+    },
+    [],
+  );
+
+  const overlay = (
+    <Popover
+      id={`rusty-difference-${mode}-${day.businessDate}`}
+      className={styles.differencePopover}
+      onMouseEnter={keepBreakdownOpen}
+      onMouseLeave={scheduleBreakdownClose}
+    >
+      <Popover.Header as="h3">Estimated missing by store</Popover.Header>
+      <Popover.Body>
+        {stores.length > 0 ? (
+          <>
+            <div className={styles.differenceTotals}>
+              <strong>{formatMoney(grossMissingSalesCents)}</strong>
+              <span>
+                {formatInteger(grossMissingRows)} missing{" "}
+                {mode === "checks" ? "checks" : "item checks"}
+              </span>
+            </div>
+            <div className={styles.differenceStoreList}>
+              {stores.map((store) => (
+                <div className={styles.differenceStoreRow} key={store.storeId}>
+                  <span className={styles.differenceStoreName}>
+                    {storeLabel(store.storeId, store.storeName)}
+                  </span>
+                  <span className={styles.differenceStoreValues}>
+                    {formatMoney(store.missingSalesCents)} sales
+                    <span aria-hidden="true"> · </span>
+                    {formatInteger(store.missingRows)}{" "}
+                    {mode === "checks" ? "checks" : "item checks"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <span className={styles.differenceEmpty}>
+            No store-level shortfall was identified for this day.
+          </span>
+        )}
+        <div className={styles.differenceNote}>
+          Net difference: {formatMoney(metric.differenceCents)}.
+          {excessSalesCents > 0
+            ? ` ${formatMoney(excessSalesCents)} of sales overages at other stores offset the shortfalls above.`
+            : " Store estimates compare each daily-report row with its adjusted historical row."}
+        </div>
+      </Popover.Body>
+    </Popover>
+  );
+
+  return (
+    <OverlayTrigger
+      trigger={[]}
+      show={showBreakdown}
+      placement="left"
+      overlay={overlay}
+    >
+      {(triggerProps) => (
+        <span
+          {...triggerProps}
+          className={styles.differenceTrigger}
+          tabIndex={0}
+          aria-label={`Show store breakdown for ${formatDate(day.businessDate)}`}
+          onMouseEnter={keepBreakdownOpen}
+          onMouseLeave={scheduleBreakdownClose}
+          onFocus={keepBreakdownOpen}
+          onBlur={scheduleBreakdownClose}
+        >
+          <Badge
+            bg={differenceVariant(metric.differencePct)}
+            className={styles.readableMetricBadge}
+          >
+            {formatMoney(metric.differenceCents)}
+          </Badge>
+        </span>
+      )}
+    </OverlayTrigger>
   );
 }
 
@@ -396,7 +546,10 @@ export default function DataValidationDashboard() {
             </Card.Header>
             <Card.Body className="p-0">
               <div className={styles.recentTableWrap}>
-                <Table hover className={`mb-0 ${styles.recentTable}`}>
+                <Table
+                  hover
+                  className={`mb-0 ${styles.recentTable} ${styles.centerMiddleColumns}`}
+                >
                   <thead>
                     <tr>
                       <th>Business Date</th>
@@ -433,9 +586,7 @@ export default function DataValidationDashboard() {
                             </span>
                           </td>
                           <td className={styles.numberCell}>
-                            <Badge bg={differenceVariant(metric.differencePct)}>
-                              {formatMoney(metric.differenceCents)}
-                            </Badge>
+                            <DifferenceBreakdown day={day} mode={mode} />
                             <span className={styles.subValue}>
                               {formatPercent(metric.differencePct, 3)}
                             </span>
@@ -524,7 +675,10 @@ export default function DataValidationDashboard() {
                 </Card.Header>
                 <Card.Body className="p-0">
                   <div className={styles.tableWrap}>
-                    <Table hover className={`mb-0 ${styles.table}`}>
+                    <Table
+                      hover
+                      className={`mb-0 ${styles.table} ${styles.centerMiddleColumns}`}
+                    >
                       <thead>
                         <tr>
                           <th>Month</th>
@@ -581,6 +735,7 @@ export default function DataValidationDashboard() {
                               <td className={styles.numberCell}>
                                 <Badge
                                   bg={differenceVariant(metric.differencePct)}
+                                  className={styles.readableMetricBadge}
                                 >
                                   {formatMoney(metric.differenceCents)}
                                 </Badge>

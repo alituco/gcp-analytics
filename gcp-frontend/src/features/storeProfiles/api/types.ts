@@ -1,5 +1,6 @@
 export type {
   GetStoreSiteProfilesResponse,
+  StoreRatePeriod,
   StoreSiteProfile,
   UpdateStoreSiteProfileBody,
   UpdateStoreSiteProfileResponse,

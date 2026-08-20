@@ -36,6 +36,24 @@ export type DataValidationDay = {
   reference: DataValidationMonth["reference"];
   checks: ValidationMetric;
   items: ValidationMetric;
+  stores: DataValidationStoreComparison[];
+};
+
+export type DataValidationStoreMetric = {
+  adjustedSalesCents: number;
+  differenceCents: number;
+  historicalRows: number;
+  rowDifference: number;
+  covered: boolean;
+};
+
+export type DataValidationStoreComparison = {
+  storeId: string;
+  storeName: string;
+  referenceSalesCents: number;
+  referenceTransactions: number;
+  checks: DataValidationStoreMetric;
+  items: DataValidationStoreMetric;
 };
 
 export type RustyDataValidationResponse = {
