@@ -22,3 +22,13 @@
   business date. Readiness requires at least 75% of normal same-weekday store
   coverage and 50% of normal same-weekday checks/items volume, using the prior
   eight matching weekdays as its baseline.
+- The Dunn LTO POST body includes `campaign: "summer_2026" | "fall_2026"`.
+  Missing campaign values default to Summer for backward compatibility. Both
+  options use the existing `dunn.lto.export` capability.
+- Summer retains its 14 exact item ID/button-name pairs. Fall uses 24 approved
+  exact pairs covering 20 workbook IDs; ten workbook IDs with no observed POS
+  button name remain pending and are intentionally excluded. Approved aliases
+  roll up to the same workbook item name.
+- Summer exports start no earlier than June 1, 2026. Fall exports start no
+  earlier than August 1, 2026, so older Pumpkin Muffin activity is not labeled
+  as part of the Fall campaign.

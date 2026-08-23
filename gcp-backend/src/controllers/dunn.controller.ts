@@ -23,11 +23,14 @@ import {
   requireRequestAuthContext,
   resolveScopedStoreIdNums,
 } from "../services/auth/authorization.service";
-import { buildDunnLtoDailyFrequencyCsv } from "../services/dunn/dunnLtoExport.service";
+import {
+  buildDunnLtoDailyFrequencyCsv,
+  getDunnLtoCampaignDefinition,
+  isDunnLtoCampaign,
+} from "../services/dunn/dunnLtoExport.service";
 import { getDunnLtoReadiness } from "../services/dunn/dunnLtoReadiness.service";
 
 const DUNN_BRAND_KEY = "dunn_brothers";
-const DUNN_LTO_MIN_DATE = "2026-06-01";
 
 export function hello(_req: Request, res: Response) {
   res.status(200).send("hello from dunn backend!");
@@ -85,9 +88,20 @@ export async function exportDunnLtoDailyFrequencyCsv(
   }
 
   const body = (req.body ?? {}) as {
+    campaign?: unknown;
     startDate?: unknown;
     endDate?: unknown;
   };
+  const rawCampaign = body.campaign ?? "summer_2026";
+  const campaign =
+    typeof rawCampaign === "string" ? rawCampaign.trim() : rawCampaign;
+  if (!isDunnLtoCampaign(campaign)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "campaign must be summer_2026 or fall_2026",
+    });
+  }
+  const campaignDefinition = getDunnLtoCampaignDefinition(campaign);
   const startDate =
     typeof body.startDate === "string" ? body.startDate.trim() : "";
   const endDate = typeof body.endDate === "string" ? body.endDate.trim() : "";
@@ -104,10 +118,10 @@ export async function exportDunnLtoDailyFrequencyCsv(
       detail: "startDate must be on or before endDate",
     });
   }
-  if (startDate < DUNN_LTO_MIN_DATE) {
+  if (startDate < campaignDefinition.minDate) {
     return res.status(400).json({
       error: "bad_request",
-      detail: `startDate cannot be earlier than ${DUNN_LTO_MIN_DATE}`,
+      detail: `startDate cannot be earlier than ${campaignDefinition.minDate} for ${campaign}`,
     });
   }
 
@@ -134,10 +148,11 @@ export async function exportDunnLtoDailyFrequencyCsv(
 
   try {
     const result = await buildDunnLtoDailyFrequencyCsv({
+      campaign,
       startDate,
       endDate,
     });
-    const filename = `Dunn_Brothers_LTO_Daily_Frequency_${startDate}_to_${endDate}.csv`;
+    const filename = `${campaignDefinition.filenamePrefix}_${startDate}_to_${endDate}.csv`;
 
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);

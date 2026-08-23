@@ -31,6 +31,8 @@ export type DunnLtoReadinessResponse = {
   evaluatedAt: string;
 };
 
+export type DunnLtoCampaign = "summer_2026" | "fall_2026";
+
 async function responseError(
   res: Response,
   method: "GET" | "POST",
@@ -109,6 +111,7 @@ export async function downloadDailySalesTrafficCsv(opts: {
 }
 
 export async function downloadDunnLtoDailyFrequencyCsv(opts: {
+  campaign: DunnLtoCampaign;
   startDate: string;
   endDate: string;
 }): Promise<void> {
@@ -128,7 +131,7 @@ export async function downloadDunnLtoDailyFrequencyCsv(opts: {
 
   await downloadCsvResponse(
     res,
-    `Dunn_Brothers_LTO_Daily_Frequency_${opts.startDate}_to_${opts.endDate}.csv`,
+    `${opts.campaign === "fall_2026" ? "Dunn_Brothers_Fall_2026_LTO_Daily_Frequency" : "Dunn_Brothers_LTO_Daily_Frequency"}_${opts.startDate}_to_${opts.endDate}.csv`,
   );
 }
 

@@ -30,6 +30,7 @@ import {
   fetchDunnLtoReadiness,
   type DailySalesTrafficColumn,
   type DailySalesTrafficExportStore,
+  type DunnLtoCampaign,
   type DunnLtoReadinessResponse,
 } from "../api/dataExportApi";
 
@@ -50,6 +51,38 @@ const COLUMN_OPTIONS: Array<{
 const DEFAULT_COLUMNS = COLUMN_OPTIONS.map((column) => column.id);
 const MIN_EXPORT_DATE = "2025-01-01";
 const DUNN_LTO_MIN_DATE = "2026-06-01";
+
+const DUNN_LTO_CAMPAIGN_OPTIONS: Array<{
+  id: DunnLtoCampaign;
+  label: string;
+  defaultStartDate: string;
+  description: string;
+  minDate: string;
+}> = [
+  {
+    id: "summer_2026",
+    label: "Summer 2026",
+    defaultStartDate: DUNN_LTO_MIN_DATE,
+    description:
+      "Daily quantity and net sales by store for the 14 approved Summer LTO item ID and name combinations.",
+    minDate: DUNN_LTO_MIN_DATE,
+  },
+  {
+    id: "fall_2026",
+    label: "Fall 2026",
+    defaultStartDate: "2026-08-01",
+    description:
+      "Daily quantity and net sales by store for 24 approved Fall LTO item ID and name combinations covering 20 of 30 workbook IDs. Ten IDs remain pending exact POS names.",
+    minDate: "2026-08-01",
+  },
+];
+
+function getDunnLtoCampaignOption(campaign: DunnLtoCampaign) {
+  return (
+    DUNN_LTO_CAMPAIGN_OPTIONS.find((option) => option.id === campaign) ??
+    DUNN_LTO_CAMPAIGN_OPTIONS[0]
+  );
+}
 
 const EXPORT_TYPES: Array<{
   id: ExportType;
@@ -119,6 +152,8 @@ export default function DataExportDashboard() {
   const [exportLoading, setExportLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dunnModalOpen, setDunnModalOpen] = useState(false);
+  const [dunnCampaign, setDunnCampaign] =
+    useState<DunnLtoCampaign>("summer_2026");
   const [dunnStartDate, setDunnStartDate] = useState(DUNN_LTO_MIN_DATE);
   const [dunnEndDate, setDunnEndDate] = useState(defaultRange.endDate);
   const [dunnExportLoading, setDunnExportLoading] = useState(false);
@@ -129,6 +164,7 @@ export default function DataExportDashboard() {
   const [dunnReadinessError, setDunnReadinessError] = useState<string | null>(
     null,
   );
+  const dunnCampaignOption = getDunnLtoCampaignOption(dunnCampaign);
 
   useEffect(() => {
     if (!selectedExportType || !endDate) return;
@@ -397,8 +433,10 @@ export default function DataExportDashboard() {
       setDunnError("Start date must be on or before end date.");
       return;
     }
-    if (dunnStartDate < DUNN_LTO_MIN_DATE) {
-      setDunnError(`Start date cannot be earlier than ${DUNN_LTO_MIN_DATE}.`);
+    if (dunnStartDate < dunnCampaignOption.minDate) {
+      setDunnError(
+        `Start date cannot be earlier than ${dunnCampaignOption.minDate}.`,
+      );
       return;
     }
     if (dunnEndDate > dunnLatestCompleteDate) {
@@ -413,6 +451,7 @@ export default function DataExportDashboard() {
     try {
       setDunnExportLoading(true);
       await downloadDunnLtoDailyFrequencyCsv({
+        campaign: dunnCampaign,
         startDate: dunnStartDate,
         endDate: dunnEndDate,
       });
@@ -424,11 +463,25 @@ export default function DataExportDashboard() {
       setDunnExportLoading(false);
     }
   }, [
+    dunnCampaign,
+    dunnCampaignOption.minDate,
     dunnEndDate,
     dunnLatestCompleteDate,
     dunnReadinessBlocked,
     dunnStartDate,
   ]);
+
+  const openDunnExport = useCallback((campaign: DunnLtoCampaign) => {
+    const option = getDunnLtoCampaignOption(campaign);
+    setDunnCampaign(campaign);
+    setDunnStartDate(option.defaultStartDate);
+    setDunnEndDate("");
+    setDunnError(null);
+    setDunnReadiness(null);
+    setDunnReadinessLoading(true);
+    setDunnReadinessError(null);
+    setDunnModalOpen(true);
+  }, []);
 
   return (
     <Fragment>
@@ -506,51 +559,49 @@ export default function DataExportDashboard() {
       {canExportDunnLto ? (
         <Card className="custom-card">
           <Card.Body>
-            <div className="d-flex align-items-start justify-content-between gap-3 flex-wrap">
-              <div>
-                <div className="d-flex align-items-center gap-2 mb-1">
-                  <h2 className="fs-18 fw-semibold mb-0">
-                    Dunn Brothers LTO Item Frequency
-                  </h2>
-                  <Badge bg="info-transparent" text="info">
-                    Dunn Brothers
-                  </Badge>
-                </div>
-                <div className="text-muted fs-13">
-                  Daily quantity and net sales by store for the 14 approved
-                  summer LTO item ID and name combinations.
-                </div>
-                <div className="d-flex flex-wrap gap-1 mt-3">
-                  {[
-                    "Business Date",
-                    "Store ID",
-                    "Item ID",
-                    "Item Name",
-                    "Quantity",
-                    "Net Sales",
-                  ].map((label) => (
-                    <Badge
-                      bg="light"
-                      text="dark"
-                      className="border"
-                      key={label}
+            <div className="d-flex align-items-center gap-2 mb-3">
+              <h2 className="fs-18 fw-semibold mb-0">
+                Dunn Brothers LTO Item Frequency
+              </h2>
+              <Badge bg="info-transparent" text="info">
+                Dunn Brothers
+              </Badge>
+            </div>
+
+            <Row className="g-3">
+              {DUNN_LTO_CAMPAIGN_OPTIONS.map((option) => (
+                <Col lg={6} key={option.id}>
+                  <div className="border rounded p-3 h-100 d-flex flex-column">
+                    <div className="fw-semibold mb-1">{option.label} LTO</div>
+                    <div className="text-muted fs-13 mb-3 flex-grow-1">
+                      {option.description}
+                    </div>
+                    <Button
+                      variant="primary"
+                      className="align-self-start"
+                      onClick={() => openDunnExport(option.id)}
                     >
-                      {label}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setDunnError(null);
-                  setDunnReadinessError(null);
-                  setDunnModalOpen(true);
-                }}
-              >
-                <i className="ri-download-2-line me-1" />
-                Export LTO CSV
-              </Button>
+                      <i className="ri-download-2-line me-1" />
+                      Export {option.label} CSV
+                    </Button>
+                  </div>
+                </Col>
+              ))}
+            </Row>
+
+            <div className="d-flex flex-wrap gap-1 mt-3">
+              {[
+                "Business Date",
+                "Store ID",
+                "Item ID",
+                "Item Name",
+                "Quantity",
+                "Net Sales",
+              ].map((label) => (
+                <Badge bg="light" text="dark" className="border" key={label}>
+                  {label}
+                </Badge>
+              ))}
             </div>
           </Card.Body>
         </Card>
@@ -865,7 +916,9 @@ export default function DataExportDashboard() {
         backdrop={dunnExportLoading ? "static" : true}
       >
         <Modal.Header closeButton={!dunnExportLoading}>
-          <Modal.Title>Dunn Brothers LTO Export</Modal.Title>
+          <Modal.Title>
+            Dunn Brothers {dunnCampaignOption.label} LTO Export
+          </Modal.Title>
         </Modal.Header>
         <Modal.Body>
           {dunnError ? <Alert variant="danger">{dunnError}</Alert> : null}
@@ -876,15 +929,15 @@ export default function DataExportDashboard() {
             </Alert>
           ) : null}
           <p className="text-muted fs-13">
-            Includes all Dunn Brothers stores with closed Plum checks in the
-            selected range.
+            {dunnCampaignOption.description} Includes all Dunn Brothers stores
+            with closed Plum checks in the selected range.
           </p>
           <Row className="g-3">
             <Col sm={6}>
               <Form.Label>Start date</Form.Label>
               <Form.Control
                 type="date"
-                min={DUNN_LTO_MIN_DATE}
+                min={dunnCampaignOption.minDate}
                 max={dunnLatestCompleteDate ?? undefined}
                 value={dunnStartDate}
                 onChange={(event) => setDunnStartDate(event.target.value)}
@@ -916,7 +969,7 @@ export default function DataExportDashboard() {
               </Form.Label>
               <Form.Control
                 type="date"
-                min={DUNN_LTO_MIN_DATE}
+                min={dunnCampaignOption.minDate}
                 max={dunnLatestCompleteDate ?? undefined}
                 value={dunnEndDate}
                 onChange={(event) =>
@@ -957,7 +1010,7 @@ export default function DataExportDashboard() {
             ) : (
               <>
                 <i className="ri-download-2-line me-1" />
-                Export CSV
+                Export {dunnCampaignOption.label} CSV
               </>
             )}
           </Button>
