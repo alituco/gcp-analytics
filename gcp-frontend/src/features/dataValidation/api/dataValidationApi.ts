@@ -2,10 +2,33 @@ import { ApiError, withBase } from "@/src/lib/api/client";
 
 import type {
   DunnDataValidationResponse,
+  DunnItemCheckReconciliationResponse,
   OloPipelineValidationResponse,
   OloPosReconciliationResponse,
   RustyDataValidationResponse,
 } from "./types";
+
+export async function getDunnItemCheckReconciliation(
+  refresh = false,
+): Promise<DunnItemCheckReconciliationResponse> {
+  const query = refresh ? "?refresh=true" : "";
+  const path = `/api/admin/data-validation/dunn/items${query}`;
+  const response = await fetch(withBase(path), {
+    credentials: "include",
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    const message = `GET ${path} failed (${response.status})`;
+    throw new ApiError(
+      body || response.statusText
+        ? `${message}: ${body || response.statusText}`
+        : message,
+      response.status,
+      body,
+    );
+  }
+  return (await response.json()) as DunnItemCheckReconciliationResponse;
+}
 
 export async function getDunnDataValidation(
   refresh = false,

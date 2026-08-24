@@ -5,6 +5,7 @@ import {
   requireRequestAuthContext,
 } from "../services/auth/authorization.service";
 import { getDunnDataValidation } from "../services/dataValidation/dunnDataValidation.service";
+import { getDunnItemCheckReconciliation } from "../services/dataValidation/dunnItemCheckReconciliation.service";
 import { getOloPipelineValidation } from "../services/dataValidation/oloPipelineValidation.service";
 import { requestOloPosReconciliation } from "../services/dataValidation/oloPosReconciliation.service";
 import { getRustyDataValidation } from "../services/dataValidation/rustyDataValidation.service";
@@ -76,6 +77,40 @@ export async function getDunnDataValidationReport(req: Request, res: Response) {
     return res.status(500).json({
       error: "dunn_data_validation_failed",
       detail,
+    });
+  }
+}
+
+export async function getDunnItemCheckReconciliationReport(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return;
+
+  const capability = requireCapability(authz, "data_validation.admin");
+  if (!capability.ok) {
+    return res.status(capability.status).json({
+      error: capability.error,
+      detail: capability.detail,
+    });
+  }
+  if (!authz.hasBrandAccess("dunn_brothers")) {
+    return res.status(403).json({
+      error: "forbidden",
+      detail: "no access to brand: dunn_brothers",
+    });
+  }
+
+  try {
+    const refresh = String(req.query.refresh ?? "").toLowerCase() === "true";
+    const report = await getDunnItemCheckReconciliation({ refresh });
+    return res.json(report);
+  } catch (error) {
+    console.error("[data-validation] Dunn item reconciliation failed", error);
+    return res.status(503).json({
+      error: "dunn_item_check_reconciliation_failed",
+      detail: "Dunn item/check reconciliation is temporarily unavailable.",
     });
   }
 }

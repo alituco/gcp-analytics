@@ -197,6 +197,90 @@ export type DunnDataValidationResponse = {
   months: DunnDataValidationMonth[];
 };
 
+export type DunnItemCheckReconciliationMetric = {
+  totalChecks: number;
+  representedChecks: number;
+  checksWithoutItems: number;
+  zeroSalesChecksWithoutItems: number;
+  nonzeroChecks: number;
+  representedNonzeroChecks: number;
+  nonzeroChecksWithoutItems: number;
+  itemRows: number;
+  exactChecks: number;
+  withinOnePctChecks: number;
+  coveragePct: number | null;
+  nonzeroCoveragePct: number | null;
+  representedCheckSalesPct: number | null;
+  exactCheckPct: number | null;
+  withinOnePctCheckPct: number | null;
+  checkNetSalesCents: number;
+  representedCheckNetSalesCents: number;
+  itemAmountCents: number;
+  ticketDiscountCents: number;
+  itemDiscountCents: number;
+  adjustedItemSalesCents: number;
+  differenceCents: number;
+  absoluteDifferenceCents: number;
+  accuracyPct: number | null;
+  invalidDiscountRows: number;
+};
+
+export type DunnItemCheckReconciliationStatus =
+  | "healthy"
+  | "review"
+  | "no_data";
+
+export type DunnItemCheckReconciliationStore =
+  DunnItemCheckReconciliationMetric & {
+    storeId: string;
+    status: DunnItemCheckReconciliationStatus;
+  };
+
+export type DunnItemCheckReconciliationDay =
+  DunnItemCheckReconciliationMetric & {
+    businessDate: string;
+    status: DunnItemCheckReconciliationStatus;
+    stores: DunnItemCheckReconciliationStore[];
+  };
+
+export type DunnItemCheckReconciliationMonth =
+  DunnItemCheckReconciliationMetric & {
+    month: string;
+    status: DunnItemCheckReconciliationStatus;
+  };
+
+export type DunnItemCheckReconciliationResponse = {
+  brandKey: "dunn_brothers";
+  generatedAtUtc: string;
+  status: DunnItemCheckReconciliationStatus;
+  statusDetail: string;
+  range: {
+    startDate: string;
+    endDate: string | null;
+    checkFirstDate: string | null;
+    checkLastDate: string | null;
+    itemFirstDate: string | null;
+    itemLastDate: string | null;
+  };
+  freshness: {
+    evaluatedDate: string;
+    isEvaluatedDateComplete: boolean;
+    latestCompleteDate: string | null;
+    evaluatedAtUtc: string;
+  };
+  definitions: {
+    checks: string;
+    items: string;
+    coverage: string;
+    arithmetic: string;
+    status: string;
+    timing: string;
+  };
+  summary: DunnItemCheckReconciliationMetric;
+  days: DunnItemCheckReconciliationDay[];
+  months: DunnItemCheckReconciliationMonth[];
+};
+
 export type OloPipelineStatus = "healthy" | "pending" | "review" | "no_data";
 
 export type OloPipelineValidationDay = {

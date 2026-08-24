@@ -25,6 +25,7 @@ import type {
 } from "../api/types";
 import DataValidationBrandSwitch from "./DataValidationBrandSwitch";
 import styles from "./DataValidationDashboard.module.css";
+import DunnItemCheckReconciliationPanel from "./DunnItemCheckReconciliationPanel";
 
 const moneyFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -282,6 +283,7 @@ export default function DunnDataValidationDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);
   const [showSources, setShowSources] = useState(false);
+  const [showItemReconciliation, setShowItemReconciliation] = useState(false);
   const [expandedDates, setExpandedDates] = useState<Set<string>>(new Set());
 
   const load = useCallback(async (refresh = false) => {
@@ -342,6 +344,15 @@ export default function DunnDataValidationDashboard() {
         </div>
         <div className="d-flex align-items-center gap-2 flex-wrap">
           <DataValidationBrandSwitch activeBrand="dunn_brothers" />
+          <Button
+            variant={showItemReconciliation ? "primary" : "outline-secondary"}
+            aria-expanded={showItemReconciliation}
+            aria-controls="dunn-item-check-reconciliation"
+            onClick={() => setShowItemReconciliation((current) => !current)}
+          >
+            <i className="ri-scales-3-line me-1" aria-hidden="true" />
+            Item Reconciliation
+          </Button>
           <Button
             variant={showOverview ? "secondary" : "outline-secondary"}
             aria-expanded={showOverview}
@@ -419,6 +430,8 @@ export default function DunnDataValidationDashboard() {
           </div>
         </div>
       </Collapse>
+
+      <DunnItemCheckReconciliationPanel active={showItemReconciliation} />
 
       {loading && !report ? (
         <div className={styles.emptyState}>

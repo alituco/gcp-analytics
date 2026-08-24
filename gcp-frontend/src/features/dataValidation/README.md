@@ -77,6 +77,27 @@ Silver is behind T-1, the page stops at the latest materialized date and shows a
 staleness warning. API responses are cached by the backend for six hours by
 default.
 
+### Dunn webhook item/check reconciliation
+
+- API: `GET /api/admin/data-validation/dunn/items`
+- Requested range: January 1, 2026 through the latest complete webhook date
+- Checks: closed Dunn rows from the canonical latest webhook check source
+- Items: `gcp_bronze.plum_items_latest`, restricted to the same winning check
+  packet
+
+The Dunn page lazy-loads this report only after an administrator opens Item
+Reconciliation. Its loading, refresh, and error state are independent of the
+existing canonical-check report.
+
+The report keeps coverage and arithmetic separate. Check coverage shows which
+eligible webhook checks have item rows. Financial coverage shows how much
+webhook check net sales those represented checks contain. Item arithmetic sums
+item amount less ticket and item discounts, then compares it only with the net
+sales of represented checks. This prevents a missing item check from being
+misreported as an item-calculation error. Status still requires review when a
+nonzero-sales check (including a negative refund check) has no items, a discount
+cannot be parsed, or represented-check item arithmetic differs.
+
 ## Olo Pipeline Validation
 
 - Detail route: `/admin/data-validation/olo`

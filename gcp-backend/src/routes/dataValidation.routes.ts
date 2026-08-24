@@ -2,6 +2,7 @@ import { Router } from "express";
 
 import {
   getDunnDataValidationReport,
+  getDunnItemCheckReconciliationReport,
   getOloPipelineValidationReport,
   getOloPosReconciliationReport,
   getRustyDataValidationReport,
@@ -20,6 +21,12 @@ dataValidationRoutes.get(
   "/admin/data-validation/dunn",
   requireAuth,
   getDunnDataValidationReport,
+);
+
+dataValidationRoutes.get(
+  "/admin/data-validation/dunn/items",
+  requireAuth,
+  getDunnItemCheckReconciliationReport,
 );
 
 dataValidationRoutes.get(
