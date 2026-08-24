@@ -31,6 +31,20 @@ export type DunnLtoReadinessResponse = {
   evaluatedAt: string;
 };
 
+export type DunnLtoCampaign = string;
+
+export type DunnLtoExportCampaign = {
+  key: string;
+  label: string;
+  description: string;
+  effectiveStartDate: string;
+  effectiveEndDate: string | null;
+  workbookItemCount: number;
+  approvedItemCount: number;
+  approvedPairCount: number;
+  pendingItemCount: number;
+};
+
 async function responseError(
   res: Response,
   method: "GET" | "POST",
@@ -109,6 +123,7 @@ export async function downloadDailySalesTrafficCsv(opts: {
 }
 
 export async function downloadDunnLtoDailyFrequencyCsv(opts: {
+  campaign: DunnLtoCampaign;
   startDate: string;
   endDate: string;
 }): Promise<void> {
@@ -128,8 +143,27 @@ export async function downloadDunnLtoDailyFrequencyCsv(opts: {
 
   await downloadCsvResponse(
     res,
-    `Dunn_Brothers_LTO_Daily_Frequency_${opts.startDate}_to_${opts.endDate}.csv`,
+    `Dunn_Brothers_${opts.campaign}_LTO_Daily_Frequency_${opts.startDate}_to_${opts.endDate}.csv`,
   );
+}
+
+export async function fetchDunnLtoCampaigns(): Promise<
+  DunnLtoExportCampaign[]
+> {
+  const path = "/api/dunn/export/lto-campaigns";
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    throw await responseError(res, "GET", path);
+  }
+
+  const payload = (await res.json()) as
+    | DunnLtoExportCampaign[]
+    | { campaigns: DunnLtoExportCampaign[] };
+  return Array.isArray(payload) ? payload : payload.campaigns;
 }
 
 export async function fetchDunnLtoReadiness(): Promise<DunnLtoReadinessResponse> {

@@ -62,6 +62,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           "analytics.read",
           "data_validation.admin",
           "dunn.lto.export",
+          "dunn.lto.manage",
           "dunn.plum.admin",
           "rusty.plum.admin",
           "store_profiles.edit",
