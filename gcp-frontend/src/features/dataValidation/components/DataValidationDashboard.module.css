@@ -153,6 +153,11 @@
   min-width: 1180px;
 }
 
+.itemRecentTable,
+.itemMonthlyTable {
+  min-width: 1240px;
+}
+
 .centerMiddleColumns > thead > tr > th:not(:first-child):not(:last-child),
 .centerMiddleColumns > tbody > tr > td:not(:first-child):not(:last-child) {
   text-align: center !important;
@@ -171,7 +176,10 @@
 
 .dunnRecentTable thead th,
 .dunnMonthlyTable thead th,
-.nestedTable thead th {
+.nestedTable thead th,
+.itemRecentTable thead th,
+.itemMonthlyTable thead th,
+.itemNestedTable thead th {
   background: var(--custom-white);
   box-shadow: inset 0 -1px 0 var(--default-border);
   white-space: nowrap;
@@ -179,7 +187,10 @@
 
 .dunnRecentTable td,
 .dunnMonthlyTable td,
-.nestedTable td {
+.nestedTable td,
+.itemRecentTable td,
+.itemMonthlyTable td,
+.itemNestedTable td {
   vertical-align: middle;
   white-space: nowrap;
 }
@@ -237,7 +248,12 @@
   min-width: 1080px;
 }
 
-.nestedTable thead th {
+.itemNestedTable {
+  min-width: 1320px;
+}
+
+.nestedTable thead th,
+.itemNestedTable thead th {
   position: sticky;
   top: 0;
   z-index: 1;

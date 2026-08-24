@@ -9,6 +9,7 @@ import {
   Alert,
   Badge,
   Button,
+  ButtonGroup,
   Card,
   Collapse,
   Spinner,
@@ -17,14 +18,21 @@ import {
 
 import Seo from "@/shared/layouts-components/seo/seo";
 
-import { getDunnDataValidation } from "../api/dataValidationApi";
+import {
+  getDunnDataValidation,
+  getDunnItemReconciliation,
+} from "../api/dataValidationApi";
 import type {
   DunnDataValidationDay,
   DunnDataValidationResponse,
   DunnDataValidationStatus,
+  DunnItemReconciliationResponse,
 } from "../api/types";
 import DataValidationBrandSwitch from "./DataValidationBrandSwitch";
 import styles from "./DataValidationDashboard.module.css";
+import DunnItemReconciliationPanel from "./DunnItemReconciliationPanel";
+
+type ViewMode = "checks" | "items";
 
 const moneyFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -277,9 +285,15 @@ function StoreDetails({ day }: { day: DunnDataValidationDay }) {
 
 export default function DunnDataValidationDashboard() {
   const [report, setReport] = useState<DunnDataValidationResponse | null>(null);
+  const [itemReport, setItemReport] =
+    useState<DunnItemReconciliationResponse | null>(null);
+  const [mode, setMode] = useState<ViewMode>("checks");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [itemLoading, setItemLoading] = useState(false);
+  const [itemRefreshing, setItemRefreshing] = useState(false);
+  const [itemError, setItemError] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);
   const [showSources, setShowSources] = useState(false);
   const [expandedDates, setExpandedDates] = useState<Set<string>>(new Set());
@@ -301,6 +315,23 @@ export default function DunnDataValidationDashboard() {
     }
   }, []);
 
+  const loadItems = useCallback(async (refresh = false) => {
+    try {
+      refresh ? setItemRefreshing(true) : setItemLoading(true);
+      setItemError(null);
+      setItemReport(await getDunnItemReconciliation(refresh));
+    } catch (loadError) {
+      setItemError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Failed to load Dunn item reconciliation.",
+      );
+    } finally {
+      setItemLoading(false);
+      setItemRefreshing(false);
+    }
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
@@ -309,6 +340,25 @@ export default function DunnDataValidationDashboard() {
     () => [...(report?.months ?? [])].reverse(),
     [report?.months],
   );
+
+  const activeStatus = mode === "checks" ? report?.status : itemReport?.status;
+  const activeLoading =
+    mode === "checks" ? loading || refreshing : itemLoading || itemRefreshing;
+
+  const selectMode = (nextMode: ViewMode) => {
+    setMode(nextMode);
+    if (nextMode === "items" && !itemReport && !itemLoading) {
+      void loadItems();
+    }
+  };
+
+  const refreshActiveMode = () => {
+    if (mode === "checks") {
+      void load(true);
+    } else {
+      void loadItems(true);
+    }
+  };
 
   const toggleDate = (businessDate: string) => {
     setExpandedDates((current) => {
@@ -330,22 +380,42 @@ export default function DunnDataValidationDashboard() {
             <h1 className="page-title fw-semibold fs-20 mb-0">
               Dunn Brothers Data Validation
             </h1>
-            {report ? (
-              <Badge bg={statusVariant(report.status)}>
-                {statusLabel(report.status)}
+            {activeStatus ? (
+              <Badge bg={statusVariant(activeStatus)}>
+                {statusLabel(activeStatus)}
               </Badge>
             ) : null}
           </div>
           <div className="text-muted fs-13">
-            Direct Plum control vs authoritative canonical checks
+            {mode === "checks"
+              ? "Direct Plum control vs authoritative canonical checks"
+              : "Webhook check net sales vs adjusted item totals"}
           </div>
         </div>
         <div className="d-flex align-items-center gap-2 flex-wrap">
           <DataValidationBrandSwitch activeBrand="dunn_brothers" />
+          <ButtonGroup aria-label="Validation dataset">
+            <Button
+              variant={mode === "checks" ? "primary" : "outline-secondary"}
+              onClick={() => selectMode("checks")}
+            >
+              Check Summaries
+            </Button>
+            <Button
+              variant={mode === "items" ? "primary" : "outline-secondary"}
+              onClick={() => selectMode("items")}
+            >
+              Items
+            </Button>
+          </ButtonGroup>
           <Button
             variant={showOverview ? "secondary" : "outline-secondary"}
             aria-expanded={showOverview}
-            aria-controls="dunn-validation-overview"
+            aria-controls={
+              mode === "checks"
+                ? "dunn-validation-overview"
+                : "dunn-item-validation-overview"
+            }
             onClick={() => setShowOverview((value) => !value)}
           >
             <i className="ri-bar-chart-box-line me-1" aria-hidden="true" />
@@ -367,10 +437,11 @@ export default function DunnDataValidationDashboard() {
             className="btn-icon"
             title="Refresh validation data"
             aria-label="Refresh validation data"
-            disabled={loading || refreshing}
-            onClick={() => void load(true)}
+            disabled={activeLoading}
+            onClick={refreshActiveMode}
           >
-            {refreshing ? (
+            {(mode === "checks" && refreshing) ||
+            (mode === "items" && itemRefreshing) ? (
               <Spinner animation="border" size="sm" />
             ) : (
               <i className="ri-refresh-line" aria-hidden="true" />
@@ -379,9 +450,11 @@ export default function DunnDataValidationDashboard() {
         </div>
       </div>
 
-      {error ? <Alert variant="danger">{error}</Alert> : null}
+      {mode === "checks" && error ? (
+        <Alert variant="danger">{error}</Alert>
+      ) : null}
 
-      {report?.freshness.stale ? (
+      {mode === "checks" && report?.freshness.stale ? (
         <Alert variant="warning" className={styles.preWebhookNote}>
           Silver is materialized through{" "}
           {formatDate(report.freshness.materializedThroughDate)}; the current
@@ -391,36 +464,88 @@ export default function DunnDataValidationDashboard() {
 
       <Collapse in={showSources}>
         <div id="dunn-validation-sources" className={styles.sourceStrip}>
-          <div className={styles.sourceItem}>
-            Direct control
-            <strong>{report?.definitions.control ?? "-"}</strong>
-          </div>
-          <div className={styles.sourceItem}>
-            Canonical checks
-            <strong>{report?.definitions.canonical ?? "-"}</strong>
-          </div>
-          <div className={styles.sourceItem}>
-            Source selection
-            <strong>{report?.definitions.sourceSelection ?? "-"}</strong>
-          </div>
-          <div className={styles.sourceItem}>
-            Reporting adjustment
-            <strong>{report?.definitions.reportingAdjustment ?? "-"}</strong>
-          </div>
-          <div className={styles.sourceItem}>
-            Timing
-            <strong>{report?.definitions.timing ?? "-"}</strong>
-          </div>
-          <div className={`${styles.sourceItem} ms-lg-auto`}>
-            Silver materialized
-            <strong>
-              {formatTimestamp(report?.freshness.materializedAtUtc ?? null)}
-            </strong>
-          </div>
+          {mode === "checks" ? (
+            <>
+              <div className={styles.sourceItem}>
+                Direct control
+                <strong>{report?.definitions.control ?? "-"}</strong>
+              </div>
+              <div className={styles.sourceItem}>
+                Canonical checks
+                <strong>{report?.definitions.canonical ?? "-"}</strong>
+              </div>
+              <div className={styles.sourceItem}>
+                Source selection
+                <strong>{report?.definitions.sourceSelection ?? "-"}</strong>
+              </div>
+              <div className={styles.sourceItem}>
+                Reporting adjustment
+                <strong>
+                  {report?.definitions.reportingAdjustment ?? "-"}
+                </strong>
+              </div>
+              <div className={styles.sourceItem}>
+                Timing
+                <strong>{report?.definitions.timing ?? "-"}</strong>
+              </div>
+              <div className={`${styles.sourceItem} ms-lg-auto`}>
+                Silver materialized
+                <strong>
+                  {formatTimestamp(report?.freshness.materializedAtUtc ?? null)}
+                </strong>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={styles.sourceItem}>
+                Webhook checks
+                <strong>
+                  {itemReport?.definitions.webhookChecks ?? "Loading..."}
+                </strong>
+              </div>
+              <div className={styles.sourceItem}>
+                Item facts
+                <strong>{itemReport?.definitions.items ?? "Loading..."}</strong>
+              </div>
+              <div className={styles.sourceItem}>
+                Adjusted items
+                <strong>
+                  {itemReport?.definitions.adjustedItems ?? "Loading..."}
+                </strong>
+              </div>
+              <div className={styles.sourceItem}>
+                Coverage
+                <strong>
+                  {itemReport?.definitions.coverage ?? "Loading..."}
+                </strong>
+              </div>
+              <div className={styles.sourceItem}>
+                Timing
+                <strong>
+                  {itemReport?.definitions.timing ?? "Loading..."}
+                </strong>
+              </div>
+              <div className={`${styles.sourceItem} ms-lg-auto`}>
+                Latest items received
+                <strong>
+                  {formatTimestamp(
+                    itemReport?.freshness.latestItemIngestedAtUtc ?? null,
+                  )}
+                </strong>
+              </div>
+            </>
+          )}
         </div>
       </Collapse>
 
-      {loading && !report ? (
+      {mode === "items" ? (
+        <DunnItemReconciliationPanel
+          report={itemReport}
+          loading={itemLoading}
+          error={itemError}
+          showOverview={showOverview}
+        />
+      ) : loading && !report ? (
         <div className={styles.emptyState}>
           <Spinner animation="border" className="me-2" />
           Loading Dunn validation data...

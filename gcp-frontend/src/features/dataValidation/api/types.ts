@@ -197,6 +197,88 @@ export type DunnDataValidationResponse = {
   months: DunnDataValidationMonth[];
 };
 
+export type DunnItemReconciliationMetric = {
+  webhookChecks: number;
+  positiveWebhookChecks: number;
+  itemChecks: number;
+  matchedChecks: number;
+  coveredPositiveChecks: number;
+  missingItemChecks: number;
+  missingPositiveItemChecks: number;
+  itemOnlyChecks: number;
+  itemLines: number;
+  checkSalesCents: number;
+  matchedCheckSalesCents: number;
+  missingItemCheckSalesCents: number;
+  grossItemSalesCents: number;
+  ticketDiscountCents: number;
+  itemDiscountCents: number;
+  voidCents: number;
+  compCents: number;
+  adjustedItemSalesCents: number;
+  itemOnlySalesCents: number;
+  exactMatchedChecks: number;
+  withinOnePctMatchedChecks: number;
+  totalAdjustmentCents: number;
+  allCheckCoveragePct: number | null;
+  coveragePct: number | null;
+  exactMatchedCheckPct: number | null;
+  withinOnePctMatchedCheckPct: number | null;
+  salesDifferenceCents: number;
+  salesDifferencePct: number | null;
+  matchedSalesDifferenceCents: number;
+  matchedSalesDifferencePct: number | null;
+  salesAccuracyPct: number | null;
+};
+
+export type DunnItemReconciliationStore = DunnItemReconciliationMetric & {
+  storeId: string;
+  storeName: string;
+  status: DunnDataValidationStatus;
+};
+
+export type DunnItemReconciliationDay = DunnItemReconciliationMetric & {
+  businessDate: string;
+  status: DunnDataValidationStatus;
+  stores: DunnItemReconciliationStore[];
+};
+
+export type DunnItemReconciliationMonth = DunnItemReconciliationMetric & {
+  month: string;
+  status: DunnDataValidationStatus;
+};
+
+export type DunnItemReconciliationResponse = {
+  brandKey: "dunn_brothers";
+  dataset: "items";
+  generatedAtUtc: string;
+  status: DunnDataValidationStatus;
+  statusDetail: string;
+  range: {
+    startDate: string;
+    endDate: string;
+    webhookFirstDate: string | null;
+    webhookLastDate: string | null;
+    itemFirstDate: string | null;
+    itemLastDate: string | null;
+  };
+  freshness: {
+    latestCheckIngestedAtUtc: string | null;
+    latestItemIngestedAtUtc: string | null;
+  };
+  definitions: {
+    webhookChecks: string;
+    items: string;
+    adjustedItems: string;
+    comparison: string;
+    coverage: string;
+    timing: string;
+  };
+  summary: DunnItemReconciliationMetric;
+  days: DunnItemReconciliationDay[];
+  months: DunnItemReconciliationMonth[];
+};
+
 export type OloPipelineStatus = "healthy" | "pending" | "review" | "no_data";
 
 export type OloPipelineValidationDay = {
