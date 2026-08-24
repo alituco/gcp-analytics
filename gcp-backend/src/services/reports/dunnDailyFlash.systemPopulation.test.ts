@@ -89,3 +89,76 @@ test("System YTD retains sales from a store omitted from current detail rows", (
   assert.equal(report.summary[1]?.ytd.sales, 600);
   assert.equal(report.stores.length, 1);
 });
+
+test("Dunn sales summary places the seven-store Brand Health row after Zone 2", () => {
+  const brandHealthStores = [
+    store(219, { reportGroup: "zone_1", displayOrder: 1, comp: true }),
+    store(7, { reportGroup: "zone_2", displayOrder: 1, comp: true }),
+    store(20, { reportGroup: "zone_2", displayOrder: 2, comp: true }),
+    store(22, { reportGroup: "zone_2", displayOrder: 3, comp: true }),
+    store(23, { reportGroup: "zone_2", displayOrder: 4, comp: true }),
+    store(41, { reportGroup: "zone_2", displayOrder: 5, comp: true }),
+    store(238, { reportGroup: "zone_2", displayOrder: 6, comp: true }),
+  ];
+  const otherStore = store(33, {
+    reportGroup: "zone_1",
+    displayOrder: 2,
+    comp: true,
+  });
+  const values = new Map<number, Map<string, number>>();
+  for (const brandHealthStore of brandHealthStores) {
+    values.set(
+      brandHealthStore.storeIdNum,
+      new Map([
+        ["2026-08-10", 100],
+        ["2025-08-11", 80],
+      ]),
+    );
+  }
+  values.set(
+    otherStore.storeIdNum,
+    new Map([
+      ["2026-08-10", 1_000],
+      ["2025-08-11", 1_000],
+    ]),
+  );
+
+  const report = dunnDailyFlashTestUtils.buildReport(
+    {
+      asOf: "2026-08-10",
+      monday: "2026-08-10",
+      dates: [
+        "2026-08-10",
+        "2026-08-11",
+        "2026-08-12",
+        "2026-08-13",
+        "2026-08-14",
+        "2026-08-15",
+        "2026-08-16",
+      ],
+      stores: [...brandHealthStores, otherStore],
+      systemStores: [...brandHealthStores, otherStore],
+      sales: values,
+      traffic: new Map(),
+      fiscal: {
+        ptd: { startDate: "2026-08-10", endDate: "2026-08-10" },
+        lyPtd: { startDate: "2025-08-11", endDate: "2025-08-11" },
+        qtd: { startDate: "2026-07-06", endDate: "2026-08-10" },
+        lyQtd: { startDate: "2025-07-07", endDate: "2025-08-11" },
+        ytd: { startDate: "2026-01-05", endDate: "2026-08-10" },
+        lyYtd: { startDate: "2025-01-06", endDate: "2025-08-11" },
+      },
+    },
+    "net_sales",
+  );
+
+  assert.deepEqual(
+    report.compSummary.map((row) => row.label),
+    ["Company", "Zone 1", "Zone 2", "Brand Health (7 Stores)"],
+  );
+  const brandHealth = report.compSummary.at(-1);
+  assert.equal(brandHealth?.days[0]?.sales, 700);
+  assert.equal(brandHealth?.days[0]?.vsLY, 25);
+  assert.equal(brandHealth?.ytd.sales, 700);
+  assert.equal(brandHealth?.ytd.vsLY, 25);
+});
