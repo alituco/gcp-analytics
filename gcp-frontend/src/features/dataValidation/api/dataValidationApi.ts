@@ -2,6 +2,7 @@ import { ApiError, withBase } from "@/src/lib/api/client";
 
 import type {
   DunnDataValidationResponse,
+  DunnItemReconciliationResponse,
   OloPipelineValidationResponse,
   OloPosReconciliationResponse,
   RustyDataValidationResponse,
@@ -27,6 +28,28 @@ export async function getDunnDataValidation(
     );
   }
   return (await response.json()) as DunnDataValidationResponse;
+}
+
+export async function getDunnItemReconciliation(
+  refresh = false,
+): Promise<DunnItemReconciliationResponse> {
+  const query = refresh ? "?refresh=true" : "";
+  const path = `/api/admin/data-validation/dunn/items${query}`;
+  const response = await fetch(withBase(path), {
+    credentials: "include",
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    const message = `GET ${path} failed (${response.status})`;
+    throw new ApiError(
+      body || response.statusText
+        ? `${message}: ${body || response.statusText}`
+        : message,
+      response.status,
+      body,
+    );
+  }
+  return (await response.json()) as DunnItemReconciliationResponse;
 }
 
 export async function getRustyDataValidation(

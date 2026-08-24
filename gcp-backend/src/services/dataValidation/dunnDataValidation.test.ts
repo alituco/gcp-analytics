@@ -10,6 +10,11 @@ import {
   type DunnNeonStoreDay,
   type DunnSilverStoreDay,
 } from "./dunnDataValidation.service";
+import { buildDunnItemReconciliationQuery } from "./dunnItemReconciliation.query";
+import {
+  buildDunnItemReconciliationResponse,
+  type DunnItemReconciliationStoreDay,
+} from "./dunnItemReconciliation.service";
 
 function canonicalRow(
   input: Partial<DunnCanonicalStoreDay> &
@@ -70,6 +75,123 @@ test("Dunn query reads only required rows from physical Silver validation", () =
       endDate: "2026-01-31",
     }),
   );
+});
+
+test("Dunn item reconciliation uses export items and webhook canonical checks", () => {
+  const sql = buildDunnItemReconciliationQuery({
+    startDate: "2026-01-01",
+    endDate: "2026-01-31",
+  });
+
+  assert.match(sql, /gcp_bronze\.plum_items_latest/);
+  assert.match(sql, /gcp_silver\.dunn_checks_canonical_v1/);
+  assert.match(sql, /restaurant = 'dunn_brothers'/);
+  assert.match(sql, /source_dataset = 'anyconnector_webhook'/);
+  assert.match(sql, /ticketDiscount/);
+  assert.match(sql, /itemDiscount/);
+  assert.match(sql, /json_extract\(raw_json, '\$\.voids'\)/);
+  assert.match(sql, /json_extract\(raw_json, '\$\.comps'\)/);
+  assert.match(sql, /trim\(site_id\) = '1601' THEN '160'/);
+  assert.match(sql, /missing_positive_item_checks/);
+  assert.throws(() =>
+    buildDunnItemReconciliationQuery({
+      startDate: "2026-01-01' OR true",
+      endDate: "2026-01-31",
+    }),
+  );
+});
+
+function itemStoreDay(
+  input: Partial<DunnItemReconciliationStoreDay> &
+    Pick<DunnItemReconciliationStoreDay, "storeId" | "businessDate">,
+): DunnItemReconciliationStoreDay {
+  return {
+    storeName: `Store ${input.storeId}`,
+    webhookChecks: 1,
+    positiveWebhookChecks: 1,
+    itemChecks: 1,
+    matchedChecks: 1,
+    coveredPositiveChecks: 1,
+    missingItemChecks: 0,
+    missingPositiveItemChecks: 0,
+    itemOnlyChecks: 0,
+    itemLines: 4,
+    checkSalesCents: 11_000,
+    matchedCheckSalesCents: 11_000,
+    missingItemCheckSalesCents: 0,
+    grossItemSalesCents: 12_000,
+    ticketDiscountCents: 500,
+    itemDiscountCents: 200,
+    voidCents: 300,
+    compCents: 0,
+    adjustedItemSalesCents: 11_000,
+    itemOnlySalesCents: 0,
+    exactMatchedChecks: 1,
+    withinOnePctMatchedChecks: 1,
+    latestCheckIngestedAt: "2026-08-20 10:00:00.000",
+    latestItemIngestedAt: "2026-08-20 10:00:00.000",
+    ...input,
+  };
+}
+
+test("Dunn item reconciliation exposes the full adjustment bridge", () => {
+  const report = buildDunnItemReconciliationResponse(
+    [itemStoreDay({ storeId: "006", businessDate: "2026-08-20" })],
+    "2026-08-21",
+    new Date("2026-08-22T12:00:00Z"),
+  );
+
+  assert.equal(report.range.startDate, "2026-01-01");
+  assert.equal(report.summary.grossItemSalesCents, 12_000);
+  assert.equal(report.summary.totalAdjustmentCents, 1_000);
+  assert.equal(report.summary.adjustedItemSalesCents, 11_000);
+  assert.equal(report.summary.matchedSalesDifferenceCents, 0);
+  assert.equal(report.summary.salesAccuracyPct, 100);
+  assert.equal(report.summary.coveragePct, 100);
+  assert.equal(report.status, "healthy");
+});
+
+test("zero-dollar checks without items do not reduce sales-bearing coverage", () => {
+  const report = buildDunnItemReconciliationResponse(
+    [
+      itemStoreDay({
+        storeId: "6",
+        businessDate: "2026-08-20",
+        webhookChecks: 2,
+        positiveWebhookChecks: 1,
+        missingItemChecks: 1,
+      }),
+    ],
+    "2026-08-21",
+  );
+
+  assert.equal(report.summary.allCheckCoveragePct, 50);
+  assert.equal(report.summary.coveragePct, 100);
+  assert.equal(report.summary.missingItemChecks, 1);
+  assert.equal(report.summary.missingPositiveItemChecks, 0);
+  assert.equal(report.status, "healthy");
+});
+
+test("missing sales-bearing item coverage is surfaced", () => {
+  const report = buildDunnItemReconciliationResponse(
+    [
+      itemStoreDay({
+        storeId: "6",
+        businessDate: "2026-08-20",
+        webhookChecks: 2,
+        positiveWebhookChecks: 2,
+        missingItemChecks: 1,
+        missingPositiveItemChecks: 1,
+        checkSalesCents: 12_500,
+        missingItemCheckSalesCents: 1_500,
+      }),
+    ],
+    "2026-08-21",
+  );
+
+  assert.equal(report.summary.coveragePct, 50);
+  assert.equal(report.status, "missing");
+  assert.match(report.statusDetail, /1 sales-bearing/);
 });
 
 function silverRow(
