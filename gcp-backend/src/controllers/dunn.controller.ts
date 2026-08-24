@@ -23,11 +23,17 @@ import {
   requireRequestAuthContext,
   resolveScopedStoreIdNums,
 } from "../services/auth/authorization.service";
-import { buildDunnLtoDailyFrequencyCsv } from "../services/dunn/dunnLtoExport.service";
+import {
+  buildDunnLtoDailyFrequencyCsv,
+  type DunnLtoExportDefinition,
+} from "../services/dunn/dunnLtoExport.service";
 import { getDunnLtoReadiness } from "../services/dunn/dunnLtoReadiness.service";
+import {
+  getPublishedDunnLtoCampaign,
+  recordDunnLtoExportRun,
+} from "../repositories/dunnLtoCampaign.repo";
 
 const DUNN_BRAND_KEY = "dunn_brothers";
-const DUNN_LTO_MIN_DATE = "2026-06-01";
 
 export function hello(_req: Request, res: Response) {
   res.status(200).send("hello from dunn backend!");
@@ -85,9 +91,24 @@ export async function exportDunnLtoDailyFrequencyCsv(
   }
 
   const body = (req.body ?? {}) as {
+    campaign?: unknown;
     startDate?: unknown;
     endDate?: unknown;
   };
+  const rawCampaign = body.campaign ?? "summer_2026";
+  const campaign =
+    typeof rawCampaign === "string" ? rawCampaign.trim() : rawCampaign;
+  if (
+    typeof campaign !== "string" ||
+    campaign.length < 3 ||
+    campaign.length > 64 ||
+    !/^[a-z0-9]+(?:_[a-z0-9]+)*$/.test(campaign)
+  ) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "campaign must be a valid published Dunn LTO campaign key",
+    });
+  }
   const startDate =
     typeof body.startDate === "string" ? body.startDate.trim() : "";
   const endDate = typeof body.endDate === "string" ? body.endDate.trim() : "";
@@ -104,10 +125,40 @@ export async function exportDunnLtoDailyFrequencyCsv(
       detail: "startDate must be on or before endDate",
     });
   }
-  if (startDate < DUNN_LTO_MIN_DATE) {
+
+  let publishedCampaign;
+  try {
+    publishedCampaign = await getPublishedDunnLtoCampaign(
+      DUNN_BRAND_KEY,
+      campaign,
+    );
+  } catch (err) {
+    console.error("[dunn/export/lto-daily-frequency/config]", err);
+    return res.status(503).json({
+      error: "campaign_configuration_unavailable",
+      detail: "Unable to load the published Dunn LTO campaign.",
+    });
+  }
+  if (!publishedCampaign || publishedCampaign.approvedMappings.length === 0) {
+    return res.status(409).json({
+      error: "campaign_not_published",
+      detail:
+        "The selected Dunn LTO campaign is not published or has no approved pairs.",
+    });
+  }
+  if (startDate < publishedCampaign.minDate) {
     return res.status(400).json({
       error: "bad_request",
-      detail: `startDate cannot be earlier than ${DUNN_LTO_MIN_DATE}`,
+      detail: `startDate cannot be earlier than ${publishedCampaign.minDate} for ${campaign}`,
+    });
+  }
+  if (
+    publishedCampaign.effectiveEndDate &&
+    endDate > publishedCampaign.effectiveEndDate
+  ) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: `endDate cannot be later than ${publishedCampaign.effectiveEndDate} for ${campaign}`,
     });
   }
 
@@ -132,21 +183,74 @@ export async function exportDunnLtoDailyFrequencyCsv(
     });
   }
 
+  const definition: DunnLtoExportDefinition = {
+    campaignKey: publishedCampaign.campaignKey,
+    revisionId: publishedCampaign.revisionId,
+    filenamePrefix: publishedCampaign.filenamePrefix,
+    effectiveStartDate: publishedCampaign.minDate,
+    effectiveEndDate: publishedCampaign.effectiveEndDate,
+    mappings: publishedCampaign.approvedMappings.map((mapping) => ({
+      itemId: mapping.sourceItemId,
+      buttonName: mapping.buttonName,
+      itemName: mapping.outputItemName,
+    })),
+  };
+
+  let exportRunId: number;
+  try {
+    const exportRun = await recordDunnLtoExportRun({
+      revisionId: publishedCampaign.revisionId,
+      requestedByUserId: authz.user.id,
+      requestedByEmail: authz.user.email,
+      startDate,
+      endDate,
+      metadata: { campaignKey: campaign },
+    });
+    exportRunId = exportRun.id;
+  } catch (err) {
+    console.error("[dunn/export/lto-daily-frequency/audit-start]", err);
+    return res.status(503).json({
+      error: "export_audit_unavailable",
+      detail: "Unable to start an audited Dunn LTO export.",
+    });
+  }
+
   try {
     const result = await buildDunnLtoDailyFrequencyCsv({
+      definition,
       startDate,
       endDate,
     });
-    const filename = `Dunn_Brothers_LTO_Daily_Frequency_${startDate}_to_${endDate}.csv`;
+    await recordDunnLtoExportRun({
+      runId: exportRunId,
+      status: "succeeded",
+      rowCount: result.rowCount,
+    });
+    const filename = `${publishedCampaign.filenamePrefix}_${startDate}_to_${endDate}.csv`;
 
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("X-Export-Row-Count", String(result.rowCount));
+    res.setHeader("X-Dunn-LTO-Revision", String(publishedCampaign.revisionNo));
     return res.status(200).send(result.csv);
   } catch (err) {
     console.error("[dunn/export/lto-daily-frequency]", err);
-    const detail = err instanceof Error ? err.message : "unknown error";
-    return res.status(500).json({ error: "internal_error", detail });
+    try {
+      await recordDunnLtoExportRun({
+        runId: exportRunId,
+        status: "failed",
+        errorText: "Dunn LTO export query or final audit failed",
+      });
+    } catch (auditError) {
+      console.error(
+        "[dunn/export/lto-daily-frequency/audit-failure]",
+        auditError,
+      );
+    }
+    return res.status(500).json({
+      error: "export_failed",
+      detail: "Unable to build the Dunn LTO export.",
+    });
   }
 }
 

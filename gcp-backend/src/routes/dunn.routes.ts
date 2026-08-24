@@ -21,6 +21,17 @@ import {
 } from "../controllers/dunn.controller";
 import { requireAuth } from "../middleware/requireAuth";
 import {
+  archiveDunnLtoCampaignController,
+  createDunnLtoCampaign,
+  discoverDunnLtoCampaignMatches,
+  getDunnLtoCampaign,
+  listDunnLtoCampaigns,
+  listDunnLtoExportCampaigns,
+  preflightDunnLtoCampaign,
+  publishDunnLtoCampaign,
+  saveDunnLtoCampaign,
+} from "../controllers/dunnLtoCampaign.controller";
+import {
   downloadDunnSalesReport,
   downloadDunnDailyComparisonReport,
   downloadDunnTrafficReport,
@@ -65,10 +76,52 @@ dunnRoutes.get(
   requireAuth,
   getDunnLtoExportReadiness,
 );
+dunnRoutes.get(
+  "/dunn/export/lto-campaigns",
+  requireAuth,
+  listDunnLtoExportCampaigns,
+);
 dunnRoutes.post(
   "/dunn/export/lto-daily-frequency",
   requireAuth,
   exportDunnLtoDailyFrequencyCsv,
+);
+
+dunnRoutes.get("/dunn/admin/lto-campaigns", requireAuth, listDunnLtoCampaigns);
+dunnRoutes.post(
+  "/dunn/admin/lto-campaigns",
+  requireAuth,
+  createDunnLtoCampaign,
+);
+dunnRoutes.get(
+  "/dunn/admin/lto-campaigns/:campaignKey",
+  requireAuth,
+  getDunnLtoCampaign,
+);
+dunnRoutes.put(
+  "/dunn/admin/lto-campaigns/:campaignKey/draft",
+  requireAuth,
+  saveDunnLtoCampaign,
+);
+dunnRoutes.post(
+  "/dunn/admin/lto-campaigns/:campaignKey/discover",
+  requireAuth,
+  discoverDunnLtoCampaignMatches,
+);
+dunnRoutes.post(
+  "/dunn/admin/lto-campaigns/:campaignKey/preflight",
+  requireAuth,
+  preflightDunnLtoCampaign,
+);
+dunnRoutes.post(
+  "/dunn/admin/lto-campaigns/:campaignKey/publish",
+  requireAuth,
+  publishDunnLtoCampaign,
+);
+dunnRoutes.post(
+  "/dunn/admin/lto-campaigns/:campaignKey/archive",
+  requireAuth,
+  archiveDunnLtoCampaignController,
 );
 
 dunnRoutes.get(

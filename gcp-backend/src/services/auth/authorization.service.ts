@@ -10,6 +10,7 @@ export type AuthCapability =
   | "analytics.read"
   | "data_validation.admin"
   | "dunn.lto.export"
+  | "dunn.lto.manage"
   | "dunn.plum.admin"
   | "rusty.plum.admin"
   | "store_profiles.edit";
@@ -179,6 +180,9 @@ export async function buildRequestAuthContext(
     DUNN_LTO_EXPORT_EMAILS.has(user.email.trim().toLowerCase())
   ) {
     capabilitySet.add("dunn.lto.export");
+  }
+  if (ADMIN_ROLES.has(role) && accessibleBrands.includes(DUNN_BRAND_KEY)) {
+    capabilitySet.add("dunn.lto.manage");
   }
 
   const brandSet = new Set(accessibleBrands);
