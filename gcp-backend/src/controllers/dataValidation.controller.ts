@@ -5,6 +5,7 @@ import {
   requireRequestAuthContext,
 } from "../services/auth/authorization.service";
 import { getDunnDataValidation } from "../services/dataValidation/dunnDataValidation.service";
+import { getDunnItemReconciliation } from "../services/dataValidation/dunnItemReconciliation.service";
 import { getOloPipelineValidation } from "../services/dataValidation/oloPipelineValidation.service";
 import { requestOloPosReconciliation } from "../services/dataValidation/oloPosReconciliation.service";
 import { getRustyDataValidation } from "../services/dataValidation/rustyDataValidation.service";
@@ -75,6 +76,41 @@ export async function getDunnDataValidationReport(req: Request, res: Response) {
     console.error("[data-validation] Dunn report failed", error);
     return res.status(500).json({
       error: "dunn_data_validation_failed",
+      detail,
+    });
+  }
+}
+
+export async function getDunnItemReconciliationReport(
+  req: Request,
+  res: Response,
+) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return;
+
+  const capability = requireCapability(authz, "data_validation.admin");
+  if (!capability.ok) {
+    return res.status(capability.status).json({
+      error: capability.error,
+      detail: capability.detail,
+    });
+  }
+  if (!authz.hasBrandAccess("dunn_brothers")) {
+    return res.status(403).json({
+      error: "forbidden",
+      detail: "no access to brand: dunn_brothers",
+    });
+  }
+
+  try {
+    const refresh = String(req.query.refresh ?? "").toLowerCase() === "true";
+    const report = await getDunnItemReconciliation({ refresh });
+    return res.json(report);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("[data-validation] Dunn item reconciliation failed", error);
+    return res.status(500).json({
+      error: "dunn_item_reconciliation_failed",
       detail,
     });
   }
