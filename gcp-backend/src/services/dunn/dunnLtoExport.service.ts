@@ -9,160 +9,26 @@ type DunnLtoExportRow = {
   net_sales: string | null;
 };
 
-export const DUNN_LTO_CAMPAIGNS = ["summer_2026", "fall_2026"] as const;
+export type DunnLtoExportMapping = Readonly<{
+  itemId: string;
+  buttonName: string;
+  itemName: string;
+}>;
 
-export type DunnLtoCampaign = (typeof DUNN_LTO_CAMPAIGNS)[number];
-
-type DunnLtoItemDefinition = readonly [
-  itemId: string,
-  buttonName: string,
-  itemName: string,
-];
-
-type DunnLtoCampaignDefinition = {
+export type DunnLtoExportDefinition = Readonly<{
+  campaignKey: string;
+  revisionId: number;
   filenamePrefix: string;
-  items: readonly DunnLtoItemDefinition[];
-  minDate: string;
-};
+  effectiveStartDate: string;
+  effectiveEndDate?: string | null;
+  mappings: readonly DunnLtoExportMapping[];
+}>;
 
-const DUNN_SUMMER_2026_ITEMS: readonly DunnLtoItemDefinition[] = [
-  [
-    "6714",
-    "SButterflyCitrusSpritz",
-    "S Refresher Shaken Butterfly Citrus Spritz",
-  ],
-  [
-    "6715",
-    "MButterflyCitrusSpritz",
-    "M Refresher Shaken Butterfly Citrus Spritz",
-  ],
-  [
-    "6713",
-    "LButterflyCitrusSpritz",
-    "L Refresher Shaken Butterfly Citrus Spritz",
-  ],
-  [
-    "6716",
-    "XLButterflyCitrusSpritz",
-    "XL Refresher Shaken Butterfly Citrus Spritz",
-  ],
-  ["6720", "SButterscotchBarrelFizz", "S Dirty Butterscotch Barrel Fizz"],
-  ["6721", "MButterscotchBarrelFizz", "M Dirty Butterscotch Barrel Fizz"],
-  ["6719", "LButterscotchBarrelFizz", "L Dirty Butterscotch Barrel Fizz"],
-  ["6722", "XLButterscotchBarrelFizz", "XL Dirty Butterscotch Barrel Fizz"],
-  ["6708", "SEspressotini", "S Shaken Espresso Espressotini"],
-  ["6709", "MEspressotini", "M Shaken Espresso Espressotini"],
-  ["6707", "LEspressotini", "L Shaken Espresso Espressotini"],
-  ["6710", "XLEspressotini", "XL Shaken Espresso Espressotini"],
-  ["6723", "NewYorkSwirl", "Coffee Cake New York Swirl"],
-  ["3952", "CinnamonTwist", "Cinnamon Twist"],
-];
-
-// These are the exact item_id + button_name pairs observed in the Dunn webhook
-// and approved for the Fall workbook. Multiple POS aliases intentionally roll
-// up to one workbook item. Unobserved workbook IDs stay out of the whitelist
-// until their exact POS button names can be confirmed.
-const DUNN_FALL_2026_ITEMS: readonly DunnLtoItemDefinition[] = [
-  ["6771", "MDirtySodaCaramelApple", "M Dirty Soda Caramel Apple"],
-  ["6770", "LDirtySodaCaramelApple", "L Dirty Soda Caramel Apple"],
-  ["6773", "XLDirtySodaCaramelApple", "XL Dirty Soda Caramel Apple"],
-  ["5183", "SPumpkinPieLatte", "S Latte Pumpkin Pie"],
-  ["5184", "MPumpkinPieLatte", "M Latte Pumpkin Pie"],
-  ["5182", "LPumpkinPieLatte", "L Latte Pumpkin Pie"],
-  ["5185", "XLPumpkinPieLatte", "XL Latte Pumpkin Pie"],
-  ["3932", "PumpkinMuffin", "Muffin Pumpkin"],
-  ["5668", "SPumpkinPieNirvana", "S Nirvana Pumpkin Pie"],
-  ["5667", "LPumpkinPieNirvana", "L Nirvana Pumpkin Pie"],
-  ["5669", "XLPumpkinPieNirvana", "XL Nirvana Pumpkin Pie"],
-  ["5196", "MPumpkinPieNitroNirvana", "M Nitro Nirvana Pumpkin Pie"],
-  [
-    "5250",
-    "SBrownButterPumpkinShakenColdBrew",
-    "S Shaken Brown Butter Pumpkin Cold Brew",
-  ],
-  [
-    "5250",
-    "SBrownButterPumpkinShakenColdBrewwithOatSoftWhip",
-    "S Shaken Brown Butter Pumpkin Cold Brew",
-  ],
-  [
-    "5251",
-    "MBrownButterPumpkinShakenColdBrew",
-    "M Shaken Brown Butter Pumpkin Cold Brew",
-  ],
-  [
-    "5251",
-    "MBrownButterPumpkinShakenColdBrewwithOatSoftWhip",
-    "M Shaken Brown Butter Pumpkin Cold Brew",
-  ],
-  [
-    "5249",
-    "LBrownButterPumpkinShakenColdBrew",
-    "L Shaken Brown Butter Pumpkin Cold Brew",
-  ],
-  [
-    "5249",
-    "LBrownButterPumpkinShakenColdBrewwithOatSoftWhip",
-    "L Shaken Brown Butter Pumpkin Cold Brew",
-  ],
-  [
-    "5252",
-    "XLBrownButterPumpkinShakenColdBrew",
-    "XL Shaken Brown Butter Pumpkin Cold Brew",
-  ],
-  [
-    "6775",
-    "ChickenWaffleSandwich",
-    "Waffle, Cheddar, Egg, Chicken Sausage Sandwich",
-  ],
-  [
-    "6775",
-    "ChickenSausageSandwich",
-    "Waffle, Cheddar, Egg, Chicken Sausage Sandwich",
-  ],
-  ["6822", "1#ElSalvador2026", "1# Beans El Salvador"],
-  ["6818", "1/2#ElSalvador2026", "1/2# Beans El Salvador"],
-  ["6819", "1/4#ElSalvador2026", "1/4# Beans El Salvador"],
-];
-
-const DUNN_LTO_CAMPAIGN_DEFINITIONS: Record<
-  DunnLtoCampaign,
-  DunnLtoCampaignDefinition
-> = {
-  summer_2026: {
-    filenamePrefix: "Dunn_Brothers_LTO_Daily_Frequency",
-    items: DUNN_SUMMER_2026_ITEMS,
-    minDate: "2026-06-01",
-  },
-  fall_2026: {
-    filenamePrefix: "Dunn_Brothers_Fall_2026_LTO_Daily_Frequency",
-    items: DUNN_FALL_2026_ITEMS,
-    minDate: "2026-08-01",
-  },
-};
-
-export function isDunnLtoCampaign(value: unknown): value is DunnLtoCampaign {
-  return DUNN_LTO_CAMPAIGNS.includes(value as DunnLtoCampaign);
-}
-
-export function getDunnLtoCampaignDefinition(
-  campaign: DunnLtoCampaign,
-): DunnLtoCampaignDefinition {
-  if (!isDunnLtoCampaign(campaign)) {
-    throw new Error("campaign must be summer_2026 or fall_2026");
-  }
-  return DUNN_LTO_CAMPAIGN_DEFINITIONS[campaign];
-}
-
-function sqlString(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`;
-}
-
-function buildItemValues(items: readonly DunnLtoItemDefinition[]): string {
-  return `VALUES\n${items
-    .map((item) => `    (${item.map(sqlString).join(", ")})`)
-    .join(",\n")}`;
-}
+export type DunnLtoDailyFrequencyInput = Readonly<{
+  definition: DunnLtoExportDefinition;
+  startDate: string;
+  endDate: string;
+}>;
 
 const DUNN_CANONICAL_STORE_ID_SQL = `
     CASE
@@ -186,32 +52,149 @@ const DUNN_CANONICAL_STORE_ID_SQL = `
     END
 `.trim();
 
-function assertYmd(value: string, field: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Error(`${field} must use YYYY-MM-DD`);
+function assertText(value: unknown, field: string): asserts value is string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error(`${field} must be a nonempty string`);
+  }
+  if (
+    Array.from(value).some((character) => {
+      const codePoint = character.codePointAt(0) ?? 0;
+      return codePoint <= 31 || codePoint === 127;
+    })
+  ) {
+    throw new Error(`${field} cannot contain control characters`);
   }
 }
 
-export function buildDunnLtoDailyFrequencySql(input: {
-  campaign: DunnLtoCampaign;
-  startDate: string;
-  endDate: string;
-}): string {
-  const campaign = getDunnLtoCampaignDefinition(input.campaign);
+function assertYmd(value: unknown, field: string): asserts value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error(`${field} must use YYYY-MM-DD`);
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== value
+  ) {
+    throw new Error(`${field} must be a valid calendar date`);
+  }
+}
+
+export function validateDunnLtoExportDefinition(
+  definition: DunnLtoExportDefinition,
+): void {
+  if (!definition || typeof definition !== "object") {
+    throw new Error("definition is required");
+  }
+
+  assertText(definition.campaignKey, "definition.campaignKey");
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(definition.campaignKey)) {
+    throw new Error("definition.campaignKey is invalid");
+  }
+  if (
+    !Number.isSafeInteger(definition.revisionId) ||
+    definition.revisionId <= 0
+  ) {
+    throw new Error("definition.revisionId must be a positive integer");
+  }
+  assertText(definition.filenamePrefix, "definition.filenamePrefix");
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(definition.filenamePrefix)) {
+    throw new Error("definition.filenamePrefix is invalid");
+  }
+
+  assertYmd(definition.effectiveStartDate, "definition.effectiveStartDate");
+  if (
+    definition.effectiveEndDate !== undefined &&
+    definition.effectiveEndDate !== null
+  ) {
+    assertYmd(definition.effectiveEndDate, "definition.effectiveEndDate");
+    if (definition.effectiveStartDate > definition.effectiveEndDate) {
+      throw new Error(
+        "definition.effectiveStartDate must be on or before definition.effectiveEndDate",
+      );
+    }
+  }
+
+  if (!Array.isArray(definition.mappings) || definition.mappings.length === 0) {
+    throw new Error("definition.mappings must contain at least one mapping");
+  }
+
+  const itemNameByPair = new Map<string, string>();
+
+  definition.mappings.forEach((mapping, index) => {
+    if (!mapping || typeof mapping !== "object") {
+      throw new Error(`definition.mappings[${index}] is invalid`);
+    }
+    assertText(mapping.itemId, `definition.mappings[${index}].itemId`);
+    assertText(mapping.buttonName, `definition.mappings[${index}].buttonName`);
+    assertText(mapping.itemName, `definition.mappings[${index}].itemName`);
+
+    const pairKey = `${mapping.itemId}\u0000${mapping.buttonName}`;
+    const priorPairName = itemNameByPair.get(pairKey);
+    if (priorPairName !== undefined) {
+      if (priorPairName === mapping.itemName) {
+        throw new Error(
+          `duplicate exact mapping for itemId ${mapping.itemId} and buttonName ${mapping.buttonName}`,
+        );
+      }
+      throw new Error(
+        `conflicting exact mapping for itemId ${mapping.itemId} and buttonName ${mapping.buttonName}`,
+      );
+    }
+
+    itemNameByPair.set(pairKey, mapping.itemName);
+  });
+}
+
+function validateDunnLtoDailyFrequencyInput(
+  input: DunnLtoDailyFrequencyInput,
+): void {
+  if (!input || typeof input !== "object") {
+    throw new Error("input is required");
+  }
+  validateDunnLtoExportDefinition(input.definition);
   assertYmd(input.startDate, "startDate");
   assertYmd(input.endDate, "endDate");
   if (input.startDate > input.endDate) {
     throw new Error("startDate must be on or before endDate");
   }
-  if (input.startDate < campaign.minDate) {
+  if (input.startDate < input.definition.effectiveStartDate) {
     throw new Error(
-      `startDate cannot be earlier than ${campaign.minDate} for ${input.campaign}`,
+      `startDate cannot be earlier than ${input.definition.effectiveStartDate} for ${input.definition.campaignKey}`,
     );
   }
+  if (
+    input.definition.effectiveEndDate &&
+    input.endDate > input.definition.effectiveEndDate
+  ) {
+    throw new Error(
+      `endDate cannot be later than ${input.definition.effectiveEndDate} for ${input.definition.campaignKey}`,
+    );
+  }
+}
+
+function sqlString(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+function buildItemValues(mappings: readonly DunnLtoExportMapping[]): string {
+  return `VALUES\n${mappings
+    .map(
+      (mapping) =>
+        `    (${[mapping.itemId, mapping.buttonName, mapping.itemName]
+          .map(sqlString)
+          .join(", ")})`,
+    )
+    .join(",\n")}`;
+}
+
+export function buildDunnLtoDailyFrequencySql(
+  input: DunnLtoDailyFrequencyInput,
+): string {
+  validateDunnLtoDailyFrequencyInput(input);
 
   return `
 WITH item_map (item_id, button_name, item_name) AS (
-  ${buildItemValues(campaign.items)}
+  ${buildItemValues(input.definition.mappings)}
 ),
 normalized_items AS (
   SELECT
@@ -266,13 +249,6 @@ ORDER BY
   `.trim();
 }
 
-export const dunnLtoExportTestUtils = {
-  canonicalStoreIdSql: DUNN_CANONICAL_STORE_ID_SQL,
-  fallItemCount: new Set(DUNN_FALL_2026_ITEMS.map(([itemId]) => itemId)).size,
-  fallPairCount: DUNN_FALL_2026_ITEMS.length,
-  summerPairCount: DUNN_SUMMER_2026_ITEMS.length,
-};
-
 function csvCell(value: string | null): string {
   return `"${String(value ?? "").replace(/"/g, '""')}"`;
 }
@@ -294,11 +270,14 @@ function rowsToCsv(rows: DunnLtoExportRow[]): string {
   return [header, ...lines].join("\n");
 }
 
-export async function buildDunnLtoDailyFrequencyCsv(input: {
-  campaign: DunnLtoCampaign;
-  startDate: string;
-  endDate: string;
-}): Promise<{ csv: string; rowCount: number }> {
+export const dunnLtoExportTestUtils = {
+  canonicalStoreIdSql: DUNN_CANONICAL_STORE_ID_SQL,
+  rowsToCsv,
+};
+
+export async function buildDunnLtoDailyFrequencyCsv(
+  input: DunnLtoDailyFrequencyInput,
+): Promise<{ csv: string; rowCount: number }> {
   const rows = (await runAthenaQuery(
     buildDunnLtoDailyFrequencySql(input),
   )) as DunnLtoExportRow[];

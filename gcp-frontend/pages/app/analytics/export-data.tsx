@@ -3,7 +3,7 @@ import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage
 
 export default createAuthenticatedPage(DataExportDashboard, {
   auth: {
-    requiredBrand: "rusty_taco",
+    requiredAnyCapabilities: ["analytics.read", "dunn.lto.export"],
     unauthorizedRedirect: "/app/analytics",
   },
   displayName: "ExportDataPage",

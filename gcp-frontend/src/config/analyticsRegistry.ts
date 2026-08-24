@@ -13,6 +13,7 @@ export type AnalyticsEntry = {
   requiredCapability?:
     | "analytics.read"
     | "data_validation.admin"
+    | "dunn.lto.manage"
     | "dunn.plum.admin"
     | "rusty.plum.admin"
     | "store_profiles.edit";
@@ -71,7 +72,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/export-data",
     status: "ready",
     category: "analytics",
-    requiredBrand: "rusty_taco",
+    requiredAnyCapabilities: ["analytics.read", "dunn.lto.export"],
   },
   {
     id: "daily-reports",
@@ -81,6 +82,17 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     status: "ready",
     category: "plum_admin",
     requiredAnyCapabilities: ["rusty.plum.admin", "dunn.plum.admin"],
+  },
+  {
+    id: "dunn-lto-campaigns",
+    title: "Dunn LTO Campaign Manager",
+    description:
+      "Build, review, publish, and audit Dunn Brothers LTO export campaigns",
+    href: "/app/analytics/dunn-lto-campaigns",
+    status: "ready",
+    category: "plum_admin",
+    requiredCapability: "dunn.lto.manage",
+    requiredBrand: "dunn_brothers",
   },
   {
     id: "rusty-plum-labor-report",

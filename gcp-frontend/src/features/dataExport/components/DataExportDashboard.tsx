@@ -27,10 +27,12 @@ import {
   downloadDailySalesTrafficCsv,
   downloadDunnLtoDailyFrequencyCsv,
   fetchDailySalesTrafficExportStores,
+  fetchDunnLtoCampaigns,
   fetchDunnLtoReadiness,
   type DailySalesTrafficColumn,
   type DailySalesTrafficExportStore,
   type DunnLtoCampaign,
+  type DunnLtoExportCampaign,
   type DunnLtoReadinessResponse,
 } from "../api/dataExportApi";
 
@@ -50,39 +52,6 @@ const COLUMN_OPTIONS: Array<{
 
 const DEFAULT_COLUMNS = COLUMN_OPTIONS.map((column) => column.id);
 const MIN_EXPORT_DATE = "2025-01-01";
-const DUNN_LTO_MIN_DATE = "2026-06-01";
-
-const DUNN_LTO_CAMPAIGN_OPTIONS: Array<{
-  id: DunnLtoCampaign;
-  label: string;
-  defaultStartDate: string;
-  description: string;
-  minDate: string;
-}> = [
-  {
-    id: "summer_2026",
-    label: "Summer 2026",
-    defaultStartDate: DUNN_LTO_MIN_DATE,
-    description:
-      "Daily quantity and net sales by store for the 14 approved Summer LTO item ID and name combinations.",
-    minDate: DUNN_LTO_MIN_DATE,
-  },
-  {
-    id: "fall_2026",
-    label: "Fall 2026",
-    defaultStartDate: "2026-08-01",
-    description:
-      "Daily quantity and net sales by store for 24 approved Fall LTO item ID and name combinations covering 20 of 30 workbook IDs. Ten IDs remain pending exact POS names.",
-    minDate: "2026-08-01",
-  },
-];
-
-function getDunnLtoCampaignOption(campaign: DunnLtoCampaign) {
-  return (
-    DUNN_LTO_CAMPAIGN_OPTIONS.find((option) => option.id === campaign) ??
-    DUNN_LTO_CAMPAIGN_OPTIONS[0]
-  );
-}
 
 const EXPORT_TYPES: Array<{
   id: ExportType;
@@ -133,7 +102,10 @@ function formatDisplayDate(ymd: string): string {
 
 export default function DataExportDashboard() {
   const defaultRange = useMemo(() => getDefaultDateRange(), []);
-  const { capabilities } = useRequireAuth({ redirectIfNoBrand: false });
+  const { checking, capabilities, hasBrandAccess } = useRequireAuth({
+    redirectIfNoBrand: false,
+  });
+  const canExportRusty = hasBrandAccess("rusty_taco");
   const canExportDunnLto = capabilities.includes("dunn.lto.export");
   const storesInitializedRef = useRef(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -151,10 +123,16 @@ export default function DataExportDashboard() {
   const [storesLoading, setStoresLoading] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dunnCampaigns, setDunnCampaigns] = useState<DunnLtoExportCampaign[]>(
+    [],
+  );
+  const [dunnCampaignsLoading, setDunnCampaignsLoading] = useState(true);
+  const [dunnCampaignsError, setDunnCampaignsError] = useState<string | null>(
+    null,
+  );
   const [dunnModalOpen, setDunnModalOpen] = useState(false);
-  const [dunnCampaign, setDunnCampaign] =
-    useState<DunnLtoCampaign>("summer_2026");
-  const [dunnStartDate, setDunnStartDate] = useState(DUNN_LTO_MIN_DATE);
+  const [dunnCampaign, setDunnCampaign] = useState<DunnLtoCampaign>("");
+  const [dunnStartDate, setDunnStartDate] = useState("");
   const [dunnEndDate, setDunnEndDate] = useState(defaultRange.endDate);
   const [dunnExportLoading, setDunnExportLoading] = useState(false);
   const [dunnError, setDunnError] = useState<string | null>(null);
@@ -164,7 +142,9 @@ export default function DataExportDashboard() {
   const [dunnReadinessError, setDunnReadinessError] = useState<string | null>(
     null,
   );
-  const dunnCampaignOption = getDunnLtoCampaignOption(dunnCampaign);
+  const dunnCampaignOption = dunnCampaigns.find(
+    (campaign) => campaign.key === dunnCampaign,
+  );
 
   useEffect(() => {
     if (!selectedExportType || !endDate) return;
@@ -204,6 +184,29 @@ export default function DataExportDashboard() {
   }, [endDate, selectedExportType]);
 
   useEffect(() => {
+    if (!canExportDunnLto) return;
+    let cancelled = false;
+    setDunnCampaignsLoading(true);
+    setDunnCampaignsError(null);
+    void fetchDunnLtoCampaigns()
+      .then((campaigns) => {
+        if (cancelled) return;
+        setDunnCampaigns(campaigns);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const detail = err instanceof Error ? err.message : "unknown error";
+        setDunnCampaignsError(detail);
+      })
+      .finally(() => {
+        if (!cancelled) setDunnCampaignsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canExportDunnLto]);
+
+  useEffect(() => {
     if (!dunnModalOpen) return;
     let cancelled = false;
 
@@ -215,7 +218,20 @@ export default function DataExportDashboard() {
         const payload = await fetchDunnLtoReadiness();
         if (cancelled) return;
         setDunnReadiness(payload);
-        setDunnEndDate(payload.latestCompleteDate ?? "");
+        const latest = payload.latestCompleteDate ?? "";
+        const campaignEnd =
+          latest &&
+          dunnCampaignOption?.effectiveEndDate &&
+          latest > dunnCampaignOption.effectiveEndDate
+            ? dunnCampaignOption.effectiveEndDate
+            : latest;
+        setDunnEndDate(
+          campaignEnd &&
+            dunnCampaignOption?.effectiveStartDate &&
+            campaignEnd < dunnCampaignOption.effectiveStartDate
+            ? ""
+            : campaignEnd,
+        );
       } catch (err) {
         if (cancelled) return;
         const detail = err instanceof Error ? err.message : "unknown error";
@@ -229,7 +245,11 @@ export default function DataExportDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [dunnModalOpen]);
+  }, [
+    dunnCampaignOption?.effectiveEndDate,
+    dunnCampaignOption?.effectiveStartDate,
+    dunnModalOpen,
+  ]);
 
   const selectedStoreSet = useMemo(
     () => new Set(selectedStoreIds),
@@ -393,10 +413,26 @@ export default function DataExportDashboard() {
   const compStoreCount = stores.filter((store) => store.comp).length;
   const defaultColumnLabels = COLUMN_OPTIONS.map((column) => column.label);
   const dunnLatestCompleteDate = dunnReadiness?.latestCompleteDate ?? null;
+  const dunnMaxExportDate =
+    dunnLatestCompleteDate &&
+    dunnCampaignOption?.effectiveEndDate &&
+    dunnLatestCompleteDate > dunnCampaignOption.effectiveEndDate
+      ? dunnCampaignOption.effectiveEndDate
+      : dunnLatestCompleteDate;
   const dunnReadinessBlocked =
     dunnReadinessLoading ||
     Boolean(dunnReadinessError) ||
-    !dunnLatestCompleteDate;
+    !dunnLatestCompleteDate ||
+    Boolean(
+      dunnCampaignOption &&
+      dunnMaxExportDate &&
+      dunnMaxExportDate < dunnCampaignOption.effectiveStartDate,
+    );
+  const dunnCampaignAwaitingStart = Boolean(
+    dunnCampaignOption &&
+    dunnLatestCompleteDate &&
+    dunnLatestCompleteDate < dunnCampaignOption.effectiveStartDate,
+  );
   const dunnPendingMessage = dunnLatestCompleteDate
     ? `Data processing is pending. The latest available end date is ${formatDisplayDate(
         dunnLatestCompleteDate,
@@ -405,10 +441,10 @@ export default function DataExportDashboard() {
 
   const handleDunnEndDateChange = useCallback(
     (nextDate: string) => {
-      if (dunnLatestCompleteDate && nextDate > dunnLatestCompleteDate) {
+      if (dunnMaxExportDate && nextDate > dunnMaxExportDate) {
         setDunnError(
-          `Data processing is pending. The latest available end date is ${formatDisplayDate(
-            dunnLatestCompleteDate,
+          `The latest available date for this campaign is ${formatDisplayDate(
+            dunnMaxExportDate,
           )}.`,
         );
         return;
@@ -416,11 +452,15 @@ export default function DataExportDashboard() {
       setDunnError(null);
       setDunnEndDate(nextDate);
     },
-    [dunnLatestCompleteDate],
+    [dunnMaxExportDate],
   );
 
   const handleDunnExport = useCallback(async () => {
     setDunnError(null);
+    if (!dunnCampaignOption) {
+      setDunnError("Select a published Dunn LTO campaign.");
+      return;
+    }
     if (dunnReadinessBlocked || !dunnLatestCompleteDate) {
       setDunnError("Unable to verify Dunn data readiness. Please try again.");
       return;
@@ -433,9 +473,18 @@ export default function DataExportDashboard() {
       setDunnError("Start date must be on or before end date.");
       return;
     }
-    if (dunnStartDate < dunnCampaignOption.minDate) {
+    if (dunnStartDate < dunnCampaignOption.effectiveStartDate) {
       setDunnError(
-        `Start date cannot be earlier than ${dunnCampaignOption.minDate}.`,
+        `Start date cannot be earlier than ${dunnCampaignOption.effectiveStartDate}.`,
+      );
+      return;
+    }
+    if (
+      dunnCampaignOption.effectiveEndDate &&
+      dunnEndDate > dunnCampaignOption.effectiveEndDate
+    ) {
+      setDunnError(
+        `End date cannot be later than ${dunnCampaignOption.effectiveEndDate}.`,
       );
       return;
     }
@@ -464,17 +513,16 @@ export default function DataExportDashboard() {
     }
   }, [
     dunnCampaign,
-    dunnCampaignOption.minDate,
+    dunnCampaignOption,
     dunnEndDate,
     dunnLatestCompleteDate,
     dunnReadinessBlocked,
     dunnStartDate,
   ]);
 
-  const openDunnExport = useCallback((campaign: DunnLtoCampaign) => {
-    const option = getDunnLtoCampaignOption(campaign);
-    setDunnCampaign(campaign);
-    setDunnStartDate(option.defaultStartDate);
+  const openDunnExport = useCallback((campaign: DunnLtoExportCampaign) => {
+    setDunnCampaign(campaign.key);
+    setDunnStartDate(campaign.effectiveStartDate);
     setDunnEndDate("");
     setDunnError(null);
     setDunnReadiness(null);
@@ -496,65 +544,74 @@ export default function DataExportDashboard() {
         </div>
       </div>
 
-      <Card className="custom-card">
-        <Card.Body>
-          <div className="d-flex align-items-start justify-content-between gap-3 flex-wrap mb-4">
-            <div>
-              <h2 className="fs-18 fw-semibold mb-1">
-                Daily Sales & Traffic Report
-              </h2>
-              <div className="text-muted fs-13">
-                Export store-level sales and traffic data for franchisee
-                reporting, reconciliation, and offline analysis.
-              </div>
-            </div>
-            <Button variant="primary" onClick={openNewExport}>
-              <i className="ri-add-line me-1" />
-              New Report
-            </Button>
-          </div>
+      {!checking && !canExportRusty && !canExportDunnLto ? (
+        <Alert variant="info">
+          No data exports are enabled for your current brand access and
+          capabilities.
+        </Alert>
+      ) : null}
 
-          <Row className="g-4">
-            <Col xl={6}>
-              <div className="border-start border-3 border-primary ps-3 h-100">
-                <div className="text-muted fs-12 mb-1">Dataset</div>
-                <div className="fw-semibold">Rusty Plum Daily Sales</div>
-                <div className="text-muted fs-12">
-                  Business date, store, franchisee, daily sales, and daily
-                  traffic.
+      {canExportRusty ? (
+        <Card className="custom-card">
+          <Card.Body>
+            <div className="d-flex align-items-start justify-content-between gap-3 flex-wrap mb-4">
+              <div>
+                <h2 className="fs-18 fw-semibold mb-1">
+                  Daily Sales & Traffic Report
+                </h2>
+                <div className="text-muted fs-13">
+                  Export store-level sales and traffic data for franchisee
+                  reporting, reconciliation, and offline analysis.
                 </div>
               </div>
-            </Col>
-            <Col xl={6}>
-              <div className="border-start border-3 border-info ps-3 h-100">
-                <div className="text-muted fs-12 mb-1">Store Selection</div>
-                <div className="fw-semibold">All eligible stores</div>
-                <div className="text-muted fs-12">
-                  Filter by comp status, recent data, or store search before
-                  downloading.
+              <Button variant="primary" onClick={openNewExport}>
+                <i className="ri-add-line me-1" />
+                New Report
+              </Button>
+            </div>
+
+            <Row className="g-4">
+              <Col xl={6}>
+                <div className="border-start border-3 border-primary ps-3 h-100">
+                  <div className="text-muted fs-12 mb-1">Dataset</div>
+                  <div className="fw-semibold">Rusty Plum Daily Sales</div>
+                  <div className="text-muted fs-12">
+                    Business date, store, franchisee, daily sales, and daily
+                    traffic.
+                  </div>
                 </div>
-              </div>
-            </Col>
-            <Col xl={6}>
-              <div className="border-start border-3 border-success ps-3 h-100">
-                <div className="text-muted fs-12 mb-1">Default Columns</div>
-                <div className="d-flex flex-wrap gap-1">
-                  {defaultColumnLabels.map((label) => (
-                    <Badge
-                      bg="light"
-                      text="dark"
-                      className="border"
-                      key={label}
-                    >
-                      {label}
-                    </Badge>
-                  ))}
+              </Col>
+              <Col xl={6}>
+                <div className="border-start border-3 border-info ps-3 h-100">
+                  <div className="text-muted fs-12 mb-1">Store Selection</div>
+                  <div className="fw-semibold">All eligible stores</div>
+                  <div className="text-muted fs-12">
+                    Filter by comp status, recent data, or store search before
+                    downloading.
+                  </div>
                 </div>
-              </div>
-            </Col>
-          </Row>
-        </Card.Body>
-      </Card>
+              </Col>
+              <Col xl={6}>
+                <div className="border-start border-3 border-success ps-3 h-100">
+                  <div className="text-muted fs-12 mb-1">Default Columns</div>
+                  <div className="d-flex flex-wrap gap-1">
+                    {defaultColumnLabels.map((label) => (
+                      <Badge
+                        bg="light"
+                        text="dark"
+                        className="border"
+                        key={label}
+                      >
+                        {label}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              </Col>
+            </Row>
+          </Card.Body>
+        </Card>
+      ) : null}
 
       {canExportDunnLto ? (
         <Card className="custom-card">
@@ -568,26 +625,51 @@ export default function DataExportDashboard() {
               </Badge>
             </div>
 
-            <Row className="g-3">
-              {DUNN_LTO_CAMPAIGN_OPTIONS.map((option) => (
-                <Col lg={6} key={option.id}>
-                  <div className="border rounded p-3 h-100 d-flex flex-column">
-                    <div className="fw-semibold mb-1">{option.label} LTO</div>
-                    <div className="text-muted fs-13 mb-3 flex-grow-1">
-                      {option.description}
+            {dunnCampaignsError ? (
+              <Alert variant="danger" className="mb-3">
+                Unable to load published campaigns: {dunnCampaignsError}
+              </Alert>
+            ) : null}
+
+            {dunnCampaignsLoading ? (
+              <div className="text-muted py-3">
+                <Spinner animation="border" size="sm" className="me-2" />
+                Loading published campaigns…
+              </div>
+            ) : dunnCampaigns.length === 0 && !dunnCampaignsError ? (
+              <Alert variant="warning" className="mb-3">
+                No published Dunn LTO campaigns are available.
+              </Alert>
+            ) : (
+              <Row className="g-3">
+                {dunnCampaigns.map((option) => (
+                  <Col lg={6} key={option.key}>
+                    <div className="border rounded p-3 h-100 d-flex flex-column">
+                      <div className="fw-semibold mb-1">{option.label}</div>
+                      <div className="text-muted fs-13 mb-3 flex-grow-1">
+                        {option.description}
+                      </div>
+                      <div className="text-muted fs-12 mb-3">
+                        {option.approvedPairCount} approved pairs ·{" "}
+                        {option.approvedItemCount}/{option.workbookItemCount}{" "}
+                        item IDs
+                        {option.pendingItemCount > 0
+                          ? ` · ${option.pendingItemCount} pending`
+                          : ""}
+                      </div>
+                      <Button
+                        variant="primary"
+                        className="align-self-start"
+                        onClick={() => openDunnExport(option)}
+                      >
+                        <i className="ri-download-2-line me-1" />
+                        Export {option.label} CSV
+                      </Button>
                     </div>
-                    <Button
-                      variant="primary"
-                      className="align-self-start"
-                      onClick={() => openDunnExport(option.id)}
-                    >
-                      <i className="ri-download-2-line me-1" />
-                      Export {option.label} CSV
-                    </Button>
-                  </div>
-                </Col>
-              ))}
-            </Row>
+                  </Col>
+                ))}
+              </Row>
+            )}
 
             <div className="d-flex flex-wrap gap-1 mt-3">
               {[
@@ -910,14 +992,14 @@ export default function DataExportDashboard() {
       </Modal>
 
       <Modal
-        show={dunnModalOpen}
+        show={dunnModalOpen && Boolean(dunnCampaignOption)}
         onHide={() => setDunnModalOpen(false)}
         centered
         backdrop={dunnExportLoading ? "static" : true}
       >
         <Modal.Header closeButton={!dunnExportLoading}>
           <Modal.Title>
-            Dunn Brothers {dunnCampaignOption.label} LTO Export
+            Dunn Brothers {dunnCampaignOption?.label ?? "LTO"} Export
           </Modal.Title>
         </Modal.Header>
         <Modal.Body>
@@ -928,8 +1010,14 @@ export default function DataExportDashboard() {
               again.
             </Alert>
           ) : null}
+          {dunnCampaignAwaitingStart ? (
+            <Alert variant="warning">
+              This campaign begins on {dunnCampaignOption?.effectiveStartDate},
+              after the latest complete Dunn date of {dunnLatestCompleteDate}.
+            </Alert>
+          ) : null}
           <p className="text-muted fs-13">
-            {dunnCampaignOption.description} Includes all Dunn Brothers stores
+            {dunnCampaignOption?.description} Includes all Dunn Brothers stores
             with closed Plum checks in the selected range.
           </p>
           <Row className="g-3">
@@ -937,8 +1025,8 @@ export default function DataExportDashboard() {
               <Form.Label>Start date</Form.Label>
               <Form.Control
                 type="date"
-                min={dunnCampaignOption.minDate}
-                max={dunnLatestCompleteDate ?? undefined}
+                min={dunnCampaignOption?.effectiveStartDate}
+                max={dunnMaxExportDate ?? undefined}
                 value={dunnStartDate}
                 onChange={(event) => setDunnStartDate(event.target.value)}
                 disabled={dunnExportLoading || dunnReadinessBlocked}
@@ -969,8 +1057,8 @@ export default function DataExportDashboard() {
               </Form.Label>
               <Form.Control
                 type="date"
-                min={dunnCampaignOption.minDate}
-                max={dunnLatestCompleteDate ?? undefined}
+                min={dunnCampaignOption?.effectiveStartDate}
+                max={dunnMaxExportDate ?? undefined}
                 value={dunnEndDate}
                 onChange={(event) =>
                   handleDunnEndDateChange(event.target.value)
@@ -1010,7 +1098,7 @@ export default function DataExportDashboard() {
             ) : (
               <>
                 <i className="ri-download-2-line me-1" />
-                Export {dunnCampaignOption.label} CSV
+                Export {dunnCampaignOption?.label ?? "LTO"} CSV
               </>
             )}
           </Button>

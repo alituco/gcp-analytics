@@ -2,8 +2,8 @@
 
 - Route: `/app/analytics/export-data`
 - Frontend: `src/features/dataExport/`
-- API: `GET /api/rusty/export/daily-sales-traffic/stores`, `POST /api/rusty/export/daily-sales-traffic`, `GET /api/dunn/export/lto-daily-frequency/readiness`, `POST /api/dunn/export/lto-daily-frequency`
-- Backend: `rustyDataExport.service.ts`, `dunnLtoExport.service.ts`, `dunnLtoReadiness.service.ts`
+- API: `GET /api/rusty/export/daily-sales-traffic/stores`, `POST /api/rusty/export/daily-sales-traffic`, `GET /api/dunn/export/lto-campaigns`, `GET /api/dunn/export/lto-daily-frequency/readiness`, `POST /api/dunn/export/lto-daily-frequency`
+- Backend: `rustyDataExport.service.ts`, `dunnLtoExport.service.ts`, `dunnLtoCampaign.service.ts`, `dunnLtoReadiness.service.ts`
 
 ## Main Source
 
@@ -22,13 +22,27 @@
   business date. Readiness requires at least 75% of normal same-weekday store
   coverage and 50% of normal same-weekday checks/items volume, using the prior
   eight matching weekdays as its baseline.
-- The Dunn LTO POST body includes `campaign: "summer_2026" | "fall_2026"`.
-  Missing campaign values default to Summer for backward compatibility. Both
-  options use the existing `dunn.lto.export` capability.
-- Summer retains its 14 exact item ID/button-name pairs. Fall uses 24 approved
-  exact pairs covering 20 workbook IDs; ten workbook IDs with no observed POS
-  button name remain pending and are intentionally excluded. Approved aliases
-  roll up to the same workbook item name.
+- The Dunn LTO POST body includes the key returned by
+  `GET /api/dunn/export/lto-campaigns`. A missing campaign still defaults to
+  `summer_2026` for backward compatibility. Download access continues to use
+  `dunn.lto.export`.
+- Published Dunn campaign revisions are the runtime source of truth. The
+  database migration seeds Summer with its 14 existing approved pairs and Fall
+  with 30 workbook items: 24 approved exact pairs cover 20 IDs, while ten
+  unobserved IDs remain pending and cannot enter the export join.
+- Every export joins on the exact source item ID and exact raw button name.
+  Approved aliases can roll up to one workbook output name; there is no ID-only,
+  normalized-name, or fuzzy fallback. Export runs record the revision and
+  content hash used.
 - Summer exports start no earlier than June 1, 2026. Fall exports start no
   earlier than August 1, 2026, so older Pumpkin Muffin activity is not labeled
   as part of the Fall campaign.
+
+## Dunn LTO Campaign Manager
+
+- Route: `/app/analytics/dunn-lto-campaigns`
+- Capability: `dunn.lto.manage` (Dunn-scoped admins only)
+- Workflow: create or clone a draft, discover exact POS aliases from closed
+  Dunn webhook checks, approve or reject each pair, save, preflight, and publish.
+- Published revisions are immutable. Pending workbook items remain visible for
+  later review but are never included in an export.
