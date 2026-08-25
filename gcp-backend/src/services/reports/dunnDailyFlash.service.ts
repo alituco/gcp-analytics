@@ -20,6 +20,7 @@ const GROUP_LABELS: Record<DunnReportGroup, string> = {
   zone_1: "Zone 1",
   zone_2: "Zone 2",
 };
+const BRAND_HEALTH_STORE_IDS = new Set([219, 7, 20, 22, 23, 41, 238]);
 
 // Preserve the row order used by the operating workbook for the WTD summary.
 const WTD_REFERENCE_STORE_ORDER = [
@@ -532,6 +533,16 @@ function buildReport(
         (store) => store.reportGroup === group && store.comp === true,
       ),
     })),
+    ...(metric === "net_sales"
+      ? [
+          {
+            label: `Brand Health (${BRAND_HEALTH_STORE_IDS.size} Stores)`,
+            ...aggregate((store) =>
+              BRAND_HEALTH_STORE_IDS.has(store.storeIdNum),
+            ),
+          },
+        ]
+      : []),
   ];
   const metricLabel = metric === "traffic" ? "Traffic" : "Sales";
   const compTotal = aggregate((store) => store.comp === true);
