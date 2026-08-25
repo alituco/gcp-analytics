@@ -110,7 +110,13 @@ docker compose logs -f --tail=200 backend
 docker compose logs -f --tail=200 frontend
 systemctl status rusty-plum-host.service --no-pager
 journalctl -u rusty-plum-host.service -n 200 --no-pager
+curl --fail --silent --show-error http://127.0.0.1:8787/healthz
 ```
+
+The host-service installer checks `/healthz` after every restart and fails the
+deployment if any packaged scraper dependency is unavailable. Individual
+scrape endpoints also return `503` when only their own dependency is missing,
+so an incomplete Dunn deployment cannot take Rusty ingestion offline.
 
 ---
 
