@@ -81,6 +81,19 @@ export type DbPlumIngestionRun = {
   finished_at: Date | null;
 };
 
+export type DbPlumLaborIngestionSummary = {
+  business_date: string;
+  daily_rows: number;
+  stores_with_data: number;
+  stores_no_data: number;
+  hourly_rows: number;
+  hourly_stores: number;
+  labor_hours: string;
+  labor_cost: string;
+  no_data_stores: string[];
+  last_scraped_at: Date | null;
+};
+
 export type DbPlumIngestionStoreConfig = {
   store_id: number;
   store_key: string;
@@ -854,6 +867,78 @@ export async function listPlumIngestionRuns(
   );
 
   return rows.map(mapIngestionRunRow);
+}
+
+export async function listPlumLaborIngestionSummaries(
+  brandKey: string,
+  limit: number,
+): Promise<DbPlumLaborIngestionSummary[]> {
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+  const { rows } = await pool.query<DbPlumLaborIngestionSummary>(
+    `
+      WITH recent_dates AS (
+        SELECT DISTINCT business_date
+        FROM public.plum_daily_store_labor
+        WHERE brand_key = $1
+        ORDER BY business_date DESC
+        LIMIT $2
+      ),
+      daily AS (
+        SELECT
+          labor.business_date,
+          COUNT(*)::integer AS daily_rows,
+          COUNT(*) FILTER (WHERE labor.no_data = false)::integer AS stores_with_data,
+          COUNT(*) FILTER (WHERE labor.no_data = true)::integer AS stores_no_data,
+          COALESCE(SUM(labor.labor_hours), 0)::text AS labor_hours,
+          COALESCE(SUM(labor.labor_cost), 0)::text AS labor_cost,
+          COALESCE(
+            ARRAY_AGG(
+              '#' || stores.store_key || ' - ' || stores.display_name
+              ORDER BY stores.store_key
+            ) FILTER (WHERE labor.no_data = true),
+            ARRAY[]::text[]
+          ) AS no_data_stores,
+          MAX(labor.scraped_at) AS daily_scraped_at
+        FROM public.plum_daily_store_labor labor
+        JOIN recent_dates dates
+          ON dates.business_date = labor.business_date
+        JOIN public.stores stores
+          ON stores.id = labor.store_id
+        WHERE labor.brand_key = $1
+        GROUP BY labor.business_date
+      ),
+      hourly AS (
+        SELECT
+          labor.business_date,
+          COUNT(*)::integer AS hourly_rows,
+          COUNT(DISTINCT labor.store_id)::integer AS hourly_stores,
+          MAX(labor.scraped_at) AS hourly_scraped_at
+        FROM public.plum_hourly_store_labor labor
+        JOIN recent_dates dates
+          ON dates.business_date = labor.business_date
+        WHERE labor.brand_key = $1
+        GROUP BY labor.business_date
+      )
+      SELECT
+        daily.business_date::text AS business_date,
+        daily.daily_rows,
+        daily.stores_with_data,
+        daily.stores_no_data,
+        COALESCE(hourly.hourly_rows, 0)::integer AS hourly_rows,
+        COALESCE(hourly.hourly_stores, 0)::integer AS hourly_stores,
+        daily.labor_hours,
+        daily.labor_cost,
+        daily.no_data_stores,
+        GREATEST(daily.daily_scraped_at, hourly.hourly_scraped_at) AS last_scraped_at
+      FROM daily
+      LEFT JOIN hourly
+        ON hourly.business_date = daily.business_date
+      ORDER BY daily.business_date DESC
+    `,
+    [brandKey, safeLimit],
+  );
+
+  return rows;
 }
 
 export async function listPlumInvoiceIngestionRuns(

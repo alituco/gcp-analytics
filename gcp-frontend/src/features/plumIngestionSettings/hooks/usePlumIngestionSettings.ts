@@ -8,6 +8,7 @@ import {
   triggerManualIngestion,
 } from "../api/plumIngestionSettingsApi";
 import type {
+  DunnLaborIngestionSummary,
   PlumInvoiceIngestionRun,
   PlumIngestionBrandKey,
   PlumIngestionRun,
@@ -61,6 +62,9 @@ export function usePlumIngestionSettings(
   const [salesAnomalies, setSalesAnomalies] = useState<
     PlumIngestionSalesAnomaly[]
   >([]);
+  const [laborSummaries, setLaborSummaries] = useState<
+    DunnLaborIngestionSummary[]
+  >([]);
 
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [runsLoading, setRunsLoading] = useState(false);
@@ -100,9 +104,13 @@ export function usePlumIngestionSettings(
         const newSalesAnomalies = Array.isArray(payload.salesAnomalies)
           ? payload.salesAnomalies
           : [];
+        const newLaborSummaries = Array.isArray(payload.laborSummaries)
+          ? payload.laborSummaries
+          : [];
         setRuns(newRuns);
         setInvoiceRuns(newInvoiceRuns);
         setSalesAnomalies(newSalesAnomalies);
+        setLaborSummaries(newLaborSummaries);
         return newRuns;
       } catch (err) {
         const detail = err instanceof Error ? err.message : "unknown error";
@@ -128,9 +136,13 @@ export function usePlumIngestionSettings(
         const newSalesAnomalies = Array.isArray(payload.salesAnomalies)
           ? payload.salesAnomalies
           : [];
+        const newLaborSummaries = Array.isArray(payload.laborSummaries)
+          ? payload.laborSummaries
+          : [];
         setRuns(newRuns);
         setInvoiceRuns(newInvoiceRuns);
         setSalesAnomalies(newSalesAnomalies);
+        setLaborSummaries(newLaborSummaries);
         if (!hasAnyActiveRuns(newRuns, newInvoiceRuns)) {
           // All runs are terminal — stop polling
           if (pollRef.current) {
@@ -239,6 +251,7 @@ export function usePlumIngestionSettings(
     setRuns([]);
     setInvoiceRuns([]);
     setSalesAnomalies([]);
+    setLaborSummaries([]);
     void loadSettings();
     void loadRuns(10);
   }, [brandKey, loadRuns, loadSettings, stopPolling]);
@@ -248,6 +261,7 @@ export function usePlumIngestionSettings(
     runs,
     invoiceRuns,
     salesAnomalies,
+    laborSummaries,
     settingsLoading,
     runsLoading,
     settingsSaving,

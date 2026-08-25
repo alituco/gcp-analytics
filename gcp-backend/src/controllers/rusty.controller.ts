@@ -82,6 +82,7 @@ import {
 } from "../services/rusty/rustyDataExport.service";
 import {
   getPlumIngestionSettingsForBrand,
+  listPlumLaborIngestionSummariesForBrand,
   listPlumInvoiceIngestionRunsForBrand,
   listPlumIngestionRunsForBrand,
   listPlumIngestionSalesAnomaliesForBrand,
@@ -2628,16 +2629,22 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
 
   try {
     const brandKey = parsePlumIngestionBrandKey(req.query.brandKey);
-    const [runs, invoiceRuns, salesAnomalies] = await Promise.all([
-      listPlumIngestionRunsForBrand(brandKey, safeLimit, triggerType),
-      triggerType
-        ? Promise.resolve([])
-        : listPlumInvoiceIngestionRunsForBrand(brandKey, safeLimit),
-      triggerType
-        ? Promise.resolve([])
-        : listPlumIngestionSalesAnomaliesForBrand(brandKey, 100),
-    ]);
-    return res.status(200).json({ runs, invoiceRuns, salesAnomalies });
+    const [runs, invoiceRuns, salesAnomalies, laborSummaries] =
+      await Promise.all([
+        listPlumIngestionRunsForBrand(brandKey, safeLimit, triggerType),
+        triggerType
+          ? Promise.resolve([])
+          : listPlumInvoiceIngestionRunsForBrand(brandKey, safeLimit),
+        triggerType
+          ? Promise.resolve([])
+          : listPlumIngestionSalesAnomaliesForBrand(brandKey, 100),
+        triggerType
+          ? Promise.resolve([])
+          : listPlumLaborIngestionSummariesForBrand(brandKey, safeLimit),
+      ]);
+    return res
+      .status(200)
+      .json({ runs, invoiceRuns, salesAnomalies, laborSummaries });
   } catch (err) {
     if (err instanceof RustyPlumIngestionValidationError) {
       return res
