@@ -103,4 +103,19 @@ chmod +x "$REPO_ROOT/plum_scraping/scripts/"*.py
 systemctl daemon-reload
 systemctl enable rusty-plum-host.service
 systemctl restart rusty-plum-host.service
+
+health_url="http://127.0.0.1:8787/healthz"
+health_response=""
+for _ in $(seq 1 20); do
+  if health_response="$(curl --fail-with-body --silent --show-error --max-time 2 "$health_url")"; then
+    echo "Plum host service health check passed: $health_response"
+    exit 0
+  fi
+  sleep 1
+done
+
+echo "Plum host service failed its health check: $health_url"
+echo "Last health response: ${health_response:-<none>}"
 systemctl --no-pager --full status rusty-plum-host.service || true
+journalctl -u rusty-plum-host.service -n 100 --no-pager || true
+exit 1
