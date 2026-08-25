@@ -3,6 +3,7 @@
 Host-side service for Rusty Taco and Dunn Brothers Plum ingestion.
 
 Endpoints:
+  GET  /healthz
   POST /rusty_plum_daily_sales_report
   POST /rusty_plum_daily_flash_report
   POST /rusty_plum_daily_labor_report
@@ -111,6 +112,57 @@ SALES_FAIL_ON_ALL_401 = os.getenv("PLUM_SALES_FAIL_ON_ALL_401", "0").strip().low
     "false",
     "no",
 }
+
+DEPENDENCY_FILES: Dict[str, Path] = {
+    "sessionHelper": HELPER_SCRIPT,
+    "rustySalesScript": SALES_SCRIPT,
+    "rustyLaborScript": LABOR_SCRIPT,
+    "dunnSalesScript": DUNN_SALES_SCRIPT,
+    "dunnLaborScript": DUNN_LABOR_SCRIPT,
+    "rustyStoreMapping": STORE_MAPPING_FILE,
+    "dunnStoreInventory": DUNN_INVENTORY_FILE,
+}
+
+ENDPOINT_DEPENDENCIES: Dict[str, tuple[str, ...]] = {
+    "/rusty_plum_daily_sales_report": (
+        "sessionHelper",
+        "rustySalesScript",
+        "rustyStoreMapping",
+    ),
+    "/rusty_plum_daily_flash_report": (
+        "sessionHelper",
+        "rustySalesScript",
+        "rustyStoreMapping",
+    ),
+    "/rusty_plum_daily_labor_report": (
+        "sessionHelper",
+        "rustyLaborScript",
+        "rustyStoreMapping",
+    ),
+    "/dunn_plum_daily_sales_report": (
+        "sessionHelper",
+        "dunnSalesScript",
+        "dunnStoreInventory",
+    ),
+    "/dunn_plum_daily_labor_report": (
+        "sessionHelper",
+        "dunnLaborScript",
+        "dunnStoreInventory",
+    ),
+}
+
+
+def _dependency_status() -> Dict[str, bool]:
+    return {name: path.is_file() for name, path in DEPENDENCY_FILES.items()}
+
+
+def _missing_endpoint_dependencies(endpoint_path: str) -> list[str]:
+    status = _dependency_status()
+    return [
+        name
+        for name in ENDPOINT_DEPENDENCIES.get(endpoint_path, ())
+        if not status[name]
+    ]
 
 
 class HostQueueTimeoutError(TimeoutError):
@@ -865,6 +917,29 @@ class Handler(BaseHTTPRequestHandler):
             % (self.address_string(), self.log_date_time_string(), fmt % args)
         )
 
+    def do_GET(self) -> None:
+        if self.path.split("?", 1)[0] != "/healthz":
+            self._write_json(404, {"error": "not_found"})
+            return
+
+        dependencies = _dependency_status()
+        missing = [name for name, available in dependencies.items() if not available]
+        unavailable_endpoints = [
+            endpoint
+            for endpoint in ENDPOINT_DEPENDENCIES
+            if _missing_endpoint_dependencies(endpoint)
+        ]
+        healthy = not missing
+        self._write_json(
+            200 if healthy else 503,
+            {
+                "status": "healthy" if healthy else "degraded",
+                "service": "rusty-plum-host",
+                "dependencies": dependencies,
+                "unavailableEndpoints": unavailable_endpoints,
+            },
+        )
+
     def do_POST(self) -> None:
         if self.path not in {
             "/rusty_plum_daily_sales_report",
@@ -874,6 +949,18 @@ class Handler(BaseHTTPRequestHandler):
             "/dunn_plum_daily_labor_report",
         }:
             self._write_json(404, {"error": "not_found"})
+            return
+
+        missing_dependencies = _missing_endpoint_dependencies(self.path)
+        if missing_dependencies:
+            self._write_json(
+                503,
+                {
+                    "error": "dependency_unavailable",
+                    "path": self.path,
+                    "missingDependencies": missing_dependencies,
+                },
+            )
             return
 
         content_length = int(self.headers.get("Content-Length", "0") or "0")
@@ -987,18 +1074,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    if not HELPER_SCRIPT.exists():
-        raise SystemExit(f"Missing helper script: {HELPER_SCRIPT}")
-    if not SALES_SCRIPT.exists():
-        raise SystemExit(f"Missing sales script: {SALES_SCRIPT}")
-    if not LABOR_SCRIPT.exists():
-        raise SystemExit(f"Missing labor script: {LABOR_SCRIPT}")
-    if not DUNN_SALES_SCRIPT.exists():
-        raise SystemExit(f"Missing Dunn sales script: {DUNN_SALES_SCRIPT}")
-    if not DUNN_LABOR_SCRIPT.exists():
-        raise SystemExit(f"Missing Dunn labor script: {DUNN_LABOR_SCRIPT}")
-    if not DUNN_INVENTORY_FILE.exists():
-        raise SystemExit(f"Missing Dunn inventory: {DUNN_INVENTORY_FILE}")
+    missing_dependencies = [
+        name for name, available in _dependency_status().items() if not available
+    ]
+    if missing_dependencies:
+        print(
+            "[host-service] degraded startup missing_dependencies="
+            + ",".join(missing_dependencies)
+        )
 
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"[host-service] listening on http://{HOST}:{PORT}")

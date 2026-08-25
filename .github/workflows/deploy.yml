@@ -65,6 +65,7 @@ jobs:
           ls -la plum_scraping/scripts/fetch_daily_sales.py
           ls -la plum_scraping/scripts/fetch_daily_labor.py
           ls -la plum_scraping/scripts/backfill_dunn_daily_sales.py
+          ls -la plum_scraping/scripts/fetch_dunn_daily_labor.py
           ls -la plum_scraping/scripts/rusty_plum_host_service.py
           ls -la plum_scraping/data/dunn_sspk_inventory.csv
           ls -la plum_scraping/data/plum_store_mapping.json
@@ -82,6 +83,7 @@ jobs:
           sudo -n cp plum_scraping/scripts/fetch_daily_sales.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/fetch_daily_labor.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/backfill_dunn_daily_sales.py /opt/gcp-analytics/plum_scraping/scripts/
+          sudo -n cp plum_scraping/scripts/fetch_dunn_daily_labor.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/rusty_plum_host_service.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/data/dunn_sspk_inventory.csv /opt/gcp-analytics/plum_scraping/data/
           sudo -n cp plum_scraping/data/plum_store_mapping.json /opt/gcp-analytics/plum_scraping/data/
