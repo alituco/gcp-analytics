@@ -533,16 +533,10 @@ function buildReport(
         (store) => store.reportGroup === group && store.comp === true,
       ),
     })),
-    ...(metric === "net_sales"
-      ? [
-          {
-            label: `Brand Health (${BRAND_HEALTH_STORE_IDS.size} Stores)`,
-            ...aggregate((store) =>
-              BRAND_HEALTH_STORE_IDS.has(store.storeIdNum),
-            ),
-          },
-        ]
-      : []),
+    {
+      label: `Brand Health (${BRAND_HEALTH_STORE_IDS.size} Stores)`,
+      ...aggregate((store) => BRAND_HEALTH_STORE_IDS.has(store.storeIdNum)),
+    },
   ];
   const metricLabel = metric === "traffic" ? "Traffic" : "Sales";
   const compTotal = aggregate((store) => store.comp === true);
