@@ -2,6 +2,7 @@ import {
   createPlumIngestionRun,
   failTimedOutPlumInvoiceIngestionRuns,
   getPlumIngestionConfig,
+  listPlumLaborIngestionSummaries,
   listPlumIngestionSalesAnomalies,
   listPlumInvoiceIngestionRuns,
   listPlumIngestionRuns,
@@ -10,6 +11,7 @@ import {
   type DbPlumInvoiceIngestionRun,
   type DbPlumIngestionRun,
   type DbPlumIngestionSalesAnomaly,
+  type DbPlumLaborIngestionSummary,
 } from "../../repositories/plumIngestion.repo";
 import { executePlumIngestion } from "./plumIngestionExecutor.service";
 import { executeDunnPlumIngestion } from "../dunn/dunnPlumIngestionExecutor.service";
@@ -76,6 +78,19 @@ export type RustyPlumIngestionRun = {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+};
+
+export type DunnPlumLaborIngestionSummary = {
+  businessDate: string;
+  dailyRows: number;
+  storesWithData: number;
+  storesNoData: number;
+  hourlyRows: number;
+  hourlyStores: number;
+  laborHours: string;
+  laborCost: string;
+  noDataStores: string[];
+  lastScrapedAt: string | null;
 };
 
 export type RustyPlumIngestionSalesAnomaly = {
@@ -366,6 +381,23 @@ function mapInvoiceRun(
   };
 }
 
+function mapLaborIngestionSummary(
+  row: DbPlumLaborIngestionSummary,
+): DunnPlumLaborIngestionSummary {
+  return {
+    businessDate: row.business_date,
+    dailyRows: row.daily_rows,
+    storesWithData: row.stores_with_data,
+    storesNoData: row.stores_no_data,
+    hourlyRows: row.hourly_rows,
+    hourlyStores: row.hourly_stores,
+    laborHours: row.labor_hours,
+    laborCost: row.labor_cost,
+    noDataStores: row.no_data_stores,
+    lastScrapedAt: row.last_scraped_at?.toISOString?.() ?? null,
+  };
+}
+
 export async function getPlumIngestionSettingsForBrand(
   brandKey: PlumIngestionBrandKey,
 ): Promise<RustyPlumIngestionSettings> {
@@ -426,6 +458,15 @@ export async function listPlumIngestionRunsForBrand(
 ): Promise<RustyPlumIngestionRun[]> {
   const rows = await listPlumIngestionRuns(brandKey, limit, triggerType);
   return rows.map(mapRun);
+}
+
+export async function listPlumLaborIngestionSummariesForBrand(
+  brandKey: PlumIngestionBrandKey,
+  limit: number,
+): Promise<DunnPlumLaborIngestionSummary[]> {
+  if (brandKey !== DUNN_BRAND_KEY) return [];
+  const rows = await listPlumLaborIngestionSummaries(brandKey, limit);
+  return rows.map(mapLaborIngestionSummary);
 }
 
 export async function listPlumIngestionSalesAnomaliesForBrand(

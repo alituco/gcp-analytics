@@ -77,6 +77,20 @@ function formatMoney(value: string): string {
   });
 }
 
+function formatCount(value: number): string {
+  return value.toLocaleString();
+}
+
+function formatBusinessDate(value: string): string {
+  const date = new Date(`${value}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 function formatFailureReason(value: string): string {
   return value.replace(/_/g, " ");
 }
@@ -98,6 +112,7 @@ export default function PlumIngestionSettingsDashboard() {
     runs,
     invoiceRuns,
     salesAnomalies,
+    laborSummaries,
     settingsLoading,
     runsLoading,
     settingsSaving,
@@ -352,8 +367,8 @@ export default function PlumIngestionSettingsDashboard() {
 
       {!isRusty ? (
         <Alert variant="secondary" className="mb-3">
-          Dunn sales ingestion runs immediately after Rusty Taco. It currently
-          captures net sales, gross sales, tax, and transactions.
+          Dunn sales and labor ingestion runs immediately after Rusty Taco. It
+          captures sales, transactions, daily labor, and hourly labor.
         </Alert>
       ) : null}
 
@@ -377,9 +392,7 @@ export default function PlumIngestionSettingsDashboard() {
 
       <Card className="custom-card">
         <Card.Header className="d-flex align-items-center justify-content-between">
-          <Card.Title className="mb-0">
-            Last 10 {isRusty ? "Sales/Labor" : "Sales"} Runs
-          </Card.Title>
+          <Card.Title className="mb-0">Last 10 Sales/Labor Runs</Card.Title>
           <Button
             size="sm"
             variant="outline-secondary"
@@ -406,9 +419,9 @@ export default function PlumIngestionSettingsDashboard() {
                   <th>Target Date</th>
                   <th>Status</th>
                   <th>Source</th>
-                  <th>Rows Attempted</th>
-                  <th>Rows Upserted</th>
-                  <th>Rows Failed</th>
+                  <th>{isRusty ? "Rows Attempted" : "Sales Attempted"}</th>
+                  <th>{isRusty ? "Rows Upserted" : "Sales Upserted"}</th>
+                  <th>{isRusty ? "Rows Failed" : "Sales Failed"}</th>
                   <th>{isRusty ? "Flags" : "Issues"}</th>
                   <th>Started</th>
                   <th>Finished</th>
@@ -520,6 +533,121 @@ export default function PlumIngestionSettingsDashboard() {
           </div>
         </Card.Body>
       </Card>
+
+      {!isRusty ? (
+        <Card className="custom-card mt-3">
+          <Card.Header className="d-flex align-items-center justify-content-between">
+            <div>
+              <Card.Title className="mb-1">Recent Labor Scrapes</Card.Title>
+              <div className="text-muted fs-12">
+                Persisted Dunn daily and hourly labor coverage
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="outline-secondary"
+              onClick={() => void loadRuns(10)}
+              disabled={runsLoading}
+            >
+              {runsLoading ? (
+                <>
+                  <Spinner animation="border" size="sm" className="me-2" />
+                  Refreshing...
+                </>
+              ) : (
+                "Refresh"
+              )}
+            </Button>
+          </Card.Header>
+          <Card.Body>
+            <div className="table-responsive">
+              <Table bordered hover size="sm" className="mb-0 align-middle">
+                <thead>
+                  <tr>
+                    <th>Business Date</th>
+                    <th>Status</th>
+                    <th>Stores With Labor</th>
+                    <th>No Data</th>
+                    <th>Daily Rows</th>
+                    <th>Hourly Rows</th>
+                    <th>Labor Hours</th>
+                    <th>Labor Cost</th>
+                    <th>Last Scraped</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {laborSummaries.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="text-center text-muted">
+                        {runsLoading
+                          ? "Loading labor scrapes..."
+                          : "No Dunn labor scrapes found."}
+                      </td>
+                    </tr>
+                  ) : (
+                    laborSummaries.map((summary) => {
+                      const expectedHourlyRows = summary.dailyRows * 24;
+                      const complete =
+                        summary.dailyRows > 0 &&
+                        summary.hourlyStores === summary.dailyRows &&
+                        summary.hourlyRows === expectedHourlyRows;
+                      const statusLabel = complete
+                        ? "Complete"
+                        : summary.hourlyRows === 0
+                          ? "Daily only"
+                          : "Partial";
+                      const statusVariant = complete
+                        ? "success"
+                        : summary.hourlyRows === 0
+                          ? "secondary"
+                          : "warning";
+                      const noDataTitle =
+                        summary.noDataStores.length > 0
+                          ? summary.noDataStores.join("\n")
+                          : "All stores returned labor data";
+
+                      return (
+                        <tr key={summary.businessDate}>
+                          <td className="text-nowrap fw-semibold">
+                            {formatBusinessDate(summary.businessDate)}
+                          </td>
+                          <td>
+                            <Badge bg={statusVariant}>{statusLabel}</Badge>
+                          </td>
+                          <td>{formatCount(summary.storesWithData)}</td>
+                          <td>
+                            <Badge
+                              bg={
+                                summary.storesNoData > 0 ? "warning" : "success"
+                              }
+                              text={
+                                summary.storesNoData > 0 ? "dark" : undefined
+                              }
+                              title={noDataTitle}
+                            >
+                              {formatCount(summary.storesNoData)}
+                            </Badge>
+                          </td>
+                          <td>{formatCount(summary.dailyRows)}</td>
+                          <td>
+                            {formatCount(summary.hourlyRows)} /{" "}
+                            {formatCount(expectedHourlyRows)}
+                          </td>
+                          <td>{formatMoney(summary.laborHours)}</td>
+                          <td>${formatMoney(summary.laborCost)}</td>
+                          <td className="text-nowrap">
+                            {formatTimestamp(summary.lastScrapedAt)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </Table>
+            </div>
+          </Card.Body>
+        </Card>
+      ) : null}
 
       <Modal
         show={selectedRun !== null}

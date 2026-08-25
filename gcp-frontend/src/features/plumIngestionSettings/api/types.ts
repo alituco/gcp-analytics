@@ -67,6 +67,19 @@ export type PlumIngestionRun = {
   finishedAt: string | null;
 };
 
+export type DunnLaborIngestionSummary = {
+  businessDate: string;
+  dailyRows: number;
+  storesWithData: number;
+  storesNoData: number;
+  hourlyRows: number;
+  hourlyStores: number;
+  laborHours: string;
+  laborCost: string;
+  noDataStores: string[];
+  lastScrapedAt: string | null;
+};
+
 export type PlumInvoiceIngestionRun = {
   id: number;
   triggerType: "manual" | "scheduled" | "backfill";
@@ -125,6 +138,7 @@ export type PlumIngestionRunsResponse = {
   runs: PlumIngestionRun[];
   invoiceRuns?: PlumInvoiceIngestionRun[];
   salesAnomalies?: PlumIngestionSalesAnomaly[];
+  laborSummaries?: DunnLaborIngestionSummary[];
 };
 
 export type PlumManualIngestionBody = {
