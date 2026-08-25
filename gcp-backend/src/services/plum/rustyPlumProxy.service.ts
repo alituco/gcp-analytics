@@ -30,9 +30,31 @@ export type PlumStoreNetSales = {
   net_sales_source_field: string;
 };
 
+export type PlumHourlyStoreLabor = {
+  ssPK: string;
+  store_id: string;
+  busiDate: string;
+  hour_index: number;
+  labor_minutes: string;
+  labor_hours: string;
+  labor_cost: string;
+  sales_cents: number;
+  gross_sales_cents: number;
+  trans_count: number;
+  guest_count: number;
+  item_count: number;
+  check_avg_cents: string | null;
+  ideal_minutes: string | null;
+  ideal_hours: string | null;
+  splh: string | null;
+  no_data: boolean;
+  raw_plum_dsr?: string;
+};
+
 export type PlumSessionPayload = {
   busiDate: string;
   stores: PlumStoreNetSales[];
+  hourlyLabor?: PlumHourlyStoreLabor[];
   generatedAt: string;
   reportType?: string;
   altametricsResponse?: {
@@ -163,6 +185,54 @@ function ensureStoreRows(value: unknown): PlumStoreNetSales[] {
   });
 }
 
+function finiteInteger(raw: unknown, fallback = 0): number {
+  const value = Number(raw);
+  return Number.isFinite(value) ? Math.round(value) : fallback;
+}
+
+function optionalString(raw: unknown): string | null {
+  return raw === undefined || raw === null || String(raw).trim() === ""
+    ? null
+    : String(raw);
+}
+
+function ensureHourlyLaborRows(value: unknown): PlumHourlyStoreLabor[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw new PlumProxyError("invalid hourly labor payload from plum service");
+  }
+  return value.map((row) => {
+    const rec = (row || {}) as Record<string, unknown>;
+    return {
+      ssPK: String(rec.ssPK ?? ""),
+      store_id: String(rec.store_id ?? ""),
+      busiDate: String(rec.busiDate ?? ""),
+      hour_index: finiteInteger(rec.hour_index, -1),
+      labor_minutes: String(rec.labor_minutes ?? "0"),
+      labor_hours: String(rec.labor_hours ?? "0"),
+      labor_cost: String(rec.labor_cost ?? "0"),
+      sales_cents: finiteInteger(rec.sales_cents),
+      gross_sales_cents: finiteInteger(rec.gross_sales_cents),
+      trans_count: finiteInteger(rec.trans_count),
+      guest_count: finiteInteger(rec.guest_count),
+      item_count: finiteInteger(rec.item_count),
+      check_avg_cents: optionalString(rec.check_avg_cents),
+      ideal_minutes: optionalString(rec.ideal_minutes),
+      ideal_hours: optionalString(rec.ideal_hours),
+      splh: optionalString(rec.splh),
+      no_data:
+        rec.no_data === true ||
+        rec.no_data === "true" ||
+        rec.no_data === 1 ||
+        rec.no_data === "1",
+      raw_plum_dsr:
+        rec.raw_plum_dsr === undefined || rec.raw_plum_dsr === null
+          ? undefined
+          : String(rec.raw_plum_dsr),
+    };
+  });
+}
+
 function decodeGatewayHex(gatewayHex: string): string | null {
   if (!/^[0-9A-Fa-f]{8}$/.test(gatewayHex)) return null;
   const parts = gatewayHex.match(/../g);
@@ -273,6 +343,7 @@ function parsePayload(payload: unknown): PlumSessionPayload {
   return {
     busiDate: typeof body.busiDate === "string" ? body.busiDate : "",
     stores: ensureStoreRows(body.stores),
+    hourlyLabor: ensureHourlyLaborRows(body.hourlyLabor),
     generatedAt:
       typeof body.generatedAt === "string"
         ? body.generatedAt
@@ -295,12 +366,17 @@ function parsePayload(payload: unknown): PlumSessionPayload {
   };
 }
 
+export const rustyPlumProxyTestUtils = {
+  parsePayload,
+};
+
 async function requestPlumReport(
   endpointPath:
     | "/rusty_plum_daily_sales_report"
     | "/rusty_plum_daily_flash_report"
     | "/rusty_plum_daily_labor_report"
-    | "/dunn_plum_daily_sales_report",
+    | "/dunn_plum_daily_sales_report"
+    | "/dunn_plum_daily_labor_report",
   busiDate: string,
   storeIds?: number[],
   options: PlumReportOptions = {},
@@ -423,7 +499,8 @@ async function runPlumReport(
     | "/rusty_plum_daily_sales_report"
     | "/rusty_plum_daily_flash_report"
     | "/rusty_plum_daily_labor_report"
-    | "/dunn_plum_daily_sales_report",
+    | "/dunn_plum_daily_sales_report"
+    | "/dunn_plum_daily_labor_report",
   busiDate: string,
   storeIds?: number[],
   options: PlumReportOptions = {},
@@ -488,6 +565,19 @@ export async function runDunnPlumDailySalesReport(
 ): Promise<PlumSessionPayload> {
   return runPlumReport(
     "/dunn_plum_daily_sales_report",
+    busiDate,
+    storeIds,
+    options,
+  );
+}
+
+export async function runDunnPlumDailyLaborReport(
+  busiDate: string,
+  storeIds?: number[],
+  options?: PlumReportOptions,
+): Promise<PlumSessionPayload> {
+  return runPlumReport(
+    "/dunn_plum_daily_labor_report",
     busiDate,
     storeIds,
     options,
