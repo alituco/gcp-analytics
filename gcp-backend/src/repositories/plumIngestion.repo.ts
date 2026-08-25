@@ -1863,6 +1863,117 @@ export async function upsertPlumDailyStoreLabor(
   return result.rows;
 }
 
+export type DbPlumHourlyLaborUpsertedRow = {
+  store_id: number;
+  business_date: string;
+  hour_index: number;
+  labor_hours: string;
+  labor_cost: string;
+  no_data: boolean;
+  source: "plum_pos" | "altametrics";
+};
+
+export async function upsertPlumHourlyStoreLabor(
+  rows: Array<{
+    brandKey: string;
+    storeId: number;
+    businessDate: string;
+    hourIndex: number;
+    laborMinutes: string;
+    laborHours: string;
+    laborCost: string;
+    salesCents: number;
+    grossSalesCents: number;
+    transCount: number;
+    guestCount: number;
+    itemCount: number;
+    checkAvgCents: string | null;
+    idealMinutes: string | null;
+    idealHours: string | null;
+    splh: string | null;
+    scrapedAt: Date;
+    noData: boolean;
+    source: "plum_pos" | "altametrics";
+    rawPayload: string | null;
+  }>,
+): Promise<DbPlumHourlyLaborUpsertedRow[]> {
+  if (rows.length === 0) return [];
+
+  const values: unknown[] = [];
+  const placeholders: string[] = [];
+  let idx = 1;
+
+  for (const row of rows) {
+    placeholders.push(
+      `($${idx}, $${idx + 1}, $${idx + 2}::date, $${idx + 3}::smallint, $${idx + 4}::numeric, $${idx + 5}::numeric, $${idx + 6}::numeric, $${idx + 7}::integer, $${idx + 8}::integer, $${idx + 9}::integer, $${idx + 10}::integer, $${idx + 11}::integer, $${idx + 12}::numeric, $${idx + 13}::numeric, $${idx + 14}::numeric, $${idx + 15}::numeric, $${idx + 16}::timestamptz, $${idx + 17}, $${idx + 18}, $${idx + 19}::jsonb)`,
+    );
+    values.push(
+      row.brandKey,
+      row.storeId,
+      row.businessDate,
+      row.hourIndex,
+      row.laborMinutes,
+      row.laborHours,
+      row.laborCost,
+      row.salesCents,
+      row.grossSalesCents,
+      row.transCount,
+      row.guestCount,
+      row.itemCount,
+      row.checkAvgCents,
+      row.idealMinutes,
+      row.idealHours,
+      row.splh,
+      row.scrapedAt,
+      row.noData,
+      row.source,
+      row.rawPayload,
+    );
+    idx += 20;
+  }
+
+  const sql = `
+    INSERT INTO plum_hourly_store_labor
+      (brand_key, store_id, business_date, hour_index, labor_minutes,
+       labor_hours, labor_cost, sales_cents, gross_sales_cents, trans_count,
+       guest_count, item_count, check_avg_cents, ideal_minutes, ideal_hours,
+       splh, scraped_at, no_data, source, raw_payload)
+    VALUES ${placeholders.join(",\n           ")}
+    ON CONFLICT (brand_key, store_id, business_date, hour_index)
+    DO UPDATE SET
+      labor_minutes     = EXCLUDED.labor_minutes,
+      labor_hours       = EXCLUDED.labor_hours,
+      labor_cost        = EXCLUDED.labor_cost,
+      sales_cents       = EXCLUDED.sales_cents,
+      gross_sales_cents = EXCLUDED.gross_sales_cents,
+      trans_count       = EXCLUDED.trans_count,
+      guest_count       = EXCLUDED.guest_count,
+      item_count        = EXCLUDED.item_count,
+      check_avg_cents   = EXCLUDED.check_avg_cents,
+      ideal_minutes     = EXCLUDED.ideal_minutes,
+      ideal_hours       = EXCLUDED.ideal_hours,
+      splh              = EXCLUDED.splh,
+      scraped_at        = EXCLUDED.scraped_at,
+      no_data           = EXCLUDED.no_data,
+      source            = EXCLUDED.source,
+      raw_payload       = COALESCE(EXCLUDED.raw_payload, plum_hourly_store_labor.raw_payload),
+      updated_at        = now()
+    WHERE plum_hourly_store_labor.no_data = true
+       OR EXCLUDED.no_data = false
+    RETURNING
+      store_id,
+      business_date::text AS business_date,
+      hour_index,
+      labor_hours::text AS labor_hours,
+      labor_cost::text AS labor_cost,
+      no_data,
+      source
+  `;
+
+  const result = await pool.query<DbPlumHourlyLaborUpsertedRow>(sql, values);
+  return result.rows;
+}
+
 /**
  * Row shape returned by getPlumDailySalesForDates.
  */

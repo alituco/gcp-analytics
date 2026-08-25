@@ -8,10 +8,14 @@ import {
   markPlumIngestionRunSucceeded,
   updatePlumIngestionRunProgress,
   upsertPlumDailyStoreSales,
+  upsertPlumDailyStoreLabor,
+  upsertPlumHourlyStoreLabor,
 } from "../../repositories/plumIngestion.repo";
 import {
   formatPlumError,
+  runDunnPlumDailyLaborReport,
   runDunnPlumDailySalesReport,
+  type PlumSessionPayload,
 } from "../plum/rustyPlumProxy.service";
 import { sendPlumFailureAlert } from "../rusty/rustyOpsAlert.service";
 import { refreshDunnDailyStoreSales } from "./dunnDailyStoreSalesRefresh.service";
@@ -39,6 +43,49 @@ type DunnStoreRow = {
   scrapedAt: Date;
   noData: boolean;
   source: "plum_pos";
+};
+
+type ExpectedDunnStore = {
+  store_id: number;
+  store_key: string;
+};
+
+type DunnDailyLaborRow = {
+  brandKey: typeof BRAND_KEY;
+  storeId: number;
+  businessDate: string;
+  laborHours: string;
+  laborCost: string;
+  laborPctNetSales: string | null;
+  guestPerLaborHour: string | null;
+  ordersPerLaborHour: string | null;
+  scrapedAt: Date;
+  noData: boolean;
+  source: "plum_pos";
+  rawPayload: string | null;
+};
+
+type DunnHourlyLaborRow = {
+  brandKey: typeof BRAND_KEY;
+  storeId: number;
+  businessDate: string;
+  hourIndex: number;
+  laborMinutes: string;
+  laborHours: string;
+  laborCost: string;
+  salesCents: number;
+  grossSalesCents: number;
+  transCount: number;
+  guestCount: number;
+  itemCount: number;
+  checkAvgCents: string | null;
+  idealMinutes: string | null;
+  idealHours: string | null;
+  splh: string | null;
+  scrapedAt: Date;
+  noData: boolean;
+  source: "plum_pos";
+  rawPayload: string | null;
 };
 
 function shiftYmd(ymd: string, deltaDays: number): string {
@@ -82,6 +129,151 @@ function parseTransactions(raw: unknown): number {
   );
   return Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
 }
+
+function parseNullableNumber(raw: unknown, decimals: number): string | null {
+  const text = String(raw ?? "")
+    .replace(/[,$]/g, "")
+    .trim();
+  if (!text) return null;
+  const value = Number(text);
+  return Number.isFinite(value) && value >= 0 ? value.toFixed(decimals) : null;
+}
+
+function parseRawPayload(raw: unknown): string | null {
+  const text = String(raw ?? "").trim();
+  if (!text) return null;
+  try {
+    return JSON.stringify(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+function buildLaborRows(input: {
+  payload: PlumSessionPayload;
+  expectedByKey: Map<string, ExpectedDunnStore>;
+  allowedDates: Set<string>;
+  targetBusiDate: string;
+  scrapedAt: Date;
+}): {
+  dailyRows: DunnDailyLaborRow[];
+  hourlyRows: DunnHourlyLaborRow[];
+  failures: DbPlumIngestionRunFailedRow[];
+} {
+  const dailyRows: DunnDailyLaborRow[] = [];
+  const hourlyRows: DunnHourlyLaborRow[] = [];
+  const failures: DbPlumIngestionRunFailedRow[] = [];
+  const dailyKeys = new Set<string>();
+  const hourlyCounts = new Map<string, number>();
+
+  for (const store of input.payload.stores) {
+    const storeKey = normalizeStoreKey(store.store_id);
+    const businessDate = String(store.busiDate ?? "").slice(0, 10);
+    const expectedStore = input.expectedByKey.get(storeKey);
+    if (!expectedStore || !input.allowedDates.has(businessDate)) continue;
+
+    const statusCode = String(store.status_code ?? "").trim();
+    if (statusCode !== "200" && statusCode !== "no_data") {
+      failures.push({
+        storeKey,
+        reason: `labor_${businessDate}:http_${statusCode || "unknown"}`,
+      });
+      continue;
+    }
+
+    const laborHours = parseNullableNumber(store.labor_hours, 4);
+    const laborCost = parseNullableNumber(store.labor_cost, 2);
+    const noData =
+      statusCode === "no_data" ||
+      store.no_data === true ||
+      (laborHours === null && laborCost === null);
+    const key = `${storeKey}|${businessDate}`;
+    dailyKeys.add(key);
+    dailyRows.push({
+      brandKey: BRAND_KEY,
+      storeId: expectedStore.store_id,
+      businessDate,
+      laborHours: laborHours ?? "0.0000",
+      laborCost: laborCost ?? "0.00",
+      laborPctNetSales: noData
+        ? null
+        : parseNullableNumber(store.labor_pct_net_sales, 4),
+      guestPerLaborHour: noData
+        ? null
+        : parseNullableNumber(store.guest_per_labor_hour, 4),
+      ordersPerLaborHour: noData
+        ? null
+        : parseNullableNumber(store.orders_per_labor_hour, 4),
+      scrapedAt: input.scrapedAt,
+      noData,
+      source: "plum_pos",
+      rawPayload: parseRawPayload(store.raw_plum_dsr),
+    });
+  }
+
+  for (const row of input.payload.hourlyLabor ?? []) {
+    const storeKey = normalizeStoreKey(row.store_id);
+    const businessDate = String(row.busiDate ?? "").slice(0, 10);
+    const expectedStore = input.expectedByKey.get(storeKey);
+    if (!expectedStore || businessDate !== input.targetBusiDate) continue;
+    if (row.hour_index < 0 || row.hour_index > 23) {
+      failures.push({
+        storeKey,
+        reason: `labor_${businessDate}:invalid_hour_${row.hour_index}`,
+      });
+      continue;
+    }
+    const hourlyKey = `${storeKey}|${businessDate}`;
+    hourlyCounts.set(hourlyKey, (hourlyCounts.get(hourlyKey) ?? 0) + 1);
+    hourlyRows.push({
+      brandKey: BRAND_KEY,
+      storeId: expectedStore.store_id,
+      businessDate,
+      hourIndex: row.hour_index,
+      laborMinutes: parseNullableNumber(row.labor_minutes, 2) ?? "0.00",
+      laborHours: parseNullableNumber(row.labor_hours, 4) ?? "0.0000",
+      laborCost: parseNullableNumber(row.labor_cost, 2) ?? "0.00",
+      salesCents: Math.max(0, row.sales_cents),
+      grossSalesCents: Math.max(0, row.gross_sales_cents),
+      transCount: Math.max(0, row.trans_count),
+      guestCount: Math.max(0, row.guest_count),
+      itemCount: Math.max(0, row.item_count),
+      checkAvgCents: parseNullableNumber(row.check_avg_cents, 2),
+      idealMinutes: parseNullableNumber(row.ideal_minutes, 2),
+      idealHours: parseNullableNumber(row.ideal_hours, 4),
+      splh: parseNullableNumber(row.splh, 4),
+      scrapedAt: input.scrapedAt,
+      noData: row.no_data,
+      source: "plum_pos",
+      rawPayload: parseRawPayload(row.raw_plum_dsr),
+    });
+  }
+
+  for (const storeKey of input.expectedByKey.keys()) {
+    for (const businessDate of input.allowedDates) {
+      if (!dailyKeys.has(`${storeKey}|${businessDate}`)) {
+        failures.push({
+          storeKey,
+          reason: `labor_${businessDate}:missing_daily_row`,
+        });
+      }
+    }
+    const hourlyCount =
+      hourlyCounts.get(`${storeKey}|${input.targetBusiDate}`) ?? 0;
+    if (hourlyCount !== 24) {
+      failures.push({
+        storeKey,
+        reason: `labor_${input.targetBusiDate}:hourly_bucket_count_${hourlyCount}`,
+      });
+    }
+  }
+
+  return { dailyRows, hourlyRows, failures };
+}
+
+export const dunnPlumIngestionTestUtils = {
+  buildLaborRows,
+};
 
 function addFailure(
   failures: Map<string, DbPlumIngestionRunFailedRow>,
@@ -237,12 +429,73 @@ export async function executeDunnPlumIngestion(
       await updatePlumIngestionRunProgress(runId, counts);
     }
 
+    const laborPayload = await runDunnPlumDailyLaborReport(
+      targetBusiDate,
+      expectedStoreNumbers,
+      {
+        lookbackDays: windowDates.length,
+        queuePriority: options.dryRun ? "dry_run" : "production",
+      },
+    );
+    for (const failed of laborPayload.failedStores ?? []) {
+      addFailure(
+        failures,
+        normalizeStoreKey(failed.storeKey),
+        `labor_${failed.reason}`,
+      );
+    }
+    const laborRows = buildLaborRows({
+      payload: laborPayload,
+      expectedByKey,
+      allowedDates,
+      targetBusiDate,
+      scrapedAt: new Date(),
+    });
+    for (const failed of laborRows.failures) {
+      addFailure(failures, failed.storeKey, failed.reason);
+    }
+    if (laborRows.dailyRows.length === 0) {
+      throw new Error(
+        `Dunn Plum labor scrape returned no usable rows for ${windowStart}..${targetBusiDate}`,
+      );
+    }
+
+    let dailyLaborUpserted = 0;
+    for (
+      let index = 0;
+      index < laborRows.dailyRows.length;
+      index += BATCH_SIZE
+    ) {
+      dailyLaborUpserted += (
+        await upsertPlumDailyStoreLabor(
+          laborRows.dailyRows.slice(index, index + BATCH_SIZE),
+        )
+      ).length;
+    }
+
+    let hourlyLaborUpserted = 0;
+    for (
+      let index = 0;
+      index < laborRows.hourlyRows.length;
+      index += BATCH_SIZE
+    ) {
+      hourlyLaborUpserted += (
+        await upsertPlumHourlyStoreLabor(
+          laborRows.hourlyRows.slice(index, index + BATCH_SIZE),
+        )
+      ).length;
+    }
+    console.log(
+      `[dunn-plum-ingestion] run=${runId} labor daily=${dailyLaborUpserted}/${laborRows.dailyRows.length} hourly=${hourlyLaborUpserted}/${laborRows.hourlyRows.length}`,
+    );
+
     await refreshDunnDailyStoreSales(windowStart, targetBusiDate);
 
     const failedRows = [...failures.values()];
+    counts.rowsFailed = Math.max(counts.rowsFailed, failedRows.length);
 
     if (counts.rowsFailed > 0) {
-      const summary = `${counts.rowsFailed} Dunn store-day(s) were missing; valid rows were saved`;
+      const summary = `${counts.rowsFailed} Dunn ingestion issue(s) were detected; valid sales and labor rows were saved`;
       await markPlumIngestionRunPartial(runId, counts, summary, {
         failedRows,
         upsertedRows,
@@ -261,8 +514,11 @@ export async function executeDunnPlumIngestion(
           windowStart,
           expectedStores: expectedStores.length,
           rowsUpserted: counts.rowsUpserted,
+          dailyLaborUpserted,
+          hourlyLaborUpserted,
           dryRun: options.dryRun === true,
           rawArchivePath: payload.rawArchivePath,
+          laborRawArchivePath: laborPayload.rawArchivePath,
         },
         dedupeKey: `dunn_plum_partial:${runId}:${targetBusiDate}`,
         recipients: options.alertRecipients,
@@ -293,7 +549,7 @@ export async function executeDunnPlumIngestion(
     await sendPlumFailureAlert({
       brandKey: BRAND_KEY,
       source: "plum_ingestion_run_failed",
-      summary: "Dunn sales ingestion failed",
+      summary: "Dunn sales/labor ingestion failed",
       detail,
       metadata: {
         runId,
