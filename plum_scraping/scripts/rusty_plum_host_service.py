@@ -7,6 +7,7 @@ Endpoints:
   POST /rusty_plum_daily_flash_report
   POST /rusty_plum_daily_labor_report
   POST /dunn_plum_daily_sales_report
+  POST /dunn_plum_daily_labor_report
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ HELPER_SCRIPT = SCRIPT_DIR / "plumpos_get_session_chrome.py"
 SALES_SCRIPT = SCRIPT_DIR / "fetch_daily_sales.py"
 LABOR_SCRIPT = SCRIPT_DIR / "fetch_daily_labor.py"
 DUNN_SALES_SCRIPT = SCRIPT_DIR / "backfill_dunn_daily_sales.py"
+DUNN_LABOR_SCRIPT = SCRIPT_DIR / "fetch_dunn_daily_labor.py"
 COOKIES_FILE = SCRAPER_ROOT / "data" / "cookies.json"
 HEADERS_FILE = SCRAPER_ROOT / "data" / "headers.json"
 STORE_MAPPING_FILE = SCRAPER_ROOT / "data" / "plum_store_mapping.json"
@@ -528,6 +530,16 @@ def _dunn_run_dir(busi_date: str, attempt: int) -> Path:
     )
 
 
+def _dunn_labor_run_dir(busi_date: str, attempt: int) -> Path:
+    parsed = datetime.strptime(busi_date, "%m/%d/%Y")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    return (
+        DUNN_RUN_ROOT
+        / f"target_date={parsed.strftime('%Y-%m-%d')}"
+        / f"labor-run={stamp}-attempt-{attempt}"
+    )
+
+
 def _run_dunn_sales_command(
     busi_date: str,
     store_ids: list[int] | None,
@@ -566,6 +578,49 @@ def _run_dunn_sales_command(
     _run_cmd(cmd, timeout_sec=SALES_TIMEOUT_SEC, label="Dunn daily sales fetch")
     if not output_json.exists():
         raise RuntimeError(f"Dunn payload JSON not found: {output_json}")
+    payload = _load_json(output_json)
+    payload["rawArchivePath"] = str(run_dir / "raw")
+    return payload
+
+
+def _run_dunn_labor_command(
+    busi_date: str,
+    store_ids: list[int] | None,
+    lookback_days: int,
+    attempt: int,
+) -> Dict[str, Any]:
+    end_date = datetime.strptime(busi_date, "%m/%d/%Y").date()
+    start_date = end_date - timedelta(days=max(1, lookback_days) - 1)
+    run_dir = _dunn_labor_run_dir(busi_date, attempt)
+    output_json = run_dir / "payload.json"
+    cmd = [
+        sys.executable,
+        str(DUNN_LABOR_SCRIPT),
+        "--start",
+        start_date.isoformat(),
+        "--end",
+        end_date.isoformat(),
+        "--inventory",
+        str(DUNN_INVENTORY_FILE),
+        "--cookies-file",
+        str(DUNN_COOKIES_FILE),
+        "--headers-file",
+        str(DUNN_HEADERS_FILE),
+        "--run-dir",
+        str(run_dir),
+        "--workers",
+        os.getenv("DUNN_PLUM_WORKERS", "6"),
+        "--retries",
+        os.getenv("DUNN_PLUM_RETRIES", "3"),
+        "--force-refetch",
+        "--output-json",
+        str(output_json),
+    ]
+    if store_ids:
+        cmd.extend(["--stores", ",".join(str(value) for value in store_ids)])
+    _run_cmd(cmd, timeout_sec=SALES_TIMEOUT_SEC, label="Dunn daily labor fetch")
+    if not output_json.exists():
+        raise RuntimeError(f"Dunn labor payload JSON not found: {output_json}")
     payload = _load_json(output_json)
     payload["rawArchivePath"] = str(run_dir / "raw")
     return payload
@@ -629,6 +684,61 @@ def _run_dunn_daily_sales_fetch(
     if _dunn_payload_requires_session_refresh(payload):
         refresh_session_once("payload_requires_refresh")
         return _run_dunn_sales_command(
+            busi_date,
+            store_ids,
+            lookback_days,
+            attempt=2,
+        )
+    return payload
+
+
+def _run_dunn_daily_labor_fetch(
+    busi_date: str,
+    store_ids: list[int] | None = None,
+    lookback_days: int = 7,
+) -> Dict[str, Any]:
+    session_refresh_attempted = False
+
+    def refresh_session_once(reason: str) -> None:
+        nonlocal session_refresh_attempted
+        if session_refresh_attempted:
+            raise RuntimeError(
+                "Dunn labor session remained invalid after its single refresh "
+                f"attempt; reason={reason}"
+            )
+        session_refresh_attempted = True
+        print(f"[host-service] Dunn labor session refresh reason={reason}")
+        _run_session_helper(
+            org="dunn",
+            cookies_file=DUNN_COOKIES_FILE,
+            headers_file=DUNN_HEADERS_FILE,
+        )
+
+    auth_files_missing = (
+        not DUNN_COOKIES_FILE.exists() or not DUNN_HEADERS_FILE.exists()
+    )
+    if auth_files_missing:
+        refresh_session_once("auth_files_missing")
+
+    try:
+        payload = _run_dunn_labor_command(
+            busi_date,
+            store_ids,
+            lookback_days,
+            attempt=1,
+        )
+    except Exception as exc:
+        refresh_session_once(f"fetch_failed:{type(exc).__name__}")
+        return _run_dunn_labor_command(
+            busi_date,
+            store_ids,
+            lookback_days,
+            attempt=2,
+        )
+
+    if _dunn_payload_requires_session_refresh(payload):
+        refresh_session_once("payload_requires_refresh")
+        return _run_dunn_labor_command(
             busi_date,
             store_ids,
             lookback_days,
@@ -761,6 +871,7 @@ class Handler(BaseHTTPRequestHandler):
             "/rusty_plum_daily_flash_report",
             "/rusty_plum_daily_labor_report",
             "/dunn_plum_daily_sales_report",
+            "/dunn_plum_daily_labor_report",
         }:
             self._write_json(404, {"error": "not_found"})
             return
@@ -807,7 +918,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         queue_label = f"{self.path}:{busi_date}"
-        queue_priority = 1 if self.path == "/dunn_plum_daily_sales_report" else 0
+        queue_priority = 1 if self.path.startswith("/dunn_plum_") else 0
         try:
             queue_meta = _request_queue.acquire(
                 label=queue_label,
@@ -834,7 +945,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         try:
             if RUN_SESSION_HELPER:
-                if self.path == "/dunn_plum_daily_sales_report":
+                if self.path.startswith("/dunn_plum_"):
                     _run_session_helper(
                         org="dunn",
                         cookies_file=DUNN_COOKIES_FILE,
@@ -844,6 +955,12 @@ class Handler(BaseHTTPRequestHandler):
                     _run_session_helper()
             if self.path == "/dunn_plum_daily_sales_report":
                 payload = _run_dunn_daily_sales_fetch(
+                    busi_date,
+                    store_ids=store_ids,
+                    lookback_days=lookback_days,
+                )
+            elif self.path == "/dunn_plum_daily_labor_report":
+                payload = _run_dunn_daily_labor_fetch(
                     busi_date,
                     store_ids=store_ids,
                     lookback_days=lookback_days,
@@ -878,6 +995,8 @@ def main() -> None:
         raise SystemExit(f"Missing labor script: {LABOR_SCRIPT}")
     if not DUNN_SALES_SCRIPT.exists():
         raise SystemExit(f"Missing Dunn sales script: {DUNN_SALES_SCRIPT}")
+    if not DUNN_LABOR_SCRIPT.exists():
+        raise SystemExit(f"Missing Dunn labor script: {DUNN_LABOR_SCRIPT}")
     if not DUNN_INVENTORY_FILE.exists():
         raise SystemExit(f"Missing Dunn inventory: {DUNN_INVENTORY_FILE}")
 
