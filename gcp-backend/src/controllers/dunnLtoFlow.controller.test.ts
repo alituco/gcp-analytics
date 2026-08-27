@@ -355,7 +355,7 @@ test.beforeEach(() => {
   preflightInputs = [];
 });
 
-test("every Dunn LTO route installs requireAuth before its controller", () => {
+test("every Dunn export route installs requireAuth before its controller", () => {
   type RouteLayer = {
     route?: {
       path: string;
@@ -365,6 +365,8 @@ test("every Dunn LTO route installs requireAuth before its controller", () => {
   };
   const layers = (dunnRoutes as unknown as { stack: RouteLayer[] }).stack;
   const expectedRoutes: Array<[method: string, path: string]> = [
+    ["get", "/dunn/export/daily-sales-traffic/stores"],
+    ["post", "/dunn/export/daily-sales-traffic"],
     ["get", "/dunn/export/lto-daily-frequency/readiness"],
     ["get", "/dunn/export/lto-campaigns"],
     ["post", "/dunn/export/lto-daily-frequency"],
