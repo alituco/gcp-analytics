@@ -191,6 +191,80 @@ class BrowserProfileGuardTests(unittest.TestCase):
 
 
 class ToastBrowserWorkerTests(unittest.TestCase):
+    def test_toast_downloads_dependency_requires_writable_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            downloads_dir = Path(tmp_dir) / "downloaded_files"
+            with mock.patch.object(
+                host_service,
+                "SELENIUMBASE_DOWNLOADS_DIR",
+                downloads_dir,
+            ):
+                self.assertFalse(
+                    host_service._dependency_status()["toastDownloadsWritable"]
+                )
+                downloads_dir.mkdir()
+                self.assertTrue(
+                    host_service._dependency_status()["toastDownloadsWritable"]
+                )
+
+    def test_installer_creates_opsgui_owned_downloads_directory(self) -> None:
+        installer = (
+            REPO_ROOT / "plum_scraping/deploy/install_rusty_plum_host.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            'install -d -o opsgui -g opsgui -m 0700 "$REPO_ROOT/downloaded_files"',
+            installer,
+        )
+
+    def test_toast_driver_cache_dependency_requires_writable_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            drivers_dir = Path(tmp_dir) / "drivers"
+            with mock.patch.object(
+                host_service,
+                "SELENIUMBASE_DRIVERS_DIR",
+                drivers_dir,
+            ):
+                self.assertFalse(
+                    host_service._dependency_status()[
+                        "toastDriverCacheWritable"
+                    ]
+                )
+                drivers_dir.mkdir()
+                self.assertTrue(
+                    host_service._dependency_status()[
+                        "toastDriverCacheWritable"
+                    ]
+                )
+
+                uc_driver = drivers_dir / "uc_driver"
+                uc_driver.touch()
+                real_access = host_service.os.access
+
+                def deny_driver_write(path: object, mode: int) -> bool:
+                    if Path(path) == uc_driver:
+                        return False
+                    return real_access(path, mode)
+
+                with mock.patch.object(
+                    host_service.os,
+                    "access",
+                    side_effect=deny_driver_write,
+                ):
+                    self.assertFalse(
+                        host_service._dependency_status()[
+                            "toastDriverCacheWritable"
+                        ]
+                    )
+
+    def test_installer_assigns_seleniumbase_driver_cache_to_opsgui(self) -> None:
+        installer = (
+            REPO_ROOT / "plum_scraping/deploy/install_rusty_plum_host.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            'chown -R opsgui:opsgui "$seleniumbase_drivers_dir"',
+            installer,
+        )
+
     def test_finds_report_result_url_from_resource_timing(self) -> None:
         driver = mock.MagicMock()
         driver.execute_script.return_value = [
