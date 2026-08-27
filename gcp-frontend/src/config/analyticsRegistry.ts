@@ -68,7 +68,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
   {
     id: "export-data",
     title: "Export Data",
-    description: "CSV exports for daily Plum sales and traffic by store",
+    description: "Brand-specific CSV exports for operational reporting",
     href: "/app/analytics/export-data",
     status: "ready",
     category: "analytics",

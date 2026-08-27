@@ -12,12 +12,10 @@ type AuthScenario = {
 };
 
 const priorAdminRoles = process.env.AUTH_ADMIN_ROLES;
-const priorExportEmails = process.env.DUNN_LTO_EXPORT_EMAILS;
 
 // The authorization service snapshots these settings at module load, so make
 // the test independent of a developer's local environment before importing it.
 process.env.AUTH_ADMIN_ROLES = "admin";
-process.env.DUNN_LTO_EXPORT_EMAILS = "jgregory@galacapitalpartners.com";
 
 let buildRequestAuthContext: AuthorizationService["buildRequestAuthContext"];
 
@@ -28,10 +26,6 @@ test.before(async () => {
 test.after(() => {
   if (priorAdminRoles === undefined) delete process.env.AUTH_ADMIN_ROLES;
   else process.env.AUTH_ADMIN_ROLES = priorAdminRoles;
-
-  if (priorExportEmails === undefined)
-    delete process.env.DUNN_LTO_EXPORT_EMAILS;
-  else process.env.DUNN_LTO_EXPORT_EMAILS = priorExportEmails;
 });
 
 function dbUser(overrides: Partial<DbUser>): DbUser {
@@ -92,7 +86,7 @@ function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
   });
 }
 
-test("admin without Dunn brand access keeps export but cannot manage LTO campaigns", async (t) => {
+test("admin without Dunn brand access cannot export or manage LTO campaigns", async (t) => {
   mockAuthorizationQueries(t, {
     user: dbUser({ role: "admin" }),
     accessibleBrands: ["rusty_taco"],
@@ -101,14 +95,14 @@ test("admin without Dunn brand access keeps export but cannot manage LTO campaig
   const authz = await buildRequestAuthContext(100);
 
   assert.ok(authz);
-  assert.equal(authz.hasCapability("dunn.lto.export"), true);
+  assert.equal(authz.hasCapability("dunn.lto.export"), false);
   assert.equal(authz.hasCapability("dunn.lto.manage"), false);
 });
 
-test("export-email allowlist does not grant LTO campaign management", async (t) => {
+test("non-admin Dunn users receive export but not campaign management", async (t) => {
   mockAuthorizationQueries(t, {
     user: dbUser({
-      email: "JGregory@GalaCapitalPartners.com",
+      email: "dunn.viewer@example.com",
       role: "viewer",
     }),
     accessibleBrands: ["dunn_brothers"],

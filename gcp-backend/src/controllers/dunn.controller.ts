@@ -22,6 +22,7 @@ import {
   requireCapability,
   requireRequestAuthContext,
   resolveScopedStoreIdNums,
+  type RequestAuthContext,
 } from "../services/auth/authorization.service";
 import {
   buildDunnLtoDailyFrequencyCsv,
@@ -34,6 +35,30 @@ import {
 } from "../repositories/dunnLtoCampaign.repo";
 
 const DUNN_BRAND_KEY = "dunn_brothers";
+
+function requireDunnLtoExportAccess(
+  authz: RequestAuthContext,
+  res: Response,
+): boolean {
+  if (!authz.hasBrandAccess(DUNN_BRAND_KEY)) {
+    res.status(403).json({
+      error: "forbidden",
+      detail: "Dunn Brothers brand access is required",
+    });
+    return false;
+  }
+
+  const access = requireCapability(authz, "dunn.lto.export");
+  if (!access.ok) {
+    res.status(access.status).json({
+      error: access.error,
+      detail: access.detail,
+    });
+    return false;
+  }
+
+  return true;
+}
 
 export function hello(_req: Request, res: Response) {
   res.status(200).send("hello from dunn backend!");
@@ -55,14 +80,7 @@ function isValidYmd(value: string): boolean {
 export async function getDunnLtoExportReadiness(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
-
-  const access = requireCapability(authz, "dunn.lto.export");
-  if (!access.ok) {
-    return res.status(access.status).json({
-      error: access.error,
-      detail: access.detail,
-    });
-  }
+  if (!requireDunnLtoExportAccess(authz, res)) return;
 
   try {
     return res.status(200).json(await getDunnLtoReadiness());
@@ -81,14 +99,7 @@ export async function exportDunnLtoDailyFrequencyCsv(
 ) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
-
-  const access = requireCapability(authz, "dunn.lto.export");
-  if (!access.ok) {
-    return res.status(access.status).json({
-      error: access.error,
-      detail: access.detail,
-    });
-  }
+  if (!requireDunnLtoExportAccess(authz, res)) return;
 
   const body = (req.body ?? {}) as {
     campaign?: unknown;
