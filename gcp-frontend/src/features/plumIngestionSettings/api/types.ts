@@ -41,7 +41,7 @@ export type PlumIngestionRun = {
   triggerType: PlumIngestionRunTriggerWithDryRun;
   targetBusiDate: string;
   status: PlumIngestionRunStatus;
-  sourceUsed: "plum_pos" | "altametrics";
+  sourceUsed: "plum_pos" | "altametrics" | "toast_pos" | "mixed";
   rowsAttempted: number;
   rowsUpserted: number;
   rowsFailed: number;
@@ -58,7 +58,7 @@ export type PlumIngestionRun = {
     grossSales: string;
     tax: string;
     noData: boolean;
-    source: "plum_pos" | "altametrics";
+    source: "plum_pos" | "altametrics" | "toast_pos";
   }>;
   errorText: string | null;
   requestedByEmail: string | null;
@@ -121,7 +121,7 @@ export type PlumIngestionSalesAnomaly = {
   storeName: string;
   businessDate: string;
   anomalyType: "closed_store_sales";
-  source: "plum_pos" | "altametrics";
+  source: "plum_pos" | "altametrics" | "toast_pos";
   transCount: number;
   netSales: string;
   grossSales: string;
@@ -139,6 +139,43 @@ export type PlumIngestionRunsResponse = {
   invoiceRuns?: PlumInvoiceIngestionRun[];
   salesAnomalies?: PlumIngestionSalesAnomaly[];
   laborSummaries?: DunnLaborIngestionSummary[];
+  sourceSteps?: PosIngestionRunStep[];
+};
+
+export type PosIngestionRunStep = {
+  id: number;
+  run_id: number;
+  business_date: string;
+  source_system: "plum_pos" | "altametrics" | "toast_pos";
+  metric_type: "sales" | "labor";
+  status: "pending" | "running" | "succeeded" | "skipped" | "failed";
+  rows_attempted: number;
+  rows_upserted: number;
+  rows_failed: number;
+  started_at: string | null;
+  finished_at: string | null;
+  error_text: string | null;
+  metadata: Record<string, unknown>;
+};
+
+export type PosStoreSourceRoute = {
+  store_id: number;
+  store_key: string;
+  store_name: string;
+  source_system: "plum_pos" | "toast_pos";
+  effective_start_date: string | null;
+  effective_end_date: string | null;
+  source_enabled: boolean;
+  toast_enabled: boolean;
+  timezone: string | null;
+  latest_successful_fetch_at: string | null;
+  latest_business_date: string | null;
+  latest_complete_for_daily_sales: boolean | null;
+  latest_missing_metrics: string[] | null;
+};
+
+export type PosStoreSourceRoutingResponse = {
+  routes: PosStoreSourceRoute[];
 };
 
 export type PlumManualIngestionBody = {

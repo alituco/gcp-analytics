@@ -295,6 +295,10 @@ function buildServiceUrls(path: string): string[] {
   return bases.map((base) => `${base}${path}`);
 }
 
+export function buildPlumHostServiceUrls(path: string): string[] {
+  return buildServiceUrls(path);
+}
+
 function parseTimeoutEnv(name: string, fallbackMs: number): number {
   const raw = process.env[name];
   if (!raw) return fallbackMs;

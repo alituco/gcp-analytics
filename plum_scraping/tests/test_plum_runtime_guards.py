@@ -30,6 +30,7 @@ host_service = load_script(
     "plum_runtime_test_host_service",
     "plum_scraping/scripts/rusty_plum_host_service.py",
 )
+toast_metrics = sys.modules["fetch_toast_daily_metrics"]
 session_helper = load_script(
     "plum_runtime_test_session_helper",
     "plum_scraping/scripts/plumpos_get_session_chrome.py",
@@ -187,6 +188,143 @@ class BrowserProfileGuardTests(unittest.TestCase):
 
         self.assertIs(driver, fake_driver)
         self.assertEqual(start_driver.call_count, 2)
+
+
+class ToastBrowserWorkerTests(unittest.TestCase):
+    def test_finds_report_result_url_from_resource_timing(self) -> None:
+        driver = mock.MagicMock()
+        driver.execute_script.return_value = [
+            "https://www.toasttab.com/api/service/report-generator/v1/reportRequest",
+            "https://www.toasttab.com/api/service/report-generator/v1/"
+            "reportRequest/60b9fa36-504b-4fc0-bf98-117cdeef22fe/results",
+        ]
+
+        result = toast_metrics._report_result_url_from_resource_timing(driver)
+
+        self.assertEqual(
+            result,
+            (
+                "https://www.toasttab.com/api/service/report-generator/v1/"
+                "reportRequest/60b9fa36-504b-4fc0-bf98-117cdeef22fe/results",
+                "60b9fa36-504b-4fc0-bf98-117cdeef22fe",
+            ),
+        )
+
+    def test_normalizes_report_result_url_query_string(self) -> None:
+        result = toast_metrics._parse_report_result_url(
+            "https://www.toasttab.com/api/service/report-generator/v1/"
+            "reportRequest/60b9fa36-504b-4fc0-bf98-117cdeef22fe/results?poll=1"
+        )
+
+        self.assertEqual(
+            result,
+            (
+                "https://www.toasttab.com/api/service/report-generator/v1/"
+                "reportRequest/60b9fa36-504b-4fc0-bf98-117cdeef22fe/results",
+                "60b9fa36-504b-4fc0-bf98-117cdeef22fe",
+            ),
+        )
+
+    def test_reuses_one_browser_and_token_across_requests(self) -> None:
+        driver = mock.MagicMock()
+        driver.current_url = toast_metrics.TOAST_HOME_URL
+        driver.execute_script.side_effect = lambda script: (
+            1 if script == "return 1" else "test-user-agent"
+        )
+        profile_lock = mock.MagicMock()
+
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            mock.patch.object(
+                toast_metrics, "acquire_profile_lock", return_value=profile_lock
+            ),
+            mock.patch.object(toast_metrics, "release_profile_lock"),
+            mock.patch.object(
+                toast_metrics, "build_driver", return_value=driver
+            ) as build_driver,
+            mock.patch.object(
+                toast_metrics, "load_credentials", return_value=("user", "password")
+            ),
+            mock.patch.object(toast_metrics, "ensure_logged_in"),
+            mock.patch.object(
+                toast_metrics, "capture_bearer_token", return_value="token"
+            ) as capture_token,
+            mock.patch.object(
+                toast_metrics,
+                "request_sales_summary_report",
+                side_effect=lambda **kwargs: {
+                    "businessDate": kwargs["business_date"],
+                    "operationName": "SalesSummaryReport",
+                    "requestVariables": {},
+                    "httpStatus": 200,
+                    "responseBody": {},
+                },
+            ),
+        ):
+            worker = toast_metrics.ToastBrowserWorker(
+                Path(tmp_dir) / "profile", headful=True
+            )
+            request = {
+                "business_dates": ["2026-08-25"],
+                "store_key": "3959",
+                "restaurant_guid": "restaurant",
+                "management_set_guid": "management",
+                "restaurant_set_guid": "restaurant-set",
+                "report_group_id": "report-group",
+                "report_location_token": "report-location",
+            }
+            first = worker.fetch_metrics(**request)
+            second = worker.fetch_metrics(**request)
+            health = worker.health_snapshot()
+            worker.stop()
+
+        self.assertEqual(first["results"], second["results"])
+        self.assertEqual(build_driver.call_count, 1)
+        self.assertEqual(capture_token.call_count, 1)
+        self.assertEqual(health["state"], "ready")
+        self.assertTrue(health["browserStarted"])
+
+    def test_security_verification_keeps_browser_open_for_manual_action(self) -> None:
+        driver = mock.MagicMock()
+        driver.current_url = "https://www.toasttab.com/login"
+        driver.execute_script.return_value = 1
+
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            mock.patch.object(
+                toast_metrics, "acquire_profile_lock", return_value=mock.MagicMock()
+            ),
+            mock.patch.object(toast_metrics, "release_profile_lock"),
+            mock.patch.object(toast_metrics, "build_driver", return_value=driver),
+            mock.patch.object(
+                toast_metrics, "load_credentials", return_value=("user", "password")
+            ),
+            mock.patch.object(
+                toast_metrics,
+                "ensure_logged_in",
+                side_effect=toast_metrics.ToastSecurityVerificationRequired(
+                    "manual verification required"
+                ),
+            ),
+        ):
+            worker = toast_metrics.ToastBrowserWorker(
+                Path(tmp_dir) / "profile", headful=True
+            )
+            with self.assertRaises(toast_metrics.ToastSecurityVerificationRequired):
+                worker.fetch_metrics(
+                    business_dates=["2026-08-25"],
+                    store_key="3959",
+                    restaurant_guid="restaurant",
+                    management_set_guid="management",
+                    restaurant_set_guid="restaurant-set",
+                    report_group_id="report-group",
+                    report_location_token="report-location",
+                )
+            health = worker.health_snapshot()
+            worker.stop()
+
+        self.assertEqual(health["state"], "auth_required")
+        self.assertTrue(health["browserStarted"])
 
 
 class BatchRefreshTests(unittest.TestCase):

@@ -9,6 +9,7 @@ import type {
   PlumIngestionRunTriggerWithDryRun,
   PlumManualIngestionBody,
   PlumManualIngestionResponse,
+  PosStoreSourceRoutingResponse,
 } from "./types";
 
 async function readError(res: Response, method: string, path: string) {
@@ -102,6 +103,34 @@ export async function triggerManualIngestion(
     await readError(res, "POST", path);
   }
   return (await res.json()) as PlumManualIngestionResponse;
+}
+
+export async function triggerManualDryIngestion(
+  targetDate: string,
+): Promise<PlumManualIngestionResponse> {
+  const path = "/api/rusty/plum/manual-dry-ingestion";
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ targetDate }),
+  });
+  if (!res.ok) {
+    await readError(res, "POST", path);
+  }
+  return (await res.json()) as PlumManualIngestionResponse;
+}
+
+export async function getRustyPosSourceRouting(): Promise<PosStoreSourceRoutingResponse> {
+  const path = "/api/rusty/plum/source-routing";
+  const res = await fetch(withBase(path), {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    await readError(res, "GET", path);
+  }
+  return (await res.json()) as PosStoreSourceRoutingResponse;
 }
 
 export async function resolvePlumIngestionSalesAnomaly(
