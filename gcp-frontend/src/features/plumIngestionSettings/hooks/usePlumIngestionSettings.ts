@@ -3,9 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getPlumIngestionRuns,
   getPlumIngestionSettings,
+  getRustyPosSourceRouting,
   putPlumIngestionSettings,
   resolvePlumIngestionSalesAnomaly,
   triggerManualIngestion,
+  triggerManualDryIngestion,
 } from "../api/plumIngestionSettingsApi";
 import type {
   DunnLaborIngestionSummary,
@@ -16,6 +18,8 @@ import type {
   PlumIngestionSettings,
   PlumIngestionSettingsPutBody,
   PlumManualIngestionResponse,
+  PosIngestionRunStep,
+  PosStoreSourceRoute,
 } from "../api/types";
 
 function defaultSettings(
@@ -65,11 +69,15 @@ export function usePlumIngestionSettings(
   const [laborSummaries, setLaborSummaries] = useState<
     DunnLaborIngestionSummary[]
   >([]);
+  const [sourceSteps, setSourceSteps] = useState<PosIngestionRunStep[]>([]);
+  const [sourceRouting, setSourceRouting] = useState<PosStoreSourceRoute[]>([]);
 
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [runsLoading, setRunsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [manualIngestionLoading, setManualIngestionLoading] = useState(false);
+  const [manualDryIngestionLoading, setManualDryIngestionLoading] =
+    useState(false);
   const [resolvingSalesAnomalyIds, setResolvingSalesAnomalyIds] = useState<
     number[]
   >([]);
@@ -107,10 +115,14 @@ export function usePlumIngestionSettings(
         const newLaborSummaries = Array.isArray(payload.laborSummaries)
           ? payload.laborSummaries
           : [];
+        const newSourceSteps = Array.isArray(payload.sourceSteps)
+          ? payload.sourceSteps
+          : [];
         setRuns(newRuns);
         setInvoiceRuns(newInvoiceRuns);
         setSalesAnomalies(newSalesAnomalies);
         setLaborSummaries(newLaborSummaries);
+        setSourceSteps(newSourceSteps);
         return newRuns;
       } catch (err) {
         const detail = err instanceof Error ? err.message : "unknown error";
@@ -139,11 +151,27 @@ export function usePlumIngestionSettings(
         const newLaborSummaries = Array.isArray(payload.laborSummaries)
           ? payload.laborSummaries
           : [];
+        const newSourceSteps = Array.isArray(payload.sourceSteps)
+          ? payload.sourceSteps
+          : [];
         setRuns(newRuns);
         setInvoiceRuns(newInvoiceRuns);
         setSalesAnomalies(newSalesAnomalies);
         setLaborSummaries(newLaborSummaries);
+        setSourceSteps(newSourceSteps);
         if (!hasAnyActiveRuns(newRuns, newInvoiceRuns)) {
+          if (brandKey === "rusty_taco") {
+            try {
+              const routingPayload = await getRustyPosSourceRouting();
+              setSourceRouting(
+                Array.isArray(routingPayload.routes)
+                  ? routingPayload.routes
+                  : [],
+              );
+            } catch {
+              // The completed run remains visible even if status refresh fails.
+            }
+          }
           // All runs are terminal — stop polling
           if (pollRef.current) {
             clearInterval(pollRef.current);
@@ -217,6 +245,40 @@ export function usePlumIngestionSettings(
     [brandKey, loadRuns, startPolling],
   );
 
+  const runManualDryIngestion = useCallback(
+    async (targetDate: string): Promise<PlumManualIngestionResponse> => {
+      try {
+        setManualDryIngestionLoading(true);
+        setError(null);
+        const payload = await triggerManualDryIngestion(targetDate);
+        await loadRuns(10);
+        startPolling();
+        return payload;
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : "unknown error";
+        setError(`Manual dry ingestion failed: ${detail}`);
+        throw err;
+      } finally {
+        setManualDryIngestionLoading(false);
+      }
+    },
+    [loadRuns, startPolling],
+  );
+
+  const loadSourceRouting = useCallback(async () => {
+    if (brandKey !== "rusty_taco") {
+      setSourceRouting([]);
+      return;
+    }
+    try {
+      const payload = await getRustyPosSourceRouting();
+      setSourceRouting(Array.isArray(payload.routes) ? payload.routes : []);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "unknown error";
+      setError(`Failed to load POS source routing: ${detail}`);
+    }
+  }, [brandKey]);
+
   const resolveSalesAnomaly = useCallback(
     async (anomalyId: number): Promise<PlumIngestionSalesAnomaly> => {
       try {
@@ -252,9 +314,12 @@ export function usePlumIngestionSettings(
     setInvoiceRuns([]);
     setSalesAnomalies([]);
     setLaborSummaries([]);
+    setSourceSteps([]);
+    setSourceRouting([]);
     void loadSettings();
     void loadRuns(10);
-  }, [brandKey, loadRuns, loadSettings, stopPolling]);
+    void loadSourceRouting();
+  }, [brandKey, loadRuns, loadSettings, loadSourceRouting, stopPolling]);
 
   return {
     settings,
@@ -262,10 +327,13 @@ export function usePlumIngestionSettings(
     invoiceRuns,
     salesAnomalies,
     laborSummaries,
+    sourceSteps,
+    sourceRouting,
     settingsLoading,
     runsLoading,
     settingsSaving,
     manualIngestionLoading,
+    manualDryIngestionLoading,
     resolvingSalesAnomalyIds,
     error,
     setError,
@@ -273,6 +341,8 @@ export function usePlumIngestionSettings(
     loadRuns,
     saveSettings,
     runManualIngestion,
+    runManualDryIngestion,
+    loadSourceRouting,
     resolveSalesAnomaly,
   };
 }

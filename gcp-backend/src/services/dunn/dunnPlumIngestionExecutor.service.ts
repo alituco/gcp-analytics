@@ -273,6 +273,8 @@ function buildLaborRows(input: {
 
 export const dunnPlumIngestionTestUtils = {
   buildLaborRows,
+  partitionFailures,
+  partialRunSummary,
 };
 
 function addFailure(
@@ -285,6 +287,37 @@ function addFailure(
   if (!failures.has(key)) {
     failures.set(key, { storeKey: normalizedStoreKey, reason });
   }
+}
+
+function partitionFailures(failures: DbPlumIngestionRunFailedRow[]): {
+  salesFailures: DbPlumIngestionRunFailedRow[];
+  laborFailures: DbPlumIngestionRunFailedRow[];
+} {
+  const salesFailures: DbPlumIngestionRunFailedRow[] = [];
+  const laborFailures: DbPlumIngestionRunFailedRow[] = [];
+
+  for (const failure of failures) {
+    if (failure.reason.startsWith("labor_")) {
+      laborFailures.push(failure);
+    } else {
+      salesFailures.push(failure);
+    }
+  }
+
+  return { salesFailures, laborFailures };
+}
+
+function partialRunSummary(
+  salesIssueCount: number,
+  laborIssueCount: number,
+): string {
+  if (salesIssueCount > 0 && laborIssueCount > 0) {
+    return `${salesIssueCount} Dunn sales issue(s) and ${laborIssueCount} labor issue(s) were detected; valid rows were saved`;
+  }
+  if (salesIssueCount > 0) {
+    return `${salesIssueCount} Dunn sales issue(s) were detected; valid sales rows were saved`;
+  }
+  return `${laborIssueCount} Dunn labor issue(s) were detected; sales ingestion completed`;
 }
 
 export async function executeDunnPlumIngestion(
@@ -429,100 +462,128 @@ export async function executeDunnPlumIngestion(
       await updatePlumIngestionRunProgress(runId, counts);
     }
 
-    const laborPayload = await runDunnPlumDailyLaborReport(
-      targetBusiDate,
-      expectedStoreNumbers,
-      {
-        lookbackDays: windowDates.length,
-        queuePriority: options.dryRun ? "dry_run" : "production",
-      },
-    );
-    for (const failed of laborPayload.failedStores ?? []) {
-      addFailure(
-        failures,
-        normalizeStoreKey(failed.storeKey),
-        `labor_${failed.reason}`,
-      );
-    }
-    const laborRows = buildLaborRows({
-      payload: laborPayload,
-      expectedByKey,
-      allowedDates,
-      targetBusiDate,
-      scrapedAt: new Date(),
-    });
-    for (const failed of laborRows.failures) {
-      addFailure(failures, failed.storeKey, failed.reason);
-    }
-    if (laborRows.dailyRows.length === 0) {
-      throw new Error(
-        `Dunn Plum labor scrape returned no usable rows for ${windowStart}..${targetBusiDate}`,
-      );
-    }
-
     let dailyLaborUpserted = 0;
-    for (
-      let index = 0;
-      index < laborRows.dailyRows.length;
-      index += BATCH_SIZE
-    ) {
-      dailyLaborUpserted += (
-        await upsertPlumDailyStoreLabor(
-          laborRows.dailyRows.slice(index, index + BATCH_SIZE),
-        )
-      ).length;
-    }
-
     let hourlyLaborUpserted = 0;
-    for (
-      let index = 0;
-      index < laborRows.hourlyRows.length;
-      index += BATCH_SIZE
-    ) {
-      hourlyLaborUpserted += (
-        await upsertPlumHourlyStoreLabor(
-          laborRows.hourlyRows.slice(index, index + BATCH_SIZE),
-        )
-      ).length;
-    }
-    console.log(
-      `[dunn-plum-ingestion] run=${runId} labor daily=${dailyLaborUpserted}/${laborRows.dailyRows.length} hourly=${hourlyLaborUpserted}/${laborRows.hourlyRows.length}`,
-    );
+    let laborRawArchivePath: string | undefined;
 
+    // Sales are independently complete at this point. Labor remains visible in
+    // run details and labor coverage tables, but it must not trigger sales alerts.
     await refreshDunnDailyStoreSales(windowStart, targetBusiDate);
 
+    try {
+      const laborPayload = await runDunnPlumDailyLaborReport(
+        targetBusiDate,
+        expectedStoreNumbers,
+        {
+          lookbackDays: windowDates.length,
+          queuePriority: options.dryRun ? "dry_run" : "production",
+        },
+      );
+      laborRawArchivePath = laborPayload.rawArchivePath;
+      for (const failed of laborPayload.failedStores ?? []) {
+        addFailure(
+          failures,
+          normalizeStoreKey(failed.storeKey),
+          `labor_${failed.reason}`,
+        );
+      }
+      const laborRows = buildLaborRows({
+        payload: laborPayload,
+        expectedByKey,
+        allowedDates,
+        targetBusiDate,
+        scrapedAt: new Date(),
+      });
+      for (const failed of laborRows.failures) {
+        addFailure(failures, failed.storeKey, failed.reason);
+      }
+
+      if (laborRows.dailyRows.length === 0) {
+        addFailure(
+          failures,
+          "all",
+          `labor_${targetBusiDate}:no_usable_daily_rows`,
+        );
+      } else {
+        for (
+          let index = 0;
+          index < laborRows.dailyRows.length;
+          index += BATCH_SIZE
+        ) {
+          dailyLaborUpserted += (
+            await upsertPlumDailyStoreLabor(
+              laborRows.dailyRows.slice(index, index + BATCH_SIZE),
+            )
+          ).length;
+        }
+
+        for (
+          let index = 0;
+          index < laborRows.hourlyRows.length;
+          index += BATCH_SIZE
+        ) {
+          hourlyLaborUpserted += (
+            await upsertPlumHourlyStoreLabor(
+              laborRows.hourlyRows.slice(index, index + BATCH_SIZE),
+            )
+          ).length;
+        }
+      }
+      console.log(
+        `[dunn-plum-ingestion] run=${runId} labor daily=${dailyLaborUpserted}/${laborRows.dailyRows.length} hourly=${hourlyLaborUpserted}/${laborRows.hourlyRows.length}`,
+      );
+    } catch (laborError) {
+      const laborDetail = formatPlumError(laborError);
+      addFailure(
+        failures,
+        "all",
+        `labor_${targetBusiDate}:scrape_failed:${laborDetail}`,
+      );
+      console.error(
+        `[dunn-plum-ingestion] run=${runId} labor failed without affecting sales alerts: ${laborDetail}`,
+      );
+    }
+
     const failedRows = [...failures.values()];
+    const { salesFailures, laborFailures } = partitionFailures(failedRows);
     counts.rowsFailed = Math.max(counts.rowsFailed, failedRows.length);
 
-    if (counts.rowsFailed > 0) {
-      const summary = `${counts.rowsFailed} Dunn ingestion issue(s) were detected; valid sales and labor rows were saved`;
+    if (failedRows.length > 0) {
+      const summary = partialRunSummary(
+        salesFailures.length,
+        laborFailures.length,
+      );
       await markPlumIngestionRunPartial(runId, counts, summary, {
         failedRows,
         upsertedRows,
       });
-      await sendPlumFailureAlert({
-        brandKey: BRAND_KEY,
-        source: "plum_ingestion_partial",
-        summary,
-        detail: failedRows
-          .slice(0, 100)
-          .map((row) => `- ${row.storeKey}: ${row.reason}`)
-          .join("\n"),
-        metadata: {
-          runId,
-          targetBusiDate,
-          windowStart,
-          expectedStores: expectedStores.length,
-          rowsUpserted: counts.rowsUpserted,
-          dailyLaborUpserted,
-          hourlyLaborUpserted,
-          dryRun: options.dryRun === true,
-          rawArchivePath: payload.rawArchivePath,
-          laborRawArchivePath: laborPayload.rawArchivePath,
-        },
-        dedupeKey: `dunn_plum_partial:${runId}:${targetBusiDate}`,
-        recipients: options.alertRecipients,
-      });
+      if (salesFailures.length > 0) {
+        await sendPlumFailureAlert({
+          brandKey: BRAND_KEY,
+          source: "plum_ingestion_partial",
+          summary: `${salesFailures.length} Dunn sales issue(s) were detected; valid sales rows were saved`,
+          detail: salesFailures
+            .slice(0, 100)
+            .map((row) => `- ${row.storeKey}: ${row.reason}`)
+            .join("\n"),
+          metadata: {
+            runId,
+            targetBusiDate,
+            windowStart,
+            expectedStores: expectedStores.length,
+            rowsUpserted: counts.rowsUpserted,
+            salesIssues: salesFailures.length,
+            laborIssues: laborFailures.length,
+            dailyLaborUpserted,
+            hourlyLaborUpserted,
+            dryRun: options.dryRun === true,
+            rawArchivePath: payload.rawArchivePath,
+            laborRawArchivePath,
+          },
+          dedupeKey: `dunn_plum_partial:${runId}:${targetBusiDate}`,
+          recipients: options.alertRecipients,
+        });
+      }
       return;
     }
 
@@ -549,7 +610,7 @@ export async function executeDunnPlumIngestion(
     await sendPlumFailureAlert({
       brandKey: BRAND_KEY,
       source: "plum_ingestion_run_failed",
-      summary: "Dunn sales/labor ingestion failed",
+      summary: "Dunn sales ingestion failed",
       detail,
       metadata: {
         runId,

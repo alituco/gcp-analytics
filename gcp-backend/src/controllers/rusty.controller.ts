@@ -62,6 +62,10 @@ import {
   getPlumDailySalesForDates,
 } from "../repositories/plumIngestion.repo";
 import {
+  listPosIngestionRunSteps,
+  listPosStoreSourceRouting,
+} from "../repositories/toastIngestion.repo";
+import {
   getActiveRustyPlumStoreIds,
   getRustyPlumSettings,
   resolveEffectiveRustyPlumStoreIds,
@@ -88,6 +92,7 @@ import {
   listPlumIngestionSalesAnomaliesForBrand,
   parsePlumIngestionBrandKey,
   queuePlumManualIngestion,
+  queueRustyPlumManualDryRun,
   resolvePlumIngestionSalesAnomalyForBrand,
   RustyPlumIngestionValidationError,
   savePlumIngestionSettingsForBrand,
@@ -2642,9 +2647,16 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
           ? Promise.resolve([])
           : listPlumLaborIngestionSummariesForBrand(brandKey, safeLimit),
       ]);
-    return res
-      .status(200)
-      .json({ runs, invoiceRuns, salesAnomalies, laborSummaries });
+    const sourceSteps = await listPosIngestionRunSteps(
+      runs.map((run) => run.id),
+    );
+    return res.status(200).json({
+      runs,
+      invoiceRuns,
+      salesAnomalies,
+      laborSummaries,
+      sourceSteps,
+    });
   } catch (err) {
     if (err instanceof RustyPlumIngestionValidationError) {
       return res
@@ -2652,6 +2664,21 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
         .json({ error: "bad_request", detail: err.message });
     }
     console.error("[rusty/plum/ingestion-runs/get]", err);
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+/** GET /rusty/plum/source-routing */
+export async function getRustyPosSourceRouting(req: Request, res: Response) {
+  const scoped = await resolveRustyPlumAdminScope(req, res);
+  if (!scoped) return;
+
+  try {
+    const routes = await listPosStoreSourceRouting(RUSTY_BRAND_KEY);
+    return res.status(200).json({ routes });
+  } catch (err) {
+    console.error("[rusty/plum/source-routing/get]", err);
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(500).json({ error: "internal_error", detail });
   }
@@ -2731,6 +2758,38 @@ export async function runPlumManualIngestion(req: Request, res: Response) {
       });
     }
     console.error("[rusty/plum/manual-ingestion/post]", err);
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+/**
+ * POST /rusty/plum/manual-dry-ingestion
+ *
+ * Runs the same Rusty dry-ingestion path used by the scheduler. It does not
+ * generate invoices or send the daily report.
+ */
+export async function runPlumManualDryIngestion(req: Request, res: Response) {
+  const scoped = await resolveRustyPlumAdminScope(req, res);
+  if (!scoped) return;
+  const body = (req.body || {}) as { targetDate?: unknown };
+  const targetDate =
+    typeof body.targetDate === "string" ? body.targetDate.trim() : "";
+
+  try {
+    const run = await queueRustyPlumManualDryRun({
+      targetDate,
+      requestedByUserId: scoped.authz.user.id,
+    });
+    return res.status(200).json({ ok: true, run });
+  } catch (err) {
+    if (err instanceof RustyPlumIngestionValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: err.message,
+      });
+    }
+    console.error("[rusty/plum/manual-dry-ingestion/post]", err);
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(500).json({ error: "internal_error", detail });
   }

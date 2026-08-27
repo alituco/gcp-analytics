@@ -1,7 +1,6 @@
-import { config as loadDotenv } from "dotenv";
+import { loadEnvironment } from "./loadEnvironment";
 
-loadDotenv({ quiet: true });
-loadDotenv({ path: ".env.local", override: true, quiet: true });
+loadEnvironment();
 
 function normalizeEnvName(value: unknown): string {
   const text = String(value ?? "")

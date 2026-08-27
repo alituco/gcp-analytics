@@ -1,5 +1,6 @@
 requests
 selenium
+seleniumbase==4.52.4
 webdriver-manager
 psycopg2-binary
 python-dotenv

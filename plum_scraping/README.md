@@ -117,7 +117,68 @@ Endpoint:
 - `POST /rusty_plum_daily_sales_report`
 - `POST /rusty_plum_daily_flash_report`
 - `POST /rusty_plum_daily_labor_report`
+- `POST /toast_daily_metrics`
 - Returns `cookies`, `headers`, and `rawCookiesText` for debugging
+
+## Toast metrics for Rusty Taco #3959
+
+Toast runs through the same host-service queue after the Rusty Plum sales and
+labor work. It uses its own persistent Chrome profile because Toast and Plum
+have separate sessions.
+
+Local credentials may be stored in the ignored
+`scratch/toast/login/.env` file as `toast_email` and `toast_password`.
+Production credentials must be available to the host-service process as
+`TOAST_EMAIL` and `TOAST_PASSWORD`.
+`TOAST_REPORT_LOCATION_TOKEN` provides the opaque Dulles report-location
+selector only when that value is not stored in `toast_store_configs`.
+
+The default profile is `~/chrome-profiles/toast`. If Toast presents its
+security-verification page, the worker leaves its visible Chrome window open.
+Connect to that existing desktop session over VNC, complete verification in
+that browser, and retry the ingestion. Do not launch a second Chrome process
+with the same profile while the host service is running. The scraper fails
+explicitly when verification does not clear; it never converts that condition
+to zero sales.
+
+Toast may also offer optional WebAuthn enrollment after password login. The
+scraper selects `Remind me later` for its dedicated profile and continues
+without changing the account's MFA configuration.
+
+The worker opens Toast's one-day Sales Summary page and captures the dynamic
+report request created by the page. The structured result provides the daily
+transaction count, net sales, gross sales, tax, discounts, refunds, tips,
+guests, item counts, hourly trends, and report breakdown sections. Raw
+responses remain in `toast_ingestion_responses`; normalized daily, hourly, and
+breakdown data is stored in Toast-specific tables.
+
+Complete Toast daily rows are selected into
+`pos_daily_store_sales_canonical` according to `pos_store_source_periods`.
+Plum rows are selected into the same canonical table from the existing Plum
+source table. The Rusty daily report reads the canonical table and therefore
+uses the configured source for each store and business date while retaining
+source lineage.
+
+This ingestion does not update the Neon serving facts yet. Hourly and detailed
+Toast metrics remain source-specific until their serving contracts are added.
+
+For a local staging dry run, start the host service and backend in separate
+terminals after stopping any normal backend already using port 4000:
+
+```bash
+cd plum_scraping
+TOAST_CHROME_PROFILE_DIR=../scratch/toast/chrome-profile-staging \
+  ../.venv/bin/python scripts/rusty_plum_host_service.py
+```
+
+```bash
+cd gcp-backend
+npm run dev:staging
+```
+
+`dev:staging` uses the ignored `.env.staging` PG fields and refuses to start if
+any scheduler is enabled. The host reads the ignored Toast login credentials
+from `scratch/toast/login/.env` when they are not already in its environment.
 
 ## CI/CD Hosting
 

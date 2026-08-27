@@ -40,5 +40,9 @@ plum_scraping/scripts/load_backfill_to_neon.py
 plum_scraping/scripts/retry_all_failures.py
 plum_scraping/scripts/retry_401_failures.py
 *scraping/*
+!plum_scraping/scripts/
+plum_scraping/scripts/*
+!plum_scraping/scripts/fetch_toast_daily_metrics.py
 
 scraping/*
+/downloaded_files/

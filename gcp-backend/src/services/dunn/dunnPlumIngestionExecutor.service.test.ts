@@ -119,3 +119,26 @@ test("preserves unavailable Dunn labor and flags absent hourly buckets", () => {
     },
   ]);
 });
+
+test("separates labor issues from sales alert failures", () => {
+  const result = dunnPlumIngestionTestUtils.partitionFailures([
+    { storeKey: "6", reason: "2026-08-24:missing_row" },
+    {
+      storeKey: "7",
+      reason: "labor_2026-08-24:hourly_bucket_count_0",
+    },
+    {
+      storeKey: "all",
+      reason: "labor_2026-08-24:scrape_failed:host unavailable",
+    },
+  ]);
+
+  assert.deepEqual(result.salesFailures, [
+    { storeKey: "6", reason: "2026-08-24:missing_row" },
+  ]);
+  assert.equal(result.laborFailures.length, 2);
+  assert.equal(
+    dunnPlumIngestionTestUtils.partialRunSummary(0, 2),
+    "2 Dunn labor issue(s) were detected; sales ingestion completed",
+  );
+});
