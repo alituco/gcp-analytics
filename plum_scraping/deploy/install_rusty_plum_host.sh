@@ -38,12 +38,17 @@ if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stab
   echo "warning: Chrome/Chromium binary not found. Service will start but requests may fail."
 fi
 
-# SeleniumBase stores uc_driver inside its installed package. Download it while
-# this installer still has write access to the root-owned virtual environment,
-# rather than making the unprivileged service user do so on its first request.
+# SeleniumBase stores uc_driver inside its installed package. UC mode patches
+# that binary at runtime, so preload it and give the service user ownership of
+# only the mutable driver cache rather than the full virtual environment.
 if [ "$chrome_available" = true ]; then
   "$VENV_PATH/bin/sbase" get uc_driver
 fi
+seleniumbase_drivers_dir="$(
+  "$VENV_PATH/bin/python" -c \
+    'from pathlib import Path; import seleniumbase.drivers; print(Path(seleniumbase.drivers.__file__).resolve().parent)'
+)"
+chown -R opsgui:opsgui "$seleniumbase_drivers_dir"
 
 install -m 0644 "$UNIT_SRC" "$UNIT_DEST"
 
@@ -132,6 +137,7 @@ done
 install -o root -g root -m 0600 "$env_tmp" "$ENV_DEST"
 
 install -d -o opsgui -g opsgui -m 0700 /home/opsgui/chrome-profiles/toast
+install -d -o opsgui -g opsgui -m 0700 "$REPO_ROOT/downloaded_files"
 chown -R opsgui:opsgui "$REPO_ROOT/plum_scraping"
 chmod +x "$REPO_ROOT/plum_scraping/scripts/"*.py
 
