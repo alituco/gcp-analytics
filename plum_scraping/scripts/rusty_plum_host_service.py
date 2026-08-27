@@ -14,6 +14,7 @@ Endpoints:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import signal
@@ -83,6 +84,14 @@ TOAST_PROFILE_DIR = Path(
         str(Path.home() / "chrome-profiles" / "toast"),
     )
 ).expanduser()
+SELENIUMBASE_DOWNLOADS_DIR = Path.cwd() / "downloaded_files"
+_seleniumbase_drivers_spec = importlib.util.find_spec("seleniumbase.drivers")
+SELENIUMBASE_DRIVERS_DIR = (
+    Path(next(iter(_seleniumbase_drivers_spec.submodule_search_locations)))
+    if _seleniumbase_drivers_spec
+    and _seleniumbase_drivers_spec.submodule_search_locations
+    else None
+)
 _toast_browser_worker = ToastBrowserWorker(
     TOAST_PROFILE_DIR,
     headful=TOAST_SESSION_HEADFUL,
@@ -160,7 +169,11 @@ ENDPOINT_DEPENDENCIES: Dict[str, tuple[str, ...]] = {
         "rustyLaborScript",
         "rustyStoreMapping",
     ),
-    "/toast_daily_metrics": ("toastMetricsScript",),
+    "/toast_daily_metrics": (
+        "toastMetricsScript",
+        "toastDownloadsWritable",
+        "toastDriverCacheWritable",
+    ),
     "/dunn_plum_daily_sales_report": (
         "sessionHelper",
         "dunnSalesScript",
@@ -175,7 +188,32 @@ ENDPOINT_DEPENDENCIES: Dict[str, tuple[str, ...]] = {
 
 
 def _dependency_status() -> Dict[str, bool]:
-    return {name: path.is_file() for name, path in DEPENDENCY_FILES.items()}
+    status = {name: path.is_file() for name, path in DEPENDENCY_FILES.items()}
+    status["toastDownloadsWritable"] = _toast_downloads_writable()
+    status["toastDriverCacheWritable"] = _toast_driver_cache_writable()
+    return status
+
+
+def _toast_downloads_writable() -> bool:
+    return SELENIUMBASE_DOWNLOADS_DIR.is_dir() and os.access(
+        SELENIUMBASE_DOWNLOADS_DIR,
+        os.W_OK | os.X_OK,
+    )
+
+
+def _toast_driver_cache_writable() -> bool:
+    if not SELENIUMBASE_DRIVERS_DIR or not SELENIUMBASE_DRIVERS_DIR.is_dir():
+        return False
+    if not os.access(SELENIUMBASE_DRIVERS_DIR, os.W_OK | os.X_OK):
+        return False
+    uc_driver_paths = (
+        SELENIUMBASE_DRIVERS_DIR / "uc_driver",
+        SELENIUMBASE_DRIVERS_DIR / "uc_driver.exe",
+    )
+    return all(
+        not path.exists() or os.access(path, os.W_OK | os.X_OK)
+        for path in uc_driver_paths
+    )
 
 
 def _missing_endpoint_dependencies(endpoint_path: str) -> list[str]:
@@ -1005,6 +1043,16 @@ class Handler(BaseHTTPRequestHandler):
                 "service": "rusty-plum-host",
                 "dependencies": dependencies,
                 "unavailableEndpoints": unavailable_endpoints,
+                "toastRuntime": {
+                    "downloadsDir": str(SELENIUMBASE_DOWNLOADS_DIR),
+                    "downloadsWritable": _toast_downloads_writable(),
+                    "driverCacheDir": (
+                        str(SELENIUMBASE_DRIVERS_DIR)
+                        if SELENIUMBASE_DRIVERS_DIR
+                        else None
+                    ),
+                    "driverCacheWritable": _toast_driver_cache_writable(),
+                },
                 "toastBrowser": _toast_browser_worker.health_snapshot(),
             },
         )
