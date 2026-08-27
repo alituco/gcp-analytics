@@ -7,6 +7,7 @@ Endpoints:
   POST /rusty_plum_daily_sales_report
   POST /rusty_plum_daily_flash_report
   POST /rusty_plum_daily_labor_report
+  POST /toast_daily_metrics
   POST /dunn_plum_daily_sales_report
   POST /dunn_plum_daily_labor_report
 """
@@ -28,16 +29,21 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict
-
+from uuid import UUID
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCRAPER_ROOT = SCRIPT_DIR.parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from fetch_toast_daily_metrics import ToastBrowserError, ToastBrowserWorker
 
 HELPER_SCRIPT = SCRIPT_DIR / "plumpos_get_session_chrome.py"
 SALES_SCRIPT = SCRIPT_DIR / "fetch_daily_sales.py"
 LABOR_SCRIPT = SCRIPT_DIR / "fetch_daily_labor.py"
 DUNN_SALES_SCRIPT = SCRIPT_DIR / "backfill_dunn_daily_sales.py"
 DUNN_LABOR_SCRIPT = SCRIPT_DIR / "fetch_dunn_daily_labor.py"
+TOAST_METRICS_SCRIPT = SCRIPT_DIR / "fetch_toast_daily_metrics.py"
 COOKIES_FILE = SCRAPER_ROOT / "data" / "cookies.json"
 HEADERS_FILE = SCRAPER_ROOT / "data" / "headers.json"
 STORE_MAPPING_FILE = SCRAPER_ROOT / "data" / "plum_store_mapping.json"
@@ -56,6 +62,7 @@ HOST = os.getenv("PLUM_HOST_SERVICE_BIND", "127.0.0.1")
 PORT = int(os.getenv("PLUM_HOST_SERVICE_PORT", "8787"))
 TIMEOUT_SEC = int(os.getenv("PLUM_HOST_SERVICE_TIMEOUT_SEC", "600"))
 SALES_TIMEOUT_SEC = int(os.getenv("PLUM_HOST_SERVICE_SALES_TIMEOUT_SEC", "600"))
+TOAST_TIMEOUT_SEC = int(os.getenv("TOAST_HOST_SERVICE_TIMEOUT_SEC", "600"))
 QUEUE_WAIT_TIMEOUT_SEC = int(
     os.getenv("PLUM_HOST_SERVICE_QUEUE_WAIT_TIMEOUT_SEC", "600")
 )
@@ -67,6 +74,19 @@ SESSION_HEADFUL = os.getenv("PLUM_SESSION_HEADFUL", "1").strip().lower() not in 
     "false",
     "no",
 }
+TOAST_SESSION_HEADFUL = os.getenv(
+    "TOAST_SESSION_HEADFUL", "1" if SESSION_HEADFUL else "0"
+).strip().lower() not in {"0", "false", "no"}
+TOAST_PROFILE_DIR = Path(
+    os.getenv(
+        "TOAST_CHROME_PROFILE_DIR",
+        str(Path.home() / "chrome-profiles" / "toast"),
+    )
+).expanduser()
+_toast_browser_worker = ToastBrowserWorker(
+    TOAST_PROFILE_DIR,
+    headful=TOAST_SESSION_HEADFUL,
+)
 RUN_SESSION_HELPER = os.getenv("PLUM_RUN_SESSION_HELPER", "0").strip().lower() not in {
     "0",
     "false",
@@ -119,6 +139,7 @@ DEPENDENCY_FILES: Dict[str, Path] = {
     "rustyLaborScript": LABOR_SCRIPT,
     "dunnSalesScript": DUNN_SALES_SCRIPT,
     "dunnLaborScript": DUNN_LABOR_SCRIPT,
+    "toastMetricsScript": TOAST_METRICS_SCRIPT,
     "rustyStoreMapping": STORE_MAPPING_FILE,
     "dunnStoreInventory": DUNN_INVENTORY_FILE,
 }
@@ -139,6 +160,7 @@ ENDPOINT_DEPENDENCIES: Dict[str, tuple[str, ...]] = {
         "rustyLaborScript",
         "rustyStoreMapping",
     ),
+    "/toast_daily_metrics": ("toastMetricsScript",),
     "/dunn_plum_daily_sales_report": (
         "sessionHelper",
         "dunnSalesScript",
@@ -385,6 +407,52 @@ def _parse_busi_date(value: str) -> str:
         yyyy, mm, dd = text.split("-")
         return f"{mm}/{dd}/{yyyy}"
     raise ValueError("busi_date must be MM/DD/YYYY or YYYY-MM-DD")
+
+
+def _parse_ymd_date(value: str) -> str:
+    text = (value or "").strip()
+    try:
+        parsed = datetime.strptime(text, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ValueError("business_dates must contain YYYY-MM-DD values") from exc
+    return parsed.strftime("%Y-%m-%d")
+
+
+def _required_text(body: Dict[str, Any], key: str) -> str:
+    value = body.get(key)
+    text = str(value or "").strip()
+    if not text:
+        raise ValueError(f"missing {key}")
+    return text
+
+
+def _required_uuid(body: Dict[str, Any], key: str) -> str:
+    text = _required_text(body, key)
+    try:
+        return str(UUID(text))
+    except ValueError as exc:
+        raise ValueError(f"{key} must be a UUID") from exc
+
+
+def _run_toast_daily_metrics_fetch(
+    *,
+    business_dates: list[str],
+    store_key: str,
+    restaurant_guid: str,
+    management_set_guid: str,
+    restaurant_set_guid: str,
+    report_group_id: str,
+    report_location_token: str,
+) -> Dict[str, Any]:
+    return _toast_browser_worker.fetch_metrics(
+        business_dates=business_dates,
+        store_key=store_key,
+        restaurant_guid=restaurant_guid,
+        management_set_guid=management_set_guid,
+        restaurant_set_guid=restaurant_set_guid,
+        report_group_id=report_group_id,
+        report_location_token=report_location_token,
+    )
 
 
 def _normalize_store_id(value: Any) -> int | None:
@@ -937,6 +1005,7 @@ class Handler(BaseHTTPRequestHandler):
                 "service": "rusty-plum-host",
                 "dependencies": dependencies,
                 "unavailableEndpoints": unavailable_endpoints,
+                "toastBrowser": _toast_browser_worker.health_snapshot(),
             },
         )
 
@@ -945,6 +1014,7 @@ class Handler(BaseHTTPRequestHandler):
             "/rusty_plum_daily_sales_report",
             "/rusty_plum_daily_flash_report",
             "/rusty_plum_daily_labor_report",
+            "/toast_daily_metrics",
             "/dunn_plum_daily_sales_report",
             "/dunn_plum_daily_labor_report",
         }:
@@ -970,39 +1040,71 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             self._write_json(400, {"error": "bad_request", "detail": "invalid JSON body"})
             return
-        busi_date_raw = body.get("busi_date") if isinstance(body, dict) else None
-        if not isinstance(busi_date_raw, str) or not busi_date_raw.strip():
-            self._write_json(400, {"error": "bad_request", "detail": "missing busi_date"})
+        if not isinstance(body, dict):
+            self._write_json(400, {"error": "bad_request", "detail": "JSON body must be an object"})
             return
-        try:
-            busi_date = _parse_busi_date(busi_date_raw)
-        except ValueError as exc:
-            self._write_json(400, {"error": "bad_request", "detail": str(exc)})
-            return
-        try:
-            store_ids = (
-                _parse_store_ids(body.get("store_ids"))
-                if isinstance(body, dict)
-                else None
-            )
-        except ValueError as exc:
-            self._write_json(400, {"error": "bad_request", "detail": str(exc)})
-            return
-        if isinstance(body, dict) and "store_ids" in body and store_ids == []:
-            self._write_json(
-                400,
-                {"error": "bad_request", "detail": "store_ids resolved to empty selection"},
-            )
-            return
-        lookback_days_raw = body.get("lookback_days", 7) if isinstance(body, dict) else 7
-        try:
-            lookback_days = max(1, min(35, int(lookback_days_raw)))
-        except (TypeError, ValueError):
-            self._write_json(
-                400,
-                {"error": "bad_request", "detail": "lookback_days must be an integer"},
-            )
-            return
+
+        toast_request: Dict[str, Any] | None = None
+        if self.path == "/toast_daily_metrics":
+            raw_dates = body.get("business_dates")
+            if raw_dates is None:
+                raw_dates = [body.get("business_date") or body.get("busi_date")]
+            if not isinstance(raw_dates, list) or not raw_dates or len(raw_dates) > 35:
+                self._write_json(
+                    400,
+                    {
+                        "error": "bad_request",
+                        "detail": "business_dates must contain 1 to 35 YYYY-MM-DD values",
+                    },
+                )
+                return
+            try:
+                business_dates = sorted(
+                    {_parse_ymd_date(str(value or "")) for value in raw_dates}
+                )
+                toast_request = {
+                    "business_dates": business_dates,
+                    "store_key": _required_text(body, "store_key"),
+                    "restaurant_guid": _required_uuid(body, "restaurant_guid"),
+                    "management_set_guid": _required_uuid(body, "management_set_guid"),
+                    "restaurant_set_guid": _required_uuid(body, "restaurant_set_guid"),
+                    "report_group_id": _required_text(body, "report_group_id"),
+                    "report_location_token": _required_text(
+                        body, "report_location_token"
+                    ),
+                }
+            except ValueError as exc:
+                self._write_json(400, {"error": "bad_request", "detail": str(exc)})
+                return
+            busi_date = ",".join(business_dates)
+            store_ids = None
+            lookback_days = len(business_dates)
+        else:
+            busi_date_raw = body.get("busi_date")
+            if not isinstance(busi_date_raw, str) or not busi_date_raw.strip():
+                self._write_json(400, {"error": "bad_request", "detail": "missing busi_date"})
+                return
+            try:
+                busi_date = _parse_busi_date(busi_date_raw)
+                store_ids = _parse_store_ids(body.get("store_ids"))
+            except ValueError as exc:
+                self._write_json(400, {"error": "bad_request", "detail": str(exc)})
+                return
+            if "store_ids" in body and store_ids == []:
+                self._write_json(
+                    400,
+                    {"error": "bad_request", "detail": "store_ids resolved to empty selection"},
+                )
+                return
+            lookback_days_raw = body.get("lookback_days", 7)
+            try:
+                lookback_days = max(1, min(35, int(lookback_days_raw)))
+            except (TypeError, ValueError):
+                self._write_json(
+                    400,
+                    {"error": "bad_request", "detail": "lookback_days must be an integer"},
+                )
+                return
 
         queue_label = f"{self.path}:{busi_date}"
         queue_priority = 1 if self.path.startswith("/dunn_plum_") else 0
@@ -1031,7 +1133,7 @@ class Handler(BaseHTTPRequestHandler):
             f"queued_ahead={queue_meta['queuedAhead']} waited_sec={queue_meta['waitedSec']}"
         )
         try:
-            if RUN_SESSION_HELPER:
+            if RUN_SESSION_HELPER and self.path != "/toast_daily_metrics":
                 if self.path.startswith("/dunn_plum_"):
                     _run_session_helper(
                         org="dunn",
@@ -1040,7 +1142,11 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 else:
                     _run_session_helper()
-            if self.path == "/dunn_plum_daily_sales_report":
+            if self.path == "/toast_daily_metrics":
+                if toast_request is None:
+                    raise RuntimeError("Toast request was not initialized")
+                payload = _run_toast_daily_metrics_fetch(**toast_request)
+            elif self.path == "/dunn_plum_daily_sales_report":
                 payload = _run_dunn_daily_sales_fetch(
                     busi_date,
                     store_ids=store_ids,
@@ -1062,6 +1168,21 @@ class Handler(BaseHTTPRequestHandler):
             self._write_json(200, payload)
             elapsed = round(time.monotonic() - start, 3)
             print(f"[host-service] request done path={self.path} busi_date={busi_date} elapsed_sec={elapsed}")
+        except ToastBrowserError as exc:
+            elapsed = round(time.monotonic() - start, 3)
+            print(
+                f"[host-service] Toast request failed path={self.path} "
+                f"busi_date={busi_date} elapsed_sec={elapsed} "
+                f"error_code={exc.code} error={exc}"
+            )
+            self._write_json(
+                503,
+                {
+                    "error": exc.code,
+                    "detail": str(exc),
+                    "toastBrowser": _toast_browser_worker.health_snapshot(),
+                },
+            )
         except Exception as exc:
             elapsed = round(time.monotonic() - start, 3)
             print(
@@ -1088,7 +1209,18 @@ def main() -> None:
     print(f"[host-service] helper={HELPER_SCRIPT}")
     print(f"[host-service] cookies={COOKIES_FILE}")
     print(f"[host-service] headers={HEADERS_FILE}")
-    server.serve_forever()
+    def stop_server(_signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop_server)
+    signal.signal(signal.SIGINT, stop_server)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("[host-service] shutdown requested")
+    finally:
+        server.server_close()
+        _toast_browser_worker.stop()
 
 
 if __name__ == "__main__":

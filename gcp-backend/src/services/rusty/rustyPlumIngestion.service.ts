@@ -13,7 +13,10 @@ import {
   type DbPlumIngestionSalesAnomaly,
   type DbPlumLaborIngestionSummary,
 } from "../../repositories/plumIngestion.repo";
-import { executePlumIngestion } from "./plumIngestionExecutor.service";
+import {
+  executePlumDryRun,
+  executePlumIngestion,
+} from "./plumIngestionExecutor.service";
 import { executeDunnPlumIngestion } from "../dunn/dunnPlumIngestionExecutor.service";
 import { runManualPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
@@ -54,7 +57,7 @@ export type RustyPlumIngestionRun = {
   triggerType: "manual" | "scheduled" | "dry_run";
   targetBusiDate: string;
   status: "pending" | "running" | "succeeded" | "partial" | "failed";
-  sourceUsed: "plum_pos" | "altametrics";
+  sourceUsed: "plum_pos" | "altametrics" | "toast_pos" | "mixed";
   rowsAttempted: number;
   rowsUpserted: number;
   rowsFailed: number;
@@ -71,7 +74,7 @@ export type RustyPlumIngestionRun = {
     grossSales: string;
     tax: string;
     noData: boolean;
-    source: "plum_pos" | "altametrics";
+    source: "plum_pos" | "altametrics" | "toast_pos";
   }>;
   errorText: string | null;
   requestedByEmail: string | null;
@@ -102,7 +105,7 @@ export type RustyPlumIngestionSalesAnomaly = {
   storeName: string;
   businessDate: string;
   anomalyType: "closed_store_sales";
-  source: "plum_pos" | "altametrics";
+  source: "plum_pos" | "altametrics" | "toast_pos";
   transCount: number;
   netSales: string;
   grossSales: string;
@@ -609,6 +612,31 @@ export async function queuePlumManualIngestion(input: {
       });
     }
   })();
+
+  return mapRun(row);
+}
+
+export async function queueRustyPlumManualDryRun(input: {
+  targetDate: string;
+  requestedByUserId: number | null;
+}): Promise<RustyPlumIngestionRun> {
+  const targetDate = String(input.targetDate ?? "").trim();
+  assertYmd(targetDate);
+
+  const row = await createPlumIngestionRun({
+    brandKey: RUSTY_BRAND_KEY,
+    triggerType: "dry_run",
+    targetBusiDate: targetDate,
+    requestedByUserId: input.requestedByUserId,
+  });
+  void executePlumDryRun(row.id, targetDate, {
+    suppressAlerts: true,
+  }).catch((error) => {
+    const detail = formatPlumError(error);
+    console.error(
+      `[plum-ingestion] manual dry run execution failed for run=${row.id}: ${detail}`,
+    );
+  });
 
   return mapRun(row);
 }

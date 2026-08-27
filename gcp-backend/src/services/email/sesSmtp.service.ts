@@ -28,6 +28,50 @@ function positiveInt(raw: string, fallback: number): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function normalizedRecipient(value: string): string {
+  const bracketed = value.match(/<([^>]+)>/);
+  return String(bracketed?.[1] ?? value)
+    .trim()
+    .toLowerCase();
+}
+
+export function assertEmailDeliveryAllowed(recipients: string[]): void {
+  const mode = (
+    envTrimmed("EMAIL_DELIVERY_MODE") || "production"
+  ).toLowerCase();
+  if (["blocked", "disabled", "off"].includes(mode)) {
+    throw new Error(`email delivery is disabled (mode=${mode})`);
+  }
+  if (!["production", "live", "allowlist"].includes(mode)) {
+    throw new Error(`unsupported EMAIL_DELIVERY_MODE: ${mode}`);
+  }
+  if (recipients.length === 0) {
+    throw new Error("email delivery requires at least one recipient");
+  }
+  if (mode !== "allowlist") return;
+
+  const allowlist = new Set(
+    envTrimmed("EMAIL_DELIVERY_ALLOWLIST")
+      .split(",")
+      .map(normalizedRecipient)
+      .filter(Boolean),
+  );
+  if (allowlist.size === 0) {
+    throw new Error(
+      "EMAIL_DELIVERY_ALLOWLIST is required when EMAIL_DELIVERY_MODE=allowlist",
+    );
+  }
+
+  const disallowed = recipients
+    .map(normalizedRecipient)
+    .filter((recipient) => !allowlist.has(recipient));
+  if (disallowed.length > 0) {
+    throw new Error(
+      `email recipient is not permitted by the staging allowlist: ${disallowed.join(", ")}`,
+    );
+  }
+}
+
 export function missingSesSmtpEnvironment(): string[] {
   return ["SES_SMTP_USERNAME", "SES_SMTP_PASSWORD"].filter(
     (name) => !envTrimmed(name),
@@ -37,6 +81,8 @@ export function missingSesSmtpEnvironment(): string[] {
 export async function sendSesSmtpEmail(
   input: SesSmtpEmailInput,
 ): Promise<string | null> {
+  assertEmailDeliveryAllowed(input.recipients);
+
   const missing = missingSesSmtpEnvironment();
   if (missing.length > 0) {
     throw new Error(`missing required environment: ${missing.join(", ")}`);

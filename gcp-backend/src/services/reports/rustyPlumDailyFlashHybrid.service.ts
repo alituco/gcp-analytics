@@ -1,5 +1,5 @@
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
-import { getPlumDailySalesForDates } from "../../repositories/plumIngestion.repo";
+import { getPosCanonicalDailySalesForDates } from "../../repositories/plumIngestion.repo";
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 import { pool } from "../../config/db";
 import type {
@@ -313,7 +313,7 @@ SELECT
     ),
     0
   ) AS ad_fund_amount
-FROM public.plum_daily_store_sales d
+FROM public.pos_daily_store_sales_canonical d
 JOIN public.stores s
   ON s.id = d.store_id
 LEFT JOIN LATERAL (
@@ -430,7 +430,7 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
 
   const [brandStores, plumRows, servingCheckCounts] = await Promise.all([
     getBrandStoreMetadata(RUSTY_TACO_BRAND_KEY),
-    getPlumDailySalesForDates(
+    getPosCanonicalDailySalesForDates(
       RUSTY_TACO_BRAND_KEY,
       fetchStart,
       asOf,
@@ -535,7 +535,7 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
     const metricDescription =
       metric === "traffic" ? "transaction counts" : "net sales";
     throw new Error(
-      `plum_daily_store_sales has no valid ${metricDescription} for current week in the selected store checklist; cannot build Plum-only PDF`,
+      `pos_daily_store_sales_canonical has no valid ${metricDescription} for current week in the selected store checklist; cannot build POS PDF`,
     );
   }
 

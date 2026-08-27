@@ -17,6 +17,7 @@ import {
   type DbPlumIngestionRunUpsertedRow,
   lookupStoreIdsByKey,
   markPlumIngestionRunFailed,
+  markPlumIngestionRunPartial,
   markPlumIngestionRunRunning,
   markPlumIngestionRunSucceeded,
   updatePlumIngestionRunProgress,
@@ -27,6 +28,11 @@ import {
   upsertPlumDailyStoreLabor,
   upsertPlumDailyStoreSales,
 } from "../../repositories/plumIngestion.repo";
+import {
+  failRunningPosIngestionRunSteps,
+  resolvePosStoreRoutesForDate,
+  upsertPosIngestionRunStep,
+} from "../../repositories/toastIngestion.repo";
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 import {
   formatPlumError,
@@ -37,6 +43,10 @@ import {
 import { runRustyPlumAltametricsDailyFlashReport } from "../plum/rustyPlumAltametricsIngestionTest.service";
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 import { getActiveRustyPlumStoreIds } from "./rustyPlumSettings.service";
+import {
+  ingestToastStoreDates,
+  type ToastStoreDateRoute,
+} from "../toast/toastIngestion.service";
 
 const BRAND_KEY = "rusty_taco";
 const DEFAULT_SALES_LOOKBACK_DAYS = 7;
@@ -75,6 +85,12 @@ type StoreLaborUpsertRow = {
 
 type DryRunOptions = {
   alertRecipients?: string[];
+  suppressAlerts?: boolean;
+};
+
+type DateSourceRoutes = {
+  plumStoreIds: number[];
+  toastRoutes: ToastStoreDateRoute[];
 };
 
 class PlumDryRunTimeoutError extends Error {
@@ -295,6 +311,51 @@ function normalizeStoreIdNum(
   const normalized = text.replace(/^0+/, "") || "0";
   const parsed = Number.parseInt(normalized, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+async function resolveDateSourceRoutes(input: {
+  activeReportStoreIds: number[];
+  businessDate: string;
+}): Promise<DateSourceRoutes> {
+  const routes = await resolvePosStoreRoutesForDate({
+    brandKey: BRAND_KEY,
+    storeKeyNumbers: input.activeReportStoreIds,
+    businessDate: input.businessDate,
+  });
+  const toastRoutes = routes
+    .filter((route) => route.source_system === "toast_pos")
+    .map((route) => ({ businessDate: input.businessDate, route }));
+  const toastStoreIds = new Set(
+    toastRoutes
+      .map((entry) => normalizeStoreIdNum(entry.route.store_key))
+      .filter((storeId): storeId is number => storeId !== null),
+  );
+  return {
+    plumStoreIds: input.activeReportStoreIds.filter(
+      (storeId) => !toastStoreIds.has(storeId),
+    ),
+    toastRoutes,
+  };
+}
+
+async function markSourceStep(input: {
+  runId: number;
+  businessDate: string;
+  sourceSystem: "plum_pos" | "altametrics" | "toast_pos";
+  metricType: "sales" | "labor";
+  status: "pending" | "running" | "succeeded" | "skipped" | "failed";
+  rowsAttempted?: number;
+  rowsUpserted?: number;
+  rowsFailed?: number;
+  errorText?: string | null;
+  metadata?: Record<string, unknown>;
+}): Promise<void> {
+  const finished = ["succeeded", "skipped", "failed"].includes(input.status);
+  await upsertPosIngestionRunStep({
+    ...input,
+    startedAt: input.status === "running" ? new Date() : undefined,
+    finishedAt: finished ? new Date() : undefined,
+  });
 }
 
 function parseMoneyNumber(raw: string | null | undefined): number {
@@ -602,7 +663,9 @@ export async function executePlumDryRun(
   const counts = { rowsAttempted: 0, rowsUpserted: 0, rowsFailed: 0 };
   const failedRowsForRun: DbPlumIngestionRunFailedRow[] = [];
   const upsertedRowsForRun: DbPlumIngestionRunUpsertedRow[] = [];
-  let sourceUsedForRun: "plum_pos" | "altametrics" = "plum_pos";
+  const toastRoutesForRun: ToastStoreDateRoute[] = [];
+  const partialIssues: string[] = [];
+  let sourceUsedForRun: "plum_pos" | "altametrics" | "mixed" = "plum_pos";
 
   try {
     const activeReportStoreIds = await getActiveRustyPlumStoreIds();
@@ -620,22 +683,43 @@ export async function executePlumDryRun(
       console.log(
         `[plum-ingestion-dry-run] run=${runId} processing date ${index + 1}/${targetDates.length}: ${busiDate}`,
       );
+      const dateRoutes = await resolveDateSourceRoutes({
+        activeReportStoreIds,
+        businessDate: busiDate,
+      });
+      toastRoutesForRun.push(...dateRoutes.toastRoutes);
+      const plumStoreIds = dateRoutes.plumStoreIds;
+      await markSourceStep({
+        runId,
+        businessDate: busiDate,
+        sourceSystem: "plum_pos",
+        metricType: "sales",
+        status: plumStoreIds.length > 0 ? "running" : "skipped",
+        metadata: { routedStoreCount: plumStoreIds.length },
+      });
+      if (plumStoreIds.length === 0) {
+        await markSourceStep({
+          runId,
+          businessDate: busiDate,
+          sourceSystem: "plum_pos",
+          metricType: "labor",
+          status: "skipped",
+          metadata: { reason: "no_plum_routed_stores" },
+        });
+        continue;
+      }
 
       let payload: PlumSessionPayload | null = null;
       let payloadSource: "plum_pos" | "altametrics" = "plum_pos";
       let primaryDetail = "";
       try {
-        payload = await runRustyPlumDailyFlashReport(
-          busiDate,
-          activeReportStoreIds,
-          {
-            queuePriority: "dry_run",
-            timeoutMs: remainingDryRunMs(
-              deadlineAtMs,
-              `daily flash scrape for ${busiDate}`,
-            ),
-          },
-        );
+        payload = await runRustyPlumDailyFlashReport(busiDate, plumStoreIds, {
+          queuePriority: "dry_run",
+          timeoutMs: remainingDryRunMs(
+            deadlineAtMs,
+            `daily flash scrape for ${busiDate}`,
+          ),
+        });
       } catch (err) {
         primaryDetail = formatPlumError(err);
         console.error(
@@ -651,10 +735,7 @@ export async function executePlumDryRun(
           scrapedAt: now,
           source: "plum_pos",
         });
-        activeRows = filterRowsResultToReportStores(
-          activeRows,
-          activeReportStoreIds,
-        );
+        activeRows = filterRowsResultToReportStores(activeRows, plumStoreIds);
       } else if (!primaryDetail) {
         primaryDetail = "primary scrape returned 0 store rows";
       }
@@ -664,13 +745,28 @@ export async function executePlumDryRun(
           `[plum-ingestion-dry-run] run=${runId} date=${busiDate} primary source had no usable rows; trying Altametrics fallback`,
         );
         try {
+          await markSourceStep({
+            runId,
+            businessDate: busiDate,
+            sourceSystem: "plum_pos",
+            metricType: "sales",
+            status: "failed",
+            errorText: primaryDetail || "primary scrape returned 0 usable rows",
+          });
+          await markSourceStep({
+            runId,
+            businessDate: busiDate,
+            sourceSystem: "altametrics",
+            metricType: "sales",
+            status: "running",
+          });
           assertDryRunDeadline(
             deadlineAtMs,
             `Altametrics fallback for ${busiDate}`,
           );
           payload = await runRustyPlumAltametricsDailyFlashReport({
             busiDate,
-            storeIds: activeReportStoreIds,
+            storeIds: plumStoreIds,
             timeoutMs: remainingDryRunMs(
               deadlineAtMs,
               `Altametrics fallback for ${busiDate}`,
@@ -688,10 +784,7 @@ export async function executePlumDryRun(
             scrapedAt: now,
             source: "altametrics",
           });
-          activeRows = filterRowsResultToReportStores(
-            activeRows,
-            activeReportStoreIds,
-          );
+          activeRows = filterRowsResultToReportStores(activeRows, plumStoreIds);
         } catch (err) {
           const fallbackDetail = formatPlumError(err);
           const combined = [
@@ -750,10 +843,28 @@ export async function executePlumDryRun(
         counts.rowsUpserted += batchUpserted.length;
         await updatePlumIngestionRunProgress(runId, counts);
       }
+      await markSourceStep({
+        runId,
+        businessDate: busiDate,
+        sourceSystem: payloadSource,
+        metricType: "sales",
+        status: "succeeded",
+        rowsAttempted: payload?.stores?.length ?? activeRows.rows.length,
+        rowsUpserted: activeRows.rows.length,
+        rowsFailed: activeRows.failedStores.length,
+      });
 
+      await markSourceStep({
+        runId,
+        businessDate: busiDate,
+        sourceSystem: "plum_pos",
+        metricType: "labor",
+        status: "running",
+        metadata: { routedStoreCount: plumStoreIds.length },
+      });
       const laborPayload = await runRustyPlumDailyLaborReport(
         busiDate,
-        activeReportStoreIds,
+        plumStoreIds,
         {
           queuePriority: "dry_run",
           timeoutMs: remainingDryRunMs(
@@ -769,7 +880,7 @@ export async function executePlumDryRun(
           scrapedAt: now,
           source: "plum_pos",
         }),
-        activeReportStoreIds,
+        plumStoreIds,
       );
       counts.rowsAttempted +=
         laborPayload.stores?.length ?? laborRows.rows.length;
@@ -791,24 +902,157 @@ export async function executePlumDryRun(
         counts.rowsUpserted += batchUpserted.length;
       }
       await updatePlumIngestionRunProgress(runId, counts);
+      await markSourceStep({
+        runId,
+        businessDate: busiDate,
+        sourceSystem: "plum_pos",
+        metricType: "labor",
+        status: "succeeded",
+        rowsAttempted: laborPayload.stores?.length ?? laborRows.rows.length,
+        rowsUpserted: laborRows.rows.length,
+        rowsFailed: laborRows.failedStores.length,
+      });
 
       if (payloadSource === "altametrics") {
         sourceUsedForRun = "altametrics";
       }
     }
 
+    if (toastRoutesForRun.length > 0) {
+      sourceUsedForRun = "mixed";
+      for (const entry of toastRoutesForRun) {
+        await markSourceStep({
+          runId,
+          businessDate: entry.businessDate,
+          sourceSystem: "toast_pos",
+          metricType: "sales",
+          status: "running",
+          rowsAttempted: 1,
+          metadata: { storeKey: entry.route.store_key },
+        });
+      }
+      try {
+        const toastResult = await ingestToastStoreDates({
+          runId,
+          routes: toastRoutesForRun,
+          queuePriority: "dry_run",
+          timeoutMs: remainingDryRunMs(deadlineAtMs, "Toast metrics scrape"),
+        });
+        counts.rowsAttempted += toastResult.rowsAttempted;
+        counts.rowsUpserted += toastResult.rowsStaged;
+        failedRowsForRun.push(...toastResult.failedRows);
+        upsertedRowsForRun.push(...toastResult.upsertedRows);
+        partialIssues.push(...toastResult.issues);
+        counts.rowsFailed = failedRowsForRun.length;
+        for (const entry of toastRoutesForRun) {
+          const failedRow = toastResult.failedRows.find(
+            (row) =>
+              row.storeKey === entry.route.store_key &&
+              row.reason.startsWith(`${entry.businessDate}:`),
+          );
+          const failed = Boolean(failedRow);
+          const staged =
+            failedRow?.reason.includes("toast_incomplete_") ?? false;
+          await markSourceStep({
+            runId,
+            businessDate: entry.businessDate,
+            sourceSystem: "toast_pos",
+            metricType: "sales",
+            status: failed ? "failed" : "succeeded",
+            rowsAttempted: 1,
+            rowsUpserted: failed && !staged ? 0 : 1,
+            rowsFailed: failed ? 1 : 0,
+            errorText: failed
+              ? toastResult.issues.find((issue) =>
+                  issue.startsWith(
+                    `${entry.businessDate} #${entry.route.store_key}:`,
+                  ),
+                )
+              : null,
+          });
+        }
+      } catch (error) {
+        const detail = formatPlumError(error);
+        partialIssues.push(`Toast scrape failed: ${detail}`);
+        for (const entry of toastRoutesForRun) {
+          counts.rowsAttempted += 1;
+          failedRowsForRun.push({
+            storeKey: entry.route.store_key,
+            reason: `${entry.businessDate}:toast_request_failed`,
+          });
+          await markSourceStep({
+            runId,
+            businessDate: entry.businessDate,
+            sourceSystem: "toast_pos",
+            metricType: "sales",
+            status: "failed",
+            rowsAttempted: 1,
+            rowsFailed: 1,
+            errorText: detail,
+          });
+        }
+        counts.rowsFailed = failedRowsForRun.length;
+        if (!options.suppressAlerts) {
+          await sendRustyFailureAlert({
+            source: "toast_ingestion_partial",
+            summary: "Toast ingestion requires review",
+            detail,
+            recipients: options.alertRecipients,
+            metadata: {
+              runId,
+              targetBusiDate,
+              toastStoreDates: toastRoutesForRun.length,
+              runType: "dry_run",
+            },
+            dedupeKey: `toast_ingestion_partial:${runId}:${targetBusiDate}`,
+          });
+        }
+      }
+      await updatePlumIngestionRunProgress(runId, counts);
+    }
+
     assertDryRunDeadline(deadlineAtMs, "selected-store sales validation");
-    await alertSelectedStoreNoSales({
-      runId,
-      targetBusiDate,
-      recipients: options.alertRecipients,
-    });
+    if (!options.suppressAlerts) {
+      await alertSelectedStoreNoSales({
+        runId,
+        targetBusiDate,
+        recipients: options.alertRecipients,
+      });
+    }
 
     counts.rowsFailed = failedRowsForRun.length;
-    await markPlumIngestionRunSucceeded(runId, counts, sourceUsedForRun, {
-      failedRows: failedRowsForRun,
-      upsertedRows: upsertedRowsForRun,
-    });
+    if (partialIssues.length > 0) {
+      await markPlumIngestionRunPartial(
+        runId,
+        counts,
+        partialIssues.join(" | "),
+        {
+          sourceUsed: sourceUsedForRun,
+          failedRows: failedRowsForRun,
+          upsertedRows: upsertedRowsForRun,
+        },
+      );
+      if (!options.suppressAlerts) {
+        await sendRustyFailureAlert({
+          source: "toast_ingestion_partial",
+          summary: "Toast ingestion requires review",
+          detail: partialIssues.join("\n"),
+          recipients: options.alertRecipients,
+          metadata: {
+            runId,
+            targetBusiDate,
+            toastStoreDates: toastRoutesForRun.length,
+            runType: "dry_run",
+          },
+          dedupeKey: `toast_ingestion_partial:${runId}:${targetBusiDate}`,
+        });
+      }
+    } else {
+      await markPlumIngestionRunSucceeded(runId, counts, sourceUsedForRun, {
+        failedRows: failedRowsForRun,
+        upsertedRows: upsertedRowsForRun,
+      });
+    }
     console.log(
       `[plum-ingestion-dry-run] run=${runId} DONE attempted=${counts.rowsAttempted} upserted=${counts.rowsUpserted} failed=${counts.rowsFailed}`,
     );
@@ -817,6 +1061,10 @@ export async function executePlumDryRun(
     console.error(
       `[plum-ingestion-dry-run] run=${runId} unexpected error: ${detail}`,
     );
+    await failRunningPosIngestionRunSteps({
+      runId,
+      errorText: detail,
+    }).catch(() => undefined);
     await markPlumIngestionRunFailed(runId, detail.slice(0, 2000), counts, {
       failedRows: failedRowsForRun,
       upsertedRows: upsertedRowsForRun,
@@ -848,7 +1096,9 @@ export async function executePlumIngestion(
   const counts = { rowsAttempted: 0, rowsUpserted: 0, rowsFailed: 0 };
   const failedRowsForRun: DbPlumIngestionRunFailedRow[] = [];
   const upsertedRowsForRun: DbPlumIngestionRunUpsertedRow[] = [];
-  let sourceUsedForRun: "plum_pos" | "altametrics" = "plum_pos";
+  const toastRoutesForRun: ToastStoreDateRoute[] = [];
+  const partialIssues: string[] = [];
+  let sourceUsedForRun: "plum_pos" | "altametrics" | "mixed" = "plum_pos";
 
   try {
     const activeReportStoreIds = await getActiveRustyPlumStoreIds();
@@ -867,16 +1117,38 @@ export async function executePlumIngestion(
       console.log(
         `[plum-ingestion] run=${runId} processing date ${index + 1}/${targetDates.length}: ${busiDate}`,
       );
+      const dateRoutes = await resolveDateSourceRoutes({
+        activeReportStoreIds,
+        businessDate: busiDate,
+      });
+      toastRoutesForRun.push(...dateRoutes.toastRoutes);
+      const plumStoreIds = dateRoutes.plumStoreIds;
+      await markSourceStep({
+        runId,
+        businessDate: busiDate,
+        sourceSystem: "plum_pos",
+        metricType: "sales",
+        status: plumStoreIds.length > 0 ? "running" : "skipped",
+        metadata: { routedStoreCount: plumStoreIds.length },
+      });
+      if (plumStoreIds.length === 0) {
+        await markSourceStep({
+          runId,
+          businessDate: busiDate,
+          sourceSystem: "plum_pos",
+          metricType: "labor",
+          status: "skipped",
+          metadata: { reason: "no_plum_routed_stores" },
+        });
+        continue;
+      }
 
       // ── 2. Primary fetch: Plum weekly host-service ──
       let payload: PlumSessionPayload | null = null;
       let payloadSource: "plum_pos" | "altametrics" = "plum_pos";
       let primaryDetail = "";
       try {
-        payload = await runRustyPlumDailyFlashReport(
-          busiDate,
-          activeReportStoreIds,
-        );
+        payload = await runRustyPlumDailyFlashReport(busiDate, plumStoreIds);
       } catch (err) {
         primaryDetail = formatPlumError(err);
         console.error(
@@ -892,10 +1164,7 @@ export async function executePlumIngestion(
           scrapedAt: now,
           source: "plum_pos",
         });
-        primaryRows = filterRowsResultToReportStores(
-          primaryRows,
-          activeReportStoreIds,
-        );
+        primaryRows = filterRowsResultToReportStores(primaryRows, plumStoreIds);
       } else if (!primaryDetail) {
         primaryDetail = "primary scrape returned 0 store rows";
       }
@@ -906,9 +1175,24 @@ export async function executePlumIngestion(
           `[plum-ingestion] run=${runId} date=${busiDate} primary source had no usable rows; trying Altametrics fallback`,
         );
         try {
+          await markSourceStep({
+            runId,
+            businessDate: busiDate,
+            sourceSystem: "plum_pos",
+            metricType: "sales",
+            status: "failed",
+            errorText: primaryDetail || "primary scrape returned 0 usable rows",
+          });
+          await markSourceStep({
+            runId,
+            businessDate: busiDate,
+            sourceSystem: "altametrics",
+            metricType: "sales",
+            status: "running",
+          });
           payload = await runRustyPlumAltametricsDailyFlashReport({
             busiDate,
-            storeIds: activeReportStoreIds,
+            storeIds: plumStoreIds,
           });
           payloadSource = "altametrics";
           await persistAltametricsResponseForRun({
@@ -922,10 +1206,7 @@ export async function executePlumIngestion(
             scrapedAt: now,
             source: "altametrics",
           });
-          activeRows = filterRowsResultToReportStores(
-            activeRows,
-            activeReportStoreIds,
-          );
+          activeRows = filterRowsResultToReportStores(activeRows, plumStoreIds);
         } catch (err) {
           const fallbackDetail = formatPlumError(err);
           const combined = [
@@ -999,11 +1280,29 @@ export async function executePlumIngestion(
         counts.rowsUpserted += batchUpserted.length;
         await updatePlumIngestionRunProgress(runId, counts);
       }
+      await markSourceStep({
+        runId,
+        businessDate: busiDate,
+        sourceSystem: payloadSource,
+        metricType: "sales",
+        status: "succeeded",
+        rowsAttempted: finalStoresCount,
+        rowsUpserted: activeRows.rows.length,
+        rowsFailed: activeRows.failedStores.length,
+      });
 
       // ── 6. Fetch + upsert labor metrics (same store/date set) ──
+      await markSourceStep({
+        runId,
+        businessDate: busiDate,
+        sourceSystem: "plum_pos",
+        metricType: "labor",
+        status: "running",
+        metadata: { routedStoreCount: plumStoreIds.length },
+      });
       const laborPayload = await runRustyPlumDailyLaborReport(
         busiDate,
-        activeReportStoreIds,
+        plumStoreIds,
       );
       const laborRows = filterRowsResultToReportStores(
         await buildLaborUpsertRowsFromPayload({
@@ -1012,7 +1311,7 @@ export async function executePlumIngestion(
           scrapedAt: now,
           source: "plum_pos",
         }),
-        activeReportStoreIds,
+        plumStoreIds,
       );
       if (laborRows.rows.length === 0) {
         throw new Error(`[${busiDate}] labor scrape returned 0 usable rows`);
@@ -1032,6 +1331,16 @@ export async function executePlumIngestion(
         laborUpserted += batchUpserted.length;
       }
       await updatePlumIngestionRunProgress(runId, counts);
+      await markSourceStep({
+        runId,
+        businessDate: busiDate,
+        sourceSystem: "plum_pos",
+        metricType: "labor",
+        status: "succeeded",
+        rowsAttempted: laborRows.rows.length + laborRows.failedStores.length,
+        rowsUpserted: laborUpserted,
+        rowsFailed: laborRows.failedStores.length,
+      });
 
       if (payloadSource === "altametrics") {
         sourceUsedForRun = "altametrics";
@@ -1042,17 +1351,134 @@ export async function executePlumIngestion(
       );
     }
 
+    if (toastRoutesForRun.length > 0) {
+      sourceUsedForRun = "mixed";
+      for (const entry of toastRoutesForRun) {
+        await markSourceStep({
+          runId,
+          businessDate: entry.businessDate,
+          sourceSystem: "toast_pos",
+          metricType: "sales",
+          status: "running",
+          rowsAttempted: 1,
+          metadata: { storeKey: entry.route.store_key },
+        });
+      }
+      try {
+        const toastResult = await ingestToastStoreDates({
+          runId,
+          routes: toastRoutesForRun,
+          queuePriority: "production",
+        });
+        counts.rowsAttempted += toastResult.rowsAttempted;
+        counts.rowsUpserted += toastResult.rowsStaged;
+        failedRowsForRun.push(...toastResult.failedRows);
+        upsertedRowsForRun.push(...toastResult.upsertedRows);
+        partialIssues.push(...toastResult.issues);
+        counts.rowsFailed = failedRowsForRun.length;
+        for (const entry of toastRoutesForRun) {
+          const failedRow = toastResult.failedRows.find(
+            (row) =>
+              row.storeKey === entry.route.store_key &&
+              row.reason.startsWith(`${entry.businessDate}:`),
+          );
+          const failed = Boolean(failedRow);
+          const staged =
+            failedRow?.reason.includes("toast_incomplete_") ?? false;
+          await markSourceStep({
+            runId,
+            businessDate: entry.businessDate,
+            sourceSystem: "toast_pos",
+            metricType: "sales",
+            status: failed ? "failed" : "succeeded",
+            rowsAttempted: 1,
+            rowsUpserted: failed && !staged ? 0 : 1,
+            rowsFailed: failed ? 1 : 0,
+            errorText: failed
+              ? toastResult.issues.find((issue) =>
+                  issue.startsWith(
+                    `${entry.businessDate} #${entry.route.store_key}:`,
+                  ),
+                )
+              : null,
+          });
+        }
+      } catch (error) {
+        const detail = formatPlumError(error);
+        partialIssues.push(`Toast scrape failed: ${detail}`);
+        for (const entry of toastRoutesForRun) {
+          counts.rowsAttempted += 1;
+          failedRowsForRun.push({
+            storeKey: entry.route.store_key,
+            reason: `${entry.businessDate}:toast_request_failed`,
+          });
+          await markSourceStep({
+            runId,
+            businessDate: entry.businessDate,
+            sourceSystem: "toast_pos",
+            metricType: "sales",
+            status: "failed",
+            rowsAttempted: 1,
+            rowsFailed: 1,
+            errorText: detail,
+          });
+        }
+        counts.rowsFailed = failedRowsForRun.length;
+        await sendRustyFailureAlert({
+          source: "toast_ingestion_partial",
+          summary: "Toast ingestion requires review",
+          detail,
+          metadata: {
+            runId,
+            targetBusiDate,
+            toastStoreDates: toastRoutesForRun.length,
+            runType: "ingestion",
+          },
+          dedupeKey: `toast_ingestion_partial:${runId}:${targetBusiDate}`,
+        });
+      }
+      await updatePlumIngestionRunProgress(runId, counts);
+    }
+
     // ── 7. Mark as succeeded ──
-    await markPlumIngestionRunSucceeded(runId, counts, sourceUsedForRun, {
-      failedRows: failedRowsForRun,
-      upsertedRows: upsertedRowsForRun,
-    });
+    if (partialIssues.length > 0) {
+      await markPlumIngestionRunPartial(
+        runId,
+        counts,
+        partialIssues.join(" | "),
+        {
+          sourceUsed: sourceUsedForRun,
+          failedRows: failedRowsForRun,
+          upsertedRows: upsertedRowsForRun,
+        },
+      );
+      await sendRustyFailureAlert({
+        source: "toast_ingestion_partial",
+        summary: "Toast ingestion requires review",
+        detail: partialIssues.join("\n"),
+        metadata: {
+          runId,
+          targetBusiDate,
+          toastStoreDates: toastRoutesForRun.length,
+        },
+        dedupeKey: `toast_ingestion_partial:${runId}:${targetBusiDate}`,
+      });
+    } else {
+      await markPlumIngestionRunSucceeded(runId, counts, sourceUsedForRun, {
+        failedRows: failedRowsForRun,
+        upsertedRows: upsertedRowsForRun,
+      });
+    }
     console.log(
       `[plum-ingestion] run=${runId} DONE — attempted=${counts.rowsAttempted} upserted=${counts.rowsUpserted} failed=${counts.rowsFailed}`,
     );
   } catch (err) {
     const detail = formatPlumError(err);
     console.error(`[plum-ingestion] run=${runId} unexpected error: ${detail}`);
+    await failRunningPosIngestionRunSteps({
+      runId,
+      errorText: detail,
+    }).catch(() => undefined);
     await markPlumIngestionRunFailed(runId, detail.slice(0, 2000), counts, {
       failedRows: failedRowsForRun,
       upsertedRows: upsertedRowsForRun,

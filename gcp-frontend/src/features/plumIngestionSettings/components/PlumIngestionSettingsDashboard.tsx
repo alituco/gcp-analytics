@@ -49,7 +49,16 @@ function runStatusVariant(
 function sourceVariant(source: string): "primary" | "info" | "secondary" {
   if (source === "altametrics") return "info";
   if (source === "plum_pos") return "primary";
+  if (source === "toast_pos" || source === "mixed") return "info";
   return "secondary";
+}
+
+function sourceLabel(source: string): string {
+  if (source === "plum_pos") return "Plum";
+  if (source === "toast_pos") return "Toast";
+  if (source === "altametrics") return "Altametrics";
+  if (source === "mixed") return "Plum + Toast";
+  return source;
 }
 
 function anomalyStatusVariant(
@@ -113,15 +122,19 @@ export default function PlumIngestionSettingsDashboard() {
     invoiceRuns,
     salesAnomalies,
     laborSummaries,
+    sourceSteps,
+    sourceRouting,
     settingsLoading,
     runsLoading,
     settingsSaving,
     manualIngestionLoading,
+    manualDryIngestionLoading,
     resolvingSalesAnomalyIds,
     error,
     loadRuns,
     saveSettings,
     runManualIngestion,
+    runManualDryIngestion,
     resolveSalesAnomaly,
   } = usePlumIngestionSettings(brandKey);
 
@@ -203,6 +216,17 @@ export default function PlumIngestionSettingsDashboard() {
         : [],
     [salesAnomalies, selectedRun],
   );
+  const selectedRunSourceSteps = useMemo(
+    () =>
+      selectedRun
+        ? sourceSteps.filter((step) => step.run_id === selectedRun.id)
+        : [],
+    [selectedRun, sourceSteps],
+  );
+  const explicitSourceRoutes = useMemo(
+    () => sourceRouting.filter((route) => route.source_system !== "plum_pos"),
+    [sourceRouting],
+  );
   const selectedInvoiceFailedRows = useMemo(
     () =>
       Array.isArray(selectedInvoiceRun?.failedRows)
@@ -251,6 +275,19 @@ export default function PlumIngestionSettingsDashboard() {
       const payload = await runManualIngestion(targetDate);
       setManualMessage(
         `Manual ingestion queued. Run ID: ${payload.run.id}, target date: ${payload.run.targetBusiDate}`,
+      );
+    } catch {
+      // Hook already sets error.
+    }
+  }
+
+  async function onRunManualDryIngestion() {
+    setManualMessage(null);
+    setSettingsMessage(null);
+    try {
+      const payload = await runManualDryIngestion(targetDate);
+      setManualMessage(
+        `Dry ingestion queued. Run ID: ${payload.run.id}. Rusty Plum runs first, followed by Toast.`,
       );
     } catch {
       // Hook already sets error.
@@ -337,19 +374,20 @@ export default function PlumIngestionSettingsDashboard() {
 
   return (
     <Fragment>
-      <Seo title="Plum Ingestion Settings" />
+      <Seo title="POS Ingestion Settings" />
 
       <div className="d-flex align-items-center justify-content-between page-header-breadcrumb flex-wrap gap-2 mb-4">
         <div>
           <h1 className="page-title fw-semibold fs-20 mb-1">
-            Plum Ingestion Settings
+            POS Ingestion Settings
           </h1>
           <div className="text-muted fs-13">
-            Configure ingestion schedule, trigger manual ingestion, and track
-            run history.
+            {isRusty
+              ? "Configure Plum and Toast ingestion, trigger manual runs, and track each source independently."
+              : "Configure Plum ingestion, trigger manual runs, and track sales and labor results."}
           </div>
         </div>
-        <ButtonGroup aria-label="Plum ingestion brand">
+        <ButtonGroup aria-label="POS ingestion brand">
           <Button
             variant={isRusty ? "primary" : "outline-primary"}
             onClick={() => selectBrand("rusty_taco")}
@@ -388,6 +426,93 @@ export default function PlumIngestionSettingsDashboard() {
         <Alert variant="info" className="mb-3">
           {manualMessage}
         </Alert>
+      ) : null}
+
+      {isRusty ? (
+        <Card className="custom-card mb-3">
+          <Card.Header>
+            <Card.Title className="mb-0">Store POS Routing</Card.Title>
+          </Card.Header>
+          <Card.Body>
+            <div className="text-muted fs-13 mb-3">
+              Rusty stores use Plum unless an effective-dated route below
+              assigns a different POS source.
+            </div>
+            <div className="table-responsive">
+              <Table bordered hover size="sm" className="mb-0">
+                <thead>
+                  <tr>
+                    <th>Store</th>
+                    <th>Source</th>
+                    <th>Effective</th>
+                    <th>Latest Fetch</th>
+                    <th>Readiness</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {explicitSourceRoutes.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="text-center text-muted">
+                        No non-Plum routes configured.
+                      </td>
+                    </tr>
+                  ) : (
+                    explicitSourceRoutes.map((route) => {
+                      const missing = route.latest_missing_metrics ?? [];
+                      return (
+                        <tr
+                          key={`${route.store_id}-${route.effective_start_date}`}
+                        >
+                          <td>
+                            <span className="fw-semibold">
+                              #{route.store_key}
+                            </span>{" "}
+                            <span className="text-muted">
+                              {route.store_name}
+                            </span>
+                          </td>
+                          <td>
+                            <Badge bg={sourceVariant(route.source_system)}>
+                              {sourceLabel(route.source_system)}
+                            </Badge>
+                          </td>
+                          <td>
+                            {route.effective_start_date
+                              ? formatBusinessDate(route.effective_start_date)
+                              : "-"}
+                          </td>
+                          <td>
+                            {route.latest_business_date
+                              ? `${formatBusinessDate(route.latest_business_date)} · ${formatTimestamp(route.latest_successful_fetch_at)}`
+                              : "Not fetched yet"}
+                          </td>
+                          <td>
+                            {route.latest_complete_for_daily_sales === true ? (
+                              <Badge bg="success">Ready</Badge>
+                            ) : route.latest_business_date ? (
+                              <>
+                                <Badge bg="warning" text="dark">
+                                  Metrics incomplete
+                                </Badge>
+                                {missing.length > 0 ? (
+                                  <div className="text-muted fs-12 mt-1">
+                                    Missing: {missing.join(", ")}
+                                  </div>
+                                ) : null}
+                              </>
+                            ) : (
+                              <Badge bg="secondary">Pending first fetch</Badge>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </Table>
+            </div>
+          </Card.Body>
+        </Card>
       ) : null}
 
       <Card className="custom-card">
@@ -475,7 +600,7 @@ export default function PlumIngestionSettingsDashboard() {
                         </td>
                         <td>
                           <Badge bg={sourceVariant(run.sourceUsed)}>
-                            {run.sourceUsed}
+                            {sourceLabel(run.sourceUsed)}
                           </Badge>
                         </td>
                         <td>{run.rowsAttempted}</td>
@@ -670,7 +795,7 @@ export default function PlumIngestionSettingsDashboard() {
                     {selectedRun.status}
                   </Badge>
                   <Badge bg={sourceVariant(selectedRun.sourceUsed)}>
-                    {selectedRun.sourceUsed}
+                    {sourceLabel(selectedRun.sourceUsed)}
                   </Badge>
                   <Badge bg="secondary">
                     target {selectedRun.targetBusiDate}
@@ -693,6 +818,50 @@ export default function PlumIngestionSettingsDashboard() {
                     {selectedRun.errorText}
                   </div>
                 </Alert>
+              ) : null}
+
+              {selectedRunSourceSteps.length > 0 ? (
+                <>
+                  <h6 className="mb-2">Source Steps</h6>
+                  <div className="table-responsive mb-3">
+                    <Table bordered hover size="sm" className="mb-0">
+                      <thead>
+                        <tr>
+                          <th>Business Date</th>
+                          <th>Source</th>
+                          <th>Metric</th>
+                          <th>Status</th>
+                          <th>Attempted</th>
+                          <th>Upserted</th>
+                          <th>Error</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedRunSourceSteps.map((step) => (
+                          <tr key={step.id}>
+                            <td>{formatBusinessDate(step.business_date)}</td>
+                            <td>
+                              <Badge bg={sourceVariant(step.source_system)}>
+                                {sourceLabel(step.source_system)}
+                              </Badge>
+                            </td>
+                            <td>{step.metric_type}</td>
+                            <td>
+                              <Badge bg={runStatusVariant(step.status)}>
+                                {step.status}
+                              </Badge>
+                            </td>
+                            <td>{formatCount(step.rows_attempted)}</td>
+                            <td>{formatCount(step.rows_upserted)}</td>
+                            <td className="text-break">
+                              {step.error_text ?? "-"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </Table>
+                  </div>
+                </>
               ) : null}
 
               {isRusty ? (
@@ -732,7 +901,7 @@ export default function PlumIngestionSettingsDashboard() {
                                 <td>{row.businessDate}</td>
                                 <td>
                                   <Badge bg={sourceVariant(row.source)}>
-                                    {row.source}
+                                    {sourceLabel(row.source)}
                                   </Badge>
                                 </td>
                                 <td>{formatMoney(row.netSales)}</td>
@@ -832,7 +1001,7 @@ export default function PlumIngestionSettingsDashboard() {
                           </td>
                           <td>
                             <Badge bg={sourceVariant(row.source)}>
-                              {row.source}
+                              {sourceLabel(row.source)}
                             </Badge>
                           </td>
                         </tr>
@@ -909,7 +1078,7 @@ export default function PlumIngestionSettingsDashboard() {
                         <td>{row.businessDate}</td>
                         <td>
                           <Badge bg={sourceVariant(row.source)}>
-                            {row.source}
+                            {sourceLabel(row.source)}
                           </Badge>
                         </td>
                         <td>{formatMoney(row.netSales)}</td>
@@ -1033,7 +1202,7 @@ export default function PlumIngestionSettingsDashboard() {
                         </td>
                         <td>
                           <Badge bg={sourceVariant(run.sourceUsed)}>
-                            {run.sourceUsed}
+                            {sourceLabel(run.sourceUsed)}
                           </Badge>
                         </td>
                         <td>{run.rowsAttempted}</td>
@@ -1107,7 +1276,7 @@ export default function PlumIngestionSettingsDashboard() {
                     {selectedInvoiceRun.status}
                   </Badge>
                   <Badge bg={sourceVariant(selectedInvoiceRun.sourceUsed)}>
-                    {selectedInvoiceRun.sourceUsed}
+                    {sourceLabel(selectedInvoiceRun.sourceUsed)}
                   </Badge>
                   <Badge bg="secondary">
                     target {selectedInvoiceRun.targetStartDate} →{" "}
@@ -1451,16 +1620,17 @@ export default function PlumIngestionSettingsDashboard() {
                   type="date"
                   value={targetDate}
                   onChange={(e) => setTargetDate(e.target.value)}
-                  disabled={manualIngestionLoading}
+                  disabled={manualIngestionLoading || manualDryIngestionLoading}
                 />
               </Form.Group>
             </div>
-            <div className="col-md-4">
+            <div className="col-md-8 d-flex flex-wrap gap-2">
               <Button
                 variant="outline-primary"
                 onClick={() => void onRunManualIngestion()}
                 disabled={
                   manualIngestionLoading ||
+                  manualDryIngestionLoading ||
                   !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)
                 }
               >
@@ -1473,6 +1643,26 @@ export default function PlumIngestionSettingsDashboard() {
                   "Run Manual Ingestion"
                 )}
               </Button>
+              {isRusty ? (
+                <Button
+                  variant="outline-secondary"
+                  onClick={() => void onRunManualDryIngestion()}
+                  disabled={
+                    manualIngestionLoading ||
+                    manualDryIngestionLoading ||
+                    !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)
+                  }
+                >
+                  {manualDryIngestionLoading ? (
+                    <>
+                      <Spinner animation="border" size="sm" className="me-2" />
+                      Queueing...
+                    </>
+                  ) : (
+                    "Run Dry Ingestion"
+                  )}
+                </Button>
+              ) : null}
             </div>
           </div>
         </Card.Body>

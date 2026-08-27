@@ -32,8 +32,17 @@ if ! id -u opsgui >/dev/null 2>&1; then
   exit 1
 fi
 
+chrome_available=true
 if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+  chrome_available=false
   echo "warning: Chrome/Chromium binary not found. Service will start but requests may fail."
+fi
+
+# SeleniumBase stores uc_driver inside its installed package. Download it while
+# this installer still has write access to the root-owned virtual environment,
+# rather than making the unprivileged service user do so on its first request.
+if [ "$chrome_available" = true ]; then
+  "$VENV_PATH/bin/sbase" get uc_driver
 fi
 
 install -m 0644 "$UNIT_SRC" "$UNIT_DEST"
@@ -73,6 +82,29 @@ shared_env_keys=(
   DATABASE_URL
   PLUM_ALTAMETRICS_USERNAME
   PLUM_ALTAMETRICS_PASSWORD
+  TOAST_EMAIL
+  TOAST_PASSWORD
+  TOAST_CHROME_PROFILE_DIR
+  TOAST_SESSION_HEADFUL
+  TOAST_LOGIN_TIMEOUT_SEC
+  TOAST_SECURITY_VERIFICATION_GRACE_SEC
+  TOAST_TOKEN_CAPTURE_TIMEOUT_SEC
+  TOAST_REPORT_CAPTURE_TIMEOUT_SEC
+  TOAST_REPORT_RESULT_TIMEOUT_SEC
+  TOAST_PROFILE_LOCK_TIMEOUT_SEC
+  TOAST_HOST_SERVICE_TIMEOUT_SEC
+  TOAST_REPORT_LOCATION_TOKEN
+)
+declare -A shared_env_defaults=(
+  [TOAST_CHROME_PROFILE_DIR]="/home/opsgui/chrome-profiles/toast"
+  [TOAST_SESSION_HEADFUL]="true"
+  [TOAST_LOGIN_TIMEOUT_SEC]="600"
+  [TOAST_SECURITY_VERIFICATION_GRACE_SEC]="30"
+  [TOAST_TOKEN_CAPTURE_TIMEOUT_SEC]="60"
+  [TOAST_REPORT_CAPTURE_TIMEOUT_SEC]="90"
+  [TOAST_REPORT_RESULT_TIMEOUT_SEC]="90"
+  [TOAST_PROFILE_LOCK_TIMEOUT_SEC]="30"
+  [TOAST_HOST_SERVICE_TIMEOUT_SEC]="600"
 )
 env_tmp="$(mktemp)"
 trap 'rm -f "$env_tmp"' EXIT
@@ -90,6 +122,8 @@ for key in "${shared_env_keys[@]}"; do
   fi
   if [ -n "$value_line" ]; then
     printf '%s\n' "$value_line" >>"$env_tmp"
+  elif [ -n "${shared_env_defaults[$key]:-}" ]; then
+    printf '%s=%s\n' "$key" "${shared_env_defaults[$key]}" >>"$env_tmp"
   else
     echo "warning: $key is not configured for rusty-plum-host.service"
   fi
@@ -97,6 +131,7 @@ done
 
 install -o root -g root -m 0600 "$env_tmp" "$ENV_DEST"
 
+install -d -o opsgui -g opsgui -m 0700 /home/opsgui/chrome-profiles/toast
 chown -R opsgui:opsgui "$REPO_ROOT/plum_scraping"
 chmod +x "$REPO_ROOT/plum_scraping/scripts/"*.py
 

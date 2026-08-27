@@ -22,7 +22,9 @@ export type DbPlumIngestionRunStatus =
   | "partial"
   | "failed";
 
-export type DbPlumIngestionRunSource = "plum_pos" | "altametrics";
+export type DbPosDailySalesSource = "plum_pos" | "altametrics" | "toast_pos";
+
+export type DbPlumIngestionRunSource = DbPosDailySalesSource | "mixed";
 
 export type DbPlumIngestionRunFailedRow = {
   storeKey: string;
@@ -38,7 +40,7 @@ export type DbPlumIngestionRunUpsertedRow = {
   grossSales: string;
   tax: string;
   noData: boolean;
-  source: DbPlumIngestionRunSource;
+  source: DbPosDailySalesSource;
 };
 
 export type DbPlumIngestionSalesAnomaly = {
@@ -50,7 +52,7 @@ export type DbPlumIngestionSalesAnomaly = {
   store_name: string;
   business_date: string;
   anomaly_type: "closed_store_sales";
-  source: DbPlumIngestionRunSource;
+  source: DbPosDailySalesSource;
   trans_count: number;
   net_sales: string;
   gross_sales: string;
@@ -135,7 +137,7 @@ export type DbPlumInvoiceIngestionRun = {
   target_start_date: string;
   target_end_date: string;
   status: DbPlumInvoiceIngestionRunStatus;
-  source_used: DbPlumIngestionRunSource;
+  source_used: "plum_pos" | "altametrics";
   rows_attempted: number;
   rows_upserted: number;
   rows_failed: number;
@@ -186,6 +188,18 @@ let plumIngestionAuditTablesReady: boolean | null = null;
 let plumIngestionAuditTablesLoadedAt = 0;
 
 function normalizeRunSource(value: unknown): DbPlumIngestionRunSource {
+  if (value === "altametrics" || value === "toast_pos" || value === "mixed") {
+    return value;
+  }
+  return "plum_pos";
+}
+
+function normalizeDailySalesSource(value: unknown): DbPosDailySalesSource {
+  const source = normalizeRunSource(value);
+  return source === "mixed" ? "plum_pos" : source;
+}
+
+function normalizeInvoiceRunSource(value: unknown): "plum_pos" | "altametrics" {
   return value === "altametrics" ? "altametrics" : "plum_pos";
 }
 
@@ -271,7 +285,7 @@ function normalizeRunUpsertedRows(
         grossSales,
         tax,
         noData,
-        source: normalizeRunSource(sourceRaw),
+        source: normalizeDailySalesSource(sourceRaw),
       };
     })
     .filter((row): row is DbPlumIngestionRunUpsertedRow => row !== null);
@@ -405,7 +419,7 @@ function mapInvoiceIngestionRunRow(
     target_start_date: row.target_start_date,
     target_end_date: row.target_end_date,
     status: normalizeInvoiceRunStatus(row.status),
-    source_used: normalizeRunSource(row.source_used),
+    source_used: normalizeInvoiceRunSource(row.source_used),
     rows_attempted: row.rows_attempted,
     rows_upserted: row.rows_upserted,
     rows_failed: row.rows_failed,
@@ -1056,7 +1070,7 @@ export type PlumClosedStoreSalesAnomalyCandidate = {
   grossSales: string;
   tax: string;
   noData: boolean;
-  source: DbPlumIngestionRunSource;
+  source: DbPosDailySalesSource;
 };
 
 export async function recordClosedStoreSalesAnomalies(
@@ -1612,6 +1626,7 @@ export async function markPlumIngestionRunPartial(
   },
   errorText: string,
   details?: {
+    sourceUsed?: DbPlumIngestionRunSource;
     failedRows?: DbPlumIngestionRunFailedRow[];
     upsertedRows?: DbPlumIngestionRunUpsertedRow[];
   },
@@ -1632,6 +1647,11 @@ export async function markPlumIngestionRunPartial(
     counts.rowsUpserted,
     counts.rowsFailed,
   ];
+
+  if (columns.sourceUsed) {
+    values.push(details?.sourceUsed ?? null);
+    sets.push(`source_used    = COALESCE($${values.length}, source_used)`);
+  }
 
   if (columns.failedRows) {
     values.push(
@@ -1776,7 +1796,7 @@ export type DbPlumDailySalesUpsertedRow = {
   gross_sales: string;
   tax: string;
   no_data: boolean;
-  source: "plum_pos" | "altametrics";
+  source: DbPosDailySalesSource;
 };
 
 export async function upsertPlumDailyStoreSales(
@@ -1790,7 +1810,7 @@ export async function upsertPlumDailyStoreSales(
     tax: string;
     scrapedAt: Date;
     noData: boolean;
-    source: "plum_pos" | "altametrics";
+    source: DbPosDailySalesSource;
   }>,
 ): Promise<DbPlumDailySalesUpsertedRow[]> {
   if (rows.length === 0) return [];
@@ -1802,7 +1822,7 @@ export async function upsertPlumDailyStoreSales(
 
   for (const r of rows) {
     placeholders.push(
-      `($${idx}, $${idx + 1}, $${idx + 2}::date, $${idx + 3}, $${idx + 4}::numeric, $${idx + 5}::numeric, $${idx + 6}::numeric, $${idx + 7}::timestamptz, $${idx + 8}, $${idx + 9})`,
+      `($${idx}::text, $${idx + 1}::bigint, $${idx + 2}::date, $${idx + 3}::integer, $${idx + 4}::numeric, $${idx + 5}::numeric, $${idx + 6}::numeric, $${idx + 7}::timestamptz, $${idx + 8}::boolean, $${idx + 9}::text)`,
     );
     values.push(
       r.brandKey,
@@ -1820,10 +1840,66 @@ export async function upsertPlumDailyStoreSales(
   }
 
   const sql = `
+    WITH incoming (
+      brand_key,
+      store_id,
+      business_date,
+      trans_count,
+      net_sales,
+      gross_sales,
+      tax,
+      scraped_at,
+      no_data,
+      source
+    ) AS (
+      VALUES ${placeholders.join(",\n             ")}
+    )
     INSERT INTO plum_daily_store_sales
       (brand_key, store_id, business_date, trans_count,
        net_sales, gross_sales, tax, scraped_at, no_data, source)
-    VALUES ${placeholders.join(",\n           ")}
+    SELECT
+      incoming.brand_key,
+      incoming.store_id,
+      incoming.business_date,
+      incoming.trans_count,
+      incoming.net_sales,
+      incoming.gross_sales,
+      incoming.tax,
+      incoming.scraped_at,
+      incoming.no_data,
+      incoming.source
+    FROM incoming
+    WHERE (
+      incoming.source = 'toast_pos'
+      AND EXISTS (
+        SELECT 1
+        FROM public.pos_store_source_periods source_period
+        WHERE source_period.brand_key = incoming.brand_key
+          AND source_period.store_id = incoming.store_id
+          AND source_period.source_system = 'toast_pos'
+          AND source_period.enabled = true
+          AND source_period.effective_start_date <= incoming.business_date
+          AND (
+            source_period.effective_end_date IS NULL
+            OR source_period.effective_end_date >= incoming.business_date
+          )
+      )
+    ) OR (
+      incoming.source IN ('plum_pos', 'altametrics')
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.pos_store_source_periods source_period
+        WHERE source_period.brand_key = incoming.brand_key
+          AND source_period.store_id = incoming.store_id
+          AND source_period.source_system = 'toast_pos'
+          AND source_period.enabled = true
+          AND source_period.effective_start_date <= incoming.business_date
+          AND (
+            source_period.effective_end_date IS NULL
+            OR source_period.effective_end_date >= incoming.business_date
+          )
+      )
+    )
     ON CONFLICT (brand_key, store_id, business_date)
     DO UPDATE SET
       trans_count = EXCLUDED.trans_count,
@@ -1834,9 +1910,10 @@ export async function upsertPlumDailyStoreSales(
       no_data     = EXCLUDED.no_data,
       source      = EXCLUDED.source,
       updated_at  = now()
-    -- Plum is the source of truth. Altametrics may fill/update fallback rows,
-    -- but it cannot replace a row that already came from Plum.
-    WHERE EXCLUDED.source = 'plum_pos'
+    -- The source-period filter above protects inserts. This conflict rule also
+    -- keeps an Altametrics fallback from replacing an existing Plum row.
+    WHERE EXCLUDED.source = 'toast_pos'
+       OR EXCLUDED.source = 'plum_pos'
        OR plum_daily_store_sales.source = 'altametrics'
     RETURNING
       store_id,
@@ -1866,7 +1943,7 @@ export type DbPlumDailyLaborUpsertedRow = {
   guest_per_labor_hour: string | null;
   orders_per_labor_hour: string | null;
   no_data: boolean;
-  source: "plum_pos" | "altametrics";
+  source: "plum_pos" | "altametrics" | "toast_pos";
 };
 
 export async function upsertPlumDailyStoreLabor(
@@ -2153,6 +2230,55 @@ export async function getPlumDailySalesForDates(
       p.scraped_at
     FROM plum_daily_store_sales p
     JOIN stores s ON s.id = p.store_id
+    WHERE p.brand_key = $1
+      AND p.business_date >= $2::date
+      AND p.business_date <= $3::date
+      ${storeFilter}
+    ORDER BY p.business_date, s.store_key
+  `;
+
+  const { rows } = await pool.query<DbPlumDailySalesRow>(sql, params);
+  return rows;
+}
+
+/**
+ * Fetch the source-selected daily POS rows used by cross-POS reports.
+ * This table combines Plum and Toast using pos_store_source_periods while
+ * retaining the selected source for lineage.
+ */
+export async function getPosCanonicalDailySalesForDates(
+  brandKey: string,
+  startDate: string,
+  endDate: string,
+  storeIdNums?: number[],
+): Promise<DbPlumDailySalesRow[]> {
+  const params: unknown[] = [brandKey, startDate, endDate];
+  let storeFilter = "";
+
+  if (storeIdNums && storeIdNums.length > 0) {
+    params.push(storeIdNums.map(String));
+    storeFilter = `
+      AND (
+        s.store_key = ANY($4)
+        OR COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') = ANY($4)
+      )
+    `;
+  }
+
+  const sql = `
+    SELECT
+      p.store_id,
+      s.store_key,
+      p.business_date::text AS business_date,
+      p.net_sales::text AS net_sales,
+      p.gross_sales::text AS gross_sales,
+      p.tax::text AS tax,
+      p.trans_count,
+      p.no_data,
+      p.source_system AS source,
+      p.source_scraped_at AS scraped_at
+    FROM public.pos_daily_store_sales_canonical p
+    JOIN public.stores s ON s.id = p.store_id
     WHERE p.brand_key = $1
       AND p.business_date >= $2::date
       AND p.business_date <= $3::date

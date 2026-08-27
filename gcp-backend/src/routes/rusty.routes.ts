@@ -38,7 +38,9 @@ import {
   getPlumIngestionSettings,
   putPlumIngestionSettings,
   getPlumIngestionRuns,
+  getRustyPosSourceRouting,
   resolvePlumIngestionSalesAnomaly,
+  runPlumManualDryIngestion,
   runPlumManualIngestion,
   sendPlumManualReport,
   runPlumDailySalesReport,
@@ -163,6 +165,11 @@ rustyRoutes.get(
   requireAuth,
   getPlumIngestionRuns,
 );
+rustyRoutes.get(
+  "/rusty/plum/source-routing",
+  requireAuth,
+  getRustyPosSourceRouting,
+);
 rustyRoutes.post(
   "/rusty/plum/ingestion-sales-anomalies/:id/resolve",
   requireAuth,
@@ -172,6 +179,11 @@ rustyRoutes.post(
   "/rusty/plum/manual-ingestion",
   requireAuth,
   runPlumManualIngestion,
+);
+rustyRoutes.post(
+  "/rusty/plum/manual-dry-ingestion",
+  requireAuth,
+  runPlumManualDryIngestion,
 );
 
 // Plum session helper proxy
