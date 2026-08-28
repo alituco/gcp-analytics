@@ -31,7 +31,7 @@ import {
 import {
   DUNN_DAILY_SALES_TRAFFIC_EXPORT_COLUMNS,
   buildDunnDailySalesTrafficCsv,
-  listDunnDailySalesTrafficExportStores as listDunnDailySalesTrafficExportStoresFromServing,
+  listDunnDailySalesTrafficExportStores as listDunnDailySalesTrafficExportStoresFromReport,
   type DunnDailySalesTrafficExportColumn,
 } from "../services/dunn/dunnDataExport.service";
 import { getDunnLtoReadiness } from "../services/dunn/dunnLtoReadiness.service";
@@ -347,7 +347,7 @@ export async function listDunnDailySalesTrafficExportStores(
   if (!allowedStoreIds) return;
 
   try {
-    const stores = await listDunnDailySalesTrafficExportStoresFromServing({
+    const stores = await listDunnDailySalesTrafficExportStoresFromReport({
       asOf,
       allowedStoreIds,
     });

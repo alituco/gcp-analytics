@@ -1,4 +1,8 @@
-import { pool } from "../../config/db";
+import {
+  getDunnDailyReportMetricRows,
+  listDunnDailyReportStores,
+  type DunnDailyReportMetricRow,
+} from "../../repositories/dunnDailyReport.repo";
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 
 const DUNN_BRAND_KEY = "dunn_brothers";
@@ -14,13 +18,6 @@ export const DUNN_DAILY_SALES_TRAFFIC_EXPORT_COLUMNS = [
 
 export type DunnDailySalesTrafficExportColumn =
   (typeof DUNN_DAILY_SALES_TRAFFIC_EXPORT_COLUMNS)[number];
-
-type DunnServingRow = {
-  business_date: string;
-  store_key: string;
-  net_sales_cents: string | number | null;
-  check_count: string | number | null;
-};
 
 type ExportRow = {
   businessDate: string;
@@ -44,6 +41,11 @@ export type DunnDailySalesTrafficExportStore = {
   franchiseeName: string;
   comp: boolean;
   hasRecentData: boolean;
+};
+
+type ExportStoreDetails = {
+  franchiseeName: string;
+  storeName: string;
 };
 
 const COLUMN_DEFINITIONS: ColumnDefinition[] = [
@@ -78,25 +80,6 @@ const COLUMN_DEFINITIONS: ColumnDefinition[] = [
     value: (row) => row.dailyTraffic,
   },
 ];
-
-const DUNN_SERVING_ROWS_SQL = `
-SELECT
-  d.business_date::text AS business_date,
-  s.store_key,
-  d.net_sales_cents,
-  d.check_count
-FROM serving.fact_store_day d
-JOIN public.stores s
-  ON s.id = d.store_id
- AND s.brand_key = d.brand_key
-WHERE d.brand_key = $1
-  AND d.business_date BETWEEN $2::date AND $3::date
-  AND s.store_key ~ '^[0-9]+$'
-  AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
-ORDER BY
-  d.business_date,
-  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
-`.trim();
 
 function normalizeStoreIdNum(storeKey: string): number | null {
   const raw = String(storeKey ?? "").trim();
@@ -139,18 +122,54 @@ function shiftYmdDays(ymd: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-async function getDunnServingRows(input: {
-  startDate: string;
-  endDate: string;
-  storeIds: number[];
-}): Promise<DunnServingRow[]> {
-  const { rows } = await pool.query<DunnServingRow>(DUNN_SERVING_ROWS_SQL, [
-    DUNN_BRAND_KEY,
-    input.startDate,
-    input.endDate,
-    input.storeIds,
-  ]);
-  return rows;
+function buildStoreDetailsById(
+  stores: Awaited<ReturnType<typeof listDunnDailyReportStores>>,
+  metadata: Awaited<ReturnType<typeof getBrandStoreMetadata>>,
+): Map<number, ExportStoreDetails> {
+  const franchiseeByStoreId = new Map<number, string>();
+  for (const store of metadata) {
+    const storeIdNum = normalizeStoreIdNum(store.store_key);
+    if (storeIdNum === null) continue;
+    franchiseeByStoreId.set(
+      storeIdNum,
+      String(store.franchisee_name ?? "").trim(),
+    );
+  }
+
+  return new Map(
+    stores.map((store) => [
+      store.storeIdNum,
+      {
+        franchiseeName: franchiseeByStoreId.get(store.storeIdNum) ?? "",
+        storeName: String(store.displayName ?? "").trim(),
+      },
+    ]),
+  );
+}
+
+function buildExportRows(
+  metricRows: DunnDailyReportMetricRow[],
+  storeDetailsById: ReadonlyMap<number, ExportStoreDetails>,
+): ExportRow[] {
+  return [...metricRows]
+    .sort(
+      (a, b) =>
+        a.businessDate.localeCompare(b.businessDate) ||
+        a.storeIdNum - b.storeIdNum,
+    )
+    .map((row) => {
+      const netSales = parseNumber(row.netSales) ?? 0;
+      const traffic = parseNumber(row.transactions) ?? 0;
+      const storeDetails = storeDetailsById.get(row.storeIdNum);
+      return {
+        businessDate: row.businessDate,
+        storeNumber: String(row.storeIdNum),
+        storeName: storeDetails?.storeName ?? "",
+        franchiseeName: storeDetails?.franchiseeName ?? "",
+        dailySales: netSales.toFixed(2),
+        dailyTraffic: String(Math.trunc(Math.max(0, traffic))),
+      };
+    });
 }
 
 export async function listDunnDailySalesTrafficExportStores(input: {
@@ -160,9 +179,10 @@ export async function listDunnDailySalesTrafficExportStores(input: {
   const allowedSet = new Set(input.allowedStoreIds);
   const activeWindowStart = shiftYmdDays(input.asOf, -13);
 
-  const [storeMetadata, recentRows] = await Promise.all([
+  const [reportStores, storeMetadata, recentRows] = await Promise.all([
+    listDunnDailyReportStores(),
     getBrandStoreMetadata(DUNN_BRAND_KEY),
-    getDunnServingRows({
+    getDunnDailyReportMetricRows({
       startDate: activeWindowStart,
       endDate: input.asOf,
       storeIds: input.allowedStoreIds,
@@ -171,21 +191,22 @@ export async function listDunnDailySalesTrafficExportStores(input: {
 
   const storesWithRecentData = new Set<number>();
   for (const row of recentRows) {
-    const storeIdNum = normalizeStoreIdNum(row.store_key);
-    if (storeIdNum !== null) storesWithRecentData.add(storeIdNum);
+    storesWithRecentData.add(row.storeIdNum);
   }
 
-  return storeMetadata
+  const storeDetailsById = buildStoreDetailsById(reportStores, storeMetadata);
+
+  return reportStores
     .map((store) => {
-      const storeIdNum = normalizeStoreIdNum(store.store_key);
-      if (storeIdNum === null || !allowedSet.has(storeIdNum)) return null;
+      if (!allowedSet.has(store.storeIdNum)) return null;
       return {
-        storeIdNum,
-        storeKey: store.store_key,
-        displayName: store.display_name,
-        franchiseeName: String(store.franchisee_name ?? "").trim(),
+        storeIdNum: store.storeIdNum,
+        storeKey: store.storeKey,
+        displayName: store.displayName,
+        franchiseeName:
+          storeDetailsById.get(store.storeIdNum)?.franchiseeName ?? "",
         comp: store.comp !== false,
-        hasRecentData: storesWithRecentData.has(storeIdNum),
+        hasRecentData: storesWithRecentData.has(store.storeIdNum),
       };
     })
     .filter(
@@ -205,43 +226,35 @@ export async function buildDunnDailySalesTrafficCsv(input: {
     selectedColumnSet.has(column.id),
   );
 
-  const [servingRows, storeMetadata] = await Promise.all([
-    getDunnServingRows(input),
+  const [reportStores, storeMetadata] = await Promise.all([
+    listDunnDailyReportStores(),
     getBrandStoreMetadata(DUNN_BRAND_KEY),
   ]);
-
-  const storeMetaByStoreIdNum = new Map<
-    number,
-    { franchiseeName: string; storeName: string }
-  >();
-  for (const store of storeMetadata) {
-    const storeIdNum = normalizeStoreIdNum(store.store_key);
-    if (storeIdNum === null) continue;
-    storeMetaByStoreIdNum.set(storeIdNum, {
-      franchiseeName: String(store.franchisee_name ?? "").trim(),
-      storeName: String(store.display_name ?? "").trim(),
-    });
+  const requestedStoreIds = new Set(input.storeIds);
+  const selectedStores = reportStores.filter((store) =>
+    requestedStoreIds.has(store.storeIdNum),
+  );
+  const selectedStoreIds = new Set(
+    selectedStores.map((store) => store.storeIdNum),
+  );
+  const missingStoreIds = input.storeIds.filter(
+    (storeId) => !selectedStoreIds.has(storeId),
+  );
+  if (missingStoreIds.length > 0) {
+    throw new Error(
+      `unknown or inactive Dunn stores: ${missingStoreIds.join(", ")}`,
+    );
   }
 
-  const rows = servingRows.map((row) => {
-    const storeIdNum = normalizeStoreIdNum(row.store_key);
-    const netSalesCents = parseNumber(row.net_sales_cents) ?? 0;
-    const traffic = parseNumber(row.check_count) ?? 0;
-    return {
-      businessDate: row.business_date,
-      storeNumber: storeIdNum ? String(storeIdNum) : row.store_key,
-      storeName:
-        storeIdNum === null
-          ? ""
-          : (storeMetaByStoreIdNum.get(storeIdNum)?.storeName ?? ""),
-      franchiseeName:
-        storeIdNum === null
-          ? ""
-          : (storeMetaByStoreIdNum.get(storeIdNum)?.franchiseeName ?? ""),
-      dailySales: (netSalesCents / 100).toFixed(2),
-      dailyTraffic: String(Math.trunc(Math.max(0, traffic))),
-    };
+  const metricRows = await getDunnDailyReportMetricRows({
+    startDate: input.startDate,
+    endDate: input.endDate,
+    storeIds: selectedStores.map((store) => store.storeIdNum),
   });
+  const rows = buildExportRows(
+    metricRows,
+    buildStoreDetailsById(selectedStores, storeMetadata),
+  );
 
   return {
     csv: rowsToCsv(rows, selectedColumns),
@@ -250,6 +263,6 @@ export async function buildDunnDailySalesTrafficCsv(input: {
 }
 
 export const dunnDataExportTestUtils = {
-  servingRowsSql: DUNN_SERVING_ROWS_SQL,
+  buildExportRows,
   rowsToCsv,
 };

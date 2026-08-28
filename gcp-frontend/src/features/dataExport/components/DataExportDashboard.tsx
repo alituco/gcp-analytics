@@ -689,7 +689,7 @@ export default function DataExportDashboard() {
                   <div className="text-muted fs-12 mb-1">Dataset</div>
                   <div className="fw-semibold">
                     {activeBrand === "dunn_brothers"
-                      ? "Dunn Canonical Daily Sales"
+                      ? "Dunn Daily Report Sales"
                       : "Rusty Plum Daily Sales"}
                   </div>
                   <div className="text-muted fs-12">
