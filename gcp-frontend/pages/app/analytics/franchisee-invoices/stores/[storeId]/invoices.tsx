@@ -12,7 +12,7 @@ import { Alert, Badge, Card, Spinner, Table } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { getInvoiceAdminStore } from "@/src/features/franchiseeInvoices/api/franchiseeInvoicesApi";
 import type { InvoiceAdminStoreDetail } from "@/src/features/franchiseeInvoices/api/types";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 
 const USD = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -42,7 +42,8 @@ function invoiceStatusVariant(status: string): string {
 }
 
 function StoreInvoiceHistoryPage() {
-  const { checking } = useRequireAuth({
+  const { checking } = useRequireAnalyticsModule("franchisee-invoices", {
+    brandOverride: "rusty_taco",
     requiredBrand: "rusty_taco",
     requiredCapability: "rusty.plum.admin",
   });

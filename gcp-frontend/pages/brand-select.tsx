@@ -19,7 +19,7 @@ const BrandData: Record<string, { name: string; logo: string; color: string }> =
     },
   };
 
-const ENABLED_BRANDS = new Set(["rusty_taco"]);
+const ENABLED_BRANDS = new Set(["rusty_taco", "dunn_brothers"]);
 
 const formatBrandName = (brandKey: string) =>
   brandKey

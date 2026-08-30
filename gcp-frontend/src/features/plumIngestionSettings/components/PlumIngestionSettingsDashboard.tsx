@@ -24,6 +24,7 @@ import type {
   PlumIngestionSettingsPutBody,
 } from "../api/types";
 import { usePlumIngestionSettings } from "../hooks/usePlumIngestionSettings";
+import { usePlumIngestionBrandAccess } from "../hooks/usePlumIngestionBrandAccess";
 
 const US_TIMEZONE_OPTIONS = [
   { value: "America/New_York", label: "America/New_York" },
@@ -115,6 +116,11 @@ function getYesterdayYmd(): string {
 
 export default function PlumIngestionSettingsDashboard() {
   const router = useRouter();
+  const {
+    checking: brandAccessLoading,
+    availableBrands,
+    selectedBrand,
+  } = usePlumIngestionBrandAccess();
   const [brandKey, setBrandKey] = useState<PlumIngestionBrandKey>("rusty_taco");
   const {
     settings,
@@ -136,7 +142,10 @@ export default function PlumIngestionSettingsDashboard() {
     runManualIngestion,
     runManualDryIngestion,
     resolveSalesAnomaly,
-  } = usePlumIngestionSettings(brandKey);
+  } = usePlumIngestionSettings(
+    brandKey,
+    !brandAccessLoading && availableBrands.includes(brandKey),
+  );
 
   const isRusty = brandKey === "rusty_taco";
   const brandLabel = isRusty ? "Rusty Taco" : "Dunn Brothers";
@@ -175,14 +184,27 @@ export default function PlumIngestionSettingsDashboard() {
   }, [settings]);
 
   useEffect(() => {
-    if (!router.isReady) return;
+    if (!router.isReady || brandAccessLoading) return;
     const requestedBrand = Array.isArray(router.query.brand)
       ? router.query.brand[0]
       : router.query.brand;
+    const normalizedRequested =
+      requestedBrand === "dunn_brothers" ? "dunn_brothers" : "rusty_taco";
+    const fallbackBrand =
+      availableBrands.find((brand) => brand === selectedBrand) ??
+      availableBrands[0];
     setBrandKey(
-      requestedBrand === "dunn_brothers" ? "dunn_brothers" : "rusty_taco",
+      availableBrands.includes(normalizedRequested)
+        ? normalizedRequested
+        : (fallbackBrand ?? "rusty_taco"),
     );
-  }, [router.isReady, router.query.brand]);
+  }, [
+    availableBrands,
+    brandAccessLoading,
+    router.isReady,
+    router.query.brand,
+    selectedBrand,
+  ]);
 
   const isTimezoneValid = useMemo(
     () =>
@@ -356,6 +378,7 @@ export default function PlumIngestionSettingsDashboard() {
   }
 
   function selectBrand(nextBrandKey: PlumIngestionBrandKey) {
+    if (!availableBrands.includes(nextBrandKey)) return;
     if (nextBrandKey === brandKey) return;
     setBrandKey(nextBrandKey);
     setSettingsMessage(null);
@@ -369,6 +392,14 @@ export default function PlumIngestionSettingsDashboard() {
       },
       undefined,
       { shallow: true },
+    );
+  }
+
+  if (brandAccessLoading || availableBrands.length === 0) {
+    return (
+      <div className="d-flex justify-content-center py-5">
+        <Spinner animation="border" variant="primary" />
+      </div>
     );
   }
 
@@ -388,18 +419,22 @@ export default function PlumIngestionSettingsDashboard() {
           </div>
         </div>
         <ButtonGroup aria-label="POS ingestion brand">
-          <Button
-            variant={isRusty ? "primary" : "outline-primary"}
-            onClick={() => selectBrand("rusty_taco")}
-          >
-            Rusty Taco
-          </Button>
-          <Button
-            variant={!isRusty ? "primary" : "outline-primary"}
-            onClick={() => selectBrand("dunn_brothers")}
-          >
-            Dunn Brothers
-          </Button>
+          {availableBrands.includes("rusty_taco") ? (
+            <Button
+              variant={isRusty ? "primary" : "outline-primary"}
+              onClick={() => selectBrand("rusty_taco")}
+            >
+              Rusty Taco
+            </Button>
+          ) : null}
+          {availableBrands.includes("dunn_brothers") ? (
+            <Button
+              variant={!isRusty ? "primary" : "outline-primary"}
+              onClick={() => selectBrand("dunn_brothers")}
+            >
+              Dunn Brothers
+            </Button>
+          ) : null}
         </ButtonGroup>
       </div>
 

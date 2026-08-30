@@ -48,6 +48,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessibleBrands, setAccessibleBrands] = useState<string[]>([]);
   const [capabilities, setCapabilities] = useState<string[]>([]);
+  const [selectedBrand, setSelectedBrandState] = useState<string | null>(null);
 
   useEffect(() => {
     // Bypass auth for frontend development
@@ -64,13 +65,24 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           "dunn.lto.export",
           "dunn.lto.manage",
           "dunn.plum.admin",
+          "features.preview",
           "rusty.plum.admin",
           "store_profiles.edit",
         ],
       };
+      const storedBrand = localStorage.getItem("selectedBrand");
+      const nextSelectedBrand = bypassUser.accessibleBrands.includes(
+        storedBrand ?? "",
+      )
+        ? storedBrand
+        : bypassUser.accessibleBrands[0];
+      if (nextSelectedBrand) {
+        localStorage.setItem("selectedBrand", nextSelectedBrand);
+      }
       setUser(bypassUser);
       setAccessibleBrands(bypassUser.accessibleBrands);
       setCapabilities(bypassUser.capabilities);
+      setSelectedBrandState(nextSelectedBrand);
       setChecking(false);
       return;
     }
@@ -140,12 +152,16 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           return;
         }
 
-        if (redirectIfNoBrand && nextAccessibleBrands.length > 0) {
-          const selectedBrand = localStorage.getItem("selectedBrand");
-          if (!selectedBrand || !nextAccessibleBrands.includes(selectedBrand)) {
-            localStorage.setItem("selectedBrand", nextAccessibleBrands[0]);
-          }
+        const storedBrand = localStorage.getItem("selectedBrand");
+        const nextSelectedBrand = nextAccessibleBrands.includes(
+          storedBrand ?? "",
+        )
+          ? storedBrand
+          : (nextAccessibleBrands[0] ?? null);
+        if (redirectIfNoBrand && nextSelectedBrand) {
+          localStorage.setItem("selectedBrand", nextSelectedBrand);
         }
+        setSelectedBrandState(nextSelectedBrand);
       } catch {
         keepCheckingForRedirect = true;
         router.replace("/");
@@ -170,6 +186,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
     user,
     accessibleBrands,
     capabilities,
+    selectedBrand,
     hasBrandAccess: (brandKey: string) => accessibleBrands.includes(brandKey),
     hasCapability: (capability: string) => capabilities.includes(capability),
   };

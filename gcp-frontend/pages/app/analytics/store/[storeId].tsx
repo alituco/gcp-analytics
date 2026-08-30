@@ -1,6 +1,6 @@
 import { useRouter } from "next/router";
 import { useState, useEffect } from "react";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 import { fetchStoreWeeklyHistory } from "@/src/features/weeklySales/api/weeklySalesApi";
 import StoreDashboard from "@/src/features/weeklySales/components/StoreDashboard";
 import type { Store } from "@/src/features/weeklySales/types";
@@ -16,12 +16,14 @@ import {
 } from "@/src/lib/api/analyticsBrands";
 
 const StoreDashboardPage = () => {
-  const { checking } = useRequireAuth();
   const router = useRouter();
   const { storeId } = router.query;
   const brandKey: AnalyticsBrand = isAnalyticsBrand(router.query.brand)
     ? router.query.brand
     : "rusty_taco";
+  const { checking } = useRequireAnalyticsModule("weekly-sales", {
+    brandOverride: brandKey,
+  });
 
   const [store, setStore] = useState<Store | null>(null);
   const [loading, setLoading] = useState(false);

@@ -6,6 +6,7 @@ import { ThemeChanger, removeFromCart } from "@/shared/redux/action";
 import store from "@/shared/redux/store";
 import { connect, useDispatch, useSelector } from "react-redux";
 import { MENUITEMS } from "../sidebar/nav";
+import { filterMenuItemsForAccess } from "../sidebar/navAccess";
 import SimpleBar from "simplebar-react";
 import SpkBadge from "@/shared/@spk-reusable-components/reusable-uielements/spk-badge";
 import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
@@ -14,6 +15,10 @@ import SpkListgroup from "@/shared/@spk-reusable-components/reusable-uielements/
 import { useRouter } from "next/router";
 import { clearSelectedBrand } from "@/src/lib/auth/brandSelection";
 import { withBase } from "@/src/lib/api/client";
+import {
+  EMPTY_MODULE_ACCESS_CONTEXT,
+  LOCAL_PREVIEW_ACCESS_CONTEXT,
+} from "@/src/lib/auth/moduleAccess";
 import * as switcherdata from "../../data/switcherdata/switcherdata";
 
 const EMPTY_ARRAY: any[] = [];
@@ -24,17 +29,36 @@ type AuthMeHeaderResponse = {
     role?: string;
     display_name?: string | null;
     organization?: string | null;
+    accessibleBrands?: unknown;
+    capabilities?: unknown;
   };
 };
+
+const BYPASS_AUTH =
+  process.env.NEXT_PUBLIC_BYPASS_AUTH === "true" &&
+  process.env.NODE_ENV !== "production";
 
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
   const router = useRouter();
   const [organizationName, setOrganizationName] = useState<string | null>(null);
   const [userDisplayName, setUserDisplayName] = useState<string>("User");
   const [userRole, setUserRole] = useState<string>("member");
+  const [searchMenuItems, setSearchMenuItems] = useState(() =>
+    filterMenuItemsForAccess(
+      MENUITEMS,
+      BYPASS_AUTH ? LOCAL_PREVIEW_ACCESS_CONTEXT : EMPTY_MODULE_ACCESS_CONTEXT,
+    ),
+  );
 
   // Load user organization on mount
   useEffect(() => {
+    if (BYPASS_AUTH) {
+      setUserDisplayName("Local Admin");
+      setUserRole("admin");
+      setOrganizationName("Local Development");
+      return;
+    }
+
     let cancelled = false;
     (async () => {
       try {
@@ -47,6 +71,12 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
         const rawEmail = data?.user?.email;
         const rawRole = data?.user?.role;
         const rawOrg = data?.user?.organization;
+        const accessibleBrands = Array.isArray(data?.user?.accessibleBrands)
+          ? data.user.accessibleBrands.map((value) => String(value))
+          : [];
+        const capabilities = Array.isArray(data?.user?.capabilities)
+          ? data.user.capabilities.map((value) => String(value))
+          : [];
 
         const normalizedDisplayName =
           typeof rawDisplayName === "string" && rawDisplayName.trim().length > 0
@@ -66,12 +96,22 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
           setUserDisplayName(normalizedDisplayName);
           setUserRole(normalizedRole);
           setOrganizationName(normalizedOrg);
+          setSearchMenuItems(
+            filterMenuItemsForAccess(MENUITEMS, {
+              accessibleBrands,
+              capabilities,
+              selectedBrand: localStorage.getItem("selectedBrand"),
+            }),
+          );
         }
       } catch (_err) {
         if (!cancelled) {
           setUserDisplayName("User");
           setUserRole("member");
           setOrganizationName(null);
+          setSearchMenuItems(
+            filterMenuItemsForAccess(MENUITEMS, EMPTY_MODULE_ACCESS_CONTEXT),
+          );
         }
       }
     })();
@@ -399,7 +439,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
 
     const i: any = [];
     const allElement2: any = [];
-    MENUITEMS.forEach((mainLevel: any) => {
+    searchMenuItems.forEach((mainLevel: any) => {
       if (mainLevel.children) {
         setShowa(true);
         mainLevel.children.forEach((subLevel: any) => {

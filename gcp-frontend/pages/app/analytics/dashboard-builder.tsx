@@ -1,6 +1,7 @@
 import React from "react";
 import Seo from "@/shared/layouts-components/seo/seo";
 import dynamic from "next/dynamic";
+import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
 const DashboardBuilderPage = dynamic(
   () =>
@@ -8,7 +9,7 @@ const DashboardBuilderPage = dynamic(
   { ssr: false },
 );
 
-export default function DashboardBuilder() {
+function DashboardBuilder() {
   return (
     <>
       <Seo title="Dashboard Builder" />
@@ -16,3 +17,9 @@ export default function DashboardBuilder() {
     </>
   );
 }
+
+export default createAuthenticatedPage(DashboardBuilder, {
+  moduleId: "dashboard-builder",
+  moduleBrand: "rusty_taco",
+  displayName: "DashboardBuilderPage",
+});

@@ -6,6 +6,7 @@ import {
   ANALYTICS_REGISTRY,
   type AnalyticsEntry,
 } from "@/src/config/analyticsRegistry";
+import { getAnalyticsModuleAccess } from "@/src/lib/auth/moduleAccess";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
 const IN_PROGRESS_IDS = [
@@ -28,9 +29,6 @@ type MenuCard = {
   href: string;
   icon: string;
   tone: "green" | "blue" | "orange" | "purple" | "pink" | "cyan" | "slate";
-  requiredBrand?: string;
-  requiredCapability?: string;
-  requiredAnyCapabilities?: string[];
   pathLabel?: string;
   statusLabel?: string;
 };
@@ -78,40 +76,9 @@ const inProgressStatusById: Record<string, string> = {
   momos: "Drafting",
 };
 
-type AccessControlled = Pick<
-  AnalyticsEntry,
-  "requiredBrand" | "requiredCapability" | "requiredAnyCapabilities"
->;
-
-function hasAccess(
-  entry: AccessControlled,
-  accessibleBrands: string[],
-  capabilities: string[],
-) {
-  if (entry.requiredBrand && !accessibleBrands.includes(entry.requiredBrand)) {
-    return false;
-  }
-  if (
-    entry.requiredCapability &&
-    !capabilities.includes(entry.requiredCapability)
-  ) {
-    return false;
-  }
-  if (
-    entry.requiredAnyCapabilities &&
-    entry.requiredAnyCapabilities.length > 0 &&
-    !entry.requiredAnyCapabilities.some((capability) =>
-      capabilities.includes(capability),
-    )
-  ) {
-    return false;
-  }
-  return true;
-}
-
 function toMenuCard(
   entry: AnalyticsEntry,
-  options: { pathLabel?: string; statusLabel?: string } = {},
+  options: { href?: string; pathLabel?: string; statusLabel?: string } = {},
 ): MenuCard {
   const meta = cardMetaById[entry.id] ?? {
     icon: "ri-layout-grid-line",
@@ -122,7 +89,7 @@ function toMenuCard(
     id: entry.id,
     title: entry.title,
     description: entry.description ?? "Open analytics dashboard.",
-    href: entry.href,
+    href: options.href ?? entry.href,
     icon: meta.icon,
     tone: meta.tone,
     pathLabel: options.pathLabel,
@@ -170,7 +137,10 @@ function ToolCard({ card }: { card: MenuCard }) {
 
 function ProgressCard({ card }: { card: MenuCard }) {
   return (
-    <article className="analytics-home-card analytics-home-card--progress">
+    <Link
+      href={card.href}
+      className="analytics-home-card analytics-home-card--progress"
+    >
       <div className="analytics-home-card__topline">
         <span
           className={`analytics-home-card__icon analytics-home-card__icon--${card.tone}`}
@@ -191,7 +161,7 @@ function ProgressCard({ card }: { card: MenuCard }) {
       {card.pathLabel ? (
         <code className="analytics-home-card__path">{card.pathLabel}</code>
       ) : null}
-    </article>
+    </Link>
   );
 }
 
@@ -217,10 +187,19 @@ function LoadingSkeleton() {
 }
 
 const AnalyticsHome = () => {
-  const { checking, accessibleBrands, capabilities } = useRequireAuth();
+  const { checking, accessibleBrands, capabilities, selectedBrand } =
+    useRequireAuth();
+  const accessContext = {
+    accessibleBrands,
+    capabilities,
+    selectedBrand,
+  };
+  const analyticsRegistry: readonly AnalyticsEntry[] = ANALYTICS_REGISTRY;
 
-  const visibleAnalyticsEntries = ANALYTICS_REGISTRY.filter((entry) =>
-    hasAccess(entry, accessibleBrands, capabilities),
+  const visibleAnalyticsEntries = analyticsRegistry.filter(
+    (entry) =>
+      entry.showOnHome !== false &&
+      getAnalyticsModuleAccess(entry, accessContext).allowed,
   );
   const visibleAnalyticsCards = visibleAnalyticsEntries
     .filter(
@@ -228,16 +207,25 @@ const AnalyticsHome = () => {
         (entry.category ?? "analytics") === "analytics" &&
         !IN_PROGRESS_IDS.includes(entry.id),
     )
-    .map((entry) => toMenuCard(entry));
+    .map((entry) =>
+      toMenuCard(entry, {
+        href: getAnalyticsModuleAccess(entry, accessContext).href,
+      }),
+    );
   const visiblePlumCards = visibleAnalyticsEntries
     .filter((entry) => entry.category === "plum_admin")
-    .map((entry) => toMenuCard(entry));
+    .map((entry) =>
+      toMenuCard(entry, {
+        href: getAnalyticsModuleAccess(entry, accessContext).href,
+      }),
+    );
   const visibleProgressCards = IN_PROGRESS_IDS.map((id) =>
     visibleAnalyticsEntries.find((entry) => entry.id === id),
   )
     .filter((entry): entry is AnalyticsEntry => Boolean(entry))
     .map((entry) =>
       toMenuCard(entry, {
+        href: getAnalyticsModuleAccess(entry, accessContext).href,
         pathLabel: entry.href,
         statusLabel: inProgressStatusById[entry.id],
       }),
@@ -278,8 +266,8 @@ const AnalyticsHome = () => {
         {!checking && visiblePlumCards.length > 0 ? (
           <section className="analytics-home__section">
             <SectionHeader
-              title="Plum Admin Tools"
-              subtitle="Rusty Plum reporting and ingestion controls."
+              title="POS Admin Tools"
+              subtitle="Brand reporting and POS ingestion controls."
               count={visiblePlumCards.length}
             />
             <div className="analytics-home__grid analytics-home__grid--compact">

@@ -2,9 +2,9 @@ import { PlumIngestionSettingsDashboard } from "@/src/features/plumIngestionSett
 import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
 
 export default createAuthenticatedPage(PlumIngestionSettingsDashboard, {
+  moduleId: "plum-ingestion-settings",
   auth: {
-    requiredCapability: "rusty.plum.admin",
-    requiredBrand: "rusty_taco",
+    requiredAnyCapabilities: ["rusty.plum.admin", "dunn.plum.admin"],
     unauthorizedRedirect: "/app/analytics",
   },
   displayName: "PlumIngestionSettingsPage",

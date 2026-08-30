@@ -12,7 +12,7 @@ import {
 } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
 import Link from "next/link";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 import { withBase } from "@/src/lib/api/client";
 
 type Period = "WTD" | "MTD" | "QTD" | "YTD" | "4W" | "13W";
@@ -84,7 +84,9 @@ function YoyChip({ value }: { value: number }) {
 type SortKey = "rank" | "netSales" | "transCount" | "avgCheck" | "yoyPct";
 
 const LeaderboardPage = () => {
-  const { checking } = useRequireAuth();
+  const { checking } = useRequireAnalyticsModule("leaderboard", {
+    brandOverride: "rusty_taco",
+  });
   const [period, setPeriod] = useState<Period>("MTD");
   const [data, setData] = useState<RankingsResponse | null>(null);
   const [loading, setLoading] = useState(true);

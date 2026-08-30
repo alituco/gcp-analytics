@@ -3,7 +3,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/router";
 import { Card, Col, Row, Form, Badge, Spinner } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 import {
   fetchDunnWeeklyStores,
   type DunnWeeklyStore,
@@ -35,7 +35,9 @@ function ChangeChip({ value }: { value: number }) {
 }
 
 const StoreAnalysisPage = () => {
-  const { checking } = useRequireAuth();
+  const { checking } = useRequireAnalyticsModule("store-analysis", {
+    brandOverride: "dunn_brothers",
+  });
   const router = useRouter();
 
   const [stores, setStores] = useState<DunnWeeklyStore[]>([]);

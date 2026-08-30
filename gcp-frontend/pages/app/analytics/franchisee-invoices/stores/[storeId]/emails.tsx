@@ -29,12 +29,13 @@ import type {
   InvoiceAdminStoreDetail,
   InvoiceRecipientType,
 } from "@/src/features/franchiseeInvoices/api/types";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function StoreInvoiceEmailsPage() {
-  const { checking } = useRequireAuth({
+  const { checking } = useRequireAnalyticsModule("franchisee-invoices", {
+    brandOverride: "rusty_taco",
     requiredBrand: "rusty_taco",
     requiredCapability: "rusty.plum.admin",
   });

@@ -21,7 +21,7 @@ import {
 import Seo from "@/shared/layouts-components/seo/seo";
 import { getInvoiceDetail } from "@/src/features/franchiseeInvoices/api/franchiseeInvoicesApi";
 import type { FranchiseeInvoiceDetail } from "@/src/features/franchiseeInvoices/api/types";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 
 const USD = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -57,7 +57,8 @@ function statusVariant(status: string): string {
 }
 
 function InvoiceDetailPage() {
-  const { checking } = useRequireAuth({
+  const { checking } = useRequireAnalyticsModule("franchisee-invoices", {
+    brandOverride: "rusty_taco",
     requiredBrand: "rusty_taco",
     requiredCapability: "rusty.plum.admin",
   });
