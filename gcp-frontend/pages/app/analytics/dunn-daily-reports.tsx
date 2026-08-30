@@ -6,6 +6,8 @@ const DunnDailyReportsEntry = () => (
 );
 
 export default createAuthenticatedPage(DunnDailyReportsEntry, {
+  moduleId: "daily-reports",
+  moduleBrand: "dunn_brothers",
   auth: {
     requiredCapability: "dunn.plum.admin",
     requiredBrand: "dunn_brothers",

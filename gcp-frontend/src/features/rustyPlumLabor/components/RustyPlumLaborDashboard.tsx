@@ -730,7 +730,7 @@ export default function RustyPlumLaborDashboard() {
 
   return (
     <Fragment>
-      <Seo title="Rusty Store Labor" />
+      <Seo title="Plum Labor Report" />
 
       <Row className="mb-3 pt-3">
         <Col xl={12}>

@@ -1,5 +1,5 @@
 import PlaceholderDashboard from "@/src/components/PlaceholderDashboard";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 import type { PlannedSection } from "@/src/components/PlaceholderDashboard";
 
 const sections: PlannedSection[] = [
@@ -48,7 +48,9 @@ const sections: PlannedSection[] = [
 ];
 
 const IntelligencePage = () => {
-  const { checking } = useRequireAuth();
+  const { checking } = useRequireAnalyticsModule("intelligence", {
+    brandOverride: "rusty_taco",
+  });
   if (checking) return null;
 
   return (

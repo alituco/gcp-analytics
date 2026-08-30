@@ -6,6 +6,8 @@ const RustyDailyReportsEntry = () => (
 );
 
 export default createAuthenticatedPage(RustyDailyReportsEntry, {
+  moduleId: "daily-reports",
+  moduleBrand: "rusty_taco",
   auth: {
     requiredCapability: "rusty.plum.admin",
     requiredBrand: "rusty_taco",

@@ -12,6 +12,7 @@ export type AuthCapability =
   | "dunn.lto.export"
   | "dunn.lto.manage"
   | "dunn.plum.admin"
+  | "features.preview"
   | "rusty.plum.admin"
   | "store_profiles.edit";
 
@@ -103,6 +104,10 @@ function uniqueSortedInts(values: number[]): number[] {
 }
 
 const ADMIN_ROLES = parseEnvLowerSet(process.env.AUTH_ADMIN_ROLES, ["admin"]);
+const FEATURE_PREVIEW_EMAILS = parseEnvLowerSet(
+  process.env.AUTH_FEATURE_PREVIEW_EMAILS,
+  [],
+);
 
 export async function buildRequestAuthContext(
   userId: number,
@@ -176,6 +181,9 @@ export async function buildRequestAuthContext(
   }
   if (ADMIN_ROLES.has(role) && accessibleBrands.includes(DUNN_BRAND_KEY)) {
     capabilitySet.add("dunn.lto.manage");
+  }
+  if (FEATURE_PREVIEW_EMAILS.has(user.email.trim().toLowerCase())) {
+    capabilitySet.add("features.preview");
   }
 
   const brandSet = new Set(accessibleBrands);

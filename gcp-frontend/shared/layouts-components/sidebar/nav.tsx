@@ -63,6 +63,7 @@ export const MENUITEMS: any = [
     active: false,
     children: [
       {
+        moduleId: "daily-sales",
         path: "/app/analytics/daily-sales",
         type: "link",
         active: false,
@@ -70,6 +71,7 @@ export const MENUITEMS: any = [
         title: "Daily Sales",
       },
       {
+        moduleId: "weekly-sales",
         path: "/app/analytics/weekly-sales",
         type: "link",
         active: false,
@@ -77,6 +79,7 @@ export const MENUITEMS: any = [
         title: "Weekly Sales",
       },
       {
+        moduleId: "export-data",
         path: "/app/analytics/export-data",
         type: "link",
         active: false,
@@ -97,6 +100,7 @@ export const MENUITEMS: any = [
     requiredCapability: "data_validation.admin",
   },
   {
+    moduleId: "data-validation",
     path: "/admin/data-validation",
     type: "link",
     active: false,
