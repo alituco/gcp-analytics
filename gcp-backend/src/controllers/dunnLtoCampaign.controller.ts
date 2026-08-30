@@ -426,6 +426,12 @@ async function runCampaignPreflight(detail: DunnLtoCampaignDetail) {
 export async function listDunnLtoExportCampaigns(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
+  if (!authz.hasBrandAccess(DUNN_BRAND_KEY)) {
+    return res.status(403).json({
+      error: "forbidden",
+      detail: "Dunn Brothers brand access is required",
+    });
+  }
   const access = requireCapability(authz, "dunn.lto.export");
   if (!access.ok) {
     return res.status(access.status).json({

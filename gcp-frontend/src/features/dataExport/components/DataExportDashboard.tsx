@@ -6,10 +6,12 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useRouter } from "next/router";
 import {
   Alert,
   Badge,
   Button,
+  ButtonGroup,
   Card,
   Col,
   Form,
@@ -21,6 +23,10 @@ import {
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
+import {
+  getSelectedBrand,
+  setSelectedBrand,
+} from "@/src/lib/auth/brandSelection";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
 import {
@@ -31,12 +37,14 @@ import {
   fetchDunnLtoReadiness,
   type DailySalesTrafficColumn,
   type DailySalesTrafficExportStore,
+  type DataExportBrand,
   type DunnLtoCampaign,
   type DunnLtoExportCampaign,
   type DunnLtoReadinessResponse,
 } from "../api/dataExportApi";
 
 type ExportType = "daily_sales_traffic";
+type ExportBrand = DataExportBrand;
 
 const COLUMN_OPTIONS: Array<{
   id: DailySalesTrafficColumn;
@@ -100,13 +108,28 @@ function formatDisplayDate(ymd: string): string {
   }).format(new Date(`${ymd}T00:00:00.000Z`));
 }
 
+function queryBrand(value: string | string[] | undefined): ExportBrand | null {
+  const normalized = Array.isArray(value) ? value[0] : value;
+  return normalized === "rusty_taco" || normalized === "dunn_brothers"
+    ? normalized
+    : null;
+}
+
 export default function DataExportDashboard() {
+  const router = useRouter();
   const defaultRange = useMemo(() => getDefaultDateRange(), []);
-  const { checking, capabilities, hasBrandAccess } = useRequireAuth({
+  const { checking, hasBrandAccess } = useRequireAuth({
     redirectIfNoBrand: false,
   });
   const canExportRusty = hasBrandAccess("rusty_taco");
-  const canExportDunnLto = capabilities.includes("dunn.lto.export");
+  const canExportDunn = hasBrandAccess("dunn_brothers");
+  const availableBrands = useMemo<ExportBrand[]>(() => {
+    const brands: ExportBrand[] = [];
+    if (canExportRusty) brands.push("rusty_taco");
+    if (canExportDunn) brands.push("dunn_brothers");
+    return brands;
+  }, [canExportDunn, canExportRusty]);
+  const [activeBrand, setActiveBrand] = useState<ExportBrand>("rusty_taco");
   const storesInitializedRef = useRef(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedExportType, setSelectedExportType] =
@@ -147,13 +170,40 @@ export default function DataExportDashboard() {
   );
 
   useEffect(() => {
+    if (checking || !router.isReady || availableBrands.length === 0) return;
+
+    const requestedBrand = queryBrand(router.query.brand);
+    const storedBrand = queryBrand(getSelectedBrand() ?? undefined);
+    const nextBrand =
+      (requestedBrand && availableBrands.includes(requestedBrand)
+        ? requestedBrand
+        : null) ??
+      (storedBrand && availableBrands.includes(storedBrand)
+        ? storedBrand
+        : availableBrands[0]);
+
+    setActiveBrand(nextBrand);
+    setSelectedBrand(nextBrand);
+  }, [availableBrands, checking, router.isReady, router.query.brand]);
+
+  useEffect(() => {
+    storesInitializedRef.current = false;
+    setStores([]);
+    setSelectedStoreIds([]);
+    setStoreSearch("");
+  }, [activeBrand]);
+
+  useEffect(() => {
     if (!selectedExportType || !endDate) return;
     let cancelled = false;
     (async () => {
       try {
         setStoresLoading(true);
         setError(null);
-        const payload = await fetchDailySalesTrafficExportStores(endDate);
+        const payload = await fetchDailySalesTrafficExportStores(
+          activeBrand,
+          endDate,
+        );
         if (cancelled) return;
 
         const parsed = payload.stores.sort(
@@ -181,10 +231,10 @@ export default function DataExportDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [endDate, selectedExportType]);
+  }, [activeBrand, endDate, selectedExportType]);
 
   useEffect(() => {
-    if (!canExportDunnLto) return;
+    if (!canExportDunn || activeBrand !== "dunn_brothers") return;
     let cancelled = false;
     setDunnCampaignsLoading(true);
     setDunnCampaignsError(null);
@@ -204,7 +254,7 @@ export default function DataExportDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [canExportDunnLto]);
+  }, [activeBrand, canExportDunn]);
 
   useEffect(() => {
     if (!dunnModalOpen) return;
@@ -381,6 +431,7 @@ export default function DataExportDashboard() {
     try {
       setExportLoading(true);
       await downloadDailySalesTrafficCsv({
+        brand: activeBrand,
         startDate,
         endDate,
         storeIds: effectiveSelectedStoreIds,
@@ -392,7 +443,13 @@ export default function DataExportDashboard() {
     } finally {
       setExportLoading(false);
     }
-  }, [effectiveSelectedStoreIds, endDate, selectedColumns, startDate]);
+  }, [
+    activeBrand,
+    effectiveSelectedStoreIds,
+    endDate,
+    selectedColumns,
+    startDate,
+  ]);
 
   const openNewExport = useCallback(() => {
     setError(null);
@@ -408,6 +465,11 @@ export default function DataExportDashboard() {
   const selectedExportTypeMeta = EXPORT_TYPES.find(
     (exportType) => exportType.id === selectedExportType,
   );
+  const activeBrandLabel =
+    activeBrand === "dunn_brothers" ? "Dunn Brothers" : "Rusty Taco";
+  const canExportActiveBrand =
+    (activeBrand === "rusty_taco" && canExportRusty) ||
+    (activeBrand === "dunn_brothers" && canExportDunn);
 
   const activeStoreCount = stores.filter((store) => store.hasRecentData).length;
   const compStoreCount = stores.filter((store) => store.comp).length;
@@ -531,6 +593,25 @@ export default function DataExportDashboard() {
     setDunnModalOpen(true);
   }, []);
 
+  const selectBrand = useCallback(
+    (nextBrand: ExportBrand) => {
+      if (!availableBrands.includes(nextBrand)) return;
+      setActiveBrand(nextBrand);
+      setSelectedBrand(nextBrand);
+      setModalOpen(false);
+      setDunnModalOpen(false);
+      void router.replace(
+        {
+          pathname: "/app/analytics/export-data",
+          query: { brand: nextBrand },
+        },
+        undefined,
+        { shallow: true, scroll: false },
+      );
+    },
+    [availableBrands, router],
+  );
+
   return (
     <Fragment>
       <Seo title="Export Data" />
@@ -542,26 +623,58 @@ export default function DataExportDashboard() {
             Download operational datasets as CSV files.
           </div>
         </div>
+        {!checking && availableBrands.length > 0 ? (
+          <ButtonGroup aria-label="Export brand">
+            {canExportRusty ? (
+              <Button
+                variant={
+                  activeBrand === "rusty_taco" ? "primary" : "outline-secondary"
+                }
+                onClick={() => selectBrand("rusty_taco")}
+                aria-pressed={activeBrand === "rusty_taco"}
+              >
+                Rusty Taco
+              </Button>
+            ) : null}
+            {canExportDunn ? (
+              <Button
+                variant={
+                  activeBrand === "dunn_brothers"
+                    ? "primary"
+                    : "outline-secondary"
+                }
+                onClick={() => selectBrand("dunn_brothers")}
+                aria-pressed={activeBrand === "dunn_brothers"}
+              >
+                Dunn Brothers
+              </Button>
+            ) : null}
+          </ButtonGroup>
+        ) : null}
       </div>
 
-      {!checking && !canExportRusty && !canExportDunnLto ? (
+      {!checking && availableBrands.length === 0 ? (
         <Alert variant="info">
-          No data exports are enabled for your current brand access and
-          capabilities.
+          No data exports are enabled for your current brand access.
         </Alert>
       ) : null}
 
-      {canExportRusty ? (
+      {canExportActiveBrand ? (
         <Card className="custom-card">
           <Card.Body>
             <div className="d-flex align-items-start justify-content-between gap-3 flex-wrap mb-4">
               <div>
-                <h2 className="fs-18 fw-semibold mb-1">
-                  Daily Sales & Traffic Report
-                </h2>
+                <div className="d-flex align-items-center gap-2 mb-1">
+                  <h2 className="fs-18 fw-semibold mb-0">
+                    Daily Sales & Traffic Report
+                  </h2>
+                  <Badge bg="primary-transparent" text="primary">
+                    {activeBrandLabel}
+                  </Badge>
+                </div>
                 <div className="text-muted fs-13">
-                  Export store-level sales and traffic data for franchisee
-                  reporting, reconciliation, and offline analysis.
+                  Export {activeBrandLabel} store-level sales and traffic data
+                  for reporting, reconciliation, and offline analysis.
                 </div>
               </div>
               <Button variant="primary" onClick={openNewExport}>
@@ -574,7 +687,11 @@ export default function DataExportDashboard() {
               <Col xl={6}>
                 <div className="border-start border-3 border-primary ps-3 h-100">
                   <div className="text-muted fs-12 mb-1">Dataset</div>
-                  <div className="fw-semibold">Rusty Plum Daily Sales</div>
+                  <div className="fw-semibold">
+                    {activeBrand === "dunn_brothers"
+                      ? "Dunn Daily Report Sales"
+                      : "Rusty Plum Daily Sales"}
+                  </div>
                   <div className="text-muted fs-12">
                     Business date, store, franchisee, daily sales, and daily
                     traffic.
@@ -613,7 +730,7 @@ export default function DataExportDashboard() {
         </Card>
       ) : null}
 
-      {canExportDunnLto ? (
+      {activeBrand === "dunn_brothers" && canExportDunn ? (
         <Card className="custom-card">
           <Card.Body>
             <div className="d-flex align-items-center gap-2 mb-3">
@@ -698,7 +815,9 @@ export default function DataExportDashboard() {
       >
         <Modal.Header closeButton={!exportLoading}>
           <Modal.Title>
-            {selectedExportType ? "Configure Export" : "Choose Export Type"}
+            {selectedExportType
+              ? `Configure ${activeBrandLabel} Export`
+              : "Choose Export Type"}
           </Modal.Title>
         </Modal.Header>
 
@@ -851,7 +970,7 @@ export default function DataExportDashboard() {
                       </div>
                     ) : stores.length === 0 ? (
                       <div className="text-muted fs-13">
-                        No Rusty stores available.
+                        No {activeBrandLabel} stores available.
                       </div>
                     ) : filteredStores.length === 0 ? (
                       <div className="text-muted fs-13">

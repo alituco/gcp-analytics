@@ -119,7 +119,7 @@ export const ANALYTICS_REGISTRY = [
   {
     id: "export-data",
     title: "Export Data",
-    description: "Brand-specific CSV exports for daily sales and traffic",
+    description: "Brand-specific CSV exports for operational reporting",
     href: "/app/analytics/export-data",
     status: "ready",
     category: "analytics",
