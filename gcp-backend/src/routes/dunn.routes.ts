@@ -18,6 +18,8 @@ import {
   getWeeklySummary,
   exportDunnLtoDailyFrequencyCsv,
   getDunnLtoExportReadiness,
+  exportDunnDailySalesTrafficCsv,
+  listDunnDailySalesTrafficExportStores,
 } from "../controllers/dunn.controller";
 import { requireAuth } from "../middleware/requireAuth";
 import {
@@ -70,6 +72,16 @@ dunnRoutes.get(
   "/dunn/store-weekly-history",
   requireAuth,
   getStoreWeeklyHistory,
+);
+dunnRoutes.get(
+  "/dunn/export/daily-sales-traffic/stores",
+  requireAuth,
+  listDunnDailySalesTrafficExportStores,
+);
+dunnRoutes.post(
+  "/dunn/export/daily-sales-traffic",
+  requireAuth,
+  exportDunnDailySalesTrafficCsv,
 );
 dunnRoutes.get(
   "/dunn/export/lto-daily-frequency/readiness",

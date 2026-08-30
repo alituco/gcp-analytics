@@ -58,7 +58,7 @@ class StubValidationError extends Error {
   }
 }
 
-type AuthMode = "allowed" | "unauthenticated" | "forbidden";
+type AuthMode = "allowed" | "unauthenticated" | "forbidden" | "wrong_brand";
 
 let authMode: AuthMode = "allowed";
 let publishedCampaign: DunnLtoCampaignDetail | null;
@@ -80,7 +80,8 @@ let preflightInputs: PreflightInput[];
 
 const authContext = {
   user: { id: 42, email: "dunn.admin@example.com" },
-  hasBrandAccess: (brandKey: string) => brandKey === "dunn_brothers",
+  hasBrandAccess: (brandKey: string) =>
+    authMode !== "wrong_brand" && brandKey === "dunn_brothers",
 };
 
 function exportRun(
@@ -354,7 +355,7 @@ test.beforeEach(() => {
   preflightInputs = [];
 });
 
-test("every Dunn LTO route installs requireAuth before its controller", () => {
+test("every Dunn export route installs requireAuth before its controller", () => {
   type RouteLayer = {
     route?: {
       path: string;
@@ -364,6 +365,8 @@ test("every Dunn LTO route installs requireAuth before its controller", () => {
   };
   const layers = (dunnRoutes as unknown as { stack: RouteLayer[] }).stack;
   const expectedRoutes: Array<[method: string, path: string]> = [
+    ["get", "/dunn/export/daily-sales-traffic/stores"],
+    ["post", "/dunn/export/daily-sales-traffic"],
     ["get", "/dunn/export/lto-daily-frequency/readiness"],
     ["get", "/dunn/export/lto-campaigns"],
     ["post", "/dunn/export/lto-daily-frequency"],
@@ -443,6 +446,46 @@ test("forbidden export requests are rejected before the request body is read", a
   assert.deepEqual(result.jsonBody(), {
     error: "forbidden",
     detail: "missing capability",
+  });
+});
+
+test("Dunn brand access is required before the export request body is read", async () => {
+  authMode = "wrong_brand";
+  const poisonedRequest = {} as Request;
+  Object.defineProperty(poisonedRequest, "body", {
+    get() {
+      throw new Error("body was read before brand authorization");
+    },
+  });
+  const result = recordedResponse();
+
+  await assert.doesNotReject(
+    dunnController.exportDunnLtoDailyFrequencyCsv(
+      poisonedRequest,
+      result.response,
+    ),
+  );
+
+  assert.equal(result.statusCode(), 403);
+  assert.deepEqual(result.jsonBody(), {
+    error: "forbidden",
+    detail: "Dunn Brothers brand access is required",
+  });
+});
+
+test("Dunn brand access is required to list public export campaigns", async () => {
+  authMode = "wrong_brand";
+  const result = recordedResponse();
+
+  await campaignController.listDunnLtoExportCampaigns(
+    request({}),
+    result.response,
+  );
+
+  assert.equal(result.statusCode(), 403);
+  assert.deepEqual(result.jsonBody(), {
+    error: "forbidden",
+    detail: "Dunn Brothers brand access is required",
   });
 });
 

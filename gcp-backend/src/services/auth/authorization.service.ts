@@ -103,10 +103,6 @@ function uniqueSortedInts(values: number[]): number[] {
 }
 
 const ADMIN_ROLES = parseEnvLowerSet(process.env.AUTH_ADMIN_ROLES, ["admin"]);
-const DUNN_LTO_EXPORT_EMAILS = parseEnvLowerSet(
-  process.env.DUNN_LTO_EXPORT_EMAILS,
-  ["jgregory@galacapitalpartners.com"],
-);
 
 export async function buildRequestAuthContext(
   userId: number,
@@ -175,10 +171,7 @@ export async function buildRequestAuthContext(
   if (ADMIN_ROLES.has(role) && accessibleBrands.length > 0) {
     capabilitySet.add("store_profiles.edit");
   }
-  if (
-    ADMIN_ROLES.has(role) ||
-    DUNN_LTO_EXPORT_EMAILS.has(user.email.trim().toLowerCase())
-  ) {
+  if (accessibleBrands.includes(DUNN_BRAND_KEY)) {
     capabilitySet.add("dunn.lto.export");
   }
   if (ADMIN_ROLES.has(role) && accessibleBrands.includes(DUNN_BRAND_KEY)) {

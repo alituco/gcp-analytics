@@ -1,5 +1,7 @@
 import { withBase } from "@/src/lib/api/client";
 
+export type DataExportBrand = "rusty_taco" | "dunn_brothers";
+
 export type DailySalesTrafficColumn =
   | "business_date"
   | "store_number"
@@ -18,7 +20,7 @@ export type DailySalesTrafficExportStore = {
 };
 
 export type DailySalesTrafficExportStoresResponse = {
-  brand: "rusty_taco";
+  brand: DataExportBrand;
   asOf: string;
   activeWindowDays: number;
   stores: DailySalesTrafficExportStore[];
@@ -97,19 +99,26 @@ async function downloadCsvResponse(
 }
 
 export async function downloadDailySalesTrafficCsv(opts: {
+  brand: DataExportBrand;
   startDate: string;
   endDate: string;
   storeIds: number[];
   columns: DailySalesTrafficColumn[];
 }): Promise<void> {
-  const path = "/api/rusty/export/daily-sales-traffic";
+  const brandPath = opts.brand === "dunn_brothers" ? "dunn" : "rusty";
+  const path = `/api/${brandPath}/export/daily-sales-traffic`;
   const res = await fetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(opts),
+    body: JSON.stringify({
+      startDate: opts.startDate,
+      endDate: opts.endDate,
+      storeIds: opts.storeIds,
+      columns: opts.columns,
+    }),
   });
 
   if (!res.ok) {
@@ -118,7 +127,7 @@ export async function downloadDailySalesTrafficCsv(opts: {
 
   await downloadCsvResponse(
     res,
-    `Rusty_Taco_Daily_Sales_Traffic_${opts.startDate}_to_${opts.endDate}.csv`,
+    `${opts.brand === "dunn_brothers" ? "Dunn_Brothers" : "Rusty_Taco"}_Daily_Sales_Traffic_${opts.startDate}_to_${opts.endDate}.csv`,
   );
 }
 
@@ -181,10 +190,12 @@ export async function fetchDunnLtoReadiness(): Promise<DunnLtoReadinessResponse>
 }
 
 export async function fetchDailySalesTrafficExportStores(
+  brand: DataExportBrand,
   asOf: string,
 ): Promise<DailySalesTrafficExportStoresResponse> {
   const params = new URLSearchParams({ asOf });
-  const path = `/api/rusty/export/daily-sales-traffic/stores?${params.toString()}`;
+  const brandPath = brand === "dunn_brothers" ? "dunn" : "rusty";
+  const path = `/api/${brandPath}/export/daily-sales-traffic/stores?${params.toString()}`;
   const res = await fetch(withBase(path), {
     method: "GET",
     credentials: "include",

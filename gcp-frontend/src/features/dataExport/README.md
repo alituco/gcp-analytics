@@ -2,12 +2,13 @@
 
 - Route: `/app/analytics/export-data`
 - Frontend: `src/features/dataExport/`
-- API: `GET /api/rusty/export/daily-sales-traffic/stores`, `POST /api/rusty/export/daily-sales-traffic`, `GET /api/dunn/export/lto-campaigns`, `GET /api/dunn/export/lto-daily-frequency/readiness`, `POST /api/dunn/export/lto-daily-frequency`
-- Backend: `rustyDataExport.service.ts`, `dunnLtoExport.service.ts`, `dunnLtoCampaign.service.ts`, `dunnLtoReadiness.service.ts`
+- API: `GET|POST /api/{rusty|dunn}/export/daily-sales-traffic[/stores]`, `GET /api/dunn/export/lto-campaigns`, `GET /api/dunn/export/lto-daily-frequency/readiness`, `POST /api/dunn/export/lto-daily-frequency`
+- Backend: `rustyDataExport.service.ts`, `dunnDataExport.service.ts`, `dunnLtoExport.service.ts`, `dunnLtoCampaign.service.ts`, `dunnLtoReadiness.service.ts`
 
 ## Main Source
 
-- `public.plum_daily_store_sales`
+- Rusty daily sales and traffic: `public.plum_daily_store_sales`
+- Dunn daily sales and traffic: `public.dunn_daily_store_sales`
 
 ## Supporting Tables
 
@@ -16,8 +17,10 @@
 
 ## Notes
 
-- This export intentionally uses the Plum daily table for sales and traffic.
-- Output columns are defined in `rustyDataExport.service.ts`.
+- Rusty exports intentionally use the Plum daily table. Dunn exports use the
+  same authoritative metric repository as the Dunn daily sales and traffic
+  reports, including audited historical overrides.
+- Both brands expose the same daily sales and traffic CSV columns.
 - The capability-gated Dunn LTO export caps its end date at the latest complete
   business date. Readiness requires at least 75% of normal same-weekday store
   coverage and 50% of normal same-weekday checks/items volume, using the prior
