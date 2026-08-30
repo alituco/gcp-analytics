@@ -57,6 +57,7 @@ function hasAnyActiveRuns(
 
 export function usePlumIngestionSettings(
   brandKey: PlumIngestionBrandKey = "rusty_taco",
+  enabled = true,
 ) {
   const [settings, setSettings] = useState<PlumIngestionSettings>(() =>
     defaultSettings(brandKey),
@@ -316,10 +317,18 @@ export function usePlumIngestionSettings(
     setLaborSummaries([]);
     setSourceSteps([]);
     setSourceRouting([]);
+    if (!enabled) return;
     void loadSettings();
     void loadRuns(10);
     void loadSourceRouting();
-  }, [brandKey, loadRuns, loadSettings, loadSourceRouting, stopPolling]);
+  }, [
+    brandKey,
+    enabled,
+    loadRuns,
+    loadSettings,
+    loadSourceRouting,
+    stopPolling,
+  ]);
 
   return {
     settings,

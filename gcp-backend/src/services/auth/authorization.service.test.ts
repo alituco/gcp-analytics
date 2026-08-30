@@ -13,11 +13,13 @@ type AuthScenario = {
 
 const priorAdminRoles = process.env.AUTH_ADMIN_ROLES;
 const priorExportEmails = process.env.DUNN_LTO_EXPORT_EMAILS;
+const priorPreviewEmails = process.env.AUTH_FEATURE_PREVIEW_EMAILS;
 
 // The authorization service snapshots these settings at module load, so make
 // the test independent of a developer's local environment before importing it.
 process.env.AUTH_ADMIN_ROLES = "admin";
 process.env.DUNN_LTO_EXPORT_EMAILS = "jgregory@galacapitalpartners.com";
+process.env.AUTH_FEATURE_PREVIEW_EMAILS = "preview@example.com";
 
 let buildRequestAuthContext: AuthorizationService["buildRequestAuthContext"];
 
@@ -32,6 +34,10 @@ test.after(() => {
   if (priorExportEmails === undefined)
     delete process.env.DUNN_LTO_EXPORT_EMAILS;
   else process.env.DUNN_LTO_EXPORT_EMAILS = priorExportEmails;
+
+  if (priorPreviewEmails === undefined)
+    delete process.env.AUTH_FEATURE_PREVIEW_EMAILS;
+  else process.env.AUTH_FEATURE_PREVIEW_EMAILS = priorPreviewEmails;
 });
 
 function dbUser(overrides: Partial<DbUser>): DbUser {
@@ -133,4 +139,18 @@ test("Dunn admin receives both existing export and campaign-management capabilit
   assert.equal(authz.hasBrandAccess("dunn_brothers"), true);
   assert.equal(authz.hasCapability("dunn.lto.export"), true);
   assert.equal(authz.hasCapability("dunn.lto.manage"), true);
+  assert.equal(authz.hasCapability("features.preview"), false);
+});
+
+test("preview capability is explicit and independent of the admin role", async (t) => {
+  mockAuthorizationQueries(t, {
+    user: dbUser({ email: "Preview@Example.com", role: "viewer" }),
+    accessibleBrands: ["rusty_taco"],
+  });
+
+  const authz = await buildRequestAuthContext(100);
+
+  assert.ok(authz);
+  assert.equal(authz.hasCapability("features.preview"), true);
+  assert.equal(authz.hasCapability("rusty.plum.admin"), false);
 });

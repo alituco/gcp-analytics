@@ -10,31 +10,24 @@ import { connect } from "react-redux";
 import SpkTooltips from "@/shared/@spk-reusable-components/reusable-uielements/spk-tooltips";
 import { useRouter } from "next/router";
 import { withBase } from "@/src/lib/api/client";
+import { filterMenuItemsForAccess } from "./navAccess";
+import {
+  EMPTY_MODULE_ACCESS_CONTEXT,
+  LOCAL_PREVIEW_ACCESS_CONTEXT,
+} from "@/src/lib/auth/moduleAccess";
 
 const BYPASS_AUTH =
   process.env.NEXT_PUBLIC_BYPASS_AUTH === "true" &&
   process.env.NODE_ENV !== "production";
 
-function filterMenuItems(items: any[], capabilities: string[]): any[] {
-  return items.flatMap((item) => {
-    if (
-      item.requiredCapability &&
-      !capabilities.includes(item.requiredCapability)
-    ) {
-      return [];
-    }
-    if (!Array.isArray(item.children)) return [{ ...item }];
-    const children = filterMenuItems(item.children, capabilities);
-    if (children.length === 0) return [];
-    return [{ ...item, children }];
-  });
-}
-
 const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
   let { basePath }: any = nextConfig;
 
   const [menuitems, setMenuitems] = useState(() =>
-    filterMenuItems(MENUITEMS, BYPASS_AUTH ? ["data_validation.admin"] : []),
+    filterMenuItemsForAccess(
+      MENUITEMS,
+      BYPASS_AUTH ? LOCAL_PREVIEW_ACCESS_CONTEXT : EMPTY_MODULE_ACCESS_CONTEXT,
+    ),
   );
 
   const path = useRouter();
@@ -76,19 +69,31 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
     let active = true;
     void fetch(withBase("/api/auth/me"), { credentials: "include" })
       .then(async (response) => {
-        if (!response.ok) return [];
+        if (!response.ok) return EMPTY_MODULE_ACCESS_CONTEXT;
         const payload = (await response.json()) as {
-          user?: { capabilities?: unknown };
+          user?: { accessibleBrands?: unknown; capabilities?: unknown };
         };
-        return Array.isArray(payload.user?.capabilities)
-          ? payload.user.capabilities.map((value) => String(value))
-          : [];
+        return {
+          accessibleBrands: Array.isArray(payload.user?.accessibleBrands)
+            ? payload.user.accessibleBrands.map((value) => String(value))
+            : [],
+          capabilities: Array.isArray(payload.user?.capabilities)
+            ? payload.user.capabilities.map((value) => String(value))
+            : [],
+          selectedBrand: localStorage.getItem("selectedBrand"),
+        };
       })
-      .then((capabilities) => {
-        if (active) setMenuitems(filterMenuItems(MENUITEMS, capabilities));
+      .then((access) => {
+        if (active) {
+          setMenuitems(filterMenuItemsForAccess(MENUITEMS, access));
+        }
       })
       .catch(() => {
-        if (active) setMenuitems(filterMenuItems(MENUITEMS, []));
+        if (active) {
+          setMenuitems(
+            filterMenuItemsForAccess(MENUITEMS, EMPTY_MODULE_ACCESS_CONTEXT),
+          );
+        }
       });
     return () => {
       active = false;

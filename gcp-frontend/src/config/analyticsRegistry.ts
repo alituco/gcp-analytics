@@ -1,27 +1,73 @@
+import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
+
 // Central registry for analytics pages.
 // Add a new analytic by:
 // 1) creating a page under `pages/app/analytics/<slug>.tsx`
-// 2) adding an entry here
+// 2) adding an entry here with an explicit stage for every supported brand
+// 3) guarding the route with the same module id
+// Production exposes `ready`; staging/development also expose `development`
+// and `beta`. Production beta access additionally requires `features.preview`.
+
+export type AnalyticsModuleStage =
+  | "ready"
+  | "beta"
+  | "development"
+  | "unavailable";
+
+export type AnalyticsBrandAvailability = Readonly<
+  Record<AnalyticsBrand, AnalyticsModuleStage>
+>;
+
+export type AnalyticsCapability =
+  | "analytics.read"
+  | "data_validation.admin"
+  | "dunn.lto.export"
+  | "dunn.lto.manage"
+  | "dunn.plum.admin"
+  | "features.preview"
+  | "rusty.plum.admin"
+  | "store_profiles.edit";
 
 export type AnalyticsEntry = {
   id: string;
   title: string;
   description?: string;
   href: string;
+  hrefByBrand?: Partial<Record<AnalyticsBrand, string>>;
   status?: "ready" | "wip" | "coming_soon";
-  category?: "analytics" | "plum_admin" | "catering" | "intelligence";
-  requiredCapability?:
-    | "analytics.read"
-    | "data_validation.admin"
-    | "dunn.lto.manage"
-    | "dunn.plum.admin"
-    | "rusty.plum.admin"
-    | "store_profiles.edit";
-  requiredAnyCapabilities?: string[];
-  requiredBrand?: string;
+  category?: "analytics" | "plum_admin" | "admin" | "catering" | "intelligence";
+  showOnHome?: boolean;
+  brandAvailability: AnalyticsBrandAvailability;
+  requiredCapability?: AnalyticsCapability;
+  requiredAnyCapabilities?: readonly AnalyticsCapability[];
 };
 
-export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
+const BOTH_READY = {
+  rusty_taco: "ready",
+  dunn_brothers: "ready",
+} as const satisfies AnalyticsBrandAvailability;
+
+const RUSTY_READY = {
+  rusty_taco: "ready",
+  dunn_brothers: "unavailable",
+} as const satisfies AnalyticsBrandAvailability;
+
+const RUSTY_DEVELOPMENT = {
+  rusty_taco: "development",
+  dunn_brothers: "unavailable",
+} as const satisfies AnalyticsBrandAvailability;
+
+const DUNN_READY = {
+  rusty_taco: "unavailable",
+  dunn_brothers: "ready",
+} as const satisfies AnalyticsBrandAvailability;
+
+const DUNN_DEVELOPMENT = {
+  rusty_taco: "unavailable",
+  dunn_brothers: "development",
+} as const satisfies AnalyticsBrandAvailability;
+
+export const ANALYTICS_REGISTRY = [
   {
     id: "daily-sales",
     title: "Daily Sales Dashboard",
@@ -29,6 +75,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/daily-sales",
     status: "ready",
     category: "analytics",
+    brandAvailability: BOTH_READY,
   },
   {
     id: "weekly-sales",
@@ -38,6 +85,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/weekly-sales",
     status: "ready",
     category: "analytics",
+    brandAvailability: BOTH_READY,
   },
   {
     id: "net-sales",
@@ -45,8 +93,9 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description:
       "This week vs same week last year — daily net sales trend with YoY comparison",
     href: "/app/analytics/net-sales",
-    status: "ready",
+    status: "wip",
     category: "analytics",
+    brandAvailability: DUNN_DEVELOPMENT,
   },
   {
     id: "hourly-sales",
@@ -55,6 +104,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/hourly-sales",
     status: "ready",
     category: "analytics",
+    brandAvailability: BOTH_READY,
   },
   {
     id: "annual-sales",
@@ -64,14 +114,16 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/annual-sales",
     status: "wip",
     category: "analytics",
+    brandAvailability: RUSTY_DEVELOPMENT,
   },
   {
     id: "export-data",
     title: "Export Data",
-    description: "CSV exports for daily Plum sales and traffic by store",
+    description: "Brand-specific CSV exports for daily sales and traffic",
     href: "/app/analytics/export-data",
     status: "ready",
     category: "analytics",
+    brandAvailability: BOTH_READY,
     requiredAnyCapabilities: ["analytics.read", "dunn.lto.export"],
   },
   {
@@ -81,6 +133,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/daily-reports",
     status: "ready",
     category: "plum_admin",
+    brandAvailability: BOTH_READY,
     requiredAnyCapabilities: ["rusty.plum.admin", "dunn.plum.admin"],
   },
   {
@@ -91,17 +144,17 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/dunn-lto-campaigns",
     status: "ready",
     category: "plum_admin",
+    brandAvailability: DUNN_READY,
     requiredCapability: "dunn.lto.manage",
-    requiredBrand: "dunn_brothers",
   },
   {
     id: "rusty-plum-labor-report",
-    title: "Rusty Plum Labor Report",
+    title: "Plum Labor Report",
     description: "Daily labor by accessible Rusty stores",
     href: "/app/analytics/rusty-plum-labor-report",
     status: "ready",
     category: "analytics",
-    requiredBrand: "rusty_taco",
+    brandAvailability: RUSTY_READY,
   },
   {
     id: "plum-ingestion-settings",
@@ -110,8 +163,8 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/plum-ingestion-settings",
     status: "ready",
     category: "plum_admin",
-    requiredCapability: "rusty.plum.admin",
-    requiredBrand: "rusty_taco",
+    brandAvailability: BOTH_READY,
+    requiredAnyCapabilities: ["rusty.plum.admin", "dunn.plum.admin"],
   },
   {
     id: "franchisee-invoices",
@@ -121,8 +174,8 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/franchisee-invoices",
     status: "ready",
     category: "plum_admin",
+    brandAvailability: RUSTY_READY,
     requiredCapability: "rusty.plum.admin",
-    requiredBrand: "rusty_taco",
   },
   {
     id: "store-profiles",
@@ -131,6 +184,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/store-profiles",
     status: "ready",
     category: "analytics",
+    brandAvailability: BOTH_READY,
   },
   {
     id: "franchisee-score-card",
@@ -139,7 +193,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/franchisee-score-card",
     status: "ready",
     category: "analytics",
-    requiredBrand: "rusty_taco",
+    brandAvailability: RUSTY_READY,
   },
   {
     id: "cogs-items",
@@ -149,6 +203,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/cogs-items",
     status: "ready",
     category: "analytics",
+    brandAvailability: RUSTY_READY,
   },
   {
     id: "momos",
@@ -156,6 +211,9 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description:
       "Momos ratings leaderboard, star distribution, CSAT, reply rate, and NPS across all Rusty Taco locations",
     href: "/app/analytics/momos",
+    status: "wip",
+    category: "analytics",
+    brandAvailability: RUSTY_DEVELOPMENT,
   },
   {
     id: "ai-copilot",
@@ -164,7 +222,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/ai-copilot",
     status: "wip",
     category: "analytics",
-    requiredBrand: "rusty_taco",
+    brandAvailability: RUSTY_DEVELOPMENT,
   },
   {
     id: "franchisee",
@@ -173,7 +231,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/franchisee",
     status: "wip",
     category: "analytics",
-    requiredBrand: "rusty_taco",
+    brandAvailability: RUSTY_DEVELOPMENT,
   },
   {
     id: "dashboard-builder",
@@ -182,7 +240,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/dashboard-builder",
     status: "wip",
     category: "analytics",
-    requiredBrand: "rusty_taco",
+    brandAvailability: RUSTY_DEVELOPMENT,
   },
   {
     id: "leaderboard",
@@ -192,7 +250,10 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/leaderboard",
     status: "ready",
     category: "analytics",
-    requiredBrand: "rusty_taco",
+    brandAvailability: {
+      rusty_taco: "beta",
+      dunn_brothers: "unavailable",
+    },
   },
 
   // ── Catering ────────────────────────────────────────────────────────────────
@@ -204,16 +265,16 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/catering",
     status: "wip",
     category: "catering",
-    requiredBrand: "rusty_taco",
+    brandAvailability: RUSTY_DEVELOPMENT,
   },
   {
     id: "catering-loyalty",
     title: "Catering Loyalty & Customer DB",
     description: "Customer profiles, LTV, churn risk, and retention cohorts",
     href: "/app/analytics/catering-loyalty",
-    status: "ready",
+    status: "wip",
     category: "catering",
-    requiredBrand: "rusty_taco",
+    brandAvailability: RUSTY_DEVELOPMENT,
   },
 
   // ── Store Analysis ───────────────────────────────────────────────────────────
@@ -223,9 +284,9 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description:
       "Browse all stores, search by name/location, click into a store's weekly dashboard",
     href: "/app/analytics/store-analysis",
-    status: "ready",
+    status: "wip",
     category: "analytics",
-    requiredBrand: "rusty_taco",
+    brandAvailability: DUNN_DEVELOPMENT,
   },
 
   // ── Financials ───────────────────────────────────────────────────────────────
@@ -237,7 +298,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/royalty",
     status: "ready",
     category: "analytics",
-    requiredBrand: "rusty_taco",
+    brandAvailability: RUSTY_READY,
   },
 
   // ── OLO ──────────────────────────────────────────────────────────────────────
@@ -247,9 +308,9 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     description:
       "Daily order volume, channel mix (direct/DoorDash/Uber), delivery vs pickup, and per-store breakdown",
     href: "/app/analytics/olo",
-    status: "ready",
+    status: "wip",
     category: "analytics",
-    requiredBrand: "rusty_taco",
+    brandAvailability: RUSTY_DEVELOPMENT,
   },
 
   // ── Site Intelligence ────────────────────────────────────────────────────────
@@ -261,7 +322,7 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/site-zeus",
     status: "ready",
     category: "intelligence",
-    requiredBrand: "rusty_taco",
+    brandAvailability: RUSTY_READY,
   },
 
   // ── Intelligence ─────────────────────────────────────────────────────────────
@@ -273,6 +334,35 @@ export const ANALYTICS_REGISTRY: AnalyticsEntry[] = [
     href: "/app/analytics/intelligence",
     status: "coming_soon",
     category: "intelligence",
-    requiredBrand: "rusty_taco",
+    brandAvailability: RUSTY_DEVELOPMENT,
   },
-];
+  {
+    id: "data-validation",
+    title: "Data Validation",
+    description: "Validate brand data pipelines and source reconciliation",
+    href: "/admin/data-validation",
+    hrefByBrand: {
+      rusty_taco: "/admin/data-validation",
+      dunn_brothers: "/admin/data-validation/dunn",
+    },
+    status: "ready",
+    category: "admin",
+    showOnHome: false,
+    brandAvailability: BOTH_READY,
+    requiredCapability: "data_validation.admin",
+  },
+] as const satisfies readonly AnalyticsEntry[];
+
+export type AnalyticsModuleId = (typeof ANALYTICS_REGISTRY)[number]["id"];
+
+const ANALYTICS_REGISTRY_BY_ID = new Map<string, AnalyticsEntry>(
+  ANALYTICS_REGISTRY.map((entry) => [entry.id, entry]),
+);
+
+export function getAnalyticsModule(
+  moduleId: AnalyticsModuleId,
+): AnalyticsEntry {
+  const entry = ANALYTICS_REGISTRY_BY_ID.get(moduleId);
+  if (!entry) throw new Error(`Unknown analytics module: ${moduleId}`);
+  return entry;
+}

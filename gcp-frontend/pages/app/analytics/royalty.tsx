@@ -12,7 +12,7 @@ import {
 } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
 import Link from "next/link";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 import { withBase } from "@/src/lib/api/client";
 import {
   createAccountingExport,
@@ -138,7 +138,9 @@ function previousCompletedSunday(): string {
 }
 
 const RoyaltyPage = () => {
-  const { checking } = useRequireAuth();
+  const { checking } = useRequireAnalyticsModule("royalty", {
+    brandOverride: "rusty_taco",
+  });
   const [period, setPeriod] = useState<Period>("MTD");
   const [selectedAsOf, setSelectedAsOf] = useState<string | null>(null);
   const [data, setData] = useState<RoyaltyResponse | null>(null);
