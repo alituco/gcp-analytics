@@ -1,5 +1,11 @@
 import React, { Fragment, useMemo } from "react";
-import { Alert, Button, Dropdown } from "react-bootstrap";
+import {
+  Alert,
+  Button,
+  Dropdown,
+  OverlayTrigger,
+  Tooltip,
+} from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
 
@@ -829,14 +835,30 @@ export default function FranchiseeScorecardDashboard() {
               </Dropdown>
             </div>
 
-            <button
-              type="button"
-              className="franchisee-scorecard-v2__copilot-tab"
-              aria-label="Ask Copilot about this store ranking"
+            <OverlayTrigger
+              placement="top"
+              overlay={
+                <Tooltip id="scorecard-claude-ranking-tooltip">
+                  In development.
+                </Tooltip>
+              }
             >
-              <i className="ri-sparkling-2-line"></i>
-              <span>Ask Claude about this store&apos;s ranking...</span>
-            </button>
+              <span
+                className="franchisee-scorecard-v2__copilot-tooltip-target"
+                tabIndex={0}
+                aria-label="Ask Claude about this store's ranking. In development."
+              >
+                <button
+                  type="button"
+                  className="franchisee-scorecard-v2__copilot-tab"
+                  aria-label="Ask Claude about this store ranking. In development."
+                  disabled
+                >
+                  <i className="ri-lock-line" aria-hidden="true"></i>
+                  <span>Ask Claude about this store&apos;s ranking...</span>
+                </button>
+              </span>
+            </OverlayTrigger>
 
             {overview !== null && !showTopSectionLoading ? (
               <Fragment>
