@@ -39,7 +39,10 @@ import type {
   DaypartSalesDatum,
 } from "../types";
 import { fetchStores, type Store } from "../../../lib/api/stores";
-import { getSelectedBrand } from "../../../lib/auth/brandSelection";
+import {
+  getSelectedBrand,
+  setSelectedBrand,
+} from "../../../lib/auth/brandSelection";
 import {
   fetchDunnKpis,
   fetchDunnDailyTrend,
@@ -475,12 +478,14 @@ export default function DailySalesDashboard() {
         setAccessibleBrands(brands);
 
         if (brands.length > 0) {
-          const preferred = brands.includes("rusty_taco")
-            ? "rusty_taco"
-            : brands[0];
-          setSelectedBrandFilter((prev) =>
-            brands.includes(prev) ? prev : (preferred as any),
-          );
+          const persistedBrand = getSelectedBrand();
+          const preferred = brands.includes(persistedBrand)
+            ? persistedBrand
+            : brands.includes("rusty_taco")
+              ? "rusty_taco"
+              : brands[0];
+          setSelectedBrandFilter(preferred as "rusty_taco" | "dunn_brothers");
+          setSelectedBrand(preferred);
         }
       } catch (err) {
         console.error("Failed to load accessible brands:", err);
@@ -861,9 +866,11 @@ export default function DailySalesDashboard() {
                 size="sm"
                 value={selectedBrandFilter}
                 onChange={(e) => {
-                  setSelectedBrandFilter(
-                    e.target.value as "rusty_taco" | "dunn_brothers",
-                  );
+                  const nextBrand = e.target.value as
+                    | "rusty_taco"
+                    | "dunn_brothers";
+                  setSelectedBrandFilter(nextBrand);
+                  setSelectedBrand(nextBrand);
                   setSelectedFranchiseeId("");
                   setSelectedStores([]);
                 }}
