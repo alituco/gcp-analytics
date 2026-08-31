@@ -13,8 +13,8 @@ definitions and dependency families, see the
 The checked-in configuration targets `rusty_validation_store_day_v2`. During
 the 2026-08-05 read-only audit, the deployed `us-west-1` Lambda still had
 `TARGET_AGGREGATE_TABLE=gcp_silver.rusty_validation_store_day_v1` and the v1 S3
-location. The backend validation service reads v2 by default. V1 was current
-through 2026-08-04, while v2 was current only through 2026-08-03.
+location. The backend validation service also reads v1 by default. V1 was
+current through 2026-08-04, while v2 was current only through 2026-08-03.
 
 Deploy this package before assuming the scheduled Lambda refreshes v2. This
 README describes the checked-in desired configuration except where it
@@ -39,11 +39,12 @@ New physical tables:
 - `gcp_silver.rusty_items_materialized_v1`
 - `gcp_silver.rusty_validation_store_day_v2`
 
-The v2 validation aggregate leaves the original item-line total in
-`item_sales_cents` and adds `reconciled_item_sales_cents`. The reconciled
+The v2 validation aggregate formalizes `reconciled_item_sales_cents` while
+leaving the original item-line total in `item_sales_cents`. The reconciled
 measure sums check net sales only for checks represented in the materialized
-item fact. This makes the item comparison accounting-consistent without
-hiding missing item coverage. The v1 aggregate remains unchanged.
+item fact. This makes the item comparison accounting-consistent without hiding
+missing item coverage. The deployed v1 table was extended with the same column,
+and the current backend relies on it; v2 remains the checked-in desired target.
 
 S3 data is written only below:
 

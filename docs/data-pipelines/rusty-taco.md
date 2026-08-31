@@ -293,7 +293,7 @@ the next day's 35-day Silver merge unless the materializer is invoked manually.
 
 | Consumer                            | Actual source                                                                                |
 | ----------------------------------- | -------------------------------------------------------------------------------------------- |
-| Admin Rusty data validation         | `gcp_silver.rusty_validation_store_day_v2` plus Neon `public.plum_daily_store_sales`         |
+| Admin Rusty data validation         | `gcp_silver.rusty_validation_store_day_v1` plus comparable POS rows from Neon                |
 | Athena Daily Flash PDF/data builder | `gcp_bronze.rusty_checks_combined_latest_normalized_with_aloha`                              |
 | Daily/weekly/annual sales APIs      | primarily Neon `serving.fact_store_day`, channel, and hour tables                            |
 | Rusty Plum daily sales report       | Neon `public.plum_daily_store_sales`                                                         |
@@ -301,6 +301,10 @@ the next day's 35-day Silver merge unless the materializer is invoked manually.
 | Franchisee scorecard                | Neon Plum sales/labor/invoice tables plus serving channel data                               |
 | COGS item sales sync                | shared `gcp_bronze.plum_items_latest`, filtered by restaurant, then Neon serving/COGS tables |
 | Olo dashboard                       | frontend stub; not connected to Athena Olo Silver                                            |
+
+For Admin validation, comparable POS rows are Plum/Altametrics rows from Neon
+`public.plum_daily_store_sales`. Other POS sources are disclosed separately but
+excluded from accuracy calculations.
 
 ## Freshness snapshot
 
@@ -321,10 +325,10 @@ These values are an audit snapshot, not an SLA:
 
 ## Known operational gaps
 
-1. **Validation aggregate drift:** repository infrastructure targets
-   `rusty_validation_store_day_v2`, and the backend reads v2 by default, but the
-   deployed daily Lambda still targets v1. V1 is current; v2 is one day behind
-   in the audit snapshot.
+1. **Validation aggregate drift:** repository materializer infrastructure
+   targets `rusty_validation_store_day_v2`, but the active backend and deployed
+   daily Lambda use v1. V1 is the current application contract; v2 is not the
+   active, current validation source.
 2. **Olo Silver is not scheduled:** the tables exist but the designed Lambda
    and EventBridge schedule are absent.
 3. **Catering Olo is not cataloged by the active Raw table:** it lands in a

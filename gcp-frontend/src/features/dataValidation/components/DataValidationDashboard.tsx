@@ -39,6 +39,19 @@ import styles from "./DataValidationDashboard.module.css";
 
 type ViewMode = "checks" | "items";
 
+const EMPTY_COMPARISON_SCOPE: RustyDataValidationResponse["comparisonScope"] = {
+  includedSources: [],
+  excluded: {
+    sources: [],
+    storeDays: 0,
+    positiveStoreDays: 0,
+    netSalesCents: 0,
+    transactions: 0,
+    firstDate: null,
+    lastDate: null,
+  },
+};
+
 const moneyFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
@@ -87,6 +100,22 @@ function formatTimestamp(value: string): string {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   return parsed.toLocaleString();
+}
+
+function formatSource(value: string): string {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "plum_pos") return "Plum";
+  if (normalized === "altametrics") return "Altametrics";
+  if (normalized === "toast_pos") return "Toast";
+  return value;
+}
+
+function formatSourceList(values: string[]): string {
+  const labels = [...new Set(values.map(formatSource))];
+  if (labels.length === 0) return "No sources";
+  if (labels.length === 1) return labels[0];
+  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
+  return `${labels.slice(0, -1).join(", ")}, and ${labels.at(-1)}`;
 }
 
 function differenceVariant(
@@ -251,7 +280,7 @@ function DifferenceBreakdown({
           Net difference: {formatMoney(metric.differenceCents)}.
           {excessSalesCents > 0
             ? ` ${formatMoney(excessSalesCents)} of sales overages at other stores offset the shortfalls above.`
-            : " Store estimates compare each daily-report row with its adjusted historical row."}
+            : " Store estimates compare each reference sales row with its adjusted historical row."}
         </div>
       </Popover.Body>
     </Popover>
@@ -353,6 +382,13 @@ export default function DataValidationDashboard() {
   const rowLabel = mode === "checks" ? "Checks" : "Item lines";
   const adjustedLabel =
     mode === "checks" ? "Adjusted Checks" : "Reconciled Items";
+  const comparisonScope = report?.comparisonScope ?? EMPTY_COMPARISON_SCOPE;
+  const hasComparisonScope = Boolean(report?.comparisonScope);
+  const excludedScope = comparisonScope.excluded;
+  const includedSourceLabel =
+    comparisonScope.includedSources.length > 0
+      ? formatSourceList(comparisonScope.includedSources)
+      : "Plum and Altametrics";
 
   return (
     <Fragment>
@@ -366,7 +402,9 @@ export default function DataValidationDashboard() {
             </h1>
           </div>
           <div className="text-muted fs-13">
-            Daily report vs AnyConnector and historical POS data
+            {hasComparisonScope
+              ? "Plum and Altametrics POS sales vs AnyConnector and historical POS data"
+              : "Daily report vs AnyConnector and historical POS data"}
           </div>
         </div>
         <div className="d-flex align-items-center gap-2 flex-wrap">
@@ -491,12 +529,48 @@ export default function DataValidationDashboard() {
         </div>
       ) : report && summaryMetric ? (
         <>
+          {hasComparisonScope && excludedScope.storeDays > 0 ? (
+            <Alert variant="info">
+              <div className="d-flex align-items-start gap-2">
+                <i className="ri-information-line fs-18" aria-hidden="true" />
+                <div>
+                  <strong>
+                    Activity from {formatSourceList(excludedScope.sources)} is
+                    outside this validation comparison
+                  </strong>
+                  <div className="mt-1">
+                    Accuracy and coverage below compare only{" "}
+                    {includedSourceLabel} POS sales with independent check and
+                    item facts.
+                  </div>
+                  <div className="mt-1">
+                    Excluded: {formatInteger(excludedScope.storeDays)}{" "}
+                    store-days ({formatInteger(excludedScope.positiveStoreDays)}{" "}
+                    with activity), {formatMoney(excludedScope.netSalesCents)}{" "}
+                    in net sales, and{" "}
+                    {formatInteger(excludedScope.transactions)} transactions
+                    from {formatDate(excludedScope.firstDate)} to{" "}
+                    {formatDate(excludedScope.lastDate)}. This activity remains
+                    included in operational and fleet reporting but is excluded
+                    here because no independent check/item facts are available.
+                  </div>
+                </div>
+              </div>
+            </Alert>
+          ) : null}
+
           <Collapse in={showSources}>
             <div id="validation-sources" className={styles.sourceStrip}>
               <div className={styles.sourceItem}>
-                Daily report
+                {hasComparisonScope ? "Comparable POS" : "Daily report"}
                 <strong>{report.definitions.reference}</strong>
               </div>
+              {hasComparisonScope ? (
+                <div className={styles.sourceItem}>
+                  Included sources
+                  <strong>{includedSourceLabel} only</strong>
+                </div>
+              ) : null}
               <div className={styles.sourceItem}>
                 Materialized facts
                 <strong>
@@ -537,7 +611,9 @@ export default function DataValidationDashboard() {
               <div>
                 <Card.Title className="mb-1">Latest Business Days</Card.Title>
                 <span className="text-muted fs-12">
-                  Daily report compared with {adjustedLabel.toLowerCase()}
+                  {hasComparisonScope
+                    ? `Comparable ${includedSourceLabel} POS sales compared with ${adjustedLabel.toLowerCase()}`
+                    : `Daily report compared with ${adjustedLabel.toLowerCase()}`}
                 </span>
               </div>
               <Badge bg="light" text="dark">
@@ -553,7 +629,9 @@ export default function DataValidationDashboard() {
                   <thead>
                     <tr>
                       <th>Business Date</th>
-                      <th className="text-end">Daily Report</th>
+                      <th className="text-end">
+                        {hasComparisonScope ? "Comparable POS" : "Daily Report"}
+                      </th>
                       <th className="text-end">{adjustedLabel}</th>
                       <th className="text-end">Difference</th>
                       <th className="text-end">Accuracy</th>
@@ -624,7 +702,11 @@ export default function DataValidationDashboard() {
             <div id="validation-overview" className={styles.overviewSection}>
               <div className={styles.summaryGrid}>
                 <SummaryCard
-                  label="Daily Report Sales"
+                  label={
+                    hasComparisonScope
+                      ? "Comparable POS Sales"
+                      : "Daily Report Sales"
+                  }
                   value={formatMoney(report.summary.referenceSalesCents)}
                   meta={`${formatDate(report.range.referenceFirstDate)} - ${formatDate(
                     report.range.referenceLastDate,
@@ -682,7 +764,11 @@ export default function DataValidationDashboard() {
                       <thead>
                         <tr>
                           <th>Month</th>
-                          <th className="text-end">Daily Report</th>
+                          <th className="text-end">
+                            {hasComparisonScope
+                              ? "Comparable POS"
+                              : "Daily Report"}
+                          </th>
                           <th className="text-end">{adjustedLabel}</th>
                           <th className="text-end">Difference</th>
                           <th className="text-end">Accuracy</th>
