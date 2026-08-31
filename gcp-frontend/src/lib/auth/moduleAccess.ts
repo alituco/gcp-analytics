@@ -150,49 +150,86 @@ export function getAnalyticsModuleAccess(
 ): AnalyticsModuleAccess {
   const entry =
     typeof entryOrId === "string" ? getAnalyticsModule(entryOrId) : entryOrId;
-  const requestedBrand =
+  const preferredBrand =
     context.brandOverride ??
     resolveActiveAnalyticsBrand(
       context.accessibleBrands,
       context.selectedBrand,
     );
-  const href = getAnalyticsModuleHref(entry, requestedBrand);
+  const preferredHref = getAnalyticsModuleHref(entry, preferredBrand);
 
   if (!hasRequiredCapabilities(entry, context.capabilities)) {
     return {
       allowed: false,
-      activeBrand: requestedBrand,
+      activeBrand: preferredBrand,
       availableBrands: [],
-      href,
+      href: preferredHref,
       reason: "capability_missing",
     };
   }
 
   const availableBrands = getModuleAvailableBrands(entry, context);
-  if (!requestedBrand || !context.accessibleBrands.includes(requestedBrand)) {
+
+  // A route-level brand override is an authorization constraint. The globally
+  // selected brand is only a preference, so navigation can fall back to another
+  // authorized brand that supports the module.
+  if (context.brandOverride) {
+    if (!context.accessibleBrands.includes(context.brandOverride)) {
+      return {
+        allowed: false,
+        activeBrand: context.brandOverride,
+        availableBrands,
+        href: preferredHref,
+        reason: "brand_unavailable",
+      };
+    }
+
+    if (!availableBrands.includes(context.brandOverride)) {
+      const stage = entry.brandAvailability[context.brandOverride];
+      return {
+        allowed: false,
+        activeBrand: context.brandOverride,
+        availableBrands,
+        href: preferredHref,
+        reason:
+          stage === "unavailable" ? "brand_unavailable" : "release_channel",
+      };
+    }
+
     return {
-      allowed: false,
-      activeBrand: requestedBrand,
+      allowed: true,
+      activeBrand: context.brandOverride,
       availableBrands,
-      href,
-      reason: "brand_unavailable",
+      href: preferredHref,
+      reason: "allowed",
     };
   }
 
-  if (!availableBrands.includes(requestedBrand)) {
-    const stage = entry.brandAvailability[requestedBrand];
+  const activeBrand =
+    preferredBrand && availableBrands.includes(preferredBrand)
+      ? preferredBrand
+      : (availableBrands[0] ?? preferredBrand);
+  const href = getAnalyticsModuleHref(entry, activeBrand);
+
+  if (availableBrands.length === 0) {
+    const hasSupportedAccessibleBrand = context.accessibleBrands
+      .filter(isAnalyticsBrand)
+      .some((brand) => entry.brandAvailability[brand] !== "unavailable");
+
     return {
       allowed: false,
-      activeBrand: requestedBrand,
+      activeBrand,
       availableBrands,
       href,
-      reason: stage === "unavailable" ? "brand_unavailable" : "release_channel",
+      reason: hasSupportedAccessibleBrand
+        ? "release_channel"
+        : "brand_unavailable",
     };
   }
 
   return {
     allowed: true,
-    activeBrand: requestedBrand,
+    activeBrand,
     availableBrands,
     href,
     reason: "allowed",
