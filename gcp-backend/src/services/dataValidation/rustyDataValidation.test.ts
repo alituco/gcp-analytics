@@ -27,6 +27,106 @@ test("handles month and year boundaries", () => {
   );
 });
 
+test("excludes Toast-only store-days from validation and discloses their totals", () => {
+  const report = buildResponse(
+    [
+      {
+        storeId: "0001",
+        businessDate: "2026-08-20",
+        checkCount: 10,
+        checkSalesCents: 10_000,
+        itemRows: 20,
+        itemCheckCount: 10,
+        itemSalesCents: 10_000,
+        reconciledItemSalesCents: 10_000,
+        excludedGiftCardCents: 0,
+        excludedDispatchTipCents: 0,
+        materializedAt: "2026-08-21 13:00:00.000",
+      },
+      {
+        storeId: "0002",
+        businessDate: "2026-08-20",
+        checkCount: 5,
+        checkSalesCents: 5_000,
+        itemRows: 10,
+        itemCheckCount: 5,
+        itemSalesCents: 5_000,
+        reconciledItemSalesCents: 5_000,
+        excludedGiftCardCents: 0,
+        excludedDispatchTipCents: 0,
+        materializedAt: "2026-08-21 13:00:00.000",
+      },
+    ],
+    [
+      {
+        storeId: "0001",
+        storeName: "Plum Store",
+        businessDate: "2026-08-20",
+        transactions: 10,
+        salesCents: 10_000,
+        source: "plum_pos",
+      },
+      {
+        storeId: "0002",
+        storeName: "Altametrics Store",
+        businessDate: "2026-08-20",
+        transactions: 5,
+        salesCents: 5_000,
+        source: "altametrics",
+      },
+      {
+        storeId: "3959",
+        storeName: "Dulles IAD",
+        businessDate: "2026-08-20",
+        transactions: 24,
+        salesCents: 24_000,
+        source: "toast_pos",
+      },
+      {
+        storeId: "3959",
+        storeName: "Dulles IAD",
+        businessDate: "2026-08-21",
+        transactions: 0,
+        salesCents: 0,
+        source: "toast_pos",
+      },
+    ],
+    "2026-08-21",
+  );
+
+  assert.equal(report.summary.referenceSalesCents, 15_000);
+  assert.equal(report.summary.checks.coveragePct, 100);
+  assert.equal(report.summary.checks.accuracyPct, 100);
+  assert.equal(report.summary.items.coveragePct, 100);
+  assert.equal(report.summary.items.accuracyPct, 100);
+  assert.deepEqual(
+    report.days.map((day) => day.businessDate),
+    ["2026-08-20"],
+  );
+  assert.equal(report.days[0].reference.netSalesCents, 15_000);
+  assert.equal(report.days[0].reference.transactions, 15);
+  assert.deepEqual(report.days[0].reference.sources, [
+    "altametrics",
+    "plum_pos",
+  ]);
+  assert.deepEqual(
+    report.days[0].stores.map((store) => store.storeId),
+    ["0001", "0002"],
+  );
+  assert.deepEqual(report.comparisonScope, {
+    includedSources: ["plum_pos", "altametrics"],
+    excluded: {
+      sources: ["toast_pos"],
+      storeDays: 2,
+      positiveStoreDays: 1,
+      netSalesCents: 24_000,
+      transactions: 24,
+      firstDate: "2026-08-20",
+      lastDate: "2026-08-21",
+    },
+  });
+});
+
 test("returns the five newest business days with adjusted daily metrics", () => {
   const dates = [
     "2026-07-29",
@@ -74,7 +174,7 @@ test("returns the five newest business days with adjusted daily metrics", () => 
   assert.equal(report.days[0].stores[0].checks.rowDifference, 0);
 });
 
-test("returns store-level shortfalls for recent daily differences", () => {
+test("a genuine missing Plum store-day still penalizes accuracy and coverage", () => {
   const report = buildResponse(
     [
       {
@@ -154,4 +254,15 @@ test("returns store-level shortfalls for recent daily differences", () => {
       },
     },
   ]);
+  assert.equal(report.summary.referenceSalesCents, 14_000);
+  assert.equal(report.summary.checks.coveragePct, 50);
+  assert.equal(report.summary.items.coveragePct, 50);
+  assert.ok(
+    Math.abs((report.summary.checks.accuracyPct ?? 0) - 57.142857142857146) <
+      1e-9,
+  );
+  assert.ok(
+    Math.abs((report.summary.items.accuracyPct ?? 0) - 57.142857142857146) <
+      1e-9,
+  );
 });

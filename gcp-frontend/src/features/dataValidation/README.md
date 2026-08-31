@@ -12,13 +12,19 @@
 ## Sources
 
 - Historical checks/items aggregate:
-  `gcp_silver.rusty_validation_store_day_v2`
-- Reference sales/transactions: Neon `public.plum_daily_store_sales`
+  `gcp_silver.rusty_validation_store_day_v1`
+- Comparable reference sales/transactions: Neon
+  `public.plum_daily_store_sales`, limited to `plum_pos` and `altametrics`
 - Store mapping: Neon `public.stores`
 
 The Athena aggregate is derived from
 `rusty_checks_materialized_v1` and `rusty_items_materialized_v1`. The Neon
-reference is the separate Plum scraper pipeline, not an Athena serving table.
+reference is the separate POS scraper pipeline, not an Athena serving table.
+Toast-only store-days remain part of operational and fleet reporting, but are
+excluded from this validation comparison because the materialized historical
+facts do not provide an independent check/item source for them. The API's
+`comparisonScope` reports the included sources and the excluded Toast sales,
+transactions, store-days, and date range shown in the UI disclosure.
 
 ## Metrics
 
@@ -32,13 +38,6 @@ reference is the separate Plum scraper pipeline, not an Athena serving table.
 - Exact and within-1% store-day rates are calculated against the Neon reference.
 - The report runs through yesterday in `America/Los_Angeles` and caches results
   for six hours by default.
-
-## Operational warning
-
-The checked-in and backend contract uses validation aggregate v2, but the
-deployed daily materializer was still configured for v1 during the 2026-08-05
-audit. Verify `max(business_date)` and `max(materialized_at)` in v2 before
-interpreting recent-day validation.
 
 See [Rusty Taco Data Pipelines](../../../../docs/data-pipelines/rusty-taco.md)
 for the full flow and
