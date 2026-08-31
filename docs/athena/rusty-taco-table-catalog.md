@@ -40,8 +40,8 @@ Validated against Glue in `us-west-1` on **2026-08-05**.
 | Silver | `gcp_silver.rusty_items_clean_v6`                | view                       | canonical items plus repairs              | Active logical item fact                        |
 | Silver | `gcp_silver.rusty_checks_materialized_v1`        | Iceberg                    | checks clean v6                           | Physical check fact                             |
 | Silver | `gcp_silver.rusty_items_materialized_v1`         | Iceberg                    | items clean v6                            | Physical item fact                              |
-| Silver | `gcp_silver.rusty_validation_store_day_v1`       | Iceberg                    | materialized facts                        | Original validation aggregate                   |
-| Silver | `gcp_silver.rusty_validation_store_day_v2`       | Iceberg                    | materialized facts                        | Validation aggregate with reconciled item sales |
+| Silver | `gcp_silver.rusty_validation_store_day_v1`       | Iceberg                    | materialized facts                        | Active validation aggregate (extended in place) |
+| Silver | `gcp_silver.rusty_validation_store_day_v2`       | Iceberg                    | materialized facts                        | Desired versioned validation aggregate          |
 
 ## Raw catalog
 
@@ -216,12 +216,14 @@ It also intentionally omits `raw_json`.
 
 ### Validation aggregate schemas
 
-Both store-day tables key on `(brand_key, store_id, business_date)` and include
-check count/sales, item row/check counts, item sales, excluded gift-card cents,
-excluded dispatch-tip cents, source refresh timestamps, and `materialized_at`.
+Both deployed store-day tables key on `(brand_key, store_id, business_date)` and
+include check count/sales, item row/check counts, item sales,
+`reconciled_item_sales_cents`, excluded gift-card cents, excluded dispatch-tip
+cents, source refresh timestamps, and `materialized_at`.
 
-`rusty_validation_store_day_v2` additionally contains
-`reconciled_item_sales_cents`: check net sales summed only for checks represented
+V2 introduced `reconciled_item_sales_cents` as a versioned contract, but the
+active v1 table was extended with the same column and the application currently
+relies on it. The measure is check net sales summed only for checks represented
 in the item fact. Gift-card POS IDs are `2569` and `2571`; dispatch-tip POS IDs
 are `2247` and `9999993`.
 
@@ -280,9 +282,9 @@ Athena.
 
 - Use materialized Silver checks/items for new historical validation or
   lineage-sensitive analysis.
-- Use `rusty_validation_store_day_v2` for the current application validation
-  contract, but verify its freshness because the deployed daily job currently
-  refreshes v1.
+- Use `rusty_validation_store_day_v1` for the current application validation
+  contract. V2 is the checked-in desired materializer target but is not the
+  active, current source.
 - Use serving tables when matching existing dashboard behavior.
 - Use the compatibility Bronze chain only when maintaining existing Athena
   Daily Flash or serving-sync behavior.

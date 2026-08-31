@@ -60,6 +60,18 @@ export type RustyDataValidationResponse = {
   brandKey: "rusty_taco";
   generatedAtUtc: string;
   materializedAtUtc: string | null;
+  comparisonScope: {
+    includedSources: string[];
+    excluded: {
+      sources: string[];
+      storeDays: number;
+      positiveStoreDays: number;
+      netSalesCents: number;
+      transactions: number;
+      firstDate: string | null;
+      lastDate: string | null;
+    };
+  };
   range: {
     startDate: string;
     endDate: string;

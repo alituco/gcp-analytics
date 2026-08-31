@@ -5,6 +5,12 @@ const BRAND_KEY = "rusty_taco";
 const START_DATE = "2024-07-01";
 const BUSINESS_TIMEZONE = "America/Los_Angeles";
 const ATHENA_TIMEOUT_MS = 300_000;
+export type RustyDataValidationComparisonSource = "plum_pos" | "altametrics";
+const COMPARISON_SOURCE_SYSTEMS = [
+  "plum_pos",
+  "altametrics",
+] as const satisfies readonly RustyDataValidationComparisonSource[];
+const COMPARISON_SOURCE_SYSTEM_SET = new Set<string>(COMPARISON_SOURCE_SYSTEMS);
 const MATERIALIZED_STORE_DAY_TABLE = athenaTableName(
   process.env.DATA_VALIDATION_ATHENA_STORE_DAY_TABLE ??
     "gcp_silver.rusty_validation_store_day_v1",
@@ -124,6 +130,18 @@ export type RustyDataValidationResponse = {
   brandKey: typeof BRAND_KEY;
   generatedAtUtc: string;
   materializedAtUtc: string | null;
+  comparisonScope: {
+    includedSources: RustyDataValidationComparisonSource[];
+    excluded: {
+      sources: string[];
+      storeDays: number;
+      positiveStoreDays: number;
+      netSalesCents: number;
+      transactions: number;
+      firstDate: string | null;
+      lastDate: string | null;
+    };
+  };
   range: {
     startDate: string;
     endDate: string;
@@ -266,6 +284,23 @@ function dateRange(values: string[]): {
   };
 }
 
+function excludedComparisonScope(
+  rows: NeonStoreDay[],
+): RustyDataValidationResponse["comparisonScope"]["excluded"] {
+  const range = dateRange(rows.map((row) => row.businessDate));
+  return {
+    sources: [...new Set(rows.map((row) => row.source))].sort(),
+    storeDays: rows.length,
+    positiveStoreDays: rows.filter(
+      (row) => row.salesCents !== 0 || row.transactions !== 0,
+    ).length,
+    netSalesCents: rows.reduce((sum, row) => sum + row.salesCents, 0),
+    transactions: rows.reduce((sum, row) => sum + row.transactions, 0),
+    firstDate: range.firstDate,
+    lastDate: range.lastDate,
+  };
+}
+
 function athenaUtcTimestamp(value: string | null | undefined): string | null {
   const trimmed = String(value ?? "").trim();
   if (!trimmed) return null;
@@ -355,7 +390,9 @@ ORDER BY 1, 2
   }));
 }
 
-async function fetchNeonStoreDays(endDate: string): Promise<NeonStoreDay[]> {
+async function fetchNeonComparisonStoreDays(
+  endDate: string,
+): Promise<NeonStoreDay[]> {
   const result = await pool.query<{
     store_id: string;
     store_name: string;
@@ -387,6 +424,57 @@ async function fetchNeonStoreDays(endDate: string): Promise<NeonStoreDay[]> {
         AND s.store_key ~ '^[0-9]+$'
         AND d.business_date BETWEEN $2::date AND $3::date
         AND COALESCE(d.no_data, false) = false
+        AND d.source IN ('plum_pos', 'altametrics')
+      ORDER BY 1, 2
+    `,
+    [BRAND_KEY, START_DATE, endDate],
+  );
+
+  return result.rows.map((row) => ({
+    storeId: normalizedStoreId(row.store_id),
+    storeName: String(row.store_name ?? "Unknown store"),
+    businessDate: row.business_date,
+    transactions: integer(row.transactions),
+    salesCents: integer(row.sales_cents),
+    source: String(row.source ?? "unknown"),
+  }));
+}
+
+async function fetchExcludedNeonStoreDays(
+  endDate: string,
+): Promise<NeonStoreDay[]> {
+  const result = await pool.query<{
+    store_id: string;
+    store_name: string;
+    business_date: string;
+    transactions: number;
+    sales_cents: string;
+    source: string;
+  }>(
+    `
+      SELECT
+        lpad(
+          CAST(
+            COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int
+            AS text
+          ),
+          4,
+          '0'
+        ) AS store_id,
+        s.display_name AS store_name,
+        d.business_date::text AS business_date,
+        d.trans_count::int AS transactions,
+        round(d.net_sales::numeric * 100)::bigint::text AS sales_cents,
+        d.source
+      FROM public.plum_daily_store_sales AS d
+      INNER JOIN public.stores AS s
+        ON s.id = d.store_id
+      WHERE d.brand_key = $1
+        AND s.brand_key = $1
+        AND s.store_key ~ '^[0-9]+$'
+        AND d.business_date BETWEEN $2::date AND $3::date
+        AND COALESCE(d.no_data, false) = false
+        AND d.source NOT IN ('plum_pos', 'altametrics')
       ORDER BY 1, 2
     `,
     [BRAND_KEY, START_DATE, endDate],
@@ -542,10 +630,21 @@ export function buildResponse(
   neonRows: NeonStoreDay[],
   endDate: string,
 ): RustyDataValidationResponse {
+  const scopedNeonRows = neonRows.filter(
+    (row) => row.businessDate >= START_DATE && row.businessDate <= endDate,
+  );
+  const comparisonRows = scopedNeonRows.filter((row) =>
+    COMPARISON_SOURCE_SYSTEM_SET.has(row.source),
+  );
+  const excludedRows = scopedNeonRows.filter(
+    (row) => !COMPARISON_SOURCE_SYSTEM_SET.has(row.source),
+  );
   const months = new Map(
     monthKeys(START_DATE, endDate).map((month) => [month, emptyMonth(month)]),
   );
-  const recentDates = [...new Set(neonRows.map((row) => row.businessDate))]
+  const recentDates = [
+    ...new Set(comparisonRows.map((row) => row.businessDate)),
+  ]
     .filter((date) => date <= endDate)
     .sort()
     .reverse()
@@ -569,7 +668,7 @@ export function buildResponse(
     if (day) addHistoricalTotals(day, row);
   }
 
-  for (const reference of neonRows) {
+  for (const reference of comparisonRows) {
     const month = months.get(reference.businessDate.slice(0, 7));
     if (!month) continue;
     const historical = athenaByStoreDay.get(
@@ -615,7 +714,9 @@ export function buildResponse(
     }
   }
 
-  const referenceRange = dateRange(neonRows.map((row) => row.businessDate));
+  const referenceRange = dateRange(
+    comparisonRows.map((row) => row.businessDate),
+  );
   const historicalRange = dateRange(athenaRows.map((row) => row.businessDate));
   const materializedRange = dateRange(
     athenaRows.map((row) => row.materializedAt),
@@ -625,6 +726,10 @@ export function buildResponse(
     brandKey: BRAND_KEY,
     generatedAtUtc: new Date().toISOString(),
     materializedAtUtc: athenaUtcTimestamp(materializedRange.lastDate),
+    comparisonScope: {
+      includedSources: [...COMPARISON_SOURCE_SYSTEMS],
+      excluded: excludedComparisonScope(excludedRows),
+    },
     range: {
       startDate: START_DATE,
       endDate,
@@ -634,7 +739,8 @@ export function buildResponse(
       historicalLastDate: historicalRange.lastDate,
     },
     definitions: {
-      reference: "Neon public.plum_daily_store_sales",
+      reference:
+        "Neon public.plum_daily_store_sales limited to plum_pos and altametrics",
       historicalChecks: "Athena gcp_silver.rusty_checks_materialized_v1",
       historicalItems: "Athena gcp_silver.rusty_items_materialized_v1",
       itemReconciliation:
@@ -658,11 +764,16 @@ export function buildResponse(
 
 async function loadRustyDataValidation(): Promise<RustyDataValidationResponse> {
   const endDate = dataValidationEndDate();
-  const [athenaRows, neonRows] = await Promise.all([
+  const [athenaRows, comparisonRows, excludedRows] = await Promise.all([
     fetchAthenaStoreDays(endDate),
-    fetchNeonStoreDays(endDate),
+    fetchNeonComparisonStoreDays(endDate),
+    fetchExcludedNeonStoreDays(endDate),
   ]);
-  return buildResponse(athenaRows, neonRows, endDate);
+  return buildResponse(
+    athenaRows,
+    [...comparisonRows, ...excludedRows],
+    endDate,
+  );
 }
 
 export async function getRustyDataValidation(input?: {
