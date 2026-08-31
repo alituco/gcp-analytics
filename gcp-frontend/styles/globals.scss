@@ -1968,7 +1968,7 @@ html[data-theme-variant="robinhood"] .page {
   border: 1px solid #27272a;
   border-radius: 10px;
   color: var(--sc-copilot-text-rest) !important;
-  cursor: pointer;
+  cursor: not-allowed;
   display: flex;
   font-size: 1.06rem;
   font-weight: 300;
@@ -1984,6 +1984,19 @@ html[data-theme-variant="robinhood"] .page {
     background-color 120ms ease,
     color 120ms ease;
   width: 100%;
+}
+
+.franchisee-scorecard-v2__copilot-tooltip-target {
+  cursor: not-allowed;
+  display: block;
+  margin-bottom: 0.7rem;
+  width: 100%;
+}
+
+.franchisee-scorecard-v2__copilot-tooltip-target
+  .franchisee-scorecard-v2__copilot-tab {
+  margin-bottom: 0;
+  pointer-events: none;
 }
 
 .franchisee-scorecard-v2__copilot-tab i {
