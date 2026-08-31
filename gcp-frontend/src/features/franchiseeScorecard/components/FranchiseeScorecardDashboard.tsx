@@ -838,7 +838,10 @@ export default function FranchiseeScorecardDashboard() {
             <OverlayTrigger
               placement="top"
               overlay={
-                <Tooltip id="scorecard-claude-ranking-tooltip">
+                <Tooltip
+                  id="scorecard-claude-ranking-tooltip"
+                  className="franchisee-scorecard-v2__copilot-tooltip"
+                >
                   In development.
                 </Tooltip>
               }

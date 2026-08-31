@@ -1999,6 +1999,16 @@ html[data-theme-variant="robinhood"] .page {
   pointer-events: none;
 }
 
+.franchisee-scorecard-v2__copilot-tooltip {
+  --bs-tooltip-bg: #111827;
+  --bs-tooltip-color: #f8fafc;
+  --bs-tooltip-opacity: 1;
+}
+
+.franchisee-scorecard-v2__copilot-tooltip .tooltip-inner {
+  color: #f8fafc;
+}
+
 .franchisee-scorecard-v2__copilot-tab i {
   color: var(--sc-positive);
   font-size: 1.08rem;
