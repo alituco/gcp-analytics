@@ -2152,6 +2152,10 @@ export type DbPlumDailySalesRow = {
   scraped_at: Date;
 };
 
+type DbPlumDailySalesRawRow = Omit<DbPlumDailySalesRow, "store_id"> & {
+  store_id: number | string;
+};
+
 /**
  * Row shape returned by getPlumDailyLaborForDates.
  */
@@ -2169,6 +2173,32 @@ export type DbPlumDailyLaborRow = {
   source: "plum_pos" | "altametrics";
   scraped_at: Date;
 };
+
+type DbPlumDailyLaborRawRow = Omit<DbPlumDailyLaborRow, "store_id"> & {
+  store_id: number | string;
+};
+
+function normalizeInternalStoreId(value: number | string): number {
+  const storeId = Number(value);
+  if (!Number.isSafeInteger(storeId) || storeId <= 0) {
+    throw new Error(
+      `Invalid internal store id returned by PostgreSQL: ${value}`,
+    );
+  }
+  return storeId;
+}
+
+function normalizeDailySalesRow(
+  row: DbPlumDailySalesRawRow,
+): DbPlumDailySalesRow {
+  return { ...row, store_id: normalizeInternalStoreId(row.store_id) };
+}
+
+function normalizeDailyLaborRow(
+  row: DbPlumDailyLaborRawRow,
+): DbPlumDailyLaborRow {
+  return { ...row, store_id: normalizeInternalStoreId(row.store_id) };
+}
 
 export type DbPlumInvoiceLookupRow = {
   business_date: string;
@@ -2237,8 +2267,8 @@ export async function getPlumDailySalesForDates(
     ORDER BY p.business_date, s.store_key
   `;
 
-  const { rows } = await pool.query<DbPlumDailySalesRow>(sql, params);
-  return rows;
+  const { rows } = await pool.query<DbPlumDailySalesRawRow>(sql, params);
+  return rows.map(normalizeDailySalesRow);
 }
 
 /**
@@ -2286,8 +2316,8 @@ export async function getPosCanonicalDailySalesForDates(
     ORDER BY p.business_date, s.store_key
   `;
 
-  const { rows } = await pool.query<DbPlumDailySalesRow>(sql, params);
-  return rows;
+  const { rows } = await pool.query<DbPlumDailySalesRawRow>(sql, params);
+  return rows.map(normalizeDailySalesRow);
 }
 
 /**
@@ -2336,8 +2366,8 @@ export async function getPlumDailyLaborForDates(
     ORDER BY p.business_date, s.store_key
   `;
 
-  const { rows } = await pool.query<DbPlumDailyLaborRow>(sql, params);
-  return rows;
+  const { rows } = await pool.query<DbPlumDailyLaborRawRow>(sql, params);
+  return rows.map(normalizeDailyLaborRow);
 }
 
 export async function getPlumInvoiceItemsForDates(input: {
