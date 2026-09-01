@@ -209,6 +209,20 @@ type LaborDisplayRow = {
   ordersPerLaborHour: number | null;
 };
 
+type LaborSortKey =
+  | "store"
+  | "quality"
+  | "laborHours"
+  | "laborCost"
+  | "laborPctNetSales"
+  | "guestPerLaborHour"
+  | "ordersPerLaborHour";
+
+type LaborSortState = {
+  key: LaborSortKey;
+  direction: "asc" | "desc";
+};
+
 function laborStatusLabel(status: MetricReliabilityStatus): string {
   switch (status) {
     case "complete":
@@ -279,10 +293,7 @@ function laborRowSortRank(row: LaborDisplayRow): number {
   return LABOR_STATUS_SORT_RANK[row.status];
 }
 
-function compareLaborRows(left: LaborDisplayRow, right: LaborDisplayRow) {
-  const rankDifference = laborRowSortRank(left) - laborRowSortRank(right);
-  if (rankDifference !== 0) return rankDifference;
-
+function compareStoreKeys(left: LaborDisplayRow, right: LaborDisplayRow) {
   const leftStoreNumber = Number(left.storeKey);
   const rightStoreNumber = Number(right.storeKey);
   if (Number.isFinite(leftStoreNumber) && Number.isFinite(rightStoreNumber)) {
@@ -292,6 +303,136 @@ function compareLaborRows(left: LaborDisplayRow, right: LaborDisplayRow) {
   return (
     left.storeKey.localeCompare(right.storeKey) ||
     left.storeName.localeCompare(right.storeName)
+  );
+}
+
+function compareLaborRows(left: LaborDisplayRow, right: LaborDisplayRow) {
+  return (
+    laborRowSortRank(left) - laborRowSortRank(right) ||
+    compareStoreKeys(left, right)
+  );
+}
+
+function compareStoreNames(left: LaborDisplayRow, right: LaborDisplayRow) {
+  return (
+    left.storeName.localeCompare(right.storeName, "en", {
+      numeric: true,
+      sensitivity: "base",
+    }) || left.storeKey.localeCompare(right.storeKey, "en", { numeric: true })
+  );
+}
+
+function metricForSort(row: LaborDisplayRow, key: LaborSortKey): number | null {
+  switch (key) {
+    case "laborHours":
+      return row.laborHours;
+    case "laborCost":
+      return row.laborCost;
+    case "laborPctNetSales":
+      return row.laborPctNetSales;
+    case "guestPerLaborHour":
+      return row.guestPerLaborHour;
+    case "ordersPerLaborHour":
+      return row.ordersPerLaborHour;
+    default:
+      return null;
+  }
+}
+
+function compareNullableMetrics(
+  left: number | null,
+  right: number | null,
+  direction: LaborSortState["direction"],
+) {
+  const leftMissing = left === null || !Number.isFinite(left);
+  const rightMissing = right === null || !Number.isFinite(right);
+  if (leftMissing && rightMissing) return 0;
+  if (leftMissing) return 1;
+  if (rightMissing) return -1;
+  const difference = (left as number) - (right as number);
+  return direction === "asc" ? difference : -difference;
+}
+
+function compareLaborRowsForSort(
+  left: LaborDisplayRow,
+  right: LaborDisplayRow,
+  sort: LaborSortState,
+) {
+  const rankDifference = laborRowSortRank(left) - laborRowSortRank(right);
+
+  if (sort.key === "quality") {
+    const directedRank =
+      sort.direction === "asc" ? rankDifference : -rankDifference;
+    return directedRank || compareStoreKeys(left, right);
+  }
+
+  // Keep trustworthy rows above limited/unavailable rows for every metric
+  // sort. The selected column controls the order within each quality group.
+  if (rankDifference !== 0) return rankDifference;
+
+  if (sort.key === "store") {
+    const storeDifference = compareStoreNames(left, right);
+    return sort.direction === "asc" ? storeDifference : -storeDifference;
+  }
+
+  return (
+    compareNullableMetrics(
+      metricForSort(left, sort.key),
+      metricForSort(right, sort.key),
+      sort.direction,
+    ) || compareStoreKeys(left, right)
+  );
+}
+
+function LaborSortHeader({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  align = "start",
+}: {
+  label: string;
+  sortKey: LaborSortKey;
+  sort: LaborSortState;
+  onSort: (key: LaborSortKey) => void;
+  align?: "start" | "end";
+}) {
+  const active = sort.key === sortKey;
+  const ariaSort = active
+    ? sort.direction === "asc"
+      ? "ascending"
+      : "descending"
+    : "none";
+  const icon = active
+    ? sort.direction === "asc"
+      ? "ri-arrow-up-s-line"
+      : "ri-arrow-down-s-line"
+    : "ri-expand-up-down-line";
+  const nextDirection = active
+    ? sort.direction === "asc"
+      ? "descending"
+      : "ascending"
+    : sortKey === "store"
+      ? "ascending"
+      : "descending";
+
+  return (
+    <th scope="col" aria-sort={ariaSort}>
+      <button
+        type="button"
+        className={`${styles.sortButton} ${
+          align === "end" ? styles.sortButtonEnd : ""
+        }`}
+        onClick={() => onSort(sortKey)}
+        aria-label={`Sort ${label} ${nextDirection}`}
+      >
+        <span>{label}</span>
+        <i
+          className={`${icon} ${active ? styles.sortIconActive : ""}`}
+          aria-hidden="true"
+        />
+      </button>
+    </th>
   );
 }
 
@@ -497,6 +638,11 @@ export default function RustyPlumLaborDashboard() {
   const [serverQualitySummary, setServerQualitySummary] =
     useState<RustyPlumDailyLaborReportResponse["qualitySummary"]>();
   const [storeFilterKey, setStoreFilterKey] = useState("all");
+  const [storeSearch, setStoreSearch] = useState("");
+  const [laborSort, setLaborSort] = useState<LaborSortState>({
+    key: "quality",
+    direction: "asc",
+  });
   const [loadingStores, setLoadingStores] = useState(true);
   const [loadingLabor, setLoadingLabor] = useState(true);
   const [loadedLaborDate, setLoadedLaborDate] = useState<string | null>(null);
@@ -668,6 +814,40 @@ export default function RustyPlumLaborDashboard() {
         : displayRows.filter((row) => row.storeKey === storeFilterKey);
     return [...selectedRows].sort(compareLaborRows);
   }, [displayRows, reportReady, storeFilterKey]);
+
+  const tableRows = useMemo(() => {
+    const query = storeSearch.trim().toLocaleLowerCase();
+    const queryDigits = query.replace(/\D/g, "").replace(/^0+/, "");
+    const searchedRows = query
+      ? filteredRows.filter((row) => {
+          const searchableText =
+            `${row.storeName} ${row.storeKey} #${row.storeKey} store ${row.storeKey} store #${row.storeKey}`.toLocaleLowerCase();
+          return (
+            searchableText.includes(query) ||
+            (Boolean(queryDigits) && row.storeKey.includes(queryDigits))
+          );
+        })
+      : filteredRows;
+
+    return [...searchedRows].sort((left, right) =>
+      compareLaborRowsForSort(left, right, laborSort),
+    );
+  }, [filteredRows, laborSort, storeSearch]);
+
+  const handleLaborSort = useCallback((key: LaborSortKey) => {
+    setLaborSort((current) => {
+      if (current.key === key) {
+        return {
+          key,
+          direction: current.direction === "asc" ? "desc" : "asc",
+        };
+      }
+      return {
+        key,
+        direction: key === "quality" || key === "store" ? "asc" : "desc",
+      };
+    });
+  }, []);
 
   useEffect(() => {
     if (storeFilterKey === "all") return;
@@ -1198,10 +1378,13 @@ export default function RustyPlumLaborDashboard() {
                   />
                 </div>
                 <div className={styles.filterFieldStore}>
-                  <Form.Label className="mb-1">Store Filter</Form.Label>
+                  <Form.Label className="mb-1">Report Scope</Form.Label>
                   <Form.Select
                     value={storeFilterKey}
-                    onChange={(event) => setStoreFilterKey(event.target.value)}
+                    onChange={(event) => {
+                      setStoreFilterKey(event.target.value);
+                      setStoreSearch("");
+                    }}
                     disabled={loadingStores}
                   >
                     <option value="all">All Stores</option>
@@ -1296,41 +1479,109 @@ export default function RustyPlumLaborDashboard() {
         <Col xl={12}>
           <Card className="custom-card">
             <Card.Header className={styles.tableHeader}>
-              <div>
+              <div className={styles.tableHeaderCopy}>
                 <Card.Title className="mb-1">Store Labor Detail</Card.Title>
                 <span className="text-muted fs-12">
-                  Complete data appears first. Hover or focus a status for
-                  validation details.
+                  Complete data stays first. Select Store or a metric heading to
+                  sort; hover a status for validation details.
                 </span>
               </div>
-              <span className={styles.storeCount}>
-                {reportLoading
-                  ? "Loading"
-                  : reportReady
-                    ? `${filteredRows.length} ${
-                        filteredRows.length === 1 ? "store" : "stores"
-                      }`
-                    : "Unavailable"}
-              </span>
+              <div className={styles.tableTools}>
+                <div className={styles.storeSearch}>
+                  <i className="ri-search-line" aria-hidden="true" />
+                  <Form.Control
+                    type="search"
+                    value={storeSearch}
+                    onChange={(event) => setStoreSearch(event.target.value)}
+                    className={styles.storeSearchInput}
+                    placeholder="Search name or store #"
+                    aria-label="Search labor stores by name or store number"
+                    aria-controls="rusty-labor-store-table"
+                    disabled={reportLoading || !reportReady}
+                  />
+                  {storeSearch ? (
+                    <button
+                      type="button"
+                      className={styles.clearSearch}
+                      onClick={() => setStoreSearch("")}
+                      aria-label="Clear store search"
+                    >
+                      <i className="ri-close-line" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+                <span className={styles.storeCount} aria-live="polite">
+                  {reportLoading
+                    ? "Loading"
+                    : reportReady
+                      ? storeSearch.trim()
+                        ? `${tableRows.length} of ${filteredRows.length} ${
+                            filteredRows.length === 1 ? "store" : "stores"
+                          }`
+                        : `${filteredRows.length} ${
+                            filteredRows.length === 1 ? "store" : "stores"
+                          }`
+                      : "Unavailable"}
+                </span>
+              </div>
             </Card.Header>
             <Card.Body className="p-0" aria-busy={reportLoading}>
               <div className={styles.tableWrap}>
-                <Table hover className={`mb-0 ${styles.laborTable}`}>
+                <Table
+                  id="rusty-labor-store-table"
+                  hover
+                  className={`mb-0 ${styles.laborTable}`}
+                >
                   <thead>
                     <tr>
-                      <th>Store</th>
-                      <th>Data Quality</th>
-                      <th className="text-end">Labor Hours</th>
-                      <th className="text-end">Labor Cost</th>
-                      <th className="text-end">Labor % Net Sales</th>
-                      <th className="text-end">Guest / Labor Hr</th>
-                      <th className="text-end">Orders / Labor Hr</th>
+                      <LaborSortHeader
+                        label="Store"
+                        sortKey="store"
+                        sort={laborSort}
+                        onSort={handleLaborSort}
+                      />
+                      <th scope="col">Data Quality</th>
+                      <LaborSortHeader
+                        label="Labor Hours"
+                        sortKey="laborHours"
+                        sort={laborSort}
+                        onSort={handleLaborSort}
+                        align="end"
+                      />
+                      <LaborSortHeader
+                        label="Labor Cost"
+                        sortKey="laborCost"
+                        sort={laborSort}
+                        onSort={handleLaborSort}
+                        align="end"
+                      />
+                      <LaborSortHeader
+                        label="Labor % Net Sales"
+                        sortKey="laborPctNetSales"
+                        sort={laborSort}
+                        onSort={handleLaborSort}
+                        align="end"
+                      />
+                      <LaborSortHeader
+                        label="Guest / Labor Hr"
+                        sortKey="guestPerLaborHour"
+                        sort={laborSort}
+                        onSort={handleLaborSort}
+                        align="end"
+                      />
+                      <LaborSortHeader
+                        label="Orders / Labor Hr"
+                        sortKey="ordersPerLaborHour"
+                        sort={laborSort}
+                        onSort={handleLaborSort}
+                        align="end"
+                      />
                     </tr>
                   </thead>
                   <tbody>
                     {reportLoading ? <LaborTableSkeleton /> : null}
                     {!reportLoading && reportReady
-                      ? filteredRows.map((row) => (
+                      ? tableRows.map((row) => (
                           <tr
                             key={row.storeKey}
                             className={
@@ -1366,12 +1617,14 @@ export default function RustyPlumLaborDashboard() {
                           </tr>
                         ))
                       : null}
-                    {!reportLoading && filteredRows.length === 0 ? (
+                    {!reportLoading && tableRows.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="text-center text-muted py-5">
                           {!reportReady && error
                             ? "Labor data could not be loaded for this date."
-                            : "No labor rows matched the current date or filter."}
+                            : storeSearch.trim()
+                              ? `No stores match “${storeSearch.trim()}”.`
+                              : "No labor rows matched the current date or scope."}
                         </td>
                       </tr>
                     ) : null}

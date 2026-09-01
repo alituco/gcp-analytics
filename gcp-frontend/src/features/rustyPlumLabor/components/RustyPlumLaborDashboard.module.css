@@ -150,8 +150,76 @@
 .tableHeader {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 1rem;
   justify-content: space-between;
+}
+
+.tableHeaderCopy {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.tableTools {
+  align-items: center;
+  display: flex;
+  flex: 0 1 auto;
+  gap: 0.75rem;
+  margin-inline-start: auto;
+}
+
+.storeSearch {
+  position: relative;
+  width: min(290px, 34vw);
+}
+
+.storeSearch > i:first-child {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  inset-inline-start: 0.75rem;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+}
+
+.storeSearchInput {
+  min-height: 36px;
+  padding-inline-end: 2.25rem;
+  padding-inline-start: 2.15rem;
+}
+
+.storeSearchInput::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.clearSearch {
+  align-items: center;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-muted);
+  display: inline-flex;
+  height: 28px;
+  inset-inline-end: 0.35rem;
+  justify-content: center;
+  padding: 0;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+}
+
+.clearSearch:hover {
+  background: rgba(var(--primary-rgb), 0.1);
+  color: var(--primary-color);
+}
+
+.clearSearch:focus-visible {
+  outline: 2px solid rgba(var(--primary-rgb), 0.55);
+  outline-offset: 1px;
 }
 
 .storeCount {
@@ -172,21 +240,83 @@
 }
 
 .laborTable {
-  min-width: 1050px;
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 1320px;
 }
 
 .laborTable thead th {
-  background: var(--custom-white);
-  box-shadow: inset 0 -1px 0 var(--default-border);
-  color: var(--text-muted);
-  font-size: 0.68rem;
+  background-color: var(--custom-white) !important;
+  background-image: none !important;
+  box-shadow: 0 1px 0 var(--default-border) !important;
+  color: var(--default-text-color);
+  font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.035em;
+  padding-block: 0.85rem;
   position: sticky;
   text-transform: uppercase;
   top: 0;
   white-space: nowrap;
-  z-index: 2;
+  z-index: 5;
+}
+
+.laborTable thead th:nth-child(1) {
+  min-width: 240px;
+}
+
+.laborTable thead th:nth-child(2) {
+  min-width: 185px;
+}
+
+.laborTable thead th:nth-child(3),
+.laborTable thead th:nth-child(4) {
+  min-width: 145px;
+}
+
+.laborTable thead th:nth-child(5),
+.laborTable thead th:nth-child(6),
+.laborTable thead th:nth-child(7) {
+  min-width: 190px;
+}
+
+.sortButton {
+  align-items: center;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  display: flex;
+  font: inherit;
+  font-weight: inherit;
+  gap: 0.35rem;
+  letter-spacing: inherit;
+  padding: 0;
+  text-align: start;
+  text-transform: inherit;
+  width: 100%;
+}
+
+.sortButton > i {
+  color: var(--text-muted);
+  flex: 0 0 auto;
+  font-size: 0.82rem;
+}
+
+.sortButton:hover,
+.sortIconActive {
+  color: var(--primary-color) !important;
+}
+
+.sortButton:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid rgba(var(--primary-rgb), 0.55);
+  outline-offset: 4px;
+}
+
+.sortButtonEnd {
+  justify-content: flex-end;
+  text-align: end;
 }
 
 .laborTable td {
@@ -246,7 +376,18 @@
   width: 8px;
 }
 
+.tooltip {
+  --bs-tooltip-bg: #111827;
+  --bs-tooltip-color: #f8fafc;
+  --bs-tooltip-max-width: 330px;
+  --bs-tooltip-opacity: 1;
+}
+
 .tooltip :global(.tooltip-inner) {
+  background-color: #111827;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  color: #f8fafc;
   max-width: 330px;
   padding: 0.75rem 0.85rem;
   text-align: left;
@@ -259,11 +400,13 @@
 }
 
 .tooltipBody > strong {
+  color: #ffffff;
   font-size: 0.78rem;
   margin-bottom: 0.28rem;
 }
 
 .tooltipBody > span {
+  color: #d6deea;
   font-size: 0.72rem;
   line-height: 1.4;
 }
@@ -289,6 +432,7 @@
 }
 
 .tooltipBody dd {
+  color: #f8fafc;
   font-size: 0.68rem;
   font-weight: 600;
   margin: 0;
@@ -379,6 +523,16 @@
   .filters {
     width: 100%;
   }
+
+  .tableTools {
+    flex: 1 1 100%;
+    margin-inline-start: 0;
+  }
+
+  .storeSearch {
+    flex: 1 1 auto;
+    width: auto;
+  }
 }
 
 @media (max-width: 575.98px) {
@@ -389,5 +543,19 @@
   .tableHeader {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .tableTools {
+    align-items: stretch;
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .storeSearch {
+    width: 100%;
+  }
+
+  .storeCount {
+    align-self: flex-start;
   }
 }

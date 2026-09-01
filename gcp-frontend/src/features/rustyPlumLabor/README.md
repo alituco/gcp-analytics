@@ -42,6 +42,10 @@ contribute zeros.
   Store number is the stable secondary sort within each status. The store
   filter remains in store-number order so options do not jump around as data
   quality changes.
+- Table search matches store name or store number without changing KPI or trend
+  scope. Sortable Store and metric headings order raw values within quality
+  groups, keep missing values last, and retain complete stores above
+  limited/unavailable stores.
 - Validation is intentionally compact in the table. Hovering or keyboard
   focusing a quality status reveals the reason, expected source, freshness,
   coverage, finality, and official-use eligibility.
