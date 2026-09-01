@@ -4,19 +4,21 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
   Alert,
-  Badge,
   Button,
   ButtonGroup,
   Card,
   Col,
   Form,
+  OverlayTrigger,
+  Placeholder,
   Row,
-  Spinner,
   Table,
+  Tooltip,
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
@@ -36,6 +38,7 @@ import type {
   RustyPlumDailyLaborReportResponse,
   RustyPlumLaborTrendResponse,
 } from "../api/types";
+import styles from "./RustyPlumLaborDashboard.module.css";
 
 const SpkApexcharts = dynamic(
   () =>
@@ -193,6 +196,7 @@ type LaborDisplayRow = {
   storeKey: string;
   storeName: string;
   noData: boolean;
+  displayEligible: boolean;
   status: MetricReliabilityStatus;
   reason: string;
   source: string | null;
@@ -255,6 +259,235 @@ function sourceLabel(source: string | null): string {
   return source;
 }
 
+const LABOR_STATUS_SORT_RANK: Record<MetricReliabilityStatus, number> = {
+  complete: 0,
+  partial: 1,
+  stale: 2,
+  insufficient: 3,
+  suspect_zero: 4,
+  missing: 5,
+  unverified: 6,
+  not_connected: 7,
+  not_supported: 8,
+  not_applicable: 9,
+};
+
+function laborRowSortRank(row: LaborDisplayRow): number {
+  if (row.status === "complete" && (!row.displayEligible || row.noData)) {
+    return LABOR_STATUS_SORT_RANK.missing;
+  }
+  return LABOR_STATUS_SORT_RANK[row.status];
+}
+
+function compareLaborRows(left: LaborDisplayRow, right: LaborDisplayRow) {
+  const rankDifference = laborRowSortRank(left) - laborRowSortRank(right);
+  if (rankDifference !== 0) return rankDifference;
+
+  const leftStoreNumber = Number(left.storeKey);
+  const rightStoreNumber = Number(right.storeKey);
+  if (Number.isFinite(leftStoreNumber) && Number.isFinite(rightStoreNumber)) {
+    const storeNumberDifference = leftStoreNumber - rightStoreNumber;
+    if (storeNumberDifference !== 0) return storeNumberDifference;
+  }
+  return (
+    left.storeKey.localeCompare(right.storeKey) ||
+    left.storeName.localeCompare(right.storeName)
+  );
+}
+
+function LaborSummaryCard({
+  icon,
+  label,
+  value,
+  meta,
+  loading,
+  info,
+}: {
+  icon: string;
+  label: string;
+  value: React.ReactNode;
+  meta?: React.ReactNode;
+  loading: boolean;
+  info?: React.ReactNode;
+}) {
+  return (
+    <Card className={`custom-card h-100 ${styles.summaryCard}`}>
+      <Card.Body className={styles.summaryCardBody} aria-busy={loading}>
+        {loading ? (
+          <Placeholder animation="glow" as="div" aria-hidden="true">
+            <Placeholder xs={4} className="mb-3" />
+            <Placeholder xs={7} size="lg" className="mb-2" />
+            <Placeholder xs={5} />
+          </Placeholder>
+        ) : (
+          <>
+            <span className={styles.summaryIcon} aria-hidden="true">
+              <i className={icon} />
+            </span>
+            <div className={styles.summaryContent}>
+              <div className={styles.summaryLabelRow}>
+                <span className={styles.summaryLabel}>{label}</span>
+                {info}
+              </div>
+              <strong className={styles.summaryValue}>{value}</strong>
+              {meta ? <span className={styles.summaryMeta}>{meta}</span> : null}
+            </div>
+          </>
+        )}
+      </Card.Body>
+    </Card>
+  );
+}
+
+function CoverageSummaryInfo({
+  expectedCount,
+  validCount,
+  missingCount,
+  suspectCount,
+  unsupportedCount,
+}: {
+  expectedCount: number;
+  validCount: number;
+  missingCount: number;
+  suspectCount: number;
+  unsupportedCount: number;
+}) {
+  const detail = `${validCount} of ${expectedCount} expected stores are valid. ${missingCount} ${missingCount === 1 ? "is" : "are"} missing or incomplete, ${suspectCount} ${suspectCount === 1 ? "has" : "have"} suspect-zero labor, and ${unsupportedCount} ${unsupportedCount === 1 ? "is" : "are"} unavailable or unsupported.`;
+  return (
+    <OverlayTrigger
+      placement="top"
+      trigger={["hover", "focus"]}
+      overlay={
+        <Tooltip id="labor-coverage-summary-tooltip" className={styles.tooltip}>
+          {detail}
+        </Tooltip>
+      }
+    >
+      <button
+        type="button"
+        className={styles.infoButton}
+        aria-label={`Coverage details. ${detail}`}
+      >
+        <i className="ri-information-line" aria-hidden="true" />
+      </button>
+    </OverlayTrigger>
+  );
+}
+
+function LaborQualityIndicator({ row }: { row: LaborDisplayRow }) {
+  const label = laborStatusLabel(row.status);
+  const reliability = row.reliability;
+  const coverage =
+    reliability && reliability.expectedUnits > 0
+      ? `${reliability.validUnits}/${reliability.expectedUnits} valid days${
+          reliability.coveragePct === null
+            ? ""
+            : ` (${reliability.coveragePct.toFixed(1)}%)`
+        }`
+      : "No expected operating days";
+  const finality = reliability
+    ? reliability.finalityStatus === "final"
+      ? "Final"
+      : "Provisional"
+    : "-";
+  const officialUse = reliability?.officialEligible ? "Eligible" : "Withheld";
+  const ariaDetail = `${label}. ${row.reason} Expected source ${sourceLabel(
+    row.source,
+  )}. Fresh through ${row.freshThroughDate ?? "unavailable"}. ${coverage}. ${
+    finality
+  }. Official use ${officialUse}.`;
+
+  return (
+    <OverlayTrigger
+      placement="top"
+      trigger={["hover", "focus"]}
+      overlay={
+        <Tooltip
+          id={`labor-quality-${row.storeKey}`}
+          className={styles.tooltip}
+        >
+          <div className={styles.tooltipBody}>
+            <strong>{label}</strong>
+            <span>{row.reason}</span>
+            <dl>
+              <div>
+                <dt>Expected source</dt>
+                <dd>{sourceLabel(row.source)}</dd>
+              </div>
+              <div>
+                <dt>Fresh through</dt>
+                <dd>{row.freshThroughDate ?? "-"}</dd>
+              </div>
+              <div>
+                <dt>Coverage</dt>
+                <dd>{coverage}</dd>
+              </div>
+              <div>
+                <dt>Use</dt>
+                <dd>
+                  {finality} · {officialUse}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </Tooltip>
+      }
+    >
+      <button
+        type="button"
+        className={styles.qualityTrigger}
+        aria-label={ariaDetail}
+      >
+        <span
+          className={`${styles.statusDot} bg-${laborStatusVariant(row.status)}`}
+          aria-hidden="true"
+        />
+        <span>{label}</span>
+        <i className="ri-information-line" aria-hidden="true" />
+      </button>
+    </OverlayTrigger>
+  );
+}
+
+function LaborTableSkeleton() {
+  return (
+    <>
+      {Array.from({ length: 6 }, (_, rowIndex) => (
+        <tr key={`labor-row-skeleton-${rowIndex}`} aria-hidden="true">
+          {[8, 6, 5, 5, 5, 5, 5].map((width, cellIndex) => (
+            <td key={`labor-cell-skeleton-${rowIndex}-${cellIndex}`}>
+              <Placeholder animation="glow" as="span" className="d-block">
+                <Placeholder xs={width} />
+              </Placeholder>
+              {cellIndex === 0 ? (
+                <Placeholder animation="glow" as="span" className="d-block">
+                  <Placeholder xs={4} size="sm" />
+                </Placeholder>
+              ) : null}
+            </td>
+          ))}
+        </tr>
+      ))}
+    </>
+  );
+}
+
+function LaborChartSkeleton() {
+  return (
+    <div className={styles.chartSkeleton} aria-hidden="true">
+      <div className={styles.chartSkeletonLegend}>
+        <span />
+        <span />
+      </div>
+      <div className={styles.chartSkeletonPlot}>
+        {Array.from({ length: 5 }, (_, index) => (
+          <span key={`labor-chart-grid-${index}`} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function RustyPlumLaborDashboard() {
   const [busiDate, setBusiDate] = useState(defaultBusiDate());
   const [stores, setStores] = useState<RustyStoreOption[]>([]);
@@ -264,8 +497,11 @@ export default function RustyPlumLaborDashboard() {
   const [serverQualitySummary, setServerQualitySummary] =
     useState<RustyPlumDailyLaborReportResponse["qualitySummary"]>();
   const [storeFilterKey, setStoreFilterKey] = useState("all");
-  const [loadingStores, setLoadingStores] = useState(false);
+  const [loadingStores, setLoadingStores] = useState(true);
+  const [loadingLabor, setLoadingLabor] = useState(true);
+  const [loadedLaborDate, setLoadedLaborDate] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const laborRequestId = useRef(0);
 
   const [trendView, setTrendView] = useState<TrendView>("weekly");
   const [trendMetric, setTrendMetric] = useState<TrendMetric>(
@@ -294,6 +530,15 @@ export default function RustyPlumLaborDashboard() {
         .filter((x): x is RustyStoreOption => x !== null)
         .sort((a, b) => a.idNum - b.idNum);
       setStores(parsed);
+      if (parsed.length === 0) setLoadingLabor(false);
+    } catch (loadError) {
+      setStores([]);
+      setLoadingLabor(false);
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Failed to load Rusty Taco stores.",
+      );
     } finally {
       setLoadingStores(false);
     }
@@ -302,12 +547,18 @@ export default function RustyPlumLaborDashboard() {
   const loadLabor = useCallback(
     async (targetDate: string, targetStores: RustyStoreOption[]) => {
       if (!targetDate) return;
+      const requestId = laborRequestId.current + 1;
+      laborRequestId.current = requestId;
+      setLoadingLabor(true);
+      setLoadedLaborDate(null);
+      setServerQualitySummary(undefined);
       setError(null);
       try {
         const resp = await runRustyPlumDailyLaborReport(
           targetDate,
           targetStores.map((s) => s.idNum),
         );
+        if (requestId !== laborRequestId.current) return;
         const nextMap: Record<string, RustyPlumDailyLaborStoreRow> = {};
         for (const row of resp.stores ?? []) {
           const key = normalizeStoreKey(row.store_id);
@@ -316,9 +567,13 @@ export default function RustyPlumLaborDashboard() {
         }
         setRowsByStoreKey(nextMap);
         setServerQualitySummary(resp.qualitySummary);
+        setLoadedLaborDate(targetDate);
       } catch (err) {
+        if (requestId !== laborRequestId.current) return;
         const detail = err instanceof Error ? err.message : "unknown error";
         setError(detail);
+      } finally {
+        if (requestId === laborRequestId.current) setLoadingLabor(false);
       }
     },
     [],
@@ -332,6 +587,9 @@ export default function RustyPlumLaborDashboard() {
     if (stores.length === 0) return;
     void loadLabor(busiDate, stores);
   }, [busiDate, loadLabor, stores]);
+
+  const reportReady = loadedLaborDate === busiDate;
+  const reportLoading = loadingStores || loadingLabor;
 
   const displayRows = useMemo<LaborDisplayRow[]>(() => {
     return stores
@@ -375,6 +633,7 @@ export default function RustyPlumLaborDashboard() {
           storeKey,
           storeName: row?.store_name || store.displayName,
           noData,
+          displayEligible: allowValues,
           status,
           reason,
           source:
@@ -402,9 +661,13 @@ export default function RustyPlumLaborDashboard() {
   }, [rowsByStoreKey, stores]);
 
   const filteredRows = useMemo(() => {
-    if (storeFilterKey === "all") return displayRows;
-    return displayRows.filter((row) => row.storeKey === storeFilterKey);
-  }, [displayRows, storeFilterKey]);
+    if (!reportReady) return [];
+    const selectedRows =
+      storeFilterKey === "all"
+        ? displayRows
+        : displayRows.filter((row) => row.storeKey === storeFilterKey);
+    return [...selectedRows].sort(compareLaborRows);
+  }, [displayRows, reportReady, storeFilterKey]);
 
   useEffect(() => {
     if (storeFilterKey === "all") return;
@@ -414,7 +677,9 @@ export default function RustyPlumLaborDashboard() {
   }, [displayRows, storeFilterKey]);
 
   const summary = useMemo(() => {
-    const withData = filteredRows.filter((r) => r.status === "complete");
+    const withData = filteredRows.filter(
+      (row) => row.status === "complete" && row.displayEligible && !row.noData,
+    );
     const usingFleetSummary =
       storeFilterKey === "all" ? serverQualitySummary : undefined;
     const totalHours = withData.reduce(
@@ -444,7 +709,11 @@ export default function RustyPlumLaborDashboard() {
       missingCount:
         usingFleetSummary?.missingStores ??
         filteredRows.filter(
-          (row) => row.status === "missing" || row.status === "insufficient",
+          (row) =>
+            row.status === "missing" ||
+            row.status === "partial" ||
+            row.status === "insufficient" ||
+            row.status === "stale",
         ).length,
       suspectCount:
         usingFleetSummary?.suspectZeroStores ??
@@ -453,7 +722,9 @@ export default function RustyPlumLaborDashboard() {
         usingFleetSummary?.unsupportedStores ??
         filteredRows.filter(
           (row) =>
-            row.status === "not_supported" || row.status === "not_connected",
+            row.status === "not_supported" ||
+            row.status === "not_connected" ||
+            row.status === "not_applicable",
         ).length,
       totalHours,
       totalCost,
@@ -470,32 +741,20 @@ export default function RustyPlumLaborDashboard() {
     };
   }, [filteredRows, serverQualitySummary, storeFilterKey]);
 
-  const storeIdByStoreKey = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const store of stores) {
-      map.set(normalizeStoreKey(store.storeKey), store.idNum);
-    }
-    return map;
-  }, [stores]);
-
   const trendTargets = useMemo<TrendTarget[]>(() => {
-    const sourceRows =
+    const sourceStores =
       storeFilterKey === "all"
-        ? displayRows
-        : displayRows.filter((row) => row.storeKey === storeFilterKey);
+        ? stores
+        : stores.filter(
+            (store) => normalizeStoreKey(store.storeKey) === storeFilterKey,
+          );
 
-    return sourceRows
-      .map((row) => {
-        const storeIdNum = storeIdByStoreKey.get(row.storeKey);
-        if (!storeIdNum) return null;
-        return {
-          storeIdNum,
-          storeKey: row.storeKey,
-          storeName: row.storeName,
-        };
-      })
-      .filter((row): row is TrendTarget => row !== null);
-  }, [displayRows, storeFilterKey, storeIdByStoreKey]);
+    return sourceStores.map((store) => ({
+      storeIdNum: store.idNum,
+      storeKey: normalizeStoreKey(store.storeKey),
+      storeName: store.displayName,
+    }));
+  }, [storeFilterKey, stores]);
 
   const shouldAverageSeries = useMemo(
     () => storeFilterKey === "all" && trendTargets.length > 5,
@@ -503,7 +762,7 @@ export default function RustyPlumLaborDashboard() {
   );
 
   useEffect(() => {
-    if (trendTargets.length === 0) {
+    if (!busiDate || trendTargets.length === 0) {
       setTrendDataByStoreKey({});
       setTrendError(null);
       setTrendLoading(false);
@@ -899,184 +1158,226 @@ export default function RustyPlumLaborDashboard() {
     <Fragment>
       <Seo title="Plum Labor Report" />
 
+      {reportLoading ? (
+        <span className="visually-hidden" role="status">
+          Loading Plum labor report.
+        </span>
+      ) : null}
+
       <Row className="mb-3 pt-3">
         <Col xl={12}>
-          <Card className="custom-card">
-            <Card.Body>
-              <div className="d-flex flex-wrap align-items-end gap-3">
-                <div>
+          <Card className={`custom-card ${styles.heroCard}`}>
+            <Card.Body className={styles.heroBody}>
+              <div className={styles.heroCopy}>
+                <span className={styles.eyebrow}>Labor intelligence</span>
+                <h1>Plum Labor</h1>
+                <p>
+                  Daily labor efficiency with reliability-aware store coverage.
+                </p>
+              </div>
+              <div className={styles.filters}>
+                <div className={styles.filterField}>
                   <Form.Label className="mb-1">Business Date</Form.Label>
                   <Form.Control
                     type="date"
                     value={busiDate}
-                    onChange={(e) => setBusiDate(e.target.value)}
-                    style={{ minWidth: 170 }}
+                    onChange={(event) => {
+                      const nextDate = event.target.value;
+                      if (nextDate) {
+                        setLoadingLabor(loadingStores || stores.length > 0);
+                      } else {
+                        laborRequestId.current += 1;
+                        setLoadingLabor(false);
+                        setLoadedLaborDate(null);
+                        setRowsByStoreKey({});
+                        setServerQualitySummary(undefined);
+                        setError(null);
+                      }
+                      setBusiDate(nextDate);
+                    }}
                   />
                 </div>
-                <div>
+                <div className={styles.filterFieldStore}>
                   <Form.Label className="mb-1">Store Filter</Form.Label>
                   <Form.Select
                     value={storeFilterKey}
-                    onChange={(e) => setStoreFilterKey(e.target.value)}
-                    style={{ minWidth: 260 }}
+                    onChange={(event) => setStoreFilterKey(event.target.value)}
+                    disabled={loadingStores}
                   >
                     <option value="all">All Stores</option>
-                    {displayRows.map((row) => (
-                      <option key={row.storeKey} value={row.storeKey}>
-                        {row.storeName} ({row.storeKey})
+                    {stores.map((store) => (
+                      <option
+                        key={store.storeKey}
+                        value={normalizeStoreKey(store.storeKey)}
+                      >
+                        {store.displayName} ({store.storeKey})
                       </option>
                     ))}
                   </Form.Select>
                 </div>
               </div>
-              {error ? (
-                <Alert variant="danger" className="mt-3 mb-0">
-                  {error}
-                </Alert>
-              ) : null}
             </Card.Body>
+            {error ? (
+              <Alert variant="danger" className="mx-3 mb-3">
+                {error}
+              </Alert>
+            ) : null}
           </Card>
         </Col>
       </Row>
 
-      <Row className="mb-3">
-        <Col xl={2} md={4} sm={6}>
-          <Card className="custom-card">
-            <Card.Body>
-              <div className="text-muted fs-12">Expected Stores</div>
-              <div className="fs-20 fw-semibold">{summary.expectedCount}</div>
-            </Card.Body>
-          </Card>
+      <Row className="g-3 mb-3">
+        <Col xl={3} md={6}>
+          <LaborSummaryCard
+            icon="ri-time-line"
+            label="Valid Labor Hours"
+            value={reportReady ? formatNum(summary.totalHours, 2) : "—"}
+            meta="Complete stores only"
+            loading={reportLoading}
+          />
         </Col>
-        <Col xl={2} md={4} sm={6}>
-          <Card className="custom-card">
-            <Card.Body>
-              <div className="text-muted fs-12">Valid Stores</div>
-              <div className="fs-20 fw-semibold text-success">
-                {summary.validCount}/{summary.expectedCount}
-              </div>
-            </Card.Body>
-          </Card>
+        <Col xl={3} md={6}>
+          <LaborSummaryCard
+            icon="ri-money-dollar-circle-line"
+            label="Valid Labor Cost"
+            value={reportReady ? formatCurrency(summary.totalCost) : "—"}
+            meta="Complete stores only"
+            loading={reportLoading}
+          />
         </Col>
-        <Col xl={2} md={4} sm={6}>
-          <Card className="custom-card">
-            <Card.Body>
-              <div className="text-muted fs-12">Needs Attention</div>
-              <div className="fs-20 fw-semibold text-danger">
-                {summary.missingCount + summary.suspectCount}
-              </div>
-              <div className="text-muted fs-11">
-                {summary.missingCount} missing/incomplete ·{" "}
-                {summary.suspectCount} suspect
-              </div>
-            </Card.Body>
-          </Card>
+        <Col xl={3} md={6}>
+          <LaborSummaryCard
+            icon="ri-percent-line"
+            label={summary.avgLabel}
+            value={reportReady ? formatPercent(summary.avgPct) : "—"}
+            meta="Labor cost ÷ matched net sales"
+            loading={reportLoading}
+          />
         </Col>
-        <Col xl={2} md={4} sm={6}>
-          <Card className="custom-card">
-            <Card.Body>
-              <div className="text-muted fs-12">Valid Labor Hours</div>
-              <div className="fs-20 fw-semibold">
-                {formatNum(summary.totalHours, 2)}
-              </div>
-            </Card.Body>
-          </Card>
-        </Col>
-        <Col xl={2} md={4} sm={6}>
-          <Card className="custom-card">
-            <Card.Body>
-              <div className="text-muted fs-12">Valid Labor Cost</div>
-              <div className="fs-20 fw-semibold">
-                {formatCurrency(summary.totalCost)}
-              </div>
-            </Card.Body>
-          </Card>
-        </Col>
-        <Col xl={2} md={4} sm={6}>
-          <Card className="custom-card">
-            <Card.Body>
-              <div className="text-muted fs-12">{summary.avgLabel}</div>
-              <div className="fs-20 fw-semibold">
-                {formatPercent(summary.avgPct)}
-              </div>
-            </Card.Body>
-          </Card>
+        <Col xl={3} md={6}>
+          <LaborSummaryCard
+            icon="ri-shield-check-line"
+            label="Data Coverage"
+            value={
+              reportReady
+                ? `${summary.validCount}/${summary.expectedCount}`
+                : "—"
+            }
+            meta={
+              reportReady
+                ? `${summary.missingCount + summary.suspectCount} ${
+                    summary.missingCount + summary.suspectCount === 1
+                      ? "needs"
+                      : "need"
+                  } attention${
+                    summary.unsupportedCount > 0
+                      ? ` · ${summary.unsupportedCount} unavailable`
+                      : ""
+                  }`
+                : "Awaiting validation"
+            }
+            loading={reportLoading}
+            info={
+              reportReady ? (
+                <CoverageSummaryInfo
+                  expectedCount={summary.expectedCount}
+                  validCount={summary.validCount}
+                  missingCount={summary.missingCount}
+                  suspectCount={summary.suspectCount}
+                  unsupportedCount={summary.unsupportedCount}
+                />
+              ) : null
+            }
+          />
         </Col>
       </Row>
-
-      {summary.unsupportedCount > 0 ? (
-        <Alert variant="secondary">
-          {summary.unsupportedCount} selected store
-          {summary.unsupportedCount === 1 ? " is" : "s are"} not connected, not
-          supported, or not applicable for labor. They are not counted as
-          missing and do not contribute zero values.
-        </Alert>
-      ) : null}
 
       <Row>
         <Col xl={12}>
           <Card className="custom-card">
-            <Card.Header>
-              <Card.Title>Store Labor Detail</Card.Title>
+            <Card.Header className={styles.tableHeader}>
+              <div>
+                <Card.Title className="mb-1">Store Labor Detail</Card.Title>
+                <span className="text-muted fs-12">
+                  Complete data appears first. Hover or focus a status for
+                  validation details.
+                </span>
+              </div>
+              <span className={styles.storeCount}>
+                {reportLoading
+                  ? "Loading"
+                  : reportReady
+                    ? `${filteredRows.length} ${
+                        filteredRows.length === 1 ? "store" : "stores"
+                      }`
+                    : "Unavailable"}
+              </span>
             </Card.Header>
-            <Card.Body className="p-0">
-              <Table responsive hover className="mb-0 text-nowrap">
-                <thead>
-                  <tr>
-                    <th>Store</th>
-                    <th>Status</th>
-                    <th>Expected Source</th>
-                    <th>Labor Hours</th>
-                    <th>Labor Cost</th>
-                    <th>Labor % Net Sales</th>
-                    <th>Guest / Labor Hr</th>
-                    <th>Orders / Labor Hr</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredRows.map((row) => (
-                    <tr key={row.storeKey}>
-                      <td>
-                        <div className="fw-medium">{row.storeName}</div>
-                        <div className="text-muted fs-12">
-                          Store #{row.storeKey}
-                        </div>
-                      </td>
-                      <td>
-                        <Badge bg={laborStatusVariant(row.status)}>
-                          {laborStatusLabel(row.status)}
-                        </Badge>
-                        <div
-                          className="text-muted fs-11 mt-1 text-wrap"
-                          style={{ maxWidth: 260 }}
-                        >
-                          {row.reason}
-                        </div>
-                      </td>
-                      <td>
-                        {sourceLabel(row.source)}
-                        <div className="text-muted fs-11">
-                          Through {row.freshThroughDate ?? "-"}
-                        </div>
-                      </td>
-                      <td>{formatNum(row.laborHours, 2)}</td>
-                      <td>{formatCurrency(row.laborCost)}</td>
-                      <td>{formatPercent(row.laborPctNetSales)}</td>
-                      <td>{formatNum(row.guestPerLaborHour, 2)}</td>
-                      <td>{formatNum(row.ordersPerLaborHour, 2)}</td>
-                    </tr>
-                  ))}
-                  {filteredRows.length === 0 ? (
+            <Card.Body className="p-0" aria-busy={reportLoading}>
+              <div className={styles.tableWrap}>
+                <Table hover className={`mb-0 ${styles.laborTable}`}>
+                  <thead>
                     <tr>
-                      <td colSpan={8} className="text-center text-muted py-4">
-                        {loadingStores
-                          ? "Loading stores..."
-                          : "No labor rows matched the current date/filter."}
-                      </td>
+                      <th>Store</th>
+                      <th>Data Quality</th>
+                      <th className="text-end">Labor Hours</th>
+                      <th className="text-end">Labor Cost</th>
+                      <th className="text-end">Labor % Net Sales</th>
+                      <th className="text-end">Guest / Labor Hr</th>
+                      <th className="text-end">Orders / Labor Hr</th>
                     </tr>
-                  ) : null}
-                </tbody>
-              </Table>
+                  </thead>
+                  <tbody>
+                    {reportLoading ? <LaborTableSkeleton /> : null}
+                    {!reportLoading && reportReady
+                      ? filteredRows.map((row) => (
+                          <tr
+                            key={row.storeKey}
+                            className={
+                              laborRowSortRank(row) === 0
+                                ? undefined
+                                : styles.limitedRow
+                            }
+                          >
+                            <td>
+                              <div className="fw-medium">{row.storeName}</div>
+                              <div className="text-muted fs-12">
+                                Store #{row.storeKey}
+                              </div>
+                            </td>
+                            <td>
+                              <LaborQualityIndicator row={row} />
+                            </td>
+                            <td className={styles.metricCell}>
+                              {formatNum(row.laborHours, 2)}
+                            </td>
+                            <td className={styles.metricCell}>
+                              {formatCurrency(row.laborCost)}
+                            </td>
+                            <td className={styles.metricCell}>
+                              {formatPercent(row.laborPctNetSales)}
+                            </td>
+                            <td className={styles.metricCell}>
+                              {formatNum(row.guestPerLaborHour, 2)}
+                            </td>
+                            <td className={styles.metricCell}>
+                              {formatNum(row.ordersPerLaborHour, 2)}
+                            </td>
+                          </tr>
+                        ))
+                      : null}
+                    {!reportLoading && filteredRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="text-center text-muted py-5">
+                          {!reportReady && error
+                            ? "Labor data could not be loaded for this date."
+                            : "No labor rows matched the current date or filter."}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </Table>
+              </div>
             </Card.Body>
           </Card>
         </Col>
@@ -1098,6 +1399,7 @@ export default function RustyPlumLaborDashboard() {
                     variant={
                       trendView === "weekly" ? "primary" : "outline-secondary"
                     }
+                    aria-pressed={trendView === "weekly"}
                     onClick={() => setTrendView("weekly")}
                   >
                     Week Graph
@@ -1106,6 +1408,7 @@ export default function RustyPlumLaborDashboard() {
                     variant={
                       trendView === "dow" ? "primary" : "outline-secondary"
                     }
+                    aria-pressed={trendView === "dow"}
                     onClick={() => setTrendView("dow")}
                   >
                     Historic by Day
@@ -1118,6 +1421,7 @@ export default function RustyPlumLaborDashboard() {
                         ? "primary"
                         : "outline-secondary"
                     }
+                    aria-pressed={trendMetric === "labor_pct_net_sales"}
                     onClick={() => setTrendMetric("labor_pct_net_sales")}
                   >
                     Labor Cost / Net Sales
@@ -1128,6 +1432,7 @@ export default function RustyPlumLaborDashboard() {
                         ? "primary"
                         : "outline-secondary"
                     }
+                    aria-pressed={trendMetric === "orders_per_labor_hour"}
                     onClick={() => setTrendMetric("orders_per_labor_hour")}
                   >
                     Orders / Labor Hr
@@ -1135,14 +1440,12 @@ export default function RustyPlumLaborDashboard() {
                 </ButtonGroup>
               </div>
             </Card.Header>
-            <Card.Body>
-              {trendTargets.length === 0 ? (
+            <Card.Body aria-busy={reportLoading || trendLoading}>
+              {reportLoading || trendLoading ? (
+                <LaborChartSkeleton />
+              ) : trendTargets.length === 0 ? (
                 <div className="text-muted">
                   No stores available for trend on this date/filter.
-                </div>
-              ) : trendLoading ? (
-                <div className="d-flex align-items-center gap-2 text-muted">
-                  <Spinner size="sm" /> Loading trend...
                 </div>
               ) : trendPrepared.pointCount === 0 ? (
                 <Alert variant="warning" className="mb-0">

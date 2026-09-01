@@ -32,6 +32,23 @@ unsupported/not-connected/not-applicable populations. Unsupported,
 not-connected, and not-applicable stores are not counted as missing and do not
 contribute zeros.
 
+## Display behavior
+
+- The page shows skeleton cards, table rows, and chart structure until the
+  selected date's labor response is available. Prior-date rows are never
+  relabeled as missing while a newer request is in flight.
+- The store table is ordered by data quality: complete stores first, followed
+  by partial/stale/insufficient/suspect/missing and unavailable populations.
+  Store number is the stable secondary sort within each status. The store
+  filter remains in store-number order so options do not jump around as data
+  quality changes.
+- Validation is intentionally compact in the table. Hovering or keyboard
+  focusing a quality status reveals the reason, expected source, freshness,
+  coverage, finality, and official-use eligibility.
+- Rows without complete data display dashes rather than synthetic zero values
+  and receive only a subtle visual treatment; status color is not the sole
+  carrier of meaning.
+
 ## Labor assumptions
 
 - Expected days use canonical POS activity or positive labor as an interim
