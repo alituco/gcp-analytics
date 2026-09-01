@@ -147,12 +147,30 @@ flowchart TD
   ScrapeInvoices --> InvoiceTable["public.plum_daily_store_invoices"]
   ScrapeInvoices --> InvoiceItems["public.plum_daily_store_invoice_items"]
 
+  BackendIngestion --> StoreObservations["public.metric_ingestion_store_observations"]
+  MetricSources["public.store_metric_source_periods"] --> Reliability["Shared metric reliability service"]
+  MetricPolicies["public.metric_quality_policies"] --> Reliability
+  StoreObservations --> Reliability
+  SalesTable --> Reliability
+  LaborTable --> Reliability
+  InvoiceTable --> Reliability
+
   SalesTable --> SentReports["Sent Plum daily reports"]
   SalesTable --> Scorecard["Franchisee Score Card comp growth"]
-  LaborTable --> LaborReport["Rusty Plum Labor report"]
-  InvoiceItems --> Scorecard
-  InvoiceItems --> CogsPeers["COGS/invoice peer metrics"]
+  Reliability --> Validation["Data Validation coverage"]
+  Reliability --> LaborReport["Rusty Plum Labor report"]
+  Reliability --> Scorecard
+  InvoiceItems --> Purchases["Food and beverage invoice purchases"]
+  Purchases --> Scorecard
 ```
+
+Labor and invoice-purchase consumers do not infer availability from fact rows.
+The effective-dated source table says whether the metric is expected, the
+observation table says whether extraction succeeded, and the reliability
+service decides whether the value may be displayed, benchmarked, or ranked.
+Invoice business completeness additionally requires an active invoice header in
+every rolling 14-calendar-day window; extraction success alone is insufficient.
+See [the metric reliability ADR](adr/metric-reliability-and-missing-data.md).
 
 Key repo files:
 
@@ -197,9 +215,9 @@ sequenceDiagram
 | Weekly Sales           | `serving.fact_store_day`, `serving.fact_store_day_channel`                                                                                                         |
 | Hourly Sales           | `serving.fact_store_hour`                                                                                                                                          |
 | Annual Sales           | `serving.fact_store_day`                                                                                                                                           |
-| Franchisee Score Card  | `public.plum_daily_store_sales`, `public.plum_daily_store_labor`, `public.plum_daily_store_invoice_items`                                                          |
+| Franchisee Score Card  | Plum sales/labor/invoice facts qualified by `public.store_metric_source_periods`, `public.metric_quality_policies`, and the shared reliability service             |
 | Rusty Plum Daily Sales | `public.plum_daily_store_sales`                                                                                                                                    |
-| Rusty Plum Labor       | `public.plum_daily_store_labor`                                                                                                                                    |
+| Rusty Plum Labor       | `public.plum_daily_store_labor` qualified by the shared reliability service                                                                                        |
 | COGS Model             | `serving.fact_store_day_item_sales`, `serving.fact_store_day_item_cogs`, `public.cogs_*`                                                                           |
 | Catering               | `public.catering_customers`, `public.catering_ezcater_orders_clean_v`, `public.catering_olo_orders`                                                                |
 | Store Profiles         | `public.stores`, `public.store_site_profile`                                                                                                                       |

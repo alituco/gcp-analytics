@@ -8,7 +8,28 @@ import { getDunnDataValidation } from "../services/dataValidation/dunnDataValida
 import { getDunnItemReconciliation } from "../services/dataValidation/dunnItemReconciliation.service";
 import { getOloPipelineValidation } from "../services/dataValidation/oloPipelineValidation.service";
 import { requestOloPosReconciliation } from "../services/dataValidation/oloPosReconciliation.service";
-import { getRustyDataValidation } from "../services/dataValidation/rustyDataValidation.service";
+import {
+  dataValidationEndDate,
+  getRustyDataValidation,
+} from "../services/dataValidation/rustyDataValidation.service";
+import { getMetricCoverage } from "../services/dataQuality/metricEligibility.service";
+
+const METRIC_COVERAGE_BRANDS = new Set(["rusty_taco", "dunn_brothers"]);
+
+function shiftYmd(ymd: string, deltaDays: number): string {
+  const date = new Date(`${ymd}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  return date.toISOString().slice(0, 10);
+}
+
+function isValidYmd(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
 
 function isMaterializationNotReady(error: unknown): boolean {
   const detail = error instanceof Error ? error.message : String(error);
@@ -76,6 +97,90 @@ export async function getDunnDataValidationReport(req: Request, res: Response) {
     console.error("[data-validation] Dunn report failed", error);
     return res.status(500).json({
       error: "dunn_data_validation_failed",
+      detail,
+    });
+  }
+}
+
+/**
+ * GET /admin/data-validation/metric-coverage
+ *
+ * Operational labor and invoice-purchase reliability is served separately
+ * from the Athena reconciliation reports. A delayed Athena materialization
+ * must not hide a current source outage or alter this endpoint's cache life.
+ */
+export async function getMetricCoverageReport(req: Request, res: Response) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return;
+
+  const capability = requireCapability(authz, "data_validation.admin");
+  if (!capability.ok) {
+    return res.status(capability.status).json({
+      error: capability.error,
+      detail: capability.detail,
+    });
+  }
+
+  const brandKey = String(req.query.brandKey ?? "")
+    .trim()
+    .toLowerCase();
+  if (!METRIC_COVERAGE_BRANDS.has(brandKey)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "brandKey must be rusty_taco or dunn_brothers",
+    });
+  }
+  if (!authz.hasBrandAccess(brandKey)) {
+    return res.status(403).json({
+      error: "forbidden",
+      detail: `no access to brand: ${brandKey}`,
+    });
+  }
+
+  const asOfRaw = String(req.query.asOf ?? "").trim();
+  const asOf = asOfRaw || dataValidationEndDate();
+  if (!isValidYmd(asOf)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "asOf must be YYYY-MM-DD",
+    });
+  }
+  const latestCompletedDate = dataValidationEndDate();
+  if (asOf > latestCompletedDate) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: `asOf cannot be after the latest completed business date (${latestCompletedDate})`,
+    });
+  }
+
+  const rawWindowDaysText = String(req.query.windowDays ?? "28").trim();
+  const rawWindowDays = /^\d+$/.test(rawWindowDaysText)
+    ? Number(rawWindowDaysText)
+    : Number.NaN;
+  if (
+    !Number.isFinite(rawWindowDays) ||
+    rawWindowDays < 1 ||
+    rawWindowDays > 366
+  ) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "windowDays must be an integer from 1 through 366",
+    });
+  }
+
+  const startDate = shiftYmd(asOf, -(rawWindowDays - 1));
+  try {
+    const report = await getMetricCoverage({
+      brandKey: brandKey as "rusty_taco" | "dunn_brothers",
+      startDate,
+      endDate: asOf,
+    });
+    return res.json(report);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("[data-validation] metric coverage failed", error);
+    return res.status(500).json({
+      error: "metric_coverage_failed",
       detail,
     });
   }

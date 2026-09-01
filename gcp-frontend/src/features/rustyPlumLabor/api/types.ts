@@ -1,3 +1,5 @@
+import type { MetricReliability } from "../../dataQuality/types";
+
 export type RustyPlumDailyLaborStoreRow = {
   ssPK: string | number;
   store_id: string;
@@ -16,6 +18,10 @@ export type RustyPlumDailyLaborStoreRow = {
   labor_source_field?: string;
   no_data?: boolean;
   source?: "plum_pos" | "altametrics";
+  net_sales?: string | number | null;
+  expected_source?: string | null;
+  laborReliability?: MetricReliability;
+  reliability?: MetricReliability;
 };
 
 export interface RustyPlumDailyLaborReportResponse {
@@ -23,6 +29,14 @@ export interface RustyPlumDailyLaborReportResponse {
   stores: RustyPlumDailyLaborStoreRow[];
   generatedAt: string;
   reportType?: string;
+  qualitySummary?: {
+    expectedStores: number;
+    validStores: number;
+    missingStores: number;
+    suspectZeroStores: number;
+    unsupportedStores: number;
+    weightedLaborPctNetSales: number | null;
+  };
 }
 
 export interface RustyPlumLaborTrendDailyPoint {

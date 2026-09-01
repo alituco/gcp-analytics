@@ -35,6 +35,7 @@ import type {
   ValidationMetric,
 } from "../api/types";
 import DataValidationBrandSwitch from "./DataValidationBrandSwitch";
+import MetricCoveragePanel from "./MetricCoveragePanel";
 import styles from "./DataValidationDashboard.module.css";
 
 type ViewMode = "checks" | "items";
@@ -521,6 +522,13 @@ export default function DataValidationDashboard() {
           </Link>
         </Card.Body>
       </Card>
+
+      {report ? (
+        <MetricCoveragePanel
+          brandKey="rusty_taco"
+          endDate={report.range.endDate}
+        />
+      ) : null}
 
       {loading && !report ? (
         <div className={styles.emptyState}>

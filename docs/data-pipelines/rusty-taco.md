@@ -214,7 +214,19 @@ scraper, then upserts:
 It also records runs, raw Altametrics responses, and closed-store sales
 anomalies. Scheduled sales/labor targets the previous Los Angeles business
 date. Invoice ingestion begins after sales/labor, with a default five-minute
-delay. Manual and dry-run entry points use the same run/audit tables.
+delay, and re-reads the trailing 14 calendar days so late entries and source
+corrections are represented. Successful authoritative responses soft-deactivate
+invoice headers/items no longer returned in the requested range; failures and
+malformed responses never deactivate stored facts. Manual invoice refreshes use
+the same 14-day range. Manual and dry-run entry points use the same run/audit
+tables.
+
+Per-store extraction outcomes are normalized in
+`public.metric_ingestion_store_observations`. These outcomes explain source
+health but do not by themselves satisfy invoice completeness. Scorecard and
+validation consumers require at least one active, non-`no_data` invoice header
+in every rolling 14-calendar-day window. The complete policy is in
+[the metric reliability ADR](../adr/metric-reliability-and-missing-data.md).
 
 As of the audit, the live config is enabled in `America/Los_Angeles`, with
 primary ingestion at 02:00 and refresh ingestion at 03:00. Dry-run times are

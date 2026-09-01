@@ -1,5 +1,6 @@
 node_modules
 .env
+staging.env
 
 # ===== Node / Next / TS =====
 node_modules/

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { PoolClient } from "pg";
 import { pool } from "../config/db";
+import { upsertMetricIngestionObservation } from "../repositories/metricQuality.repo";
 import {
   runRustyPlumDailyFlashReport,
   type PlumSessionPayload,
@@ -235,6 +236,18 @@ type RunProgress = {
   upsertedRows: UpsertedStore[];
 };
 
+type InvoiceObservationContext = {
+  runId: number;
+  triggerType: IngestionTriggerType;
+  brandKey: string;
+  storeId: number;
+  storeKey: string;
+  ssPK: number;
+  startDate: string;
+  endDate: string;
+  attemptedAt: Date;
+};
+
 function parseArgValue(args: string[], name: string): string | null {
   const idx = args.indexOf(name);
   if (idx === -1) return null;
@@ -277,6 +290,13 @@ function assertYmd(value: string, field: string): void {
   if (Number.isNaN(d.getTime())) {
     throw new Error(`${field} is not a valid date`);
   }
+}
+
+export function shiftInvoiceDate(value: string, deltaDays: number): string {
+  assertYmd(value, "invoiceDate");
+  const date = new Date(`${value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + Math.trunc(deltaDays));
+  return date.toISOString().slice(0, 10);
 }
 
 function getTodayInTimezone(timezone: string): string {
@@ -790,10 +810,20 @@ function parseStoreInvoicePayload(input: {
     const lineList = asArray(invoice.dvlInvoiceArray) ?? [];
     for (const rawLine of lineList) {
       const line = asRecord(rawLine);
-      if (!line) continue;
+      if (!line) {
+        parseWarnings.push(
+          `skipped non-object invoice line for invoice_pk=${invoicePk}`,
+        );
+        continue;
+      }
 
       const invoiceLinePk = toPositiveInt(line.primaryKey);
-      if (!invoiceLinePk) continue;
+      if (!invoiceLinePk) {
+        parseWarnings.push(
+          `skipped invoice line with missing primaryKey for invoice_pk=${invoicePk}`,
+        );
+        continue;
+      }
 
       const lineBusinessDate = usDateToYmd(line.busiDate) ?? businessDate;
       if (!isAtOrAfterDateFloor(lineBusinessDate)) {
@@ -902,6 +932,14 @@ function parseStoreInvoicePayload(input: {
     supplierRows: dedupeByKey(supplierRows, (row) => String(row.supplier_pk)),
     parseWarnings,
   };
+}
+
+export function isInvoicePayloadAuthoritative(warnings: string[]): boolean {
+  return !warnings.some((warning) =>
+    /missing responseResult|missing eoDvlInvoiceArray|skipped non-object invoice row|missing primaryKey or busiDate|store_mismatch|skipped non-object invoice line|skipped invoice line with missing primaryKey|skipped invoice_line_pk=/i.test(
+      warning,
+    ),
+  );
 }
 
 function summarizeBody(bodyText: string): string {
@@ -1278,6 +1316,7 @@ async function markRunFailed(
 async function upsertInvoiceRows(
   client: PoolClient,
   rows: InvoiceHeaderRow[],
+  runId: number,
 ): Promise<number> {
   if (rows.length === 0) return 0;
 
@@ -1348,6 +1387,9 @@ async function upsertInvoiceRows(
         scraped_at,
         no_data,
         source,
+        source_active,
+        last_seen_invoice_run_id,
+        source_removed_at,
         raw_payload
       )
     SELECT
@@ -1380,6 +1422,9 @@ async function upsertInvoiceRows(
       scraped_at,
       no_data,
       source,
+      true,
+      $2::bigint,
+      NULL,
       raw_payload
     FROM src
     ON CONFLICT (brand_key, store_id, invoice_pk)
@@ -1410,6 +1455,9 @@ async function upsertInvoiceRows(
       scraped_at             = EXCLUDED.scraped_at,
       no_data                = EXCLUDED.no_data,
       source                 = EXCLUDED.source,
+      source_active          = true,
+      last_seen_invoice_run_id = EXCLUDED.last_seen_invoice_run_id,
+      source_removed_at      = NULL,
       raw_payload            = COALESCE(EXCLUDED.raw_payload, public.plum_daily_store_invoices.raw_payload),
       updated_at             = now()
     WHERE public.plum_daily_store_invoices.no_data = true
@@ -1419,32 +1467,53 @@ async function upsertInvoiceRows(
 
   const result = await client.query<{ id: number }>(sql, [
     JSON.stringify(rows),
+    runId,
   ]);
   return result.rowCount ?? 0;
 }
 
-async function deleteItemRowsForInvoices(
+async function deactivateStoreInvoiceRange(
   client: PoolClient,
   brandKey: string,
   storeId: number,
-  invoicePks: number[],
+  startDate: string,
+  endDate: string,
 ): Promise<void> {
-  if (invoicePks.length === 0) return;
+  await client.query(
+    `
+      UPDATE public.plum_daily_store_invoice_items
+      SET
+        source_active = false,
+        source_removed_at = now(),
+        updated_at = now()
+      WHERE brand_key = $1
+        AND store_id = $2
+        AND business_date BETWEEN $3::date AND $4::date
+        AND source_active = true
+    `,
+    [brandKey, storeId, startDate, endDate],
+  );
 
   await client.query(
     `
-      DELETE FROM public.plum_daily_store_invoice_items
+      UPDATE public.plum_daily_store_invoices
+      SET
+        source_active = false,
+        source_removed_at = now(),
+        updated_at = now()
       WHERE brand_key = $1
         AND store_id = $2
-        AND invoice_pk = ANY($3::bigint[])
+        AND business_date BETWEEN $3::date AND $4::date
+        AND source_active = true
     `,
-    [brandKey, storeId, invoicePks],
+    [brandKey, storeId, startDate, endDate],
   );
 }
 
 async function upsertItemRows(
   client: PoolClient,
   rows: InvoiceItemRow[],
+  runId: number,
 ): Promise<number> {
   if (rows.length === 0) return 0;
 
@@ -1555,6 +1624,9 @@ async function upsertItemRows(
         scraped_at,
         no_data,
         source,
+        source_active,
+        last_seen_invoice_run_id,
+        source_removed_at,
         raw_payload
       )
     SELECT
@@ -1607,6 +1679,9 @@ async function upsertItemRows(
       scraped_at,
       no_data,
       source,
+      true,
+      $2::bigint,
+      NULL,
       raw_payload
     FROM src
     ON CONFLICT (brand_key, store_id, invoice_line_pk)
@@ -1657,6 +1732,9 @@ async function upsertItemRows(
       scraped_at              = EXCLUDED.scraped_at,
       no_data                 = EXCLUDED.no_data,
       source                  = EXCLUDED.source,
+      source_active           = true,
+      last_seen_invoice_run_id = EXCLUDED.last_seen_invoice_run_id,
+      source_removed_at       = NULL,
       raw_payload             = COALESCE(EXCLUDED.raw_payload, public.plum_daily_store_invoice_items.raw_payload),
       updated_at              = now()
     WHERE public.plum_daily_store_invoice_items.no_data = true
@@ -1666,6 +1744,7 @@ async function upsertItemRows(
 
   const result = await client.query<{ id: number }>(sql, [
     JSON.stringify(rows),
+    runId,
   ]);
   return result.rowCount ?? 0;
 }
@@ -1768,9 +1847,71 @@ async function upsertSupplierRows(
   return result.rowCount ?? 0;
 }
 
+function invoiceObservationKey(context: InvoiceObservationContext): string {
+  return [
+    "plum-invoice",
+    context.runId,
+    context.storeId,
+    context.startDate,
+    context.endDate,
+  ].join(":");
+}
+
+async function recordFailedInvoiceObservation(
+  context: InvoiceObservationContext | null,
+  input: {
+    errorCode: string;
+    errorDetail: string;
+    httpStatus?: number | null;
+    hostUsed?: string | null;
+  },
+): Promise<void> {
+  if (!context) return;
+
+  try {
+    await upsertMetricIngestionObservation({
+      observationKey: invoiceObservationKey(context),
+      brandKey: context.brandKey,
+      storeId: context.storeId,
+      metricType: "invoice_purchases",
+      sourceSystem: "plum_pos",
+      requestedStartDate: context.startDate,
+      requestedEndDate: context.endDate,
+      outcome: "failed",
+      recordsReceived: 0,
+      recordsUpserted: 0,
+      httpStatus: input.httpStatus ?? null,
+      sourceRunType: context.triggerType,
+      sourceRunId: context.runId,
+      errorCode: input.errorCode,
+      errorDetail: input.errorDetail.slice(0, 2000),
+      attemptedAt: context.attemptedAt,
+      completedAt: new Date(),
+      metadata: {
+        ssPK: context.ssPK,
+        storeKey: context.storeKey,
+        hostUsed: input.hostUsed ?? null,
+      },
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error(
+      `[backfill:plum:invoices] store=${context.storeKey} metric_observation_failed detail=${detail}`,
+    );
+  }
+}
+
 async function upsertStoreInvoiceData(input: {
   brandKey: string;
   storeId: number;
+  startDate: string;
+  endDate: string;
+  runId: number;
+  observation: InvoiceObservationContext & {
+    httpStatus: number;
+    hostUsed: string;
+    parseWarnings: string[];
+  };
   invoiceRows: InvoiceHeaderRow[];
   itemRows: InvoiceItemRow[];
   supplierRows: SupplierRow[];
@@ -1779,16 +1920,55 @@ async function upsertStoreInvoiceData(input: {
   try {
     await client.query("BEGIN");
 
-    const invoices = await upsertInvoiceRows(client, input.invoiceRows);
-    const invoicePks = input.invoiceRows.map((r) => r.invoice_pk);
-    await deleteItemRowsForInvoices(
+    // The source response is authoritative only after it has passed HTTP, JSON,
+    // and payload-shape validation. Soft-deactivate the requested range first,
+    // then reactivate exactly what this successful response returned.
+    await deactivateStoreInvoiceRange(
       client,
       input.brandKey,
       input.storeId,
-      invoicePks,
+      input.startDate,
+      input.endDate,
     );
-    const items = await upsertItemRows(client, input.itemRows);
+    const invoices = await upsertInvoiceRows(
+      client,
+      input.invoiceRows,
+      input.runId,
+    );
+    const items = await upsertItemRows(client, input.itemRows, input.runId);
     const suppliers = await upsertSupplierRows(client, input.supplierRows);
+
+    // Commit the source facts and their normalized extraction evidence as one
+    // unit. A valid empty response remains success_empty, but it does not count
+    // as invoice activity in the reliability evaluator.
+    await upsertMetricIngestionObservation({
+      observationKey: invoiceObservationKey(input.observation),
+      brandKey: input.brandKey,
+      storeId: input.storeId,
+      metricType: "invoice_purchases",
+      sourceSystem: "plum_pos",
+      requestedStartDate: input.startDate,
+      requestedEndDate: input.endDate,
+      outcome: input.invoiceRows.length > 0 ? "success_data" : "success_empty",
+      recordsReceived: input.invoiceRows.length,
+      recordsUpserted: invoices,
+      httpStatus: input.observation.httpStatus,
+      sourceRunType: input.observation.triggerType,
+      sourceRunId: input.runId,
+      attemptedAt: input.observation.attemptedAt,
+      completedAt: new Date(),
+      metadata: {
+        ssPK: input.observation.ssPK,
+        storeKey: input.observation.storeKey,
+        hostUsed: input.observation.hostUsed,
+        itemRecordsReceived: input.itemRows.length,
+        itemRecordsUpserted: items,
+        supplierRecordsReceived: input.supplierRows.length,
+        supplierRecordsUpserted: suppliers,
+        parseWarnings: input.observation.parseWarnings,
+      },
+      client,
+    });
 
     await client.query("COMMIT");
     return { invoices, items, suppliers };
@@ -2028,6 +2208,20 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
       const job = jobs[idx];
       const progressLabel = `${idx + 1}/${jobs.length}`;
       progress.rowsAttempted += 1;
+      const attemptedAt = new Date();
+      const observationContext: InvoiceObservationContext | null = runId
+        ? {
+            runId,
+            triggerType: opts.triggerType,
+            brandKey: opts.brandKey,
+            storeId: job.dbStoreId,
+            storeKey: job.storeKey,
+            ssPK: job.ssPK,
+            startDate: opts.startDate,
+            endDate: opts.endDate,
+            attemptedAt,
+          }
+        : null;
 
       let requestBody = buildInvoiceRequestBody({
         ssPK: job.ssPK,
@@ -2058,6 +2252,10 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
         console.error(
           `[backfill:plum:invoices] ${progressLabel} ssPK=${job.ssPK} store=${job.storeKey} request_failed detail=${detail}`,
         );
+        await recordFailedInvoiceObservation(observationContext, {
+          errorCode: "request_failed",
+          errorDetail: detail,
+        });
         if (runId) await updateRunProgress(runId, progress);
         await sleep(opts.sleepMs);
         continue;
@@ -2167,6 +2365,11 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
             console.error(
               `[backfill:plum:invoices] ${progressLabel} ssPK=${job.ssPK} store=${job.storeKey} request_failed_after_refresh detail=${detail}`,
             );
+            await recordFailedInvoiceObservation(observationContext, {
+              errorCode: "request_failed_after_refresh",
+              errorDetail: detail,
+              hostUsed: refreshHost,
+            });
             if (runId) await updateRunProgress(runId, progress);
             await sleep(opts.sleepMs);
             continue;
@@ -2192,6 +2395,12 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
             `[backfill:plum:invoices] body_preview=${summarizeBody(httpResult.bodyText)}`,
           );
         }
+        await recordFailedInvoiceObservation(observationContext, {
+          errorCode: `http_${httpResult.statusCode}`,
+          errorDetail: summarizeBody(httpResult.bodyText),
+          httpStatus: httpResult.statusCode,
+          hostUsed: httpResult.hostUsed,
+        });
         if (runId) await updateRunProgress(runId, progress);
         await sleep(opts.sleepMs);
         continue;
@@ -2209,6 +2418,12 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
         console.error(
           `[backfill:plum:invoices] ${progressLabel} ssPK=${job.ssPK} store=${job.storeKey} invalid_json host=${httpResult.hostUsed}`,
         );
+        await recordFailedInvoiceObservation(observationContext, {
+          errorCode: "invalid_json",
+          errorDetail: summarizeBody(httpResult.bodyText),
+          httpStatus: httpResult.statusCode,
+          hostUsed: httpResult.hostUsed,
+        });
         if (runId) await updateRunProgress(runId, progress);
         await sleep(opts.sleepMs);
         continue;
@@ -2237,6 +2452,36 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
         console.error(
           `[backfill:plum:invoices] ${progressLabel} ssPK=${job.ssPK} store=${job.storeKey} missing_invoice_array warnings=${parsed.parseWarnings.join("; ")}`,
         );
+        await recordFailedInvoiceObservation(observationContext, {
+          errorCode: "missing_invoice_array",
+          errorDetail: parsed.parseWarnings.join(" | "),
+          httpStatus: httpResult.statusCode,
+          hostUsed: httpResult.hostUsed,
+        });
+        if (runId) await updateRunProgress(runId, progress);
+        await sleep(opts.sleepMs);
+        continue;
+      }
+
+      if (!isInvoicePayloadAuthoritative(parsed.parseWarnings)) {
+        const detail = parsed.parseWarnings.join(" | ");
+        progress.rowsFailed += 1;
+        progress.failedRows.push({
+          ssPK: job.ssPK,
+          storeKey: job.storeKey,
+          reason: "non_authoritative_invoice_payload",
+          hostUsed: httpResult.hostUsed,
+          detail: detail.slice(0, 300),
+        });
+        console.error(
+          `[backfill:plum:invoices] ${progressLabel} ssPK=${job.ssPK} store=${job.storeKey} non_authoritative_invoice_payload warnings=${parsed.parseWarnings.join("; ")}`,
+        );
+        await recordFailedInvoiceObservation(observationContext, {
+          errorCode: "non_authoritative_invoice_payload",
+          errorDetail: detail,
+          httpStatus: httpResult.statusCode,
+          hostUsed: httpResult.hostUsed,
+        });
         if (runId) await updateRunProgress(runId, progress);
         await sleep(opts.sleepMs);
         continue;
@@ -2259,10 +2504,24 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
         items: number;
         suppliers: number;
       };
+      if (!observationContext) {
+        throw new Error(
+          "metric observation context missing while writing a non-dry invoice run",
+        );
+      }
       try {
         upsertedCounts = await upsertStoreInvoiceData({
           brandKey: opts.brandKey,
           storeId: job.dbStoreId,
+          startDate: opts.startDate,
+          endDate: opts.endDate,
+          runId: runId!,
+          observation: {
+            ...observationContext,
+            httpStatus: httpResult.statusCode,
+            hostUsed: httpResult.hostUsed,
+            parseWarnings: parsed.parseWarnings,
+          },
           invoiceRows: parsed.invoiceRows,
           itemRows: parsed.itemRows,
           supplierRows: parsed.supplierRows,
@@ -2280,6 +2539,12 @@ async function runBackfillWithOptions(opts: CliOptions): Promise<void> {
         console.error(
           `[backfill:plum:invoices] ${progressLabel} ssPK=${job.ssPK} store=${job.storeKey} db_upsert_failed detail=${detail}`,
         );
+        await recordFailedInvoiceObservation(observationContext, {
+          errorCode: "db_upsert_failed",
+          errorDetail: detail,
+          httpStatus: httpResult.statusCode,
+          hostUsed: httpResult.hostUsed,
+        });
         if (runId) await updateRunProgress(runId, progress);
         await sleep(opts.sleepMs);
         continue;
@@ -2356,25 +2621,41 @@ async function main(): Promise<void> {
 export async function runScheduledPlumInvoiceIngestion(
   targetDate: string,
 ): Promise<void> {
-  await runPlumInvoiceIngestionForDate(targetDate, "scheduled");
+  // Re-read a rolling two-week window on every scheduled run. Invoice entry is
+  // lumpy and can be corrected or posted several days late, so fetching only
+  // yesterday cannot support the scorecard's 14-day activity requirement.
+  await runPlumInvoiceIngestionForRange(
+    shiftInvoiceDate(targetDate, -13),
+    targetDate,
+    "scheduled",
+  );
 }
 
 export async function runManualPlumInvoiceIngestion(
   targetDate: string,
 ): Promise<void> {
-  await runPlumInvoiceIngestionForDate(targetDate, "manual");
+  await runPlumInvoiceIngestionForRange(
+    shiftInvoiceDate(targetDate, -13),
+    targetDate,
+    "manual",
+  );
 }
 
-async function runPlumInvoiceIngestionForDate(
-  targetDate: string,
+async function runPlumInvoiceIngestionForRange(
+  startDate: string,
+  endDate: string,
   triggerType: IngestionTriggerType,
 ): Promise<void> {
-  assertYmd(targetDate, "targetDate");
+  assertYmd(startDate, "startDate");
+  assertYmd(endDate, "endDate");
+  if (startDate > endDate) {
+    throw new Error("startDate must not be after endDate");
+  }
 
   const opts: CliOptions = {
     brandKey: BRAND_KEY_DEFAULT,
-    startDate: targetDate,
-    endDate: targetDate,
+    startDate,
+    endDate,
     triggerType,
     timeoutMs: 120_000,
     sleepMs: 0,
@@ -2393,7 +2674,7 @@ async function runPlumInvoiceIngestionForDate(
     sessionOrg: "rusty",
     sessionHeadful: true,
     bootstrapFromHost: true,
-    hostSnapshotBusiDate: targetDate,
+    hostSnapshotBusiDate: endDate,
   };
 
   await runBackfillWithOptions(opts);

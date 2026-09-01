@@ -31,6 +31,7 @@ import type {
 import DataValidationBrandSwitch from "./DataValidationBrandSwitch";
 import styles from "./DataValidationDashboard.module.css";
 import DunnItemReconciliationPanel from "./DunnItemReconciliationPanel";
+import MetricCoveragePanel from "./MetricCoveragePanel";
 
 type ViewMode = "checks" | "items";
 
@@ -537,6 +538,13 @@ export default function DunnDataValidationDashboard() {
           )}
         </div>
       </Collapse>
+
+      {report ? (
+        <MetricCoveragePanel
+          brandKey="dunn_brothers"
+          endDate={report.range.endDate}
+        />
+      ) : null}
 
       {mode === "items" ? (
         <DunnItemReconciliationPanel

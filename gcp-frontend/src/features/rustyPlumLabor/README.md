@@ -2,19 +2,99 @@
 
 - Route: `/app/analytics/rusty-plum-labor-report`
 - Frontend: `src/features/rustyPlumLabor/`
-- API: `POST /api/rusty/plum/daily-labor-report`, `GET /api/rusty/plum/labor-trend`
-- Backend: `rusty.controller.ts`, `plumIngestion.repo.ts`, Plum host proxy services
+- APIs: `POST /api/rusty/plum/daily-labor-report` and
+  `GET /api/rusty/plum/labor-trend`
+- Backend: `rusty.controller.ts`, `plumIngestion.repo.ts`, and Plum host proxy
+  services
+- Main fact: `public.plum_daily_store_labor`
+- Sales denominator: `public.plum_daily_store_sales`
+- Store population/configuration: `public.stores` and effective-dated metric
+  source periods
 
-## Main Source
+See
+[ADR: Metric reliability and missing-data policy](../../../../docs/adr/metric-reliability-and-missing-data.md).
+The full page assumptions are repeated below because they directly control the
+display and aggregation behavior.
 
-- `public.plum_daily_store_labor`
+## Population and statuses
 
-## Supporting Tables
+The report renders every accessible expected store, not only stores that
+returned a labor row. A missing row must remain visible.
 
-- `public.plum_daily_store_sales`
-- `public.stores`
+Each store is classified as complete/valid, partial, insufficient, missing,
+stale, suspect zero, unverified, not connected, not supported, or not
+applicable. Missing, source no-data, unsupported, and genuine zero are distinct.
+The page must never display one of those missing states as `0.00` hours, cost,
+or labor percentage.
 
-## Notes
+The summary shows expected, valid, missing/incomplete, suspect-zero, and
+unsupported/not-connected/not-applicable populations. Unsupported,
+not-connected, and not-applicable stores are not counted as missing and do not
+contribute zeros.
 
-- The report can trigger a live Plum labor scrape.
-- Labor trend reads stored rows from `public.plum_daily_store_labor`.
+## Labor assumptions
+
+- Expected days use canonical POS activity or positive labor as an interim
+  proxy until an authoritative operating calendar exists.
+- `no_data=true` is invalid source coverage and is not zero labor.
+- Both labor hours and labor cost must be positive on an operating day unless a
+  bounded, audited verified-zero attestation exists.
+- All-zero or internally inconsistent labor on an operating day is
+  `suspect_zero`; it is excluded from aggregate labor values and trends.
+- Complete period coverage begins at 95%. Coverage from 80% through 94.99% is
+  partial; lower coverage is insufficient.
+- More than two consecutive invalid expected days or a freshness lag greater
+  than two days prevents complete status.
+- Period labor percentage uses labor cost and sales from the same valid dates.
+  Partial labor cost must never be divided by full-period sales.
+- Only complete, fresh stores are benchmark/rank eligible. A minimum of five
+  eligible peers is required for a comparison and eight eligible stores for a
+  quartile cohort.
+
+The server-provided weighted labor percentage is the preferred fleet aggregate:
+total valid labor cost divided by total matching valid sales. If an older API
+does not provide that value, the UI explicitly labels its fallback as the
+arithmetic **Avg Valid Store Labor %**; it does not mislabel that fallback as a
+weighted system percentage.
+
+## Trend assumptions
+
+- Missing, no-data, and suspect-zero observations remain chart gaps. They are
+  not interpolated or converted to zero.
+- The UI reports the minimum and maximum valid contributors `n/N` across the
+  visible points.
+- Historical trends remain available for a store even when the selected day's
+  observation is unavailable.
+- An all-store average excludes invalid and zero-suspect points and discloses
+  the excluded stores/reasons.
+- The chart is diagnostic; official scorecard eligibility continues to come
+  from the shared reliability service.
+
+## Initial source assumptions
+
+- Dulles `3959`: Plum labor is expected through 2026-08-10. Labor is not
+  connected beginning 2026-08-11 unless another source is added; Toast sales do
+  not imply Toast labor exists.
+- Ammon `3958` and Rexburg `3971`: all-zero labor is suspect until verified.
+- Source transitions are effective-dated. The availability state in force at
+  the report end controls eligibility, so a period ending after a disconnection
+  fails closed rather than being truncated to the last connected day. A
+  historical period ending before the transition retains its prior source.
+
+## Invoice policy shared with linked pages
+
+This page does not display invoices, but the application-wide rule is recorded
+here to prevent this feature from documenting a contradictory completeness
+model:
+
+- A qualifying invoice is a distinct active, non-no-data invoice header.
+- Every rolling inclusive 14-calendar-day window ending within a report period
+  requires at least one qualifying invoice.
+- Evaluation includes the 13 days before the period start, so WTD can qualify
+  from a prior-week invoice.
+- Successful extraction is operational evidence, not invoice business
+  completeness.
+- Invoice purchases use a five-day finalization lag; a latest failed extraction
+  blocks official/peer use without changing the underlying activity result.
+- Food/beverage filtering affects purchase amount, not invoice activity.
+- The invoice metric is food/beverage invoice purchases, not true COGS.

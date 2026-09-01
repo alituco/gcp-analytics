@@ -104,6 +104,7 @@ import {
   resolveScopedStoreIdNums,
   type RequestAuthContext,
 } from "../services/auth/authorization.service";
+import { getMetricCoverage } from "../services/dataQuality/metricEligibility.service";
 
 const RUSTY_BRAND_KEY = "rusty_taco";
 const RUSTY_EXPORT_MIN_DATE = "2025-01-01";
@@ -1926,7 +1927,7 @@ export async function runPlumDailyLaborReport(req: Request, res: Response) {
   if (!scoped) return;
 
   try {
-    const [rows, salesRows] = await Promise.all([
+    const [rows, salesRows, coverageReport] = await Promise.all([
       getPlumDailyLaborForDates(
         RUSTY_BRAND_KEY,
         busiDateIso,
@@ -1939,42 +1940,101 @@ export async function runPlumDailyLaborReport(req: Request, res: Response) {
         busiDateIso,
         scoped.storeIds,
       ),
+      getMetricCoverage({
+        brandKey: RUSTY_BRAND_KEY,
+        startDate: busiDateIso,
+        endDate: busiDateIso,
+        asOfDate: busiDateIso,
+        storeIdNums: scoped.storeIds,
+      }),
     ]);
 
     const salesByStoreId = new Map(salesRows.map((r) => [r.store_id, r]));
-    const filteredRows = rows.filter((row) => {
-      const sales = salesByStoreId.get(row.store_id);
-      if (!sales) return false; // sales missing
-      if (sales.no_data) return false; // sales marked no_data
-      const netSales = parseFiniteNumber(sales.net_sales);
-      if (netSales === null) return false;
-      if (netSales <= 0) return false; // sales is zero/negative
-      return true;
+    const laborByStoreId = new Map(rows.map((row) => [row.store_id, row]));
+
+    let weightedLaborCost = 0;
+    let weightedNetSales = 0;
+    const stores = coverageReport.stores.map((coverageStore) => {
+      const row = laborByStoreId.get(coverageStore.storeId);
+      const sales = salesByStoreId.get(coverageStore.storeId);
+      const reliability = coverageStore.labor;
+      const laborHours = row ? parseFiniteNumber(row.labor_hours) : null;
+      const laborCost = row ? parseFiniteNumber(row.labor_cost) : null;
+      const netSales =
+        sales && !sales.no_data ? parseFiniteNumber(sales.net_sales) : null;
+      const valuesEligible = reliability.displayEligible;
+      const matchedLaborPct =
+        valuesEligible &&
+        laborCost !== null &&
+        netSales !== null &&
+        netSales > 0
+          ? (laborCost / netSales) * 100
+          : null;
+
+      if (
+        reliability.officialEligible &&
+        laborCost !== null &&
+        netSales !== null &&
+        netSales > 0
+      ) {
+        weightedLaborCost += laborCost;
+        weightedNetSales += netSales;
+      }
+
+      return {
+        ssPK: coverageStore.storeId,
+        store_id: coverageStore.storeKey,
+        store_name: coverageStore.storeName,
+        org: "",
+        busiDate: busiDateIso,
+        status_code: reliability.qualityStatus,
+        host_used: "neondb",
+        action_used: "",
+        url_used: "",
+        labor_hours: valuesEligible ? laborHours : null,
+        labor_cost: valuesEligible ? laborCost : null,
+        labor_pct_net_sales: matchedLaborPct,
+        guest_per_labor_hour:
+          valuesEligible && row
+            ? parseFiniteNumber(row.guest_per_labor_hour)
+            : null,
+        orders_per_labor_hour:
+          valuesEligible && row
+            ? parseFiniteNumber(row.orders_per_labor_hour)
+            : null,
+        net_sales: valuesEligible ? netSales : null,
+        labor_source_field: "plum_daily_store_labor",
+        no_data: row?.no_data ?? true,
+        source: row?.source,
+        expected_source: reliability.expectedSource,
+        laborReliability: reliability,
+      };
     });
 
-    const stores = filteredRows.map((r) => ({
-      ssPK: r.store_id,
-      store_id: r.store_key,
-      store_name: r.store_name,
-      org: "",
-      busiDate: r.business_date,
-      status_code: r.no_data ? "no_data" : "200",
-      host_used: "neondb",
-      action_used: "",
-      url_used: "",
-      labor_hours: r.labor_hours,
-      labor_cost: r.labor_cost,
-      labor_pct_net_sales: r.labor_pct_net_sales,
-      guest_per_labor_hour: r.guest_per_labor_hour,
-      orders_per_labor_hour: r.orders_per_labor_hour,
-      labor_source_field: "plum_daily_store_labor",
-      no_data: r.no_data,
-      source: r.source,
-    }));
+    const laborStatus = coverageReport.summary.labor.byQualityStatus;
+    const laborAvailability = coverageReport.summary.labor.byAvailability;
 
     return res.status(200).json({
       busiDate: busiDateIso,
       stores,
+      qualitySummary: {
+        expectedStores: coverageReport.summary.labor.expectedStores,
+        validStores: laborStatus.complete,
+        missingStores:
+          laborStatus.missing +
+          laborStatus.partial +
+          laborStatus.insufficient +
+          laborStatus.stale,
+        suspectZeroStores: laborStatus.suspect_zero,
+        unsupportedStores:
+          laborAvailability.not_connected +
+          laborAvailability.not_supported +
+          laborAvailability.not_applicable,
+        weightedLaborPctNetSales:
+          weightedNetSales > 0
+            ? (weightedLaborCost / weightedNetSales) * 100
+            : null,
+      },
       generatedAt: new Date().toISOString(),
       reportType: "plum_daily_store_labor",
     });
@@ -2062,9 +2122,27 @@ export async function getPlumLaborTrend(req: Request, res: Response) {
         if (netSales === null || netSales <= 0) return null;
         if (row.no_data) return null;
 
-        const laborPct = parseFiniteNumber(row.labor_pct_net_sales);
-        const ordersPerLaborHour = parseFiniteNumber(row.orders_per_labor_hour);
-        if (laborPct === null && ordersPerLaborHour === null) return null;
+        const laborHours = parseFiniteNumber(row.labor_hours);
+        const laborCost = parseFiniteNumber(row.labor_cost);
+        if (
+          laborHours === null ||
+          laborHours <= 0 ||
+          laborCost === null ||
+          laborCost <= 0
+        ) {
+          // A positive-sales day with missing/zero/inconsistent labor remains a
+          // chart gap. Rendering it as 0% would reward incomplete data.
+          return null;
+        }
+
+        const laborPct = (laborCost / netSales) * 100;
+        const rawOrdersPerLaborHour = parseFiniteNumber(
+          row.orders_per_labor_hour,
+        );
+        const ordersPerLaborHour =
+          rawOrdersPerLaborHour !== null && rawOrdersPerLaborHour > 0
+            ? rawOrdersPerLaborHour
+            : null;
 
         const dayOfWeek = dayOfWeekFromYmd(row.business_date);
         return {

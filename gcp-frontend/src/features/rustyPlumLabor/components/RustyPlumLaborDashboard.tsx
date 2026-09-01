@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import {
   Alert,
+  Badge,
   Button,
   ButtonGroup,
   Card,
@@ -21,12 +22,18 @@ import {
 import Seo from "@/shared/layouts-components/seo/seo";
 import { fetchStores, type Store } from "@/src/lib/api/stores";
 
+import type {
+  MetricReliability,
+  MetricReliabilityStatus,
+} from "../../dataQuality/types";
+
 import {
   getRustyPlumLaborTrend,
   runRustyPlumDailyLaborReport,
 } from "../api/rustyPlumLaborApi";
 import type {
   RustyPlumDailyLaborStoreRow,
+  RustyPlumDailyLaborReportResponse,
   RustyPlumLaborTrendResponse,
 } from "../api/types";
 
@@ -117,6 +124,12 @@ function formatNum(value: number | null, digits = 2): string {
   });
 }
 
+function formatPercent(value: number | null): string {
+  return value === null || !Number.isFinite(value)
+    ? "-"
+    : `${value.toFixed(2)}%`;
+}
+
 function formatCurrency(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return "-";
   return new Intl.NumberFormat("en-US", {
@@ -180,6 +193,11 @@ type LaborDisplayRow = {
   storeKey: string;
   storeName: string;
   noData: boolean;
+  status: MetricReliabilityStatus;
+  reason: string;
+  source: string | null;
+  freshThroughDate: string | null;
+  reliability: MetricReliability | null;
   laborHours: number | null;
   laborCost: number | null;
   laborPctNetSales: number | null;
@@ -187,12 +205,64 @@ type LaborDisplayRow = {
   ordersPerLaborHour: number | null;
 };
 
+function laborStatusLabel(status: MetricReliabilityStatus): string {
+  switch (status) {
+    case "complete":
+      return "Valid";
+    case "partial":
+      return "Partial";
+    case "insufficient":
+      return "Insufficient";
+    case "missing":
+      return "Missing";
+    case "stale":
+      return "Stale";
+    case "suspect_zero":
+      return "Suspect zero";
+    case "not_connected":
+      return "Not connected";
+    case "not_supported":
+      return "Not supported";
+    case "not_applicable":
+      return "Not applicable";
+    case "unverified":
+      return "Unverified";
+    default:
+      return status;
+  }
+}
+
+function laborStatusVariant(
+  status: MetricReliabilityStatus,
+): "success" | "warning" | "danger" | "secondary" {
+  if (status === "complete") return "success";
+  if (status === "partial" || status === "stale") return "warning";
+  if (
+    status === "missing" ||
+    status === "insufficient" ||
+    status === "suspect_zero"
+  ) {
+    return "danger";
+  }
+  return "secondary";
+}
+
+function sourceLabel(source: string | null): string {
+  if (!source) return "-";
+  if (source === "plum_pos") return "Plum";
+  if (source === "toast_pos") return "Toast";
+  if (source === "altametrics") return "Altametrics";
+  return source;
+}
+
 export default function RustyPlumLaborDashboard() {
   const [busiDate, setBusiDate] = useState(defaultBusiDate());
   const [stores, setStores] = useState<RustyStoreOption[]>([]);
   const [rowsByStoreKey, setRowsByStoreKey] = useState<
     Record<string, RustyPlumDailyLaborStoreRow>
   >({});
+  const [serverQualitySummary, setServerQualitySummary] =
+    useState<RustyPlumDailyLaborReportResponse["qualitySummary"]>();
   const [storeFilterKey, setStoreFilterKey] = useState("all");
   const [loadingStores, setLoadingStores] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -245,6 +315,7 @@ export default function RustyPlumLaborDashboard() {
           nextMap[key] = row;
         }
         setRowsByStoreKey(nextMap);
+        setServerQualitySummary(resp.qualitySummary);
       } catch (err) {
         const detail = err instanceof Error ? err.message : "unknown error";
         setError(detail);
@@ -263,26 +334,68 @@ export default function RustyPlumLaborDashboard() {
   }, [busiDate, loadLabor, stores]);
 
   const displayRows = useMemo<LaborDisplayRow[]>(() => {
-    const byAccessibleKey = new Map(
-      stores.map((s) => [normalizeStoreKey(s.storeKey), s.displayName]),
-    );
-    return Object.entries(rowsByStoreKey)
-      .map(([storeKey, row]) => {
-        const status = String(row.status_code ?? "");
-        const noData = row.no_data === true || status === "no_data";
+    return stores
+      .map((store) => {
+        const storeKey = normalizeStoreKey(store.storeKey);
+        const row = rowsByStoreKey[storeKey];
+        const rawStatus = String(row?.status_code ?? "");
+        const noData = row?.no_data === true || rawStatus === "no_data";
+        const reliability = row?.laborReliability ?? row?.reliability ?? null;
+        const laborHours = parseNum(row?.labor_hours);
+        const laborCost = parseNum(row?.labor_cost);
+        const reportedStatus =
+          reliability?.qualityStatus ?? reliability?.status ?? null;
+        const inferredStatus: MetricReliabilityStatus = !row
+          ? "missing"
+          : noData
+            ? "missing"
+            : laborHours === null || laborCost === null
+              ? "insufficient"
+              : laborHours <= 0 || laborCost <= 0
+                ? "suspect_zero"
+                : "complete";
+        const status = reportedStatus ?? inferredStatus;
+        const reason =
+          reliability?.reason ??
+          (!row
+            ? "No labor row was returned for this expected store and date."
+            : noData
+              ? "The source returned a no-data placeholder; this is not zero labor."
+              : reliability?.valueState === "verified_zero"
+                ? "Zero labor is covered by an active verified-zero attestation."
+                : status === "suspect_zero"
+                  ? "Zero hours and cost require verification before use."
+                  : status === "insufficient"
+                    ? "The labor row is missing hours or cost."
+                    : "Labor row is available for this date.");
+        const allowValues =
+          reliability?.displayEligible ?? status === "complete";
+
         return {
           storeKey,
-          storeName:
-            row.store_name ||
-            byAccessibleKey.get(storeKey) ||
-            `Store ${storeKey}`,
+          storeName: row?.store_name || store.displayName,
           noData,
-
-          laborHours: parseNum(row.labor_hours),
-          laborCost: parseNum(row.labor_cost),
-          laborPctNetSales: parseNum(row.labor_pct_net_sales),
-          guestPerLaborHour: parseNum(row.guest_per_labor_hour),
-          ordersPerLaborHour: parseNum(row.orders_per_labor_hour),
+          status,
+          reason,
+          source:
+            reliability?.expectedSource ??
+            row?.expected_source ??
+            row?.source ??
+            null,
+          freshThroughDate:
+            reliability?.freshThroughDate ?? row?.busiDate ?? null,
+          reliability,
+          laborHours: allowValues ? laborHours : null,
+          laborCost: allowValues ? laborCost : null,
+          laborPctNetSales: allowValues
+            ? parseNum(row?.labor_pct_net_sales)
+            : null,
+          guestPerLaborHour: allowValues
+            ? parseNum(row?.guest_per_labor_hour)
+            : null,
+          ordersPerLaborHour: allowValues
+            ? parseNum(row?.orders_per_labor_hour)
+            : null,
         };
       })
       .sort((a, b) => Number(a.storeKey) - Number(b.storeKey));
@@ -301,7 +414,9 @@ export default function RustyPlumLaborDashboard() {
   }, [displayRows, storeFilterKey]);
 
   const summary = useMemo(() => {
-    const withData = filteredRows.filter((r) => !r.noData);
+    const withData = filteredRows.filter((r) => r.status === "complete");
+    const usingFleetSummary =
+      storeFilterKey === "all" ? serverQualitySummary : undefined;
     const totalHours = withData.reduce(
       (sum, r) => sum + (r.laborHours ?? 0),
       0,
@@ -316,12 +431,44 @@ export default function RustyPlumLaborDashboard() {
         : null;
 
     return {
-      shownCount: filteredRows.length,
+      expectedCount:
+        usingFleetSummary?.expectedStores ??
+        filteredRows.filter(
+          (row) =>
+            row.status !== "not_supported" &&
+            row.status !== "not_connected" &&
+            row.status !== "not_applicable" &&
+            row.status !== "unverified",
+        ).length,
+      validCount: usingFleetSummary?.validStores ?? withData.length,
+      missingCount:
+        usingFleetSummary?.missingStores ??
+        filteredRows.filter(
+          (row) => row.status === "missing" || row.status === "insufficient",
+        ).length,
+      suspectCount:
+        usingFleetSummary?.suspectZeroStores ??
+        filteredRows.filter((row) => row.status === "suspect_zero").length,
+      unsupportedCount:
+        usingFleetSummary?.unsupportedStores ??
+        filteredRows.filter(
+          (row) =>
+            row.status === "not_supported" || row.status === "not_connected",
+        ).length,
       totalHours,
       totalCost,
-      avgPct,
+      avgPct:
+        storeFilterKey === "all" &&
+        serverQualitySummary?.weightedLaborPctNetSales !== undefined
+          ? serverQualitySummary.weightedLaborPctNetSales
+          : avgPct,
+      avgLabel:
+        storeFilterKey === "all" &&
+        serverQualitySummary?.weightedLaborPctNetSales !== undefined
+          ? "Weighted Labor %"
+          : "Avg Valid Store Labor %",
     };
-  }, [filteredRows]);
+  }, [filteredRows, serverQualitySummary, storeFilterKey]);
 
   const storeIdByStoreKey = useMemo(() => {
     const map = new Map<string, number>();
@@ -439,6 +586,8 @@ export default function RustyPlumLaborDashboard() {
         excludedZeroCount: 0,
         excludedStores: [] as ExcludedStoreDetail[],
         weeklyDayLabels: [] as string[],
+        contributorCounts: [] as number[],
+        expectedContributors: trendTargets.length,
       };
     }
 
@@ -477,6 +626,13 @@ export default function RustyPlumLaborDashboard() {
 
       const excludedByStore = new Map<string, ExcludedStoreDetail>();
       let excludedZeroCount = 0;
+      const contributorCounts = categories.map(
+        (_, idx) =>
+          rawSeries.filter((storeSeries) => {
+            const value = storeSeries.data[idx];
+            return value !== null && Number.isFinite(value) && value > 0;
+          }).length,
+      );
       const series = shouldAverageSeries
         ? [
             {
@@ -530,6 +686,8 @@ export default function RustyPlumLaborDashboard() {
         excludedZeroCount,
         excludedStores,
         weeklyDayLabels,
+        contributorCounts,
+        expectedContributors: trendTargets.length,
       };
     }
 
@@ -558,6 +716,13 @@ export default function RustyPlumLaborDashboard() {
 
     const excludedByStore = new Map<string, ExcludedStoreDetail>();
     let excludedZeroCount = 0;
+    const contributorCounts = categories.map(
+      (_, idx) =>
+        rawSeries.filter((storeSeries) => {
+          const value = storeSeries.data[idx];
+          return value !== null && Number.isFinite(value) && value > 0;
+        }).length,
+    );
     const series = shouldAverageSeries
       ? [
           {
@@ -616,6 +781,8 @@ export default function RustyPlumLaborDashboard() {
       excludedZeroCount,
       excludedStores,
       weeklyDayLabels: [] as string[],
+      contributorCounts,
+      expectedContributors: trendTargets.length,
     };
   }, [
     busiDate,
@@ -773,45 +940,78 @@ export default function RustyPlumLaborDashboard() {
       </Row>
 
       <Row className="mb-3">
-        <Col xl={3} md={6} sm={6}>
+        <Col xl={2} md={4} sm={6}>
           <Card className="custom-card">
             <Card.Body>
-              <div className="text-muted fs-12">Stores</div>
-              <div className="fs-20 fw-semibold">{summary.shownCount}</div>
+              <div className="text-muted fs-12">Expected Stores</div>
+              <div className="fs-20 fw-semibold">{summary.expectedCount}</div>
             </Card.Body>
           </Card>
         </Col>
-        <Col xl={3} md={6} sm={6}>
+        <Col xl={2} md={4} sm={6}>
           <Card className="custom-card">
             <Card.Body>
-              <div className="text-muted fs-12">Total Labor Hours</div>
+              <div className="text-muted fs-12">Valid Stores</div>
+              <div className="fs-20 fw-semibold text-success">
+                {summary.validCount}/{summary.expectedCount}
+              </div>
+            </Card.Body>
+          </Card>
+        </Col>
+        <Col xl={2} md={4} sm={6}>
+          <Card className="custom-card">
+            <Card.Body>
+              <div className="text-muted fs-12">Needs Attention</div>
+              <div className="fs-20 fw-semibold text-danger">
+                {summary.missingCount + summary.suspectCount}
+              </div>
+              <div className="text-muted fs-11">
+                {summary.missingCount} missing/incomplete ·{" "}
+                {summary.suspectCount} suspect
+              </div>
+            </Card.Body>
+          </Card>
+        </Col>
+        <Col xl={2} md={4} sm={6}>
+          <Card className="custom-card">
+            <Card.Body>
+              <div className="text-muted fs-12">Valid Labor Hours</div>
               <div className="fs-20 fw-semibold">
                 {formatNum(summary.totalHours, 2)}
               </div>
             </Card.Body>
           </Card>
         </Col>
-        <Col xl={3} md={6} sm={6}>
+        <Col xl={2} md={4} sm={6}>
           <Card className="custom-card">
             <Card.Body>
-              <div className="text-muted fs-12">Total Labor Cost</div>
+              <div className="text-muted fs-12">Valid Labor Cost</div>
               <div className="fs-20 fw-semibold">
                 {formatCurrency(summary.totalCost)}
               </div>
             </Card.Body>
           </Card>
         </Col>
-        <Col xl={3} md={6} sm={6}>
+        <Col xl={2} md={4} sm={6}>
           <Card className="custom-card">
             <Card.Body>
-              <div className="text-muted fs-12">Avg Labor % Net Sales</div>
+              <div className="text-muted fs-12">{summary.avgLabel}</div>
               <div className="fs-20 fw-semibold">
-                {formatNum(summary.avgPct, 2)}%
+                {formatPercent(summary.avgPct)}
               </div>
             </Card.Body>
           </Card>
         </Col>
       </Row>
+
+      {summary.unsupportedCount > 0 ? (
+        <Alert variant="secondary">
+          {summary.unsupportedCount} selected store
+          {summary.unsupportedCount === 1 ? " is" : "s are"} not connected, not
+          supported, or not applicable for labor. They are not counted as
+          missing and do not contribute zero values.
+        </Alert>
+      ) : null}
 
       <Row>
         <Col xl={12}>
@@ -824,6 +1024,8 @@ export default function RustyPlumLaborDashboard() {
                 <thead>
                   <tr>
                     <th>Store</th>
+                    <th>Status</th>
+                    <th>Expected Source</th>
                     <th>Labor Hours</th>
                     <th>Labor Cost</th>
                     <th>Labor % Net Sales</th>
@@ -840,16 +1042,33 @@ export default function RustyPlumLaborDashboard() {
                           Store #{row.storeKey}
                         </div>
                       </td>
+                      <td>
+                        <Badge bg={laborStatusVariant(row.status)}>
+                          {laborStatusLabel(row.status)}
+                        </Badge>
+                        <div
+                          className="text-muted fs-11 mt-1 text-wrap"
+                          style={{ maxWidth: 260 }}
+                        >
+                          {row.reason}
+                        </div>
+                      </td>
+                      <td>
+                        {sourceLabel(row.source)}
+                        <div className="text-muted fs-11">
+                          Through {row.freshThroughDate ?? "-"}
+                        </div>
+                      </td>
                       <td>{formatNum(row.laborHours, 2)}</td>
                       <td>{formatCurrency(row.laborCost)}</td>
-                      <td>{formatNum(row.laborPctNetSales, 2)}%</td>
+                      <td>{formatPercent(row.laborPctNetSales)}</td>
                       <td>{formatNum(row.guestPerLaborHour, 2)}</td>
                       <td>{formatNum(row.ordersPerLaborHour, 2)}</td>
                     </tr>
                   ))}
                   {filteredRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="text-center text-muted py-4">
+                      <td colSpan={8} className="text-center text-muted py-4">
                         {loadingStores
                           ? "Loading stores..."
                           : "No labor rows matched the current date/filter."}
@@ -989,6 +1208,18 @@ export default function RustyPlumLaborDashboard() {
                     Generated:{" "}
                     <strong>{formatTimestamp(trendGeneratedAt)}</strong>
                   </div>
+                  {trendPrepared.contributorCounts.length > 0 ? (
+                    <div className="mt-1 text-muted fs-12">
+                      Valid contributors by point:{" "}
+                      <strong>
+                        {Math.min(...trendPrepared.contributorCounts)}–
+                        {Math.max(...trendPrepared.contributorCounts)}/
+                        {trendPrepared.expectedContributors}
+                      </strong>
+                      . Missing and suspect-zero observations remain gaps and
+                      are not converted to zero.
+                    </div>
+                  ) : null}
                 </>
               )}
             </Card.Body>
