@@ -1,14 +1,16 @@
 # Data Validation
 
-This page has two independent responsibilities:
+Each brand page has three views, in order: **Checks**, **Items**, and
+**Operational**. The page has two independent responsibilities:
 
 1. Reconcile sales/check/item pipelines against their control source.
 2. Explain whether labor and invoice-purchase values are complete enough to be
    displayed, benchmarked, or ranked elsewhere in the application.
 
-Failure of metric-coverage evaluation does not hide the existing sales
-validation. The page reports that failure separately so users can still inspect
-the unaffected pipelines.
+The Operational view lazy-loads labor and invoice coverage the first time it is
+opened, keeps that result while the user switches views, and owns its refresh
+and error state. Failure of metric-coverage evaluation does not hide the sales
+validation in Checks or Items.
 
 The canonical cross-page policy is recorded in
 [ADR: Metric reliability and missing-data policy](../../../../docs/adr/metric-reliability-and-missing-data.md).
@@ -22,13 +24,13 @@ not need to infer product behavior from the ADR.
 | Rusty Taco                 | `/admin/data-validation`      | `GET /api/admin/data-validation/rusty`                                       |
 | Dunn Brothers              | `/admin/data-validation/dunn` | `GET /api/admin/data-validation/dunn`                                        |
 | Dunn item reconciliation   | Dunn page, Items tab          | `GET /api/admin/data-validation/dunn/items`                                  |
-| Labor and invoice coverage | Both brand pages              | `GET /api/admin/data-validation/metric-coverage?brandKey=&asOf=&windowDays=` |
+| Labor and invoice coverage | Both pages, Operational tab   | `GET /api/admin/data-validation/metric-coverage?brandKey=&asOf=&windowDays=` |
 | Olo pipeline               | `/admin/data-validation/olo`  | `GET /api/admin/data-validation/olo`                                         |
 
 - Capability: `data_validation.admin`
 - Frontend: `src/features/dataValidation/`
-- Coverage UI window: trailing 28 calendar days through the sales-validation
-  report end date
+- Coverage UI window: trailing 28 calendar days through the latest completed
+  Los Angeles business date; the API response range is authoritative
 - API defaults: `asOf` is the latest completed Los Angeles business date and
   `windowDays` is 28; callers may request 1 through 366 days and cannot request
   a future/incomplete business date

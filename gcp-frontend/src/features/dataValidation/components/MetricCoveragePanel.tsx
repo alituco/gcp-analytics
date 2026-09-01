@@ -14,13 +14,6 @@ import styles from "./DataValidationDashboard.module.css";
 
 type BrandKey = "rusty_taco" | "dunn_brothers";
 
-function shiftDays(ymd: string, days: number): string {
-  const parsed = new Date(`${ymd}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) return ymd;
-  parsed.setUTCDate(parsed.getUTCDate() + days);
-  return parsed.toISOString().slice(0, 10);
-}
-
 function formatDate(value: string | null): string {
   if (!value) return "-";
   const parsed = new Date(`${value}T00:00:00Z`);
@@ -181,12 +174,9 @@ function MetricCell({
 
 export default function MetricCoveragePanel({
   brandKey,
-  endDate,
 }: {
   brandKey: BrandKey;
-  endDate: string;
 }) {
-  const startDate = useMemo(() => shiftDays(endDate, -27), [endDate]);
   const [report, setReport] = useState<MetricCoverageResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -195,9 +185,7 @@ export default function MetricCoveragePanel({
     setLoading(true);
     setError(null);
     try {
-      setReport(
-        await getMetricCoverage({ brandKey, asOf: endDate, windowDays: 28 }),
-      );
+      setReport(await getMetricCoverage({ brandKey, windowDays: 28 }));
     } catch (loadError) {
       setError(
         loadError instanceof Error
@@ -207,7 +195,7 @@ export default function MetricCoveragePanel({
     } finally {
       setLoading(false);
     }
-  }, [brandKey, endDate]);
+  }, [brandKey]);
 
   useEffect(() => {
     void load();
@@ -240,7 +228,9 @@ export default function MetricCoveragePanel({
         <div>
           <Card.Title className="mb-1">Operational Metric Coverage</Card.Title>
           <span className="text-muted fs-12">
-            Trailing 28 days, {formatDate(startDate)}–{formatDate(endDate)}.
+            {report
+              ? `Trailing 28 calendar days, ${formatDate(report.range.startDate)}–${formatDate(report.range.endDate)}. `
+              : "Trailing 28 calendar days through the latest completed business date. "}
             Missing, unsupported, and genuine zero are separate states.
           </span>
         </div>
@@ -271,8 +261,9 @@ export default function MetricCoveragePanel({
           <Alert variant="warning" className="mb-0">
             <div className="d-flex align-items-center justify-content-between gap-3">
               <span>
-                Labor and invoice coverage is unavailable: {error}. Existing
-                sales validation remains available below.
+                {report
+                  ? `Coverage refresh failed: ${error}. The last successful result remains shown.`
+                  : `Labor and invoice coverage is unavailable: ${error}. Checks and Items remain available in their tabs.`}
               </span>
               <Button size="sm" variant="outline-secondary" onClick={load}>
                 Retry
@@ -341,6 +332,13 @@ export default function MetricCoveragePanel({
                   </tr>
                 </thead>
                 <tbody>
+                  {stores.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-4 text-center text-muted">
+                        No stores are configured for this brand and date range.
+                      </td>
+                    </tr>
+                  ) : null}
                   {stores.map((store) => (
                     <tr key={store.storeId}>
                       <td className={styles.monthCell}>

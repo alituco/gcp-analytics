@@ -38,7 +38,8 @@ import DataValidationBrandSwitch from "./DataValidationBrandSwitch";
 import MetricCoveragePanel from "./MetricCoveragePanel";
 import styles from "./DataValidationDashboard.module.css";
 
-type ViewMode = "checks" | "items";
+type ValidationDataset = "checks" | "items";
+type ViewMode = ValidationDataset | "operational";
 
 const EMPTY_COMPARISON_SCOPE: RustyDataValidationResponse["comparisonScope"] = {
   includedSources: [],
@@ -131,7 +132,7 @@ function differenceVariant(
 
 function metricFor(
   period: Pick<DataValidationMonth | DataValidationDay, "checks" | "items">,
-  mode: ViewMode,
+  mode: ValidationDataset,
 ): ValidationMetric {
   return mode === "checks" ? period.checks : period.items;
 }
@@ -180,7 +181,7 @@ function DifferenceBreakdown({
   mode,
 }: {
   day: DataValidationDay;
-  mode: ViewMode;
+  mode: ValidationDataset;
 }) {
   const [showBreakdown, setShowBreakdown] = useState(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -322,6 +323,7 @@ export default function DataValidationDashboard() {
     null,
   );
   const [mode, setMode] = useState<ViewMode>("checks");
+  const [operationalVisited, setOperationalVisited] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -379,10 +381,14 @@ export default function DataValidationDashboard() {
     [report?.months],
   );
   const recentDays = report?.days ?? [];
-  const summaryMetric = report?.summary[mode] ?? null;
-  const rowLabel = mode === "checks" ? "Checks" : "Item lines";
+  const selectedDataset: ValidationDataset | null =
+    mode === "operational" ? null : mode;
+  const summaryMetric = selectedDataset
+    ? (report?.summary[selectedDataset] ?? null)
+    : null;
+  const rowLabel = selectedDataset === "checks" ? "Checks" : "Item lines";
   const adjustedLabel =
-    mode === "checks" ? "Adjusted Checks" : "Reconciled Items";
+    selectedDataset === "checks" ? "Adjusted Checks" : "Reconciled Items";
   const comparisonScope = report?.comparisonScope ?? EMPTY_COMPARISON_SCOPE;
   const hasComparisonScope = Boolean(report?.comparisonScope);
   const excludedScope = comparisonScope.excluded;
@@ -390,6 +396,11 @@ export default function DataValidationDashboard() {
     comparisonScope.includedSources.length > 0
       ? formatSourceList(comparisonScope.includedSources)
       : "Plum and Altametrics";
+
+  const selectMode = (nextMode: ViewMode) => {
+    setMode(nextMode);
+    if (nextMode === "operational") setOperationalVisited(true);
+  };
 
   return (
     <Fragment>
@@ -403,65 +414,82 @@ export default function DataValidationDashboard() {
             </h1>
           </div>
           <div className="text-muted fs-13">
-            {hasComparisonScope
-              ? "Plum and Altametrics POS sales vs AnyConnector and historical POS data"
-              : "Daily report vs AnyConnector and historical POS data"}
+            {mode === "operational"
+              ? "Labor and invoice-purchase source coverage and scorecard eligibility"
+              : hasComparisonScope
+                ? "Plum and Altametrics POS sales vs AnyConnector and historical POS data"
+                : "Daily report vs AnyConnector and historical POS data"}
           </div>
         </div>
         <div className="d-flex align-items-center gap-2 flex-wrap">
           <DataValidationBrandSwitch activeBrand="rusty_taco" />
-          <ButtonGroup aria-label="Validation dataset">
+          <ButtonGroup aria-label="Validation view">
             <Button
               variant={mode === "checks" ? "primary" : "outline-secondary"}
-              onClick={() => setMode("checks")}
+              aria-pressed={mode === "checks"}
+              onClick={() => selectMode("checks")}
             >
               Check Summaries
             </Button>
             <Button
               variant={mode === "items" ? "primary" : "outline-secondary"}
-              onClick={() => setMode("items")}
+              aria-pressed={mode === "items"}
+              onClick={() => selectMode("items")}
             >
               Items
             </Button>
+            <Button
+              variant={mode === "operational" ? "primary" : "outline-secondary"}
+              aria-pressed={mode === "operational"}
+              onClick={() => selectMode("operational")}
+            >
+              Operational
+            </Button>
           </ButtonGroup>
-          <Button
-            variant={showOverview ? "secondary" : "outline-secondary"}
-            aria-expanded={showOverview}
-            aria-controls="validation-overview"
-            onClick={() => setShowOverview((value) => !value)}
-          >
-            <i className="ri-bar-chart-box-line me-1" aria-hidden="true" />
-            Overview
-          </Button>
-          <Button
-            variant={showSources ? "secondary" : "outline-secondary"}
-            className="btn-icon"
-            title="Data sources and calculation rules"
-            aria-label="Data sources and calculation rules"
-            aria-expanded={showSources}
-            aria-controls="validation-sources"
-            onClick={() => setShowSources((value) => !value)}
-          >
-            <i className="ri-information-line" aria-hidden="true" />
-          </Button>
-          <Button
-            variant="outline-secondary"
-            className="btn-icon"
-            title="Refresh validation data"
-            aria-label="Refresh validation data"
-            disabled={loading || refreshing}
-            onClick={() => void load(true)}
-          >
-            {refreshing ? (
-              <Spinner animation="border" size="sm" />
-            ) : (
-              <i className="ri-refresh-line" aria-hidden="true" />
-            )}
-          </Button>
+          {mode !== "operational" ? (
+            <>
+              <Button
+                variant={showOverview ? "secondary" : "outline-secondary"}
+                aria-expanded={showOverview}
+                aria-controls="validation-overview"
+                onClick={() => setShowOverview((value) => !value)}
+              >
+                <i className="ri-bar-chart-box-line me-1" aria-hidden="true" />
+                Overview
+              </Button>
+              <Button
+                variant={showSources ? "secondary" : "outline-secondary"}
+                className="btn-icon"
+                title="Data sources and calculation rules"
+                aria-label="Data sources and calculation rules"
+                aria-expanded={showSources}
+                aria-controls="validation-sources"
+                onClick={() => setShowSources((value) => !value)}
+              >
+                <i className="ri-information-line" aria-hidden="true" />
+              </Button>
+              <Button
+                variant="outline-secondary"
+                className="btn-icon"
+                title="Refresh validation data"
+                aria-label="Refresh validation data"
+                disabled={loading || refreshing}
+                onClick={() => void load(true)}
+              >
+                {refreshing ? (
+                  <Spinner animation="border" size="sm" />
+                ) : (
+                  <i className="ri-refresh-line" aria-hidden="true" />
+                )}
+              </Button>
+            </>
+          ) : null}
         </div>
       </div>
 
-      {error ? <Alert variant="danger">{error}</Alert> : null}
+      {mode !== "operational" && error ? (
+        <Alert variant="danger">{error}</Alert>
+      ) : null}
 
       <Card className={`custom-card ${styles.pipelineEntry}`}>
         <Card.Body className={styles.pipelineEntryBody}>
@@ -523,19 +551,18 @@ export default function DataValidationDashboard() {
         </Card.Body>
       </Card>
 
-      {report ? (
-        <MetricCoveragePanel
-          brandKey="rusty_taco"
-          endDate={report.range.endDate}
-        />
+      {operationalVisited ? (
+        <div hidden={mode !== "operational"}>
+          <MetricCoveragePanel brandKey="rusty_taco" />
+        </div>
       ) : null}
 
-      {loading && !report ? (
+      {mode === "operational" ? null : loading && !report ? (
         <div className={styles.emptyState}>
           <Spinner animation="border" className="me-2" />
           Loading validation data...
         </div>
-      ) : report && summaryMetric ? (
+      ) : report && summaryMetric && selectedDataset ? (
         <>
           {hasComparisonScope && excludedScope.storeDays > 0 ? (
             <Alert variant="info">
@@ -649,7 +676,7 @@ export default function DataValidationDashboard() {
                   </thead>
                   <tbody>
                     {recentDays.map((day) => {
-                      const metric = metricFor(day, mode);
+                      const metric = metricFor(day, selectedDataset);
                       return (
                         <tr key={day.businessDate}>
                           <td className={styles.monthCell}>
@@ -672,7 +699,10 @@ export default function DataValidationDashboard() {
                             </span>
                           </td>
                           <td className={styles.numberCell}>
-                            <DifferenceBreakdown day={day} mode={mode} />
+                            <DifferenceBreakdown
+                              day={day}
+                              mode={selectedDataset}
+                            />
                             <span className={styles.subValue}>
                               {formatPercent(metric.differencePct, 3)}
                             </span>
@@ -791,7 +821,7 @@ export default function DataValidationDashboard() {
                       </thead>
                       <tbody>
                         {months.map((month) => {
-                          const metric = metricFor(month, mode);
+                          const metric = metricFor(month, selectedDataset);
                           const adjustedSales = month.reference.available
                             ? metric.adjustedSalesCents
                             : metric.historicalAdjustedSalesCents;

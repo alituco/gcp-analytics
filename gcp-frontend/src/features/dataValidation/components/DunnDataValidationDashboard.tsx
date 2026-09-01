@@ -33,7 +33,7 @@ import styles from "./DataValidationDashboard.module.css";
 import DunnItemReconciliationPanel from "./DunnItemReconciliationPanel";
 import MetricCoveragePanel from "./MetricCoveragePanel";
 
-type ViewMode = "checks" | "items";
+type ViewMode = "checks" | "items" | "operational";
 
 const moneyFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -289,6 +289,7 @@ export default function DunnDataValidationDashboard() {
   const [itemReport, setItemReport] =
     useState<DunnItemReconciliationResponse | null>(null);
   const [mode, setMode] = useState<ViewMode>("checks");
+  const [operationalVisited, setOperationalVisited] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -342,12 +343,22 @@ export default function DunnDataValidationDashboard() {
     [report?.months],
   );
 
-  const activeStatus = mode === "checks" ? report?.status : itemReport?.status;
+  const activeStatus =
+    mode === "checks"
+      ? report?.status
+      : mode === "items"
+        ? itemReport?.status
+        : undefined;
   const activeLoading =
-    mode === "checks" ? loading || refreshing : itemLoading || itemRefreshing;
+    mode === "checks"
+      ? loading || refreshing
+      : mode === "items"
+        ? itemLoading || itemRefreshing
+        : false;
 
   const selectMode = (nextMode: ViewMode) => {
     setMode(nextMode);
+    if (nextMode === "operational") setOperationalVisited(true);
     if (nextMode === "items" && !itemReport && !itemLoading) {
       void loadItems();
     }
@@ -356,7 +367,7 @@ export default function DunnDataValidationDashboard() {
   const refreshActiveMode = () => {
     if (mode === "checks") {
       void load(true);
-    } else {
+    } else if (mode === "items") {
       void loadItems(true);
     }
   };
@@ -390,64 +401,79 @@ export default function DunnDataValidationDashboard() {
           <div className="text-muted fs-13">
             {mode === "checks"
               ? "Direct Plum control vs authoritative canonical checks"
-              : "Webhook check net sales vs adjusted item totals"}
+              : mode === "items"
+                ? "Webhook check net sales vs adjusted item totals"
+                : "Labor and invoice-purchase source coverage and scorecard eligibility"}
           </div>
         </div>
         <div className="d-flex align-items-center gap-2 flex-wrap">
           <DataValidationBrandSwitch activeBrand="dunn_brothers" />
-          <ButtonGroup aria-label="Validation dataset">
+          <ButtonGroup aria-label="Validation view">
             <Button
               variant={mode === "checks" ? "primary" : "outline-secondary"}
+              aria-pressed={mode === "checks"}
               onClick={() => selectMode("checks")}
             >
               Check Summaries
             </Button>
             <Button
               variant={mode === "items" ? "primary" : "outline-secondary"}
+              aria-pressed={mode === "items"}
               onClick={() => selectMode("items")}
             >
               Items
             </Button>
+            <Button
+              variant={mode === "operational" ? "primary" : "outline-secondary"}
+              aria-pressed={mode === "operational"}
+              onClick={() => selectMode("operational")}
+            >
+              Operational
+            </Button>
           </ButtonGroup>
-          <Button
-            variant={showOverview ? "secondary" : "outline-secondary"}
-            aria-expanded={showOverview}
-            aria-controls={
-              mode === "checks"
-                ? "dunn-validation-overview"
-                : "dunn-item-validation-overview"
-            }
-            onClick={() => setShowOverview((value) => !value)}
-          >
-            <i className="ri-bar-chart-box-line me-1" aria-hidden="true" />
-            Overview
-          </Button>
-          <Button
-            variant={showSources ? "secondary" : "outline-secondary"}
-            className="btn-icon"
-            title="Data sources and calculation rules"
-            aria-label="Data sources and calculation rules"
-            aria-expanded={showSources}
-            aria-controls="dunn-validation-sources"
-            onClick={() => setShowSources((value) => !value)}
-          >
-            <i className="ri-information-line" aria-hidden="true" />
-          </Button>
-          <Button
-            variant="outline-secondary"
-            className="btn-icon"
-            title="Refresh validation data"
-            aria-label="Refresh validation data"
-            disabled={activeLoading}
-            onClick={refreshActiveMode}
-          >
-            {(mode === "checks" && refreshing) ||
-            (mode === "items" && itemRefreshing) ? (
-              <Spinner animation="border" size="sm" />
-            ) : (
-              <i className="ri-refresh-line" aria-hidden="true" />
-            )}
-          </Button>
+          {mode !== "operational" ? (
+            <>
+              <Button
+                variant={showOverview ? "secondary" : "outline-secondary"}
+                aria-expanded={showOverview}
+                aria-controls={
+                  mode === "checks"
+                    ? "dunn-validation-overview"
+                    : "dunn-item-validation-overview"
+                }
+                onClick={() => setShowOverview((value) => !value)}
+              >
+                <i className="ri-bar-chart-box-line me-1" aria-hidden="true" />
+                Overview
+              </Button>
+              <Button
+                variant={showSources ? "secondary" : "outline-secondary"}
+                className="btn-icon"
+                title="Data sources and calculation rules"
+                aria-label="Data sources and calculation rules"
+                aria-expanded={showSources}
+                aria-controls="dunn-validation-sources"
+                onClick={() => setShowSources((value) => !value)}
+              >
+                <i className="ri-information-line" aria-hidden="true" />
+              </Button>
+              <Button
+                variant="outline-secondary"
+                className="btn-icon"
+                title="Refresh validation data"
+                aria-label="Refresh validation data"
+                disabled={activeLoading}
+                onClick={refreshActiveMode}
+              >
+                {(mode === "checks" && refreshing) ||
+                (mode === "items" && itemRefreshing) ? (
+                  <Spinner animation="border" size="sm" />
+                ) : (
+                  <i className="ri-refresh-line" aria-hidden="true" />
+                )}
+              </Button>
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -463,7 +489,7 @@ export default function DunnDataValidationDashboard() {
         </Alert>
       ) : null}
 
-      <Collapse in={showSources}>
+      <Collapse in={mode !== "operational" && showSources}>
         <div id="dunn-validation-sources" className={styles.sourceStrip}>
           {mode === "checks" ? (
             <>
@@ -539,14 +565,13 @@ export default function DunnDataValidationDashboard() {
         </div>
       </Collapse>
 
-      {report ? (
-        <MetricCoveragePanel
-          brandKey="dunn_brothers"
-          endDate={report.range.endDate}
-        />
+      {operationalVisited ? (
+        <div hidden={mode !== "operational"}>
+          <MetricCoveragePanel brandKey="dunn_brothers" />
+        </div>
       ) : null}
 
-      {mode === "items" ? (
+      {mode === "operational" ? null : mode === "items" ? (
         <DunnItemReconciliationPanel
           report={itemReport}
           loading={itemLoading}

@@ -11,14 +11,14 @@ import type {
 
 export async function getMetricCoverage(input: {
   brandKey: "rusty_taco" | "dunn_brothers";
-  asOf: string;
+  asOf?: string;
   windowDays: number;
 }): Promise<MetricCoverageResponse> {
   const query = new URLSearchParams({
     brandKey: input.brandKey,
-    asOf: input.asOf,
     windowDays: String(input.windowDays),
   });
+  if (input.asOf) query.set("asOf", input.asOf);
   const path = `/api/admin/data-validation/metric-coverage?${query.toString()}`;
   const response = await fetch(withBase(path), {
     credentials: "include",
