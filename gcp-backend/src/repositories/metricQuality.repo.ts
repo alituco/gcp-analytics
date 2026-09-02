@@ -102,6 +102,26 @@ export async function listMetricCoverageStores(input: {
   const storeIds = numericStoreFilter(input.storeIdNums);
   const { rows } = await pool.query<DbMetricCoverageStoreRow>(
     `
+      WITH metric_types(metric_type) AS (
+        VALUES ('labor'::text), ('invoice_purchases'::text)
+      ),
+      store_population AS (
+        SELECT store.*
+        FROM public.stores store
+        WHERE store.brand_key = $1
+          AND (
+            (
+              cardinality($3::integer[]) = 0
+              AND store.is_active = true
+            )
+            OR (
+              cardinality($3::integer[]) > 0
+              AND store.store_key ~ '^[0-9]+$'
+              AND COALESCE(NULLIF(ltrim(store.store_key, '0'), ''), '0')::integer =
+                  ANY($3::integer[])
+            )
+          )
+      )
       SELECT
         store.id AS store_id,
         store.store_key,
@@ -111,39 +131,35 @@ export async function listMetricCoverageStores(input: {
           ELSE NULL
         END AS store_id_num,
         COALESCE(NULLIF(store.display_name, ''), store.store_key) AS store_name,
-        period.metric_type,
-        period.availability_state,
+        metric.metric_type,
+        COALESCE(period.availability_state, 'unverified') AS availability_state,
         period.source_system,
-        period.effective_start_date::text AS effective_start_date,
+        COALESCE(period.effective_start_date, $2::date)::text AS effective_start_date,
         period.effective_end_date::text AS effective_end_date,
-        period.reason_code,
-        period.reason
-      FROM public.store_metric_source_periods period
-      JOIN public.stores store
-        ON store.brand_key = period.brand_key
-       AND store.id = period.store_id
-      WHERE period.brand_key = $1
-        AND period.enabled = true
-        AND period.effective_start_date <= $2::date
-        AND (
-          period.effective_end_date IS NULL
-          OR period.effective_end_date >= $2::date
-        )
-        AND (
-          cardinality($3::integer[]) = 0
-          OR (
-            store.store_key ~ '^[0-9]+$'
-            AND COALESCE(NULLIF(ltrim(store.store_key, '0'), ''), '0')::integer =
-                ANY($3::integer[])
-          )
-        )
+        COALESCE(period.reason_code, 'metric_source_configuration_missing') AS reason_code,
+        COALESCE(
+          period.reason,
+          'No effective metric source configuration exists for this store and date.'
+        ) AS reason
+      FROM store_population store
+      CROSS JOIN metric_types metric
+      LEFT JOIN public.store_metric_source_periods period
+        ON period.brand_key = store.brand_key
+       AND period.store_id = store.id
+       AND period.metric_type = metric.metric_type
+       AND period.enabled = true
+       AND period.effective_start_date <= $2::date
+       AND (
+         period.effective_end_date IS NULL
+         OR period.effective_end_date >= $2::date
+       )
       ORDER BY
         CASE WHEN store.store_key ~ '^[0-9]+$'
           THEN COALESCE(NULLIF(ltrim(store.store_key, '0'), ''), '0')::bigint
           ELSE NULL
         END,
         store.store_key,
-        period.metric_type
+        metric.metric_type
     `,
     [input.brandKey, input.effectiveDate, storeIds],
   );

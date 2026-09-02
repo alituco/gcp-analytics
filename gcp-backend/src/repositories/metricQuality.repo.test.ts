@@ -17,14 +17,36 @@ function queryText(query: string | QueryConfig): string {
     .trim();
 }
 
-test("coverage stores are selected from effective-dated metric configuration", async (t: TestContext) => {
+test("coverage starts from the store population and defaults missing configuration to unverified", async (t: TestContext) => {
   t.mock.method(pool, "query", async (query: string | QueryConfig) => {
     const sql = queryText(query);
-    assert.match(sql, /FROM public\.store_metric_source_periods period/);
+    assert.match(sql, /FROM public\.stores store/);
+    assert.match(sql, /CROSS JOIN metric_types metric/);
+    assert.match(sql, /LEFT JOIN public\.store_metric_source_periods period/);
+    assert.match(sql, /COALESCE\(period\.availability_state, 'unverified'\)/);
+    assert.match(sql, /store\.is_active = true/);
     assert.match(sql, /period\.effective_start_date <= \$2::date/);
     assert.match(sql, /period\.effective_end_date >= \$2::date/);
     assert.match(sql, /cardinality\(\$3::integer\[\]\) = 0/);
-    return { rows: [], rowCount: 0 };
+    return {
+      rows: [
+        {
+          store_id: 29,
+          store_key: "3959",
+          store_id_num: 3959,
+          store_name: "IAD Dulles",
+          metric_type: "labor",
+          availability_state: "unverified",
+          source_system: null,
+          effective_start_date: "2026-08-31",
+          effective_end_date: null,
+          reason_code: "metric_source_configuration_missing",
+          reason:
+            "No effective metric source configuration exists for this store and date.",
+        },
+      ],
+      rowCount: 1,
+    };
   });
 
   assert.deepEqual(
@@ -33,7 +55,24 @@ test("coverage stores are selected from effective-dated metric configuration", a
       effectiveDate: "2026-08-31",
       storeIdNums: [3959],
     }),
-    [],
+    [
+      {
+        storeId: 29,
+        storeKey: "3959",
+        storeIdNum: 3959,
+        storeName: "IAD Dulles",
+        metricType: "labor",
+        availability: {
+          state: "unverified",
+          sourceSystem: null,
+          effectiveStartDate: "2026-08-31",
+          effectiveEndDate: null,
+          reasonCode: "metric_source_configuration_missing",
+          reason:
+            "No effective metric source configuration exists for this store and date.",
+        },
+      },
+    ],
   );
 });
 

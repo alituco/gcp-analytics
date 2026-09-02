@@ -62,10 +62,13 @@ visible while still being excluded from peer comparisons. Missing, source
 no-data, and unsupported values are never rendered or aggregated as numeric
 zero.
 
-The coverage table shows every store in the configured population, expected
-source, valid `n/N`, freshness, reason, invoice activity evidence, and whether
-the metric can be used in scorecard peer benchmarks. Unsupported integrations
-are not counted as missing stores.
+The coverage table starts from every active brand store, rather than only stores
+that already have source-period configuration. A missing effective-dated source
+record appears explicitly as `unverified`; it cannot silently disappear from
+the fleet count. The table shows expected source, valid `n/N`, freshness,
+reason, invoice activity evidence, and whether the metric can be used in
+scorecard peer benchmarks. Complete stores appear first and unavailable stores
+appear last. Unsupported integrations are not counted as missing stores.
 
 ## Labor assumptions
 

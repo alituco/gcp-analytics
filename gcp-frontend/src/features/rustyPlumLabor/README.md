@@ -105,8 +105,10 @@ weighted system percentage.
   visible points.
 - Historical trends remain available for a store even when the selected day's
   observation is unavailable.
-- An all-store average excludes invalid and zero-suspect points and discloses
-  the excluded stores/reasons.
+- The all-store line is labeled **Available-data average**. It excludes invalid
+  and zero-suspect points, may include the valid days of an incomplete store,
+  and discloses both contributor counts and excluded stores/reasons. It is a
+  diagnostic trend, not an official fleet benchmark.
 - The chart is diagnostic; official scorecard eligibility continues to come
   from the shared reliability service.
 

@@ -11,7 +11,7 @@
     "sass-min": "sass ./public/assets/scss/:./public/assets/css/ --style compressed",
     "lint": "next lint",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test src/features/dailySales/dailySalesStartup.test.ts src/lib/auth/moduleAccess.test.ts",
+    "test": "tsx --test src/features/dailySales/dailySalesStartup.test.ts src/features/dataValidation/metricCoverageOrdering.test.ts src/lib/auth/moduleAccess.test.ts",
     "format": "prettier -w .",
     "format:check": "prettier -c .",
     "ci": "npm run format:check && npm run lint && npm run typecheck && npm run test",

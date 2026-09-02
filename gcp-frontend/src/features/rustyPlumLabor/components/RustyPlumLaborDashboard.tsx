@@ -1086,7 +1086,7 @@ export function PlumLaborDashboard({ brandKey }: PlumLaborDashboardProps) {
       const series = shouldAverageSeries
         ? [
             {
-              name: `Average (${targetsWithData.length} stores)`,
+              name: `Available-data average (${targetsWithData.length} stores)`,
               data: categories.map((_, idx) => {
                 const values: number[] = [];
                 for (const storeSeries of rawSeries) {
@@ -1176,7 +1176,7 @@ export function PlumLaborDashboard({ brandKey }: PlumLaborDashboardProps) {
     const series = shouldAverageSeries
       ? [
           {
-            name: `Average (${targetsWithData.length} stores)`,
+            name: `Available-data average (${targetsWithData.length} stores)`,
             data: categories.map((_, idx) => {
               const values: number[] = [];
               for (const storeSeries of rawSeries) {
@@ -1328,7 +1328,7 @@ export function PlumLaborDashboard({ brandKey }: PlumLaborDashboardProps) {
   const trendHeaderLabel = useMemo(() => {
     if (storeFilterKey === "all") {
       if (shouldAverageSeries) {
-        return `All Stores (${trendTargets.length}) • Average`;
+        return `All Stores (${trendTargets.length}) • Available-data average`;
       }
       return `All Stores (${trendTargets.length})`;
     }
@@ -1736,8 +1736,10 @@ export function PlumLaborDashboard({ brandKey }: PlumLaborDashboardProps) {
                   ) : null}
                   {shouldAverageSeries ? (
                     <div className="mt-2 text-muted fs-12">
-                      Showing average line because more than 5 stores are
-                      selected.
+                      Diagnostic available-data average: incomplete stores
+                      contribute only on days with positive sales and valid
+                      positive labor. Official scorecard benchmarks still use
+                      complete eligible stores only.
                     </div>
                   ) : null}
                   {shouldAverageSeries &&

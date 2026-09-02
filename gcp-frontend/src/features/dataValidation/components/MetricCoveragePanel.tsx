@@ -10,6 +10,7 @@ import type {
   MetricCoverageResponse,
   MetricCoverageSummary,
 } from "../api/types";
+import { compareMetricCoverageStores } from "../metricCoverageOrdering";
 import styles from "./DataValidationDashboard.module.css";
 
 type BrandKey = "rusty_taco" | "dunn_brothers";
@@ -52,7 +53,7 @@ function statusLabel(status: MetricReliabilityStatus): string {
     case "stale":
       return "Stale";
     case "suspect_zero":
-      return "Suspect zero";
+      return "Zero needs review";
     case "unverified":
       return "Unverified";
     case "not_connected":
@@ -105,7 +106,7 @@ function summaryMeta(summary: MetricCoverageSummary): string {
       ? `${summary.byQualityStatus.stale} stale`
       : null,
     summary.byQualityStatus.suspect_zero > 0
-      ? `${summary.byQualityStatus.suspect_zero} suspect zero`
+      ? `${summary.byQualityStatus.suspect_zero} zero needs review`
       : null,
     summary.byQualityStatus.unverified > 0
       ? `${summary.byQualityStatus.unverified} unverified`
@@ -202,24 +203,7 @@ export default function MetricCoveragePanel({
   }, [load]);
 
   const stores = useMemo(() => {
-    const statusRank = (status: MetricReliabilityStatus) => {
-      if (status === "missing" || status === "suspect_zero") return 0;
-      if (status === "insufficient" || status === "partial") return 1;
-      if (status === "stale" || status === "unverified") return 2;
-      if (status === "not_connected" || status === "not_supported") return 3;
-      return 4;
-    };
-    return [...(report?.stores ?? [])].sort(
-      (left, right) =>
-        Math.min(
-          statusRank(left.labor.qualityStatus),
-          statusRank(left.invoicePurchases.qualityStatus),
-        ) -
-          Math.min(
-            statusRank(right.labor.qualityStatus),
-            statusRank(right.invoicePurchases.qualityStatus),
-          ) || left.storeName.localeCompare(right.storeName),
-    );
+    return [...(report?.stores ?? [])].sort(compareMetricCoverageStores);
   }, [report?.stores]);
 
   return (
