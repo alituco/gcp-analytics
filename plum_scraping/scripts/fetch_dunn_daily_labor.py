@@ -55,6 +55,11 @@ def nonnegative_int(raw: Any) -> int:
     return max(0, int(decimal_value(raw).quantize(Decimal("1"))))
 
 
+def is_daily_labor_no_data(raw_row: dict[str, Any] | None) -> bool:
+    """Only an absent source row is no-data; returned zeroes need review."""
+    return raw_row is None
+
+
 def decimal_text(value: Decimal, quantum: Decimal) -> str:
     return str(value.quantize(quantum, rounding=ROUND_HALF_UP))
 
@@ -121,7 +126,10 @@ def daily_labor_row(
     net_sales = sales_cents / Decimal(100)
     trans_count = nonnegative_int(row.get("transCount"))
     guest_count = nonnegative_int(row.get("guestCount"))
-    no_data = raw_row is None or (labor_minutes == 0 and labor_cost == 0)
+    # A returned row is source evidence even when both labor values are zero.
+    # Reliability evaluates that zero against operating-day sales and either
+    # flags it for review or accepts a bounded verified-zero attestation.
+    no_data = is_daily_labor_no_data(raw_row)
 
     labor_pct = (
         (labor_cost / net_sales) * Decimal(100)

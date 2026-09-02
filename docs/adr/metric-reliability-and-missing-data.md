@@ -33,9 +33,10 @@ unknown or missing value to numeric zero.
 
 ## Labor assumptions
 
-- An expected labor day is currently a day with positive canonical store
-  operating activity. This is a proxy until an authoritative operating calendar
-  is available.
+- An expected labor day is currently a day with positive brand-authoritative
+  store operating activity. Rusty uses its canonical POS row; Dunn uses
+  `public.dunn_daily_store_sales`, including audited overrides and check
+  fallbacks. This is a proxy until an authoritative operating calendar exists.
 - `no_data=true` is invalid coverage.
 - Both labor hours and cost must be positive on an operating day unless a
   bounded, audited verified-zero attestation exists.
@@ -88,6 +89,9 @@ API fields may remain as deprecated aliases for one compatibility release.
 - Rusty `3825`, `3852`, `3856`, and `3971`: invoice enrollment starts
   unverified because no qualifying invoice activity was found.
 - Dunn labor expectations come from its enabled Plum ingestion roster.
+- A returned Dunn labor row containing zero hours and zero cost is source
+  evidence, not `no_data`. It remains an unverified zero until Operations
+  provides a bounded attestation.
 - Dunn invoice purchases are not supported and must not be counted as missing.
 
 ## Peer assumptions

@@ -5,6 +5,7 @@ import type { QueryConfig } from "pg";
 
 import { pool } from "../config/db";
 import {
+  getLaborReportDailySalesForDates,
   getPosCanonicalDailySalesForDates,
   getPlumDailyLaborForDates,
   getPlumDailySalesForDates,
@@ -103,4 +104,47 @@ test("daily labor and sales normalize PostgreSQL bigint store IDs", async (t: Te
   const salesByStoreId = new Map(salesRows.map((row) => [row.store_id, row]));
   assert.equal(laborByStoreId.get(4)?.labor_hours, "47.2100");
   assert.equal(salesByStoreId.get(4)?.net_sales, "1791.96");
+});
+
+test("Dunn labor-report sales use the curated Dunn daily serving table", async (t: TestContext) => {
+  t.mock.method(
+    pool,
+    "query",
+    async (query: string | QueryConfig, params?: unknown[]) => {
+      const sql = queryText(query);
+      assert.match(sql, /FROM public\.dunn_daily_store_sales sales/);
+      assert.match(sql, /sales\.net_sales_source AS source/);
+      assert.match(sql, /false AS no_data/);
+      assert.doesNotMatch(sql, /FROM plum_daily_store_sales p/);
+      assert.deepEqual(params, ["2026-08-31", "2026-08-31", ["29"]]);
+      return {
+        rows: [
+          {
+            store_id: "99",
+            store_key: "29",
+            business_date: "2026-08-31",
+            net_sales: "1250.00",
+            gross_sales: "1300.00",
+            tax: "80.00",
+            trans_count: 72,
+            no_data: false,
+            source: "legacy_checks",
+            scraped_at: new Date("2026-09-01T10:00:00.000Z"),
+          },
+        ],
+        rowCount: 1,
+      };
+    },
+  );
+
+  const rows = await getLaborReportDailySalesForDates(
+    "dunn_brothers",
+    "2026-08-31",
+    "2026-08-31",
+    [29],
+  );
+
+  assert.equal(rows[0]?.store_id, 99);
+  assert.equal(rows[0]?.source, "legacy_checks");
+  assert.equal(rows[0]?.no_data, false);
 });

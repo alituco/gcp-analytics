@@ -1,13 +1,17 @@
-# Rusty Plum Labor
+# Plum Labor Report
 
-- Route: `/app/analytics/rusty-plum-labor-report`
+- Routes: `/app/analytics/rusty-plum-labor-report` and
+  `/app/analytics/dunn-plum-labor-report`
 - Frontend: `src/features/rustyPlumLabor/`
-- APIs: `POST /api/rusty/plum/daily-labor-report` and
-  `GET /api/rusty/plum/labor-trend`
-- Backend: `rusty.controller.ts`, `plumIngestion.repo.ts`, and Plum host proxy
-  services
+- APIs: mirrored `POST /api/{rusty|dunn}/plum/daily-labor-report`,
+  `POST /api/{rusty|dunn}/plum/labor-trends`, and compatibility
+  `GET /api/{rusty|dunn}/plum/labor-trend`
+- Backend: shared labor report service, brand-scoped controllers,
+  `plumIngestion.repo.ts`, and Plum host proxy services
 - Main fact: `public.plum_daily_store_labor`
-- Sales denominator: `public.plum_daily_store_sales`
+- Sales denominator: Rusty uses its existing direct Plum sales source; Dunn
+  uses `public.dunn_daily_store_sales` so overrides and fallback days agree
+  with Dunn's finalized reports
 - Store population/configuration: `public.stores` and effective-dated metric
   source periods
 
@@ -16,18 +20,28 @@ See
 The full page assumptions are repeated below because they directly control the
 display and aggregation behavior.
 
+## Brand routing and access
+
+Both routes render one brand-configurable dashboard; the Dunn page is not a
+copy of the Rusty implementation. The analytics registry selects the route for
+the user's active brand. Each route also supplies a strict brand override, so a
+Rusty-only user cannot open the Dunn URL and a Dunn-only user cannot open the
+Rusty URL. Backend authorization remains authoritative for the submitted store
+IDs; frontend filtering is presentation only.
+
 ## Population and statuses
 
 The report renders every accessible expected store, not only stores that
 returned a labor row. A missing row must remain visible.
 
 Each store is classified as complete/valid, partial, insufficient, missing,
-stale, suspect zero, unverified, not connected, not supported, or not
+stale, zero-needs-review (`suspect_zero` internally), unverified, not
+connected, not supported, or not
 applicable. Missing, source no-data, unsupported, and genuine zero are distinct.
 The page must never display one of those missing states as `0.00` hours, cost,
 or labor percentage.
 
-The summary shows expected, valid, missing/incomplete, suspect-zero, and
+The summary shows expected, valid, missing/incomplete, zero-needs-review, and
 unsupported/not-connected/not-applicable populations. Unsupported,
 not-connected, and not-applicable stores are not counted as missing and do not
 contribute zeros.
@@ -60,8 +74,10 @@ contribute zeros.
 - `no_data=true` is invalid source coverage and is not zero labor.
 - Both labor hours and labor cost must be positive on an operating day unless a
   bounded, audited verified-zero attestation exists.
-- All-zero or internally inconsistent labor on an operating day is
-  `suspect_zero`; it is excluded from aggregate labor values and trends.
+- All-zero or internally inconsistent labor on an operating day is shown as
+  **Zero needs review** (`suspect_zero` internally). It is unverified—not
+  confirmed zero labor—and is excluded from aggregate labor values and trends
+  until confirmed.
 - Complete period coverage begins at 95%. Coverage from 80% through 94.99% is
   partial; lower coverage is insufficient.
 - More than two consecutive invalid expected days or a freshness lag greater
@@ -80,8 +96,11 @@ weighted system percentage.
 
 ## Trend assumptions
 
-- Missing, no-data, and suspect-zero observations remain chart gaps. They are
-  not interpolated or converted to zero.
+- The dashboard loads all selected stores through one authorized batch request;
+  it does not issue one HTTP request per store. The single-store endpoint is
+  retained for compatibility.
+- Missing, no-data, and zero-needs-review observations remain chart gaps. They
+  are not interpolated or converted to zero.
 - The UI reports the minimum and maximum valid contributors `n/N` across the
   visible points.
 - Historical trends remain available for a store even when the selected day's
@@ -101,6 +120,16 @@ weighted system percentage.
   the report end controls eligibility, so a period ending after a disconnection
   fails closed rather than being truncated to the last connected day. A
   historical period ending before the transition retains its prior source.
+
+## Staging and backfill safety
+
+- `npm run dev:staging` loads `gcp-backend/staging.env` directly and does not
+  preload the ordinary backend `.env`.
+- The Dunn labor archive backfill has no implicit database default. Callers
+  must pass `--env-file gcp-backend/staging.env` for staging; ambient
+  `DATABASE_URL` values do not override that explicit file.
+- Backfill dry-run mode reads the selected database population but writes no
+  labor rows. `--apply` is always required for writes.
 
 ## Invoice policy shared with linked pages
 

@@ -217,7 +217,7 @@ sequenceDiagram
 | Annual Sales           | `serving.fact_store_day`                                                                                                                                           |
 | Franchisee Score Card  | Plum sales/labor/invoice facts qualified by `public.store_metric_source_periods`, `public.metric_quality_policies`, and the shared reliability service             |
 | Rusty Plum Daily Sales | `public.plum_daily_store_sales`                                                                                                                                    |
-| Rusty Plum Labor       | `public.plum_daily_store_labor` qualified by the shared reliability service                                                                                        |
+| Plum Labor             | Shared Rusty/Dunn labor service over `public.plum_daily_store_labor`, qualified by reliability; Dunn percentages use `public.dunn_daily_store_sales`               |
 | COGS Model             | `serving.fact_store_day_item_sales`, `serving.fact_store_day_item_cogs`, `public.cogs_*`                                                                           |
 | Catering               | `public.catering_customers`, `public.catering_ezcater_orders_clean_v`, `public.catering_olo_orders`                                                                |
 | Store Profiles         | `public.stores`, `public.store_site_profile`                                                                                                                       |

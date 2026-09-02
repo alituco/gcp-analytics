@@ -23,7 +23,6 @@ const Page = () => {
   const ensureSelectedBrand = async () => {
     if (typeof window === "undefined") return;
     const existing = localStorage.getItem("selectedBrand");
-    if (existing) return;
 
     try {
       const meRes = await fetch(withBase("/api/auth/me"), {
@@ -40,8 +39,11 @@ const Page = () => {
             .map((b) => String(b ?? "").trim())
             .filter(Boolean)
         : [];
+      if (existing && brands.includes(existing)) return;
       if (brands.length > 0) {
         localStorage.setItem("selectedBrand", brands[0]);
+      } else {
+        localStorage.removeItem("selectedBrand");
       }
     } catch {
       // ignore

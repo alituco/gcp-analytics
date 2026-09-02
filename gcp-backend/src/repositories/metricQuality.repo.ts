@@ -253,6 +253,37 @@ export async function listLaborDailyEvidence(input: {
             period.effective_end_date IS NULL
             OR period.effective_end_date >= $2::date
           )
+      ),
+      operating_sales AS (
+        -- Rusty retains its canonical cross-POS operating evidence. Dunn uses
+        -- the same curated serving fact as its finalized reports so audited
+        -- overrides and check fallbacks define operating days consistently.
+        SELECT
+          sales.store_id,
+          sales.business_date,
+          sales.trans_count,
+          sales.net_sales,
+          sales.gross_sales
+        FROM public.pos_daily_store_sales_canonical sales
+        WHERE $1 <> 'dunn_brothers'
+          AND sales.brand_key = $1
+          AND sales.business_date BETWEEN $2::date AND $3::date
+          AND sales.store_id = ANY($4::bigint[])
+          AND sales.no_data = false
+
+        UNION ALL
+
+        SELECT
+          sales.store_id,
+          sales.business_date,
+          sales.trans_count,
+          sales.net_sales,
+          sales.gross_sales
+        FROM public.dunn_daily_store_sales sales
+        WHERE $1 = 'dunn_brothers'
+          AND sales.brand_key = 'dunn_brothers'
+          AND sales.business_date BETWEEN $2::date AND $3::date
+          AND sales.store_id = ANY($4::bigint[])
       )
       SELECT
         expected.store_id,
@@ -275,11 +306,9 @@ export async function listLaborDailyEvidence(input: {
                 attestation.start_date AND attestation.end_date
         ) AS verified_zero
       FROM expected_dates expected
-      LEFT JOIN public.pos_daily_store_sales_canonical sales
-        ON sales.brand_key = $1
-       AND sales.store_id = expected.store_id
+      LEFT JOIN operating_sales sales
+        ON sales.store_id = expected.store_id
        AND sales.business_date = expected.business_date
-       AND sales.no_data = false
       LEFT JOIN public.plum_daily_store_labor labor
         ON labor.brand_key = $1
        AND labor.store_id = expected.store_id

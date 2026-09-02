@@ -37,12 +37,16 @@ test("coverage stores are selected from effective-dated metric configuration", a
   );
 });
 
-test("labor evidence includes canonical transaction/gross activity and positive-labor days", async (t: TestContext) => {
+test("labor evidence uses brand-authoritative operating sales and positive-labor days", async (t: TestContext) => {
   t.mock.method(pool, "query", async (query: string | QueryConfig) => {
     const sql = queryText(query);
     assert.match(sql, /generate_series/);
     assert.match(sql, /period\.availability_state = 'expected'/);
     assert.match(sql, /public\.pos_daily_store_sales_canonical sales/);
+    assert.match(sql, /FROM public\.dunn_daily_store_sales sales/);
+    assert.match(sql, /\$1 <> 'dunn_brothers'/);
+    assert.match(sql, /\$1 = 'dunn_brothers'/);
+    assert.match(sql, /LEFT JOIN operating_sales sales/);
     assert.match(sql, /public\.plum_daily_store_labor labor/);
     assert.match(sql, /COALESCE\(sales\.trans_count, 0\) > 0/);
     assert.match(sql, /COALESCE\(sales\.net_sales, 0\) <> 0/);

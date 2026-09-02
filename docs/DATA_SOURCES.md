@@ -113,7 +113,10 @@ coalesce(nullif(ltrim(s.store_key, '0'), ''), '0')::int
 
 - Missing, source no-data, unverified zero, not connected, unsupported, and
   genuine zero are not interchangeable.
-- Labor percentages align labor cost and sales to the same valid dates.
+- Labor percentages align labor cost and sales to the same valid dates. Rusty
+  labor uses direct Plum sales; Dunn labor uses the finalized
+  `public.dunn_daily_store_sales` denominator so report overrides and check
+  fallbacks are honored.
 - A qualifying invoice is a distinct active invoice header with
   `no_data=false`; category is irrelevant to activity coverage.
 - Every rolling inclusive 14-calendar-day window ending in the report range

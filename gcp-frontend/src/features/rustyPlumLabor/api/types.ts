@@ -1,6 +1,6 @@
 import type { MetricReliability } from "../../dataQuality/types";
 
-export type RustyPlumDailyLaborStoreRow = {
+export type PlumDailyLaborStoreRow = {
   ssPK: string | number;
   store_id: string;
   store_name?: string;
@@ -24,9 +24,9 @@ export type RustyPlumDailyLaborStoreRow = {
   reliability?: MetricReliability;
 };
 
-export interface RustyPlumDailyLaborReportResponse {
+export interface PlumDailyLaborReportResponse {
   busiDate: string;
-  stores: RustyPlumDailyLaborStoreRow[];
+  stores: PlumDailyLaborStoreRow[];
   generatedAt: string;
   reportType?: string;
   qualitySummary?: {
@@ -39,7 +39,7 @@ export interface RustyPlumDailyLaborReportResponse {
   };
 }
 
-export interface RustyPlumLaborTrendDailyPoint {
+export interface PlumLaborTrendDailyPoint {
   business_date: string;
   day_of_week: number;
   day_label: string;
@@ -47,7 +47,7 @@ export interface RustyPlumLaborTrendDailyPoint {
   orders_per_labor_hour: number | null;
 }
 
-export interface RustyPlumLaborTrendDowPoint {
+export interface PlumLaborTrendDowPoint {
   day_of_week: number;
   day_label: string;
   sample_count: number;
@@ -55,15 +55,31 @@ export interface RustyPlumLaborTrendDowPoint {
   avg_orders_per_labor_hour: number | null;
 }
 
-export interface RustyPlumLaborTrendResponse {
+export interface PlumLaborTrendResponse {
   storeId: number;
   storeKey: string;
   storeName: string;
   asOf: string;
   startDate: string;
   windowDays: number;
-  daily: RustyPlumLaborTrendDailyPoint[];
-  weekly: RustyPlumLaborTrendDailyPoint[];
-  byDayOfWeek: RustyPlumLaborTrendDowPoint[];
+  daily: PlumLaborTrendDailyPoint[];
+  weekly: PlumLaborTrendDailyPoint[];
+  byDayOfWeek: PlumLaborTrendDowPoint[];
   generatedAt: string;
 }
+
+export interface PlumLaborTrendBatchResponse {
+  asOf: string;
+  startDate: string;
+  windowDays: number;
+  stores: PlumLaborTrendResponse[];
+  generatedAt: string;
+}
+
+// Temporary aliases keep external imports compatible while the feature moves
+// from its original Rusty-only implementation to the shared labor dashboard.
+export type RustyPlumDailyLaborStoreRow = PlumDailyLaborStoreRow;
+export type RustyPlumDailyLaborReportResponse = PlumDailyLaborReportResponse;
+export type RustyPlumLaborTrendDailyPoint = PlumLaborTrendDailyPoint;
+export type RustyPlumLaborTrendDowPoint = PlumLaborTrendDowPoint;
+export type RustyPlumLaborTrendResponse = PlumLaborTrendResponse;

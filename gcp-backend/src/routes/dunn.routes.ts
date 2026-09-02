@@ -45,6 +45,11 @@ import {
   putDunnReportStoreOptions,
   sendDunnReportManually,
 } from "../controllers/dunnDailyReport.controller";
+import {
+  getDunnPlumLaborTrend,
+  getDunnPlumLaborTrends,
+  runDunnPlumDailyLaborReport,
+} from "../controllers/dunnPlumLabor.controller";
 
 export const dunnRoutes = Router();
 
@@ -156,6 +161,13 @@ dunnRoutes.get(
   requireAuth,
   getDunnReportReadiness,
 );
+dunnRoutes.post(
+  "/dunn/plum/daily-labor-report",
+  requireAuth,
+  runDunnPlumDailyLaborReport,
+);
+dunnRoutes.get("/dunn/plum/labor-trend", requireAuth, getDunnPlumLaborTrend);
+dunnRoutes.post("/dunn/plum/labor-trends", requireAuth, getDunnPlumLaborTrends);
 dunnRoutes.post(
   "/dunn/plum/daily-sales-pdf",
   requireAuth,

@@ -49,21 +49,30 @@ function validateStagingEnvironment(): void {
       `Schedulers must remain disabled in staging: ${enabledSchedulers.join(", ")}`,
     );
   }
+
+  // Some schedulers default to enabled when their flag is absent. Make the
+  // staging contract explicit after rejecting any attempted opt-in.
+  for (const key of schedulerKeys) {
+    process.env[key] = "false";
+  }
 }
 
 export function loadEnvironment(): void {
   if (environmentLoaded) return;
 
-  loadDotenv({ quiet: true });
   const appEnv = normalizedEnvironmentName(
     process.env.APP_ENV ?? process.env.NODE_ENV,
   );
 
   if (appEnv === "staging") {
-    loadDotenv({ path: ".env.staging", override: true, quiet: true });
+    // Staging is intentionally isolated from .env. Loading the ordinary file
+    // first can leave production-only values (including DATABASE_URL and
+    // scheduler flags) in process.env when staging.env does not define them.
+    loadDotenv({ path: "staging.env", override: true, quiet: true });
     process.env.APP_ENV = "staging";
     validateStagingEnvironment();
   } else {
+    loadDotenv({ quiet: true });
     loadDotenv({ path: ".env.local", override: true, quiet: true });
   }
 

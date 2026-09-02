@@ -22,6 +22,10 @@ import {
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
+import {
+  analyticsBrandLabel,
+  type AnalyticsBrand,
+} from "@/src/lib/api/analyticsBrands";
 import { fetchStores, type Store } from "@/src/lib/api/stores";
 
 import type {
@@ -30,13 +34,13 @@ import type {
 } from "../../dataQuality/types";
 
 import {
-  getRustyPlumLaborTrend,
-  runRustyPlumDailyLaborReport,
+  getPlumLaborTrends,
+  runPlumDailyLaborReport,
 } from "../api/rustyPlumLaborApi";
 import type {
-  RustyPlumDailyLaborStoreRow,
-  RustyPlumDailyLaborReportResponse,
-  RustyPlumLaborTrendResponse,
+  PlumDailyLaborStoreRow,
+  PlumDailyLaborReportResponse,
+  PlumLaborTrendResponse,
 } from "../api/types";
 import styles from "./RustyPlumLaborDashboard.module.css";
 
@@ -61,7 +65,7 @@ const TREND_COLORS = [
   "#0ea5e9",
 ];
 
-type RustyStoreOption = {
+type LaborStoreOption = {
   idNum: number;
   storeKey: string;
   displayName: string;
@@ -236,7 +240,7 @@ function laborStatusLabel(status: MetricReliabilityStatus): string {
     case "stale":
       return "Stale";
     case "suspect_zero":
-      return "Suspect zero";
+      return "Zero needs review";
     case "not_connected":
       return "Not connected";
     case "not_supported":
@@ -493,7 +497,7 @@ function CoverageSummaryInfo({
   suspectCount: number;
   unsupportedCount: number;
 }) {
-  const detail = `${validCount} of ${expectedCount} expected stores are valid. ${missingCount} ${missingCount === 1 ? "is" : "are"} missing or incomplete, ${suspectCount} ${suspectCount === 1 ? "has" : "have"} suspect-zero labor, and ${unsupportedCount} ${unsupportedCount === 1 ? "is" : "are"} unavailable or unsupported.`;
+  const detail = `${validCount} of ${expectedCount} expected stores are valid. ${missingCount} ${missingCount === 1 ? "is" : "are"} missing or incomplete, ${suspectCount} ${suspectCount === 1 ? "has" : "have"} zero labor needing review, and ${unsupportedCount} ${unsupportedCount === 1 ? "is" : "are"} unavailable or unsupported.`;
   return (
     <OverlayTrigger
       placement="top"
@@ -517,6 +521,10 @@ function CoverageSummaryInfo({
 
 function LaborQualityIndicator({ row }: { row: LaborDisplayRow }) {
   const label = laborStatusLabel(row.status);
+  const reason =
+    row.status === "suspect_zero"
+      ? "Plum returned 0 labor hours and $0 labor cost for a day the store appears to have operated. This is unverified, not confirmed zero labor, so the store is excluded from totals and trends until the zero is confirmed."
+      : row.reason;
   const reliability = row.reliability;
   const coverage =
     reliability && reliability.expectedUnits > 0
@@ -532,7 +540,7 @@ function LaborQualityIndicator({ row }: { row: LaborDisplayRow }) {
       : "Provisional"
     : "-";
   const officialUse = reliability?.officialEligible ? "Eligible" : "Withheld";
-  const ariaDetail = `${label}. ${row.reason} Expected source ${sourceLabel(
+  const ariaDetail = `${label}. ${reason} Expected source ${sourceLabel(
     row.source,
   )}. Fresh through ${row.freshThroughDate ?? "unavailable"}. ${coverage}. ${
     finality
@@ -549,7 +557,7 @@ function LaborQualityIndicator({ row }: { row: LaborDisplayRow }) {
         >
           <div className={styles.tooltipBody}>
             <strong>{label}</strong>
-            <span>{row.reason}</span>
+            <span>{reason}</span>
             <dl>
               <div>
                 <dt>Expected source</dt>
@@ -629,14 +637,19 @@ function LaborChartSkeleton() {
   );
 }
 
-export default function RustyPlumLaborDashboard() {
+export type PlumLaborDashboardProps = {
+  brandKey: AnalyticsBrand;
+};
+
+export function PlumLaborDashboard({ brandKey }: PlumLaborDashboardProps) {
+  const brandLabel = analyticsBrandLabel(brandKey);
   const [busiDate, setBusiDate] = useState(defaultBusiDate());
-  const [stores, setStores] = useState<RustyStoreOption[]>([]);
+  const [stores, setStores] = useState<LaborStoreOption[]>([]);
   const [rowsByStoreKey, setRowsByStoreKey] = useState<
-    Record<string, RustyPlumDailyLaborStoreRow>
+    Record<string, PlumDailyLaborStoreRow>
   >({});
   const [serverQualitySummary, setServerQualitySummary] =
-    useState<RustyPlumDailyLaborReportResponse["qualitySummary"]>();
+    useState<PlumDailyLaborReportResponse["qualitySummary"]>();
   const [storeFilterKey, setStoreFilterKey] = useState("all");
   const [storeSearch, setStoreSearch] = useState("");
   const [laborSort, setLaborSort] = useState<LaborSortState>({
@@ -654,7 +667,7 @@ export default function RustyPlumLaborDashboard() {
     "labor_pct_net_sales",
   );
   const [trendDataByStoreKey, setTrendDataByStoreKey] = useState<
-    Record<string, RustyPlumLaborTrendResponse>
+    Record<string, PlumLaborTrendResponse>
   >({});
   const [trendLoading, setTrendLoading] = useState(false);
   const [trendError, setTrendError] = useState<string | null>(null);
@@ -662,7 +675,7 @@ export default function RustyPlumLaborDashboard() {
   const loadStores = useCallback(async () => {
     setLoadingStores(true);
     try {
-      const list = await fetchStores("rusty_taco");
+      const list = await fetchStores(brandKey);
       const parsed = list
         .map((s: Store) => {
           const idNum = Number.parseInt(String(s.store_key), 10);
@@ -673,7 +686,7 @@ export default function RustyPlumLaborDashboard() {
             displayName: String(s.display_name),
           };
         })
-        .filter((x): x is RustyStoreOption => x !== null)
+        .filter((x): x is LaborStoreOption => x !== null)
         .sort((a, b) => a.idNum - b.idNum);
       setStores(parsed);
       if (parsed.length === 0) setLoadingLabor(false);
@@ -683,15 +696,15 @@ export default function RustyPlumLaborDashboard() {
       setError(
         loadError instanceof Error
           ? loadError.message
-          : "Failed to load Rusty Taco stores.",
+          : `Failed to load ${brandLabel} stores.`,
       );
     } finally {
       setLoadingStores(false);
     }
-  }, []);
+  }, [brandKey, brandLabel]);
 
   const loadLabor = useCallback(
-    async (targetDate: string, targetStores: RustyStoreOption[]) => {
+    async (targetDate: string, targetStores: LaborStoreOption[]) => {
       if (!targetDate) return;
       const requestId = laborRequestId.current + 1;
       laborRequestId.current = requestId;
@@ -700,12 +713,13 @@ export default function RustyPlumLaborDashboard() {
       setServerQualitySummary(undefined);
       setError(null);
       try {
-        const resp = await runRustyPlumDailyLaborReport(
+        const resp = await runPlumDailyLaborReport(
+          brandKey,
           targetDate,
           targetStores.map((s) => s.idNum),
         );
         if (requestId !== laborRequestId.current) return;
-        const nextMap: Record<string, RustyPlumDailyLaborStoreRow> = {};
+        const nextMap: Record<string, PlumDailyLaborStoreRow> = {};
         for (const row of resp.stores ?? []) {
           const key = normalizeStoreKey(row.store_id);
           if (!key) continue;
@@ -722,7 +736,7 @@ export default function RustyPlumLaborDashboard() {
         if (requestId === laborRequestId.current) setLoadingLabor(false);
       }
     },
-    [],
+    [brandKey],
   );
 
   useEffect(() => {
@@ -954,36 +968,33 @@ export default function RustyPlumLaborDashboard() {
     const loadTrend = async () => {
       setTrendLoading(true);
       setTrendError(null);
-      const settled = await Promise.allSettled(
-        trendTargets.map((target) =>
-          getRustyPlumLaborTrend(target.storeIdNum, busiDate, 180),
-        ),
-      );
-      if (cancelled) return;
+      try {
+        const response = await getPlumLaborTrends(
+          brandKey,
+          trendTargets.map((target) => target.storeIdNum),
+          busiDate,
+          180,
+        );
+        if (cancelled) return;
 
-      const nextByStoreKey: Record<string, RustyPlumLaborTrendResponse> = {};
-      const failedStores: string[] = [];
-
-      settled.forEach((result, idx) => {
-        const target = trendTargets[idx];
-        if (!target) return;
-        if (result.status === "fulfilled") {
-          nextByStoreKey[target.storeKey] = result.value;
-        } else {
-          failedStores.push(`${target.storeName} (${target.storeKey})`);
+        const nextByStoreKey: Record<string, PlumLaborTrendResponse> = {};
+        for (const trend of response.stores ?? []) {
+          const storeKey = normalizeStoreKey(trend.storeKey ?? trend.storeId);
+          if (storeKey) nextByStoreKey[storeKey] = trend;
         }
-      });
-
-      setTrendDataByStoreKey(nextByStoreKey);
-      if (failedStores.length > 0) {
-        const preview = failedStores.slice(0, 3).join(", ");
-        const suffix =
-          failedStores.length > 3 ? ` +${failedStores.length - 3} more` : "";
-        setTrendError(`Could not load trend for: ${preview}${suffix}`);
-      } else {
+        setTrendDataByStoreKey(nextByStoreKey);
         setTrendError(null);
+      } catch (loadError) {
+        if (cancelled) return;
+        setTrendDataByStoreKey({});
+        const detail =
+          loadError instanceof Error ? loadError.message : "unknown error";
+        setTrendError(
+          `Could not load labor trends for this store selection. ${detail}`,
+        );
+      } finally {
+        if (!cancelled) setTrendLoading(false);
       }
-      setTrendLoading(false);
     };
 
     void loadTrend();
@@ -991,7 +1002,7 @@ export default function RustyPlumLaborDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [busiDate, trendTargets]);
+  }, [brandKey, busiDate, trendTargets]);
 
   const trendMeta = useMemo(() => {
     if (trendMetric === "labor_pct_net_sales") {
@@ -1336,11 +1347,11 @@ export default function RustyPlumLaborDashboard() {
 
   return (
     <Fragment>
-      <Seo title="Plum Labor Report" />
+      <Seo title={`${brandLabel} Labor Report`} />
 
       {reportLoading ? (
         <span className="visually-hidden" role="status">
-          Loading Plum labor report.
+          Loading {brandLabel} labor report.
         </span>
       ) : null}
 
@@ -1350,7 +1361,7 @@ export default function RustyPlumLaborDashboard() {
             <Card.Body className={styles.heroBody}>
               <div className={styles.heroCopy}>
                 <span className={styles.eyebrow}>Labor intelligence</span>
-                <h1>Plum Labor</h1>
+                <h1>{brandLabel} Labor</h1>
                 <p>
                   Daily labor efficiency with reliability-aware store coverage.
                 </p>
@@ -1496,7 +1507,7 @@ export default function RustyPlumLaborDashboard() {
                     className={styles.storeSearchInput}
                     placeholder="Search name or store #"
                     aria-label="Search labor stores by name or store number"
-                    aria-controls="rusty-labor-store-table"
+                    aria-controls={`${brandKey}-labor-store-table`}
                     disabled={reportLoading || !reportReady}
                   />
                   {storeSearch ? (
@@ -1528,7 +1539,7 @@ export default function RustyPlumLaborDashboard() {
             <Card.Body className="p-0" aria-busy={reportLoading}>
               <div className={styles.tableWrap}>
                 <Table
-                  id="rusty-labor-store-table"
+                  id={`${brandKey}-labor-store-table`}
                   hover
                   className={`mb-0 ${styles.laborTable}`}
                 >
@@ -1696,6 +1707,10 @@ export default function RustyPlumLaborDashboard() {
             <Card.Body aria-busy={reportLoading || trendLoading}>
               {reportLoading || trendLoading ? (
                 <LaborChartSkeleton />
+              ) : trendError ? (
+                <Alert variant="warning" className="mb-0">
+                  {trendError}
+                </Alert>
               ) : trendTargets.length === 0 ? (
                 <div className="text-muted">
                   No stores available for trend on this date/filter.
@@ -1707,11 +1722,6 @@ export default function RustyPlumLaborDashboard() {
                 </Alert>
               ) : (
                 <>
-                  {trendError ? (
-                    <Alert variant="warning" className="mb-3">
-                      {trendError}
-                    </Alert>
-                  ) : null}
                   <SpkApexcharts
                     chartOptions={trendChartOptions}
                     chartSeries={trendPrepared.series}
@@ -1772,8 +1782,8 @@ export default function RustyPlumLaborDashboard() {
                         {Math.max(...trendPrepared.contributorCounts)}/
                         {trendPrepared.expectedContributors}
                       </strong>
-                      . Missing and suspect-zero observations remain gaps and
-                      are not converted to zero.
+                      . Missing observations and unverified zeros remain gaps
+                      and are not converted to zero.
                     </div>
                   ) : null}
                 </>
@@ -1785,3 +1795,13 @@ export default function RustyPlumLaborDashboard() {
     </Fragment>
   );
 }
+
+export function RustyPlumLaborDashboard() {
+  return <PlumLaborDashboard brandKey="rusty_taco" />;
+}
+
+export function DunnPlumLaborDashboard() {
+  return <PlumLaborDashboard brandKey="dunn_brothers" />;
+}
+
+export default RustyPlumLaborDashboard;
