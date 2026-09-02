@@ -1,7 +1,6 @@
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
 import {
   assertRustySalesRowsHaveTraffic,
-  getPosCanonicalDailySalesForDates,
   getRustyAuthoritativeDailySalesTrafficForDates,
 } from "../../repositories/plumIngestion.repo";
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
@@ -255,19 +254,31 @@ SELECT
   d.business_date::text AS business_date,
   COALESCE(
     SUM(
-      (d.net_sales::numeric * COALESCE(rr.royalty_rate_bps, 0)::numeric) / 10000.0
+      (
+        COALESCE(historical.net_sales, d.net_sales)::numeric
+        * COALESCE(rr.royalty_rate_bps, 0)::numeric
+      ) / 10000.0
     ),
     0
   ) AS royalty_amount,
   COALESCE(
     SUM(
-      (d.net_sales::numeric * COALESCE(ar.ad_fund_rate_bps, 0)::numeric) / 10000.0
+      (
+        COALESCE(historical.net_sales, d.net_sales)::numeric
+        * COALESCE(ar.ad_fund_rate_bps, 0)::numeric
+      ) / 10000.0
     ),
     0
   ) AS ad_fund_amount
 FROM public.pos_daily_store_sales_canonical d
 JOIN public.stores s
   ON s.id = d.store_id
+ AND s.brand_key = d.brand_key
+LEFT JOIN public.rusty_daily_store_sales_overrides historical
+  ON historical.brand_key = d.brand_key
+ AND historical.store_id = d.store_id
+ AND historical.business_date = d.business_date
+ AND historical.active = true
 LEFT JOIN LATERAL (
   SELECT r.royalty_rate_bps
   FROM public.store_royalty_rates r
@@ -292,7 +303,12 @@ WHERE d.brand_key = $1
   AND s.brand_key = $1
   AND d.business_date >= $2::date
   AND d.business_date <= $3::date
-  AND COALESCE(d.no_data, false) = false
+  AND CASE
+        WHEN historical.net_sales IS NOT NULL
+          OR historical.trans_count IS NOT NULL
+        THEN true
+        ELSE COALESCE(d.no_data, false) = false
+      END
   AND s.store_key ~ '^[0-9]+$'
   AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
 GROUP BY d.business_date
@@ -382,13 +398,7 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
 
   const [brandStores, dailyRows] = await Promise.all([
     getBrandStoreMetadata(RUSTY_TACO_BRAND_KEY),
-    metric === "traffic"
-      ? getRustyAuthoritativeDailySalesTrafficForDates(fetchStart, asOf)
-      : getPosCanonicalDailySalesForDates(
-          RUSTY_TACO_BRAND_KEY,
-          fetchStart,
-          asOf,
-        ),
+    getRustyAuthoritativeDailySalesTrafficForDates(fetchStart, asOf),
   ]);
 
   const storeMetaByKey = new Map<
