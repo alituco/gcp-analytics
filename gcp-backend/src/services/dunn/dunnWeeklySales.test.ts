@@ -3,6 +3,30 @@ import test from "node:test";
 
 import { dunnWeeklySalesTestUtils } from "./dunnWeeklySales.service";
 
+test("weekly stores exclude activity without an assigned report region", () => {
+  const baseRow = {
+    curNetSalesCents: 0,
+    lyNetSalesCents: 10_000,
+    curCheckCount: 0,
+    lyCheckCount: 5,
+  };
+
+  assert.equal(
+    dunnWeeklySalesTestUtils.shouldIncludeWeeklyStore({
+      ...baseRow,
+      reportGroup: null,
+    }),
+    false,
+  );
+  assert.equal(
+    dunnWeeklySalesTestUtils.shouldIncludeWeeklyStore({
+      ...baseRow,
+      reportGroup: "zone_1",
+    }),
+    true,
+  );
+});
+
 test("weekly channel mix selects revenue centers and overlays historical QU", () => {
   const sql = dunnWeeklySalesTestUtils.weeklyChannelMixSql();
 
