@@ -9,20 +9,21 @@ For pipeline ownership, Athena source selection, schedules, and the boundary
 between the lake and direct Plum scraper data, see
 [Rusty Taco Data Pipelines](data-pipelines/rusty-taco.md).
 
-| Metric Area                   | Canonical Source                            | Notes                                                                                                                        |
-| ----------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Rusty Plum net sales          | `public.plum_daily_store_sales.net_sales`   | Source for sent Plum reports and the Rusty daily-sales Key Metrics, Purchase Activity, Time Horizon, and leaderboard panels. |
-| Rusty Plum traffic/checks     | `public.plum_daily_store_sales.trans_count` | Canonical for Plum reports, Copilot guidance, and the same four Rusty daily-sales panels.                                    |
-| Serving-layer store-day sales | `serving.fact_store_day.net_sales_cents`    | Used where serving-layer detail is still required, including Rusty quartiles and weekly/annual views. Values are cents.      |
-| Serving-layer channel mix     | `serving.fact_store_day_channel`            | Used for sales channel, catering/off-premise mix, and rev-center grouping.                                                   |
-| Plum labor                    | `public.plum_daily_store_labor`             | Labor hours, labor cost, and labor derived metrics.                                                                          |
-| Plum invoice/COGS             | `public.plum_daily_store_invoice_items`     | Used for food/beverage invoice spend and COGS-style peer comparisons.                                                        |
-| Store metadata                | `public.stores`                             | Store key, display name, brand, franchisee, active flag, comp flag.                                                          |
-| Store profile                 | `public.store_site_profile`                 | Area sqft, location profile fields, royalty/ad fund profile values.                                                          |
-| Fiscal periods                | `public.fiscal_periods`                     | PTD/QTD/YTD windows via `getDailyFlashFiscalBounds`.                                                                         |
-| Historical validation checks  | `gcp_silver.rusty_checks_materialized_v1`   | Reconciled multi-source check fact used through the store-day validation aggregate.                                          |
-| Historical validation items   | `gcp_silver.rusty_items_materialized_v1`    | Reconciled multi-source item fact; preserves item/check coverage and source lineage.                                         |
-| Rusty Olo exploration         | `gcp_silver.olo_*_v1`                       | Source-faithful separate entities only; not reconciled to Plum and not currently connected to the Olo page.                  |
+| Metric Area                   | Canonical Source                                                   | Notes                                                                                                                   |
+| ----------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Rusty report/export net sales | `public.pos_daily_store_sales_canonical.net_sales`                 | Source-selected POS sales used by sent reports and CSV exports.                                                         |
+| Rusty report/export traffic   | Canonical `trans_count`, then `serving.fact_store_day.check_count` | The serving count fills verified sales-bearing Plum gaps; other POS sources are never overwritten.                      |
+| Rusty Plum analytics          | `public.plum_daily_store_sales`                                    | Direct-Plum source retained for Plum-specific dashboard metrics, labor denominators, validation, and Copilot queries.   |
+| Serving-layer store-day sales | `serving.fact_store_day.net_sales_cents`                           | Used where serving-layer detail is still required, including Rusty quartiles and weekly/annual views. Values are cents. |
+| Serving-layer channel mix     | `serving.fact_store_day_channel`                                   | Used for sales channel, catering/off-premise mix, and rev-center grouping.                                              |
+| Plum labor                    | `public.plum_daily_store_labor`                                    | Labor hours, labor cost, and labor derived metrics.                                                                     |
+| Plum invoice/COGS             | `public.plum_daily_store_invoice_items`                            | Used for food/beverage invoice spend and COGS-style peer comparisons.                                                   |
+| Store metadata                | `public.stores`                                                    | Store key, display name, brand, franchisee, active flag, comp flag.                                                     |
+| Store profile                 | `public.store_site_profile`                                        | Area sqft, location profile fields, royalty/ad fund profile values.                                                     |
+| Fiscal periods                | `public.fiscal_periods`                                            | PTD/QTD/YTD windows via `getDailyFlashFiscalBounds`.                                                                    |
+| Historical validation checks  | `gcp_silver.rusty_checks_materialized_v1`                          | Reconciled multi-source check fact used through the store-day validation aggregate.                                     |
+| Historical validation items   | `gcp_silver.rusty_items_materialized_v1`                           | Reconciled multi-source item fact; preserves item/check coverage and source lineage.                                    |
+| Rusty Olo exploration         | `gcp_silver.olo_*_v1`                                              | Source-faithful separate entities only; not reconciled to Plum and not currently connected to the Olo page.             |
 
 ## Important Convention
 
