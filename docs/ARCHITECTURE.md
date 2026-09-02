@@ -209,18 +209,18 @@ sequenceDiagram
 
 ## Main Feature Sources
 
-| Feature                | Main source                                                                                                                                                        |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Daily Sales            | `public.plum_daily_store_sales` for Rusty KPIs/trend/time horizons/leaderboard; `serving.fact_store_day`, `serving.fact_store_day_channel` for detailed breakdowns |
-| Weekly Sales           | `serving.fact_store_day`, `serving.fact_store_day_channel`                                                                                                         |
-| Hourly Sales           | `serving.fact_store_hour`                                                                                                                                          |
-| Annual Sales           | `serving.fact_store_day`                                                                                                                                           |
-| Franchisee Score Card  | Plum sales/labor/invoice facts qualified by `public.store_metric_source_periods`, `public.metric_quality_policies`, and the shared reliability service             |
-| Rusty Plum Daily Sales | `public.plum_daily_store_sales`                                                                                                                                    |
-| Plum Labor             | Shared Rusty/Dunn labor service over `public.plum_daily_store_labor`, qualified by reliability; Dunn percentages use `public.dunn_daily_store_sales`               |
-| COGS Model             | `serving.fact_store_day_item_sales`, `serving.fact_store_day_item_cogs`, `public.cogs_*`                                                                           |
-| Catering               | `public.catering_customers`, `public.catering_ezcater_orders_clean_v`, `public.catering_olo_orders`                                                                |
-| Store Profiles         | `public.stores`, `public.store_site_profile`                                                                                                                       |
-| AI Copilot             | allowlisted Plum, invoice, COGS, store, and fiscal tables                                                                                                          |
+| Feature               | Main source                                                                                                                                                                         |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Daily Sales           | `public.plum_daily_store_sales` for Rusty KPIs/trend/time horizons/leaderboard; `serving.fact_store_day`, `serving.fact_store_day_channel` for detailed breakdowns                  |
+| Weekly Sales          | `serving.fact_store_day`, `serving.fact_store_day_channel`                                                                                                                          |
+| Hourly Sales          | `serving.fact_store_hour`                                                                                                                                                           |
+| Annual Sales          | `serving.fact_store_day`                                                                                                                                                            |
+| Franchisee Score Card | Plum sales/labor/invoice facts qualified by `public.store_metric_source_periods`, `public.metric_quality_policies`, and the shared reliability service                              |
+| Rusty Daily Reports   | Active audited overrides over `public.pos_daily_store_sales_canonical`; remaining verified sales-bearing Plum traffic gaps fall back to `serving.fact_store_day.check_count`        |
+| Plum Labor            | Shared Rusty/Dunn labor service over `public.plum_daily_store_labor`, qualified by reliability; Dunn percentages use `public.dunn_daily_store_sales`                                |
+| COGS Model            | `serving.fact_store_day_item_sales`, `serving.fact_store_day_item_cogs`, `public.cogs_*`                                                                                            |
+| Catering              | `public.catering_customers`, `public.catering_ezcater_orders_clean_v`, `public.catering_olo_orders`                                                                                 |
+| Store Profiles        | `public.stores`, `public.store_site_profile`                                                                                                                                        |
+| AI Copilot            | allowlisted Plum, invoice, COGS, store, and fiscal tables                                                                                                                           |
 
 See `docs/DATA_SOURCES.md` and `docs/features/README.md` for more detail.

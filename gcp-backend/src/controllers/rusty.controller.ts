@@ -57,7 +57,7 @@ import {
   buildRustyPlumHybridDailyFlashData,
   buildRustyPlumHybridDailyTrafficFlashData,
 } from "../services/reports/rustyPlumDailyFlashHybrid.service";
-import { getPlumDailySalesForDates } from "../repositories/plumIngestion.repo";
+import { getRustyAuthoritativeDailySalesTrafficForDates } from "../repositories/plumIngestion.repo";
 import {
   listPosIngestionRunSteps,
   listPosStoreSourceRouting,
@@ -1608,8 +1608,8 @@ export async function listDailySalesTrafficExportStores(
 /**
  * POST /rusty/export/daily-sales-traffic
  *
- * Exports daily sales and traffic from public.plum_daily_store_sales as CSV,
- * scoped to the authenticated user's accessible Rusty stores.
+ * Exports source-selected daily sales and authoritative traffic as CSV.
+ * Verified sales-bearing Plum traffic gaps fall back to serving check counts.
  */
 export async function exportDailySalesTrafficCsv(req: Request, res: Response) {
   const body = (req.body || {}) as {
@@ -1702,7 +1702,8 @@ export async function exportDailySalesTrafficCsv(req: Request, res: Response) {
 /**
  * POST /rusty/plum/daily-sales-report
  *
- * Returns Plum daily store sales from the plum_daily_store_sales DB table.
+ * Returns source-selected daily store sales with active audited historical
+ * overrides applied per metric.
  */
 export async function runPlumDailySalesReport(req: Request, res: Response) {
   const body = (req.body || {}) as { busi_date?: unknown; storeIds?: unknown };
@@ -1747,8 +1748,7 @@ export async function runPlumDailySalesReport(req: Request, res: Response) {
   if (!scoped) return;
 
   try {
-    const rows = await getPlumDailySalesForDates(
-      RUSTY_BRAND_KEY,
+    const rows = await getRustyAuthoritativeDailySalesTrafficForDates(
       busiDateIso,
       busiDateIso,
       scoped.storeIds,
@@ -1765,7 +1765,7 @@ export async function runPlumDailySalesReport(req: Request, res: Response) {
       url_used: "",
       net_sales: r.net_sales,
       gross_sales: r.gross_sales,
-      net_sales_source_field: "plum_daily_store_sales",
+      net_sales_source_field: r.net_sales_source,
     }));
 
     return res.status(200).json({
@@ -1783,8 +1783,8 @@ export async function runPlumDailySalesReport(req: Request, res: Response) {
 /**
  * POST /rusty/plum/daily-flash-report
  *
- * Returns Plum daily store sales from plum_daily_store_sales DB table
- * (same as daily-sales-report but kept for route compatibility).
+ * Returns source-selected daily store sales with active audited historical
+ * overrides applied (same as daily-sales-report, kept for route compatibility).
  */
 export async function runPlumDailyFlashReport(req: Request, res: Response) {
   const body = (req.body || {}) as { busi_date?: unknown; storeIds?: unknown };
@@ -1828,8 +1828,7 @@ export async function runPlumDailyFlashReport(req: Request, res: Response) {
   if (!scoped) return;
 
   try {
-    const rows = await getPlumDailySalesForDates(
-      RUSTY_BRAND_KEY,
+    const rows = await getRustyAuthoritativeDailySalesTrafficForDates(
       busiDateIso,
       busiDateIso,
       scoped.storeIds,
@@ -1846,7 +1845,7 @@ export async function runPlumDailyFlashReport(req: Request, res: Response) {
       url_used: "",
       net_sales: r.net_sales,
       gross_sales: r.gross_sales,
-      net_sales_source_field: "plum_daily_store_sales",
+      net_sales_source_field: r.net_sales_source,
     }));
 
     return res.status(200).json({
@@ -2060,8 +2059,7 @@ export async function getPlumLaborTrends(req: Request, res: Response) {
 /**
  * POST /rusty/plum/daily-flash-pdf
  *
- * Generates a Plum-only Daily Sales Report PDF (all metrics sourced from
- * plum_daily_store_sales).
+ * Generates the source-selected Daily Sales Report PDF.
  */
 export async function runPlumDailyFlashPdf(req: Request, res: Response) {
   const body = (req.body || {}) as {
@@ -2141,8 +2139,8 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
 /**
  * POST /rusty/plum/daily-traffic-pdf
  *
- * Generates a Plum-only Daily Traffic Report PDF using
- * plum_daily_store_sales.trans_count.
+ * Generates the source-selected Daily Traffic Report PDF. Canonical POS
+ * sales-bearing Plum traffic gaps use serving store-day check counts.
  */
 export async function runPlumDailyTrafficPdf(req: Request, res: Response) {
   const body = (req.body || {}) as {

@@ -2152,6 +2152,133 @@ export type DbPlumDailySalesRow = {
   scraped_at: Date;
 };
 
+export type DbRustyAuthoritativeDailySalesTrafficRow = Omit<
+  DbPlumDailySalesRow,
+  "source"
+> & {
+  source: DbPosDailySalesSource;
+  net_sales_source: DbPosDailySalesSource | "historical_override";
+  traffic_source:
+    | DbPosDailySalesSource
+    | "historical_override"
+    | "serving_fact_store_day";
+  traffic_status: "complete" | "missing" | "no_data";
+};
+
+type DbRustyAuthoritativeDailySalesTrafficQueryRow = Omit<
+  DbRustyAuthoritativeDailySalesTrafficRow,
+  "trans_count" | "net_sales_source" | "traffic_source" | "traffic_status"
+> & {
+  canonical_trans_count: number | string;
+  override_trans_count: number | string | null;
+  net_sales_overridden: boolean;
+  serving_check_count: number | string | null;
+};
+
+export type RustyDailyTrafficResolution = {
+  traffic: number;
+  trafficSource:
+    | DbPosDailySalesSource
+    | "historical_override"
+    | "serving_fact_store_day";
+  trafficStatus: "complete" | "missing" | "no_data";
+};
+
+function nonnegativeInteger(value: unknown): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  return Math.round(parsed);
+}
+
+function positiveMoney(value: unknown): boolean {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0;
+}
+
+/**
+ * Resolve Rusty traffic without rewriting either source table. Canonical POS
+ * traffic overrides win when present, followed by canonical POS traffic.
+ * Serving check counts repair the remaining verified historical Plum gaps on
+ * sales-bearing days. Missing traffic remains explicit so each consumer can
+ * enforce the invariant within its own authorized store scope.
+ */
+export function resolveRustyDailyTraffic(input: {
+  storeKey: string;
+  businessDate: string;
+  netSales: string | number;
+  overrideTraffic?: string | number | null;
+  canonicalTraffic: string | number;
+  servingTraffic: string | number | null;
+  canonicalSource: DbPosDailySalesSource;
+  noData: boolean;
+}): RustyDailyTrafficResolution {
+  if (input.overrideTraffic !== null && input.overrideTraffic !== undefined) {
+    return {
+      traffic: nonnegativeInteger(input.overrideTraffic),
+      trafficSource: "historical_override",
+      trafficStatus: "complete",
+    };
+  }
+
+  const canonicalTraffic = nonnegativeInteger(input.canonicalTraffic);
+  if (input.noData) {
+    return {
+      traffic: 0,
+      trafficSource: input.canonicalSource,
+      trafficStatus: "no_data",
+    };
+  }
+
+  if (canonicalTraffic > 0) {
+    return {
+      traffic: canonicalTraffic,
+      trafficSource: input.canonicalSource,
+      trafficStatus: "complete",
+    };
+  }
+
+  const servingTraffic = nonnegativeInteger(input.servingTraffic);
+  if (
+    input.canonicalSource === "plum_pos" &&
+    positiveMoney(input.netSales) &&
+    servingTraffic > 0
+  ) {
+    return {
+      traffic: servingTraffic,
+      trafficSource: "serving_fact_store_day",
+      trafficStatus: "complete",
+    };
+  }
+
+  return {
+    traffic: 0,
+    trafficSource: input.canonicalSource,
+    trafficStatus: positiveMoney(input.netSales) ? "missing" : "complete",
+  };
+}
+
+/** Prevent a consumer from publishing a sales-bearing row with zero traffic. */
+export function assertRustySalesRowsHaveTraffic(
+  rows: Array<
+    Pick<
+      DbRustyAuthoritativeDailySalesTrafficRow,
+      "store_key" | "business_date" | "net_sales" | "trans_count" | "no_data"
+    >
+  >,
+): void {
+  const missing = rows.find(
+    (row) =>
+      !row.no_data &&
+      positiveMoney(row.net_sales) &&
+      nonnegativeInteger(row.trans_count) === 0,
+  );
+  if (!missing) return;
+
+  throw new Error(
+    `Rusty store ${missing.store_key} has sales but no traffic on ${missing.business_date}`,
+  );
+}
+
 /**
  * Sales row used as the denominator for the shared Plum labor report.
  *
@@ -2386,6 +2513,108 @@ export async function getPosCanonicalDailySalesForDates(
 
   const { rows } = await pool.query<DbPlumDailySalesRawRow>(sql, params);
   return rows.map(normalizeDailySalesRow);
+}
+
+/**
+ * Fetch Rusty's authoritative daily sales and traffic rows. Active historical
+ * overrides replace only the metric they explicitly provide. Canonical POS
+ * values remain the default, and a serving-layer check count fills a remaining
+ * zero traffic value for a verified sales-bearing Plum gap.
+ */
+export async function getRustyAuthoritativeDailySalesTrafficForDates(
+  startDate: string,
+  endDate: string,
+  storeIdNums?: number[],
+): Promise<DbRustyAuthoritativeDailySalesTrafficRow[]> {
+  const params: unknown[] = ["rusty_taco", startDate, endDate];
+  let storeFilter = "";
+
+  if (storeIdNums && storeIdNums.length > 0) {
+    params.push(storeIdNums.map(String));
+    storeFilter = `
+      AND (
+        s.store_key = ANY($4)
+        OR COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') = ANY($4)
+      )
+    `;
+  }
+
+  const sql = `
+    SELECT
+      p.store_id,
+      s.store_key,
+      p.business_date::text AS business_date,
+      COALESCE(historical.net_sales, p.net_sales)::text AS net_sales,
+      p.gross_sales::text AS gross_sales,
+      p.tax::text AS tax,
+      p.trans_count AS canonical_trans_count,
+      historical.trans_count AS override_trans_count,
+      (historical.net_sales IS NOT NULL) AS net_sales_overridden,
+      serving.check_count AS serving_check_count,
+      CASE
+        WHEN historical.net_sales IS NOT NULL
+          OR historical.trans_count IS NOT NULL
+        THEN false
+        ELSE p.no_data
+      END AS no_data,
+      p.source_system AS source,
+      p.source_scraped_at AS scraped_at
+    FROM public.pos_daily_store_sales_canonical p
+    JOIN public.stores s
+      ON s.id = p.store_id
+     AND s.brand_key = p.brand_key
+    LEFT JOIN public.rusty_daily_store_sales_overrides historical
+      ON historical.brand_key = p.brand_key
+     AND historical.store_id = p.store_id
+     AND historical.business_date = p.business_date
+     AND historical.active = true
+    LEFT JOIN serving.fact_store_day serving
+      ON serving.brand_key = p.brand_key
+     AND serving.store_id = p.store_id
+     AND serving.business_date = p.business_date
+    WHERE p.brand_key = $1
+      AND p.business_date >= $2::date
+      AND p.business_date <= $3::date
+      ${storeFilter}
+    ORDER BY p.business_date, s.store_key
+  `;
+
+  const { rows } =
+    await pool.query<DbRustyAuthoritativeDailySalesTrafficQueryRow>(
+      sql,
+      params,
+    );
+
+  return rows.map((row) => {
+    const resolved = resolveRustyDailyTraffic({
+      storeKey: row.store_key,
+      businessDate: row.business_date,
+      netSales: row.net_sales,
+      overrideTraffic: row.override_trans_count,
+      canonicalTraffic: row.canonical_trans_count,
+      servingTraffic: row.serving_check_count,
+      canonicalSource: row.source,
+      noData: row.no_data,
+    });
+
+    return {
+      store_id: row.store_id,
+      store_key: row.store_key,
+      business_date: row.business_date,
+      net_sales: row.net_sales,
+      gross_sales: row.gross_sales,
+      tax: row.tax,
+      trans_count: resolved.traffic,
+      no_data: row.no_data,
+      source: row.source,
+      net_sales_source: row.net_sales_overridden
+        ? "historical_override"
+        : row.source,
+      scraped_at: row.scraped_at,
+      traffic_source: resolved.trafficSource,
+      traffic_status: resolved.trafficStatus,
+    };
+  });
 }
 
 /**

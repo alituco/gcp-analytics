@@ -303,16 +303,16 @@ the next day's 35-day Silver merge unless the materializer is invoked manually.
 
 ## Application consumers
 
-| Consumer                            | Actual source                                                                                |
-| ----------------------------------- | -------------------------------------------------------------------------------------------- |
-| Admin Rusty data validation         | `gcp_silver.rusty_validation_store_day_v1` plus comparable POS rows from Neon                |
-| Athena Daily Flash PDF/data builder | `gcp_bronze.rusty_checks_combined_latest_normalized_with_aloha`                              |
-| Daily/weekly/annual sales APIs      | primarily Neon `serving.fact_store_day`, channel, and hour tables                            |
-| Rusty Plum daily sales report       | Neon `public.pos_daily_store_sales_canonical`                                                |
-| Rusty Plum labor report             | Neon `public.plum_daily_store_labor`                                                         |
-| Franchisee scorecard                | Neon Plum sales/labor/invoice tables plus serving channel data                               |
-| COGS item sales sync                | shared `gcp_bronze.plum_items_latest`, filtered by restaurant, then Neon serving/COGS tables |
-| Olo dashboard                       | frontend stub; not connected to Athena Olo Silver                                            |
+| Consumer                            | Actual source                                                                                                                    |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Admin Rusty data validation         | `gcp_silver.rusty_validation_store_day_v1` plus comparable POS rows from Neon                                                    |
+| Athena Daily Flash PDF/data builder | `gcp_bronze.rusty_checks_combined_latest_normalized_with_aloha`                                                                  |
+| Daily/weekly/annual sales APIs      | primarily Neon `serving.fact_store_day`, channel, and hour tables                                                                |
+| Rusty daily sales/traffic reports   | Neon `public.pos_daily_store_sales_canonical`; sales-bearing Plum traffic gaps fall back to `serving.fact_store_day.check_count` |
+| Rusty Plum labor report             | Neon `public.plum_daily_store_labor`                                                                                             |
+| Franchisee scorecard                | Neon Plum sales/labor/invoice tables plus serving channel data                                                                   |
+| COGS item sales sync                | shared `gcp_bronze.plum_items_latest`, filtered by restaurant, then Neon serving/COGS tables                                     |
+| Olo dashboard                       | frontend stub; not connected to Athena Olo Silver                                                                                |
 
 For Admin validation, comparable POS rows are Plum/Altametrics rows from Neon
 `public.plum_daily_store_sales`. Other POS sources are disclosed separately but
