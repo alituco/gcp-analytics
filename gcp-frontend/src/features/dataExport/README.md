@@ -7,7 +7,9 @@
 
 ## Main Source
 
-- Rusty daily sales and traffic: `public.plum_daily_store_sales`
+- Rusty daily sales: `public.pos_daily_store_sales_canonical`
+- Rusty daily traffic: canonical POS `trans_count`, with
+  `serving.fact_store_day.check_count` filling verified sales-bearing Plum gaps
 - Dunn daily sales and traffic: `public.dunn_daily_store_sales`
 
 ## Supporting Tables
@@ -17,9 +19,9 @@
 
 ## Notes
 
-- Rusty exports intentionally use the Plum daily table. Dunn exports use the
-  same authoritative metric repository as the Dunn daily sales and traffic
-  reports, including audited historical overrides.
+- Rusty exports use the same authoritative sales/traffic resolver as the Rusty
+  PDF reports. Dunn exports use the same authoritative metric repository as the
+  Dunn daily sales and traffic reports, including audited historical overrides.
 - Both brands expose the same daily sales and traffic CSV columns.
 - The capability-gated Dunn LTO export caps its end date at the latest complete
   business date. Readiness requires at least 75% of normal same-weekday store

@@ -1,5 +1,9 @@
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
-import { getPosCanonicalDailySalesForDates } from "../../repositories/plumIngestion.repo";
+import {
+  assertRustySalesRowsHaveTraffic,
+  getPosCanonicalDailySalesForDates,
+  getRustyAuthoritativeDailySalesTrafficForDates,
+} from "../../repositories/plumIngestion.repo";
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 import { pool } from "../../config/db";
 import type {
@@ -230,58 +234,6 @@ function sumNullable(values: (number | null)[]): number {
   return round2(total);
 }
 
-async function fetchServingCheckCountsForDates(
-  brandKey: string,
-  startDate: string,
-  endDate: string,
-): Promise<SalesByStoreByDate> {
-  const sql = `
-SELECT
-  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id_num,
-  f.business_date::text AS business_date,
-  f.check_count
-FROM serving.fact_store_day f
-JOIN public.stores s
-  ON s.id = f.store_id
- AND s.brand_key = f.brand_key
-WHERE f.brand_key = $1
-  AND f.business_date >= $2::date
-  AND f.business_date <= $3::date
-  AND s.store_key ~ '^[0-9]+$'
-ORDER BY f.business_date, s.store_key
-  `.trim();
-
-  const { rows } = await pool.query<
-    Record<
-      "store_id_num" | "business_date" | "check_count",
-      string | number | null
-    >
-  >(sql, [brandKey, startDate, endDate]);
-
-  const out: SalesByStoreByDate = new Map();
-  for (const row of rows) {
-    const sid = Number.parseInt(String(row.store_id_num), 10);
-    const businessDate = String(row.business_date ?? "").slice(0, 10);
-    const checkCount = parseTraffic(row.check_count);
-    if (
-      !Number.isFinite(sid) ||
-      sid <= 0 ||
-      !businessDate ||
-      checkCount == null
-    ) {
-      continue;
-    }
-
-    let byDate = out.get(sid);
-    if (!byDate) {
-      byDate = new Map<string, number>();
-      out.set(sid, byDate);
-    }
-    byDate.set(businessDate, checkCount);
-  }
-  return out;
-}
-
 async function fetchObligationRows(input: {
   monday: string;
   asOf: string;
@@ -428,17 +380,15 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
     lyMonday,
   ]);
 
-  const [brandStores, plumRows, servingCheckCounts] = await Promise.all([
+  const [brandStores, dailyRows] = await Promise.all([
     getBrandStoreMetadata(RUSTY_TACO_BRAND_KEY),
-    getPosCanonicalDailySalesForDates(
-      RUSTY_TACO_BRAND_KEY,
-      fetchStart,
-      asOf,
-      undefined,
-    ),
     metric === "traffic"
-      ? fetchServingCheckCountsForDates(RUSTY_TACO_BRAND_KEY, fetchStart, asOf)
-      : Promise.resolve(new Map<number, Map<string, number>>()),
+      ? getRustyAuthoritativeDailySalesTrafficForDates(fetchStart, asOf)
+      : getPosCanonicalDailySalesForDates(
+          RUSTY_TACO_BRAND_KEY,
+          fetchStart,
+          asOf,
+        ),
   ]);
 
   const storeMetaByKey = new Map<
@@ -469,18 +419,14 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
   }
 
   const salesByStoreByDate: SalesByStoreByDate = new Map();
-  for (const row of plumRows) {
+  for (const row of dailyRows) {
     if (row.no_data) continue;
     const sid = normalizeStoreIdNum(row.store_key);
     if (sid == null) continue;
 
     let value: number | null;
     if (metric === "traffic") {
-      const plumTraffic = parseTraffic(row.trans_count);
-      value =
-        plumTraffic === 0
-          ? (servingCheckCounts.get(sid)?.get(row.business_date) ?? plumTraffic)
-          : plumTraffic;
+      value = parseTraffic(row.trans_count);
     } else {
       value = parseNetSales(row.net_sales);
     }
@@ -522,6 +468,14 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
       // Last fallback: include known active brand stores.
       for (const sid of storeIdNumToStoreKey.keys()) scopedStoreIds.add(sid);
     }
+  }
+
+  if (metric === "traffic") {
+    const scopedRows = dailyRows.filter((row) => {
+      const sid = normalizeStoreIdNum(row.store_key);
+      return sid !== null && scopedStoreIds.has(sid);
+    });
+    assertRustySalesRowsHaveTraffic(scopedRows);
   }
 
   let currentWeekDataPoints = 0;
