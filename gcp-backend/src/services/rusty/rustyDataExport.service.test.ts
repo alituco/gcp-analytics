@@ -15,7 +15,42 @@ function queryText(query: string | QueryConfig): string {
     .trim();
 }
 
-function mockRustyExportQueries(t: TestContext, queries: string[]) {
+function mockRustyExportQueries(
+  t: TestContext,
+  queries: string[],
+  dailyRows: Record<string, unknown>[] = [
+    {
+      store_id: 101,
+      store_key: "3848",
+      business_date: "2025-01-01",
+      net_sales: "123.45",
+      gross_sales: "140.00",
+      tax: "10.00",
+      canonical_trans_count: 0,
+      override_trans_count: null,
+      net_sales_overridden: false,
+      serving_check_count: 17,
+      no_data: false,
+      source: "plum_pos",
+      scraped_at: new Date("2026-08-01T00:00:00Z"),
+    },
+    {
+      store_id: 101,
+      store_key: "3848",
+      business_date: "2025-01-02",
+      net_sales: "0.00",
+      gross_sales: "0.00",
+      tax: "0.00",
+      canonical_trans_count: 0,
+      override_trans_count: null,
+      net_sales_overridden: false,
+      serving_check_count: null,
+      no_data: true,
+      source: "plum_pos",
+      scraped_at: new Date("2026-08-01T00:00:00Z"),
+    },
+  ],
+) {
   t.mock.method(
     pool,
     "query",
@@ -31,35 +66,8 @@ function mockRustyExportQueries(t: TestContext, queries: string[]) {
           ["3848"],
         ]);
         return {
-          rows: [
-            {
-              store_id: 101,
-              store_key: "3848",
-              business_date: "2025-01-01",
-              net_sales: "123.45",
-              gross_sales: "140.00",
-              tax: "10.00",
-              canonical_trans_count: 0,
-              serving_check_count: 17,
-              no_data: false,
-              source: "plum_pos",
-              scraped_at: new Date("2026-08-01T00:00:00Z"),
-            },
-            {
-              store_id: 101,
-              store_key: "3848",
-              business_date: "2025-01-02",
-              net_sales: "0.00",
-              gross_sales: "0.00",
-              tax: "0.00",
-              canonical_trans_count: 0,
-              serving_check_count: null,
-              no_data: true,
-              source: "plum_pos",
-              scraped_at: new Date("2026-08-01T00:00:00Z"),
-            },
-          ],
-          rowCount: 2,
+          rows: dailyRows,
+          rowCount: dailyRows.length,
         };
       }
 
@@ -115,8 +123,49 @@ test("Rusty export uses authoritative fallback traffic for a sales-bearing day",
     ),
   );
   assert.ok(
+    queries.some((sql) =>
+      /LEFT JOIN public\.rusty_daily_store_sales_overrides historical/.test(
+        sql,
+      ),
+    ),
+  );
+  assert.ok(
     queries.every(
       (sql) => !/FROM (?:public\.)?plum_daily_store_sales p/.test(sql),
     ),
+  );
+});
+
+test("Rusty export emits the per-metric historical override values", async (t) => {
+  const queries: string[] = [];
+  mockRustyExportQueries(t, queries, [
+    {
+      store_id: 101,
+      store_key: "3848",
+      business_date: "2025-01-01",
+      net_sales: "222.22",
+      gross_sales: "140.00",
+      tax: "10.00",
+      canonical_trans_count: 12,
+      override_trans_count: 19,
+      net_sales_overridden: true,
+      serving_check_count: 17,
+      no_data: false,
+      source: "plum_pos",
+      scraped_at: new Date("2026-08-01T00:00:00Z"),
+    },
+  ]);
+
+  const result = await buildRustyDailySalesTrafficCsv({
+    startDate: "2025-01-01",
+    endDate: "2025-01-02",
+    storeIds: [3848],
+    columns: [...DAILY_SALES_TRAFFIC_EXPORT_COLUMNS],
+  });
+
+  assert.equal(result.rowCount, 1);
+  assert.match(
+    result.csv,
+    /2025-01-01,3848,Beaumont,Beaumont Franchisee,222\.22,19/,
   );
 });

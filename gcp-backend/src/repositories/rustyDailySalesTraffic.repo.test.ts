@@ -51,6 +51,25 @@ test("canonical traffic wins when both traffic sources are populated", () => {
   });
 });
 
+test("historical traffic override wins over canonical and serving traffic", () => {
+  const resolved = resolveRustyDailyTraffic({
+    storeKey: "3848",
+    businessDate: "2025-01-01",
+    netSales: "456.78",
+    overrideTraffic: 31,
+    canonicalTraffic: 22,
+    servingTraffic: 30,
+    canonicalSource: "plum_pos",
+    noData: false,
+  });
+
+  assert.deepEqual(resolved, {
+    traffic: 31,
+    trafficSource: "historical_override",
+    trafficStatus: "complete",
+  });
+});
+
 test("serving traffic does not replace a legitimate zero-sales day", () => {
   const resolved = resolveRustyDailyTraffic({
     storeKey: "3848",
@@ -136,7 +155,7 @@ test("consumer guard prevents publishing sales without traffic", () => {
   );
 });
 
-test("authoritative Rusty query joins canonical POS rows to serving checks", async (t: TestContext) => {
+test("authoritative Rusty query applies nullable overrides per metric", async (t: TestContext) => {
   let executedSql = "";
   t.mock.method(
     pool,
@@ -155,17 +174,34 @@ test("authoritative Rusty query joins canonical POS rows to serving checks", asy
             store_id: 101,
             store_key: "3848",
             business_date: "2025-01-01",
-            net_sales: "123.45",
+            net_sales: "222.22",
             gross_sales: "140.00",
             tax: "10.00",
-            canonical_trans_count: 0,
+            canonical_trans_count: 22,
+            override_trans_count: null,
+            net_sales_overridden: true,
             serving_check_count: 17,
             no_data: false,
             source: "plum_pos",
             scraped_at: new Date("2026-08-01T00:00:00Z"),
           },
+          {
+            store_id: 101,
+            store_key: "3848",
+            business_date: "2025-01-02",
+            net_sales: "456.78",
+            gross_sales: "500.00",
+            tax: "30.00",
+            canonical_trans_count: 23,
+            override_trans_count: 31,
+            net_sales_overridden: false,
+            serving_check_count: 29,
+            no_data: false,
+            source: "plum_pos",
+            scraped_at: new Date("2026-08-01T00:00:00Z"),
+          },
         ],
-        rowCount: 1,
+        rowCount: 2,
       };
     },
   );
@@ -176,10 +212,26 @@ test("authoritative Rusty query joins canonical POS rows to serving checks", asy
     [3848],
   );
 
-  assert.equal(rows[0]?.trans_count, 17);
-  assert.equal(rows[0]?.traffic_source, "serving_fact_store_day");
+  assert.equal(rows[0]?.net_sales, "222.22");
+  assert.equal(rows[0]?.net_sales_source, "historical_override");
+  assert.equal(rows[0]?.trans_count, 22);
+  assert.equal(rows[0]?.traffic_source, "plum_pos");
   assert.equal(rows[0]?.traffic_status, "complete");
+  assert.equal(rows[1]?.net_sales, "456.78");
+  assert.equal(rows[1]?.net_sales_source, "plum_pos");
+  assert.equal(rows[1]?.trans_count, 31);
+  assert.equal(rows[1]?.traffic_source, "historical_override");
+  assert.equal(rows[1]?.traffic_status, "complete");
   assert.match(executedSql, /FROM public\.pos_daily_store_sales_canonical p/);
+  assert.match(
+    executedSql,
+    /LEFT JOIN public\.rusty_daily_store_sales_overrides historical/,
+  );
+  assert.match(
+    executedSql,
+    /COALESCE\(historical\.net_sales, p\.net_sales\)::text AS net_sales/,
+  );
+  assert.match(executedSql, /historical\.active = true/);
   assert.match(executedSql, /LEFT JOIN serving\.fact_store_day serving/);
   assert.match(executedSql, /serving\.business_date = p\.business_date/);
 });
