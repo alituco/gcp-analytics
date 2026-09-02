@@ -1,4 +1,7 @@
-import { getPlumDailySalesForDates } from "../../repositories/plumIngestion.repo";
+import {
+  assertRustySalesRowsHaveTraffic,
+  getRustyAuthoritativeDailySalesTrafficForDates,
+} from "../../repositories/plumIngestion.repo";
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 
 const RUSTY_BRAND_KEY = "rusty_taco";
@@ -123,8 +126,7 @@ export async function listRustyDailySalesTrafficExportStores(input: {
 
   const [storeMetadata, recentRows] = await Promise.all([
     getBrandStoreMetadata(RUSTY_BRAND_KEY),
-    getPlumDailySalesForDates(
-      RUSTY_BRAND_KEY,
+    getRustyAuthoritativeDailySalesTrafficForDates(
       activeWindowStart,
       input.asOf,
       input.allowedStoreIds,
@@ -167,9 +169,8 @@ export async function buildRustyDailySalesTrafficCsv(input: {
     selectedColumnSet.has(column.id),
   );
 
-  const [plumRows, storeMetadata] = await Promise.all([
-    getPlumDailySalesForDates(
-      RUSTY_BRAND_KEY,
+  const [dailyRows, storeMetadata] = await Promise.all([
+    getRustyAuthoritativeDailySalesTrafficForDates(
       input.startDate,
       input.endDate,
       input.storeIds,
@@ -193,7 +194,9 @@ export async function buildRustyDailySalesTrafficCsv(input: {
     });
   }
 
-  const rows = plumRows
+  assertRustySalesRowsHaveTraffic(dailyRows);
+
+  const rows = dailyRows
     .filter((row) => !row.no_data)
     .map((row) => {
       const storeIdNum = normalizeStoreIdNum(row.store_key);
