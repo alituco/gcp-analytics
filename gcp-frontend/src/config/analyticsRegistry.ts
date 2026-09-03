@@ -127,6 +127,16 @@ export const ANALYTICS_REGISTRY = [
     requiredAnyCapabilities: ["analytics.read", "dunn.lto.export"],
   },
   {
+    id: "reciprofity-recipes",
+    title: "Recipe Viewer",
+    description: "Browse Dunn Brothers recipes, ingredients, and products",
+    href: "/app/analytics/reciprofity-recipes",
+    status: "ready",
+    category: "analytics",
+    brandAvailability: DUNN_DEVELOPMENT,
+    requiredCapability: "analytics.read",
+  },
+  {
     id: "daily-reports",
     title: "Daily Reports",
     description: "Preview, send, and configure brand sales reports",
