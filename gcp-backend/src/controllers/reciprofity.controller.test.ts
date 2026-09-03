@@ -24,11 +24,25 @@ type AuthMode = "allowed" | "missing_capability" | "wrong_brand";
 let authMode: AuthMode = "allowed";
 let listCalls: string[] = [];
 let detailCalls: Array<{ brandKey: string; recipeId: string }> = [];
+let auditCalls: Array<{
+  brandKey: string;
+  recipeId: string;
+  limit: number;
+}> = [];
+let tagCalls: Array<{
+  brandKey: string;
+  recipeId: string;
+  tags: unknown;
+  userId: number;
+}> = [];
 let listError: Error | null = null;
 let detailFound = true;
 
+class StubReciprofityRecipeValidationError extends Error {}
+
 installModuleStub("../services/auth/authorization.service", {
   requireRequestAuthContext: async () => ({
+    user: { id: 42 },
     hasBrandAccess: (brandKey: string) =>
       authMode !== "wrong_brand" && brandKey === "dunn_brothers",
   }),
@@ -59,6 +73,13 @@ installModuleStub("../services/reciprofity/reciprofityRecipe.service", {
           recipeType: "Serving Recipe",
           category: "Beverages",
           componentCount: 2,
+          sellsForAmount: "6.50",
+          yieldCostAmount: "1.25",
+          portionCostAmount: "1.25",
+          marginFraction: "0.1923",
+          pluCode: null,
+          allergensRaw: "Milk",
+          tags: ["current"],
         },
       ],
     };
@@ -76,11 +97,68 @@ installModuleStub("../services/reciprofity/reciprofityRecipe.service", {
             name: "Test recipe",
             recipeType: "Serving Recipe",
             category: "Beverages",
+            sellsForAmount: "6.50",
+            yieldCostAmount: "1.25",
+            portionCostAmount: "1.25",
+            marginFraction: "0.1923",
+            pluCode: null,
+            allergensRaw: "Milk",
+            description: null,
+            tags: ["current"],
+            priceHistory: [],
             components: [],
           },
         }
       : null;
   },
+  getReciprofityRecipeAudit: async (input: {
+    brandKey: string;
+    recipeId: string;
+    limit: number;
+  }) => {
+    auditCalls.push(input);
+    return detailFound
+      ? {
+          brandKey: input.brandKey,
+          recipeId: input.recipeId,
+          events: [],
+        }
+      : null;
+  },
+  putReciprofityRecipeTags: async (input: {
+    brandKey: string;
+    recipeId: string;
+    tags: unknown;
+    userId: number;
+  }) => {
+    tagCalls.push(input);
+    if (
+      Array.isArray(input.tags) &&
+      input.tags.includes("current") &&
+      input.tags.includes("archive_historic")
+    ) {
+      throw new StubReciprofityRecipeValidationError("exclusive tags");
+    }
+    return detailFound
+      ? {
+          brandKey: input.brandKey,
+          recipeId: input.recipeId,
+          tags: input.tags,
+        }
+      : null;
+  },
+  getReciprofityIngredient: async (input: {
+    brandKey: string;
+    ingredientId: string;
+  }) => ({
+    brandKey: input.brandKey,
+    ingredient: { ingredientId: input.ingredientId },
+  }),
+  getReciprofityProduct: async (input: {
+    brandKey: string;
+    productId: string;
+  }) => ({ brandKey: input.brandKey, product: { productId: input.productId } }),
+  ReciprofityRecipeValidationError: StubReciprofityRecipeValidationError,
 });
 
 const controller = testRequire(
@@ -111,6 +189,8 @@ test.beforeEach(() => {
   authMode = "allowed";
   listCalls = [];
   detailCalls = [];
+  auditCalls = [];
+  tagCalls = [];
   listError = null;
   detailFound = true;
 });
@@ -131,6 +211,13 @@ test("lists the Dunn recipe catalog using the fixed response contract", async ()
         recipeType: "Serving Recipe",
         category: "Beverages",
         componentCount: 2,
+        sellsForAmount: "6.50",
+        yieldCostAmount: "1.25",
+        portionCostAmount: "1.25",
+        marginFraction: "0.1923",
+        pluCode: null,
+        allergensRaw: "Milk",
+        tags: ["current"],
       },
     ],
   });
@@ -210,4 +297,101 @@ test("returns a generic error without exposing database details", async (t: Test
     detail: "Unable to load recipes.",
   });
   assert.doesNotMatch(JSON.stringify(recorded.body()), /relation/i);
+});
+
+test("lets a Dunn analytics user replace a recipe's complete tag set", async () => {
+  const recorded = responseRecorder();
+  await controller.putDunnReciprofityRecipeTags(
+    {
+      params: { recipeId: "100" },
+      body: { tags: ["current", "lto_summer"] },
+    } as unknown as Request,
+    recorded.response,
+  );
+
+  assert.equal(recorded.status(), 200);
+  assert.deepEqual(tagCalls, [
+    {
+      brandKey: "dunn_brothers",
+      recipeId: "100",
+      tags: ["current", "lto_summer"],
+      userId: 42,
+    },
+  ]);
+});
+
+test("returns the backend-only recipe audit trail with a bounded limit", async () => {
+  const recorded = responseRecorder();
+  await controller.getDunnReciprofityRecipeAudit(
+    {
+      params: { recipeId: "100" },
+      query: { limit: "25" },
+    } as unknown as Request,
+    recorded.response,
+  );
+
+  assert.equal(recorded.status(), 200);
+  assert.deepEqual(auditCalls, [
+    { brandKey: "dunn_brothers", recipeId: "100", limit: 25 },
+  ]);
+  assert.deepEqual(recorded.body(), {
+    brandKey: "dunn_brothers",
+    recipeId: "100",
+    events: [],
+  });
+});
+
+test("rejects an unbounded recipe audit request", async () => {
+  const recorded = responseRecorder();
+  await controller.getDunnReciprofityRecipeAudit(
+    {
+      params: { recipeId: "100" },
+      query: { limit: "201" },
+    } as unknown as Request,
+    recorded.response,
+  );
+
+  assert.equal(recorded.status(), 400);
+  assert.deepEqual(auditCalls, []);
+});
+
+test("returns a safe 400 for mutually exclusive recipe tags", async () => {
+  const recorded = responseRecorder();
+  await controller.putDunnReciprofityRecipeTags(
+    {
+      params: { recipeId: "100" },
+      body: { tags: ["current", "archive_historic"] },
+    } as unknown as Request,
+    recorded.response,
+  );
+
+  assert.equal(recorded.status(), 400);
+  assert.deepEqual(recorded.body(), {
+    error: "bad_request",
+    detail: "exclusive tags",
+  });
+});
+
+test("ingredient and product details keep catalog IDs as strings", async () => {
+  const ingredient = responseRecorder();
+  await controller.getDunnReciprofityIngredient(
+    { params: { ingredientId: "36894" } } as unknown as Request,
+    ingredient.response,
+  );
+  assert.equal(ingredient.status(), 200);
+  assert.deepEqual(ingredient.body(), {
+    brandKey: "dunn_brothers",
+    ingredient: { ingredientId: "36894" },
+  });
+
+  const product = responseRecorder();
+  await controller.getDunnReciprofityProduct(
+    { params: { productId: "64380" } } as unknown as Request,
+    product.response,
+  );
+  assert.equal(product.status(), 200);
+  assert.deepEqual(product.body(), {
+    brandKey: "dunn_brothers",
+    product: { productId: "64380" },
+  });
 });

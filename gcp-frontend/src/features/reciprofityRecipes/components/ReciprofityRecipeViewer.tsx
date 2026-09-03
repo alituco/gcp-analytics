@@ -1,271 +1,132 @@
 import { useRouter } from "next/router";
-import React, { Fragment, useEffect, useMemo, useState } from "react";
+import React, { Fragment, useEffect, useState } from "react";
 
 import Seo from "@/shared/layouts-components/seo/seo";
 
 import {
+  getReciprofityIngredient,
+  getReciprofityProduct,
   getReciprofityRecipe,
   listReciprofityRecipes,
+  putReciprofityRecipeTags,
 } from "../api/reciprofityRecipesApi";
 import type {
-  ReciprofityProduct,
-  ReciprofityRecipeComponent,
+  ReciprofityIngredientDetail,
+  ReciprofityProductDetail,
   ReciprofityRecipeDetail,
   ReciprofityRecipeSummary,
+  ReciprofityRecipeTag,
 } from "../api/types";
+import {
+  IngredientDetailView,
+  ProductDetailView,
+  RecipeDetailView,
+} from "./ReciprofityRecipeDetails";
+import {
+  ReciprofityRecipeList,
+  type RecipeSortDirection,
+  type RecipeSortKey,
+  type RecipeTagFilter,
+} from "./ReciprofityRecipeList";
 import styles from "./ReciprofityRecipeViewer.module.css";
 
-const USD = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-function parseRecipeId(raw: string | string[] | undefined): string | null {
+function parseCatalogId(raw: string | string[] | undefined): string | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (!value || !/^0*[1-9]\d*$/.test(value)) return null;
   return value.replace(/^0+(?=\d)/, "");
 }
 
-function formatMoney(value: string | number | null): string {
-  if (value === null || value === "") return "—";
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? USD.format(parsed) : String(value);
-}
-
-function formatPackage(product: ReciprofityProduct): string {
-  const unit = product.unitRaw;
-  const quantity = product.unitsPerPack;
-  const amount = quantity && unit ? `${quantity} × ${unit}` : quantity || unit;
-  return [amount, product.packDescription].filter(Boolean).join(" · ") || "—";
-}
-
-function ProductTable({ products }: { products: ReciprofityProduct[] }) {
-  if (products.length === 0) {
-    return (
-      <p className={styles.noProducts}>No purchasing products recorded.</p>
-    );
-  }
-
+function LoadingView() {
   return (
-    <div className={styles.tableScroll}>
-      <table className={styles.productTable}>
-        <thead>
-          <tr>
-            <th scope="col">Product</th>
-            <th scope="col">Vendor</th>
-            <th scope="col">Item code</th>
-            <th scope="col">Package</th>
-            <th scope="col">Price</th>
-          </tr>
-        </thead>
-        <tbody>
-          {products.map((product) => (
-            <tr key={product.productId}>
-              <td>
-                <div className={styles.productName}>
-                  {product.name || `Product #${product.productId}`}
-                </div>
-                <div className={styles.productFlags}>
-                  {product.preferred ? <span>Preferred</span> : null}
-                  {product.usedInRecipe ? <span>Recipe cost</span> : null}
-                </div>
-              </td>
-              <td>{product.vendorName || "—"}</td>
-              <td>{product.itemCode || "—"}</td>
-              <td>{formatPackage(product)}</td>
-              <td className={styles.moneyCell}>
-                {formatMoney(product.asPurchasedPriceAmount)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function ComponentTree({
-  components,
-  path,
-}: {
-  components: ReciprofityRecipeComponent[];
-  path: string;
-}) {
-  if (components.length === 0) {
-    return <p className={styles.emptyComponents}>No components recorded.</p>;
-  }
-
-  return (
-    <ol className={styles.componentList}>
-      {components.map((component) => {
-        const componentKey = `${path}-${component.lineId}`;
-        const isIngredient = component.componentType === "ingredient";
-        const name = isIngredient
-          ? component.ingredient.name
-          : component.recipe.name;
-        const id = isIngredient
-          ? component.ingredient.ingredientId
-          : component.recipe.recipeId;
-
-        return (
-          <li className={styles.componentItem} key={componentKey}>
-            <article className={styles.componentCard}>
-              <div className={styles.componentHeader}>
-                <div className={styles.componentIdentity}>
-                  <span
-                    className={
-                      isIngredient ? styles.ingredientBadge : styles.recipeBadge
-                    }
-                  >
-                    {isIngredient ? "Ingredient" : "Recipe"}
-                  </span>
-                  <div>
-                    <h3>{name}</h3>
-                    <p>#{id}</p>
-                  </div>
-                </div>
-                <div className={styles.componentMeasure}>
-                  <strong>{component.amountRaw || "—"}</strong>
-                  {component.prep ? <span>{component.prep}</span> : null}
-                </div>
-              </div>
-
-              {isIngredient ? (
-                <ProductTable products={component.ingredient.products} />
-              ) : (
-                <div className={styles.nestedRecipe}>
-                  <p className={styles.nestedLabel}>
-                    Components of {component.recipe.name}
-                  </p>
-                  <ComponentTree
-                    components={component.recipe.components}
-                    path={componentKey}
-                  />
-                </div>
-              )}
-            </article>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function ListSkeleton() {
-  return (
-    <div className={styles.skeletonList} aria-label="Loading recipes">
-      {Array.from({ length: 8 }).map((_, index) => (
-        <div className={styles.skeletonRow} key={index}>
-          <span />
-          <span />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function DetailSkeleton() {
-  return (
-    <div className={styles.detailSkeleton} aria-label="Loading recipe">
+    <main className={styles.loadingView} aria-label="Loading recipe catalog">
       <span className={styles.skeletonBack} />
       <span className={styles.skeletonTitle} />
       <span className={styles.skeletonMeta} />
-      {Array.from({ length: 4 }).map((_, index) => (
-        <span className={styles.skeletonCard} key={index} />
-      ))}
-    </div>
+      <div className={styles.skeletonGrid}>
+        <span />
+        <span />
+      </div>
+      <span className={styles.skeletonChart} />
+    </main>
   );
 }
 
-function RecipeList({
-  recipes,
-  total,
-  query,
-  onQueryChange,
-  onSelect,
+function ErrorView({
+  title,
+  message,
+  onBack,
+  onRetry,
 }: {
-  recipes: ReciprofityRecipeSummary[];
-  total: number;
-  query: string;
-  onQueryChange: (value: string) => void;
-  onSelect: (recipeId: string) => void;
+  title: string;
+  message: string;
+  onBack?: () => void;
+  onRetry?: () => void;
 }) {
   return (
-    <section className={styles.panel} aria-labelledby="recipe-list-title">
-      <div className={styles.listHeader}>
-        <div>
-          <h2 id="recipe-list-title">Recipes</h2>
-          <p>
-            {recipes.length.toLocaleString()} of {total.toLocaleString()}
-          </p>
-        </div>
-        <label className={styles.search}>
-          <span className={styles.srOnly}>Search recipes</span>
-          <i className="ri-search-line" aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="Search by recipe name or ID"
-            autoComplete="off"
-          />
-        </label>
+    <main className={styles.errorView} role="alert">
+      <i className="ri-error-warning-line" aria-hidden="true" />
+      <h1>{title}</h1>
+      <p>{message}</p>
+      <div>
+        {onBack ? (
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={onBack}
+          >
+            Go back
+          </button>
+        ) : null}
+        {onRetry ? (
+          <button
+            type="button"
+            className={styles.primaryButton}
+            onClick={onRetry}
+          >
+            Try again
+          </button>
+        ) : null}
       </div>
-
-      {recipes.length === 0 ? (
-        <div className={styles.emptyState}>
-          <i className="ri-search-line" aria-hidden="true" />
-          <strong>No recipes found</strong>
-          <span>Try a different name or recipe ID.</span>
-        </div>
-      ) : (
-        <ul className={styles.recipeList}>
-          {recipes.map((recipe) => (
-            <li key={recipe.recipeId}>
-              <button
-                type="button"
-                className={styles.recipeRow}
-                onClick={() => onSelect(recipe.recipeId)}
-              >
-                <span className={styles.recipeRowText}>
-                  <strong>{recipe.name}</strong>
-                  <span>
-                    #{recipe.recipeId}
-                    {recipe.recipeType ? ` · ${recipe.recipeType}` : ""}
-                    {recipe.category ? ` · ${recipe.category}` : ""}
-                  </span>
-                </span>
-                <span className={styles.recipeRowEnd}>
-                  <span>
-                    {recipe.componentCount.toLocaleString()}{" "}
-                    {recipe.componentCount === 1 ? "component" : "components"}
-                  </span>
-                  <i className="ri-arrow-right-s-line" aria-hidden="true" />
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    </main>
   );
 }
 
 export default function ReciprofityRecipeViewer() {
   const router = useRouter();
   const selectedRecipeId = router.isReady
-    ? parseRecipeId(router.query.recipeId)
+    ? parseCatalogId(router.query.recipeId)
     : null;
+  const selectedIngredientId = router.isReady
+    ? parseCatalogId(router.query.ingredientId)
+    : null;
+  const selectedProductId = router.isReady
+    ? parseCatalogId(router.query.productId)
+    : null;
+
   const [recipes, setRecipes] = useState<ReciprofityRecipeSummary[]>([]);
   const [total, setTotal] = useState(0);
-  const [query, setQuery] = useState("");
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
-  const [detail, setDetail] = useState<ReciprofityRecipeDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState<string | null>(null);
+  const [listReloadKey, setListReloadKey] = useState(0);
+
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
+  const [tag, setTag] = useState<RecipeTagFilter>("all");
+  const [recipeType, setRecipeType] = useState("all");
+  const [sortKey, setSortKey] = useState<RecipeSortKey>("name");
+  const [sortDirection, setSortDirection] =
+    useState<RecipeSortDirection>("asc");
+
+  const [recipe, setRecipe] = useState<ReciprofityRecipeDetail | null>(null);
+  const [recipeLoading, setRecipeLoading] = useState(false);
+  const [recipeError, setRecipeError] = useState<string | null>(null);
+  const [ingredient, setIngredient] =
+    useState<ReciprofityIngredientDetail | null>(null);
+  const [ingredientLoading, setIngredientLoading] = useState(false);
+  const [ingredientError, setIngredientError] = useState<string | null>(null);
+  const [product, setProduct] = useState<ReciprofityProductDetail | null>(null);
+  const [productLoading, setProductLoading] = useState(false);
+  const [productError, setProductError] = useState<string | null>(null);
   const [detailReloadKey, setDetailReloadKey] = useState(0);
 
   useEffect(() => {
@@ -295,33 +156,33 @@ export default function ReciprofityRecipeViewer() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [listReloadKey]);
 
   useEffect(() => {
     if (!router.isReady || !selectedRecipeId) {
-      setDetail(null);
-      setDetailError(null);
-      setDetailLoading(false);
+      setRecipe(null);
+      setRecipeError(null);
+      setRecipeLoading(false);
       return;
     }
 
     let cancelled = false;
-    setDetail(null);
-    setDetailLoading(true);
-    setDetailError(null);
+    setRecipe(null);
+    setRecipeLoading(true);
+    setRecipeError(null);
 
     void getReciprofityRecipe(selectedRecipeId)
       .then((payload) => {
-        if (!cancelled) setDetail(payload.recipe);
+        if (!cancelled) setRecipe(payload.recipe);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
-        setDetailError(
+        setRecipeError(
           error instanceof Error ? error.message : "Failed to load recipe.",
         );
       })
       .finally(() => {
-        if (!cancelled) setDetailLoading(false);
+        if (!cancelled) setRecipeLoading(false);
       });
 
     return () => {
@@ -329,132 +190,227 @@ export default function ReciprofityRecipeViewer() {
     };
   }, [detailReloadKey, router.isReady, selectedRecipeId]);
 
-  const filteredRecipes = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase();
-    return [...recipes]
-      .filter((recipe) => {
-        if (!normalized) return true;
-        return [
-          recipe.recipeId,
-          recipe.name,
-          recipe.recipeType,
-          recipe.category,
-        ]
-          .filter((value) => value !== null && value !== undefined)
-          .some((value) =>
-            String(value).toLocaleLowerCase().includes(normalized),
-          );
-      })
-      .sort((left, right) =>
-        left.name.localeCompare(right.name, undefined, {
-          numeric: true,
-          sensitivity: "base",
-        }),
-      );
-  }, [query, recipes]);
+  useEffect(() => {
+    if (!router.isReady || !selectedIngredientId) {
+      setIngredient(null);
+      setIngredientError(null);
+      setIngredientLoading(false);
+      return;
+    }
 
-  const openRecipe = (recipeId: string) => {
+    let cancelled = false;
+    setIngredient(null);
+    setIngredientLoading(true);
+    setIngredientError(null);
+    void getReciprofityIngredient(selectedIngredientId)
+      .then((payload) => {
+        if (!cancelled) setIngredient(payload.ingredient);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setIngredientError(
+          error instanceof Error ? error.message : "Failed to load ingredient.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setIngredientLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [detailReloadKey, router.isReady, selectedIngredientId]);
+
+  useEffect(() => {
+    if (!router.isReady || !selectedProductId) {
+      setProduct(null);
+      setProductError(null);
+      setProductLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setProduct(null);
+    setProductLoading(true);
+    setProductError(null);
+    void getReciprofityProduct(selectedProductId)
+      .then((payload) => {
+        if (!cancelled) setProduct(payload.product);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setProductError(
+          error instanceof Error ? error.message : "Failed to load product.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setProductLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [detailReloadKey, router.isReady, selectedProductId]);
+
+  const navigate = (nextQuery: Record<string, string>) => {
     void router.push(
-      {
-        pathname: router.pathname,
-        query: { recipeId: String(recipeId) },
-      },
+      { pathname: router.pathname, query: nextQuery },
       undefined,
       { shallow: true },
     );
   };
 
-  const closeRecipe = () => {
-    void router.push(router.pathname, undefined, { shallow: true });
+  const openRecipe = (recipeId: string) => {
+    navigate({ recipeId: String(recipeId) });
   };
+
+  const openIngredient = (ingredientId: string) => {
+    if (!selectedRecipeId) return;
+    navigate({ recipeId: selectedRecipeId, ingredientId });
+  };
+
+  const openProduct = (ingredientId: string, productId: string) => {
+    if (!selectedRecipeId) return;
+    navigate({ recipeId: selectedRecipeId, ingredientId, productId });
+  };
+
+  const closeRecipe = () => navigate({});
+  const closeIngredient = () => {
+    if (selectedRecipeId) navigate({ recipeId: selectedRecipeId });
+  };
+  const closeProduct = () => {
+    if (!selectedRecipeId) return;
+    navigate({
+      recipeId: selectedRecipeId,
+      ...(selectedIngredientId ? { ingredientId: selectedIngredientId } : {}),
+    });
+  };
+
+  const saveTags = async (nextTags: ReciprofityRecipeTag[]) => {
+    if (!selectedRecipeId) return;
+    const response = await putReciprofityRecipeTags(selectedRecipeId, nextTags);
+    setRecipe((current) =>
+      current && current.recipeId === response.recipeId
+        ? { ...current, tags: response.tags }
+        : current,
+    );
+    setRecipes((current) =>
+      current.map((item) =>
+        item.recipeId === response.recipeId
+          ? { ...item, tags: response.tags }
+          : item,
+      ),
+    );
+  };
+
+  const changeSort = (nextKey: RecipeSortKey) => {
+    if (nextKey === sortKey) {
+      setSortDirection((current) => (current === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setSortKey(nextKey);
+    setSortDirection("asc");
+  };
+
+  const retryDetail = () => setDetailReloadKey((value) => value + 1);
+
+  let content: React.ReactNode;
+  if (!router.isReady) {
+    content = <LoadingView />;
+  } else if (!selectedRecipeId) {
+    if (listLoading) {
+      content = <LoadingView />;
+    } else if (listError) {
+      content = (
+        <ErrorView
+          title="Could not load recipes"
+          message={listError}
+          onRetry={() => setListReloadKey((value) => value + 1)}
+        />
+      );
+    } else {
+      content = (
+        <ReciprofityRecipeList
+          recipes={recipes}
+          total={total}
+          query={query}
+          category={category}
+          tag={tag}
+          recipeType={recipeType}
+          sortKey={sortKey}
+          sortDirection={sortDirection}
+          onQueryChange={setQuery}
+          onCategoryChange={setCategory}
+          onTagChange={setTag}
+          onRecipeTypeChange={setRecipeType}
+          onSortChange={changeSort}
+          onSelect={openRecipe}
+        />
+      );
+    }
+  } else if (
+    recipeLoading ||
+    (selectedIngredientId && ingredientLoading) ||
+    (selectedProductId && productLoading)
+  ) {
+    content = <LoadingView />;
+  } else if (recipeError || !recipe) {
+    content = (
+      <ErrorView
+        title="Could not load this recipe"
+        message={recipeError || "The recipe is unavailable."}
+        onBack={closeRecipe}
+        onRetry={retryDetail}
+      />
+    );
+  } else if (selectedProductId) {
+    content =
+      productError || !product ? (
+        <ErrorView
+          title="Could not load this product"
+          message={productError || "The product is unavailable."}
+          onBack={closeProduct}
+          onRetry={retryDetail}
+        />
+      ) : (
+        <ProductDetailView product={product} onBack={closeProduct} />
+      );
+  } else if (selectedIngredientId) {
+    content =
+      ingredientError || !ingredient ? (
+        <ErrorView
+          title="Could not load this ingredient"
+          message={ingredientError || "The ingredient is unavailable."}
+          onBack={closeIngredient}
+          onRetry={retryDetail}
+        />
+      ) : (
+        <IngredientDetailView
+          ingredient={ingredient}
+          recipeName={recipe.name}
+          onBack={closeIngredient}
+          onOpenProduct={(productId) =>
+            openProduct(ingredient.ingredientId, productId)
+          }
+        />
+      );
+  } else {
+    content = (
+      <RecipeDetailView
+        recipe={recipe}
+        onBack={closeRecipe}
+        onOpenRecipe={openRecipe}
+        onOpenIngredient={openIngredient}
+        onOpenProduct={openProduct}
+        onSaveTags={saveTags}
+      />
+    );
+  }
 
   return (
     <Fragment>
       <Seo title="Dunn Brothers Recipes" />
-
-      <main className={styles.shell}>
-        <header className={styles.hero}>
-          <p className={styles.eyebrow}>Dunn Brothers</p>
-          <h1>Recipe Viewer</h1>
-          <p>Browse the recipes, ingredients, and purchasing products.</p>
-        </header>
-
-        {!router.isReady || (selectedRecipeId && detailLoading) ? (
-          <DetailSkeleton />
-        ) : selectedRecipeId ? (
-          <section className={styles.detailPanel}>
-            <button
-              type="button"
-              className={styles.backButton}
-              onClick={closeRecipe}
-            >
-              <i className="ri-arrow-left-line" aria-hidden="true" />
-              Back to recipes
-            </button>
-
-            {detailError ? (
-              <div className={styles.errorState} role="alert">
-                <strong>Could not load this recipe.</strong>
-                <span>{detailError}</span>
-                <button
-                  type="button"
-                  onClick={() => setDetailReloadKey((value) => value + 1)}
-                >
-                  Try again
-                </button>
-              </div>
-            ) : detail ? (
-              <Fragment>
-                <div className={styles.detailHeader}>
-                  <div>
-                    <p>Recipe #{detail.recipeId}</p>
-                    <h2>{detail.name}</h2>
-                  </div>
-                  <div className={styles.detailMeta}>
-                    {detail.recipeType ? (
-                      <span>{detail.recipeType}</span>
-                    ) : null}
-                    {detail.category ? <span>{detail.category}</span> : null}
-                  </div>
-                </div>
-
-                <div className={styles.componentsHeader}>
-                  <h2>Ingredients and products</h2>
-                  <span>
-                    {detail.components.length.toLocaleString()} direct{" "}
-                    {detail.components.length === 1
-                      ? "component"
-                      : "components"}
-                  </span>
-                </div>
-                <ComponentTree
-                  components={detail.components}
-                  path={String(detail.recipeId)}
-                />
-              </Fragment>
-            ) : null}
-          </section>
-        ) : listError ? (
-          <section className={styles.panel}>
-            <div className={styles.errorState} role="alert">
-              <strong>Could not load recipes.</strong>
-              <span>{listError}</span>
-            </div>
-          </section>
-        ) : listLoading ? (
-          <section className={styles.panel}>
-            <ListSkeleton />
-          </section>
-        ) : (
-          <RecipeList
-            recipes={filteredRecipes}
-            total={total}
-            query={query}
-            onQueryChange={setQuery}
-            onSelect={openRecipe}
-          />
-        )}
-      </main>
+      <div className={styles.shell}>{content}</div>
     </Fragment>
   );
 }

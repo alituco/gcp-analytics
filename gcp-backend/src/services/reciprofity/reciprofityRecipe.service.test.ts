@@ -4,7 +4,9 @@ import test from "node:test";
 import type { ReciprofityRecipeGraphRecords } from "../../repositories/reciprofity.repo";
 import {
   buildReciprofityRecipeTree,
+  parseReciprofityRecipeTags,
   ReciprofityRecipeDataError,
+  ReciprofityRecipeValidationError,
 } from "./reciprofityRecipe.service";
 
 function graphFixture(): ReciprofityRecipeGraphRecords {
@@ -15,12 +17,30 @@ function graphFixture(): ReciprofityRecipeGraphRecords {
         name: "Finished drink",
         recipeType: "Serving Recipe",
         category: "Beverages",
+        sellsForAmount: "6.50",
+        yieldCostAmount: "1.25",
+        portionCostAmount: "1.25",
+        marginFraction: "0.1923",
+        pluCode: "100",
+        allergensRaw: null,
+        description: null,
+        tags: ["current"],
+        priceHistory: [],
       },
       {
         recipeId: "200",
         name: "Espresso prep",
         recipeType: "Prep Recipe",
         category: null,
+        sellsForAmount: null,
+        yieldCostAmount: "0.75",
+        portionCostAmount: "0.75",
+        marginFraction: null,
+        pluCode: null,
+        allergensRaw: null,
+        description: null,
+        tags: [],
+        priceHistory: [],
       },
     ],
     components: [
@@ -53,8 +73,30 @@ function graphFixture(): ReciprofityRecipeGraphRecords {
       },
     ],
     ingredients: [
-      { ingredientId: "300", name: "Cup" },
-      { ingredientId: "400", name: "Coffee beans" },
+      {
+        ingredientId: "300",
+        name: "Cup",
+        category: null,
+        currentCostAmount: null,
+        unitCostAmount: null,
+        unitCostUnit: null,
+        sellingUnit: null,
+        vendorName: null,
+        itemCode: null,
+        primaryProductId: null,
+      },
+      {
+        ingredientId: "400",
+        name: "Coffee beans",
+        category: null,
+        currentCostAmount: "45.00",
+        unitCostAmount: "0.50",
+        unitCostUnit: "oz",
+        sellingUnit: null,
+        vendorName: "Coffee Vendor",
+        itemCode: "ESP-1",
+        primaryProductId: "500",
+      },
     ],
     products: [
       {
@@ -142,6 +184,15 @@ test("fails closed instead of silently truncating a graph past its limit", () =>
     name: "Nested prep",
     recipeType: "Prep Recipe",
     category: null,
+    sellsForAmount: null,
+    yieldCostAmount: "0.25",
+    portionCostAmount: "0.25",
+    marginFraction: null,
+    pluCode: null,
+    allergensRaw: null,
+    description: null,
+    tags: [],
+    priceHistory: [],
   });
   graph.components.push({
     lineId: "2002",
@@ -164,4 +215,26 @@ test("fails closed instead of silently truncating a graph past its limit", () =>
       error instanceof ReciprofityRecipeDataError &&
       /maximum depth/.test(error.message),
   );
+});
+
+test("validates and canonically orders the fixed recipe tags", () => {
+  assert.deepEqual(
+    parseReciprofityRecipeTags(["lto_winter", "current", "lto_spring"]),
+    ["current", "lto_spring", "lto_winter"],
+  );
+  assert.deepEqual(parseReciprofityRecipeTags([]), []);
+});
+
+test("rejects invalid, duplicate, and mutually exclusive recipe tags", () => {
+  for (const tags of [
+    "current",
+    ["future"],
+    ["current", "current"],
+    ["current", "archive_historic"],
+  ]) {
+    assert.throws(
+      () => parseReciprofityRecipeTags(tags),
+      (error: unknown) => error instanceof ReciprofityRecipeValidationError,
+    );
+  }
 });
