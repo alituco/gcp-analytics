@@ -50,6 +50,10 @@ import {
   getDunnPlumLaborTrends,
   runDunnPlumDailyLaborReport,
 } from "../controllers/dunnPlumLabor.controller";
+import {
+  getDunnReciprofityRecipe,
+  listDunnReciprofityRecipes,
+} from "../controllers/reciprofity.controller";
 
 export const dunnRoutes = Router();
 
@@ -60,6 +64,17 @@ dunnRoutes.get("/dunn/stores", requireAuth, listStores);
 dunnRoutes.get("/dunn/dashboard", requireAuth, getDashboard);
 
 dunnRoutes.get("/dunn/hourly-sales", requireAuth, getHourlySales);
+
+dunnRoutes.get(
+  "/dunn/reciprofity/recipes",
+  requireAuth,
+  listDunnReciprofityRecipes,
+);
+dunnRoutes.get(
+  "/dunn/reciprofity/recipes/:recipeId",
+  requireAuth,
+  getDunnReciprofityRecipe,
+);
 
 // Daily Sales (serving layer)
 dunnRoutes.get("/dunn/kpis", requireAuth, getKpis);

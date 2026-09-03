@@ -1,0 +1,596 @@
+.shell {
+  color: var(--default-text-color);
+  margin: 0 auto;
+  max-width: 1180px;
+  padding: 24px 0 48px;
+  width: 100%;
+}
+
+.hero {
+  margin-bottom: 24px;
+}
+
+.hero h1 {
+  color: var(--default-text-color);
+  font-size: clamp(1.65rem, 3vw, 2.1rem);
+  font-weight: 600;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.hero > p:last-child {
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  margin: 8px 0 0;
+}
+
+.eyebrow {
+  color: var(--primary-color);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  margin: 0 0 6px;
+  text-transform: uppercase;
+}
+
+.panel,
+.detailPanel {
+  background: var(--custom-white);
+  border: 1px solid var(--default-border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.detailPanel {
+  padding: 22px;
+}
+
+.listHeader {
+  align-items: center;
+  border-bottom: 1px solid var(--default-border);
+  display: flex;
+  gap: 20px;
+  justify-content: space-between;
+  padding: 18px 20px;
+}
+
+.listHeader h2 {
+  color: var(--default-text-color);
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.listHeader p {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  margin: 3px 0 0;
+}
+
+.search {
+  align-items: center;
+  background: var(--default-body-bg-color);
+  border: 1px solid var(--input-border);
+  border-radius: 9px;
+  color: var(--text-muted);
+  display: flex;
+  max-width: 360px;
+  min-width: 260px;
+  padding: 0 12px;
+  width: 100%;
+}
+
+.search:focus-within {
+  border-color: rgba(var(--primary-rgb), 0.6);
+  box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.1);
+}
+
+.search input {
+  background: transparent;
+  border: 0;
+  color: var(--default-text-color);
+  font: inherit;
+  font-size: 0.84rem;
+  min-width: 0;
+  outline: 0;
+  padding: 10px;
+  width: 100%;
+}
+
+.search input::placeholder {
+  color: var(--text-muted);
+}
+
+.recipeList {
+  list-style: none;
+  margin: 0;
+  max-height: 68vh;
+  overflow-y: auto;
+  padding: 0;
+}
+
+.recipeList li + li {
+  border-top: 1px solid var(--default-border);
+}
+
+.recipeRow {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--default-text-color);
+  cursor: pointer;
+  display: flex;
+  gap: 20px;
+  justify-content: space-between;
+  padding: 14px 20px;
+  text-align: left;
+  transition: background-color 120ms ease;
+  width: 100%;
+}
+
+.recipeRow:hover {
+  background: rgba(var(--primary-rgb), 0.055);
+}
+
+.recipeRow:focus-visible,
+.backButton:focus-visible,
+.errorState button:focus-visible {
+  outline: 2px solid rgba(var(--primary-rgb), 0.75);
+  outline-offset: -2px;
+}
+
+.recipeRowText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.recipeRowText strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.recipeRowText > span,
+.recipeRowEnd > span {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.recipeRowEnd {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 10px;
+}
+
+.recipeRowEnd i {
+  color: var(--primary-color);
+  font-size: 1.25rem;
+}
+
+.backButton {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--primary-color);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  gap: 7px;
+  margin: -4px 0 20px;
+  padding: 6px 4px;
+}
+
+.detailHeader {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--default-border);
+  display: flex;
+  gap: 20px;
+  justify-content: space-between;
+  padding-bottom: 20px;
+}
+
+.detailHeader p {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  margin: 0 0 5px;
+}
+
+.detailHeader h2 {
+  color: var(--default-text-color);
+  font-size: 1.4rem;
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.detailMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  justify-content: flex-end;
+}
+
+.detailMeta span,
+.productFlags span {
+  background: rgba(var(--primary-rgb), 0.1);
+  border: 1px solid rgba(var(--primary-rgb), 0.18);
+  border-radius: 999px;
+  color: var(--primary-color);
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 4px 8px;
+}
+
+.componentsHeader {
+  align-items: baseline;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin: 24px 0 12px;
+}
+
+.componentsHeader h2 {
+  color: var(--default-text-color);
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.componentsHeader span {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.componentList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.componentItem {
+  min-width: 0;
+}
+
+.componentCard {
+  background: var(--default-body-bg-color);
+  border: 1px solid var(--default-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.componentHeader {
+  align-items: center;
+  display: flex;
+  gap: 18px;
+  justify-content: space-between;
+  padding: 13px 15px;
+}
+
+.componentIdentity {
+  align-items: center;
+  display: flex;
+  gap: 11px;
+  min-width: 0;
+}
+
+.componentIdentity h3 {
+  color: var(--default-text-color);
+  font-size: 0.86rem;
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.componentIdentity p {
+  color: var(--text-muted);
+  font-size: 0.66rem;
+  margin: 2px 0 0;
+}
+
+.ingredientBadge,
+.recipeBadge {
+  border-radius: 6px;
+  flex: 0 0 auto;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 5px 7px;
+  text-transform: uppercase;
+}
+
+.ingredientBadge {
+  background: rgba(var(--primary-rgb), 0.1);
+  color: var(--primary-color);
+}
+
+.recipeBadge {
+  background: rgba(99, 102, 241, 0.12);
+  color: #8b91ff;
+}
+
+.componentMeasure {
+  align-items: flex-end;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 2px;
+  text-align: right;
+}
+
+.componentMeasure strong {
+  color: var(--default-text-color);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.componentMeasure span {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+}
+
+.nestedRecipe {
+  border-top: 1px solid var(--default-border);
+  padding: 12px;
+}
+
+.nestedRecipe .componentCard {
+  background: var(--custom-white);
+}
+
+.nestedLabel {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  margin: 0 0 9px;
+  text-transform: uppercase;
+}
+
+.tableScroll {
+  border-top: 1px solid var(--default-border);
+  overflow-x: auto;
+}
+
+.productTable {
+  border-collapse: collapse;
+  color: var(--default-text-color);
+  font-size: 0.74rem;
+  min-width: 680px;
+  width: 100%;
+}
+
+.productTable th {
+  color: var(--text-muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  padding: 9px 12px;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.productTable td {
+  border-top: 1px solid var(--default-border);
+  padding: 10px 12px;
+  vertical-align: top;
+}
+
+.productName {
+  font-weight: 600;
+  min-width: 180px;
+}
+
+.productFlags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.productFlags span {
+  font-size: 0.58rem;
+  padding: 2px 5px;
+}
+
+.moneyCell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.noProducts,
+.emptyComponents {
+  border-top: 1px solid var(--default-border);
+  color: var(--text-muted);
+  font-size: 0.73rem;
+  margin: 0;
+  padding: 11px 15px;
+}
+
+.emptyComponents {
+  border: 1px dashed var(--default-border);
+  border-radius: 8px;
+}
+
+.emptyState,
+.errorState {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  justify-content: center;
+  min-height: 220px;
+  padding: 32px;
+  text-align: center;
+}
+
+.emptyState i {
+  color: var(--primary-color);
+  font-size: 1.4rem;
+}
+
+.emptyState strong,
+.errorState strong {
+  color: var(--default-text-color);
+}
+
+.emptyState span,
+.errorState span {
+  font-size: 0.76rem;
+  max-width: 680px;
+  overflow-wrap: anywhere;
+}
+
+.errorState button {
+  background: rgba(var(--primary-rgb), 0.12);
+  border: 1px solid rgba(var(--primary-rgb), 0.25);
+  border-radius: 7px;
+  color: var(--primary-color);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-top: 5px;
+  padding: 7px 11px;
+}
+
+.skeletonList,
+.detailSkeleton {
+  display: flex;
+  flex-direction: column;
+}
+
+.skeletonList {
+  padding: 12px 20px;
+}
+
+.skeletonRow {
+  border-bottom: 1px solid var(--default-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 0;
+}
+
+.skeletonRow span,
+.detailSkeleton > span {
+  animation: pulse 1.3s ease-in-out infinite;
+  background: rgba(var(--primary-rgb), 0.1);
+  border-radius: 6px;
+  display: block;
+}
+
+.skeletonRow span:first-child {
+  height: 13px;
+  width: min(420px, 65%);
+}
+
+.skeletonRow span:last-child {
+  height: 9px;
+  width: min(260px, 42%);
+}
+
+.detailSkeleton {
+  background: var(--custom-white);
+  border: 1px solid var(--default-border);
+  border-radius: 14px;
+  gap: 14px;
+  padding: 24px;
+}
+
+.skeletonBack {
+  height: 12px;
+  width: 120px;
+}
+
+.skeletonTitle {
+  height: 24px;
+  margin-top: 10px;
+  width: min(480px, 60%);
+}
+
+.skeletonMeta {
+  height: 11px;
+  margin-bottom: 14px;
+  width: 210px;
+}
+
+.skeletonCard {
+  height: 74px;
+  width: 100%;
+}
+
+.srOnly {
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 720px) {
+  .shell {
+    padding-top: 16px;
+  }
+
+  .listHeader,
+  .detailHeader,
+  .componentHeader {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .search {
+    max-width: none;
+    min-width: 0;
+  }
+
+  .recipeRow {
+    align-items: flex-start;
+    padding: 14px;
+  }
+
+  .recipeRowEnd > span {
+    display: none;
+  }
+
+  .detailPanel {
+    padding: 16px;
+  }
+
+  .detailMeta {
+    justify-content: flex-start;
+  }
+
+  .componentMeasure {
+    align-items: flex-start;
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonRow span,
+  .detailSkeleton > span {
+    animation: none;
+  }
+}

@@ -40,6 +40,7 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
   "hourly-sales": { icon: "ri-time-line", tone: "orange" },
   "annual-sales": { icon: "ri-bar-chart-box-line", tone: "purple" },
   "export-data": { icon: "ri-export-line", tone: "green" },
+  "reciprofity-recipes": { icon: "ri-book-open-line", tone: "orange" },
   "rusty-plum-labor-report": { icon: "ri-pulse-line", tone: "pink" },
   "store-profiles": { icon: "ri-store-2-line", tone: "slate" },
   "franchisee-score-card": {
