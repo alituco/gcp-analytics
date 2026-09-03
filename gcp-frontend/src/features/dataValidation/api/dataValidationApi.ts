@@ -3,10 +3,39 @@ import { ApiError, withBase } from "@/src/lib/api/client";
 import type {
   DunnDataValidationResponse,
   DunnItemReconciliationResponse,
+  MetricCoverageResponse,
   OloPipelineValidationResponse,
   OloPosReconciliationResponse,
   RustyDataValidationResponse,
 } from "./types";
+
+export async function getMetricCoverage(input: {
+  brandKey: "rusty_taco" | "dunn_brothers";
+  asOf?: string;
+  windowDays: number;
+}): Promise<MetricCoverageResponse> {
+  const query = new URLSearchParams({
+    brandKey: input.brandKey,
+    windowDays: String(input.windowDays),
+  });
+  if (input.asOf) query.set("asOf", input.asOf);
+  const path = `/api/admin/data-validation/metric-coverage?${query.toString()}`;
+  const response = await fetch(withBase(path), {
+    credentials: "include",
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    const message = `GET ${path} failed (${response.status})`;
+    throw new ApiError(
+      body || response.statusText
+        ? `${message}: ${body || response.statusText}`
+        : message,
+      response.status,
+      body,
+    );
+  }
+  return (await response.json()) as MetricCoverageResponse;
+}
 
 export async function getDunnDataValidation(
   refresh = false,

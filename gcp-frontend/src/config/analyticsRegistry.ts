@@ -150,11 +150,15 @@ export const ANALYTICS_REGISTRY = [
   {
     id: "rusty-plum-labor-report",
     title: "Plum Labor Report",
-    description: "Daily labor by accessible Rusty stores",
+    description: "Daily labor and data quality by accessible stores",
     href: "/app/analytics/rusty-plum-labor-report",
+    hrefByBrand: {
+      rusty_taco: "/app/analytics/rusty-plum-labor-report",
+      dunn_brothers: "/app/analytics/dunn-plum-labor-report",
+    },
     status: "ready",
     category: "analytics",
-    brandAvailability: RUSTY_READY,
+    brandAvailability: BOTH_READY,
   },
   {
     id: "plum-ingestion-settings",

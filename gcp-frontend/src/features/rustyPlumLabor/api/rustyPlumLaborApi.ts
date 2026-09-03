@@ -1,15 +1,23 @@
 import { withBase } from "@/src/lib/api/client";
+import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 
 import type {
-  RustyPlumDailyLaborReportResponse,
-  RustyPlumLaborTrendResponse,
+  PlumDailyLaborReportResponse,
+  PlumLaborTrendBatchResponse,
+  PlumLaborTrendResponse,
 } from "./types";
 
-export async function runRustyPlumDailyLaborReport(
+const API_NAMESPACE: Record<AnalyticsBrand, string> = {
+  rusty_taco: "rusty",
+  dunn_brothers: "dunn",
+};
+
+export async function runPlumDailyLaborReport(
+  brandKey: AnalyticsBrand,
   busiDate: string,
   storeIds?: number[],
-): Promise<RustyPlumDailyLaborReportResponse> {
-  const path = "/api/rusty/plum/daily-labor-report";
+): Promise<PlumDailyLaborReportResponse> {
+  const path = `/api/${API_NAMESPACE[brandKey]}/plum/daily-labor-report`;
   const res = await fetch(withBase(path), {
     method: "POST",
     credentials: "include",
@@ -24,20 +32,21 @@ export async function runRustyPlumDailyLaborReport(
     throw new Error(`POST ${path} → ${res.status}: ${text || res.statusText}`);
   }
 
-  return (await res.json()) as RustyPlumDailyLaborReportResponse;
+  return (await res.json()) as PlumDailyLaborReportResponse;
 }
 
-export async function getRustyPlumLaborTrend(
+export async function getPlumLaborTrend(
+  brandKey: AnalyticsBrand,
   storeId: number,
   asOf: string,
   windowDays = 180,
-): Promise<RustyPlumLaborTrendResponse> {
+): Promise<PlumLaborTrendResponse> {
   const params = new URLSearchParams({
     storeId: String(storeId),
     asOf,
     windowDays: String(windowDays),
   });
-  const path = `/api/rusty/plum/labor-trend?${params.toString()}`;
+  const path = `/api/${API_NAMESPACE[brandKey]}/plum/labor-trend?${params.toString()}`;
   const res = await fetch(withBase(path), {
     method: "GET",
     credentials: "include",
@@ -48,5 +57,44 @@ export async function getRustyPlumLaborTrend(
     throw new Error(`GET ${path} → ${res.status}: ${text || res.statusText}`);
   }
 
-  return (await res.json()) as RustyPlumLaborTrendResponse;
+  return (await res.json()) as PlumLaborTrendResponse;
+}
+
+export async function getPlumLaborTrends(
+  brandKey: AnalyticsBrand,
+  storeIds: number[],
+  asOf: string,
+  windowDays = 180,
+): Promise<PlumLaborTrendBatchResponse> {
+  const path = `/api/${API_NAMESPACE[brandKey]}/plum/labor-trends`;
+  const res = await fetch(withBase(path), {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ asOf, windowDays, storeIds }),
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`POST ${path} → ${res.status}: ${text || res.statusText}`);
+  }
+
+  return (await res.json()) as PlumLaborTrendBatchResponse;
+}
+
+export function runRustyPlumDailyLaborReport(
+  busiDate: string,
+  storeIds?: number[],
+) {
+  return runPlumDailyLaborReport("rusty_taco", busiDate, storeIds);
+}
+
+export function getRustyPlumLaborTrend(
+  storeId: number,
+  asOf: string,
+  windowDays = 180,
+) {
+  return getPlumLaborTrend("rusty_taco", storeId, asOf, windowDays);
 }

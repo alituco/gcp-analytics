@@ -1,3 +1,9 @@
+import type {
+  MetricAvailability,
+  MetricReliability,
+  MetricReliabilityStatus,
+} from "../../dataQuality/types";
+
 export type ValidationMetric = {
   historicalStoreDays: number;
   historicalRows: number;
@@ -96,6 +102,60 @@ export type RustyDataValidationResponse = {
   };
   days: DataValidationDay[];
   months: DataValidationMonth[];
+};
+
+export type MetricCoverageSummary = {
+  totalStores: number;
+  expectedStores: number;
+  officialEligibleStores: number;
+  benchmarkEligibleStores: number;
+  rankEligibleStores: number;
+  byAvailability: Record<MetricAvailability, number>;
+  byQualityStatus: Record<MetricReliabilityStatus, number>;
+};
+
+export type StoreMetricCoverage = {
+  storeId: number;
+  storeIdNum: number | null;
+  storeKey: string;
+  storeName: string;
+  labor: MetricReliability;
+  invoicePurchases: MetricReliability;
+};
+
+export type MetricCoverageResponse = {
+  brandKey: "rusty_taco" | "dunn_brothers";
+  generatedAtUtc: string;
+  range: {
+    startDate: string;
+    endDate: string;
+    asOfDate: string;
+  };
+  policies: {
+    labor: MetricQualityPolicy;
+    invoicePurchases: MetricQualityPolicy;
+  };
+  summary: {
+    labor: MetricCoverageSummary;
+    invoicePurchases: MetricCoverageSummary;
+  };
+  stores: StoreMetricCoverage[];
+};
+
+export type MetricQualityPolicy = {
+  brandKey: string;
+  metricType: "labor" | "invoice_purchases";
+  policyVersion: string;
+  effectiveStartDate: string;
+  effectiveEndDate: string | null;
+  completeCoverageRatio: number;
+  partialCoverageRatio: number;
+  freshnessLagDays: number;
+  maxContiguousGapDays: number;
+  minimumPeerStores: number;
+  minimumQuartileStores: number;
+  invoiceActivityWindowDays: number | null;
+  finalizationLagDays: number;
 };
 
 export type DunnDataValidationStatus =

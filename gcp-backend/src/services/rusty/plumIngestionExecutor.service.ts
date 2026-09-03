@@ -28,6 +28,8 @@ import {
   upsertPlumDailyStoreLabor,
   upsertPlumDailyStoreSales,
 } from "../../repositories/plumIngestion.repo";
+import { upsertMetricIngestionObservation } from "../../repositories/metricQuality.repo";
+import type { MetricIngestionOutcome } from "../dataQuality/metricReliability.types";
 import {
   failRunningPosIngestionRunSteps,
   resolvePosStoreRoutesForDate,
@@ -375,6 +377,228 @@ type BuildRowsResult = {
 type BuildLaborRowsResult = {
   rows: StoreLaborUpsertRow[];
   failedStores: DbPlumIngestionRunFailedRow[];
+};
+
+type LaborObservationCandidate = {
+  storeKey: string;
+  storeId: number;
+  businessDate: string;
+  outcome: MetricIngestionOutcome;
+  recordsReceived: number;
+  recordsUpserted: number;
+  errorCode: string | null;
+  errorDetail: string | null;
+  noData: boolean | null;
+};
+
+type ObservationWriteFailure = {
+  storeKey: string;
+  businessDate: string;
+  detail: string;
+};
+
+function buildLaborObservationCandidates(input: {
+  expectedStores: Array<{ storeKey: string; storeId: number }>;
+  businessDate: string;
+  rows: StoreLaborUpsertRow[];
+  failedStores: DbPlumIngestionRunFailedRow[];
+  upsertedStoreIds: Set<number>;
+  sourceFailure?: string | null;
+}): LaborObservationCandidate[] {
+  const rowsByStoreKey = new Map(
+    input.rows.map((row) => [normalizeStoreKey(row.storeKey), row]),
+  );
+  const failureByStoreKey = new Map<string, string>();
+  for (const failure of input.failedStores) {
+    const storeKey = normalizeStoreKey(failure.storeKey);
+    if (storeKey && !failureByStoreKey.has(storeKey)) {
+      failureByStoreKey.set(storeKey, failure.reason);
+    }
+  }
+
+  return input.expectedStores.map((store) => {
+    const row = rowsByStoreKey.get(normalizeStoreKey(store.storeKey));
+    const sourceError =
+      input.sourceFailure ??
+      failureByStoreKey.get(normalizeStoreKey(store.storeKey)) ??
+      null;
+    const upserted = row ? input.upsertedStoreIds.has(row.storeId) : false;
+
+    if (row && upserted && !sourceError) {
+      return {
+        storeKey: store.storeKey,
+        storeId: store.storeId,
+        businessDate: input.businessDate,
+        outcome: row.noData ? "source_no_data" : "success_data",
+        recordsReceived: 1,
+        recordsUpserted: 1,
+        errorCode: null,
+        errorDetail: null,
+        noData: row.noData,
+      };
+    }
+
+    const errorDetail =
+      sourceError ?? (row ? "fact_upsert_missing" : "missing_store_row");
+    return {
+      storeKey: store.storeKey,
+      storeId: store.storeId,
+      businessDate: input.businessDate,
+      outcome: "failed",
+      recordsReceived: row ? 1 : 0,
+      recordsUpserted: upserted ? 1 : 0,
+      errorCode: errorDetail.slice(0, 120),
+      errorDetail,
+      noData: row?.noData ?? null,
+    };
+  });
+}
+
+async function resolveRustyLaborObservationStores(input: {
+  storeIdNums: number[];
+  rows?: StoreLaborUpsertRow[];
+  runId: number;
+  businessDate: string;
+}): Promise<{
+  stores: Array<{ storeKey: string; storeId: number }>;
+  failures: ObservationWriteFailure[];
+}> {
+  const rowsByStoreKey = new Map(
+    (input.rows ?? []).map((row) => [normalizeStoreKey(row.storeKey), row]),
+  );
+  const storeKeys = input.storeIdNums.map((value) => String(value));
+  let resolved = new Map<string, number>();
+  try {
+    resolved = await lookupStoreIdsByKey(BRAND_KEY, storeKeys);
+  } catch (error) {
+    console.error(
+      `[metric-observation] brand=${BRAND_KEY} run=${input.runId} date=${input.businessDate} failed to resolve store ids: ${formatPlumError(error)}`,
+    );
+  }
+
+  const stores: Array<{ storeKey: string; storeId: number }> = [];
+  const failures: ObservationWriteFailure[] = [];
+  for (const storeKey of storeKeys) {
+    const normalized = normalizeStoreKey(storeKey);
+    const storeId =
+      resolved.get(normalized) ?? rowsByStoreKey.get(normalized)?.storeId;
+    if (storeId) {
+      stores.push({ storeKey: normalized, storeId });
+      continue;
+    }
+    failures.push({
+      storeKey: normalized,
+      businessDate: input.businessDate,
+      detail: "database store id could not be resolved for labor observation",
+    });
+    console.error(
+      `[metric-observation] brand=${BRAND_KEY} run=${input.runId} store=${normalized} date=${input.businessDate} database store id could not be resolved`,
+    );
+  }
+  return { stores, failures };
+}
+
+async function persistRustyLaborObservations(input: {
+  runId: number;
+  sourceRunType: "rusty_plum_ingestion";
+  attemptedAt: Date;
+  completedAt: Date;
+  candidates: LaborObservationCandidate[];
+}): Promise<ObservationWriteFailure[]> {
+  const failures: ObservationWriteFailure[] = [];
+  const concurrency = 10;
+  for (let index = 0; index < input.candidates.length; index += concurrency) {
+    const batch = input.candidates.slice(index, index + concurrency);
+    await Promise.all(
+      batch.map(async (candidate) => {
+        try {
+          await upsertMetricIngestionObservation({
+            observationKey: [
+              "plum_labor",
+              BRAND_KEY,
+              input.sourceRunType,
+              input.runId,
+              candidate.storeId,
+              candidate.businessDate,
+            ].join(":"),
+            brandKey: BRAND_KEY,
+            storeId: candidate.storeId,
+            metricType: "labor",
+            sourceSystem: "plum_pos",
+            requestedStartDate: candidate.businessDate,
+            requestedEndDate: candidate.businessDate,
+            outcome: candidate.outcome,
+            recordsReceived: candidate.recordsReceived,
+            recordsUpserted: candidate.recordsUpserted,
+            httpStatus:
+              candidate.outcome === "success_data" ||
+              candidate.outcome === "source_no_data"
+                ? 200
+                : null,
+            sourceRunType: input.sourceRunType,
+            sourceRunId: input.runId,
+            errorCode: candidate.errorCode,
+            errorDetail: candidate.errorDetail,
+            attemptedAt: input.attemptedAt,
+            completedAt: input.completedAt,
+            metadata: {
+              storeKey: candidate.storeKey,
+              noData: candidate.noData,
+            },
+          });
+        } catch (error) {
+          const detail = formatPlumError(error);
+          failures.push({
+            storeKey: candidate.storeKey,
+            businessDate: candidate.businessDate,
+            detail,
+          });
+          console.error(
+            `[metric-observation] brand=${BRAND_KEY} run=${input.runId} store=${candidate.storeKey} date=${candidate.businessDate} write failed: ${detail}`,
+          );
+        }
+      }),
+    );
+  }
+  return failures;
+}
+
+async function recordRustyLaborObservations(input: {
+  runId: number;
+  sourceRunType: "rusty_plum_ingestion";
+  attemptedAt: Date;
+  storeIdNums: number[];
+  businessDate: string;
+  rows: StoreLaborUpsertRow[];
+  failedStores: DbPlumIngestionRunFailedRow[];
+  upsertedStoreIds: Set<number>;
+  sourceFailure?: string | null;
+}): Promise<ObservationWriteFailure[]> {
+  const resolvedStores = await resolveRustyLaborObservationStores({
+    storeIdNums: input.storeIdNums,
+    rows: input.rows,
+    runId: input.runId,
+    businessDate: input.businessDate,
+  });
+  const writeFailures = await persistRustyLaborObservations({
+    runId: input.runId,
+    sourceRunType: input.sourceRunType,
+    attemptedAt: input.attemptedAt,
+    completedAt: new Date(),
+    candidates: buildLaborObservationCandidates({
+      expectedStores: resolvedStores.stores,
+      businessDate: input.businessDate,
+      rows: input.rows,
+      failedStores: input.failedStores,
+      upsertedStoreIds: input.upsertedStoreIds,
+      sourceFailure: input.sourceFailure,
+    }),
+  });
+  return [...resolvedStores.failures, ...writeFailures];
+}
+
+export const rustyPlumIngestionObservationTestUtils = {
+  buildLaborObservationCandidates,
 };
 
 type NoSalesValidationRow = {
@@ -1300,55 +1524,136 @@ export async function executePlumIngestion(
         status: "running",
         metadata: { routedStoreCount: plumStoreIds.length },
       });
-      const laborPayload = await runRustyPlumDailyLaborReport(
-        busiDate,
-        plumStoreIds,
-      );
-      const laborRows = filterRowsResultToReportStores(
-        await buildLaborUpsertRowsFromPayload({
-          payload: laborPayload,
-          targetBusiDate: busiDate,
-          scrapedAt: now,
-          source: "plum_pos",
-        }),
-        plumStoreIds,
-      );
-      if (laborRows.rows.length === 0) {
-        throw new Error(`[${busiDate}] labor scrape returned 0 usable rows`);
-      }
+      const laborAttemptedAt = new Date();
+      let observedLaborRows: StoreLaborUpsertRow[] = [];
+      let observedLaborFailures: DbPlumIngestionRunFailedRow[] = [];
+      const laborUpsertedStoreIds = new Set<number>();
+      let laborObservationsPersisted = false;
+      try {
+        const laborPayload = await runRustyPlumDailyLaborReport(
+          busiDate,
+          plumStoreIds,
+        );
+        const laborRows = filterRowsResultToReportStores(
+          await buildLaborUpsertRowsFromPayload({
+            payload: laborPayload,
+            targetBusiDate: busiDate,
+            scrapedAt: now,
+            source: "plum_pos",
+          }),
+          plumStoreIds,
+        );
+        observedLaborRows = laborRows.rows;
+        observedLaborFailures = [
+          ...(laborPayload.failedStores ?? []),
+          ...laborRows.failedStores,
+        ];
+        if (laborRows.rows.length === 0) {
+          throw new Error(`[${busiDate}] labor scrape returned 0 usable rows`);
+        }
 
-      if (laborRows.failedStores.length > 0) {
+        if (laborRows.failedStores.length > 0) {
+          failedRowsForRun.push(
+            ...withDateOnFailedRows(laborRows.failedStores, busiDate, "labor_"),
+          );
+          counts.rowsFailed = failedRowsForRun.length;
+        }
+
+        for (let i = 0; i < laborRows.rows.length; i += BATCH_SIZE) {
+          const batch = laborRows.rows.slice(i, i + BATCH_SIZE);
+          const batchUpserted = await upsertPlumDailyStoreLabor(batch);
+          for (const saved of batchUpserted) {
+            laborUpsertedStoreIds.add(saved.store_id);
+          }
+        }
+
+        const observationWriteFailures = await recordRustyLaborObservations({
+          runId,
+          sourceRunType: "rusty_plum_ingestion",
+          attemptedAt: laborAttemptedAt,
+          storeIdNums: plumStoreIds,
+          businessDate: busiDate,
+          rows: observedLaborRows,
+          failedStores: observedLaborFailures,
+          upsertedStoreIds: laborUpsertedStoreIds,
+        });
+        laborObservationsPersisted = true;
         failedRowsForRun.push(
-          ...withDateOnFailedRows(laborRows.failedStores, busiDate, "labor_"),
+          ...observationWriteFailures.map((failure) => ({
+            storeKey: failure.storeKey,
+            reason: `${failure.businessDate}:labor_observation_write_failed`,
+          })),
         );
         counts.rowsFailed = failedRowsForRun.length;
-      }
 
-      let laborUpserted = 0;
-      for (let i = 0; i < laborRows.rows.length; i += BATCH_SIZE) {
-        const batch = laborRows.rows.slice(i, i + BATCH_SIZE);
-        const batchUpserted = await upsertPlumDailyStoreLabor(batch);
-        laborUpserted += batchUpserted.length;
+        await updatePlumIngestionRunProgress(runId, counts);
+        await markSourceStep({
+          runId,
+          businessDate: busiDate,
+          sourceSystem: "plum_pos",
+          metricType: "labor",
+          status: "succeeded",
+          rowsAttempted: laborRows.rows.length + laborRows.failedStores.length,
+          rowsUpserted: laborUpsertedStoreIds.size,
+          rowsFailed: laborRows.failedStores.length,
+          metadata: {
+            observationWriteFailures: observationWriteFailures.length,
+          },
+        });
+
+        console.log(
+          `[plum-ingestion] run=${runId} date=${busiDate} labor upserted=${laborUpsertedStoreIds.size} attempted=${laborRows.rows.length} failed=${laborRows.failedStores.length}`,
+        );
+      } catch (laborError) {
+        const laborDetail = formatPlumError(laborError);
+        const observationWriteFailures: ObservationWriteFailure[] = [];
+        if (!laborObservationsPersisted) {
+          observationWriteFailures.push(
+            ...(await recordRustyLaborObservations({
+              runId,
+              sourceRunType: "rusty_plum_ingestion",
+              attemptedAt: laborAttemptedAt,
+              storeIdNums: plumStoreIds,
+              businessDate: busiDate,
+              rows: observedLaborRows,
+              failedStores: observedLaborFailures,
+              upsertedStoreIds: laborUpsertedStoreIds,
+              sourceFailure: laborDetail,
+            })),
+          );
+        }
+        failedRowsForRun.push(
+          ...observationWriteFailures.map((failure) => ({
+            storeKey: failure.storeKey,
+            reason: `${failure.businessDate}:labor_observation_write_failed`,
+          })),
+        );
+        counts.rowsFailed = failedRowsForRun.length;
+        await markSourceStep({
+          runId,
+          businessDate: busiDate,
+          sourceSystem: "plum_pos",
+          metricType: "labor",
+          status: "failed",
+          rowsAttempted: plumStoreIds.length,
+          rowsUpserted: laborUpsertedStoreIds.size,
+          rowsFailed: plumStoreIds.length,
+          errorText: laborDetail,
+          metadata: {
+            observationWriteFailures: observationWriteFailures.length,
+          },
+        }).catch((stepError) => {
+          console.error(
+            `[plum-ingestion] run=${runId} date=${busiDate} failed to mark labor step failed:`,
+            stepError,
+          );
+        });
+        throw laborError;
       }
-      await updatePlumIngestionRunProgress(runId, counts);
-      await markSourceStep({
-        runId,
-        businessDate: busiDate,
-        sourceSystem: "plum_pos",
-        metricType: "labor",
-        status: "succeeded",
-        rowsAttempted: laborRows.rows.length + laborRows.failedStores.length,
-        rowsUpserted: laborUpserted,
-        rowsFailed: laborRows.failedStores.length,
-      });
 
       if (payloadSource === "altametrics") {
         sourceUsedForRun = "altametrics";
       }
-
-      console.log(
-        `[plum-ingestion] run=${runId} date=${busiDate} labor upserted=${laborUpserted} attempted=${laborRows.rows.length} failed=${laborRows.failedStores.length}`,
-      );
     }
 
     if (toastRoutesForRun.length > 0) {

@@ -3,6 +3,7 @@ import { Router } from "express";
 import {
   getDunnDataValidationReport,
   getDunnItemReconciliationReport,
+  getMetricCoverageReport,
   getOloPipelineValidationReport,
   getOloPosReconciliationReport,
   getRustyDataValidationReport,
@@ -21,6 +22,12 @@ dataValidationRoutes.get(
   "/admin/data-validation/dunn",
   requireAuth,
   getDunnDataValidationReport,
+);
+
+dataValidationRoutes.get(
+  "/admin/data-validation/metric-coverage",
+  requireAuth,
+  getMetricCoverageReport,
 );
 
 dataValidationRoutes.get(

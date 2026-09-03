@@ -2280,6 +2280,21 @@ export function assertRustySalesRowsHaveTraffic(
 }
 
 /**
+ * Sales row used as the denominator for the shared Plum labor report.
+ *
+ * Rusty keeps its existing direct-Plum denominator. Dunn uses its curated
+ * daily serving table, whose source labels also include check fallbacks and
+ * audited overrides.
+ */
+export type DbLaborReportDailySalesRow = Omit<DbPlumDailySalesRow, "source"> & {
+  source: string;
+};
+
+type DbPlumDailySalesRawRow = Omit<DbPlumDailySalesRow, "store_id"> & {
+  store_id: number | string;
+};
+
+/**
  * Row shape returned by getPlumDailyLaborForDates.
  */
 export type DbPlumDailyLaborRow = {
@@ -2296,6 +2311,32 @@ export type DbPlumDailyLaborRow = {
   source: "plum_pos" | "altametrics";
   scraped_at: Date;
 };
+
+type DbPlumDailyLaborRawRow = Omit<DbPlumDailyLaborRow, "store_id"> & {
+  store_id: number | string;
+};
+
+function normalizeInternalStoreId(value: number | string): number {
+  const storeId = Number(value);
+  if (!Number.isSafeInteger(storeId) || storeId <= 0) {
+    throw new Error(
+      `Invalid internal store id returned by PostgreSQL: ${value}`,
+    );
+  }
+  return storeId;
+}
+
+function normalizeDailySalesRow(
+  row: DbPlumDailySalesRawRow,
+): DbPlumDailySalesRow {
+  return { ...row, store_id: normalizeInternalStoreId(row.store_id) };
+}
+
+function normalizeDailyLaborRow(
+  row: DbPlumDailyLaborRawRow,
+): DbPlumDailyLaborRow {
+  return { ...row, store_id: normalizeInternalStoreId(row.store_id) };
+}
 
 export type DbPlumInvoiceLookupRow = {
   business_date: string;
@@ -2364,8 +2405,65 @@ export async function getPlumDailySalesForDates(
     ORDER BY p.business_date, s.store_key
   `;
 
-  const { rows } = await pool.query<DbPlumDailySalesRow>(sql, params);
-  return rows;
+  const { rows } = await pool.query<DbPlumDailySalesRawRow>(sql, params);
+  return rows.map(normalizeDailySalesRow);
+}
+
+/**
+ * Fetch the brand-authoritative sales denominator for the Plum labor report.
+ * Rusty intentionally retains the existing direct Plum source. Dunn must use
+ * dunn_daily_store_sales so report corrections and check fallbacks are applied
+ * consistently across Dunn reports.
+ */
+export async function getLaborReportDailySalesForDates(
+  brandKey: "rusty_taco" | "dunn_brothers",
+  startDate: string,
+  endDate: string,
+  storeIdNums?: number[],
+): Promise<DbLaborReportDailySalesRow[]> {
+  if (brandKey === "rusty_taco") {
+    return getPlumDailySalesForDates(brandKey, startDate, endDate, storeIdNums);
+  }
+
+  const params: unknown[] = [startDate, endDate];
+  let storeFilter = "";
+  if (storeIdNums && storeIdNums.length > 0) {
+    params.push(storeIdNums.map(String));
+    storeFilter = `
+      AND (
+        s.store_key = ANY($3)
+        OR COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') = ANY($3)
+      )
+    `;
+  }
+
+  const { rows } = await pool.query<DbPlumDailySalesRawRow>(
+    `
+      SELECT
+        sales.store_id,
+        s.store_key,
+        sales.business_date::text AS business_date,
+        sales.net_sales::text AS net_sales,
+        sales.gross_sales::text AS gross_sales,
+        sales.tax::text AS tax,
+        sales.trans_count,
+        false AS no_data,
+        sales.net_sales_source AS source,
+        sales.source_refreshed_at AS scraped_at
+      FROM public.dunn_daily_store_sales sales
+      JOIN public.stores s
+        ON s.id = sales.store_id
+       AND s.brand_key = sales.brand_key
+      WHERE sales.brand_key = 'dunn_brothers'
+        AND sales.business_date >= $1::date
+        AND sales.business_date <= $2::date
+        ${storeFilter}
+      ORDER BY sales.business_date, s.store_key
+    `,
+    params,
+  );
+
+  return rows.map(normalizeDailySalesRow);
 }
 
 /**
@@ -2413,8 +2511,8 @@ export async function getPosCanonicalDailySalesForDates(
     ORDER BY p.business_date, s.store_key
   `;
 
-  const { rows } = await pool.query<DbPlumDailySalesRow>(sql, params);
-  return rows;
+  const { rows } = await pool.query<DbPlumDailySalesRawRow>(sql, params);
+  return rows.map(normalizeDailySalesRow);
 }
 
 /**
@@ -2565,8 +2663,8 @@ export async function getPlumDailyLaborForDates(
     ORDER BY p.business_date, s.store_key
   `;
 
-  const { rows } = await pool.query<DbPlumDailyLaborRow>(sql, params);
-  return rows;
+  const { rows } = await pool.query<DbPlumDailyLaborRawRow>(sql, params);
+  return rows.map(normalizeDailyLaborRow);
 }
 
 export async function getPlumInvoiceItemsForDates(input: {

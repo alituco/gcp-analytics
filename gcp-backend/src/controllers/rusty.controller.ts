@@ -57,11 +57,7 @@ import {
   buildRustyPlumHybridDailyFlashData,
   buildRustyPlumHybridDailyTrafficFlashData,
 } from "../services/reports/rustyPlumDailyFlashHybrid.service";
-import {
-  getPlumDailyLaborForDates,
-  getPlumDailySalesForDates,
-  getRustyAuthoritativeDailySalesTrafficForDates,
-} from "../repositories/plumIngestion.repo";
+import { getRustyAuthoritativeDailySalesTrafficForDates } from "../repositories/plumIngestion.repo";
 import {
   listPosIngestionRunSteps,
   listPosStoreSourceRouting,
@@ -105,6 +101,11 @@ import {
   resolveScopedStoreIdNums,
   type RequestAuthContext,
 } from "../services/auth/authorization.service";
+import {
+  buildPlumDailyLaborReport,
+  buildPlumLaborTrend,
+  buildPlumLaborTrendBatch,
+} from "../services/plum/plumLaborReport.service";
 
 const RUSTY_BRAND_KEY = "rusty_taco";
 const RUSTY_EXPORT_MIN_DATE = "2025-01-01";
@@ -119,7 +120,6 @@ const SCORECARD_AS_OF_UNLOCK_HOUR = (() => {
   if (parsed < 0 || parsed > 23) return 9;
   return parsed;
 })();
-const DOW_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -432,23 +432,6 @@ function normalizeStoreIdNum(storeKey: string): number | null {
   const parsed = Number.parseInt(normalized, 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
   return parsed;
-}
-
-function parseFiniteNumber(value: unknown): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value === "string") {
-    const parsed = Number(value.replace(/,/g, "").trim());
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-}
-
-function dayOfWeekFromYmd(ymd: string): number {
-  const d = new Date(`${ymd}T00:00:00Z`);
-  if (Number.isNaN(d.getTime())) return 0;
-  return d.getUTCDay();
 }
 
 function parseStoreCompUpdates(
@@ -1926,58 +1909,12 @@ export async function runPlumDailyLaborReport(req: Request, res: Response) {
   if (!scoped) return;
 
   try {
-    const [rows, salesRows] = await Promise.all([
-      getPlumDailyLaborForDates(
-        RUSTY_BRAND_KEY,
-        busiDateIso,
-        busiDateIso,
-        scoped.storeIds,
-      ),
-      getPlumDailySalesForDates(
-        RUSTY_BRAND_KEY,
-        busiDateIso,
-        busiDateIso,
-        scoped.storeIds,
-      ),
-    ]);
-
-    const salesByStoreId = new Map(salesRows.map((r) => [r.store_id, r]));
-    const filteredRows = rows.filter((row) => {
-      const sales = salesByStoreId.get(row.store_id);
-      if (!sales) return false; // sales missing
-      if (sales.no_data) return false; // sales marked no_data
-      const netSales = parseFiniteNumber(sales.net_sales);
-      if (netSales === null) return false;
-      if (netSales <= 0) return false; // sales is zero/negative
-      return true;
+    const report = await buildPlumDailyLaborReport({
+      brandKey: RUSTY_BRAND_KEY,
+      businessDate: busiDateIso,
+      storeIds: scoped.storeIds,
     });
-
-    const stores = filteredRows.map((r) => ({
-      ssPK: r.store_id,
-      store_id: r.store_key,
-      store_name: r.store_name,
-      org: "",
-      busiDate: r.business_date,
-      status_code: r.no_data ? "no_data" : "200",
-      host_used: "neondb",
-      action_used: "",
-      url_used: "",
-      labor_hours: r.labor_hours,
-      labor_cost: r.labor_cost,
-      labor_pct_net_sales: r.labor_pct_net_sales,
-      guest_per_labor_hour: r.guest_per_labor_hour,
-      orders_per_labor_hour: r.orders_per_labor_hour,
-      labor_source_field: "plum_daily_store_labor",
-      no_data: r.no_data,
-      source: r.source,
-    }));
-
-    return res.status(200).json({
-      busiDate: busiDateIso,
-      stores,
-      generatedAt: new Date().toISOString(),
-      reportType: "plum_daily_store_labor",
-    });
+    return res.status(200).json(report);
   } catch (err) {
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(500).json({ error: "internal_error", detail });
@@ -2033,111 +1970,86 @@ export async function getPlumLaborTrend(req: Request, res: Response) {
   const scoped = await resolveRustyScopedStoreIds(req, res, [storeId]);
   if (!scoped) return;
 
-  const startDate = shiftYmdDays(asOf, -(windowDays - 1));
+  try {
+    const report = await buildPlumLaborTrend({
+      brandKey: RUSTY_BRAND_KEY,
+      storeId,
+      asOf,
+      windowDays,
+    });
+    return res.status(200).json(report);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "unknown error";
+    return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+/**
+ * POST /rusty/plum/labor-trends
+ *
+ * Batch form of the labor trend endpoint. It preserves the single-store
+ * contract while avoiding one HTTP request and two database queries per store.
+ */
+export async function getPlumLaborTrends(req: Request, res: Response) {
+  const body = (req.body || {}) as {
+    asOf?: unknown;
+    windowDays?: unknown;
+    storeIds?: unknown;
+  };
+  const asOf = typeof body.asOf === "string" ? body.asOf.trim() : "";
+  if (!asOf || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "asOf is required (YYYY-MM-DD)",
+    });
+  }
+
+  const storeIds = parseStoreIdsFromBody(body.storeIds);
+  if (storeIds === null) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds must be an array of positive integers",
+    });
+  }
+  if (body.storeIds !== undefined && storeIds && storeIds.length === 0) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "storeIds resolved to empty selection",
+    });
+  }
+
+  const parsedWindowDays =
+    body.windowDays === undefined
+      ? 180
+      : Number.parseInt(String(body.windowDays).trim(), 10);
+  const windowDays =
+    Number.isFinite(parsedWindowDays) &&
+    parsedWindowDays >= 7 &&
+    parsedWindowDays <= 730
+      ? parsedWindowDays
+      : null;
+  if (!windowDays) {
+    return res.status(400).json({
+      error: "bad_request",
+      detail: "windowDays must be an integer between 7 and 730",
+    });
+  }
+
+  const scoped = await resolveRustyScopedStoreIds(
+    req,
+    res,
+    storeIds ?? undefined,
+  );
+  if (!scoped) return;
 
   try {
-    const [laborRows, salesRows] = await Promise.all([
-      getPlumDailyLaborForDates(
-        RUSTY_BRAND_KEY,
-        startDate,
-        asOf,
-        scoped.storeIds,
-      ),
-      getPlumDailySalesForDates(
-        RUSTY_BRAND_KEY,
-        startDate,
-        asOf,
-        scoped.storeIds,
-      ),
-    ]);
-
-    const salesByDate = new Map(salesRows.map((r) => [r.business_date, r]));
-
-    const daily = laborRows
-      .map((row) => {
-        const sales = salesByDate.get(row.business_date);
-        if (!sales) return null;
-        if (sales.no_data) return null;
-        const netSales = parseFiniteNumber(sales.net_sales);
-        if (netSales === null || netSales <= 0) return null;
-        if (row.no_data) return null;
-
-        const laborPct = parseFiniteNumber(row.labor_pct_net_sales);
-        const ordersPerLaborHour = parseFiniteNumber(row.orders_per_labor_hour);
-        if (laborPct === null && ordersPerLaborHour === null) return null;
-
-        const dayOfWeek = dayOfWeekFromYmd(row.business_date);
-        return {
-          business_date: row.business_date,
-          day_of_week: dayOfWeek,
-          day_label: DOW_LABELS[dayOfWeek] ?? "Sun",
-          labor_pct_net_sales: laborPct,
-          orders_per_labor_hour: ordersPerLaborHour,
-        };
-      })
-      .filter((row): row is NonNullable<typeof row> => row !== null);
-
-    type DowAgg = {
-      sampleCount: number;
-      laborSum: number;
-      laborCount: number;
-      orderSum: number;
-      orderCount: number;
-    };
-
-    const aggByDow = new Map<number, DowAgg>();
-    for (let dow = 0; dow <= 6; dow += 1) {
-      aggByDow.set(dow, {
-        sampleCount: 0,
-        laborSum: 0,
-        laborCount: 0,
-        orderSum: 0,
-        orderCount: 0,
-      });
-    }
-
-    for (const point of daily) {
-      const agg = aggByDow.get(point.day_of_week);
-      if (!agg) continue;
-      agg.sampleCount += 1;
-      if (point.labor_pct_net_sales !== null) {
-        agg.laborSum += point.labor_pct_net_sales;
-        agg.laborCount += 1;
-      }
-      if (point.orders_per_labor_hour !== null) {
-        agg.orderSum += point.orders_per_labor_hour;
-        agg.orderCount += 1;
-      }
-    }
-
-    const byDayOfWeek = Array.from({ length: 7 }, (_, dow) => {
-      const agg = aggByDow.get(dow)!;
-      return {
-        day_of_week: dow,
-        day_label: DOW_LABELS[dow] ?? "Sun",
-        sample_count: agg.sampleCount,
-        avg_labor_pct_net_sales:
-          agg.laborCount > 0 ? agg.laborSum / agg.laborCount : null,
-        avg_orders_per_labor_hour:
-          agg.orderCount > 0 ? agg.orderSum / agg.orderCount : null,
-      };
-    });
-
-    const weekly = daily.slice(-7);
-    const firstRow = laborRows[0];
-
-    return res.status(200).json({
-      storeId,
-      storeKey: firstRow?.store_key ?? String(storeId),
-      storeName: firstRow?.store_name ?? `Store ${storeId}`,
+    const report = await buildPlumLaborTrendBatch({
+      brandKey: RUSTY_BRAND_KEY,
+      storeIds: scoped.storeIds,
       asOf,
-      startDate,
       windowDays,
-      daily,
-      weekly,
-      byDayOfWeek,
-      generatedAt: new Date().toISOString(),
     });
+    return res.status(200).json(report);
   } catch (err) {
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(500).json({ error: "internal_error", detail });

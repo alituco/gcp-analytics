@@ -20,7 +20,10 @@ const PEER_TYPE_OPTIONS: Array<{
   { value: "similar_sqft", label: "Similar Square Feet" },
   { value: "net_sales_quartile", label: "Net Sales Quartile" },
   { value: "labor_hours_quartile", label: "Labor Hours Quartile" },
-  { value: "cogs_quartile", label: "COGS (Food + Bev) Peers" },
+  {
+    value: "cogs_quartile",
+    label: "Food & Beverage Purchases Peers",
+  },
 ];
 
 // All peer types we prefetch in parallel so cohort-tab switching is instant.

@@ -209,6 +209,28 @@ function reportGroupLabel(reportGroup: string | null): string {
   return "Unassigned";
 }
 
+function shouldIncludeWeeklyStore(
+  row: Pick<
+    WeeklyStoreAggRow,
+    | "reportGroup"
+    | "curNetSalesCents"
+    | "lyNetSalesCents"
+    | "curCheckCount"
+    | "lyCheckCount"
+  >,
+): boolean {
+  const hasAssignedReportGroup =
+    row.reportGroup === "corporate" ||
+    row.reportGroup === "zone_1" ||
+    row.reportGroup === "zone_2";
+  const hasCurrentOrPriorYearActivity =
+    row.curNetSalesCents !== 0 ||
+    row.lyNetSalesCents !== 0 ||
+    row.curCheckCount !== 0 ||
+    row.lyCheckCount !== 0;
+  return hasAssignedReportGroup && hasCurrentOrPriorYearActivity;
+}
+
 async function resolveLatestBusinessDate(storeIds?: number[]): Promise<string> {
   const { rows } = await pool.query(
     `
@@ -532,13 +554,7 @@ export async function getDunnWeeklyStores(input: {
     ...window,
     storeIds: input.storeIds,
   });
-  const activeRows = rows.filter(
-    (row) =>
-      row.curNetSalesCents !== 0 ||
-      row.lyNetSalesCents !== 0 ||
-      row.curCheckCount !== 0 ||
-      row.lyCheckCount !== 0,
-  );
+  const activeRows = rows.filter(shouldIncludeWeeklyStore);
   const quartiles = buildLastYearSalesQuartileMap(activeRows);
   return {
     brand: BRAND_KEY,
@@ -664,6 +680,7 @@ export async function getDunnWeeklyChannelMix(input: {
 
 export const dunnWeeklySalesTestUtils = {
   mapWeeklyChannelRows,
+  shouldIncludeWeeklyStore,
   weeklyChannelMixSql,
 };
 

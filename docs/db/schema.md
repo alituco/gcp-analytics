@@ -1,6 +1,27 @@
 > Raw schema capture. This may lag behind Neon. For source-sensitive work,
 > query Neon directly or use `docs/DATA_SOURCES.md` as the curated guide.
 
+## Metric reliability additions
+
+Migrations `0031` and `0032` make the invoice history schema reproducible and
+add the shared labor/invoice reliability contract:
+
+- `public.store_metric_source_periods`: effective-dated expected source and
+  availability per store and metric.
+- `public.metric_quality_policies`: versioned completeness, freshness, peer,
+  and 14-day invoice-activity rules.
+- `public.metric_ingestion_store_observations`: normalized per-store extraction
+  outcomes.
+- `public.metric_quality_attestations`: bounded, audited verified-zero
+  decisions.
+- Invoice headers and items include `source_active`,
+  `last_seen_invoice_run_id`, and `source_removed_at` for recoverable
+  authoritative range synchronization.
+
+See [the metric reliability ADR](../adr/metric-reliability-and-missing-data.md)
+for calculation and missing-data semantics. The remainder of this file is an
+older raw `\d` capture and should not override the numbered migrations.
+
 neondb=> \d 
                           List of relations
  Schema |               Name                |   Type   |    Owner     
