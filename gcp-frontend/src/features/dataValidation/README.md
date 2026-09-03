@@ -1,15 +1,150 @@
 # Data Validation
 
-## Rusty Taco
+Each brand page has three views, in order: **Checks**, **Items**, and
+**Operational**. The page has two independent responsibilities:
 
-- Route: `/admin/data-validation`
-- Frontend: `src/features/dataValidation/`
-- API: `GET /api/admin/data-validation/rusty`
+1. Reconcile sales/check/item pipelines against their control source.
+2. Explain whether labor and invoice-purchase values are complete enough to be
+   displayed, benchmarked, or ranked elsewhere in the application.
+
+The Operational view lazy-loads labor and invoice coverage the first time it is
+opened, keeps that result while the user switches views, and owns its refresh
+and error state. Failure of metric-coverage evaluation does not hide the sales
+validation in Checks or Items.
+
+The canonical cross-page policy is recorded in
+[ADR: Metric reliability and missing-data policy](../../../../docs/adr/metric-reliability-and-missing-data.md).
+The page-specific assumptions are restated below intentionally so maintainers do
+not need to infer product behavior from the ADR.
+
+## Routes and APIs
+
+| Brand/section              | Route                         | API                                                                          |
+| -------------------------- | ----------------------------- | ---------------------------------------------------------------------------- |
+| Rusty Taco                 | `/admin/data-validation`      | `GET /api/admin/data-validation/rusty`                                       |
+| Dunn Brothers              | `/admin/data-validation/dunn` | `GET /api/admin/data-validation/dunn`                                        |
+| Dunn item reconciliation   | Dunn page, Items tab          | `GET /api/admin/data-validation/dunn/items`                                  |
+| Labor and invoice coverage | Both pages, Operational tab   | `GET /api/admin/data-validation/metric-coverage?brandKey=&asOf=&windowDays=` |
+| Olo pipeline               | `/admin/data-validation/olo`  | `GET /api/admin/data-validation/olo`                                         |
+
 - Capability: `data_validation.admin`
-- Backend: `dataValidation.controller.ts` and
-  `rustyDataValidation.service.ts`
+- Frontend: `src/features/dataValidation/`
+- Coverage UI window: trailing 28 calendar days through the latest completed
+  Los Angeles business date; the API response range is authoritative
+- API defaults: `asOf` is the latest completed Los Angeles business date and
+  `windowDays` is 28; callers may request 1 through 366 days and cannot request
+  a future/incomplete business date
 
-## Sources
+## Metric-reliability contract
+
+Raw facts do not define completeness by themselves. Effective-dated
+store/metric configuration says whether labor or invoice purchases are
+`expected`, `unverified`, `not_connected`, `not_supported`, or
+`not_applicable`. The reliability service combines that expectation with source
+evidence.
+
+The UI keeps these outcomes distinct:
+
+- `complete`
+- `partial`
+- `insufficient`
+- `missing`
+- `stale`
+- `suspect_zero`
+- `unverified`
+- `not_connected`
+- `not_supported`
+- `not_applicable`
+
+Every metric carries separate `displayEligible`, `officialEligible`,
+`benchmarkEligible`, and `rankEligible` decisions. A diagnostic value can be
+visible while still being excluded from peer comparisons. Missing, source
+no-data, and unsupported values are never rendered or aggregated as numeric
+zero.
+
+The coverage table starts from every active brand store, rather than only stores
+that already have source-period configuration. A missing effective-dated source
+record appears explicitly as `unverified`; it cannot silently disappear from
+the fleet count. The table shows expected source, valid `n/N`, freshness,
+reason, invoice activity evidence, and whether the metric can be used in
+scorecard peer benchmarks. Complete stores appear first and unavailable stores
+appear last. Unsupported integrations are not counted as missing stores.
+
+## Labor assumptions
+
+- The interim expected-day proxy is a day with canonical POS activity or
+  positive labor. An authoritative operating calendar should replace this
+  proxy when available.
+- `no_data=true` is not a valid labor day and is not zero labor.
+- Both labor hours and labor cost must be positive on an operating day unless a
+  bounded, audited verified-zero attestation exists.
+- All-zero or internally inconsistent labor on an operating day is
+  `suspect_zero`, not favorable performance.
+- Complete coverage begins at 95%. Coverage from 80% through 94.99% is partial;
+  lower coverage is insufficient.
+- More than two consecutive invalid expected days or a freshness lag greater
+  than two days prevents complete status.
+- Labor percentage must use labor cost and sales from the same valid dates.
+  Partial labor cost must never be divided by full-period sales.
+- Partial values may be useful for diagnosis but cannot enter benchmarks or
+  ranks.
+- At least five eligible peers are required for a labor comparison and at least
+  eight eligible stores are required for a quartile cohort.
+
+## Invoice-purchase assumptions
+
+Invoice extraction health and business completeness are separate:
+
+- A successful request proves that the source responded. It does not by itself
+  prove invoice-purchase completeness.
+- A qualifying invoice is one distinct invoice header that has
+  `no_data=false` and is active once invoice versioning is enabled.
+- Item category does not affect whether an invoice satisfies the activity rule.
+  Food/beverage filtering applies only when calculating the purchase amount.
+- Every rolling inclusive 14-calendar-day window ending inside the report
+  period must contain at least one qualifying invoice.
+- Evaluation includes up to 13 calendar days before the report start. A short
+  period such as WTD can therefore qualify because of an invoice from the prior
+  week.
+- A successful empty extraction does not satisfy the activity rule. It remains
+  operational evidence that is distinct from invoice activity.
+- Invoice-purchase finality lags the period end by five calendar days. A store
+  can show complete business activity while still being provisional and
+  ineligible for scorecard/benchmark use.
+- A latest failed extraction does not rewrite business activity as missing, but
+  it blocks official, benchmark, and rank eligibility until a later successful
+  attempt.
+- Failed or malformed source requests cannot remove previously valid invoices.
+- Scheduled and manual refreshes re-read the trailing 14 calendar days so late
+  postings and corrections can be captured.
+- A store can satisfy the invoice-activity rule while having no food/beverage
+  lines. Activity completeness and the purchase amount are evaluated
+  independently.
+- Missing, unverified, and incomplete stores are excluded from purchase
+  benchmarks and are never placed into a zero-purchase quartile.
+- At least five eligible peers are required for comparison and at least eight
+  eligible stores are required for quartiles.
+
+The invoice-based financial metric is **Food & beverage invoice purchases** or
+**Purchases % of sales**. It is not true accounting COGS because beginning
+inventory, ending inventory, and transfers are not available.
+
+## Initial source decisions
+
+- Rusty Dulles `3959`: Plum labor is expected through 2026-08-10 and labor is
+  not connected beginning 2026-08-11 unless another labor integration is
+  configured. Toast sales remain valid independently.
+- Rusty Ammon `3958` and Rexburg `3971`: all-zero labor is suspect and is not
+  benchmark eligible without a verified-zero attestation.
+- Rusty `3825`, `3852`, `3856`, and `3971`: invoice enrollment begins
+  unverified because qualifying activity has not been confirmed.
+- Dunn labor expectations are seeded from its enabled Plum ingestion roster.
+- Dunn invoice purchases are not supported. They must not appear as a fleet of
+  missing stores.
+
+## Rusty sales validation
+
+### Sources
 
 - Historical checks/items aggregate:
   `gcp_silver.rusty_validation_store_day_v1`
@@ -17,82 +152,40 @@
   `public.plum_daily_store_sales`, limited to `plum_pos` and `altametrics`
 - Store mapping: Neon `public.stores`
 
-The Athena aggregate is derived from
-`rusty_checks_materialized_v1` and `rusty_items_materialized_v1`. The Neon
-reference is the separate POS scraper pipeline, not an Athena serving table.
-Toast-only store-days remain part of operational and fleet reporting, but are
-excluded from this validation comparison because the materialized historical
-facts do not provide an independent check/item source for them. The API's
-`comparisonScope` reports the included sources and the excluded Toast sales,
-transactions, store-days, and date range shown in the UI disclosure.
+The Athena aggregate is derived from `rusty_checks_materialized_v1` and
+`rusty_items_materialized_v1`. Toast-only store-days remain in operational and
+fleet reporting but are outside this independent validation comparison.
 
-## Metrics
+### Metrics
 
-- Check coverage requires a positive materialized check count for a Neon
+- Check coverage requires a positive materialized check count for a comparable
   store-day.
-- Item coverage requires at least one represented check in the materialized
-  item facts.
-- Reconciled item sales use check net sales only for checks represented in the
-  item fact.
+- Item coverage requires at least one represented check in materialized item
+  facts.
+- Reconciled item sales use check net sales only for represented checks.
 - Gift cards (`pos_id` 2569 and 2571) and dispatch tips (`pos_id` 2247 and 9999993) are excluded from adjusted comparisons.
-- Exact and within-1% store-day rates are calculated against the Neon reference.
-- The report runs through yesterday in `America/Los_Angeles` and caches results
-  for six hours by default.
+- Exact and within-1% rates are calculated against the comparable Neon
+  reference.
+- The report runs through yesterday in `America/Los_Angeles` and is cached for
+  six hours by default.
 
-See [Rusty Taco Data Pipelines](../../../../docs/data-pipelines/rusty-taco.md)
-for the full flow and
-[Rusty Taco Athena Table Catalog](../../../../docs/athena/rusty-taco-table-catalog.md)
-for schemas and dependencies.
+## Dunn sales validation
 
-## Dunn Brothers
+The Dunn report reads `gcp_silver.dunn_check_validation_store_day_v1`. Source
+authority is effective-dated:
 
-- Detail route: `/admin/data-validation/dunn`
-- API: `GET /api/admin/data-validation/dunn`
-- Capability: `data_validation.admin`
-- Brand access: `dunn_brothers`
-- Backend: `dunnDataValidation.service.ts` and
-  `dunnDataValidation.query.ts`
+- QU before each store's Plum start date.
+- Historical Plum TLOG from handoff through 2026-01-18.
+- AnyConnector webhook checks beginning 2026-01-19.
 
-The Dunn report reads the physical Athena table
-`gcp_silver.dunn_check_validation_store_day_v1`. Each row contains the direct
-Plum control total and the canonical check total selected by the audited
-per-store source handoff:
+Missing required sources stay missing; the report does not silently use a
+lower-priority fallback. Gift-card issuance and reload activity are excluded
+from canonical report sales. T-1 in `America/Los_Angeles` is the target, and a
+Silver lag is disclosed as stale rather than treated as valid zero activity.
 
-- QU is authoritative before each store's Plum start date.
-- Historical Plum TLOG is authoritative from the store's handoff through
-  January 18, 2026.
-- AnyConnector webhook checks are authoritative from January 19, 2026 onward.
+## Olo pipeline validation
 
-Canonical report sales retain raw check sales for lineage and exclude gift-card
-issuance and reload activity. Transactions use report-eligible canonical
-checks. Missing required sources remain missing; the page does not fall back to
-a lower-priority source or query a serving table that may already contain a
-fallback.
-
-The latest five materialized business dates are shown first with expandable
-store detail. The monthly view begins in January 2025 and is hidden under
-Overview. T-1 in `America/Los_Angeles` is the target and remains pending. If
-Silver is behind T-1, the page stops at the latest materialized date and shows a
-staleness warning. API responses are cached by the backend for six hours by
-default.
-
-## Olo Pipeline Validation
-
-- Detail route: `/admin/data-validation/olo`
-- API: `GET /api/admin/data-validation/olo`
-- Capability: `data_validation.admin`
-- Backend: `oloPipelineValidation.service.ts`
-
-The main validation page shows a compact Olo status entry. The detail page
-compares a bounded 35-day window from
-`gcp_raw.olo_rusty_taco_orders_raw` with the canonical Olo Bronze order, item,
-modifier, payment, and store/vendor-map tables. Each Bronze order is compared
-with the exact Raw object recorded in its `source_file_path`; repeated webhook
-events are displayed as superseded events rather than treated as duplicates in
-Bronze.
-
-Unmatched Raw orders from the current or immediately preceding landing date
-are `pending`, allowing for the daily Bronze schedule. Older differences are
-`review`. This is pipeline completeness validation, not an independent
-sales-accuracy comparison. Future Olo-to-ezCater reconciliation belongs in a
-separate source-reconciliation section on the detail page.
+The Olo page compares a bounded 35-day Raw window with canonical Bronze orders,
+items, modifiers, payments, and mappings. Recent unmatched events can be
+pending; older differences require review. This is pipeline completeness, not
+an independent sales-accuracy comparison.

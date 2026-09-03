@@ -11,6 +11,8 @@ import {
   upsertPlumDailyStoreLabor,
   upsertPlumHourlyStoreLabor,
 } from "../../repositories/plumIngestion.repo";
+import { upsertMetricIngestionObservation } from "../../repositories/metricQuality.repo";
+import type { MetricIngestionOutcome } from "../dataQuality/metricReliability.types";
 import {
   formatPlumError,
   runDunnPlumDailyLaborReport,
@@ -86,6 +88,24 @@ type DunnHourlyLaborRow = {
   noData: boolean;
   source: "plum_pos";
   rawPayload: string | null;
+};
+
+type DunnLaborObservationCandidate = {
+  storeKey: string;
+  storeId: number;
+  businessDate: string;
+  outcome: MetricIngestionOutcome;
+  recordsReceived: number;
+  recordsUpserted: number;
+  errorCode: string | null;
+  errorDetail: string | null;
+  noData: boolean | null;
+};
+
+type DunnObservationWriteFailure = {
+  storeKey: string;
+  businessDate: string;
+  detail: string;
 };
 
 function shiftYmd(ymd: string, deltaDays: number): string {
@@ -271,8 +291,145 @@ function buildLaborRows(input: {
   return { dailyRows, hourlyRows, failures };
 }
 
+function buildDunnLaborObservationCandidates(input: {
+  expectedStores: ExpectedDunnStore[];
+  businessDates: string[];
+  rows: DunnDailyLaborRow[];
+  failures: DbPlumIngestionRunFailedRow[];
+  upsertedKeys: Set<string>;
+  sourceFailure?: string | null;
+}): DunnLaborObservationCandidate[] {
+  const rowByStoreDate = new Map<string, DunnDailyLaborRow>();
+  const storeKeyByDbId = new Map(
+    input.expectedStores.map((store) => [
+      store.store_id,
+      normalizeStoreKey(store.store_key),
+    ]),
+  );
+  for (const row of input.rows) {
+    const storeKey = storeKeyByDbId.get(row.storeId);
+    if (!storeKey) continue;
+    rowByStoreDate.set(`${storeKey}|${row.businessDate}`, row);
+  }
+
+  const candidates: DunnLaborObservationCandidate[] = [];
+  for (const store of input.expectedStores) {
+    const storeKey = normalizeStoreKey(store.store_key);
+    for (const businessDate of input.businessDates) {
+      const row = rowByStoreDate.get(`${storeKey}|${businessDate}`);
+      const upserted = input.upsertedKeys.has(
+        `${store.store_id}|${businessDate}`,
+      );
+      const dailyFailure = input.failures.find(
+        (failure) =>
+          normalizeStoreKey(failure.storeKey) === storeKey &&
+          failure.reason.startsWith(`labor_${businessDate}:`) &&
+          !failure.reason.includes(":invalid_hour_") &&
+          !failure.reason.includes(":hourly_bucket_count_"),
+      );
+      const sourceError = input.sourceFailure ?? dailyFailure?.reason ?? null;
+
+      if (row && upserted && !sourceError) {
+        candidates.push({
+          storeKey,
+          storeId: store.store_id,
+          businessDate,
+          outcome: row.noData ? "source_no_data" : "success_data",
+          recordsReceived: 1,
+          recordsUpserted: 1,
+          errorCode: null,
+          errorDetail: null,
+          noData: row.noData,
+        });
+        continue;
+      }
+
+      const errorDetail =
+        sourceError ?? (row ? "fact_upsert_missing" : "missing_daily_row");
+      candidates.push({
+        storeKey,
+        storeId: store.store_id,
+        businessDate,
+        outcome: "failed",
+        recordsReceived: row ? 1 : 0,
+        recordsUpserted: upserted ? 1 : 0,
+        errorCode: errorDetail.slice(0, 120),
+        errorDetail,
+        noData: row?.noData ?? null,
+      });
+    }
+  }
+  return candidates;
+}
+
+async function persistDunnLaborObservations(input: {
+  runId: number;
+  sourceRunType: "dunn_plum_ingestion";
+  attemptedAt: Date;
+  completedAt: Date;
+  candidates: DunnLaborObservationCandidate[];
+}): Promise<DunnObservationWriteFailure[]> {
+  const failures: DunnObservationWriteFailure[] = [];
+  const concurrency = 10;
+  for (let index = 0; index < input.candidates.length; index += concurrency) {
+    const batch = input.candidates.slice(index, index + concurrency);
+    await Promise.all(
+      batch.map(async (candidate) => {
+        try {
+          await upsertMetricIngestionObservation({
+            observationKey: [
+              "plum_labor",
+              BRAND_KEY,
+              input.sourceRunType,
+              input.runId,
+              candidate.storeId,
+              candidate.businessDate,
+            ].join(":"),
+            brandKey: BRAND_KEY,
+            storeId: candidate.storeId,
+            metricType: "labor",
+            sourceSystem: "plum_pos",
+            requestedStartDate: candidate.businessDate,
+            requestedEndDate: candidate.businessDate,
+            outcome: candidate.outcome,
+            recordsReceived: candidate.recordsReceived,
+            recordsUpserted: candidate.recordsUpserted,
+            httpStatus:
+              candidate.outcome === "success_data" ||
+              candidate.outcome === "source_no_data"
+                ? 200
+                : null,
+            sourceRunType: input.sourceRunType,
+            sourceRunId: input.runId,
+            errorCode: candidate.errorCode,
+            errorDetail: candidate.errorDetail,
+            attemptedAt: input.attemptedAt,
+            completedAt: input.completedAt,
+            metadata: {
+              storeKey: candidate.storeKey,
+              noData: candidate.noData,
+            },
+          });
+        } catch (error) {
+          const detail = formatPlumError(error);
+          failures.push({
+            storeKey: candidate.storeKey,
+            businessDate: candidate.businessDate,
+            detail,
+          });
+          console.error(
+            `[metric-observation] brand=${BRAND_KEY} run=${input.runId} store=${candidate.storeKey} date=${candidate.businessDate} write failed: ${detail}`,
+          );
+        }
+      }),
+    );
+  }
+  return failures;
+}
+
 export const dunnPlumIngestionTestUtils = {
   buildLaborRows,
+  buildLaborObservationCandidates: buildDunnLaborObservationCandidates,
   partitionFailures,
   partialRunSummary,
 };
@@ -465,6 +622,11 @@ export async function executeDunnPlumIngestion(
     let dailyLaborUpserted = 0;
     let hourlyLaborUpserted = 0;
     let laborRawArchivePath: string | undefined;
+    const laborAttemptedAt = new Date();
+    let laborRowsForObservations: DunnDailyLaborRow[] = [];
+    let laborFailuresForObservations: DbPlumIngestionRunFailedRow[] = [];
+    const laborUpsertedKeys = new Set<string>();
+    let laborObservationsPersisted = false;
 
     // Sales are independently complete at this point. Labor remains visible in
     // run details and labor coverage tables, but it must not trigger sales alerts.
@@ -494,6 +656,14 @@ export async function executeDunnPlumIngestion(
         targetBusiDate,
         scrapedAt: new Date(),
       });
+      laborRowsForObservations = laborRows.dailyRows;
+      laborFailuresForObservations = [
+        ...(laborPayload.failedStores ?? []).map((failure) => ({
+          storeKey: normalizeStoreKey(failure.storeKey),
+          reason: `labor_${failure.reason}`,
+        })),
+        ...laborRows.failures,
+      ];
       for (const failed of laborRows.failures) {
         addFailure(failures, failed.storeKey, failed.reason);
       }
@@ -510,13 +680,41 @@ export async function executeDunnPlumIngestion(
           index < laborRows.dailyRows.length;
           index += BATCH_SIZE
         ) {
-          dailyLaborUpserted += (
-            await upsertPlumDailyStoreLabor(
-              laborRows.dailyRows.slice(index, index + BATCH_SIZE),
-            )
-          ).length;
+          const saved = await upsertPlumDailyStoreLabor(
+            laborRows.dailyRows.slice(index, index + BATCH_SIZE),
+          );
+          dailyLaborUpserted += saved.length;
+          for (const row of saved) {
+            laborUpsertedKeys.add(`${row.store_id}|${row.business_date}`);
+          }
         }
+      }
 
+      if (!options.dryRun) {
+        const observationFailures = await persistDunnLaborObservations({
+          runId,
+          sourceRunType: "dunn_plum_ingestion",
+          attemptedAt: laborAttemptedAt,
+          completedAt: new Date(),
+          candidates: buildDunnLaborObservationCandidates({
+            expectedStores,
+            businessDates: windowDates,
+            rows: laborRowsForObservations,
+            failures: laborFailuresForObservations,
+            upsertedKeys: laborUpsertedKeys,
+          }),
+        });
+        laborObservationsPersisted = true;
+        for (const failure of observationFailures) {
+          addFailure(
+            failures,
+            failure.storeKey,
+            `labor_${failure.businessDate}:observation_write_failed`,
+          );
+        }
+      }
+
+      if (laborRows.dailyRows.length > 0) {
         for (
           let index = 0;
           index < laborRows.hourlyRows.length;
@@ -534,6 +732,29 @@ export async function executeDunnPlumIngestion(
       );
     } catch (laborError) {
       const laborDetail = formatPlumError(laborError);
+      if (!options.dryRun && !laborObservationsPersisted) {
+        const observationFailures = await persistDunnLaborObservations({
+          runId,
+          sourceRunType: "dunn_plum_ingestion",
+          attemptedAt: laborAttemptedAt,
+          completedAt: new Date(),
+          candidates: buildDunnLaborObservationCandidates({
+            expectedStores,
+            businessDates: windowDates,
+            rows: laborRowsForObservations,
+            failures: laborFailuresForObservations,
+            upsertedKeys: laborUpsertedKeys,
+            sourceFailure: laborDetail,
+          }),
+        });
+        for (const failure of observationFailures) {
+          addFailure(
+            failures,
+            failure.storeKey,
+            `labor_${failure.businessDate}:observation_write_failed`,
+          );
+        }
+      }
       addFailure(
         failures,
         "all",

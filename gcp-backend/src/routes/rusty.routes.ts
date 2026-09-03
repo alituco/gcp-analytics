@@ -46,6 +46,7 @@ import {
   runPlumDailySalesReport,
   runPlumDailyLaborReport,
   getPlumLaborTrend,
+  getPlumLaborTrends,
   runPlumDailyFlashReport,
   runPlumDailyFlashPdf,
   runPlumDailyTrafficPdf,
@@ -198,6 +199,7 @@ rustyRoutes.post(
   runPlumDailyLaborReport,
 );
 rustyRoutes.get("/rusty/plum/labor-trend", requireAuth, getPlumLaborTrend);
+rustyRoutes.post("/rusty/plum/labor-trends", requireAuth, getPlumLaborTrends);
 rustyRoutes.post(
   "/rusty/plum/daily-flash-report",
   requireAuth,

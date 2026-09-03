@@ -1,3 +1,5 @@
+import type { MetricReliability } from "../../dataQuality/types";
+
 export type ScorecardPeriod = "WTD" | "PTD" | "QTD" | "YTD";
 export type ScorecardPeerType =
   | "system_avg"
@@ -50,15 +52,28 @@ export type FranchiseeScorecardPeriodMetric = {
   cogsPctMin: number | null;
   cogsPctMedian: number | null;
   cogsPctMax: number | null;
+  invoicePurchasesPctMin?: number | null;
+  invoicePurchasesPctMedian?: number | null;
+  invoicePurchasesPctMax?: number | null;
   laborPctMin: number | null;
   laborPctMedian: number | null;
   laborPctMax: number | null;
   compRank: ScorecardMetricRank;
   netSalesRank: ScorecardMetricRank;
   invoiceSpendRank: ScorecardMetricRank;
+  invoicePurchasesRank?: ScorecardMetricRank;
   storeInvoiceSpend: number | null;
   storeLyInvoiceSpend: number | null;
   peerAvgInvoiceSpend: number | null;
+  storeInvoicePurchases?: number | null;
+  storeLyInvoicePurchases?: number | null;
+  peerAvgInvoicePurchases?: number | null;
+  laborPeerStoreCount?: number;
+  invoicePurchasesPeerStoreCount?: number;
+  laborPeerBenchmarkAvailable?: boolean;
+  invoicePurchasesPeerBenchmarkAvailable?: boolean;
+  laborReliability?: MetricReliability;
+  invoicePurchasesReliability?: MetricReliability;
   status: ScorecardStatus;
 };
 

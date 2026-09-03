@@ -43,6 +43,11 @@ import {
   getSelectedBrand,
   setSelectedBrand,
 } from "../../../lib/auth/brandSelection";
+import type { AnalyticsBrand } from "../../../lib/api/analyticsBrands";
+import {
+  isDailySalesRequestReady,
+  resolveDailySalesBrand,
+} from "../dailySalesStartup";
 import {
   fetchDunnKpis,
   fetchDunnDailyTrend,
@@ -243,9 +248,8 @@ export default function DailySalesDashboard() {
   const [leaderboardTimeRange, setLeaderboardTimeRange] = useState("1W");
 
   // Brand/store filtering state
-  const [selectedBrandFilter, setSelectedBrandFilter] = useState<
-    "rusty_taco" | "dunn_brothers"
-  >("rusty_taco");
+  const [selectedBrandFilter, setSelectedBrandFilter] =
+    useState<AnalyticsBrand | null>(null);
 
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
@@ -253,8 +257,12 @@ export default function DailySalesDashboard() {
   const [selectedTag, setSelectedTag] = useState("");
   const [isMobileFilterView, setIsMobileFilterView] = useState(false);
   const [loadingStores, setLoadingStores] = useState(true);
+  const [loadedStoresBrand, setLoadedStoresBrand] =
+    useState<AnalyticsBrand | null>(null);
 
-  const [accessibleBrands, setAccessibleBrands] = useState<string[]>([]);
+  const [accessibleBrands, setAccessibleBrands] = useState<AnalyticsBrand[]>(
+    [],
+  );
   const [loadingBrands, setLoadingBrands] = useState(true);
 
   // ── Live data state (KPIs + Purchase Activity) ──────────────────────────
@@ -474,17 +482,18 @@ export default function DailySalesDashboard() {
         if (!res.ok)
           throw new Error(`Failed to fetch brands: ${res.statusText}`);
         const data = await res.json();
-        const brands = Array.isArray(data?.brands) ? data.brands : [];
+        const rawBrands: unknown[] = Array.isArray(data?.brands)
+          ? data.brands
+          : [];
+        const preferred = resolveDailySalesBrand(rawBrands, getSelectedBrand());
+        const brands = rawBrands.filter(
+          (brand): brand is AnalyticsBrand =>
+            brand === "rusty_taco" || brand === "dunn_brothers",
+        );
         setAccessibleBrands(brands);
+        setSelectedBrandFilter(preferred);
 
-        if (brands.length > 0) {
-          const persistedBrand = getSelectedBrand();
-          const preferred = brands.includes(persistedBrand)
-            ? persistedBrand
-            : brands.includes("rusty_taco")
-              ? "rusty_taco"
-              : brands[0];
-          setSelectedBrandFilter(preferred as "rusty_taco" | "dunn_brothers");
+        if (preferred) {
           setSelectedBrand(preferred);
         }
       } catch (err) {
@@ -498,37 +507,59 @@ export default function DailySalesDashboard() {
 
   // ── Load stores whenever brand selection changes ────────────────────────
   useEffect(() => {
-    const selectedBrand = getSelectedBrand();
-    if (!selectedBrand) return;
+    if (loadingBrands) {
+      setLoadingStores(true);
+      setLoadedStoresBrand(null);
+      return;
+    }
 
-    const effectiveBrandKeys = [selectedBrandFilter].filter((b) =>
-      accessibleBrands.includes(b),
-    );
-
-    if (effectiveBrandKeys.length === 0) {
+    if (
+      !selectedBrandFilter ||
+      !accessibleBrands.includes(selectedBrandFilter)
+    ) {
       setStores([]);
       setSelectedStores([]);
+      setLoadedStoresBrand(null);
       setLoadingStores(false);
       return;
     }
 
+    let cancelled = false;
+    const targetBrand = selectedBrandFilter;
     (async () => {
       try {
         setLoadingStores(true);
-        const storesList = await fetchStores(effectiveBrandKeys, {
-          rustyPlumChecklistOnly: effectiveBrandKeys.includes("rusty_taco"),
+        setLoadedStoresBrand(null);
+        const storesList = await fetchStores(targetBrand, {
+          rustyPlumChecklistOnly: targetBrand === "rusty_taco",
         });
+        if (cancelled) return;
         setStores(storesList);
+        setLoadedStoresBrand(targetBrand);
         setSelectedStores([]);
         setSelectedFranchiseeId("");
         setSelectedTag("");
       } catch (err) {
+        if (cancelled) return;
         console.error("Failed to load stores:", err);
+        setStores([]);
+        setLoadedStoresBrand(null);
       } finally {
-        setLoadingStores(false);
+        if (!cancelled) setLoadingStores(false);
       }
     })();
-  }, [selectedBrandFilter, accessibleBrands]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessibleBrands, loadingBrands, selectedBrandFilter]);
+
+  const dataRequestsReady = isDailySalesRequestReady({
+    loadingBrands,
+    loadingStores,
+    selectedBrand: selectedBrandFilter,
+    loadedStoresBrand,
+  });
 
   useEffect(() => {
     if (
@@ -555,7 +586,7 @@ export default function DailySalesDashboard() {
   // ── Fetch KPIs from backend ─────────────────────────────────────────────
   useEffect(() => {
     // Wait until we know the user's accessible stores before querying
-    if (loadingStores) return;
+    if (!dataRequestsReady) return;
     let cancelled = false;
     (async () => {
       try {
@@ -594,14 +625,14 @@ export default function DailySalesDashboard() {
     selectedFranchiseeId,
     selectedTag,
     selectedStores.length,
-    loadingStores,
+    dataRequestsReady,
     isDunn,
   ]);
 
   // ── Fetch daily trend from backend ──────────────────────────────────────
   useEffect(() => {
     // Wait until we know the user's accessible stores before querying
-    if (loadingStores) return;
+    if (!dataRequestsReady) return;
     let cancelled = false;
     (async () => {
       try {
@@ -629,7 +660,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, chartTimeRange, selectedStoreIds, loadingStores, isDunn]);
+  }, [asOf, chartTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
 
   const formattedDate = effectiveSelectedDate.toLocaleDateString("en-US", {
     weekday: "long",
@@ -640,7 +671,7 @@ export default function DailySalesDashboard() {
 
   // ── Fetch time horizons (PTD/QTD/YTD) from backend ─────────────────────
   useEffect(() => {
-    if (loadingStores) return;
+    if (!dataRequestsReady) return;
     let cancelled = false;
     (async () => {
       try {
@@ -667,11 +698,11 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, selectedStoreIds, loadingStores, isDunn]);
+  }, [asOf, selectedStoreIds, dataRequestsReady, isDunn]);
 
   // ── Fetch leaderboard from backend ──────────────────────────────────────
   useEffect(() => {
-    if (loadingStores) return;
+    if (!dataRequestsReady) return;
     let cancelled = false;
     (async () => {
       try {
@@ -703,11 +734,11 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, leaderboardTimeRange, selectedStoreIds, loadingStores, isDunn]);
+  }, [asOf, leaderboardTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
 
   // ── Fetch sales channels from backend ───────────────────────────────────
   useEffect(() => {
-    if (loadingStores) return;
+    if (!dataRequestsReady) return;
     let cancelled = false;
     (async () => {
       try {
@@ -740,11 +771,11 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, selectedStoreIds, loadingStores, isDunn]);
+  }, [asOf, selectedStoreIds, dataRequestsReady, isDunn]);
 
   // ── Fetch segments from backend ─────────────────────────────────────────
   useEffect(() => {
-    if (loadingStores) return;
+    if (!dataRequestsReady) return;
     let cancelled = false;
     (async () => {
       try {
@@ -777,11 +808,11 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores, isDunn]);
+  }, [asOf, kpiTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
 
   // ── Fetch daypart sales from backend ────────────────────────────────────
   useEffect(() => {
-    if (loadingStores) return;
+    if (!dataRequestsReady) return;
     let cancelled = false;
     (async () => {
       try {
@@ -810,7 +841,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, kpiTimeRange, selectedStoreIds, loadingStores, isDunn]);
+  }, [asOf, kpiTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
 
   const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
 
@@ -864,11 +895,11 @@ export default function DailySalesDashboard() {
             {loadingBrands ? null : accessibleBrands.length > 1 ? (
               <Form.Select
                 size="sm"
-                value={selectedBrandFilter}
+                value={selectedBrandFilter ?? ""}
                 onChange={(e) => {
-                  const nextBrand = e.target.value as
-                    | "rusty_taco"
-                    | "dunn_brothers";
+                  const nextBrand = e.target.value as AnalyticsBrand;
+                  setLoadingStores(true);
+                  setLoadedStoresBrand(null);
                   setSelectedBrandFilter(nextBrand);
                   setSelectedBrand(nextBrand);
                   setSelectedFranchiseeId("");

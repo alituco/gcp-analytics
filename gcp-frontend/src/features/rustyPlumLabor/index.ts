@@ -1,1 +1,5 @@
-export { default as RustyPlumLaborDashboard } from "./components/RustyPlumLaborDashboard";
+export {
+  default as RustyPlumLaborDashboard,
+  DunnPlumLaborDashboard,
+  PlumLaborDashboard,
+} from "./components/RustyPlumLaborDashboard";

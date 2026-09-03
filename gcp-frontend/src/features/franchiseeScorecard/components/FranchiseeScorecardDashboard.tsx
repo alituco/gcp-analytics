@@ -1,6 +1,7 @@
 import React, { Fragment, useMemo } from "react";
 import {
   Alert,
+  Badge,
   Button,
   Dropdown,
   OverlayTrigger,
@@ -8,6 +9,11 @@ import {
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
+
+import type {
+  MetricReliability,
+  MetricReliabilityStatus,
+} from "../../dataQuality/types";
 
 import type {
   RustyFranchiseeScorecardResponse,
@@ -82,20 +88,112 @@ function formatSignedPct(value: number | null): string {
   return `${sign}${value.toFixed(1)}%`;
 }
 
-function cogsPctOfNetSales(
-  cogsValue: number | null,
+function purchasesPctOfNetSales(
+  purchasesValue: number | null,
   netSalesValue: number | null,
 ): number | null {
   if (
-    cogsValue === null ||
+    purchasesValue === null ||
     netSalesValue === null ||
-    !Number.isFinite(cogsValue) ||
+    !Number.isFinite(purchasesValue) ||
     !Number.isFinite(netSalesValue) ||
     netSalesValue <= 0
   ) {
     return null;
   }
-  return (cogsValue / netSalesValue) * 100;
+  return (purchasesValue / netSalesValue) * 100;
+}
+
+function reliabilityStatus(
+  reliability: MetricReliability | undefined,
+): MetricReliabilityStatus | null {
+  return reliability?.qualityStatus ?? reliability?.status ?? null;
+}
+
+function reliabilityLabel(reliability: MetricReliability | undefined): string {
+  switch (reliabilityStatus(reliability)) {
+    case "complete":
+      return "Complete";
+    case "partial":
+      return "Partial";
+    case "insufficient":
+      return "Insufficient";
+    case "missing":
+      return "Missing";
+    case "stale":
+      return "Stale";
+    case "suspect_zero":
+      return "Suspect zero";
+    case "not_connected":
+      return "Not connected";
+    case "not_supported":
+      return "Not supported";
+    case "not_applicable":
+      return "Not applicable";
+    case "unverified":
+      return "Unverified";
+    default:
+      return "Not evaluated";
+  }
+}
+
+function reliabilityVariant(
+  reliability: MetricReliability | undefined,
+): "success" | "warning" | "danger" | "secondary" {
+  const status = reliabilityStatus(reliability);
+  if (status === "complete") return "success";
+  if (status === "partial" || status === "stale") return "warning";
+  if (
+    status === "insufficient" ||
+    status === "missing" ||
+    status === "suspect_zero"
+  ) {
+    return "danger";
+  }
+  return "secondary";
+}
+
+function reliabilityCoverage(reliability: MetricReliability): string {
+  if (reliability.expectedUnits <= 0) return "No expected units";
+  return `${reliability.validUnits}/${reliability.expectedUnits} valid (${formatPctUnsigned(
+    reliability.coveragePct,
+  )})`;
+}
+
+function ReliabilityInline({
+  reliability,
+  peerCount,
+}: {
+  reliability: MetricReliability | undefined;
+  peerCount?: number;
+}) {
+  if (!reliability) return null;
+  return (
+    <small className="d-block text-muted mt-1">
+      {reliabilityLabel(reliability)} · {reliabilityCoverage(reliability)}
+      {reliability.finalityStatus === "final" ? " · Final" : " · Provisional"}
+      {peerCount !== undefined ? ` · ${peerCount} peers` : ""}
+    </small>
+  );
+}
+
+function displayInvoicePurchases(
+  row: RustyFranchiseeScorecardResponse["overview"],
+): number | null {
+  const value = row.storeInvoicePurchases ?? row.storeInvoiceSpend;
+  return row.invoicePurchasesReliability?.officialEligible === false
+    ? null
+    : value;
+}
+
+function displayPeerInvoicePurchases(
+  row: RustyFranchiseeScorecardResponse["overview"],
+): number | null {
+  const value = row.peerAvgInvoicePurchases ?? row.peerAvgInvoiceSpend;
+  return row.invoicePurchasesReliability?.benchmarkEligible === false ||
+    row.invoicePurchasesPeerBenchmarkAvailable === false
+    ? null
+    : value;
 }
 
 function formatCurrency(value: number | null): string {
@@ -270,9 +368,9 @@ function cohortChipLabel(peerType: ScorecardPeerType): string {
     case "labor_hours_quartile":
       return "Labor Hours";
     case "cogs_quartile":
-      return "COGS Quartile";
+      return "Purchases Quartile";
     case "invoice_quartile":
-      return "Invoice Quartile";
+      return "Purchases Quartile";
     default:
       return "Peer Group";
   }
@@ -411,11 +509,11 @@ function renderAllPeriodsTable(
           {cogsCenteredTable ? (
             <tr>
               <th>Period</th>
-              <th>COGS (Food + Bev)</th>
-              <th>Peer Avg COGS</th>
-              <th>COGS Delta</th>
-              <th>COGS % Net Sales</th>
-              <th>Peer COGS % Net Sales</th>
+              <th>Food &amp; Bev Purchases</th>
+              <th>Peer Avg Purchases</th>
+              <th>Purchases Delta</th>
+              <th>Purchases % Net Sales</th>
+              <th>Peer Purchases % Net Sales</th>
               <th>Net Sales</th>
               <th>Peer Avg Net Sales</th>
               <th>Net Sales Delta</th>
@@ -431,8 +529,8 @@ function renderAllPeriodsTable(
               <th>Net Sales</th>
               <th>Labor %</th>
               <th>Peer Labor %</th>
-              <th>COGS (Food + Bev)</th>
-              <th>Status</th>
+              <th>Food &amp; Bev Purchases</th>
+              <th>Sales Status</th>
             </tr>
           )}
         </thead>
@@ -443,33 +541,44 @@ function renderAllPeriodsTable(
               row.period === selectedPeriod
                 ? "franchisee-scorecard-v2__table-row franchisee-scorecard-v2__table-row--active"
                 : "franchisee-scorecard-v2__table-row";
-            const storeCogsPct = cogsPctOfNetSales(
-              row.storeInvoiceSpend,
+            const storePurchases = displayInvoicePurchases(row);
+            const peerPurchases = displayPeerInvoicePurchases(row);
+            const storeCogsPct = purchasesPctOfNetSales(
+              storePurchases,
               row.storeNetSales,
             );
-            const peerCogsPct = cogsPctOfNetSales(
-              row.peerAvgInvoiceSpend,
+            const peerCogsPct = purchasesPctOfNetSales(
+              peerPurchases,
               row.peerAvgNetSales,
             );
+            const storeLaborPct =
+              row.laborReliability?.officialEligible === false
+                ? null
+                : row.storeLaborPct;
+            const peerLaborPct =
+              row.laborReliability?.benchmarkEligible === false ||
+              row.laborPeerBenchmarkAvailable === false
+                ? null
+                : row.peerAvgLaborPct;
             return (
               <tr className={rowClass} key={row.period}>
                 {cogsCenteredTable ? (
                   <Fragment>
                     <td>{formatPeriodLabel(row.period)}</td>
-                    <td>{formatCurrency(row.storeInvoiceSpend)}</td>
-                    <td>{formatCurrency(row.peerAvgInvoiceSpend)}</td>
+                    <td>
+                      {formatCurrency(storePurchases)}
+                      <ReliabilityInline
+                        reliability={row.invoicePurchasesReliability}
+                        peerCount={row.invoicePurchasesPeerStoreCount}
+                      />
+                    </td>
+                    <td>{formatCurrency(peerPurchases)}</td>
                     <td
                       className={toneClass(
-                        toneFromCurrencyDelta(
-                          row.storeInvoiceSpend,
-                          row.peerAvgInvoiceSpend,
-                        ),
+                        toneFromCurrencyDelta(storePurchases, peerPurchases),
                       )}
                     >
-                      {formatCurrencyDeltaNoPlus(
-                        row.storeInvoiceSpend,
-                        row.peerAvgInvoiceSpend,
-                      )}
+                      {formatCurrencyDeltaNoPlus(storePurchases, peerPurchases)}
                     </td>
                     <td>{formatPctUnsigned(storeCogsPct)}</td>
                     <td>{formatPctUnsigned(peerCogsPct)}</td>
@@ -488,8 +597,14 @@ function renderAllPeriodsTable(
                         row.peerAvgNetSales,
                       )}
                     </td>
-                    <td>{formatPctUnsigned(row.storeLaborPct)}</td>
-                    <td>{formatPctUnsigned(row.peerAvgLaborPct)}</td>
+                    <td>
+                      {formatPctUnsigned(storeLaborPct)}
+                      <ReliabilityInline
+                        reliability={row.laborReliability}
+                        peerCount={row.laborPeerStoreCount}
+                      />
+                    </td>
+                    <td>{formatPctUnsigned(peerLaborPct)}</td>
                   </Fragment>
                 ) : (
                   <Fragment>
@@ -504,9 +619,21 @@ function renderAllPeriodsTable(
                       {formatPctPoints(row.deltaPctPoints)}
                     </td>
                     <td>{formatCurrency(row.storeNetSales)}</td>
-                    <td>{formatPctUnsigned(row.storeLaborPct)}</td>
-                    <td>{formatPctUnsigned(row.peerAvgLaborPct)}</td>
-                    <td>{formatCurrency(row.storeInvoiceSpend)}</td>
+                    <td>
+                      {formatPctUnsigned(storeLaborPct)}
+                      <ReliabilityInline
+                        reliability={row.laborReliability}
+                        peerCount={row.laborPeerStoreCount}
+                      />
+                    </td>
+                    <td>{formatPctUnsigned(peerLaborPct)}</td>
+                    <td>
+                      {formatCurrency(storePurchases)}
+                      <ReliabilityInline
+                        reliability={row.invoicePurchasesReliability}
+                        peerCount={row.invoicePurchasesPeerStoreCount}
+                      />
+                    </td>
                     <td>
                       <span
                         className={`franchisee-scorecard-v2__status-pill franchisee-scorecard-v2__status-pill--${rowStatus.tone}`}
@@ -565,17 +692,23 @@ function buildPeerComparisonRows(
       ),
     },
     {
-      label: "COGS (Food + Bev)",
-      storeValue: formatCurrency(overview.storeInvoiceSpend),
-      rankLabel: formatRankPair(overview.invoiceSpendRank),
-      peerLabel: `Peer ${formatCurrency(overview.peerAvgInvoiceSpend)}`,
+      label: "Food & Beverage Purchases",
+      storeValue: formatCurrency(displayInvoicePurchases(overview)),
+      rankLabel:
+        overview.invoicePurchasesReliability?.rankEligible === false ||
+        overview.invoicePurchasesPeerBenchmarkAvailable === false
+          ? "N/A"
+          : formatRankPair(
+              overview.invoicePurchasesRank ?? overview.invoiceSpendRank,
+            ),
+      peerLabel: `Peer ${formatCurrency(displayPeerInvoicePurchases(overview))}`,
       deltaValue: formatCurrencyDeltaNoPlus(
-        overview.storeInvoiceSpend,
-        overview.peerAvgInvoiceSpend,
+        displayInvoicePurchases(overview),
+        displayPeerInvoicePurchases(overview),
       ),
       deltaTone: toneFromCurrencyDelta(
-        overview.storeInvoiceSpend,
-        overview.peerAvgInvoiceSpend,
+        displayInvoicePurchases(overview),
+        displayPeerInvoicePurchases(overview),
       ),
     },
   ];
@@ -639,22 +772,40 @@ export default function FranchiseeScorecardDashboard() {
     return map;
   }, [scorecard?.byPeriod]);
 
-  const storeCogsPct = cogsPctOfNetSales(
-    overview?.storeInvoiceSpend ?? null,
+  const storeInvoicePurchases = overview
+    ? displayInvoicePurchases(overview)
+    : null;
+  const peerInvoicePurchases = overview
+    ? displayPeerInvoicePurchases(overview)
+    : null;
+  const storeCogsPct = purchasesPctOfNetSales(
+    storeInvoicePurchases,
     overview?.storeNetSales ?? null,
   );
   const storeCompPct = overview?.storeCompPct ?? null;
-  const peerCogsPct = cogsPctOfNetSales(
-    overview?.peerAvgInvoiceSpend ?? null,
+  const peerCogsPct = purchasesPctOfNetSales(
+    peerInvoicePurchases,
     overview?.peerAvgNetSales ?? null,
   );
   const compMedian = overview?.compMedian ?? null;
   const netSalesMedian = overview?.netSalesMedian ?? null;
-  const cogsPctMedian = overview?.cogsPctMedian ?? null;
+  const cogsPctMedian =
+    overview?.invoicePurchasesPctMedian ?? overview?.cogsPctMedian ?? null;
   const laborPctMedian = overview?.laborPctMedian ?? null;
   const storeNetSales = overview?.storeNetSales ?? null;
-  const storeLaborPct = overview?.storeLaborPct ?? null;
-  const peerLaborPct = overview?.peerAvgLaborPct ?? null;
+  const storeLaborPct =
+    overview?.laborReliability?.officialEligible === false
+      ? null
+      : (overview?.storeLaborPct ?? null);
+  const laborPeerBenchmarkAvailable =
+    overview?.laborReliability?.benchmarkEligible !== false &&
+    overview?.laborPeerBenchmarkAvailable !== false;
+  const invoicePeerBenchmarkAvailable =
+    overview?.invoicePurchasesReliability?.benchmarkEligible !== false &&
+    overview?.invoicePurchasesPeerBenchmarkAvailable !== false;
+  const peerLaborPct = !laborPeerBenchmarkAvailable
+    ? null
+    : (overview?.peerAvgLaborPct ?? null);
   const netSalesDeltaTone = toneFromCurrencyDelta(
     storeNetSales,
     overview?.peerAvgNetSales ?? null,
@@ -726,12 +877,16 @@ export default function FranchiseeScorecardDashboard() {
       ),
     },
     {
-      id: "cogs_pct",
-      label: "COGS %",
-      storeValue: storeCogsPct,
-      medianValue: cogsPctMedian,
-      rangeMin: overview?.cogsPctMin ?? null,
-      rangeMax: overview?.cogsPctMax ?? null,
+      id: "invoice_purchases_pct",
+      label: "Purchases %",
+      storeValue: !invoicePeerBenchmarkAvailable ? null : storeCogsPct,
+      medianValue: !invoicePeerBenchmarkAvailable ? null : cogsPctMedian,
+      rangeMin: !invoicePeerBenchmarkAvailable
+        ? null
+        : (overview?.invoicePurchasesPctMin ?? overview?.cogsPctMin ?? null),
+      rangeMax: !invoicePeerBenchmarkAvailable
+        ? null
+        : (overview?.invoicePurchasesPctMax ?? overview?.cogsPctMax ?? null),
       formatValue: formatPctUnsigned,
       gradientDirection: "lower_better",
       storeTone: toneFromNumberLowerIsBetter(
@@ -743,10 +898,14 @@ export default function FranchiseeScorecardDashboard() {
     {
       id: "labor_pct",
       label: "Labor %",
-      storeValue: storeLaborPct,
-      medianValue: laborPctMedian,
-      rangeMin: overview?.laborPctMin ?? null,
-      rangeMax: overview?.laborPctMax ?? null,
+      storeValue: !laborPeerBenchmarkAvailable ? null : storeLaborPct,
+      medianValue: !laborPeerBenchmarkAvailable ? null : laborPctMedian,
+      rangeMin: !laborPeerBenchmarkAvailable
+        ? null
+        : (overview?.laborPctMin ?? null),
+      rangeMax: !laborPeerBenchmarkAvailable
+        ? null
+        : (overview?.laborPctMax ?? null),
       formatValue: formatPctUnsigned,
       gradientDirection: "lower_better",
       storeTone: toneFromNumberLowerIsBetter(
@@ -759,6 +918,39 @@ export default function FranchiseeScorecardDashboard() {
   const showTopSectionLoading =
     loadingScorecard && loadingScorecardMode === "full";
   const showBenchmarkLoading = loadingScorecard;
+  const reliabilitySignals = overview
+    ? [
+        {
+          label: "Labor",
+          reliability: overview.laborReliability,
+          peerCount: overview.laborPeerStoreCount,
+          peerBenchmarkAvailable: overview.laborPeerBenchmarkAvailable,
+        },
+        {
+          label: "Invoice purchases",
+          reliability: overview.invoicePurchasesReliability,
+          peerCount: overview.invoicePurchasesPeerStoreCount,
+          peerBenchmarkAvailable:
+            overview.invoicePurchasesPeerBenchmarkAvailable,
+        },
+      ].filter(
+        (
+          signal,
+        ): signal is {
+          label: string;
+          reliability: MetricReliability;
+          peerCount: number | undefined;
+          peerBenchmarkAvailable: boolean | undefined;
+        } => signal.reliability !== undefined,
+      )
+    : [];
+  const hasReliabilityWarning = reliabilitySignals.some(
+    ({ reliability, peerBenchmarkAvailable }) =>
+      reliabilityStatus(reliability) !== "complete" ||
+      !reliability.officialEligible ||
+      !reliability.benchmarkEligible ||
+      peerBenchmarkAvailable === false,
+  );
 
   return (
     <Fragment>
@@ -860,6 +1052,57 @@ export default function FranchiseeScorecardDashboard() {
               </span>
             </OverlayTrigger>
 
+            {reliabilitySignals.length > 0 ? (
+              <Alert
+                variant={hasReliabilityWarning ? "warning" : "success"}
+                className="mb-3"
+              >
+                <div className="fw-semibold mb-2">
+                  Metric reliability for {formatPeriodLabel(selectedPeriod)}
+                </div>
+                <div className="d-flex flex-wrap gap-3 fs-12">
+                  {reliabilitySignals.map(
+                    ({
+                      label,
+                      reliability,
+                      peerCount,
+                      peerBenchmarkAvailable,
+                    }) => (
+                      <div key={label}>
+                        <Badge
+                          bg={reliabilityVariant(reliability)}
+                          className="me-2"
+                        >
+                          {reliabilityLabel(reliability)}
+                        </Badge>
+                        <strong>{label}</strong>:{" "}
+                        {reliabilityCoverage(reliability)}
+                        {reliability.finalityStatus === "provisional"
+                          ? " · provisional"
+                          : " · final"}
+                        {reliability.valueState === "verified_zero"
+                          ? " · verified zero"
+                          : reliability.valueState === "unverified_zero"
+                            ? " · unverified zero"
+                            : ""}
+                        {reliability.freshThroughDate
+                          ? ` · through ${formatShortDate(reliability.freshThroughDate)}`
+                          : ""}
+                        {peerCount !== undefined
+                          ? ` · ${peerCount} eligible peers`
+                          : ""}
+                        {!reliability.benchmarkEligible ||
+                        peerBenchmarkAvailable === false
+                          ? " · peer benchmark withheld"
+                          : ""}
+                        {reliability.reason ? ` · ${reliability.reason}` : ""}
+                      </div>
+                    ),
+                  )}
+                </div>
+              </Alert>
+            ) : null}
+
             {overview !== null && !showTopSectionLoading ? (
               <Fragment>
                 <div className="franchisee-scorecard-v2__kpi-grid">
@@ -918,7 +1161,7 @@ export default function FranchiseeScorecardDashboard() {
 
                   <article className="franchisee-scorecard-v2__kpi-card">
                     <div className="franchisee-scorecard-v2__kpi-label">
-                      COGS %
+                      Purchases % of Sales
                     </div>
                     <div
                       className={`franchisee-scorecard-v2__kpi-value ${toneClass(
@@ -934,10 +1177,21 @@ export default function FranchiseeScorecardDashboard() {
                             cogsCardDeltaTone,
                           )}`}
                         >
-                          {formatPctPoints(cogsDeltaPctPoints)}
+                          {!invoicePeerBenchmarkAvailable
+                            ? "Benchmark withheld"
+                            : formatPctPoints(cogsDeltaPctPoints)}
                         </span>
                         <span className="franchisee-scorecard-v2__kpi-chip-suffix">
-                          vs. System Median
+                          {!invoicePeerBenchmarkAvailable
+                            ? overview.invoicePurchasesReliability
+                              ? reliabilityCoverage(
+                                  overview.invoicePurchasesReliability,
+                                )
+                              : "Insufficient eligible peers"
+                            : `vs. System Median · ${
+                                overview.invoicePurchasesPeerStoreCount ??
+                                overview.peerStoreCount
+                              } peers`}
                         </span>
                       </span>
                     </div>
@@ -961,10 +1215,19 @@ export default function FranchiseeScorecardDashboard() {
                             laborCardDeltaTone,
                           )}`}
                         >
-                          {formatPctPoints(laborDeltaPctPoints)}
+                          {!laborPeerBenchmarkAvailable
+                            ? "Benchmark withheld"
+                            : formatPctPoints(laborDeltaPctPoints)}
                         </span>
                         <span className="franchisee-scorecard-v2__kpi-chip-suffix">
-                          vs. System Median
+                          {!laborPeerBenchmarkAvailable
+                            ? overview.laborReliability
+                              ? reliabilityCoverage(overview.laborReliability)
+                              : "Insufficient eligible peers"
+                            : `vs. System Median · ${
+                                overview.laborPeerStoreCount ??
+                                overview.peerStoreCount
+                              } peers`}
                         </span>
                       </span>
                     </div>
@@ -1174,11 +1437,32 @@ export default function FranchiseeScorecardDashboard() {
                 </Button>
                 {cohortButtons.map((cohortButton) => {
                   const isActive = selectedPeerType === cohortButton.value;
+                  const isLaborCohort =
+                    cohortButton.value === "labor_hours_quartile";
+                  const isPurchasesCohort =
+                    cohortButton.value === "cogs_quartile" ||
+                    cohortButton.value === "invoice_quartile";
+                  const unavailable =
+                    (isLaborCohort &&
+                      (overview?.laborReliability?.benchmarkEligible ===
+                        false ||
+                        overview?.laborPeerBenchmarkAvailable === false)) ||
+                    (isPurchasesCohort &&
+                      (overview?.invoicePurchasesReliability
+                        ?.benchmarkEligible === false ||
+                        overview?.invoicePurchasesPeerBenchmarkAvailable ===
+                          false));
                   return (
                     <Button
                       key={cohortButton.value}
                       variant="light"
                       className={`franchisee-scorecard-v2__cohort-btn ${isActive ? "is-active" : ""}`}
+                      disabled={unavailable}
+                      title={
+                        unavailable
+                          ? "This store does not have complete, benchmark-eligible data for this cohort."
+                          : undefined
+                      }
                       onClick={() => {
                         setSelectedPeerType(cohortButton.value);
                       }}

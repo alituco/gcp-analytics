@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
-import os
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -24,6 +23,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 import psycopg2
+from psycopg2.extensions import make_dsn
 from psycopg2.extras import execute_values
 
 from backfill_dunn_daily_sales import (
@@ -34,12 +34,15 @@ from backfill_dunn_daily_sales import (
     load_site_variants,
     reconcile_candidates,
 )
-from fetch_dunn_daily_labor import dashboard_day_rows, hourly_labor_rows
+from fetch_dunn_daily_labor import (
+    dashboard_day_rows,
+    hourly_labor_rows,
+    is_daily_labor_no_data,
+)
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[1]
-DEFAULT_ENV_FILE = REPO_ROOT / "gcp-backend" / ".env"
 DEFAULT_INVENTORY = REPO_ROOT / "plum_scraping" / "data" / "dunn_sspk_inventory.csv"
 DEFAULT_RAW_ROOTS = (
     REPO_ROOT / "scratch" / "dunn_daily_backfill" / "raw",
@@ -90,18 +93,38 @@ def decimal_value(raw: Any) -> Decimal:
 
 
 def load_database_url(env_file: Path) -> str:
-    value = os.getenv("DATABASE_URL", "").strip()
-    if value:
-        return value
-    if env_file.exists():
-        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, raw_value = line.split("=", 1)
-            if key.strip() == "DATABASE_URL":
-                return raw_value.strip().strip("'").strip('"')
-    raise RuntimeError("DATABASE_URL is missing from the environment and env file")
+    """Build a connection string only from the explicitly selected env file."""
+    if not env_file.is_file():
+        raise RuntimeError(f"database env file does not exist: {env_file}")
+
+    values: dict[str, str] = {}
+    for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, raw_value = line.split("=", 1)
+        values[key.strip()] = raw_value.strip().strip("'").strip('"')
+
+    database_url = values.get("DATABASE_URL", "").strip()
+    if database_url:
+        return database_url
+
+    required_keys = ("PGHOST", "PGDATABASE", "PGUSER", "PGPASSWORD")
+    missing = [key for key in required_keys if not values.get(key, "").strip()]
+    if missing:
+        raise RuntimeError(
+            "database env file is missing DATABASE_URL or required PG settings: "
+            + ", ".join(missing)
+        )
+
+    return make_dsn(
+        host=values["PGHOST"],
+        dbname=values["PGDATABASE"],
+        user=values["PGUSER"],
+        password=values["PGPASSWORD"],
+        port=values.get("PGPORT", "5432"),
+        sslmode=values.get("PGSSLMODE", "require"),
+    )
 
 
 def load_enabled_stores(connection_url: str) -> dict[str, int]:
@@ -292,7 +315,7 @@ def choose_daily_values(
             Decimal(0),
             decimal_value(raw_row.get("guestCount") if raw_row else None),
         )
-        no_data = raw_row is None or (labor_minutes == 0 and labor_cost == 0)
+        no_data = is_daily_labor_no_data(raw_row)
         labor_pct = (
             labor_cost / sales * Decimal(100)
             if not no_data and sales > 0
@@ -503,7 +526,12 @@ def main() -> None:
     parser.add_argument("--start", default="2026-01-01")
     parser.add_argument("--end", required=True)
     parser.add_argument("--inventory", type=Path, default=DEFAULT_INVENTORY)
-    parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV_FILE)
+    parser.add_argument(
+        "--env-file",
+        type=Path,
+        required=True,
+        help="Explicit database env file (use gcp-backend/staging.env for staging)",
+    )
     parser.add_argument("--raw-root", type=Path, action="append", default=[])
     parser.add_argument("--skip-hourly", action="store_true")
     parser.add_argument("--apply", action="store_true")

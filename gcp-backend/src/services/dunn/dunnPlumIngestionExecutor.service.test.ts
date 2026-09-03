@@ -7,6 +7,7 @@ import type {
   PlumStoreNetSales,
 } from "../plum/rustyPlumProxy.service";
 import { dunnPlumIngestionTestUtils } from "./dunnPlumIngestionExecutor.service";
+import { rustyPlumIngestionObservationTestUtils } from "../rusty/plumIngestionExecutor.service";
 
 function dailyStore(
   overrides: Partial<PlumStoreNetSales> = {},
@@ -140,5 +141,130 @@ test("separates labor issues from sales alert failures", () => {
   assert.equal(
     dunnPlumIngestionTestUtils.partialRunSummary(0, 2),
     "2 Dunn labor issue(s) were detected; sales ingestion completed",
+  );
+});
+
+test("classifies Dunn labor observations as data, source no-data, or failed", () => {
+  const built = dunnPlumIngestionTestUtils.buildLaborRows({
+    payload: payload(
+      [
+        dailyStore(),
+        dailyStore({
+          ssPK: "6232",
+          store_id: "7",
+          status_code: "no_data",
+          labor_hours: "0.0000",
+          labor_cost: "0.00",
+          no_data: true,
+        }),
+      ],
+      [],
+    ),
+    expectedByKey: new Map([
+      ["6", { store_id: 101, store_key: "6" }],
+      ["7", { store_id: 102, store_key: "7" }],
+      ["8", { store_id: 103, store_key: "8" }],
+    ]),
+    allowedDates: new Set(["2026-08-24"]),
+    targetBusiDate: "2026-08-24",
+    scrapedAt: new Date("2026-08-25T12:00:00.000Z"),
+  });
+
+  const observations =
+    dunnPlumIngestionTestUtils.buildLaborObservationCandidates({
+      expectedStores: [
+        { store_id: 101, store_key: "6" },
+        { store_id: 102, store_key: "7" },
+        { store_id: 103, store_key: "8" },
+      ],
+      businessDates: ["2026-08-24"],
+      rows: built.dailyRows,
+      failures: built.failures,
+      upsertedKeys: new Set(["101|2026-08-24", "102|2026-08-24"]),
+    });
+
+  assert.deepEqual(
+    observations.map((row) => ({
+      storeKey: row.storeKey,
+      outcome: row.outcome,
+      received: row.recordsReceived,
+      upserted: row.recordsUpserted,
+    })),
+    [
+      { storeKey: "6", outcome: "success_data", received: 1, upserted: 1 },
+      {
+        storeKey: "7",
+        outcome: "source_no_data",
+        received: 1,
+        upserted: 1,
+      },
+      { storeKey: "8", outcome: "failed", received: 0, upserted: 0 },
+    ],
+  );
+});
+
+test("preserves partial fact persistence when a Dunn labor attempt fails", () => {
+  const observations =
+    dunnPlumIngestionTestUtils.buildLaborObservationCandidates({
+      expectedStores: [{ store_id: 101, store_key: "6" }],
+      businessDates: ["2026-08-24"],
+      rows: [
+        {
+          brandKey: "dunn_brothers",
+          storeId: 101,
+          businessDate: "2026-08-24",
+          laborHours: "2.0000",
+          laborCost: "40.00",
+          laborPctNetSales: "20.0000",
+          guestPerLaborHour: null,
+          ordersPerLaborHour: null,
+          scrapedAt: new Date("2026-08-25T12:00:00.000Z"),
+          noData: false,
+          source: "plum_pos",
+          rawPayload: null,
+        },
+      ],
+      failures: [],
+      upsertedKeys: new Set(["101|2026-08-24"]),
+      sourceFailure: "later batch failed",
+    });
+
+  assert.equal(observations[0].outcome, "failed");
+  assert.equal(observations[0].recordsReceived, 1);
+  assert.equal(observations[0].recordsUpserted, 1);
+  assert.equal(observations[0].errorDetail, "later batch failed");
+});
+
+test("classifies Rusty labor data and no-data observations after fact upsert", () => {
+  const base = {
+    brandKey: "rusty_taco",
+    businessDate: "2026-08-24",
+    laborHours: "2.0000",
+    laborCost: "40.00",
+    laborPctNetSales: "20.0000",
+    guestPerLaborHour: null,
+    ordersPerLaborHour: null,
+    scrapedAt: new Date("2026-08-25T12:00:00.000Z"),
+    source: "plum_pos" as const,
+    rawPayload: null,
+  };
+  const observations =
+    rustyPlumIngestionObservationTestUtils.buildLaborObservationCandidates({
+      expectedStores: [
+        { storeKey: "3958", storeId: 201 },
+        { storeKey: "3971", storeId: 202 },
+      ],
+      businessDate: "2026-08-24",
+      rows: [
+        { ...base, storeKey: "3958", storeId: 201, noData: false },
+        { ...base, storeKey: "3971", storeId: 202, noData: true },
+      ],
+      failedStores: [],
+      upsertedStoreIds: new Set([201, 202]),
+    });
+
+  assert.deepEqual(
+    observations.map((row) => row.outcome),
+    ["success_data", "source_no_data"],
   );
 });

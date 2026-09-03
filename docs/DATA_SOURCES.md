@@ -9,21 +9,25 @@ For pipeline ownership, Athena source selection, schedules, and the boundary
 between the lake and direct Plum scraper data, see
 [Rusty Taco Data Pipelines](data-pipelines/rusty-taco.md).
 
-| Metric Area                   | Canonical Source                                                   | Notes                                                                                                                   |
-| ----------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| Rusty report/export net sales | `public.pos_daily_store_sales_canonical.net_sales`                 | Source-selected POS sales used by sent reports and CSV exports.                                                         |
-| Rusty report/export traffic   | Canonical `trans_count`, then `serving.fact_store_day.check_count` | The serving count fills verified sales-bearing Plum gaps; other POS sources are never overwritten.                      |
-| Rusty Plum analytics          | `public.plum_daily_store_sales`                                    | Direct-Plum source retained for Plum-specific dashboard metrics, labor denominators, validation, and Copilot queries.   |
-| Serving-layer store-day sales | `serving.fact_store_day.net_sales_cents`                           | Used where serving-layer detail is still required, including Rusty quartiles and weekly/annual views. Values are cents. |
-| Serving-layer channel mix     | `serving.fact_store_day_channel`                                   | Used for sales channel, catering/off-premise mix, and rev-center grouping.                                              |
-| Plum labor                    | `public.plum_daily_store_labor`                                    | Labor hours, labor cost, and labor derived metrics.                                                                     |
-| Plum invoice/COGS             | `public.plum_daily_store_invoice_items`                            | Used for food/beverage invoice spend and COGS-style peer comparisons.                                                   |
-| Store metadata                | `public.stores`                                                    | Store key, display name, brand, franchisee, active flag, comp flag.                                                     |
-| Store profile                 | `public.store_site_profile`                                        | Area sqft, location profile fields, royalty/ad fund profile values.                                                     |
-| Fiscal periods                | `public.fiscal_periods`                                            | PTD/QTD/YTD windows via `getDailyFlashFiscalBounds`.                                                                    |
-| Historical validation checks  | `gcp_silver.rusty_checks_materialized_v1`                          | Reconciled multi-source check fact used through the store-day validation aggregate.                                     |
-| Historical validation items   | `gcp_silver.rusty_items_materialized_v1`                           | Reconciled multi-source item fact; preserves item/check coverage and source lineage.                                    |
-| Rusty Olo exploration         | `gcp_silver.olo_*_v1`                                              | Source-faithful separate entities only; not reconciled to Plum and not currently connected to the Olo page.             |
+| Metric Area                   | Canonical Source                                                                                   | Notes                                                                                                                        |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Rusty report/export net sales | Active audited override, then `public.pos_daily_store_sales_canonical.net_sales`                   | Source-selected POS sales used by sent reports and CSV exports.                                                              |
+| Rusty report/export traffic   | Active audited override, canonical `trans_count`, then `serving.fact_store_day.check_count`        | Serving counts fill remaining verified sales-bearing Plum gaps; other POS sources are never overwritten.                     |
+| Rusty Plum analytics          | `public.plum_daily_store_sales`                                                                    | Direct-Plum source retained for Plum-specific dashboard metrics, labor denominators, validation, and Copilot queries.         |
+| Serving-layer store-day sales | `serving.fact_store_day.net_sales_cents`                                                           | Used where serving-layer detail is still required, including Rusty quartiles and weekly/annual views. Values are cents.      |
+| Serving-layer channel mix     | `serving.fact_store_day_channel`                                                                   | Used for sales channel, catering/off-premise mix, and rev-center grouping.                                                   |
+| Plum labor                    | `public.plum_daily_store_labor`                                                                    | Labor hours, labor cost, and labor-derived metrics.                                                                          |
+| Plum invoice activity         | `public.plum_daily_store_invoices`                                                                 | Active, non-`no_data` invoice headers determine rolling 14-day business coverage.                                            |
+| Food/beverage purchases       | `public.plum_daily_store_invoice_items`                                                            | Invoice-item purchase amount. This is not true accounting COGS.                                                              |
+| Metric source expectations    | `public.store_metric_source_periods`                                                               | Effective-dated labor/invoice availability and expected source by store.                                                     |
+| Metric quality policy         | `public.metric_quality_policies`                                                                   | Versioned thresholds, freshness, peer minimums, and invoice activity-window rule.                                            |
+| Metric extraction evidence    | `public.metric_ingestion_store_observations`                                                       | Per-store request result; extraction success is separate from invoice activity.                                              |
+| Store metadata                | `public.stores`                                                                                    | Store key, display name, brand, franchisee, active flag, comp flag.                                                          |
+| Store profile                 | `public.store_site_profile`                                                                        | Area sqft, location profile fields, royalty/ad fund profile values.                                                          |
+| Fiscal periods                | `public.fiscal_periods`                                                                            | PTD/QTD/YTD windows via `getDailyFlashFiscalBounds`.                                                                         |
+| Historical validation checks  | `gcp_silver.rusty_checks_materialized_v1`                                                          | Reconciled multi-source check fact used through the store-day validation aggregate.                                          |
+| Historical validation items   | `gcp_silver.rusty_items_materialized_v1`                                                           | Reconciled multi-source item fact; preserves item/check coverage and source lineage.                                         |
+| Rusty Olo exploration         | `gcp_silver.olo_*_v1`                                                                              | Source-faithful separate entities only; not reconciled to Plum and not currently connected to the Olo page.                  |
 
 ## Important Convention
 
@@ -102,6 +106,29 @@ coalesce(nullif(ltrim(s.store_key, '0'), ''), '0')::int
 - price/cost fields including `total_price`
 - `no_data`
 - `source`
+- `source_active`
+- `last_seen_invoice_run_id`
+- `source_removed_at`
+
+### Reliability conventions
+
+- Missing, source no-data, unverified zero, not connected, unsupported, and
+  genuine zero are not interchangeable.
+- Labor percentages align labor cost and sales to the same valid dates. Rusty
+  labor uses direct Plum sales; Dunn labor uses the finalized
+  `public.dunn_daily_store_sales` denominator so report overrides and check
+  fallbacks are honored.
+- A qualifying invoice is a distinct active invoice header with
+  `no_data=false`; category is irrelevant to activity coverage.
+- Every rolling inclusive 14-calendar-day window ending in the report range
+  must contain a qualifying invoice. Queries include the 13 preceding days so
+  short report periods can qualify from prior-week activity.
+- Food/beverage category filtering affects purchase amount only.
+- Invoice purchases are not true COGS because inventory and transfers are not
+  included.
+
+The authoritative decision record is
+[Metric reliability and missing-data policy](adr/metric-reliability-and-missing-data.md).
 
 ## Gotchas
 
@@ -111,3 +138,4 @@ coalesce(nullif(ltrim(s.store_key, '0'), ''), '0')::int
   source accuracy matters.
 - If a metric appears in a sent report and a dashboard, prefer the report's data
   source unless there is an explicit product decision to diverge.
+- Do not use extraction success as proof of invoice business completeness.
