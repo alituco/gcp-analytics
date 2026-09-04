@@ -125,12 +125,6 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
     };
   }, []);
 
-  // Handle brand switch
-  const handleSwitchBrand = () => {
-    clearSelectedBrand();
-    router.push("/brand-select");
-  };
-
   // Handle logout
   const handleLogout = async () => {
     try {
@@ -996,21 +990,6 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
                   </div>
                 </Dropdown.Item>
               )}
-              <li>
-                <button
-                  className="dropdown-item d-flex align-items-center"
-                  onClick={handleSwitchBrand}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    width: "100%",
-                    textAlign: "left",
-                  }}
-                >
-                  <i className="fe fe-repeat p-1 rounded-circle bg-info-transparent me-2 fs-16"></i>
-                  Switch Brand
-                </button>
-              </li>
               <li>
                 <button
                   className="dropdown-item d-flex align-items-center"
