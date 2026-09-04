@@ -352,24 +352,52 @@ function detectRecipeCycle(adjacency: Map<number, number[]>): void {
   for (const recipeId of adjacency.keys()) walk(recipeId, []);
 }
 
-export function assertStagingImportEnvironment(
+export function assertReciprofityImportEnvironment(
   environment: NodeJS.ProcessEnv = process.env,
+  allowProduction = false,
 ): void {
   const appEnvironment = String(environment.APP_ENV ?? "")
     .trim()
     .toLowerCase();
+  const appProduction = ["1", "true", "yes", "y", "on"].includes(
+    String(environment.APP_PRODUCTION ?? "")
+      .trim()
+      .toLowerCase(),
+  );
+  const productionImportConfirmed = ["1", "true", "yes", "y", "on"].includes(
+    String(environment.RECIPROFITY_ALLOW_PRODUCTION_IMPORT ?? "")
+      .trim()
+      .toLowerCase(),
+  );
+
+  if (appEnvironment === "production") {
+    if (!allowProduction) {
+      throw new Error(
+        "Production Reciprofity imports require the explicit --allow-production flag",
+      );
+    }
+    if (!productionImportConfirmed) {
+      throw new Error(
+        "RECIPROFITY_ALLOW_PRODUCTION_IMPORT must be true for a production Reciprofity import",
+      );
+    }
+    return;
+  }
+
   if (appEnvironment !== "staging") {
     throw new Error(
-      "Reciprofity imports are staging-only; run with APP_ENV=staging so staging.env is used",
+      "Reciprofity imports require APP_ENV=staging or an explicitly authorized production import",
     );
   }
-  if (
-    ["1", "true", "yes", "y", "on"].includes(
-      String(environment.APP_PRODUCTION ?? "")
-        .trim()
-        .toLowerCase(),
-    )
-  ) {
+  if (allowProduction) {
+    throw new Error("--allow-production cannot be used with APP_ENV=staging");
+  }
+  if (productionImportConfirmed) {
+    throw new Error(
+      "RECIPROFITY_ALLOW_PRODUCTION_IMPORT cannot be enabled outside production",
+    );
+  }
+  if (appProduction) {
     throw new Error("APP_PRODUCTION must be false for a Reciprofity import");
   }
 }
@@ -1467,15 +1495,22 @@ export async function importSnapshotIntoDatabase(
   }
 }
 
-type CliOptions = { snapshotDirectory: string; dryRun: boolean };
+type CliOptions = {
+  snapshotDirectory: string;
+  dryRun: boolean;
+  allowProduction: boolean;
+};
 
 function parseCliOptions(argv: string[]): CliOptions {
   let snapshotDirectory = "";
   let dryRun = false;
+  let allowProduction = false;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--dry-run") {
       dryRun = true;
+    } else if (argument === "--allow-production") {
+      allowProduction = true;
     } else if (argument === "--snapshot-dir") {
       snapshotDirectory = argv[index + 1] ?? "";
       index += 1;
@@ -1486,7 +1521,7 @@ function parseCliOptions(argv: string[]): CliOptions {
   if (!snapshotDirectory) {
     throw new Error("--snapshot-dir is required");
   }
-  return { snapshotDirectory, dryRun };
+  return { snapshotDirectory, dryRun, allowProduction };
 }
 
 async function main(): Promise<void> {
@@ -1516,7 +1551,7 @@ async function main(): Promise<void> {
   }
 
   loadEnvironment();
-  assertStagingImportEnvironment();
+  assertReciprofityImportEnvironment(process.env, options.allowProduction);
   const { pool } = await import("../config/db");
   try {
     const result = await importSnapshotIntoDatabase(pool, snapshot);
