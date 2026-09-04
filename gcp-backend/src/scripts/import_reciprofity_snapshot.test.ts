@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 
 import {
-  assertStagingImportEnvironment,
+  assertReciprofityImportEnvironment,
   DATASET_CONTRACT,
   decideExistingRun,
   inspectSnapshot,
@@ -210,24 +210,54 @@ test("rejects row lineage that differs from the manifest", async (context) => {
   );
 });
 
-test("staging guard rejects production and ordinary local environments", () => {
+test("import guard requires explicit and unmistakable production authorization", () => {
   assert.doesNotThrow(() =>
-    assertStagingImportEnvironment({
+    assertReciprofityImportEnvironment({
       APP_ENV: "staging",
       APP_PRODUCTION: "false",
     }),
   );
   assert.throws(
-    () => assertStagingImportEnvironment({ APP_ENV: "production" }),
-    /staging-only/,
+    () =>
+      assertReciprofityImportEnvironment({
+        APP_ENV: "production",
+        RECIPROFITY_ALLOW_PRODUCTION_IMPORT: "true",
+      }),
+    /--allow-production/,
+  );
+  assert.throws(
+    () => assertReciprofityImportEnvironment({ APP_ENV: "production" }, true),
+    /RECIPROFITY_ALLOW_PRODUCTION_IMPORT must be true/,
+  );
+  assert.doesNotThrow(() =>
+    assertReciprofityImportEnvironment(
+      {
+        APP_ENV: "production",
+        APP_PRODUCTION: "false",
+        RECIPROFITY_ALLOW_PRODUCTION_IMPORT: "true",
+      },
+      true,
+    ),
   );
   assert.throws(
     () =>
-      assertStagingImportEnvironment({
+      assertReciprofityImportEnvironment({
         APP_ENV: "staging",
         APP_PRODUCTION: "true",
       }),
     /APP_PRODUCTION must be false/,
+  );
+  assert.throws(
+    () =>
+      assertReciprofityImportEnvironment(
+        { APP_ENV: "staging", APP_PRODUCTION: "false" },
+        true,
+      ),
+    /cannot be used with APP_ENV=staging/,
+  );
+  assert.throws(
+    () => assertReciprofityImportEnvironment({ APP_ENV: "development" }),
+    /require APP_ENV=staging/,
   );
 });
 

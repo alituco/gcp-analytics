@@ -81,7 +81,7 @@ test("Reciprofity recipe viewer rejects a Rusty-only viewer", () => {
   assert.equal(access.reason, "brand_unavailable");
 });
 
-test("production hides the staging-only Reciprofity recipe viewer", () => {
+test("production exposes the Reciprofity recipe viewer to a Dunn viewer", () => {
   const access = getAnalyticsModuleAccess("reciprofity-recipes", {
     accessibleBrands: ["dunn_brothers"],
     capabilities: VIEWER_CAPABILITIES,
@@ -89,8 +89,9 @@ test("production hides the staging-only Reciprofity recipe viewer", () => {
     releaseChannel: "production",
   });
 
-  assert.equal(access.allowed, false);
-  assert.equal(access.reason, "release_channel");
+  assert.equal(access.allowed, true);
+  assert.equal(access.activeBrand, "dunn_brothers");
+  assert.equal(access.href, "/app/analytics/reciprofity-recipes");
 });
 
 test("explicit route brand overrides remain strict", () => {
