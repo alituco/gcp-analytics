@@ -1,8 +1,8 @@
 # Dunn QU Checks
 
-This development-stage module lets a Dunn Brothers user search archived Dunn
-QU checks and open the operational receipt detail stored for one check.
-It is intentionally read-only.
+This module lets a Dunn Brothers user search archived Dunn QU checks and open
+the operational receipt detail stored for one check. It is intentionally
+read-only.
 
 ## Access and release stage
 
@@ -10,12 +10,11 @@ It is intentionally read-only.
 - Module ID: `dunn-historical-checks`
 - Required capability: `analytics.read`
 - Required brand: `dunn_brothers`
-- Release stage: development/staging only
+- Release stage: production
 
 Both the central analytics registry and the authenticated page guard enforce
-Dunn-only access. The backend must independently enforce the same brand and
-capability rules. Rusty-only users cannot open the module, and production does
-not expose it while its registry stage remains `development`.
+Dunn-only access. The backend independently enforces the same brand and
+capability rules. Rusty-only users cannot open the module.
 
 ## API contract
 
@@ -92,4 +91,3 @@ remain in the API contract but are intentionally not presented in this view.
 - Exporting receipt payloads
 - Customer and payment data
 - Offset/page-number pagination
-- Production release

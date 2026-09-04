@@ -19,6 +19,7 @@ test("historical Dunn importer supports repeatable, deduplicated month selection
   assert.equal(parsed.all, false);
   assert.equal(parsed.dryRun, false);
   assert.equal(parsed.batchSize, 750);
+  assert.equal(parsed.allowProduction, false);
 });
 
 test("historical Dunn importer supports a no-database dry run of all files", () => {
@@ -26,7 +27,14 @@ test("historical Dunn importer supports a no-database dry run of all files", () 
 
   assert.equal(parsed.all, true);
   assert.equal(parsed.dryRun, true);
+  assert.equal(parsed.allowProduction, false);
   assert.deepEqual(parsed.months, []);
+});
+
+test("historical Dunn importer requires an explicit production opt-in", () => {
+  const parsed = parseImportOptions(["--all", "--allow-production"]);
+
+  assert.equal(parsed.allowProduction, true);
 });
 
 test("historical Dunn importer requires one unambiguous source selection", () => {

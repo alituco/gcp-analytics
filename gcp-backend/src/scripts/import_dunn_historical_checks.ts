@@ -91,6 +91,7 @@ type ImportOptions = {
   all: boolean;
   dryRun: boolean;
   batchSize: number;
+  allowProduction: boolean;
 };
 
 type ManifestObject = {
@@ -174,6 +175,7 @@ export function parseImportOptions(argv: string[]): ImportOptions {
     all: false,
     dryRun: false,
     batchSize: DEFAULT_BATCH_SIZE,
+    allowProduction: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -189,6 +191,8 @@ export function parseImportOptions(argv: string[]): ImportOptions {
       options.all = true;
     } else if (arg === "--dry-run") {
       options.dryRun = true;
+    } else if (arg === "--allow-production") {
+      options.allowProduction = true;
     } else if (arg === "--batch-size") {
       const raw = argumentValue(argv, index, arg);
       if (!/^[1-9]\d*$/.test(raw)) {
@@ -234,6 +238,7 @@ Options:
   --all               Import every complete month in the manifest
   --dry-run           Validate source and joins without connecting to Postgres
   --batch-size <n>    Database batch size, 1-2000 (default: 500)
+  --allow-production  Required in addition to APP_ENV=production for a production import
   --help              Show this help
 `);
 }
@@ -1025,7 +1030,9 @@ async function importCheckObject(input: {
     if (check.excludedAsLab) return;
     const storeId = input.storeMap.get(check.sourceStoreId);
     if (!storeId)
-      throw new Error(`No staging store maps source #${check.sourceStoreId}`);
+      throw new Error(
+        `No target database store maps source #${check.sourceStoreId}`,
+      );
     batch.push({ ...check, storeId });
     if (batch.length >= input.batchSize) await flush();
   });
@@ -1064,7 +1071,9 @@ async function importReceiptObject(input: {
     if (receipt.excludedAsLab) return;
     const storeId = input.storeMap.get(receipt.sourceStoreId);
     if (!storeId)
-      throw new Error(`No staging store maps source #${receipt.sourceStoreId}`);
+      throw new Error(
+        `No target database store maps source #${receipt.sourceStoreId}`,
+      );
     batch.push({ ...receipt, storeId });
     if (batch.length >= input.batchSize) await flush();
   });
@@ -1089,7 +1098,7 @@ async function importPair(input: {
   for (const sourceStoreId of input.summary.sourceStoreIds) {
     if (!input.storeMap.has(sourceStoreId)) {
       throw new Error(
-        `Staging has no Dunn store row for source #${sourceStoreId}`,
+        `Target database has no Dunn store row for source #${sourceStoreId}`,
       );
     }
   }
@@ -1201,12 +1210,18 @@ async function main(): Promise<void> {
     );
     return;
   }
-  if (
-    String(process.env.APP_ENV ?? "")
-      .trim()
-      .toLowerCase() !== "staging"
-  ) {
-    throw new Error("Database import is restricted to APP_ENV=staging");
+  const targetEnvironment = String(process.env.APP_ENV ?? "")
+    .trim()
+    .toLowerCase();
+  if (targetEnvironment === "production" && !options.allowProduction) {
+    throw new Error(
+      "Production import requires the explicit --allow-production flag",
+    );
+  }
+  if (!new Set(["staging", "production"]).has(targetEnvironment)) {
+    throw new Error(
+      "Database import requires APP_ENV=staging or APP_ENV=production",
+    );
   }
 
   const { pool } = await import("../config/db");
@@ -1226,7 +1241,7 @@ async function main(): Promise<void> {
   } finally {
     await pool.end();
   }
-  console.log("Staging historical check import complete.");
+  console.log(`${targetEnvironment} historical check import complete.`);
 }
 
 if (require.main === module) {
