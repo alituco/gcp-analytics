@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   getStoreSiteProfiles,
   putStoreSiteProfile,
+  putStoreSiteProfileTags,
 } from "../controllers/storeSiteProfiles.controller";
 import { requireAuth } from "../middleware/requireAuth";
 
@@ -16,4 +17,9 @@ storeSiteProfilesRoutes.put(
   "/store-site-profiles/:storeId",
   requireAuth,
   putStoreSiteProfile,
+);
+storeSiteProfilesRoutes.put(
+  "/store-site-profiles/:storeId/tags",
+  requireAuth,
+  putStoreSiteProfileTags,
 );

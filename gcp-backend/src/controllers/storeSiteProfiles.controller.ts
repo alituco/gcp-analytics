@@ -5,6 +5,7 @@ import {
   getUserAccessibleStores,
   getUserAccessibleStoresWithSiteProfile,
   upsertStoreSiteProfile,
+  upsertStoreSiteProfileTags,
   upsertStoreRateWithEffectiveDate,
   type DbStoreRatePeriod,
 } from "../repositories/stores.repo";
@@ -13,6 +14,11 @@ import {
   requireRequestAuthContext,
   resolveScopedStoreIdNums,
 } from "../services/auth/authorization.service";
+
+const MAX_STORE_TAGS = 25;
+const MAX_STORE_TAG_LENGTH = 50;
+
+class StoreSiteProfileValidationError extends Error {}
 
 function parseBrandKey(q: unknown): string | null {
   if (!q) return null;
@@ -104,6 +110,45 @@ function currentDateYmd(): string {
   return `${year}-${month}-${day}`;
 }
 
+function parseStoreTags(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    throw new StoreSiteProfileValidationError("tags must be an array");
+  }
+  if (value.length > MAX_STORE_TAGS) {
+    throw new StoreSiteProfileValidationError(
+      `tags cannot contain more than ${MAX_STORE_TAGS} values`,
+    );
+  }
+
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < value.length; index += 1) {
+    const rawTag = value[index];
+    if (typeof rawTag !== "string") {
+      throw new StoreSiteProfileValidationError(
+        `tags[${index}] must be a string`,
+      );
+    }
+    const tag = rawTag.trim();
+    if (!tag) {
+      throw new StoreSiteProfileValidationError(
+        `tags[${index}] cannot be empty`,
+      );
+    }
+    if (tag.length > MAX_STORE_TAG_LENGTH) {
+      throw new StoreSiteProfileValidationError(
+        `tags[${index}] exceeds maximum length (${MAX_STORE_TAG_LENGTH})`,
+      );
+    }
+
+    const normalized = tag.toLowerCase();
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    tags.push(tag);
+  }
+  return tags;
+}
+
 function groupRatePeriodsByStore(rows: DbStoreRatePeriod[]) {
   const grouped = new Map<
     number,
@@ -164,10 +209,12 @@ export async function getStoreSiteProfiles(req: Request, res: Response) {
     ),
   );
   const canEdit = authz.hasCapability("store_profiles.edit");
+  const canEditTags = authz.hasCapability("store_profiles.tags.edit");
 
   return res.json({
     brand: brandKey,
     canEdit,
+    canEditTags,
     profiles: rows.map((r) => ({
       storeId: Number(r.id),
       storeKey: r.store_key,
@@ -256,12 +303,7 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
     let saved: Awaited<ReturnType<typeof upsertStoreSiteProfile>> | null = null;
     try {
       await client.query("BEGIN");
-      const rawTags = req.body?.tags;
-      const tags: string[] = Array.isArray(rawTags)
-        ? rawTags
-            .map((t: unknown) => (typeof t === "string" ? t.trim() : ""))
-            .filter((t: string) => t.length > 0 && t.length <= 50)
-        : [];
+      const tags = parseStoreTags(req.body?.tags);
 
       saved = await upsertStoreSiteProfile(
         {
@@ -385,5 +427,120 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
     const message =
       error instanceof Error ? error.message : "failed to update store profile";
     return res.status(400).json({ error: message });
+  }
+}
+
+/** PUT /api/store-site-profiles/:storeId/tags */
+export async function putStoreSiteProfileTags(req: Request, res: Response) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return;
+
+  const storeId = Number(req.params.storeId);
+  if (!Number.isInteger(storeId) || storeId <= 0) {
+    return res.status(400).json({ error: "invalid storeId path parameter" });
+  }
+
+  const brandKey = parseBrandKey(req.body?.brandKey);
+  if (!brandKey) {
+    return res
+      .status(400)
+      .json({ error: "brandKey is required in request body" });
+  }
+
+  const cap = requireCapability(authz, "store_profiles.tags.edit");
+  if (!cap.ok) {
+    return res.status(cap.status).json({
+      error: cap.error,
+      detail: cap.detail,
+    });
+  }
+
+  const scoped = resolveScopedStoreIdNums(authz, brandKey);
+  if (!scoped.ok) {
+    return res.status(scoped.status).json({
+      error: scoped.error,
+      detail: scoped.detail,
+    });
+  }
+
+  if (!authz.user.franchisee_id) {
+    return res.status(403).json({ error: "forbidden" });
+  }
+
+  const accessibleStores = await getUserAccessibleStores(
+    authz.user.franchisee_id,
+    brandKey,
+  );
+  const targetStore = accessibleStores.find((s) => Number(s.id) === storeId);
+  if (!targetStore) {
+    return res
+      .status(403)
+      .json({ error: "store not accessible for this brand" });
+  }
+
+  try {
+    const tags = parseStoreTags(req.body?.tags);
+    const saved = await upsertStoreSiteProfileTags({
+      storeId,
+      updatedByUserId: authz.user.id,
+      tags,
+    });
+
+    const refreshedProfiles = await getUserAccessibleStoresWithSiteProfile(
+      authz.user.franchisee_id,
+      brandKey,
+    );
+    const refreshed = refreshedProfiles.find((r) => Number(r.id) === storeId);
+    const ratePeriodsByStore = groupRatePeriodsByStore(
+      await getCurrentAndFutureStoreRatePeriods([storeId], brandKey),
+    );
+
+    return res.json({
+      ok: true,
+      brand: brandKey,
+      profile: {
+        storeId,
+        storeKey: targetStore.store_key,
+        brandKey: targetStore.brand_key,
+        displayName: targetStore.display_name,
+        ownerFranchiseeId: Number(targetStore.owner_franchisee_id),
+        isActive: targetStore.is_active,
+        comp: targetStore.comp,
+        address: refreshed?.address ?? saved.address,
+        areaSqft: refreshed?.area_sqft ?? saved.area_sqft,
+        realEstateType: refreshed?.real_estate_type ?? saved.real_estate_type,
+        serviceBarModel:
+          refreshed?.service_bar_model ?? saved.service_bar_model,
+        parkingSpotsCount:
+          refreshed?.parking_spots_count ?? saved.parking_spots_count,
+        parkingSpotsRaw:
+          refreshed?.parking_spots_raw ?? saved.parking_spots_raw,
+        hasPatio: refreshed?.has_patio ?? saved.has_patio,
+        seatsInterior: refreshed?.seats_interior ?? saved.seats_interior,
+        seatsPatio: refreshed?.seats_patio ?? saved.seats_patio,
+        notes: refreshed?.notes ?? saved.notes,
+        tags: Array.isArray(refreshed?.tags)
+          ? refreshed.tags
+          : Array.isArray(saved.tags)
+            ? saved.tags
+            : [],
+        royaltyRate: refreshed?.royalty_rate ?? null,
+        adFundRate: refreshed?.ad_fund_rate ?? null,
+        ratePeriods: ratePeriodsByStore.get(storeId) ?? [],
+        updatedAt: refreshed?.profile_updated_at ?? saved.updated_at,
+      },
+    });
+  } catch (error) {
+    if (error instanceof StoreSiteProfileValidationError) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: error.message,
+      });
+    }
+    console.error("[store-site-profiles] tag update failed", error);
+    return res.status(500).json({
+      error: "internal_error",
+      detail: "Unable to update store tags.",
+    });
   }
 }

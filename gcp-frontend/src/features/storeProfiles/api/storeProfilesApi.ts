@@ -2,6 +2,7 @@ import { withBase } from "@/src/lib/api/client";
 import {
   getStoreSiteProfiles,
   updateStoreSiteProfile,
+  updateStoreSiteProfileTags,
 } from "@/src/lib/api/storeSiteProfiles";
 
 import type { GetAccessibleBrandsResponse } from "./types";
@@ -28,4 +29,8 @@ export async function getAccessibleBrands(): Promise<string[]> {
   return (data.brands ?? []).filter(Boolean);
 }
 
-export { getStoreSiteProfiles, updateStoreSiteProfile };
+export {
+  getStoreSiteProfiles,
+  updateStoreSiteProfile,
+  updateStoreSiteProfileTags,
+};

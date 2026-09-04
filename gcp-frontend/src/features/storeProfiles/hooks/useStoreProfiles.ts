@@ -6,11 +6,13 @@ import {
   getAccessibleBrands,
   getStoreSiteProfiles,
   updateStoreSiteProfile,
+  updateStoreSiteProfileTags,
 } from "../api/storeProfilesApi";
 import type {
   StoreSiteProfile,
   UpdateStoreSiteProfileBody,
 } from "../api/types";
+import { resolveStoreProfileSaveMode } from "../storeProfileSaveMode";
 
 export type StoreProfileDraft = {
   address: string;
@@ -157,6 +159,10 @@ function draftToBody(
   };
 }
 
+function normalizedTags(tags: string[]): string[] {
+  return tags.map((tag) => tag.trim()).filter(Boolean);
+}
+
 function sortedUniqueOptions(values: string[], current: string): string[] {
   const merged = current ? [...values, current] : [...values];
   return Array.from(new Set(merged)).sort((a, b) => a.localeCompare(b));
@@ -201,6 +207,7 @@ export function useStoreProfiles() {
   const [loadingProfiles, setLoadingProfiles] = useState(false);
   const [profilesError, setProfilesError] = useState<string | null>(null);
   const [canEdit, setCanEdit] = useState(false);
+  const [canEditTags, setCanEditTags] = useState(false);
 
   const [query, setQuery] = useState("");
   const [selectedStoreId, setSelectedStoreId] = useState<number | null>(null);
@@ -256,6 +263,7 @@ export function useStoreProfiles() {
       setProfiles([]);
       setSelectedStoreId(null);
       setCanEdit(false);
+      setCanEditTags(false);
       return;
     }
 
@@ -271,6 +279,7 @@ export function useStoreProfiles() {
         const sorted = [...payload.profiles].sort(sortProfiles);
         setProfiles(sorted);
         setCanEdit(Boolean(payload.canEdit));
+        setCanEditTags(Boolean(payload.canEditTags ?? payload.canEdit));
         setSelectedStoreId((prev) => {
           if (prev && sorted.some((p) => p.storeId === prev)) return prev;
           return sorted[0]?.storeId ?? null;
@@ -323,15 +332,34 @@ export function useStoreProfiles() {
     setSaveMessage(null);
   }, [selectedProfile]);
 
-  const dirty = useMemo(() => {
-    if (!selectedProfile) return false;
+  const { profileDirty, tagsDirty } = useMemo(() => {
+    if (!selectedProfile) {
+      return { profileDirty: false, tagsDirty: false };
+    }
     const initialBody = draftToBody(
       profileToDraft(selectedProfile),
       selectedBrandKey,
     );
     const currentBody = draftToBody(draft, selectedBrandKey);
-    return JSON.stringify(initialBody) !== JSON.stringify(currentBody);
+
+    return {
+      profileDirty:
+        JSON.stringify({ ...initialBody, tags: [] }) !==
+        JSON.stringify({ ...currentBody, tags: [] }),
+      tagsDirty:
+        JSON.stringify(normalizedTags(initialBody.tags)) !==
+        JSON.stringify(normalizedTags(currentBody.tags)),
+    };
   }, [draft, selectedBrandKey, selectedProfile]);
+
+  const saveMode = resolveStoreProfileSaveMode({
+    canEditProfile: canEdit,
+    canEditTags,
+    profileDirty,
+    tagsDirty,
+  });
+  const dirty = profileDirty || tagsDirty;
+  const canSave = saveMode !== null;
 
   const headerBrandLabel = selectedBrandKey
     ? getBrandName(selectedBrandKey)
@@ -358,15 +386,21 @@ export function useStoreProfiles() {
   }, [profiles]);
 
   const onSave = useCallback(async () => {
-    if (!selectedProfile || !selectedBrandKey) return;
+    if (!selectedProfile || !selectedBrandKey || !saveMode) return;
     try {
       setSaving(true);
       setSaveError(null);
       setSaveMessage(null);
-      const response = await updateStoreSiteProfile(
-        selectedProfile.storeId,
-        draftToBody(draft, selectedBrandKey),
-      );
+      const response =
+        saveMode === "profile"
+          ? await updateStoreSiteProfile(
+              selectedProfile.storeId,
+              draftToBody(draft, selectedBrandKey),
+            )
+          : await updateStoreSiteProfileTags(selectedProfile.storeId, {
+              brandKey: selectedBrandKey,
+              tags: normalizedTags(draft.tags),
+            });
       setProfiles((prev) =>
         prev.map((p) =>
           p.storeId === response.profile.storeId ? response.profile : p,
@@ -379,7 +413,7 @@ export function useStoreProfiles() {
     } finally {
       setSaving(false);
     }
-  }, [draft, selectedBrandKey, selectedProfile]);
+  }, [draft, saveMode, selectedBrandKey, selectedProfile]);
 
   const onReset = useCallback(() => {
     setDraft(profileToDraft(selectedProfile));
@@ -396,6 +430,7 @@ export function useStoreProfiles() {
     loadingProfiles,
     profilesError,
     canEdit,
+    canEditTags,
     query,
     selectedStoreId,
     draft,
@@ -405,6 +440,9 @@ export function useStoreProfiles() {
     filteredProfiles,
     selectedProfile,
     dirty,
+    profileDirty,
+    tagsDirty,
+    canSave,
     headerBrandLabel,
     estateOptions,
     serviceOptions,

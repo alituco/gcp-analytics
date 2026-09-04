@@ -432,6 +432,56 @@ export async function upsertStoreSiteProfile(
   return rows[0];
 }
 
+/**
+ * Replace only the user-defined tags for a store profile.
+ *
+ * This intentionally has its own narrow query so callers that are allowed to
+ * manage tags cannot overwrite site details or financial-rate configuration.
+ * It also creates the profile row when a store has not been profiled yet.
+ */
+export async function upsertStoreSiteProfileTags(
+  input: {
+    storeId: number;
+    updatedByUserId: number;
+    tags: string[];
+  },
+  db: Queryable = pool,
+): Promise<DbStoreSiteProfile> {
+  const { rows } = await db.query<DbStoreSiteProfile>(
+    `
+    INSERT INTO public.store_site_profile (
+      store_id,
+      tags,
+      updated_by_user_id,
+      updated_at
+    )
+    VALUES ($1, $2, $3, now())
+    ON CONFLICT (store_id)
+    DO UPDATE SET
+      tags = EXCLUDED.tags,
+      updated_by_user_id = EXCLUDED.updated_by_user_id,
+      updated_at = now()
+    RETURNING
+      store_id,
+      address,
+      area_sqft,
+      real_estate_type,
+      service_bar_model,
+      parking_spots_count,
+      parking_spots_raw,
+      has_patio,
+      seats_interior,
+      seats_patio,
+      notes,
+      tags,
+      updated_at
+    `,
+    [input.storeId, input.tags, input.updatedByUserId],
+  );
+
+  return rows[0];
+}
+
 type DbStoreRateRow = {
   id: string | number;
   effective_start_date: string;

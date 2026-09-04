@@ -119,6 +119,8 @@ test("non-admin Dunn users receive export but not campaign management", async (t
   assert.ok(authz);
   assert.equal(authz.hasCapability("dunn.lto.export"), true);
   assert.equal(authz.hasCapability("dunn.lto.manage"), false);
+  assert.equal(authz.hasCapability("store_profiles.tags.edit"), true);
+  assert.equal(authz.hasCapability("store_profiles.edit"), false);
 });
 
 test("Dunn admin receives both existing export and campaign-management capabilities", async (t) => {
@@ -133,7 +135,23 @@ test("Dunn admin receives both existing export and campaign-management capabilit
   assert.equal(authz.hasBrandAccess("dunn_brothers"), true);
   assert.equal(authz.hasCapability("dunn.lto.export"), true);
   assert.equal(authz.hasCapability("dunn.lto.manage"), true);
+  assert.equal(authz.hasCapability("store_profiles.tags.edit"), true);
+  assert.equal(authz.hasCapability("store_profiles.edit"), true);
   assert.equal(authz.hasCapability("features.preview"), false);
+});
+
+test("users without an accessible brand cannot edit store-profile tags", async (t) => {
+  mockAuthorizationQueries(t, {
+    user: dbUser({ role: "viewer" }),
+    accessibleBrands: [],
+  });
+
+  const authz = await buildRequestAuthContext(100);
+
+  assert.ok(authz);
+  assert.equal(authz.hasCapability("analytics.read"), false);
+  assert.equal(authz.hasCapability("store_profiles.tags.edit"), false);
+  assert.equal(authz.hasCapability("store_profiles.edit"), false);
 });
 
 test("preview capability is explicit and independent of the admin role", async (t) => {

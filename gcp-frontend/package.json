@@ -11,7 +11,7 @@
     "sass-min": "sass ./public/assets/scss/:./public/assets/css/ --style compressed",
     "lint": "next lint",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test src/features/dailySales/dailySalesStartup.test.ts src/features/dataValidation/metricCoverageOrdering.test.ts src/features/dunnHistoricalChecks/api/dunnHistoricalChecksApi.test.ts src/features/dunnHistoricalChecks/components/historicalCheckFormatters.test.ts src/features/reciprofityRecipes/components/priceHistoryRange.test.ts src/features/reciprofityRecipes/components/recipeAllergens.test.ts src/lib/auth/moduleAccess.test.ts",
+    "test": "tsx --test src/features/dailySales/dailySalesStartup.test.ts src/features/dataValidation/metricCoverageOrdering.test.ts src/features/dunnHistoricalChecks/api/dunnHistoricalChecksApi.test.ts src/features/dunnHistoricalChecks/components/historicalCheckFormatters.test.ts src/features/reciprofityRecipes/components/priceHistoryRange.test.ts src/features/reciprofityRecipes/components/recipeAllergens.test.ts src/features/storeProfiles/storeProfileSaveMode.test.ts src/lib/api/storeSiteProfiles.test.ts src/lib/auth/moduleAccess.test.ts",
     "format": "prettier -w .",
     "format:check": "prettier -c .",
     "ci": "npm run format:check && npm run lint && npm run typecheck && npm run test",

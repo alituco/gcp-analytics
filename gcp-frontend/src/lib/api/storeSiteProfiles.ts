@@ -36,6 +36,7 @@ export type StoreSiteProfile = {
 export type GetStoreSiteProfilesResponse = {
   brand: string;
   canEdit: boolean;
+  canEditTags?: boolean;
   profiles: StoreSiteProfile[];
 };
 
@@ -62,6 +63,13 @@ export type UpdateStoreSiteProfileResponse = {
   brand: string;
   profile: StoreSiteProfile;
 };
+
+export type UpdateStoreSiteProfileTagsBody = {
+  brandKey: string;
+  tags: string[];
+};
+
+export type UpdateStoreSiteProfileTagsResponse = UpdateStoreSiteProfileResponse;
 
 async function readError(res: Response, method: string, path: string) {
   const text = await res.text().catch(() => "");
@@ -101,4 +109,23 @@ export async function updateStoreSiteProfile(
     await readError(res, "PUT", path);
   }
   return (await res.json()) as UpdateStoreSiteProfileResponse;
+}
+
+export async function updateStoreSiteProfileTags(
+  storeId: number,
+  body: UpdateStoreSiteProfileTagsBody,
+): Promise<UpdateStoreSiteProfileTagsResponse> {
+  const path = `/api/store-site-profiles/${encodeURIComponent(String(storeId))}/tags`;
+  const res = await fetch(withBase(path), {
+    method: "PUT",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    await readError(res, "PUT", path);
+  }
+  return (await res.json()) as UpdateStoreSiteProfileTagsResponse;
 }

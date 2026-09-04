@@ -76,6 +76,7 @@ export default function StoreProfilesDashboard() {
     loadingProfiles,
     profilesError,
     canEdit,
+    canEditTags,
     query,
     selectedStoreId,
     draft,
@@ -85,6 +86,7 @@ export default function StoreProfilesDashboard() {
     filteredProfiles,
     selectedProfile,
     dirty,
+    canSave,
     headerBrandLabel,
     estateOptions,
     serviceOptions,
@@ -113,7 +115,7 @@ export default function StoreProfilesDashboard() {
           <Box>
             <h1 className="hero-title mb-1">Store Profile Studio</h1>
             <p className="hero-subtitle mb-0">
-              Edit site details, seating, and service format across your stores.
+              View site details and organize stores with reusable tags.
             </p>
           </Box>
           <Badge bg="light" text="dark" className="brand-pill">
@@ -244,14 +246,14 @@ export default function StoreProfilesDashboard() {
                 <Box className="d-flex gap-2">
                   <Button
                     variant="light"
-                    disabled={!canEdit || !selectedProfile || !dirty || saving}
+                    disabled={!selectedProfile || !dirty || saving}
                     onClick={onReset}
                   >
                     Reset
                   </Button>
                   <Button
                     variant="primary"
-                    disabled={!canEdit || !selectedProfile || !dirty || saving}
+                    disabled={!selectedProfile || !canSave || saving}
                     onClick={onSave}
                   >
                     {saving ? "Saving..." : "Save Changes"}
@@ -268,7 +270,9 @@ export default function StoreProfilesDashboard() {
                   <Form>
                     {!canEdit ? (
                       <Alert variant="info">
-                        Read-only mode: only admins can edit store profiles.
+                        {canEditTags
+                          ? "Store details and financial rates are read-only. You can still add or remove tags."
+                          : "Read-only mode: only admins can edit store profiles."}
                       </Alert>
                     ) : null}
                     {saveMessage ? (
@@ -585,7 +589,14 @@ export default function StoreProfilesDashboard() {
                             )}
                           </section>
                         </Col>
+                      </Row>
+                    </fieldset>
 
+                    <fieldset
+                      className="mt-3"
+                      disabled={!canEditTags || saving}
+                    >
+                      <Row className="g-3">
                         {/* ── Tag Editor ──────────────────────────────── */}
                         <Col md={12}>
                           <Form.Label>
@@ -604,7 +615,7 @@ export default function StoreProfilesDashboard() {
                                 style={{ background: tagColor(tag) }}
                               >
                                 {tag}
-                                {canEdit && !saving && (
+                                {canEditTags && !saving && (
                                   <button
                                     type="button"
                                     className="tag-pill-remove"
@@ -631,7 +642,7 @@ export default function StoreProfilesDashboard() {
                           </div>
 
                           {/* Tag input */}
-                          {canEdit && !saving && (
+                          {canEditTags && !saving && (
                             <>
                               <InputGroup style={{ maxWidth: 320 }}>
                                 <Form.Control

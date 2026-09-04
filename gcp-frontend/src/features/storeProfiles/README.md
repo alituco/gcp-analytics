@@ -2,7 +2,10 @@
 
 - Route: `/app/analytics/store-profiles`
 - Frontend: `src/features/storeProfiles/`
-- API: `GET /api/store-site-profiles`, `PUT /api/store-site-profiles/:storeId`
+- API:
+  - `GET /api/store-site-profiles`
+  - `PUT /api/store-site-profiles/:storeId`
+  - `PUT /api/store-site-profiles/:storeId/tags`
 - Backend: `storeSiteProfiles.controller.ts`, `stores.repo.ts`
 
 ## Main Sources
@@ -17,5 +20,12 @@
 
 ## Notes
 
-- Store profile edits write to `public.store_site_profile`.
+- Store profile details and financial rates remain admin-only. The full-profile
+  endpoint requires `store_profiles.edit`.
+- View accounts can create, assign, and remove freeform tags for stores they are
+  authorized to access. Tag saves use the dedicated tags endpoint and never
+  submit profile details or financial rates.
+- The list response exposes `canEdit` and `canEditTags` independently so the UI
+  keeps site fields disabled while leaving the tag editor available.
+- Store profile and tag edits write to `public.store_site_profile`.
 - Store numbers shown in the UI come from `public.stores.store_key`.

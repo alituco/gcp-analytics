@@ -14,6 +14,7 @@ export type AuthCapability =
   | "dunn.plum.admin"
   | "features.preview"
   | "rusty.plum.admin"
+  | "store_profiles.tags.edit"
   | "store_profiles.edit";
 
 export type RequestAuthContext = {
@@ -159,6 +160,7 @@ export async function buildRequestAuthContext(
   const capabilitySet = new Set<AuthCapability>();
   if (accessibleBrands.length > 0) {
     capabilitySet.add("analytics.read");
+    capabilitySet.add("store_profiles.tags.edit");
   }
   if (
     ADMIN_ROLES.has(role) &&

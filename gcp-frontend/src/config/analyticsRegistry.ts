@@ -26,6 +26,7 @@ export type AnalyticsCapability =
   | "dunn.plum.admin"
   | "features.preview"
   | "rusty.plum.admin"
+  | "store_profiles.tags.edit"
   | "store_profiles.edit";
 
 export type AnalyticsEntry = {

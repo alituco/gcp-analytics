@@ -47,6 +47,7 @@ export const LOCAL_PREVIEW_ACCESS_CONTEXT: ModuleAccessContext = {
     "dunn.plum.admin",
     "features.preview",
     "rusty.plum.admin",
+    "store_profiles.tags.edit",
     "store_profiles.edit",
   ],
   selectedBrand: "rusty_taco",

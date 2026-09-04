@@ -67,6 +67,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           "dunn.plum.admin",
           "features.preview",
           "rusty.plum.admin",
+          "store_profiles.tags.edit",
           "store_profiles.edit",
         ],
       };

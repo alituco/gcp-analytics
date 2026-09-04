@@ -4,6 +4,8 @@ export type {
   StoreSiteProfile,
   UpdateStoreSiteProfileBody,
   UpdateStoreSiteProfileResponse,
+  UpdateStoreSiteProfileTagsBody,
+  UpdateStoreSiteProfileTagsResponse,
 } from "@/src/lib/api/storeSiteProfiles";
 
 export type GetAccessibleBrandsResponse = {

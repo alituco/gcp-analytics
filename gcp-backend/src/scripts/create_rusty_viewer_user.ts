@@ -276,7 +276,7 @@ async function main() {
           franchiseeName: effectiveFranchiseeName,
           activeRustyStores: activeStoreCount,
           grantedRustyStoreRows: grantedRows,
-          capabilities: ["analytics.read"],
+          capabilities: ["analytics.read", "store_profiles.tags.edit"],
         },
         null,
         2,
