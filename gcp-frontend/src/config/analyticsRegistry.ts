@@ -133,7 +133,7 @@ export const ANALYTICS_REGISTRY = [
     href: "/app/analytics/reciprofity-recipes",
     status: "ready",
     category: "analytics",
-    brandAvailability: DUNN_DEVELOPMENT,
+    brandAvailability: DUNN_READY,
     requiredCapability: "analytics.read",
   },
   {

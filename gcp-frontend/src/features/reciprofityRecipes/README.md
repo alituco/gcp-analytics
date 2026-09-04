@@ -77,3 +77,7 @@ recipe detail page.
 The page requires the existing `analytics.read` capability and explicit access
 to the `dunn_brothers` brand. The API enforces the same brand-wide access rules;
 recipe data is not restricted by store assignments.
+
+The module is production-ready for Dunn Brothers accounts. Rusty-only accounts
+cannot discover the module in navigation and are rejected by both the page and
+API authorization layers.
