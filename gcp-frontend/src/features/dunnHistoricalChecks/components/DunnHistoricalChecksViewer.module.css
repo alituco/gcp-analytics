@@ -1,0 +1,764 @@
+.shell {
+  color: var(--default-text-color);
+  margin: 0 auto;
+  max-width: 1480px;
+  padding: 28px 20px 56px;
+  width: 100%;
+}
+
+.listView {
+  min-height: 68vh;
+}
+
+.pageHeader {
+  margin-bottom: 22px;
+}
+
+.pageHeader p {
+  color: var(--primary-color);
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  margin: 0 0 4px;
+  text-transform: uppercase;
+}
+
+.pageHeader h1 {
+  color: var(--default-text-color);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+
+.pageHeader h1 {
+  font-size: clamp(1.45rem, 2.5vw, 1.9rem);
+}
+
+.pageHeader > div > span {
+  color: var(--text-muted);
+  display: block;
+  font-size: 0.78rem;
+  margin-top: 6px;
+}
+
+.filters,
+.resultsCard,
+.summarySection {
+  background: var(--custom-white);
+  border: 1px solid var(--default-border);
+  border-radius: 12px;
+}
+
+.filters {
+  margin-bottom: 18px;
+  padding: 16px;
+}
+
+.filterGrid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns:
+    minmax(138px, 0.75fr) minmax(138px, 0.75fr) minmax(220px, 1.35fr)
+    minmax(190px, 1fr);
+}
+
+.filterGrid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.filterGrid label > span {
+  color: var(--text-muted);
+  font-size: 0.66rem;
+  font-weight: 650;
+}
+
+.filterGrid input,
+.filterGrid select {
+  background: var(--default-body-bg-color);
+  border: 1px solid var(--input-border);
+  border-radius: 7px;
+  color: var(--default-text-color);
+  font: inherit;
+  font-size: 0.75rem;
+  height: 38px;
+  min-width: 0;
+  outline: none;
+  padding: 7px 10px;
+  width: 100%;
+}
+
+.filterGrid input:focus,
+.filterGrid select:focus {
+  border-color: rgba(var(--primary-rgb), 0.65);
+  box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.1);
+}
+
+.filterGrid input::placeholder {
+  color: var(--text-muted);
+}
+
+.filterMessage {
+  color: #f59e0b;
+  font-size: 0.61rem;
+  line-height: 1.35;
+}
+
+.filterActions {
+  align-items: center;
+  border-top: 1px solid var(--default-border);
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
+.filterActions > p {
+  align-items: center;
+  color: #f87171;
+  display: inline-flex;
+  font-size: 0.7rem;
+  gap: 5px;
+  margin: 0;
+}
+
+.filterActions > div,
+.errorState > div {
+  display: flex;
+  gap: 8px;
+}
+
+.primaryButton,
+.secondaryButton {
+  align-items: center;
+  border-radius: 7px;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 650;
+  gap: 6px;
+  justify-content: center;
+  min-height: 35px;
+  padding: 7px 12px;
+}
+
+.primaryButton {
+  background: var(--primary-color);
+  border: 1px solid var(--primary-color);
+  color: #fff;
+}
+
+.secondaryButton {
+  background: transparent;
+  border: 1px solid var(--default-border);
+  color: var(--default-text-color);
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.summarySection {
+  margin-bottom: 18px;
+  overflow: hidden;
+}
+
+.summaryHeader {
+  align-items: center;
+  border-bottom: 1px solid var(--default-border);
+  display: flex;
+  gap: 18px;
+  justify-content: space-between;
+  padding: 13px 16px;
+}
+
+.summaryHeader h2 {
+  color: var(--default-text-color);
+  font-size: 0.8rem;
+  font-weight: 650;
+  margin: 0;
+}
+
+.summaryHeader p,
+.summaryHeader > span {
+  color: var(--text-muted);
+  font-size: 0.65rem;
+  margin: 3px 0 0;
+}
+
+.summaryHeader > span {
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.summaryGrid,
+.summarySkeleton {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+}
+
+.summaryGrid > div {
+  border-right: 1px solid var(--default-border);
+  border-top: 1px solid var(--default-border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 12px 16px;
+}
+
+.summaryGrid > div:nth-child(-n + 4) {
+  border-top: 0;
+}
+
+.summaryGrid > div:nth-child(4n) {
+  border-right: 0;
+}
+
+.summaryGrid span {
+  color: var(--text-muted);
+  font-size: 0.6rem;
+  font-weight: 650;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.summaryGrid strong {
+  color: var(--default-text-color);
+  font-size: 0.94rem;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.summaryGrid .summaryEmphasized {
+  background: rgba(var(--primary-rgb), 0.05);
+}
+
+.summaryEmphasized strong {
+  color: var(--primary-color);
+}
+
+.summarySkeleton {
+  gap: 1px;
+  padding: 12px;
+}
+
+.summarySkeleton span {
+  animation: pulse 1.25s ease-in-out infinite;
+  background: rgba(148, 163, 184, 0.12);
+  border-radius: 6px;
+  height: 49px;
+}
+
+.summaryError {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  font-size: 0.68rem;
+  justify-content: space-between;
+  min-height: 66px;
+  padding: 12px 16px;
+}
+
+.summaryError button {
+  background: transparent;
+  border: 0;
+  color: var(--primary-color);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+}
+
+.resultsCard {
+  overflow: hidden;
+}
+
+.resultsHeader {
+  align-items: center;
+  display: flex;
+  gap: 18px;
+  justify-content: space-between;
+  padding: 15px 17px;
+}
+
+.resultsHeader {
+  border-bottom: 1px solid var(--default-border);
+}
+
+.resultsHeader h2 {
+  color: var(--default-text-color);
+  font-size: 0.86rem;
+  font-weight: 650;
+  margin: 0;
+}
+
+.resultsHeader p {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  margin: 3px 0 0;
+}
+
+.resultsHeader > span {
+  color: var(--text-muted);
+  font-size: 0.67rem;
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.checksTable {
+  border-collapse: collapse;
+  color: var(--default-text-color);
+  min-width: 880px;
+  width: 100%;
+}
+
+.checksTable th {
+  background: var(--custom-white);
+  border-bottom: 1px solid var(--default-border);
+  color: var(--text-muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  padding: 11px 14px;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.checksTable th:nth-last-child(-n + 3),
+.checksTable td:nth-last-child(-n + 3) {
+  text-align: right;
+}
+
+.checksTable td {
+  border-bottom: 1px solid var(--default-border);
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  padding: 12px 14px;
+  vertical-align: middle;
+}
+
+.checksTable tbody tr {
+  transition: background-color 120ms ease;
+}
+
+.checksTable tbody tr:hover {
+  background: rgba(var(--primary-rgb), 0.035);
+}
+
+.checksTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.checksTable td > strong,
+.checksTable td > small,
+.checkLink strong,
+.checkLink small {
+  display: block;
+}
+
+.checksTable td > strong,
+.checkLink strong {
+  color: var(--default-text-color);
+  font-size: 0.75rem;
+  font-weight: 620;
+}
+
+.checksTable td > small,
+.checkLink small {
+  color: var(--text-muted);
+  font-size: 0.61rem;
+  margin-top: 2px;
+}
+
+.checkLink {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-align: left;
+}
+
+.checkLink strong {
+  color: var(--primary-color);
+}
+
+.moneyCell,
+.totalCell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.totalCell {
+  color: var(--default-text-color) !important;
+  font-weight: 700;
+}
+
+.pagination {
+  align-items: center;
+  border-top: 1px solid var(--default-border);
+  display: flex;
+  justify-content: flex-end;
+  padding: 11px 14px;
+}
+
+.pagination span {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  padding: 0 13px;
+}
+
+.pagination button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--default-border);
+  border-radius: 6px;
+  color: var(--default-text-color);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 0.68rem;
+  gap: 5px;
+  min-height: 31px;
+  padding: 5px 9px;
+}
+
+.pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.emptyState,
+.errorState {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 260px;
+  padding: 36px;
+  text-align: center;
+}
+
+.emptyState {
+  gap: 5px;
+}
+
+.emptyState i,
+.errorState > i {
+  color: var(--primary-color);
+  font-size: 1.45rem;
+}
+
+.emptyState strong,
+.errorState h2 {
+  color: var(--default-text-color);
+  font-size: 0.83rem;
+}
+
+.emptyState span,
+.errorState p {
+  font-size: 0.7rem;
+}
+
+.errorState h2 {
+  margin: 9px 0 0;
+}
+
+.errorState p {
+  margin: 5px 0 14px;
+  max-width: 680px;
+  overflow-wrap: anywhere;
+}
+
+.modalBackdrop {
+  align-items: center;
+  background: rgba(2, 6, 12, 0.74);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 24px;
+  position: fixed;
+  z-index: 1100;
+}
+
+.receiptModal {
+  background: var(--custom-white);
+  border: 1px solid var(--default-border);
+  border-radius: 12px;
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.42);
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+  width: min(760px, 100%);
+}
+
+.receiptModal > header {
+  align-items: center;
+  border-bottom: 1px solid var(--default-border);
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 14px 12px 17px;
+}
+
+.receiptModal h2 {
+  color: var(--default-text-color);
+  font-size: 0.84rem;
+  font-weight: 650;
+  margin: 0;
+}
+
+.receiptModal > header button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 1.15rem;
+  height: 31px;
+  justify-content: center;
+  padding: 0;
+  width: 31px;
+}
+
+.receiptModal > header button:hover {
+  background: var(--default-body-bg-color);
+  color: var(--default-text-color);
+}
+
+.receiptTextPanel {
+  background: var(--default-body-bg-color);
+  max-height: calc(100vh - 112px);
+  overflow: auto;
+  padding: 16px;
+}
+
+.receiptTextPanel pre {
+  background: #f8fafc;
+  color: #1f2937;
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    monospace;
+  font-size: 0.71rem;
+  line-height: 1.55;
+  margin: 0;
+  min-height: 300px;
+  padding: 17px;
+  white-space: pre;
+}
+
+.modalMessage {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  font-size: 0.72rem;
+  gap: 7px;
+  justify-content: center;
+  min-height: 300px;
+  padding: 32px;
+}
+
+.modalMessage strong {
+  color: var(--default-text-color);
+  font-size: 0.82rem;
+}
+
+.modalMessage button {
+  background: transparent;
+  border: 0;
+  color: var(--primary-color);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+}
+
+.skeletonTable {
+  display: flex;
+  flex-direction: column;
+}
+
+.skeletonHeader,
+.skeletonRow span,
+.modalSkeleton span {
+  animation: pulse 1.25s ease-in-out infinite;
+  background: rgba(148, 163, 184, 0.12);
+  border-radius: 6px;
+  display: block;
+}
+
+.skeletonHeader {
+  height: 38px;
+  margin: 12px 14px 4px;
+}
+
+.skeletonRow {
+  border-top: 1px solid var(--default-border);
+  display: grid;
+  gap: 28px;
+  grid-template-columns: 0.7fr 1.2fr 1fr 0.6fr;
+  padding: 14px;
+}
+
+.skeletonRow span {
+  height: 13px;
+}
+
+.modalSkeleton {
+  background: var(--default-body-bg-color);
+  display: grid;
+  gap: 11px;
+  min-height: 360px;
+  padding: 26px;
+}
+
+.modalSkeleton span {
+  height: 11px;
+  width: min(520px, 86%);
+}
+
+.modalSkeleton span:nth-child(3n) {
+  width: min(380px, 65%);
+}
+
+.checkLink:focus-visible,
+.primaryButton:focus-visible,
+.secondaryButton:focus-visible,
+.pagination button:focus-visible,
+.summaryError button:focus-visible,
+.modalMessage button:focus-visible,
+.receiptModal > header button:focus-visible {
+  outline: 2px solid rgba(var(--primary-rgb), 0.75);
+  outline-offset: 2px;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 1100px) {
+  .filterGrid {
+    grid-template-columns: repeat(3, minmax(150px, 1fr));
+  }
+
+  .summaryGrid,
+  .summarySkeleton {
+    grid-template-columns: repeat(3, minmax(120px, 1fr));
+  }
+
+  .summaryGrid > div:nth-child(-n + 4) {
+    border-top: 1px solid var(--default-border);
+  }
+
+  .summaryGrid > div:nth-child(-n + 3) {
+    border-top: 0;
+  }
+
+  .summaryGrid > div:nth-child(4n) {
+    border-right: 1px solid var(--default-border);
+  }
+
+  .summaryGrid > div:nth-child(3n) {
+    border-right: 0;
+  }
+}
+
+@media (max-width: 820px) {
+  .filterGrid {
+    grid-template-columns: repeat(2, minmax(140px, 1fr));
+  }
+
+  .summaryGrid,
+  .summarySkeleton {
+    grid-template-columns: repeat(2, minmax(120px, 1fr));
+  }
+
+  .summaryGrid > div:nth-child(-n + 3) {
+    border-top: 1px solid var(--default-border);
+  }
+
+  .summaryGrid > div:nth-child(-n + 2) {
+    border-top: 0;
+  }
+
+  .summaryGrid > div:nth-child(3n) {
+    border-right: 1px solid var(--default-border);
+  }
+
+  .summaryGrid > div:nth-child(2n) {
+    border-right: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .shell {
+    padding: 18px 12px 42px;
+  }
+
+  .filterGrid,
+  .summaryGrid,
+  .summarySkeleton {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .filterActions,
+  .summaryHeader {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .filterActions > div {
+    justify-content: flex-end;
+  }
+
+  .summaryGrid > div,
+  .summaryGrid > div:nth-child(n) {
+    border-right: 0;
+    border-top: 1px solid var(--default-border);
+  }
+
+  .summaryGrid > div:first-child {
+    border-top: 0;
+  }
+
+  .modalBackdrop {
+    align-items: stretch;
+    padding: 10px;
+  }
+
+  .receiptModal {
+    max-height: calc(100vh - 20px);
+  }
+
+  .receiptTextPanel {
+    max-height: calc(100vh - 84px);
+    padding: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonHeader,
+  .skeletonRow span,
+  .summarySkeleton span,
+  .modalSkeleton span {
+    animation: none;
+  }
+}

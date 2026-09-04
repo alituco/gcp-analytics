@@ -58,6 +58,12 @@ import {
   listDunnReciprofityRecipes,
   putDunnReciprofityRecipeTags,
 } from "../controllers/reciprofity.controller";
+import {
+  getDunnHistoricalCheckController,
+  listDunnHistoricalCheckStoresController,
+  listDunnHistoricalChecksController,
+  summarizeDunnHistoricalChecksController,
+} from "../controllers/dunnHistoricalChecks.controller";
 
 export const dunnRoutes = Router();
 
@@ -68,6 +74,27 @@ dunnRoutes.get("/dunn/stores", requireAuth, listStores);
 dunnRoutes.get("/dunn/dashboard", requireAuth, getDashboard);
 
 dunnRoutes.get("/dunn/hourly-sales", requireAuth, getHourlySales);
+
+dunnRoutes.get(
+  "/dunn/historical-checks",
+  requireAuth,
+  listDunnHistoricalChecksController,
+);
+dunnRoutes.get(
+  "/dunn/historical-checks/stores",
+  requireAuth,
+  listDunnHistoricalCheckStoresController,
+);
+dunnRoutes.get(
+  "/dunn/historical-checks/summary",
+  requireAuth,
+  summarizeDunnHistoricalChecksController,
+);
+dunnRoutes.get(
+  "/dunn/historical-checks/:historicalCheckId",
+  requireAuth,
+  getDunnHistoricalCheckController,
+);
 
 dunnRoutes.get(
   "/dunn/reciprofity/recipes",

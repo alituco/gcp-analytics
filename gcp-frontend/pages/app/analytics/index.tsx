@@ -20,6 +20,7 @@ const IN_PROGRESS_IDS = [
   "store-analysis",
   "leaderboard",
   "momos",
+  "dunn-historical-checks",
 ];
 
 type MenuCard = {
@@ -41,6 +42,7 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
   "annual-sales": { icon: "ri-bar-chart-box-line", tone: "purple" },
   "export-data": { icon: "ri-export-line", tone: "green" },
   "reciprofity-recipes": { icon: "ri-book-open-line", tone: "orange" },
+  "dunn-historical-checks": { icon: "ri-receipt-line", tone: "cyan" },
   "rusty-plum-labor-report": { icon: "ri-pulse-line", tone: "pink" },
   "store-profiles": { icon: "ri-store-2-line", tone: "slate" },
   "franchisee-score-card": {
@@ -75,6 +77,7 @@ const inProgressStatusById: Record<string, string> = {
   "store-analysis": "In review",
   leaderboard: "Beta",
   momos: "Drafting",
+  "dunn-historical-checks": "Development",
 };
 
 function toMenuCard(

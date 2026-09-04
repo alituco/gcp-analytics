@@ -94,6 +94,43 @@ test("production exposes the Reciprofity recipe viewer to a Dunn viewer", () => 
   assert.equal(access.href, "/app/analytics/reciprofity-recipes");
 });
 
+test("staging exposes historical checks to a Dunn viewer", () => {
+  const access = getAnalyticsModuleAccess("dunn-historical-checks", {
+    accessibleBrands: ["dunn_brothers"],
+    capabilities: VIEWER_CAPABILITIES,
+    selectedBrand: "dunn_brothers",
+    releaseChannel: "staging",
+  });
+
+  assert.equal(access.allowed, true);
+  assert.equal(access.activeBrand, "dunn_brothers");
+  assert.equal(access.href, "/app/analytics/dunn-historical-checks");
+});
+
+test("historical checks rejects a Rusty-only viewer", () => {
+  const access = getAnalyticsModuleAccess("dunn-historical-checks", {
+    accessibleBrands: ["rusty_taco"],
+    capabilities: VIEWER_CAPABILITIES,
+    selectedBrand: "rusty_taco",
+    releaseChannel: "staging",
+  });
+
+  assert.equal(access.allowed, false);
+  assert.equal(access.reason, "brand_unavailable");
+});
+
+test("production hides the historical checks development module", () => {
+  const access = getAnalyticsModuleAccess("dunn-historical-checks", {
+    accessibleBrands: ["dunn_brothers"],
+    capabilities: VIEWER_CAPABILITIES,
+    selectedBrand: "dunn_brothers",
+    releaseChannel: "production",
+  });
+
+  assert.equal(access.allowed, false);
+  assert.equal(access.reason, "release_channel");
+});
+
 test("explicit route brand overrides remain strict", () => {
   const access = getAnalyticsModuleAccess("rusty-plum-labor-report", {
     accessibleBrands: ["dunn_brothers"],

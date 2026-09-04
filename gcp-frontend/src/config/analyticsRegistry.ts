@@ -137,6 +137,17 @@ export const ANALYTICS_REGISTRY = [
     requiredCapability: "analytics.read",
   },
   {
+    id: "dunn-historical-checks",
+    title: "Historical Checks",
+    description:
+      "Search Dunn Brothers checks and review receipt-level item detail",
+    href: "/app/analytics/dunn-historical-checks",
+    status: "wip",
+    category: "analytics",
+    brandAvailability: DUNN_DEVELOPMENT,
+    requiredCapability: "analytics.read",
+  },
+  {
     id: "daily-reports",
     title: "Daily Reports",
     description: "Preview, send, and configure brand sales reports",
