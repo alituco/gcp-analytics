@@ -119,7 +119,7 @@ test("Dunn QU Checks rejects a Rusty-only viewer", () => {
   assert.equal(access.reason, "brand_unavailable");
 });
 
-test("production exposes Dunn QU Checks to a Dunn viewer", () => {
+test("production hides the Dunn QU Checks development module", () => {
   const access = getAnalyticsModuleAccess("dunn-historical-checks", {
     accessibleBrands: ["dunn_brothers"],
     capabilities: VIEWER_CAPABILITIES,
@@ -127,9 +127,8 @@ test("production exposes Dunn QU Checks to a Dunn viewer", () => {
     releaseChannel: "production",
   });
 
-  assert.equal(access.allowed, true);
-  assert.equal(access.activeBrand, "dunn_brothers");
-  assert.equal(access.href, "/app/analytics/dunn-historical-checks");
+  assert.equal(access.allowed, false);
+  assert.equal(access.reason, "release_channel");
 });
 
 test("explicit route brand overrides remain strict", () => {

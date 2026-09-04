@@ -143,9 +143,9 @@ export const ANALYTICS_REGISTRY = [
     description:
       "Search Dunn Brothers QU checks and review receipt-level detail",
     href: "/app/analytics/dunn-historical-checks",
-    status: "ready",
+    status: "wip",
     category: "analytics",
-    brandAvailability: DUNN_READY,
+    brandAvailability: DUNN_DEVELOPMENT,
     requiredCapability: "analytics.read",
   },
   {
