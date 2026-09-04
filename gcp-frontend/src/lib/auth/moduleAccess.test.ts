@@ -56,6 +56,43 @@ test("single-brand Dunn viewer can access the Dunn labor report", () => {
   assert.equal(access.href, "/app/analytics/dunn-plum-labor-report");
 });
 
+test("Dunn viewer can access the staging Reciprofity recipe viewer", () => {
+  const access = getAnalyticsModuleAccess("reciprofity-recipes", {
+    accessibleBrands: ["dunn_brothers"],
+    capabilities: VIEWER_CAPABILITIES,
+    selectedBrand: "dunn_brothers",
+    releaseChannel: "staging",
+  });
+
+  assert.equal(access.allowed, true);
+  assert.equal(access.activeBrand, "dunn_brothers");
+  assert.equal(access.href, "/app/analytics/reciprofity-recipes");
+});
+
+test("Reciprofity recipe viewer rejects a Rusty-only viewer", () => {
+  const access = getAnalyticsModuleAccess("reciprofity-recipes", {
+    accessibleBrands: ["rusty_taco"],
+    capabilities: VIEWER_CAPABILITIES,
+    selectedBrand: "rusty_taco",
+    releaseChannel: "staging",
+  });
+
+  assert.equal(access.allowed, false);
+  assert.equal(access.reason, "brand_unavailable");
+});
+
+test("production hides the staging-only Reciprofity recipe viewer", () => {
+  const access = getAnalyticsModuleAccess("reciprofity-recipes", {
+    accessibleBrands: ["dunn_brothers"],
+    capabilities: VIEWER_CAPABILITIES,
+    selectedBrand: "dunn_brothers",
+    releaseChannel: "production",
+  });
+
+  assert.equal(access.allowed, false);
+  assert.equal(access.reason, "release_channel");
+});
+
 test("explicit route brand overrides remain strict", () => {
   const access = getAnalyticsModuleAccess("rusty-plum-labor-report", {
     accessibleBrands: ["dunn_brothers"],

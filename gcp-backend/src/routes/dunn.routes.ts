@@ -50,6 +50,14 @@ import {
   getDunnPlumLaborTrends,
   runDunnPlumDailyLaborReport,
 } from "../controllers/dunnPlumLabor.controller";
+import {
+  getDunnReciprofityIngredient,
+  getDunnReciprofityProduct,
+  getDunnReciprofityRecipe,
+  getDunnReciprofityRecipeAudit,
+  listDunnReciprofityRecipes,
+  putDunnReciprofityRecipeTags,
+} from "../controllers/reciprofity.controller";
 
 export const dunnRoutes = Router();
 
@@ -60,6 +68,37 @@ dunnRoutes.get("/dunn/stores", requireAuth, listStores);
 dunnRoutes.get("/dunn/dashboard", requireAuth, getDashboard);
 
 dunnRoutes.get("/dunn/hourly-sales", requireAuth, getHourlySales);
+
+dunnRoutes.get(
+  "/dunn/reciprofity/recipes",
+  requireAuth,
+  listDunnReciprofityRecipes,
+);
+dunnRoutes.get(
+  "/dunn/reciprofity/recipes/:recipeId",
+  requireAuth,
+  getDunnReciprofityRecipe,
+);
+dunnRoutes.get(
+  "/dunn/reciprofity/recipes/:recipeId/audit",
+  requireAuth,
+  getDunnReciprofityRecipeAudit,
+);
+dunnRoutes.put(
+  "/dunn/reciprofity/recipes/:recipeId/tags",
+  requireAuth,
+  putDunnReciprofityRecipeTags,
+);
+dunnRoutes.get(
+  "/dunn/reciprofity/ingredients/:ingredientId",
+  requireAuth,
+  getDunnReciprofityIngredient,
+);
+dunnRoutes.get(
+  "/dunn/reciprofity/products/:productId",
+  requireAuth,
+  getDunnReciprofityProduct,
+);
 
 // Daily Sales (serving layer)
 dunnRoutes.get("/dunn/kpis", requireAuth, getKpis);
