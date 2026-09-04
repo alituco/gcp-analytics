@@ -161,6 +161,14 @@ test("decodes only the item section into safe plain receipt text", () => {
   assert.deepEqual(receipt.receiptPayload, {});
 });
 
+test("preserves long structured QU check numbers in receipt headers", () => {
+  const receipt = parseDunnHistoricalReceipt(
+    receiptRow({ _parent_checkNumber: "251217141218013" }),
+  );
+
+  assert.match(receipt.receiptText, /^Check 251217141218013$/m);
+});
+
 test("accepts legacy receipts that do not expose a separate check total", () => {
   const source = receiptRow();
   const raw = source.raw as { data: string };

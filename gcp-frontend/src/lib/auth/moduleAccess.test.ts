@@ -94,7 +94,7 @@ test("production exposes the Reciprofity recipe viewer to a Dunn viewer", () => 
   assert.equal(access.href, "/app/analytics/reciprofity-recipes");
 });
 
-test("staging exposes historical checks to a Dunn viewer", () => {
+test("staging exposes Dunn QU Checks to a Dunn viewer", () => {
   const access = getAnalyticsModuleAccess("dunn-historical-checks", {
     accessibleBrands: ["dunn_brothers"],
     capabilities: VIEWER_CAPABILITIES,
@@ -107,7 +107,7 @@ test("staging exposes historical checks to a Dunn viewer", () => {
   assert.equal(access.href, "/app/analytics/dunn-historical-checks");
 });
 
-test("historical checks rejects a Rusty-only viewer", () => {
+test("Dunn QU Checks rejects a Rusty-only viewer", () => {
   const access = getAnalyticsModuleAccess("dunn-historical-checks", {
     accessibleBrands: ["rusty_taco"],
     capabilities: VIEWER_CAPABILITIES,
@@ -119,7 +119,7 @@ test("historical checks rejects a Rusty-only viewer", () => {
   assert.equal(access.reason, "brand_unavailable");
 });
 
-test("production hides the historical checks development module", () => {
+test("production hides the Dunn QU Checks development module", () => {
   const access = getAnalyticsModuleAccess("dunn-historical-checks", {
     accessibleBrands: ["dunn_brothers"],
     capabilities: VIEWER_CAPABILITIES,

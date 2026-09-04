@@ -1,7 +1,7 @@
-# Dunn Brothers historical checks
+# Dunn QU Checks
 
-This development-stage module lets a Dunn Brothers user search canonical
-historical checks and open the operational receipt detail stored for one check.
+This development-stage module lets a Dunn Brothers user search archived Dunn
+QU checks and open the operational receipt detail stored for one check.
 It is intentionally read-only.
 
 ## Access and release stage
@@ -69,9 +69,10 @@ text (or an explicit unavailable message). The list stays in place behind the
 modal; it does not navigate to a separate detail dashboard.
 
 Filtered-period totals come from
-`GET /api/dunn/historical-checks/summary`. Gross sales, discounts, net sales,
-tax, service charges, tips, amount due, and amount paid are summed across every
-matching authorized check, independently of list pagination.
+`GET /api/dunn/historical-checks/summary`. The viewer displays gross sales,
+discounts, net sales, tax, and tips across every matching authorized check,
+independently of list pagination. Service charges, amount due, and amount paid
+remain in the API contract but are intentionally not presented in this view.
 
 ## Receipt safety
 

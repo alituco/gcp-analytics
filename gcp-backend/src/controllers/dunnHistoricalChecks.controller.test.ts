@@ -205,7 +205,7 @@ test("detail uses the immutable ID and keeps inaccessible records indistinguisha
   assert.equal(missing.status(), 404);
   assert.deepEqual(missing.body(), {
     error: "not_found",
-    detail: "Historical check not found.",
+    detail: "Dunn QU check not found.",
   });
 });
 
@@ -221,7 +221,7 @@ test("database failures return a generic response", async (t: TestContext) => {
   assert.equal(recorded.status(), 500);
   assert.deepEqual(recorded.body(), {
     error: "internal_error",
-    detail: "Unable to load Dunn Brothers historical checks.",
+    detail: "Unable to load Dunn QU checks.",
   });
   assert.doesNotMatch(JSON.stringify(recorded.body()), /relation/i);
 });

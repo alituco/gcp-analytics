@@ -166,10 +166,7 @@ function TotalsSummary({
           emphasized: true,
         },
         { label: "Tax", value: totals.taxAmount },
-        { label: "Service charges", value: totals.serviceChargeAmount },
         { label: "Tips", value: totals.tipAmount },
-        { label: "Amount due", value: totals.amountDue },
-        { label: "Amount paid", value: totals.amountPaid },
       ]
     : [];
 
@@ -190,7 +187,7 @@ function TotalsSummary({
 
       {loading ? (
         <div className={styles.summarySkeleton} aria-label="Loading totals">
-          {Array.from({ length: 8 }).map((_, index) => (
+          {Array.from({ length: 5 }).map((_, index) => (
             <span key={index} />
           ))}
         </div>
@@ -326,7 +323,6 @@ function ChecksTable({
             <th scope="col">Check</th>
             <th scope="col">Net sales</th>
             <th scope="col">Tax</th>
-            <th scope="col">Amount paid</th>
           </tr>
         </thead>
         <tbody>
@@ -363,9 +359,6 @@ function ChecksTable({
               </td>
               <td data-label="Tax" className={styles.moneyCell}>
                 {formatMoney(check.taxAmount)}
-              </td>
-              <td data-label="Amount paid" className={styles.totalCell}>
-                {formatMoney(check.amountPaid)}
               </td>
             </tr>
           ))}
@@ -459,9 +452,7 @@ export default function DunnHistoricalChecksViewer() {
         if (error instanceof DOMException && error.name === "AbortError")
           return;
         setData(null);
-        setListError(
-          errorMessage(error, "Historical checks could not be loaded."),
-        );
+        setListError(errorMessage(error, "QU checks could not be loaded."));
       })
       .finally(() => {
         if (!controller.signal.aborted) setListLoading(false);
@@ -482,7 +473,7 @@ export default function DunnHistoricalChecksViewer() {
         }
         setSummary(null);
         setSummaryError(
-          errorMessage(error, "Historical check totals could not be loaded."),
+          errorMessage(error, "QU check totals could not be loaded."),
         );
       })
       .finally(() => {
@@ -511,7 +502,7 @@ export default function DunnHistoricalChecksViewer() {
         if (error instanceof DOMException && error.name === "AbortError")
           return;
         setDetailError(
-          errorMessage(error, "This historical check could not be loaded."),
+          errorMessage(error, "This QU check could not be loaded."),
         );
       })
       .finally(() => {
@@ -585,14 +576,14 @@ export default function DunnHistoricalChecksViewer() {
 
   return (
     <Fragment>
-      <Seo title="Dunn Brothers Historical Checks" />
+      <Seo title="Dunn QU Checks" />
       <div className={styles.shell}>
         <main className={styles.listView}>
           <header className={styles.pageHeader}>
             <div>
               <p>Dunn Brothers</p>
-              <h1>Historical checks</h1>
-              <span>Search checks and click one to open its receipt.</span>
+              <h1>Dunn QU Checks</h1>
+              <span>Search QU checks and click one to open its receipt.</span>
             </div>
           </header>
 

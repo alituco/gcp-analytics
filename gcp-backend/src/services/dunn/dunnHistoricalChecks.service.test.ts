@@ -89,7 +89,13 @@ installModuleStub("../../repositories/dunnHistoricalChecks.repo", {
           },
         ],
       },
-      receiptText: "Latte                 5.25",
+      receiptText: [
+        "DUNN BROTHERS",
+        "042 Savage",
+        "01/15/2026 11:05 PM",
+        "Check [REDACTED]",
+        "Latte                 5.25",
+      ].join("\n"),
       sanitizerVersion: "receipt-text-v1",
     };
   },
@@ -273,7 +279,13 @@ test("detail allow-lists receipt fields and never exposes customer or payment da
   assert.equal(response?.check.receipt?.items[0]?.name, "Latte");
   assert.equal(
     response?.check.receipt?.receiptText,
-    "Latte                 5.25",
+    [
+      "DUNN BROTHERS",
+      "042 Savage",
+      "01/15/2026 11:05 PM",
+      "Check 103",
+      "Latte                 5.25",
+    ].join("\n"),
   );
   assert.deepEqual(response?.check.receipt?.items[0]?.modifiers, [
     { name: "Oat milk", amount: "0.75" },

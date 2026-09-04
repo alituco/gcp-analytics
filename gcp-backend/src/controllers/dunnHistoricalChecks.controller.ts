@@ -68,7 +68,7 @@ function requestError(res: Response, error: unknown) {
   console.error("[dunn/historical-checks] request failed", error);
   return res.status(500).json({
     error: "internal_error",
-    detail: "Unable to load Dunn Brothers historical checks.",
+    detail: "Unable to load Dunn QU checks.",
   });
 }
 
@@ -144,7 +144,7 @@ export async function getDunnHistoricalCheckController(
     if (!result) {
       return res.status(404).json({
         error: "not_found",
-        detail: "Historical check not found.",
+        detail: "Dunn QU check not found.",
       });
     }
     return res.status(200).json(result);

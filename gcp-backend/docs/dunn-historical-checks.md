@@ -1,4 +1,4 @@
-# Dunn Brothers historical checks
+# Dunn QU Checks: historical data architecture
 
 This feature serves previously exported Dunn Brothers checks from PostgreSQL.
 Interactive requests never query Athena or the source POS website.
@@ -92,6 +92,11 @@ return `receipt: null`; they are not dropped or shown with fabricated items.
 Older receipts also omit `raw.checkTotal`. Parent identity, store, date, check
 number, and reference number are still reconciled, while the unavailable total
 is counted as `unverifiableReceiptTotals` instead of being treated as zero.
+
+Structured QU check numbers are operational identifiers, not payment-card
+values, and remain visible in receipt headers. The detail service also restores
+that identifier for receipts imported by the earlier sanitizer version, which
+incorrectly replaced 12–19 digit check numbers with `[REDACTED]`.
 
 `receipt_payload` is reserved for canonical structured items only after a
 reliable parser exists. Until then it remains an empty object and the API

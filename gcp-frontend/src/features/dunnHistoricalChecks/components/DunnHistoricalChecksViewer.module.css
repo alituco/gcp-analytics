@@ -201,7 +201,7 @@
 .summaryGrid,
 .summarySkeleton {
   display: grid;
-  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  grid-template-columns: repeat(5, minmax(120px, 1fr));
 }
 
 .summaryGrid > div {
@@ -214,11 +214,11 @@
   padding: 12px 16px;
 }
 
-.summaryGrid > div:nth-child(-n + 4) {
+.summaryGrid > div:nth-child(-n + 5) {
   border-top: 0;
 }
 
-.summaryGrid > div:nth-child(4n) {
+.summaryGrid > div:nth-child(5n) {
   border-right: 0;
 }
 
@@ -318,7 +318,7 @@
 .checksTable {
   border-collapse: collapse;
   color: var(--default-text-color);
-  min-width: 880px;
+  min-width: 760px;
   width: 100%;
 }
 
@@ -335,8 +335,8 @@
   white-space: nowrap;
 }
 
-.checksTable th:nth-last-child(-n + 3),
-.checksTable td:nth-last-child(-n + 3) {
+.checksTable th:nth-last-child(-n + 2),
+.checksTable td:nth-last-child(-n + 2) {
   text-align: right;
 }
 
@@ -394,15 +394,9 @@
   color: var(--primary-color);
 }
 
-.moneyCell,
-.totalCell {
+.moneyCell {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.totalCell {
-  color: var(--default-text-color) !important;
-  font-weight: 700;
 }
 
 .pagination {
@@ -484,7 +478,8 @@
 
 .modalBackdrop {
   align-items: center;
-  background: rgba(2, 6, 12, 0.74);
+  background: rgba(2, 6, 12, 0.82);
+  backdrop-filter: blur(2px);
   display: flex;
   inset: 0;
   justify-content: center;
@@ -496,11 +491,11 @@
 .receiptModal {
   background: var(--custom-white);
   border: 1px solid var(--default-border);
-  border-radius: 12px;
+  border-radius: 14px;
   box-shadow: 0 22px 70px rgba(0, 0, 0, 0.42);
   max-height: calc(100vh - 48px);
   overflow: hidden;
-  width: min(760px, 100%);
+  width: min(640px, 100%);
 }
 
 .receiptModal > header {
@@ -508,13 +503,13 @@
   border-bottom: 1px solid var(--default-border);
   display: flex;
   justify-content: space-between;
-  padding: 12px 14px 12px 17px;
+  padding: 13px 15px 13px 19px;
 }
 
 .receiptModal h2 {
   color: var(--default-text-color);
-  font-size: 0.84rem;
-  font-weight: 650;
+  font-size: 0.88rem;
+  font-weight: 700;
   margin: 0;
 }
 
@@ -539,23 +534,33 @@
 }
 
 .receiptTextPanel {
-  background: var(--default-body-bg-color);
+  background:
+    radial-gradient(circle at top, rgba(148, 163, 184, 0.08), transparent 55%),
+    var(--default-body-bg-color);
   max-height: calc(100vh - 112px);
   overflow: auto;
-  padding: 16px;
+  padding: 24px;
 }
 
 .receiptTextPanel pre {
-  background: #f8fafc;
-  color: #1f2937;
+  background: #fff;
+  border: 1px solid #d9dee7;
+  border-radius: 3px;
+  box-shadow: 0 12px 28px rgba(2, 6, 12, 0.18);
+  box-sizing: border-box;
+  color: #273244;
   font-family:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
     monospace;
-  font-size: 0.71rem;
-  line-height: 1.55;
-  margin: 0;
-  min-height: 300px;
-  padding: 17px;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.62;
+  margin: 0 auto;
+  max-width: 100%;
+  min-width: min(100%, 29rem);
+  overflow-x: auto;
+  padding: 28px 30px 32px;
+  width: fit-content;
   white-space: pre;
 }
 
@@ -664,7 +669,7 @@
     grid-template-columns: repeat(3, minmax(120px, 1fr));
   }
 
-  .summaryGrid > div:nth-child(-n + 4) {
+  .summaryGrid > div:nth-child(-n + 5) {
     border-top: 1px solid var(--default-border);
   }
 
@@ -672,11 +677,12 @@
     border-top: 0;
   }
 
-  .summaryGrid > div:nth-child(4n) {
+  .summaryGrid > div:nth-child(5n) {
     border-right: 1px solid var(--default-border);
   }
 
-  .summaryGrid > div:nth-child(3n) {
+  .summaryGrid > div:nth-child(3n),
+  .summaryGrid > div:last-child {
     border-right: 0;
   }
 }
@@ -703,7 +709,8 @@
     border-right: 1px solid var(--default-border);
   }
 
-  .summaryGrid > div:nth-child(2n) {
+  .summaryGrid > div:nth-child(2n),
+  .summaryGrid > div:last-child {
     border-right: 0;
   }
 }
@@ -750,7 +757,14 @@
 
   .receiptTextPanel {
     max-height: calc(100vh - 84px);
-    padding: 8px;
+    padding: 10px;
+  }
+
+  .receiptTextPanel pre {
+    border-radius: 2px;
+    font-size: 0.72rem;
+    min-width: 100%;
+    padding: 22px 18px 26px;
   }
 }
 

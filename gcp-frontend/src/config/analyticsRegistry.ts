@@ -139,9 +139,9 @@ export const ANALYTICS_REGISTRY = [
   },
   {
     id: "dunn-historical-checks",
-    title: "Historical Checks",
+    title: "Dunn QU Checks",
     description:
-      "Search Dunn Brothers checks and review receipt-level item detail",
+      "Search Dunn Brothers QU checks and review receipt-level detail",
     href: "/app/analytics/dunn-historical-checks",
     status: "wip",
     category: "analytics",

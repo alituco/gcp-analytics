@@ -15,6 +15,7 @@ tables.
 | COGS Model              | [cogsModel](../../gcp-frontend/src/features/cogsModel/README.md)                         | `/app/analytics/cogs-model`                    |
 | Daily Sales             | [dailySales](../../gcp-frontend/src/features/dailySales/README.md)                       | `/app/analytics/daily-sales`                   |
 | Dunn Daily Reports      | [dunnDailyReports](../../gcp-frontend/src/features/dunnDailyReports/README.md)           | `/app/analytics/dunn-daily-reports`            |
+| Dunn QU Checks          | [dunnHistoricalChecks](../../gcp-frontend/src/features/dunnHistoricalChecks/README.md)   | `/app/analytics/dunn-historical-checks`        |
 | Rusty Data Validation   | [dataValidation](../../gcp-frontend/src/features/dataValidation/README.md)               | `/admin/data-validation`                       |
 | Dashboard Builder       | [dashboardBuilder](../../gcp-frontend/src/features/dashboardBuilder/README.md)           | `/app/analytics/dashboard-builder`             |
 | Data Export             | [dataExport](../../gcp-frontend/src/features/dataExport/README.md)                       | `/app/analytics/export-data`                   |

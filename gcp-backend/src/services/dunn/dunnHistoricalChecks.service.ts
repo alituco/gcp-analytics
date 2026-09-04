@@ -407,6 +407,20 @@ function receiptItems(payload: unknown): DunnHistoricalReceiptItem[] {
   });
 }
 
+function restoreStructuredCheckNumber(
+  receiptText: string | null,
+  checkNumber: string | null,
+  referenceNumber: string | null,
+  checkId: string,
+): string | null {
+  if (!receiptText) return receiptText;
+  const identifier = checkNumber ?? referenceNumber ?? checkId;
+  return receiptText.replace(
+    /^Check \[REDACTED\]$/m,
+    () => `Check ${identifier}`,
+  );
+}
+
 export async function getDunnHistoricalCheck(input: {
   historicalCheckId: string;
   allowedStoreIds: number[];
@@ -424,9 +438,15 @@ export async function getDunnHistoricalCheck(input: {
   if (!detail) return null;
 
   const { receiptPayload, receiptText, sanitizerVersion, ...header } = detail;
+  const displayReceiptText = restoreStructuredCheckNumber(
+    receiptText,
+    header.checkNumber,
+    header.referenceNumber,
+    header.checkId,
+  );
   const hasReceipt =
     receiptPayload !== null ||
-    receiptText !== null ||
+    displayReceiptText !== null ||
     sanitizerVersion !== null;
   return {
     brandKey: DUNN_BRAND_KEY,
@@ -435,7 +455,7 @@ export async function getDunnHistoricalCheck(input: {
       receipt: hasReceipt
         ? {
             items: receiptItems(receiptPayload),
-            receiptText,
+            receiptText: displayReceiptText,
             sanitizerVersion,
           }
         : null,

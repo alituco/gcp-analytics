@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 export const DUNN_HISTORICAL_SOURCE_SYSTEM = "qu_historical_export";
-export const DUNN_RECEIPT_TEXT_SANITIZER_VERSION = "qu-fixed-width-items-v1";
+export const DUNN_RECEIPT_TEXT_SANITIZER_VERSION = "qu-fixed-width-items-v2";
 export const DUNN_HISTORICAL_PAYLOAD_SCHEMA_VERSION = 1;
 
 const MONEY = /^-?(?:(?:0|[1-9]\d*)|(?:[1-9]\d{0,2}(?:,\d{3})+))\.(\d{2})$/;
@@ -21,7 +21,6 @@ const SENSITIVE_LABELED_LINE =
   /^\s*(?:customer|guest|member|loyalty|rewards?|card|account|authorization|auth(?:orization)? code|approval|payment|tender|employee|cashier|server)\s*:/i;
 const EMAIL = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const PHONE = /(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b/g;
-const LONG_DIGIT_SEQUENCE = /\b(?:\d[ -]?){12,19}\b/g;
 
 type JsonObject = Record<string, unknown>;
 
@@ -460,7 +459,6 @@ function sanitizeReceiptItemSection(decoded: string): string {
     line = line
       .replace(EMAIL, "[REDACTED]")
       .replace(PHONE, "[REDACTED]")
-      .replace(LONG_DIGIT_SEQUENCE, "[REDACTED]")
       .replace(/[ \t]+$/g, "");
     safeLines.push(line);
   }
@@ -479,7 +477,6 @@ function safeReceiptHeaderValue(value: string): string {
   return value
     .replace(EMAIL, "[REDACTED]")
     .replace(PHONE, "[REDACTED]")
-    .replace(LONG_DIGIT_SEQUENCE, "[REDACTED]")
     .replace(/[\r\n\t]/g, " ")
     .trim();
 }
