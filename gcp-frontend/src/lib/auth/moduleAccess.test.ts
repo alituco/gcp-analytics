@@ -5,7 +5,7 @@ import { getAnalyticsModuleAccess } from "./moduleAccess";
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
 
-test("multi-brand viewer gets the Dunn labor route while Dunn is selected", () => {
+test("multi-brand viewer falls back to the Rusty labor route while Dunn is selected", () => {
   const access = getAnalyticsModuleAccess("rusty-plum-labor-report", {
     accessibleBrands: ["dunn_brothers", "rusty_taco"],
     capabilities: VIEWER_CAPABILITIES,
@@ -14,8 +14,8 @@ test("multi-brand viewer gets the Dunn labor route while Dunn is selected", () =
   });
 
   assert.equal(access.allowed, true);
-  assert.equal(access.activeBrand, "dunn_brothers");
-  assert.equal(access.href, "/app/analytics/dunn-plum-labor-report");
+  assert.equal(access.activeBrand, "rusty_taco");
+  assert.equal(access.href, "/app/analytics/rusty-plum-labor-report");
 });
 
 test("multi-brand viewer keeps the existing Rusty labor route when Rusty is selected", () => {
@@ -43,7 +43,7 @@ test("multi-brand user sees a Dunn-only module while Rusty is selected", () => {
   assert.equal(access.activeBrand, "dunn_brothers");
 });
 
-test("single-brand Dunn viewer can access the Dunn labor report", () => {
+test("single-brand Dunn viewer cannot access the disabled Dunn labor report", () => {
   const access = getAnalyticsModuleAccess("rusty-plum-labor-report", {
     accessibleBrands: ["dunn_brothers"],
     capabilities: VIEWER_CAPABILITIES,
@@ -51,9 +51,9 @@ test("single-brand Dunn viewer can access the Dunn labor report", () => {
     releaseChannel: "production",
   });
 
-  assert.equal(access.allowed, true);
+  assert.equal(access.allowed, false);
   assert.equal(access.activeBrand, "dunn_brothers");
-  assert.equal(access.href, "/app/analytics/dunn-plum-labor-report");
+  assert.equal(access.reason, "brand_unavailable");
 });
 
 test("Dunn viewer can access the staging Reciprofity recipe viewer", () => {
@@ -145,11 +145,11 @@ test("explicit route brand overrides remain strict", () => {
   assert.equal(access.reason, "brand_unavailable");
 });
 
-test("Dunn labor route rejects a Rusty-only viewer", () => {
+test("Dunn labor route rejects a Dunn viewer while the brand report is disabled", () => {
   const access = getAnalyticsModuleAccess("rusty-plum-labor-report", {
-    accessibleBrands: ["rusty_taco"],
+    accessibleBrands: ["dunn_brothers"],
     capabilities: VIEWER_CAPABILITIES,
-    selectedBrand: "rusty_taco",
+    selectedBrand: "dunn_brothers",
     brandOverride: "dunn_brothers",
     releaseChannel: "production",
   });
