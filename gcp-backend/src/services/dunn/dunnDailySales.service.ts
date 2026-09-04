@@ -7,6 +7,10 @@
 import { pool } from "../../config/db";
 import { getCachedDailyTotals } from "../athena/dailyTrendCache";
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
+import {
+  getDaypartForHour,
+  getDaypartProfile,
+} from "../dayparts/daypartProfiles";
 
 import type {
   KpiResponse,
@@ -903,49 +907,7 @@ async function fetchSegments(
 
 // ── internal: daypart sales ─────────────────────────────────────────────────
 
-type DaypartDefinition = {
-  daypart: string;
-  window: string;
-  startHour: number;
-  endHour: number;
-};
-
-const DAYPART_DEFINITIONS: DaypartDefinition[] = [
-  {
-    daypart: "Breakfast",
-    window: "5:00am - 10:00am",
-    startHour: 5,
-    endHour: 10,
-  },
-  { daypart: "Lunch", window: "10:00am - 2:00pm", startHour: 10, endHour: 14 },
-  {
-    daypart: "Afternoon",
-    window: "2:00pm - 5:00pm",
-    startHour: 14,
-    endHour: 17,
-  },
-  { daypart: "Dinner", window: "5:00pm - 9:00pm", startHour: 17, endHour: 21 },
-  {
-    daypart: "Late Night",
-    window: "9:00pm - 5:00am",
-    startHour: 21,
-    endHour: 5,
-  },
-];
-
-function getDaypartForHour(hour: number): DaypartDefinition | null {
-  const normalizedHour = ((Math.trunc(hour) % 24) + 24) % 24;
-  return (
-    DAYPART_DEFINITIONS.find((part) => {
-      if (part.startHour < part.endHour) {
-        return (
-          normalizedHour >= part.startHour && normalizedHour < part.endHour
-        );
-      }
-      return normalizedHour >= part.startHour || normalizedHour < part.endHour;
-    }) ?? null
-  );
-}
+const DAYPART_DEFINITIONS = getDaypartProfile(BRAND_KEY);
 
 function aggregateHourlyToDayparts(input: {
   current: HourlyRow[];
@@ -964,7 +926,7 @@ function aggregateHourlyToDayparts(input: {
   );
 
   for (const row of input.current) {
-    const part = getDaypartForHour(row.hour);
+    const part = getDaypartForHour(BRAND_KEY, row.hour);
     if (!part) continue;
     const bucket = daypartMap.get(part.daypart);
     if (!bucket) continue;
@@ -973,7 +935,7 @@ function aggregateHourlyToDayparts(input: {
   }
 
   for (const row of input.lastYear) {
-    const part = getDaypartForHour(row.hour);
+    const part = getDaypartForHour(BRAND_KEY, row.hour);
     if (!part) continue;
     const bucket = daypartMap.get(part.daypart);
     if (!bucket) continue;

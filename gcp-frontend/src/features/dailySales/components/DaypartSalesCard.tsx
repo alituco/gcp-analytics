@@ -20,28 +20,25 @@ const formatPercent = (value: number): string => {
   return `${sign}${value.toFixed(1)}%`;
 };
 
-const skeletonRows = [
-  "Breakfast",
-  "Lunch",
-  "Afternoon",
-  "Dinner",
-  "Late Night",
-];
-
 export default function DaypartSalesCard({
   data,
   loading = false,
 }: DaypartSalesCardProps) {
   const maxSales = Math.max(...data.map((row) => row.sales), 0);
+  const skeletonRows = Array.from(
+    { length: Math.max(data.length, 4) },
+    (_, index) => index,
+  );
+  const daypartSummary = data.length
+    ? data.map((row) => row.daypart.toLowerCase()).join(", ")
+    : "Sales by configured time of day";
 
   return (
     <Card className="custom-card daypart-sales-card">
       <Card.Header className="d-flex align-items-center justify-content-between">
         <div>
           <Card.Title className="mb-0">Daypart Sales</Card.Title>
-          <p className="text-muted fs-12 mb-0">
-            Breakfast, lunch, afternoon, dinner, and late night
-          </p>
+          <p className="text-muted fs-12 mb-0">{daypartSummary}</p>
         </div>
         <span className="daypart-sales-card__status">
           {loading ? "Updating" : "Live"}
@@ -69,8 +66,8 @@ export default function DaypartSalesCard({
                 </thead>
                 <tbody>
                   {loading
-                    ? skeletonRows.map((label) => (
-                        <tr key={label}>
+                    ? skeletonRows.map((rowIndex) => (
+                        <tr key={rowIndex}>
                           <td>
                             <div className="daypart-sales-skeleton daypart-sales-skeleton--name" />
                           </td>

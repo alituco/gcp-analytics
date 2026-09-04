@@ -41,5 +41,13 @@
 - Other Rusty breakdowns that need check-, hour-, or channel-level detail use
   the serving-layer tables. Dunn dashboard data continues to use its serving
   layer.
+- Daypart Sales uses brand-owned code profiles from
+  `gcp-backend/src/services/dayparts/daypartProfiles.ts` and hourly data from
+  `serving.fact_store_hour`. Dunn uses Open–11am, 11am–2pm, 2pm–5pm, and
+  5pm–Close. Because the hourly fact has no opening-hours field, “Open” assigns
+  any midnight-through-10:59am activity to Breakfast.
+- Daypart boundaries are whole hours. Historical and last-year values are
+  classified at read time with the selected brand's current code profile; no
+  daypart backfill is required when a profile changes.
 - Money in `public.plum_daily_store_sales` is dollars.
 - Money in serving tables is cents.
