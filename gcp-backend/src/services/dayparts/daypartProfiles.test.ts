@@ -18,8 +18,8 @@ test("Dunn uses the approved four-part operating-day profile", () => {
   assert.deepEqual(DAYPART_PROFILES.dunn_brothers, [
     {
       daypart: "Breakfast",
-      window: "Open - 11:00am",
-      startHour: 0,
+      window: "5:00am - 11:00am",
+      startHour: 5,
       endHour: 11,
     },
     {
@@ -35,21 +35,25 @@ test("Dunn uses the approved four-part operating-day profile", () => {
       endHour: 17,
     },
     {
-      daypart: "Dinner",
-      window: "5:00pm - Close",
+      daypart: "Closing",
+      window: "5:00pm - 7:00pm",
       startHour: 17,
-      endHour: 24,
+      endHour: 19,
     },
   ]);
 
-  assert.equal(getDaypartForHour("dunn_brothers", 0)?.daypart, "Breakfast");
+  assert.equal(getDaypartForHour("dunn_brothers", 0), null);
+  assert.equal(getDaypartForHour("dunn_brothers", 4), null);
+  assert.equal(getDaypartForHour("dunn_brothers", 5)?.daypart, "Breakfast");
   assert.equal(getDaypartForHour("dunn_brothers", 10)?.daypart, "Breakfast");
   assert.equal(getDaypartForHour("dunn_brothers", 11)?.daypart, "Lunch");
   assert.equal(getDaypartForHour("dunn_brothers", 13)?.daypart, "Lunch");
   assert.equal(getDaypartForHour("dunn_brothers", 14)?.daypart, "Afternoon");
   assert.equal(getDaypartForHour("dunn_brothers", 16)?.daypart, "Afternoon");
-  assert.equal(getDaypartForHour("dunn_brothers", 17)?.daypart, "Dinner");
-  assert.equal(getDaypartForHour("dunn_brothers", 23)?.daypart, "Dinner");
+  assert.equal(getDaypartForHour("dunn_brothers", 17)?.daypart, "Closing");
+  assert.equal(getDaypartForHour("dunn_brothers", 18)?.daypart, "Closing");
+  assert.equal(getDaypartForHour("dunn_brothers", 19), null);
+  assert.equal(getDaypartForHour("dunn_brothers", 23), null);
 });
 
 test("Rusty keeps its existing five-part profile", () => {
@@ -77,16 +81,17 @@ test("Rusty keeps its existing five-part profile", () => {
   assert.equal(getDaypartForHour("rusty_taco", 21)?.daypart, "Late Night");
 });
 
-test("every hourly bucket resolves to exactly one configured daypart", () => {
-  for (const brandKey of [
-    "rusty_taco",
-    "dunn_brothers",
-  ] as const satisfies readonly DaypartBrandKey[]) {
-    const rows = assignedHours(brandKey);
-    assert.equal(rows.length, 24);
-    assert.equal(
-      rows.every((row) => row.daypart !== null),
-      true,
-    );
-  }
+test("Rusty covers every hour while Dunn intentionally excludes off-hours", () => {
+  const rustyRows = assignedHours("rusty_taco");
+  assert.equal(rustyRows.length, 24);
+  assert.equal(
+    rustyRows.every((row) => row.daypart !== null),
+    true,
+  );
+
+  const dunnRows = assignedHours("dunn_brothers");
+  assert.deepEqual(
+    dunnRows.filter((row) => row.daypart === null).map((row) => row.hour),
+    [0, 1, 2, 3, 4, 19, 20, 21, 22, 23],
+  );
 });

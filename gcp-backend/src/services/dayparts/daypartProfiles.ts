@@ -45,8 +45,8 @@ const RUSTY_TACO_DAYPARTS = [
 const DUNN_BROTHERS_DAYPARTS = [
   {
     daypart: "Breakfast",
-    window: "Open - 11:00am",
-    startHour: 0,
+    window: "5:00am - 11:00am",
+    startHour: 5,
     endHour: 11,
   },
   {
@@ -62,10 +62,10 @@ const DUNN_BROTHERS_DAYPARTS = [
     endHour: 17,
   },
   {
-    daypart: "Dinner",
-    window: "5:00pm - Close",
+    daypart: "Closing",
+    window: "5:00pm - 7:00pm",
     startHour: 17,
-    endHour: 24,
+    endHour: 19,
   },
 ] as const satisfies DaypartProfile;
 
@@ -73,6 +73,8 @@ export const DAYPART_PROFILES = {
   rusty_taco: RUSTY_TACO_DAYPARTS,
   dunn_brothers: DUNN_BROTHERS_DAYPARTS,
 } as const satisfies Record<DaypartBrandKey, DaypartProfile>;
+
+const ALLOW_UNASSIGNED_HOURS = new Set<DaypartBrandKey>(["dunn_brothers"]);
 
 function includesHour(definition: DaypartDefinition, hour: number): boolean {
   if (definition.startHour < definition.endHour) {
@@ -117,9 +119,12 @@ function validateProfile(
     const matches = profile.filter((definition) =>
       includesHour(definition, hour),
     );
-    if (matches.length !== 1) {
+    if (
+      matches.length > 1 ||
+      (matches.length === 0 && !ALLOW_UNASSIGNED_HOURS.has(brandKey))
+    ) {
       throw new Error(
-        `${brandKey} must assign hour ${hour} to exactly one daypart`,
+        `${brandKey} has an invalid daypart assignment for hour ${hour}`,
       );
     }
   }

@@ -43,9 +43,10 @@
   layer.
 - Daypart Sales uses brand-owned code profiles from
   `gcp-backend/src/services/dayparts/daypartProfiles.ts` and hourly data from
-  `serving.fact_store_hour`. Dunn uses Open–11am, 11am–2pm, 2pm–5pm, and
-  5pm–Close. Because the hourly fact has no opening-hours field, “Open” assigns
-  any midnight-through-10:59am activity to Breakfast.
+  `serving.fact_store_hour`. Dunn uses Breakfast 5–11am, Lunch 11am–2pm,
+  Afternoon 2–5pm, and Closing 5–7pm. Dunn activity before 5am or at/after 7pm
+  is intentionally excluded from the daypart card; its mix percentages use
+  only sales inside those four configured windows.
 - Daypart boundaries are whole hours. Historical and last-year values are
   classified at read time with the selected brand's current code profile; no
   daypart backfill is required when a profile changes.
