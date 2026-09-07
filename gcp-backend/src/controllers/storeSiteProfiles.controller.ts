@@ -227,6 +227,7 @@ export async function getStoreSiteProfiles(req: Request, res: Response) {
       areaSqft: r.area_sqft,
       realEstateType: r.real_estate_type,
       serviceBarModel: r.service_bar_model,
+      hasDriveThrough: r.has_drive_through,
       parkingSpotsCount: r.parking_spots_count,
       parkingSpotsRaw: r.parking_spots_raw,
       hasPatio: r.has_patio,
@@ -321,6 +322,10 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
             "serviceBarModel",
             200,
           ),
+          hasDriveThrough: nullableBool(
+            req.body?.hasDriveThrough,
+            "hasDriveThrough",
+          ),
           parkingSpotsCount: nullableInt(
             req.body?.parkingSpotsCount,
             "parkingSpotsCount",
@@ -404,6 +409,8 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
         realEstateType: refreshed?.real_estate_type ?? saved.real_estate_type,
         serviceBarModel:
           refreshed?.service_bar_model ?? saved.service_bar_model,
+        hasDriveThrough:
+          refreshed?.has_drive_through ?? saved.has_drive_through,
         parkingSpotsCount:
           refreshed?.parking_spots_count ?? saved.parking_spots_count,
         parkingSpotsRaw:
@@ -511,6 +518,8 @@ export async function putStoreSiteProfileTags(req: Request, res: Response) {
         realEstateType: refreshed?.real_estate_type ?? saved.real_estate_type,
         serviceBarModel:
           refreshed?.service_bar_model ?? saved.service_bar_model,
+        hasDriveThrough:
+          refreshed?.has_drive_through ?? saved.has_drive_through,
         parkingSpotsCount:
           refreshed?.parking_spots_count ?? saved.parking_spots_count,
         parkingSpotsRaw:

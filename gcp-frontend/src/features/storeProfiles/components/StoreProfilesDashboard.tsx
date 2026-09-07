@@ -89,7 +89,6 @@ export default function StoreProfilesDashboard() {
     canSave,
     headerBrandLabel,
     estateOptions,
-    serviceOptions,
     allExistingTags,
     setQuery,
     setSelectedStoreId,
@@ -335,22 +334,20 @@ export default function StoreProfilesDashboard() {
                         </Col>
 
                         <Col md={6}>
-                          <Form.Label>Service / Full Bar</Form.Label>
+                          <Form.Label>Drive Through</Form.Label>
                           <Form.Select
-                            value={draft.serviceBarModel}
+                            value={draft.hasDriveThrough}
                             onChange={(e) =>
                               setDraft((prev) => ({
                                 ...prev,
-                                serviceBarModel: e.target.value,
+                                hasDriveThrough: e.target
+                                  .value as StoreProfileDraft["hasDriveThrough"],
                               }))
                             }
                           >
-                            <option value="">Select...</option>
-                            {serviceOptions.map((option) => (
-                              <option key={option} value={option}>
-                                {option}
-                              </option>
-                            ))}
+                            <option value="">Unknown</option>
+                            <option value="true">Yes</option>
+                            <option value="false">No</option>
                           </Form.Select>
                         </Col>
 

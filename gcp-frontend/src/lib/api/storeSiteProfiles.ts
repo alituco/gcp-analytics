@@ -20,6 +20,7 @@ export type StoreSiteProfile = {
   areaSqft: number | null;
   realEstateType: string | null;
   serviceBarModel: string | null;
+  hasDriveThrough: boolean | null;
   parkingSpotsCount: number | null;
   parkingSpotsRaw: string | null;
   hasPatio: boolean | null;
@@ -46,6 +47,7 @@ export type UpdateStoreSiteProfileBody = {
   areaSqft: number | null;
   realEstateType: string | null;
   serviceBarModel: string | null;
+  hasDriveThrough: boolean | null;
   parkingSpotsCount: number | null;
   parkingSpotsRaw: string | null;
   hasPatio: boolean | null;

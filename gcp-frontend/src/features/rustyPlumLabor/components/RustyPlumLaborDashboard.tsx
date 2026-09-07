@@ -209,7 +209,7 @@ type LaborDisplayRow = {
   laborHours: number | null;
   laborCost: number | null;
   laborPctNetSales: number | null;
-  guestPerLaborHour: number | null;
+  salesPerLaborHour: number | null;
   ordersPerLaborHour: number | null;
 };
 
@@ -219,7 +219,7 @@ type LaborSortKey =
   | "laborHours"
   | "laborCost"
   | "laborPctNetSales"
-  | "guestPerLaborHour"
+  | "salesPerLaborHour"
   | "ordersPerLaborHour";
 
 type LaborSortState = {
@@ -334,8 +334,8 @@ function metricForSort(row: LaborDisplayRow, key: LaborSortKey): number | null {
       return row.laborCost;
     case "laborPctNetSales":
       return row.laborPctNetSales;
-    case "guestPerLaborHour":
-      return row.guestPerLaborHour;
+    case "salesPerLaborHour":
+      return row.salesPerLaborHour;
     case "ordersPerLaborHour":
       return row.ordersPerLaborHour;
     default:
@@ -809,8 +809,8 @@ export function PlumLaborDashboard({ brandKey }: PlumLaborDashboardProps) {
           laborPctNetSales: allowValues
             ? parseNum(row?.labor_pct_net_sales)
             : null,
-          guestPerLaborHour: allowValues
-            ? parseNum(row?.guest_per_labor_hour)
+          salesPerLaborHour: allowValues
+            ? parseNum(row?.sales_per_labor_hour)
             : null,
           ordersPerLaborHour: allowValues
             ? parseNum(row?.orders_per_labor_hour)
@@ -1574,8 +1574,8 @@ export function PlumLaborDashboard({ brandKey }: PlumLaborDashboardProps) {
                         align="end"
                       />
                       <LaborSortHeader
-                        label="Guest / Labor Hr"
-                        sortKey="guestPerLaborHour"
+                        label="Sales / Labor Hr"
+                        sortKey="salesPerLaborHour"
                         sort={laborSort}
                         onSort={handleLaborSort}
                         align="end"
@@ -1620,7 +1620,7 @@ export function PlumLaborDashboard({ brandKey }: PlumLaborDashboardProps) {
                               {formatPercent(row.laborPctNetSales)}
                             </td>
                             <td className={styles.metricCell}>
-                              {formatNum(row.guestPerLaborHour, 2)}
+                              {formatCurrency(row.salesPerLaborHour)}
                             </td>
                             <td className={styles.metricCell}>
                               {formatNum(row.ordersPerLaborHour, 2)}

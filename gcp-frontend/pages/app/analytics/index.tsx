@@ -20,7 +20,6 @@ const IN_PROGRESS_IDS = [
   "store-analysis",
   "leaderboard",
   "momos",
-  "dunn-historical-checks",
 ];
 
 type MenuCard = {
@@ -77,7 +76,6 @@ const inProgressStatusById: Record<string, string> = {
   "store-analysis": "In review",
   leaderboard: "Beta",
   momos: "Drafting",
-  "dunn-historical-checks": "Development",
 };
 
 function toMenuCard(
