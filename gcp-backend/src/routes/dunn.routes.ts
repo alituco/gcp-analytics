@@ -127,7 +127,7 @@ dunnRoutes.get(
   getDunnReciprofityProduct,
 );
 
-// Daily Sales (serving layer)
+// Daily Sales (finalized daily metrics plus serving-layer dimensions)
 dunnRoutes.get("/dunn/kpis", requireAuth, getKpis);
 dunnRoutes.get("/dunn/daily-trend", requireAuth, getDailyTrend);
 dunnRoutes.get("/dunn/time-horizons", requireAuth, getTimeHorizons);

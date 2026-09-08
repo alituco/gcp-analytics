@@ -51,6 +51,7 @@ function profile(tags: string[]) {
     area_sqft: 1800,
     real_estate_type: "End Cap",
     service_bar_model: "Counter Service",
+    has_drive_through: true,
     parking_spots_count: 20,
     parking_spots_raw: "20",
     has_patio: true,
@@ -131,6 +132,7 @@ installModuleStub("../repositories/stores.repo", {
       area_sqft: 1800,
       real_estate_type: "End Cap",
       service_bar_model: "Counter Service",
+      has_drive_through: true,
       parking_spots_count: 20,
       parking_spots_raw: "20",
       has_patio: true,
@@ -233,6 +235,7 @@ test("viewer tag writes are normalized and cannot mutate other profile fields or
   assert.equal(body.brand, "dunn_brothers");
   assert.equal(body.profile.storeId, 11);
   assert.equal(body.profile.address, "123 Existing Ave");
+  assert.equal(body.profile.hasDriveThrough, true);
   assert.equal(body.profile.royaltyRate, 0.05);
   assert.equal(body.profile.adFundRate, 0.02);
   assert.deepEqual(body.profile.tags, ["Corporate", "Drive Thru"]);

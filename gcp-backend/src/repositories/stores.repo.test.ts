@@ -14,6 +14,7 @@ test("tag-only profile upsert preserves every non-tag profile field", async () =
     area_sqft: 1800,
     real_estate_type: "End Cap",
     service_bar_model: "Counter Service",
+    has_drive_through: true,
     parking_spots_count: 20,
     parking_spots_raw: "20",
     has_patio: true,
@@ -55,6 +56,7 @@ test("tag-only profile upsert preserves every non-tag profile field", async () =
   );
   assert.doesNotMatch(conflictClause, /address\s*=/i);
   assert.doesNotMatch(conflictClause, /area_sqft\s*=/i);
+  assert.doesNotMatch(conflictClause, /has_drive_through\s*=/i);
   assert.doesNotMatch(conflictClause, /royalty/i);
   assert.doesNotMatch(conflictClause, /ad_fund/i);
 });

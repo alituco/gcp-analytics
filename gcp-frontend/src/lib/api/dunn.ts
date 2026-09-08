@@ -12,6 +12,7 @@ import type {
   SalesChannelDatum,
   SegmentRow,
   DaypartSalesDatum,
+  DaypartCoverage,
 } from "../../features/dailySales/types";
 
 interface DunnKpisResponse {
@@ -72,6 +73,7 @@ interface DunnDaypartSalesResponse {
   asOf: string;
   range: string;
   daypartSales: DaypartSalesDatum[];
+  daypartCoverage?: DaypartCoverage;
 }
 
 function qs(params: Record<string, string | number | undefined>): string {

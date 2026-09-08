@@ -87,6 +87,14 @@ export const MENUITEMS: any = [
         title: "Export Data",
       },
       {
+        moduleId: "dunn-historical-checks",
+        path: "/app/analytics/dunn-historical-checks",
+        type: "link",
+        active: false,
+        selected: false,
+        title: "Dunn QU Checks",
+      },
+      {
         path: "/app/analytics",
         type: "link",
         active: false,

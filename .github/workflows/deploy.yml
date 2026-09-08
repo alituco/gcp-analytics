@@ -14,7 +14,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  daily-sales-report-parity:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gcp-backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: gcp-backend/package-lock.json
+
+      - run: npm ci
+      - run: npm run test:daily-sales-report-parity
+
   build-and-push:
+    needs: daily-sales-report-parity
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

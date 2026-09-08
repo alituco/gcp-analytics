@@ -33,7 +33,7 @@ export interface KpiResponse {
   label: string;
   value: number;
   previousValue: number;
-  changePercent: number;
+  changePercent: number | null;
   format: "currency" | "number" | "percent";
 }
 
@@ -47,7 +47,7 @@ export interface TimeHorizonResponse {
   horizon: "PTD" | "QTD" | "YTD";
   sales: number;
   trafficCount: number;
-  varianceToLY: number;
+  varianceToLY: number | null;
   varianceToIndustry: number;
 }
 
@@ -55,7 +55,7 @@ export interface StorePerformanceResponse {
   storeId: string;
   storeName: string;
   location: string;
-  compSalesPercent: number;
+  compSalesPercent: number | null;
   sales: number;
   customerServiceRating: number;
   rankChange: number;
@@ -89,6 +89,22 @@ export interface DaypartSalesResponse {
   salesMixPercent: number;
   lastYearSales: number;
   salesChangePercent: number;
+}
+
+export interface DaypartCoverageExcludedStore {
+  storeId: string;
+  storeName: string;
+  salesDays: number;
+  coveredDays: number;
+  missingCurrentDays: number;
+  firstMissingDate: string;
+  lastMissingDate: string;
+  reason: "no_hourly_data" | "partial_hourly_data";
+}
+
+export interface DaypartCoverageResponse {
+  isComplete: boolean;
+  excludedStores: DaypartCoverageExcludedStore[];
 }
 
 export interface QuartileResponse {

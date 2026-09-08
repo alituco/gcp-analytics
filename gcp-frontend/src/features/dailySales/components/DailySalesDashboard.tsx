@@ -37,6 +37,7 @@ import type {
   SalesChannelDatum,
   SegmentRow,
   DaypartSalesDatum,
+  DaypartCoverage,
 } from "../types";
 import { fetchStores, type Store } from "../../../lib/api/stores";
 import {
@@ -307,6 +308,8 @@ export default function DailySalesDashboard() {
   const [liveDaypartSales, setLiveDaypartSales] = useState<DaypartSalesDatum[]>(
     [],
   );
+  const [liveDaypartCoverage, setLiveDaypartCoverage] =
+    useState<DaypartCoverage>();
   const [loadingDaypartSales, setLoadingDaypartSales] = useState(false);
   const [daypartSalesError, setDaypartSalesError] = useState<string | null>(
     null,
@@ -818,6 +821,7 @@ export default function DailySalesDashboard() {
       try {
         setLoadingDaypartSales(true);
         setDaypartSalesError(null);
+        setLiveDaypartCoverage(undefined);
         const resp = isDunn
           ? await fetchDunnDaypartSales({
               asOf,
@@ -829,11 +833,16 @@ export default function DailySalesDashboard() {
               range: kpiTimeRange,
               storeIds: selectedStoreIds,
             });
-        if (!cancelled) setLiveDaypartSales(resp.daypartSales);
+        if (!cancelled) {
+          setLiveDaypartSales(resp.daypartSales);
+          setLiveDaypartCoverage(resp.daypartCoverage);
+        }
       } catch (err: any) {
         console.error("[DaypartSales fetch]", err);
-        if (!cancelled)
+        if (!cancelled) {
           setDaypartSalesError(err.message ?? "Failed to load daypart sales");
+          setLiveDaypartCoverage(undefined);
+        }
       } finally {
         if (!cancelled) setLoadingDaypartSales(false);
       }
@@ -1108,6 +1117,7 @@ export default function DailySalesDashboard() {
               ) : (
                 <DaypartSalesCard
                   data={liveDaypartSales}
+                  coverage={liveDaypartCoverage}
                   loading={loadingDaypartSales}
                 />
               )}

@@ -19,6 +19,7 @@ export type StoreProfileDraft = {
   areaSqft: string;
   realEstateType: string;
   serviceBarModel: string;
+  hasDriveThrough: "" | "true" | "false";
   parkingSpotsCount: string;
   parkingSpotsRaw: string;
   hasPatio: "" | "true" | "false";
@@ -44,6 +45,7 @@ const EMPTY_DRAFT: StoreProfileDraft = {
   areaSqft: "",
   realEstateType: "",
   serviceBarModel: "",
+  hasDriveThrough: "",
   parkingSpotsCount: "",
   parkingSpotsRaw: "",
   hasPatio: "",
@@ -79,6 +81,12 @@ function profileToDraft(profile: StoreSiteProfile | null): StoreProfileDraft {
     areaSqft: profile.areaSqft?.toString() ?? "",
     realEstateType: profile.realEstateType ?? "",
     serviceBarModel: profile.serviceBarModel ?? "",
+    hasDriveThrough:
+      profile.hasDriveThrough === null
+        ? ""
+        : profile.hasDriveThrough
+          ? "true"
+          : "false",
     parkingSpotsCount: profile.parkingSpotsCount?.toString() ?? "",
     parkingSpotsRaw: profile.parkingSpotsRaw ?? "",
     hasPatio:
@@ -130,7 +138,9 @@ function normalizeDate(input: string): string | null {
   return trimmed;
 }
 
-function normalizeBool(input: StoreProfileDraft["hasPatio"]): boolean | null {
+function normalizeBool(
+  input: StoreProfileDraft["hasPatio"] | StoreProfileDraft["hasDriveThrough"],
+): boolean | null {
   if (input === "true") return true;
   if (input === "false") return false;
   return null;
@@ -146,6 +156,7 @@ function draftToBody(
     areaSqft: normalizeInt(draft.areaSqft),
     realEstateType: normalizeText(draft.realEstateType),
     serviceBarModel: normalizeText(draft.serviceBarModel),
+    hasDriveThrough: normalizeBool(draft.hasDriveThrough),
     parkingSpotsCount: normalizeInt(draft.parkingSpotsCount),
     parkingSpotsRaw: normalizeText(draft.parkingSpotsRaw),
     hasPatio: normalizeBool(draft.hasPatio),
@@ -174,6 +185,7 @@ export function hasProfileData(profile: StoreSiteProfile): boolean {
     profile.areaSqft !== null ||
     profile.realEstateType ||
     profile.serviceBarModel ||
+    profile.hasDriveThrough !== null ||
     profile.parkingSpotsCount !== null ||
     profile.parkingSpotsRaw ||
     profile.hasPatio !== null ||
