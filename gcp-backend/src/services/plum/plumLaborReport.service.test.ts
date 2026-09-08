@@ -82,3 +82,23 @@ test("trend range includes the requested number of calendar days", () => {
     "2026-03-05",
   );
 });
+
+test("sales per labor hour uses authoritative net sales and valid labor hours", () => {
+  assert.equal(
+    plumLaborReportTestUtils.calculateSalesPerLaborHour(1000, 10),
+    100,
+  );
+  assert.equal(plumLaborReportTestUtils.calculateSalesPerLaborHour(0, 10), 0);
+  assert.equal(
+    plumLaborReportTestUtils.calculateSalesPerLaborHour(null, 10),
+    null,
+  );
+  assert.equal(
+    plumLaborReportTestUtils.calculateSalesPerLaborHour(1000, null),
+    null,
+  );
+  assert.equal(
+    plumLaborReportTestUtils.calculateSalesPerLaborHour(1000, 0),
+    null,
+  );
+});

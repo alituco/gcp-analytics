@@ -13,6 +13,7 @@ export type PlumDailyLaborStoreRow = {
   labor_hours?: string | number | null;
   labor_cost?: string | number | null;
   labor_pct_net_sales?: string | number | null;
+  sales_per_labor_hour?: string | number | null;
   guest_per_labor_hour?: string | number | null;
   orders_per_labor_hour?: string | number | null;
   labor_source_field?: string;

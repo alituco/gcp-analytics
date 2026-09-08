@@ -84,6 +84,11 @@ contribute zeros.
   than two days prevents complete status.
 - Period labor percentage uses labor cost and sales from the same valid dates.
   Partial labor cost must never be divided by full-period sales.
+- **Sales / Labor Hr** is authoritative net sales for the selected store-day
+  divided by labor hours. It follows the same reliability gate as the other
+  displayed labor values; missing, incomplete, and zero-needs-review rows show
+  a dash. The source-provided guest-per-labor-hour value remains available in
+  the API for compatibility but is not shown in the detail table.
 - Only complete, fresh stores are benchmark/rank eligible. A minimum of five
   eligible peers is required for a comparison and eight eligible stores for a
   quartile cohort.

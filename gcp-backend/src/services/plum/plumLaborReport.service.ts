@@ -21,6 +21,14 @@ function parseFiniteNumber(value: unknown): number | null {
   return null;
 }
 
+function calculateSalesPerLaborHour(
+  netSales: number | null,
+  laborHours: number | null,
+): number | null {
+  if (netSales === null || laborHours === null || laborHours <= 0) return null;
+  return netSales / laborHours;
+}
+
 function dayOfWeekFromYmd(ymd: string): number {
   const d = new Date(`${ymd}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return 0;
@@ -110,6 +118,9 @@ export async function buildPlumDailyLaborReport(input: {
       labor_hours: valuesEligible ? laborHours : null,
       labor_cost: valuesEligible ? laborCost : null,
       labor_pct_net_sales: matchedLaborPct,
+      sales_per_labor_hour: valuesEligible
+        ? calculateSalesPerLaborHour(netSales, laborHours)
+        : null,
       guest_per_labor_hour:
         valuesEligible && row
           ? parseFiniteNumber(row.guest_per_labor_hour)
@@ -375,5 +386,6 @@ export async function buildPlumLaborTrendBatch(input: {
 
 export const plumLaborReportTestUtils = {
   buildDailyTrendPoints,
+  calculateSalesPerLaborHour,
   shiftYmdDays,
 };

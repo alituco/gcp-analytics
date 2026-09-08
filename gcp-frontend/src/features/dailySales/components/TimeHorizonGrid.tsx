@@ -52,7 +52,9 @@ export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
           </thead>
           <tbody>
             {data.map((row) => {
-              const isLYPositive = row.varianceToLY >= 0;
+              const varianceToLY = row.varianceToLY;
+              const hasLYComparison = varianceToLY !== null;
+              const isLYPositive = varianceToLY !== null && varianceToLY >= 0;
               return (
                 <tr key={row.horizon}>
                   <td className="fw-semibold text-nowrap time-horizon-grid-table__period">
@@ -66,14 +68,17 @@ export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
                   </td>
                   <td className="text-end">
                     <div
-                      className={`d-flex align-items-center justify-content-end text-nowrap ${isLYPositive ? "text-success" : "text-danger"}`}
+                      className={`d-flex align-items-center justify-content-end text-nowrap ${hasLYComparison ? (isLYPositive ? "text-success" : "text-danger") : "text-muted"}`}
                     >
-                      <i
-                        className={`ri-arrow-${isLYPositive ? "up" : "down"}-line time-horizon-grid-table__variance-icon me-1`}
-                      ></i>
+                      {hasLYComparison && (
+                        <i
+                          className={`ri-arrow-${isLYPositive ? "up" : "down"}-line time-horizon-grid-table__variance-icon me-1`}
+                        ></i>
+                      )}
                       <span className="fw-medium time-horizon-grid-table__variance-value">
-                        {isLYPositive ? "+" : ""}
-                        {row.varianceToLY.toFixed(1)}%
+                        {varianceToLY !== null
+                          ? `${isLYPositive ? "+" : ""}${varianceToLY.toFixed(1)}%`
+                          : "N/A"}
                       </span>
                       <span className="text-muted time-horizon-grid-table__variance-label ms-1">
                         vs LY

@@ -1,11 +1,11 @@
 /**
  * Dunn Brothers daily sales service layer.
  *
- * Reads from Postgres serving-layer tables and shapes cent-based rows into the
- * dollar-based JSON shapes the frontend expects.
+ * Reads finalized daily metrics plus serving-layer dimensional tables and
+ * shapes cent-based rows into the dollar-based JSON shapes the frontend
+ * expects.
  */
 import { pool } from "../../config/db";
-import { getCachedDailyTotals } from "../athena/dailyTrendCache";
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
 import {
   getDaypartForHour,
@@ -21,6 +21,7 @@ import type {
   QuartileResponse,
   SegmentResponse,
   DaypartSalesResponse,
+  DaypartCoverageResponse,
   DunnDashboardResponse,
 } from "../../models/dunn.types";
 
@@ -50,6 +51,10 @@ function pctChange(cur: number, prev: number): number {
   return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
 }
 
+function reportComparablePctChange(cur: number, prev: number): number | null {
+  return prev === 0 ? null : pctChange(cur, prev);
+}
+
 function normalizedText(
   v: string | number | null | undefined,
   fallback = "Unknown",
@@ -61,6 +66,14 @@ function normalizedText(
 function storeIdsParam(storeIds?: number[]): number[] | null {
   if (!storeIds || storeIds.length === 0) return null;
   return [...new Set(storeIds.filter((n) => Number.isFinite(n) && n > 0))];
+}
+
+function sameStoreScope(first?: number[], second?: number[]): boolean {
+  const left = [...(storeIdsParam(first) ?? [])].sort((a, b) => a - b);
+  const right = [...(storeIdsParam(second) ?? [])].sort((a, b) => a - b);
+  return (
+    left.length === right.length && left.every((value, i) => value === right[i])
+  );
 }
 
 // ── date math (UTC-safe) ────────────────────────────────────────────────────
@@ -116,15 +129,18 @@ function resolveRange(
 function periodAggSql() {
   return `
 SELECT
-  COALESCE(SUM(d.check_count), 0)       AS check_count,
-  COALESCE(SUM(d.guest_count), 0)       AS guest_count,
-  COALESCE(SUM(d.net_sales_cents), 0)   AS net_sales_cents,
-  COALESCE(SUM(d.gross_sales_cents), 0) AS gross_sales_cents,
-  COALESCE(SUM(d.taxes_cents), 0)       AS taxes_cents,
-  COALESCE(SUM(d.total_cents), 0)       AS total_cents,
-  COALESCE(SUM(d.tips_cents), 0)        AS tips_cents,
-  COALESCE(SUM(d.discounts_cents), 0)   AS discounts_cents
-FROM serving.fact_store_day d
+  COALESCE(SUM(d.trans_count), 0)::bigint                     AS check_count,
+  round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
+  COALESCE(
+    SUM(d.trans_count) FILTER (WHERE s.comp = true),
+    0
+  )::bigint                                                    AS comp_check_count,
+  round(
+    COALESCE(SUM(d.net_sales) FILTER (WHERE s.comp = true), 0) * 100
+  )::bigint                                                    AS comp_net_sales_cents,
+  round(COALESCE(SUM(d.gross_sales), 0) * 100)::bigint        AS gross_sales_cents,
+  round(COALESCE(SUM(d.tax), 0) * 100)::bigint                AS taxes_cents
+FROM public.dunn_daily_store_sales d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
   AND d.business_date BETWEEN $2::date AND $3::date
@@ -141,10 +157,10 @@ WHERE d.brand_key = $1
 function dailyAggSql() {
   return `
 SELECT
-  d.business_date::text               AS busi_date,
-  COALESCE(SUM(d.net_sales_cents), 0) AS net_sales_cents,
-  COALESCE(SUM(d.check_count), 0)     AS check_count
-FROM serving.fact_store_day d
+  d.business_date::text                                      AS busi_date,
+  round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
+  COALESCE(SUM(d.trans_count), 0)::bigint                     AS check_count
+FROM public.dunn_daily_store_sales d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
   AND d.business_date BETWEEN $2::date AND $3::date
@@ -173,13 +189,11 @@ SELECT
     NULLIF(s.display_name, ''),
     COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
   ) AS store_name,
-  COALESCE(SUM(d.check_count), 0)       AS check_count,
-  COALESCE(SUM(d.guest_count), 0)       AS guest_count,
-  COALESCE(SUM(d.net_sales_cents), 0)   AS net_sales_cents,
-  COALESCE(SUM(d.gross_sales_cents), 0) AS gross_sales_cents,
-  COALESCE(SUM(d.taxes_cents), 0)       AS taxes_cents,
-  COALESCE(SUM(d.total_cents), 0)       AS total_cents
-FROM serving.fact_store_day d
+  COALESCE(SUM(d.trans_count), 0)::bigint                     AS check_count,
+  round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
+  round(COALESCE(SUM(d.gross_sales), 0) * 100)::bigint        AS gross_sales_cents,
+  round(COALESCE(SUM(d.tax), 0) * 100)::bigint                AS taxes_cents
+FROM public.dunn_daily_store_sales d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
   AND d.business_date BETWEEN $2::date AND $3::date
@@ -287,6 +301,59 @@ ORDER BY h.hour_of_day ASC
   `.trim();
 }
 
+function daypartCoverageSql() {
+  return `
+WITH sales_days AS (
+  SELECT
+    d.store_id,
+    d.business_date
+  FROM public.dunn_daily_store_sales d
+  JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
+  WHERE d.brand_key = $1
+    AND d.business_date BETWEEN $2::date AND $3::date
+    AND d.net_sales > 0
+    AND (
+      $4::int[] IS NULL
+      OR (
+        s.store_key ~ '^[0-9]+$'
+        AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+      )
+    )
+),
+hourly_days AS (
+  SELECT
+    h.store_id,
+    h.business_date
+  FROM serving.fact_store_hour h
+  WHERE h.brand_key = $1
+    AND h.business_date BETWEEN $2::date AND $3::date
+  GROUP BY h.store_id, h.business_date
+  HAVING
+    COALESCE(SUM(h.net_sales_cents), 0) > 0
+    OR COALESCE(SUM(h.check_count), 0) > 0
+)
+SELECT
+  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id,
+  COALESCE(
+    NULLIF(s.display_name, ''),
+    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
+  ) AS store_name,
+  COUNT(*)::int AS sales_days,
+  COUNT(h.store_id)::int AS covered_days,
+  COUNT(*) FILTER (WHERE h.store_id IS NULL)::int AS missing_current_days,
+  (MIN(d.business_date) FILTER (WHERE h.store_id IS NULL))::text AS first_missing_date,
+  (MAX(d.business_date) FILTER (WHERE h.store_id IS NULL))::text AS last_missing_date
+FROM sales_days d
+JOIN public.stores s ON s.id = d.store_id AND s.brand_key = $1
+LEFT JOIN hourly_days h
+  ON h.store_id = d.store_id
+ AND h.business_date = d.business_date
+GROUP BY s.store_key, s.display_name
+HAVING COUNT(*) FILTER (WHERE h.store_id IS NULL) > 0
+ORDER BY missing_current_days DESC, store_name ASC
+  `.trim();
+}
+
 async function queryPeriodAgg(
   startDate: string,
   endDate: string,
@@ -367,6 +434,49 @@ async function queryHourlyAgg(
   }));
 }
 
+async function queryDaypartCoverage(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+): Promise<DaypartCoverageResponse> {
+  const { rows } = await pool.query(daypartCoverageSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return mapDaypartCoverageRows(
+    rows as Array<Record<string, string | number | null>>,
+  );
+}
+
+function mapDaypartCoverageRows(
+  rows: Array<Record<string, string | number | null>>,
+): DaypartCoverageResponse {
+  const excludedStores = rows.map((row) => {
+    const salesDays = num(row.sales_days);
+    const coveredDays = num(row.covered_days);
+    const missingCurrentDays = num(row.missing_current_days);
+    return {
+      storeId: normalizedText(row.store_id),
+      storeName: normalizedText(row.store_name),
+      salesDays,
+      coveredDays,
+      missingCurrentDays,
+      firstMissingDate: normalizedText(row.first_missing_date, ""),
+      lastMissingDate: normalizedText(row.last_missing_date, ""),
+      reason:
+        missingCurrentDays === salesDays
+          ? ("no_hourly_data" as const)
+          : ("partial_hourly_data" as const),
+    };
+  });
+  return {
+    isComplete: excludedStores.length === 0,
+    excludedStores,
+  };
+}
+
 // ── public: full dashboard endpoint ─────────────────────────────────────────
 
 export interface DashboardOpts {
@@ -374,6 +484,8 @@ export interface DashboardOpts {
   asOf: string;
   /** Store numeric IDs to filter; empty = all stores */
   storeIds?: number[];
+  /** Historical system population used by emailed report summary rows. */
+  systemStoreIds?: number[];
   /** Time range code for KPIs (1D, 1W, 1M, 3M) */
   kpiRange?: string;
   /** Time range code for the trend chart (1D, 1W, 1M, 3M, YTD, 1Y) */
@@ -388,6 +500,7 @@ export async function getDunnDashboard(
   const {
     asOf,
     storeIds,
+    systemStoreIds,
     kpiRange = "1D",
     chartRange = "1M",
     leaderboardRange = "1M",
@@ -401,9 +514,9 @@ export async function getDunnDashboard(
     salesChannels,
     quartiles,
   ] = await Promise.all([
-    fetchKpis(asOf, kpiRange, storeIds),
-    fetchDailyTrend(asOf, chartRange, storeIds),
-    fetchTimeHorizons(asOf, storeIds),
+    fetchKpis(asOf, kpiRange, storeIds, systemStoreIds),
+    fetchDailyTrend(asOf, chartRange, systemStoreIds ?? storeIds),
+    fetchTimeHorizons(asOf, systemStoreIds ?? storeIds),
     fetchLeaderboard(asOf, leaderboardRange, storeIds),
     fetchSalesChannels(asOf, storeIds),
     fetchQuartiles(asOf, storeIds),
@@ -428,8 +541,9 @@ export async function getDunnKpis(
   asOf: string,
   range: string,
   storeIds?: number[],
+  systemStoreIds?: number[],
 ): Promise<KpiResponse[]> {
-  return fetchKpis(asOf, range, storeIds);
+  return fetchKpis(asOf, range, storeIds, systemStoreIds);
 }
 
 export async function getDunnDailyTrend(
@@ -490,6 +604,22 @@ export async function getDunnDaypartSales(
   storeIds?: number[],
 ): Promise<DaypartSalesResponse[]> {
   return fetchDaypartSales(asOf, range, storeIds);
+}
+
+export async function getDunnDaypartSalesWithCoverage(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<{
+  daypartSales: DaypartSalesResponse[];
+  daypartCoverage: DaypartCoverageResponse;
+}> {
+  const { startDate, endDate } = resolveRange(asOf, range);
+  const [daypartSales, daypartCoverage] = await Promise.all([
+    fetchDaypartSales(asOf, range, storeIds),
+    queryDaypartCoverage(startDate, endDate, storeIds),
+  ]);
+  return { daypartSales, daypartCoverage };
 }
 
 export type DunnHourlyPeriod = "WTD" | "PTD" | "QTD" | "YTD";
@@ -614,6 +744,7 @@ async function fetchKpis(
   asOf: string,
   range: string,
   storeIds?: number[],
+  systemStoreIds?: number[],
 ): Promise<KpiResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
 
@@ -621,13 +752,22 @@ async function fetchKpis(
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
 
+  const systemScope = systemStoreIds ?? storeIds;
   const [cur, ly] = await Promise.all([
-    queryPeriodAgg(startDate, endDate, storeIds),
-    queryPeriodAgg(lyStart, lyEnd, storeIds),
+    queryPeriodAgg(startDate, endDate, systemScope),
+    queryPeriodAgg(lyStart, lyEnd, systemScope),
   ]);
+  const [selectedCur, selectedLy] = sameStoreScope(storeIds, systemScope)
+    ? [cur, ly]
+    : await Promise.all([
+        queryPeriodAgg(startDate, endDate, storeIds),
+        queryPeriodAgg(lyStart, lyEnd, storeIds),
+      ]);
 
   const netSales = c2d(num(cur.net_sales_cents));
   const lyNetSales = c2d(num(ly.net_sales_cents));
+  const compNetSales = c2d(num(selectedCur.comp_net_sales_cents));
+  const lyCompNetSales = c2d(num(selectedLy.comp_net_sales_cents));
   const traffic = num(cur.check_count);
   const lyTraffic = num(ly.check_count);
   const checkCount = num(cur.check_count);
@@ -635,34 +775,34 @@ async function fetchKpis(
   const avgCheck = checkCount > 0 ? netSales / checkCount : 0;
   const lyAvgCheck = lyCheckCount > 0 ? lyNetSales / lyCheckCount : 0;
 
-  const compSalesPct = pctChange(netSales, lyNetSales);
+  const compSalesPct = reportComparablePctChange(compNetSales, lyCompNetSales);
 
   return [
     {
       label: "Total System Sales",
       value: netSales,
       previousValue: lyNetSales,
-      changePercent: pctChange(netSales, lyNetSales),
+      changePercent: reportComparablePctChange(netSales, lyNetSales),
       format: "currency",
     },
     {
       label: "Total Checks",
       value: traffic,
       previousValue: lyTraffic,
-      changePercent: pctChange(traffic, lyTraffic),
+      changePercent: reportComparablePctChange(traffic, lyTraffic),
       format: "number",
     },
     {
       label: "Average Check",
       value: Math.round(avgCheck * 100) / 100,
       previousValue: Math.round(lyAvgCheck * 100) / 100,
-      changePercent: pctChange(avgCheck, lyAvgCheck),
+      changePercent: reportComparablePctChange(avgCheck, lyAvgCheck),
       format: "currency",
     },
     {
       label: "Comp Sales",
-      value: Math.round(netSales * 100) / 100,
-      previousValue: Math.round(lyNetSales * 100) / 100,
+      value: Math.round(compNetSales * 100) / 100,
+      previousValue: Math.round(lyCompNetSales * 100) / 100,
       changePercent: compSalesPct,
       format: "currency",
     },
@@ -677,20 +817,13 @@ async function fetchDailyTrend(
   storeIds?: number[],
 ): Promise<DailyDataPointResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
-  const prefix = `dunn:${[...(storeIds ?? [])].sort((a, b) => a - b).join(",")}`;
-  const rows = await getCachedDailyTotals({
-    prefix,
-    startDate,
-    endDate,
-    fetchRange: async (s, e) => {
-      const res = await queryDailyAgg(s, e, storeIds);
-      return res.map((r) => ({
-        busi_date: (r.busi_date as string | null) ?? "",
-        net_sales_cents: num(r.net_sales_cents),
-        check_count: num(r.check_count),
-      }));
-    },
-  });
+  // Daily reports read the finalized table live. Purchase Activity follows
+  // that same path so a scrape or approved correction appears immediately.
+  const rows = (await queryDailyAgg(startDate, endDate, storeIds)).map((r) => ({
+    busi_date: (r.busi_date as string | null) ?? "",
+    net_sales_cents: num(r.net_sales_cents),
+    check_count: num(r.check_count),
+  }));
 
   return rows.map((r) => ({
     date: r.busi_date ?? "",
@@ -745,7 +878,7 @@ async function fetchTimeHorizons(
         horizon: h.label,
         sales,
         trafficCount: traffic,
-        varianceToLY: pctChange(sales, lySales),
+        varianceToLY: reportComparablePctChange(sales, lySales),
         varianceToIndustry: 0,
       };
     }),
@@ -800,9 +933,16 @@ async function fetchLeaderboard(
   const ranked = allStores
     .map((s) => ({
       ...s,
-      compPct: pctChange(s.netSalesCur, s.netSalesLy),
+      compPct: reportComparablePctChange(s.netSalesCur, s.netSalesLy),
     }))
-    .sort((a, b) => b.compPct - a.compPct);
+    .sort((a, b) => {
+      if (a.compPct === null && b.compPct === null) {
+        return b.netSalesCur - a.netSalesCur;
+      }
+      if (a.compPct === null) return 1;
+      if (b.compPct === null) return -1;
+      return b.compPct - a.compPct;
+    });
 
   const toResponse = (
     s: (typeof ranked)[number],
@@ -1093,3 +1233,13 @@ function computeQuartiles(
     { quartile: "Total", ...total, isHighlighted: false },
   ];
 }
+
+export const dunnDailySalesTestUtils = {
+  periodAggSql,
+  dailyAggSql,
+  storePeriodAggSql,
+  revCenterAggSql,
+  hourlyAggSql,
+  daypartCoverageSql,
+  mapDaypartCoverageRows,
+};

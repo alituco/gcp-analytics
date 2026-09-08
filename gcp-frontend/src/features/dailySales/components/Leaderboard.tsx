@@ -154,7 +154,10 @@ function StoreList({ title, stores, isTop }: StoreListProps) {
       <Card.Body className="p-0">
         <ul className="list-group list-group-flush">
           {stores.map((store, index) => {
-            const isPositive = store.compSalesPercent >= 0;
+            const compSalesPercent = store.compSalesPercent;
+            const hasComparison = compSalesPercent !== null;
+            const isPositive =
+              compSalesPercent !== null && compSalesPercent >= 0;
             return (
               <li
                 key={store.storeId}
@@ -195,10 +198,11 @@ function StoreList({ title, stores, isTop }: StoreListProps) {
                       {formatCurrency(store.sales)}
                     </div>
                     <div
-                      className={`fs-11 fw-medium ${isPositive ? "text-success" : "text-danger"}`}
+                      className={`fs-11 fw-medium ${hasComparison ? (isPositive ? "text-success" : "text-danger") : "text-muted"}`}
                     >
-                      {isPositive ? "+" : ""}
-                      {store.compSalesPercent.toFixed(1)}%
+                      {compSalesPercent !== null
+                        ? `${isPositive ? "+" : ""}${compSalesPercent.toFixed(1)}%`
+                        : "N/A"}
                     </div>
                   </div>
                 </div>

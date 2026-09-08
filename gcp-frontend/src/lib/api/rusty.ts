@@ -13,6 +13,7 @@ import type {
   SalesChannelDatum,
   SegmentRow,
   DaypartSalesDatum,
+  DaypartCoverage,
 } from "../../features/dailySales/types";
 
 // ── response shapes from the backend ────────────────────────────────────────
@@ -98,6 +99,7 @@ interface RustyDaypartSalesResponse {
   asOf: string;
   range: string;
   daypartSales: DaypartSalesDatum[];
+  daypartCoverage?: DaypartCoverage;
 }
 
 export interface RustyPlumDailySalesReportResponse {

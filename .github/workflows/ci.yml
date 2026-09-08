@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches: [dev]
   workflow_dispatch:
 
 jobs:
@@ -21,7 +23,9 @@ jobs:
           cache-dependency-path: gcp-frontend/package-lock.json
 
       - run: npm ci
-      - run: npm run ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
       - run: npm run build
 
   backend:
@@ -40,5 +44,8 @@ jobs:
           cache-dependency-path: gcp-backend/package-lock.json
 
       - run: npm ci
-      - run: npm run ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:daily-sales-report-parity
       - run: npm run build

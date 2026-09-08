@@ -19,6 +19,7 @@ export type DbStoreSiteProfile = {
   area_sqft: number | null;
   real_estate_type: string | null;
   service_bar_model: string | null;
+  has_drive_through: boolean | null;
   parking_spots_count: number | null;
   parking_spots_raw: string | null;
   has_patio: boolean | null;
@@ -34,6 +35,7 @@ export type DbStoreWithSiteProfile = DbStore & {
   area_sqft: number | null;
   real_estate_type: string | null;
   service_bar_model: string | null;
+  has_drive_through: boolean | null;
   parking_spots_count: number | null;
   parking_spots_raw: string | null;
   has_patio: boolean | null;
@@ -212,6 +214,7 @@ export async function getUserAccessibleStoresWithSiteProfile(
       p.area_sqft,
       p.real_estate_type,
       p.service_bar_model,
+      p.has_drive_through,
       p.parking_spots_count,
       p.parking_spots_raw,
       p.has_patio,
@@ -351,6 +354,7 @@ export async function upsertStoreSiteProfile(
     areaSqft: number | null;
     realEstateType: string | null;
     serviceBarModel: string | null;
+    hasDriveThrough: boolean | null;
     parkingSpotsCount: number | null;
     parkingSpotsRaw: string | null;
     hasPatio: boolean | null;
@@ -369,6 +373,7 @@ export async function upsertStoreSiteProfile(
       area_sqft,
       real_estate_type,
       service_bar_model,
+      has_drive_through,
       parking_spots_count,
       parking_spots_raw,
       has_patio,
@@ -380,7 +385,7 @@ export async function upsertStoreSiteProfile(
       updated_at
     )
     VALUES (
-      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now()
+      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now()
     )
     ON CONFLICT (store_id)
     DO UPDATE SET
@@ -388,6 +393,7 @@ export async function upsertStoreSiteProfile(
       area_sqft = EXCLUDED.area_sqft,
       real_estate_type = EXCLUDED.real_estate_type,
       service_bar_model = EXCLUDED.service_bar_model,
+      has_drive_through = EXCLUDED.has_drive_through,
       parking_spots_count = EXCLUDED.parking_spots_count,
       parking_spots_raw = EXCLUDED.parking_spots_raw,
       has_patio = EXCLUDED.has_patio,
@@ -403,6 +409,7 @@ export async function upsertStoreSiteProfile(
       area_sqft,
       real_estate_type,
       service_bar_model,
+      has_drive_through,
       parking_spots_count,
       parking_spots_raw,
       has_patio,
@@ -418,6 +425,7 @@ export async function upsertStoreSiteProfile(
       input.areaSqft,
       input.realEstateType,
       input.serviceBarModel,
+      input.hasDriveThrough,
       input.parkingSpotsCount,
       input.parkingSpotsRaw,
       input.hasPatio,
@@ -467,6 +475,7 @@ export async function upsertStoreSiteProfileTags(
       area_sqft,
       real_estate_type,
       service_bar_model,
+      has_drive_through,
       parking_spots_count,
       parking_spots_raw,
       has_patio,

@@ -20,7 +20,7 @@ import {
   getRustySalesChannels,
   getRustyQuartiles,
   getRustySegments,
-  getRustyDaypartSales,
+  getRustyDaypartSalesWithCoverage,
   getRustyRoyalty,
   getRustyHourlySales,
   getRustyStores,
@@ -483,6 +483,56 @@ async function resolveRustyScopedStoreIds(
   return { authz, storeIds: scoped.storeIds };
 }
 
+function sameStoreIdSet(first: number[], second: number[]): boolean {
+  if (first.length !== second.length) return false;
+  const secondSet = new Set(second);
+  return first.every((storeId) => secondSet.has(storeId));
+}
+
+type RustyDailySalesScope = {
+  authz: RequestAuthContext;
+  detailStoreIds: number[];
+  systemLyStoreIds: number[];
+};
+
+/**
+ * Match the Rusty daily report's current checklist and historical System LY
+ * populations. Explicit store/franchisee/tag filters compare only that
+ * selection; the unfiltered checklist view retains authorized historical LY.
+ */
+async function resolveRustyDailySalesScope(
+  req: Request,
+  res: Response,
+  requestedStoreIds?: number[],
+): Promise<RustyDailySalesScope | null> {
+  const scoped = await resolveRustyScopedStoreIds(req, res, requestedStoreIds);
+  if (!scoped) return null;
+
+  const accessibleStoreIds =
+    scoped.authz.accessibleStoreIdNumsByBrand[RUSTY_BRAND_KEY] ??
+    scoped.storeIds;
+  const accessibleStoreIdSet = new Set(accessibleStoreIds);
+  const checklistStoreIds = (await getActiveRustyPlumStoreIds()).filter(
+    (storeId) => accessibleStoreIdSet.has(storeId),
+  );
+  const defaultDetailStoreIds =
+    checklistStoreIds.length > 0 ? checklistStoreIds : scoped.storeIds;
+  const isUnfilteredChecklist =
+    !requestedStoreIds ||
+    requestedStoreIds.length === 0 ||
+    sameStoreIdSet(scoped.storeIds, defaultDetailStoreIds);
+
+  return {
+    authz: scoped.authz,
+    detailStoreIds: isUnfilteredChecklist
+      ? defaultDetailStoreIds
+      : scoped.storeIds,
+    systemLyStoreIds: isUnfilteredChecklist
+      ? accessibleStoreIds
+      : scoped.storeIds,
+  };
+}
+
 async function resolveRustyPlumAdminScope(
   req: Request,
   res: Response,
@@ -552,7 +602,7 @@ export async function getDashboard(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
-    const scoped = await resolveRustyScopedStoreIds(
+    const scoped = await resolveRustyDailySalesScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
@@ -565,10 +615,8 @@ export async function getDashboard(req: Request, res: Response) {
 
     const data = await getRustyDashboard({
       asOf,
-      storeIds: scoped.storeIds,
-      systemLyStoreIds:
-        scoped.authz.accessibleStoreIdNumsByBrand[RUSTY_BRAND_KEY] ??
-        scoped.storeIds,
+      storeIds: scoped.detailStoreIds,
+      systemLyStoreIds: scoped.systemLyStoreIds,
       showMomosRating,
       kpiRange: String(req.query.kpiRange ?? "1D"),
       chartRange: String(req.query.chartRange ?? "1M"),
@@ -592,7 +640,7 @@ export async function getKpis(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1D");
-    const scoped = await resolveRustyScopedStoreIds(
+    const scoped = await resolveRustyDailySalesScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
@@ -606,9 +654,8 @@ export async function getKpis(req: Request, res: Response) {
     const kpis = await getRustyKpis(
       asOf,
       range,
-      scoped.storeIds,
-      scoped.authz.accessibleStoreIdNumsByBrand[RUSTY_BRAND_KEY] ??
-        scoped.storeIds,
+      scoped.detailStoreIds,
+      scoped.systemLyStoreIds,
       showMomosRating,
     );
     return res.json({ brand: "rusty_taco", asOf, range, kpis });
@@ -628,14 +675,18 @@ export async function getDailyTrend(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const scoped = await resolveRustyScopedStoreIds(
+    const scoped = await resolveRustyDailySalesScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
     );
     if (!scoped) return;
 
-    const dailyTrend = await getRustyDailyTrend(asOf, range, scoped.storeIds);
+    const dailyTrend = await getRustyDailyTrend(
+      asOf,
+      range,
+      scoped.detailStoreIds,
+    );
     return res.json({ brand: "rusty_taco", asOf, range, dailyTrend });
   } catch (err) {
     console.error("[rusty/daily-trend]", err);
@@ -652,14 +703,18 @@ export async function getTimeHorizons(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
-    const scoped = await resolveRustyScopedStoreIds(
+    const scoped = await resolveRustyDailySalesScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
     );
     if (!scoped) return;
 
-    const timeHorizons = await getRustyTimeHorizons(asOf, scoped.storeIds);
+    const timeHorizons = await getRustyTimeHorizons(
+      asOf,
+      scoped.detailStoreIds,
+      scoped.systemLyStoreIds,
+    );
     return res.json({ brand: "rusty_taco", asOf, timeHorizons });
   } catch (err) {
     console.error("[rusty/time-horizons]", err);
@@ -677,14 +732,14 @@ export async function getLeaderboard(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const scoped = await resolveRustyScopedStoreIds(
+    const scoped = await resolveRustyDailySalesScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
     );
     if (!scoped) return;
 
-    const data = await getRustyLeaderboard(asOf, range, scoped.storeIds);
+    const data = await getRustyLeaderboard(asOf, range, scoped.detailStoreIds);
     return res.json({ brand: "rusty_taco", asOf, range, ...data });
   } catch (err) {
     console.error("[rusty/leaderboard]", err);
@@ -733,12 +788,12 @@ export async function getDaypartSales(req: Request, res: Response) {
     );
     if (!scoped) return;
 
-    const daypartSales = await getRustyDaypartSales(
+    const result = await getRustyDaypartSalesWithCoverage(
       asOf,
       range,
       scoped.storeIds,
     );
-    return res.json({ brand: "rusty_taco", asOf, range, daypartSales });
+    return res.json({ brand: "rusty_taco", asOf, range, ...result });
   } catch (err) {
     console.error("[rusty/daypart-sales]", err);
     return res.status(500).json({ error: "internal error" });
