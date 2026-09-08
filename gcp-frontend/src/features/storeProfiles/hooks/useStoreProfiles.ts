@@ -67,6 +67,13 @@ const REAL_ESTATE_OPTIONS = [
   "Football Stadium",
 ];
 
+const SERVICE_BAR_OPTIONS = [
+  "Counter Service",
+  "Full Bar",
+  "No Alcohol",
+  "Small Bar 6 Seats",
+];
+
 function profileToDraft(profile: StoreSiteProfile | null): StoreProfileDraft {
   if (!profile) return { ...EMPTY_DRAFT };
   return {
@@ -374,6 +381,11 @@ export function useStoreProfiles() {
     REAL_ESTATE_OPTIONS,
     draft.realEstateType,
   );
+  const serviceOptions = sortedUniqueOptions(
+    SERVICE_BAR_OPTIONS,
+    draft.serviceBarModel,
+  );
+
   // All unique tags across every profile — used for autocomplete suggestions
   const allExistingTags = useMemo(() => {
     const seen = new Set<string>();
@@ -445,6 +457,7 @@ export function useStoreProfiles() {
     canSave,
     headerBrandLabel,
     estateOptions,
+    serviceOptions,
     allExistingTags,
     setQuery,
     setSelectedStoreId,

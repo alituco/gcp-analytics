@@ -33,5 +33,6 @@
   `public.store_site_profile.has_drive_through`. The initial Dunn backfill marks
   stores whose existing notes mention drive-thru/drive-through as `Yes` and,
   per the approved business rule, every other active Dunn store as `No`.
-- The legacy `service_bar_model` value remains in the API and database for
-  compatibility but is no longer displayed in Store Profiles.
+- Dunn displays Drive Through in place of the legacy service/bar selector.
+  `service_bar_model` remains available in the API and database and is still
+  displayed for Rusty Taco store profiles.

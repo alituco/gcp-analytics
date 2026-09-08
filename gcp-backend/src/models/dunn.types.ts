@@ -33,7 +33,7 @@ export interface KpiResponse {
   label: string;
   value: number;
   previousValue: number;
-  changePercent: number;
+  changePercent: number | null;
   format: "currency" | "number" | "percent";
 }
 
@@ -47,7 +47,7 @@ export interface TimeHorizonResponse {
   horizon: "PTD" | "QTD" | "YTD";
   sales: number;
   trafficCount: number;
-  varianceToLY: number;
+  varianceToLY: number | null;
   varianceToIndustry: number;
 }
 
@@ -55,7 +55,7 @@ export interface StorePerformanceResponse {
   storeId: string;
   storeName: string;
   location: string;
-  compSalesPercent: number;
+  compSalesPercent: number | null;
   sales: number;
   customerServiceRating: number;
   rankChange: number;

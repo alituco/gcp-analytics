@@ -27,7 +27,8 @@ const formatValue = (value: number, format: KPIMetric["format"]): string => {
 };
 
 export default function KPICard({ metric }: KPICardProps) {
-  const isPositive = metric.changePercent >= 0;
+  const changePercent = metric.changePercent;
+  const isPositive = changePercent !== null && changePercent >= 0;
   const changeToneClass = isPositive ? "is-positive" : "is-negative";
   const changeIcon = isPositive ? "ri-arrow-up-line" : "ri-arrow-down-line";
 
@@ -69,15 +70,20 @@ export default function KPICard({ metric }: KPICardProps) {
                   {metric.supportingText ?? "Current Momos period"}
                 </span>
               </div>
-            ) : (
+            ) : changePercent !== null ? (
               <div
                 className={`kpi-card__trend-row kpi-card__trend-row--primary ${changeToneClass}`}
               >
                 <i className={`${changeIcon} kpi-card__trend-icon`}></i>
                 <span className="kpi-card__trend-value">
                   {isPositive ? "+" : ""}
-                  {metric.changePercent.toFixed(1)}%
+                  {changePercent.toFixed(1)}%
                 </span>
+                <span className="kpi-card__trend-meta">vs LY</span>
+              </div>
+            ) : (
+              <div className="kpi-card__trend-row kpi-card__trend-row--primary text-muted">
+                <span className="kpi-card__trend-value">N/A</span>
                 <span className="kpi-card__trend-meta">vs LY</span>
               </div>
             )}

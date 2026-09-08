@@ -8,7 +8,7 @@ export interface KPIMetric {
   label: string;
   value: number;
   previousValue: number;
-  changePercent: number;
+  changePercent: number | null;
   budgetPercent?: number;
   format: "currency" | "number" | "percent" | "rating";
   supportingText?: string;
@@ -25,7 +25,7 @@ export interface TimeHorizonData {
   horizon: TimeHorizon;
   sales: number;
   trafficCount: number;
-  varianceToLY: number;
+  varianceToLY: number | null;
 }
 
 export interface SalesChannelDatum {
@@ -75,7 +75,7 @@ export interface StorePerformance {
   storeId: string;
   storeName: string;
   location: string;
-  compSalesPercent: number;
+  compSalesPercent: number | null;
   sales: number;
   customerServiceRating: number; // 1-5 scale
   rankChange: number; // positive = moved up, negative = moved down

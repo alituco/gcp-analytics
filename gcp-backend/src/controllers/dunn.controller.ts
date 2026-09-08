@@ -39,6 +39,8 @@ import {
   getPublishedDunnLtoCampaign,
   recordDunnLtoExportRun,
 } from "../repositories/dunnLtoCampaign.repo";
+import { listDunnDailyReportStores } from "../repositories/dunnDailyReport.repo";
+import { getActiveDunnDailyReportStoreIds } from "../services/dunn/dunnDailyReportSettings.service";
 
 const DUNN_BRAND_KEY = "dunn_brothers";
 const DUNN_EXPORT_MIN_DATE = "2025-01-01";
@@ -548,6 +550,67 @@ async function resolveDunnScopedStoreIds(
   return scoped.storeIds;
 }
 
+type DunnDailySalesScope = {
+  detailStoreIds: number[];
+  systemStoreIds: number[];
+};
+
+/**
+ * Reproduce the populations used by the emailed Dunn daily reports.
+ *
+ * The unfiltered report shows configured-checklist stores in its detail and
+ * comp rows, while System totals retain every historical Dunn store. An
+ * explicit dashboard filter intentionally narrows both populations. All
+ * populations remain bounded by the authenticated user's store access.
+ */
+async function resolveDunnDailySalesScope(
+  req: Request,
+  res: Response,
+  requestedStoreIds?: number[],
+): Promise<DunnDailySalesScope | null> {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return null;
+
+  const scoped = resolveScopedStoreIdNums(
+    authz,
+    DUNN_BRAND_KEY,
+    requestedStoreIds,
+  );
+  if (!scoped.ok) {
+    res.status(scoped.status).json({
+      error: scoped.error,
+      detail: scoped.detail,
+    });
+    return null;
+  }
+
+  if (requestedStoreIds && requestedStoreIds.length > 0) {
+    return {
+      detailStoreIds: scoped.storeIds,
+      systemStoreIds: scoped.storeIds,
+    };
+  }
+
+  const [configuredStoreIds, systemStores] = await Promise.all([
+    getActiveDunnDailyReportStoreIds(),
+    listDunnDailyReportStores(true),
+  ]);
+  const allowedStoreIds = new Set(scoped.storeIds);
+  const detailStoreIds = configuredStoreIds.filter((storeId) =>
+    allowedStoreIds.has(storeId),
+  );
+  const systemStoreIds = systemStores
+    .map((store) => store.storeIdNum)
+    .filter((storeId) => allowedStoreIds.has(storeId));
+
+  return {
+    detailStoreIds:
+      detailStoreIds.length > 0 ? detailStoreIds : scoped.storeIds,
+    systemStoreIds:
+      systemStoreIds.length > 0 ? systemStoreIds : scoped.storeIds,
+  };
+}
+
 function toUtcDate(ymd: string): Date {
   const [y, m, d] = ymd.split("-").map((x) => parseInt(x, 10));
   return new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1));
@@ -616,14 +679,19 @@ export async function getKpis(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1D");
-    const storeIds = await resolveDunnScopedStoreIds(
+    const scope = await resolveDunnDailySalesScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
     );
-    if (!storeIds) return;
+    if (!scope) return;
 
-    const kpis = await getDunnKpis(asOf, range, storeIds);
+    const kpis = await getDunnKpis(
+      asOf,
+      range,
+      scope.detailStoreIds,
+      scope.systemStoreIds,
+    );
     return res.json({ brand: "dunn_brothers", asOf, range, kpis });
   } catch (err) {
     console.error("[dunn/kpis]", err);
@@ -637,14 +705,18 @@ export async function getDailyTrend(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const storeIds = await resolveDunnScopedStoreIds(
+    const scope = await resolveDunnDailySalesScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
     );
-    if (!storeIds) return;
+    if (!scope) return;
 
-    const dailyTrend = await getDunnDailyTrend(asOf, range, storeIds);
+    const dailyTrend = await getDunnDailyTrend(
+      asOf,
+      range,
+      scope.systemStoreIds,
+    );
     return res.json({ brand: "dunn_brothers", asOf, range, dailyTrend });
   } catch (err) {
     console.error("[dunn/daily-trend]", err);
@@ -657,14 +729,14 @@ export async function getTimeHorizons(req: Request, res: Response) {
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
-    const storeIds = await resolveDunnScopedStoreIds(
+    const scope = await resolveDunnDailySalesScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
     );
-    if (!storeIds) return;
+    if (!scope) return;
 
-    const timeHorizons = await getDunnTimeHorizons(asOf, storeIds);
+    const timeHorizons = await getDunnTimeHorizons(asOf, scope.systemStoreIds);
     return res.json({ brand: "dunn_brothers", asOf, timeHorizons });
   } catch (err) {
     console.error("[dunn/time-horizons]", err);
@@ -678,14 +750,14 @@ export async function getLeaderboard(req: Request, res: Response) {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
     const range = String(req.query.range ?? "1M");
-    const storeIds = await resolveDunnScopedStoreIds(
+    const scope = await resolveDunnDailySalesScope(
       req,
       res,
       parseStoreIds(req.query.storeIds),
     );
-    if (!storeIds) return;
+    if (!scope) return;
 
-    const data = await getDunnLeaderboard(asOf, range, storeIds);
+    const data = await getDunnLeaderboard(asOf, range, scope.detailStoreIds);
     return res.json({ brand: "dunn_brothers", asOf, range, ...data });
   } catch (err) {
     console.error("[dunn/leaderboard]", err);

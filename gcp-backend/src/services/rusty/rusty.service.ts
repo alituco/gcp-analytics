@@ -6,7 +6,6 @@
  * returning the response shape the frontend expects.
  */
 import { pool } from "../../config/db";
-import { getCachedDailyTotals } from "../athena/dailyTrendCache";
 import { getMomosRatingsMap } from "../momos/momos.service";
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
@@ -23,7 +22,6 @@ import {
   aggregateRustyAuthoritativeRowsByDate,
   aggregateRustyAuthoritativeRowsByStore,
   buildRustyDaypartCoverage,
-  getValidRustyStoreIds,
   type RustyDaypartCoverage,
   type RustyHourlyCoverageRow,
 } from "./rustyAuthoritativeDashboardMetrics";
@@ -73,6 +71,10 @@ function num(v: string | number | null | undefined): number {
 function pctChange(cur: number, prev: number): number {
   if (prev === 0) return cur === 0 ? 0 : 100;
   return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
+}
+
+function reportComparablePctChange(cur: number, prev: number): number | null {
+  return prev === 0 ? null : pctChange(cur, prev);
 }
 
 function normalizedText(
@@ -383,7 +385,7 @@ export async function getRustyDashboard(
       showMomosRating,
     ),
     fetchDailyTrend(asOf, chartRange, storeIds),
-    fetchTimeHorizons(asOf, storeIds),
+    fetchTimeHorizons(asOf, storeIds, systemLyStoreIds),
     fetchLeaderboard(asOf, leaderboardRange, storeIds, compOnlyStoreIds),
     fetchSalesChannels(asOf, storeIds),
     fetchQuartiles(asOf, storeIds),
@@ -432,8 +434,9 @@ export async function getRustyDailyTrend(
 export async function getRustyTimeHorizons(
   asOf: string,
   storeIds?: number[],
+  systemLyStoreIds?: number[],
 ): Promise<TimeHorizonResponse[]> {
-  return fetchTimeHorizons(asOf, storeIds);
+  return fetchTimeHorizons(asOf, storeIds, systemLyStoreIds);
 }
 
 export async function getRustyLeaderboard(
@@ -2595,14 +2598,14 @@ async function fetchKpis(
   const systemLyTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
     storeIds: systemLyScope,
   });
-  // Preserve the dashboard's existing comp rule: a comp store contributes to
-  // both periods only when it has a usable row in the selected current period.
-  const openCompStoreIds = getValidRustyStoreIds(currentRows, compStoreIds);
+  // Match the daily report's stable comp population across both periods. A
+  // missing current row contributes zero instead of dropping that store's LY
+  // value from the comparison baseline.
   const compCurrentTotals = aggregateRustyAuthoritativeRows(currentRows, {
-    storeIds: openCompStoreIds,
+    storeIds: compStoreIds,
   });
   const compLyTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
-    storeIds: openCompStoreIds,
+    storeIds: compStoreIds,
   });
   // Keep the established traffic comparison population: unlike comp sales,
   // prior-year comp traffic includes every configured comp store in scope,
@@ -2615,13 +2618,13 @@ async function fetchKpis(
   const lyNetSales = c2d(systemLyTotals.netSalesCents);
   const selectedLyNetSales = c2d(selectedLyTotals.netSalesCents);
   const checkCount = currentTotals.checkCount;
-  const lyCheckCount = selectedLyTotals.checkCount;
+  const lyCheckCount = systemLyTotals.checkCount;
   const traffic = showMomosRating ? checkCount : compCurrentTotals.checkCount;
   const lyTraffic = showMomosRating
     ? lyCheckCount
     : compLyTrafficTotals.checkCount;
   const avgCheck = checkCount > 0 ? netSales / checkCount : 0;
-  const lyAvgCheck = lyCheckCount > 0 ? selectedLyNetSales / lyCheckCount : 0;
+  const lyAvgCheck = lyCheckCount > 0 ? lyNetSales / lyCheckCount : 0;
 
   const compNetSales = c2d(compCurrentTotals.netSalesCents);
   const compLyNetSales = c2d(compLyTotals.netSalesCents);
@@ -2629,12 +2632,15 @@ async function fetchKpis(
   const displayedCompLySales = showMomosRating
     ? selectedLyNetSales
     : compLyNetSales;
-  const compSalesPct = pctChange(displayedCompSales, displayedCompLySales);
+  const compSalesPct = reportComparablePctChange(
+    displayedCompSales,
+    displayedCompLySales,
+  );
   const systemSalesKpi: KpiResponse = {
     label: "Total System Sales",
     value: netSales,
     previousValue: lyNetSales,
-    changePercent: pctChange(netSales, lyNetSales),
+    changePercent: reportComparablePctChange(netSales, lyNetSales),
     format: "currency",
   };
 
@@ -2688,14 +2694,14 @@ async function fetchKpis(
       label: showMomosRating ? "Total Checks" : "Total Checks (Comp)",
       value: traffic,
       previousValue: lyTraffic,
-      changePercent: pctChange(traffic, lyTraffic),
+      changePercent: reportComparablePctChange(traffic, lyTraffic),
       format: "number",
     },
     {
       label: "Average Check",
       value: Math.round(avgCheck * 100) / 100,
       previousValue: Math.round(lyAvgCheck * 100) / 100,
-      changePercent: pctChange(avgCheck, lyAvgCheck),
+      changePercent: reportComparablePctChange(avgCheck, lyAvgCheck),
       format: "currency",
     },
     {
@@ -2716,28 +2722,20 @@ async function fetchDailyTrend(
   storeIds?: number[],
 ): Promise<DailyDataPointResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
-  // Versioned separately from the former direct-Plum cache so deployments do
-  // not serve stale rows after switching to the report/export resolver.
-  const prefix = `rusty-authoritative-v1:${[...(storeIds ?? [])].sort((a, b) => a - b).join(",")}`;
-  const rows = await getCachedDailyTotals({
-    prefix,
+  // Reports read the authoritative resolver live. Purchase Activity follows
+  // that same path so a scrape or approved correction appears immediately.
+  const authoritativeRows = await fetchAuthoritativeDailyRows(
     startDate,
     endDate,
-    fetchRange: async (s, e) => {
-      const authoritativeRows = await fetchAuthoritativeDailyRows(
-        s,
-        e,
-        storeIds,
-      );
-      return [...aggregateRustyAuthoritativeRowsByDate(authoritativeRows)]
-        .map(([busiDate, totals]) => ({
-          busi_date: busiDate,
-          net_sales_cents: totals.netSalesCents,
-          check_count: totals.checkCount,
-        }))
-        .sort((a, b) => a.busi_date.localeCompare(b.busi_date));
-    },
-  });
+    storeIds,
+  );
+  const rows = [...aggregateRustyAuthoritativeRowsByDate(authoritativeRows)]
+    .map(([busiDate, totals]) => ({
+      busi_date: busiDate,
+      net_sales_cents: totals.netSalesCents,
+      check_count: totals.checkCount,
+    }))
+    .sort((a, b) => a.busi_date.localeCompare(b.busi_date));
 
   return rows.map((r) => ({
     date: r.busi_date ?? "",
@@ -2751,6 +2749,7 @@ async function fetchDailyTrend(
 async function fetchTimeHorizons(
   asOf: string,
   storeIds?: number[],
+  systemLyStoreIds?: number[],
 ): Promise<TimeHorizonResponse[]> {
   const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
   const horizons = [
@@ -2802,7 +2801,7 @@ async function fetchTimeHorizons(
 
   const [currentRows, lastYearRows] = await Promise.all([
     fetchAuthoritativeDailyRows(currentStart, currentEnd, storeIds),
-    fetchAuthoritativeDailyRows(lyStart, lyEnd, storeIds),
+    fetchAuthoritativeDailyRows(lyStart, lyEnd, systemLyStoreIds ?? storeIds),
   ]);
 
   return horizons.map((horizon) => {
@@ -2821,7 +2820,7 @@ async function fetchTimeHorizons(
       horizon: horizon.label,
       sales,
       trafficCount: current.checkCount,
-      varianceToLY: pctChange(sales, lySales),
+      varianceToLY: reportComparablePctChange(sales, lySales),
       varianceToIndustry: 0, // no industry data
     };
   });
@@ -2882,9 +2881,16 @@ async function fetchLeaderboard(
     .filter((s) => compStoreIdSet.has(num(s.storeId)))
     .map((s) => ({
       ...s,
-      compPct: pctChange(s.netSalesCur, s.netSalesLy),
+      compPct: reportComparablePctChange(s.netSalesCur, s.netSalesLy),
     }))
-    .sort((a, b) => b.compPct - a.compPct);
+    .sort((a, b) => {
+      if (a.compPct === null && b.compPct === null) {
+        return b.netSalesCur - a.netSalesCur;
+      }
+      if (a.compPct === null) return 1;
+      if (b.compPct === null) return -1;
+      return b.compPct - a.compPct;
+    });
 
   const toResponse = (s: (typeof ranked)[number]): StorePerformanceResponse => {
     const storeIdNum = Number(s.storeId);

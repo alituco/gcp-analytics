@@ -25,6 +25,10 @@ test("Dunn daily-grain dashboard metrics use finalized scraped-first sales", () 
     assert.match(sql, /SUM\(d\.trans_count\)/);
     assert.doesNotMatch(sql, /serving\.fact_store_day\b/);
   }
+  assert.match(
+    dunnDailySalesTestUtils.periodAggSql(),
+    /SUM\(d\.net_sales\) FILTER \(WHERE s\.comp = true\)/,
+  );
 });
 
 test("Dunn KPI values come from finalized dollar rows with exact cents conversion", async (t: TestContext) => {
@@ -42,8 +46,18 @@ test("Dunn KPI values come from finalized dollar rows with exact cents conversio
       return {
         rows: [
           isCurrent
-            ? { net_sales_cents: "123450", check_count: "98" }
-            : { net_sales_cents: "100000", check_count: "80" },
+            ? {
+                net_sales_cents: "123450",
+                check_count: "98",
+                comp_net_sales_cents: "123450",
+                comp_check_count: "98",
+              }
+            : {
+                net_sales_cents: "100000",
+                check_count: "80",
+                comp_net_sales_cents: "100000",
+                comp_check_count: "80",
+              },
         ],
         rowCount: 1,
       };

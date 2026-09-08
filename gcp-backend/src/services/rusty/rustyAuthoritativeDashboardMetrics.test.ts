@@ -355,8 +355,8 @@ test("Rusty key metrics use the report/export authoritative daily resolver", asy
       {
         label: "Comp Sales",
         value: 100,
-        previousValue: 80,
-        changePercent: 25,
+        previousValue: 100,
+        changePercent: 0,
       },
     ],
   );

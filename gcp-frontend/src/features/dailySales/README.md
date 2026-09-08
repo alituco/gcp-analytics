@@ -32,6 +32,13 @@
   emailed reports and CSV export.
 - Dunn Key Metrics, Purchase Activity, Time Horizon Comparison, Store
   Performance, and Sales Quartiles use `public.dunn_daily_store_sales`.
+- Dunn Comp Sales uses only stores marked `comp=true`, matching the Comp Sales
+  population in the emailed daily report.
+- Dunn's unfiltered System metrics and Purchase Activity retain all authorized
+  historical Dunn stores, matching the emailed report's System rows. Store
+  Performance and Comp Sales use the configured daily-report checklist. An
+  explicit store, franchisee, or tag filter narrows both populations to the
+  selected stores.
 - Rusty Total System Sales follows the emailed report: current sales use the
   active report checklist, while LY variance includes every authorized store
   with valid authoritative data in the corresponding historical period. Comp
@@ -39,8 +46,9 @@
 - Access-limited franchisee users see Average Momos Rating in place of Total
   System Sales. Admin users see that replacement after selecting a franchisee
   or store. The rating is weighted by review count for the selected scope.
-- Average Check uses only the selected franchisee/store's authoritative net
-  sales and transaction counts for both current and LY periods.
+- Unfiltered Average Check is derived from the emailed report's current and LY
+  System Sales/Traffic populations. A franchisee/store/tag-scoped view uses
+  only the selected stores for both periods.
 - Total Checks follows the emailed traffic report's Comp Summary: corporate
   plus comp-eligible checklist stores for both current and LY, including the
   report/export resolver's audited overrides and verified traffic fallback.
@@ -49,6 +57,11 @@
   system-level comp rules apply only to the unfiltered system view; the scoped
   sales card is labeled Selected Sales to avoid implying a comp-only
   population.
+- Purchase Activity queries the same live finalized rows as the report. It is
+  intentionally not cached, so a new scrape or approved historical correction
+  cannot leave the chart behind the emailed report.
+- Comparisons with a zero LY denominator display `N/A`; they are not presented
+  as a mathematically misleading `+100%` change.
 - Channel and other dimensional breakdowns continue to use their serving-layer
   detail. Rusty hourly views additionally source-route Toast stores by effective
   POS period. Dunn uses the finalized daily table for daily totals and serving

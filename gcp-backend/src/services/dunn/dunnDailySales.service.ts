@@ -6,7 +6,6 @@
  * expects.
  */
 import { pool } from "../../config/db";
-import { getCachedDailyTotals } from "../athena/dailyTrendCache";
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
 import {
   getDaypartForHour,
@@ -52,6 +51,10 @@ function pctChange(cur: number, prev: number): number {
   return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
 }
 
+function reportComparablePctChange(cur: number, prev: number): number | null {
+  return prev === 0 ? null : pctChange(cur, prev);
+}
+
 function normalizedText(
   v: string | number | null | undefined,
   fallback = "Unknown",
@@ -63,6 +66,14 @@ function normalizedText(
 function storeIdsParam(storeIds?: number[]): number[] | null {
   if (!storeIds || storeIds.length === 0) return null;
   return [...new Set(storeIds.filter((n) => Number.isFinite(n) && n > 0))];
+}
+
+function sameStoreScope(first?: number[], second?: number[]): boolean {
+  const left = [...(storeIdsParam(first) ?? [])].sort((a, b) => a - b);
+  const right = [...(storeIdsParam(second) ?? [])].sort((a, b) => a - b);
+  return (
+    left.length === right.length && left.every((value, i) => value === right[i])
+  );
 }
 
 // ── date math (UTC-safe) ────────────────────────────────────────────────────
@@ -120,6 +131,13 @@ function periodAggSql() {
 SELECT
   COALESCE(SUM(d.trans_count), 0)::bigint                     AS check_count,
   round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
+  COALESCE(
+    SUM(d.trans_count) FILTER (WHERE s.comp = true),
+    0
+  )::bigint                                                    AS comp_check_count,
+  round(
+    COALESCE(SUM(d.net_sales) FILTER (WHERE s.comp = true), 0) * 100
+  )::bigint                                                    AS comp_net_sales_cents,
   round(COALESCE(SUM(d.gross_sales), 0) * 100)::bigint        AS gross_sales_cents,
   round(COALESCE(SUM(d.tax), 0) * 100)::bigint                AS taxes_cents
 FROM public.dunn_daily_store_sales d
@@ -466,6 +484,8 @@ export interface DashboardOpts {
   asOf: string;
   /** Store numeric IDs to filter; empty = all stores */
   storeIds?: number[];
+  /** Historical system population used by emailed report summary rows. */
+  systemStoreIds?: number[];
   /** Time range code for KPIs (1D, 1W, 1M, 3M) */
   kpiRange?: string;
   /** Time range code for the trend chart (1D, 1W, 1M, 3M, YTD, 1Y) */
@@ -480,6 +500,7 @@ export async function getDunnDashboard(
   const {
     asOf,
     storeIds,
+    systemStoreIds,
     kpiRange = "1D",
     chartRange = "1M",
     leaderboardRange = "1M",
@@ -493,9 +514,9 @@ export async function getDunnDashboard(
     salesChannels,
     quartiles,
   ] = await Promise.all([
-    fetchKpis(asOf, kpiRange, storeIds),
-    fetchDailyTrend(asOf, chartRange, storeIds),
-    fetchTimeHorizons(asOf, storeIds),
+    fetchKpis(asOf, kpiRange, storeIds, systemStoreIds),
+    fetchDailyTrend(asOf, chartRange, systemStoreIds ?? storeIds),
+    fetchTimeHorizons(asOf, systemStoreIds ?? storeIds),
     fetchLeaderboard(asOf, leaderboardRange, storeIds),
     fetchSalesChannels(asOf, storeIds),
     fetchQuartiles(asOf, storeIds),
@@ -520,8 +541,9 @@ export async function getDunnKpis(
   asOf: string,
   range: string,
   storeIds?: number[],
+  systemStoreIds?: number[],
 ): Promise<KpiResponse[]> {
-  return fetchKpis(asOf, range, storeIds);
+  return fetchKpis(asOf, range, storeIds, systemStoreIds);
 }
 
 export async function getDunnDailyTrend(
@@ -722,6 +744,7 @@ async function fetchKpis(
   asOf: string,
   range: string,
   storeIds?: number[],
+  systemStoreIds?: number[],
 ): Promise<KpiResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
 
@@ -729,13 +752,22 @@ async function fetchKpis(
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
 
+  const systemScope = systemStoreIds ?? storeIds;
   const [cur, ly] = await Promise.all([
-    queryPeriodAgg(startDate, endDate, storeIds),
-    queryPeriodAgg(lyStart, lyEnd, storeIds),
+    queryPeriodAgg(startDate, endDate, systemScope),
+    queryPeriodAgg(lyStart, lyEnd, systemScope),
   ]);
+  const [selectedCur, selectedLy] = sameStoreScope(storeIds, systemScope)
+    ? [cur, ly]
+    : await Promise.all([
+        queryPeriodAgg(startDate, endDate, storeIds),
+        queryPeriodAgg(lyStart, lyEnd, storeIds),
+      ]);
 
   const netSales = c2d(num(cur.net_sales_cents));
   const lyNetSales = c2d(num(ly.net_sales_cents));
+  const compNetSales = c2d(num(selectedCur.comp_net_sales_cents));
+  const lyCompNetSales = c2d(num(selectedLy.comp_net_sales_cents));
   const traffic = num(cur.check_count);
   const lyTraffic = num(ly.check_count);
   const checkCount = num(cur.check_count);
@@ -743,34 +775,34 @@ async function fetchKpis(
   const avgCheck = checkCount > 0 ? netSales / checkCount : 0;
   const lyAvgCheck = lyCheckCount > 0 ? lyNetSales / lyCheckCount : 0;
 
-  const compSalesPct = pctChange(netSales, lyNetSales);
+  const compSalesPct = reportComparablePctChange(compNetSales, lyCompNetSales);
 
   return [
     {
       label: "Total System Sales",
       value: netSales,
       previousValue: lyNetSales,
-      changePercent: pctChange(netSales, lyNetSales),
+      changePercent: reportComparablePctChange(netSales, lyNetSales),
       format: "currency",
     },
     {
       label: "Total Checks",
       value: traffic,
       previousValue: lyTraffic,
-      changePercent: pctChange(traffic, lyTraffic),
+      changePercent: reportComparablePctChange(traffic, lyTraffic),
       format: "number",
     },
     {
       label: "Average Check",
       value: Math.round(avgCheck * 100) / 100,
       previousValue: Math.round(lyAvgCheck * 100) / 100,
-      changePercent: pctChange(avgCheck, lyAvgCheck),
+      changePercent: reportComparablePctChange(avgCheck, lyAvgCheck),
       format: "currency",
     },
     {
       label: "Comp Sales",
-      value: Math.round(netSales * 100) / 100,
-      previousValue: Math.round(lyNetSales * 100) / 100,
+      value: Math.round(compNetSales * 100) / 100,
+      previousValue: Math.round(lyCompNetSales * 100) / 100,
       changePercent: compSalesPct,
       format: "currency",
     },
@@ -785,20 +817,13 @@ async function fetchDailyTrend(
   storeIds?: number[],
 ): Promise<DailyDataPointResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
-  const prefix = `dunn-finalized-daily-v1:${[...(storeIds ?? [])].sort((a, b) => a - b).join(",")}`;
-  const rows = await getCachedDailyTotals({
-    prefix,
-    startDate,
-    endDate,
-    fetchRange: async (s, e) => {
-      const res = await queryDailyAgg(s, e, storeIds);
-      return res.map((r) => ({
-        busi_date: (r.busi_date as string | null) ?? "",
-        net_sales_cents: num(r.net_sales_cents),
-        check_count: num(r.check_count),
-      }));
-    },
-  });
+  // Daily reports read the finalized table live. Purchase Activity follows
+  // that same path so a scrape or approved correction appears immediately.
+  const rows = (await queryDailyAgg(startDate, endDate, storeIds)).map((r) => ({
+    busi_date: (r.busi_date as string | null) ?? "",
+    net_sales_cents: num(r.net_sales_cents),
+    check_count: num(r.check_count),
+  }));
 
   return rows.map((r) => ({
     date: r.busi_date ?? "",
@@ -853,7 +878,7 @@ async function fetchTimeHorizons(
         horizon: h.label,
         sales,
         trafficCount: traffic,
-        varianceToLY: pctChange(sales, lySales),
+        varianceToLY: reportComparablePctChange(sales, lySales),
         varianceToIndustry: 0,
       };
     }),
@@ -908,9 +933,16 @@ async function fetchLeaderboard(
   const ranked = allStores
     .map((s) => ({
       ...s,
-      compPct: pctChange(s.netSalesCur, s.netSalesLy),
+      compPct: reportComparablePctChange(s.netSalesCur, s.netSalesLy),
     }))
-    .sort((a, b) => b.compPct - a.compPct);
+    .sort((a, b) => {
+      if (a.compPct === null && b.compPct === null) {
+        return b.netSalesCur - a.netSalesCur;
+      }
+      if (a.compPct === null) return 1;
+      if (b.compPct === null) return -1;
+      return b.compPct - a.compPct;
+    });
 
   const toResponse = (
     s: (typeof ranked)[number],
