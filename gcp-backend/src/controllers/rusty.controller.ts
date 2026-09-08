@@ -20,7 +20,7 @@ import {
   getRustySalesChannels,
   getRustyQuartiles,
   getRustySegments,
-  getRustyDaypartSales,
+  getRustyDaypartSalesWithCoverage,
   getRustyRoyalty,
   getRustyHourlySales,
   getRustyStores,
@@ -733,12 +733,12 @@ export async function getDaypartSales(req: Request, res: Response) {
     );
     if (!scoped) return;
 
-    const daypartSales = await getRustyDaypartSales(
+    const result = await getRustyDaypartSalesWithCoverage(
       asOf,
       range,
       scoped.storeIds,
     );
-    return res.json({ brand: "rusty_taco", asOf, range, daypartSales });
+    return res.json({ brand: "rusty_taco", asOf, range, ...result });
   } catch (err) {
     console.error("[rusty/daypart-sales]", err);
     return res.status(500).json({ error: "internal error" });

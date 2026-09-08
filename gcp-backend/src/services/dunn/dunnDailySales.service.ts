@@ -1,8 +1,9 @@
 /**
  * Dunn Brothers daily sales service layer.
  *
- * Reads from Postgres serving-layer tables and shapes cent-based rows into the
- * dollar-based JSON shapes the frontend expects.
+ * Reads finalized daily metrics plus serving-layer dimensional tables and
+ * shapes cent-based rows into the dollar-based JSON shapes the frontend
+ * expects.
  */
 import { pool } from "../../config/db";
 import { getCachedDailyTotals } from "../athena/dailyTrendCache";
@@ -21,6 +22,7 @@ import type {
   QuartileResponse,
   SegmentResponse,
   DaypartSalesResponse,
+  DaypartCoverageResponse,
   DunnDashboardResponse,
 } from "../../models/dunn.types";
 
@@ -116,15 +118,11 @@ function resolveRange(
 function periodAggSql() {
   return `
 SELECT
-  COALESCE(SUM(d.check_count), 0)       AS check_count,
-  COALESCE(SUM(d.guest_count), 0)       AS guest_count,
-  COALESCE(SUM(d.net_sales_cents), 0)   AS net_sales_cents,
-  COALESCE(SUM(d.gross_sales_cents), 0) AS gross_sales_cents,
-  COALESCE(SUM(d.taxes_cents), 0)       AS taxes_cents,
-  COALESCE(SUM(d.total_cents), 0)       AS total_cents,
-  COALESCE(SUM(d.tips_cents), 0)        AS tips_cents,
-  COALESCE(SUM(d.discounts_cents), 0)   AS discounts_cents
-FROM serving.fact_store_day d
+  COALESCE(SUM(d.trans_count), 0)::bigint                     AS check_count,
+  round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
+  round(COALESCE(SUM(d.gross_sales), 0) * 100)::bigint        AS gross_sales_cents,
+  round(COALESCE(SUM(d.tax), 0) * 100)::bigint                AS taxes_cents
+FROM public.dunn_daily_store_sales d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
   AND d.business_date BETWEEN $2::date AND $3::date
@@ -141,10 +139,10 @@ WHERE d.brand_key = $1
 function dailyAggSql() {
   return `
 SELECT
-  d.business_date::text               AS busi_date,
-  COALESCE(SUM(d.net_sales_cents), 0) AS net_sales_cents,
-  COALESCE(SUM(d.check_count), 0)     AS check_count
-FROM serving.fact_store_day d
+  d.business_date::text                                      AS busi_date,
+  round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
+  COALESCE(SUM(d.trans_count), 0)::bigint                     AS check_count
+FROM public.dunn_daily_store_sales d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
   AND d.business_date BETWEEN $2::date AND $3::date
@@ -173,13 +171,11 @@ SELECT
     NULLIF(s.display_name, ''),
     COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
   ) AS store_name,
-  COALESCE(SUM(d.check_count), 0)       AS check_count,
-  COALESCE(SUM(d.guest_count), 0)       AS guest_count,
-  COALESCE(SUM(d.net_sales_cents), 0)   AS net_sales_cents,
-  COALESCE(SUM(d.gross_sales_cents), 0) AS gross_sales_cents,
-  COALESCE(SUM(d.taxes_cents), 0)       AS taxes_cents,
-  COALESCE(SUM(d.total_cents), 0)       AS total_cents
-FROM serving.fact_store_day d
+  COALESCE(SUM(d.trans_count), 0)::bigint                     AS check_count,
+  round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
+  round(COALESCE(SUM(d.gross_sales), 0) * 100)::bigint        AS gross_sales_cents,
+  round(COALESCE(SUM(d.tax), 0) * 100)::bigint                AS taxes_cents
+FROM public.dunn_daily_store_sales d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
   AND d.business_date BETWEEN $2::date AND $3::date
@@ -287,6 +283,59 @@ ORDER BY h.hour_of_day ASC
   `.trim();
 }
 
+function daypartCoverageSql() {
+  return `
+WITH sales_days AS (
+  SELECT
+    d.store_id,
+    d.business_date
+  FROM public.dunn_daily_store_sales d
+  JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
+  WHERE d.brand_key = $1
+    AND d.business_date BETWEEN $2::date AND $3::date
+    AND d.net_sales > 0
+    AND (
+      $4::int[] IS NULL
+      OR (
+        s.store_key ~ '^[0-9]+$'
+        AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+      )
+    )
+),
+hourly_days AS (
+  SELECT
+    h.store_id,
+    h.business_date
+  FROM serving.fact_store_hour h
+  WHERE h.brand_key = $1
+    AND h.business_date BETWEEN $2::date AND $3::date
+  GROUP BY h.store_id, h.business_date
+  HAVING
+    COALESCE(SUM(h.net_sales_cents), 0) > 0
+    OR COALESCE(SUM(h.check_count), 0) > 0
+)
+SELECT
+  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id,
+  COALESCE(
+    NULLIF(s.display_name, ''),
+    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
+  ) AS store_name,
+  COUNT(*)::int AS sales_days,
+  COUNT(h.store_id)::int AS covered_days,
+  COUNT(*) FILTER (WHERE h.store_id IS NULL)::int AS missing_current_days,
+  (MIN(d.business_date) FILTER (WHERE h.store_id IS NULL))::text AS first_missing_date,
+  (MAX(d.business_date) FILTER (WHERE h.store_id IS NULL))::text AS last_missing_date
+FROM sales_days d
+JOIN public.stores s ON s.id = d.store_id AND s.brand_key = $1
+LEFT JOIN hourly_days h
+  ON h.store_id = d.store_id
+ AND h.business_date = d.business_date
+GROUP BY s.store_key, s.display_name
+HAVING COUNT(*) FILTER (WHERE h.store_id IS NULL) > 0
+ORDER BY missing_current_days DESC, store_name ASC
+  `.trim();
+}
+
 async function queryPeriodAgg(
   startDate: string,
   endDate: string,
@@ -365,6 +414,49 @@ async function queryHourlyAgg(
     netSalesCents: num(r.net_sales_cents),
     ordersCount: num(r.orders_count),
   }));
+}
+
+async function queryDaypartCoverage(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+): Promise<DaypartCoverageResponse> {
+  const { rows } = await pool.query(daypartCoverageSql(), [
+    BRAND_KEY,
+    startDate,
+    endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return mapDaypartCoverageRows(
+    rows as Array<Record<string, string | number | null>>,
+  );
+}
+
+function mapDaypartCoverageRows(
+  rows: Array<Record<string, string | number | null>>,
+): DaypartCoverageResponse {
+  const excludedStores = rows.map((row) => {
+    const salesDays = num(row.sales_days);
+    const coveredDays = num(row.covered_days);
+    const missingCurrentDays = num(row.missing_current_days);
+    return {
+      storeId: normalizedText(row.store_id),
+      storeName: normalizedText(row.store_name),
+      salesDays,
+      coveredDays,
+      missingCurrentDays,
+      firstMissingDate: normalizedText(row.first_missing_date, ""),
+      lastMissingDate: normalizedText(row.last_missing_date, ""),
+      reason:
+        missingCurrentDays === salesDays
+          ? ("no_hourly_data" as const)
+          : ("partial_hourly_data" as const),
+    };
+  });
+  return {
+    isComplete: excludedStores.length === 0,
+    excludedStores,
+  };
 }
 
 // ── public: full dashboard endpoint ─────────────────────────────────────────
@@ -490,6 +582,22 @@ export async function getDunnDaypartSales(
   storeIds?: number[],
 ): Promise<DaypartSalesResponse[]> {
   return fetchDaypartSales(asOf, range, storeIds);
+}
+
+export async function getDunnDaypartSalesWithCoverage(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<{
+  daypartSales: DaypartSalesResponse[];
+  daypartCoverage: DaypartCoverageResponse;
+}> {
+  const { startDate, endDate } = resolveRange(asOf, range);
+  const [daypartSales, daypartCoverage] = await Promise.all([
+    fetchDaypartSales(asOf, range, storeIds),
+    queryDaypartCoverage(startDate, endDate, storeIds),
+  ]);
+  return { daypartSales, daypartCoverage };
 }
 
 export type DunnHourlyPeriod = "WTD" | "PTD" | "QTD" | "YTD";
@@ -677,7 +785,7 @@ async function fetchDailyTrend(
   storeIds?: number[],
 ): Promise<DailyDataPointResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
-  const prefix = `dunn:${[...(storeIds ?? [])].sort((a, b) => a - b).join(",")}`;
+  const prefix = `dunn-finalized-daily-v1:${[...(storeIds ?? [])].sort((a, b) => a - b).join(",")}`;
   const rows = await getCachedDailyTotals({
     prefix,
     startDate,
@@ -1093,3 +1201,13 @@ function computeQuartiles(
     { quartile: "Total", ...total, isHighlighted: false },
   ];
 }
+
+export const dunnDailySalesTestUtils = {
+  periodAggSql,
+  dailyAggSql,
+  storePeriodAggSql,
+  revCenterAggSql,
+  hourlyAggSql,
+  daypartCoverageSql,
+  mapDaypartCoverageRows,
+};

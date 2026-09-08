@@ -91,6 +91,22 @@ export interface DaypartSalesResponse {
   salesChangePercent: number;
 }
 
+export interface DaypartCoverageExcludedStore {
+  storeId: string;
+  storeName: string;
+  salesDays: number;
+  coveredDays: number;
+  missingCurrentDays: number;
+  firstMissingDate: string;
+  lastMissingDate: string;
+  reason: "no_hourly_data" | "partial_hourly_data";
+}
+
+export interface DaypartCoverageResponse {
+  isComplete: boolean;
+  excludedStores: DaypartCoverageExcludedStore[];
+}
+
 export interface QuartileResponse {
   quartile: string;
   auv: number;

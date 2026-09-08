@@ -1,9 +1,9 @@
 /**
  * Rusty Taco service layer.
  *
- * Reads Rusty sales totals from the scraper-populated Plum table and richer
- * breakdowns from Postgres serving-layer tables, returning the response shape
- * the frontend expects.
+ * Reads Rusty daily sales/traffic through the report/export authoritative
+ * resolver and richer breakdowns from source-routed or serving-layer tables,
+ * returning the response shape the frontend expects.
  */
 import { pool } from "../../config/db";
 import { getCachedDailyTotals } from "../athena/dailyTrendCache";
@@ -11,9 +11,22 @@ import { getMomosRatingsMap } from "../momos/momos.service";
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
 import {
+  getRustyAuthoritativeDailySalesTrafficForDates,
+  type DbRustyAuthoritativeDailySalesTrafficRow,
+} from "../../repositories/plumIngestion.repo";
+import {
   getDaypartForHour,
   getDaypartProfile,
 } from "../dayparts/daypartProfiles";
+import {
+  aggregateRustyAuthoritativeRows,
+  aggregateRustyAuthoritativeRowsByDate,
+  aggregateRustyAuthoritativeRowsByStore,
+  buildRustyDaypartCoverage,
+  getValidRustyStoreIds,
+  type RustyDaypartCoverage,
+  type RustyHourlyCoverageRow,
+} from "./rustyAuthoritativeDashboardMetrics";
 
 import type {
   KpiResponse,
@@ -77,6 +90,44 @@ function revCenterGroupKey(revCenterId: string): string {
 function storeIdsParam(storeIds?: number[]): number[] | null {
   if (!storeIds || storeIds.length === 0) return null;
   return [...new Set(storeIds.filter((n) => Number.isFinite(n) && n > 0))];
+}
+
+async function fetchAuthoritativeDailyRows(
+  startDate: string,
+  endDate: string,
+  storeIds?: number[],
+): Promise<DbRustyAuthoritativeDailySalesTrafficRow[]> {
+  if (Array.isArray(storeIds) && storeIds.length === 0) return [];
+  return getRustyAuthoritativeDailySalesTrafficForDates(
+    startDate,
+    endDate,
+    storeIds,
+  );
+}
+
+function unionStoreScopes(
+  first?: number[],
+  second?: number[],
+): number[] | undefined {
+  if (!first || !second) return undefined;
+  return [
+    ...new Set(
+      [...first, ...second].filter(
+        (storeId) => Number.isFinite(storeId) && storeId > 0,
+      ),
+    ),
+  ];
+}
+
+function normalizedStoreNameMap(
+  stores: Awaited<ReturnType<typeof getBrandStoreMetadata>>,
+): Map<string, string> {
+  return new Map(
+    stores.map((store) => [
+      String(normalizeStoreIdNum(store.store_key) ?? store.store_key),
+      normalizedText(store.display_name, `Store #${store.store_key}`),
+    ]),
+  );
 }
 
 function normalizeStoreIdNum(raw: string | null | undefined): number | null {
@@ -212,182 +263,6 @@ ORDER BY net_sales_cents DESC
   `.trim();
 }
 
-// The scraper writes dollar-denominated totals to plum_daily_store_sales.
-// These dashboard-specific queries convert sales back to the service's
-// existing cents-shaped aggregate contract so the response mapping remains
-// consistent with the Dunn and serving-layer paths.
-function plumPeriodAggSql() {
-  return `
-SELECT
-  COALESCE(SUM(d.trans_count), 0)       AS check_count,
-  COALESCE(SUM(d.net_sales) * 100, 0)  AS net_sales_cents
-FROM public.plum_daily_store_sales d
-JOIN public.stores s ON s.id = d.store_id
-WHERE d.brand_key = $1
-  AND d.business_date BETWEEN $2::date AND $3::date
-  AND COALESCE(d.no_data, false) = false
-  AND (
-    $4::int[] IS NULL
-    OR (
-      s.store_key ~ '^[0-9]+$'
-      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
-    )
-  )
-  `.trim();
-}
-
-function plumDailyAggSql() {
-  return `
-SELECT
-  d.business_date::text               AS busi_date,
-  COALESCE(SUM(d.net_sales) * 100, 0) AS net_sales_cents,
-  COALESCE(SUM(d.trans_count), 0)      AS check_count
-FROM public.plum_daily_store_sales d
-JOIN public.stores s ON s.id = d.store_id
-WHERE d.brand_key = $1
-  AND d.business_date BETWEEN $2::date AND $3::date
-  AND COALESCE(d.no_data, false) = false
-  AND (
-    $4::int[] IS NULL
-    OR (
-      s.store_key ~ '^[0-9]+$'
-      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
-    )
-  )
-GROUP BY d.business_date
-ORDER BY d.business_date ASC
-  `.trim();
-}
-
-function plumStorePeriodAggSql() {
-  return `
-SELECT
-  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id,
-  COALESCE(
-    NULLIF(s.display_name, ''),
-    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')
-  ) AS store_name,
-  COALESCE(SUM(d.net_sales) * 100, 0) AS net_sales_cents
-FROM public.plum_daily_store_sales d
-JOIN public.stores s ON s.id = d.store_id
-WHERE d.brand_key = $1
-  AND d.business_date BETWEEN $2::date AND $3::date
-  AND COALESCE(d.no_data, false) = false
-  AND (
-    $4::int[] IS NULL
-    OR (
-      s.store_key ~ '^[0-9]+$'
-      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
-    )
-  )
-GROUP BY 1, 2
-ORDER BY net_sales_cents DESC
-  `.trim();
-}
-
-function plumKpiAggSql() {
-  return `
-WITH base AS (
-  SELECT
-    COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int AS store_id_num,
-    d.business_date,
-    d.net_sales,
-    d.trans_count,
-    CASE
-      WHEN d.trans_count = 0 THEN COALESCE(f.check_count, 0)
-      ELSE d.trans_count
-    END AS report_check_count
-  FROM public.plum_daily_store_sales d
-  JOIN public.stores s ON s.id = d.store_id
-  LEFT JOIN serving.fact_store_day f
-    ON f.brand_key = d.brand_key
-   AND f.store_id = d.store_id
-   AND f.business_date = d.business_date
-  WHERE d.brand_key = $1
-    AND (
-      d.business_date BETWEEN $2::date AND $3::date
-      OR d.business_date BETWEEN $4::date AND $5::date
-    )
-    AND COALESCE(d.no_data, false) = false
-    AND s.store_key ~ '^[0-9]+$'
-),
-open_comp AS (
-  SELECT DISTINCT store_id_num
-  FROM base
-  WHERE business_date BETWEEN $2::date AND $3::date
-    AND $8::int[] IS NOT NULL
-    AND store_id_num = ANY($8::int[])
-)
-SELECT
-  COALESCE(
-    SUM(net_sales) FILTER (
-      WHERE business_date BETWEEN $2::date AND $3::date
-        AND ($6::int[] IS NULL OR store_id_num = ANY($6::int[]))
-    ) * 100,
-    0
-  ) AS cur_net_sales_cents,
-  COALESCE(
-    SUM(trans_count) FILTER (
-      WHERE business_date BETWEEN $2::date AND $3::date
-        AND ($6::int[] IS NULL OR store_id_num = ANY($6::int[]))
-    ),
-    0
-  ) AS cur_check_count,
-  COALESCE(
-    SUM(net_sales) FILTER (
-      WHERE business_date BETWEEN $4::date AND $5::date
-        AND ($6::int[] IS NULL OR store_id_num = ANY($6::int[]))
-    ) * 100,
-    0
-  ) AS selected_ly_net_sales_cents,
-  COALESCE(
-    SUM(trans_count) FILTER (
-      WHERE business_date BETWEEN $4::date AND $5::date
-        AND ($6::int[] IS NULL OR store_id_num = ANY($6::int[]))
-    ),
-    0
-  ) AS selected_ly_check_count,
-  COALESCE(
-    SUM(net_sales) FILTER (
-      WHERE business_date BETWEEN $4::date AND $5::date
-        AND ($7::int[] IS NULL OR store_id_num = ANY($7::int[]))
-    ) * 100,
-    0
-  ) AS system_ly_net_sales_cents,
-  COALESCE(
-    SUM(net_sales) FILTER (
-      WHERE business_date BETWEEN $2::date AND $3::date
-        AND store_id_num IN (SELECT store_id_num FROM open_comp)
-    ) * 100,
-    0
-  ) AS comp_cur_net_sales_cents,
-  COALESCE(
-    SUM(net_sales) FILTER (
-      WHERE business_date BETWEEN $4::date AND $5::date
-        AND store_id_num IN (SELECT store_id_num FROM open_comp)
-    ) * 100,
-    0
-  ) AS comp_ly_net_sales_cents,
-  COALESCE(
-    SUM(report_check_count) FILTER (
-      WHERE business_date BETWEEN $2::date AND $3::date
-        AND $8::int[] IS NOT NULL
-        AND store_id_num = ANY($8::int[])
-    ),
-    0
-  ) AS comp_cur_check_count,
-  COALESCE(
-    SUM(report_check_count) FILTER (
-      WHERE business_date BETWEEN $4::date AND $5::date
-        AND $8::int[] IS NOT NULL
-        AND store_id_num = ANY($8::int[])
-    ),
-    0
-  ) AS comp_ly_check_count
-FROM base
-  `.trim();
-}
-
 function channelAggSql() {
   return `
 SELECT
@@ -438,70 +313,6 @@ async function queryStorePeriodAgg(
     storeIdsParam(storeIds),
   ]);
   return rows as Array<Record<string, string | number | null>>;
-}
-
-async function queryPlumPeriodAgg(
-  startDate: string,
-  endDate: string,
-  storeIds?: number[],
-) {
-  const { rows } = await pool.query(plumPeriodAggSql(), [
-    BRAND_KEY,
-    startDate,
-    endDate,
-    storeIdsParam(storeIds),
-  ]);
-  return rows[0] ?? {};
-}
-
-async function queryPlumDailyAgg(
-  startDate: string,
-  endDate: string,
-  storeIds?: number[],
-) {
-  const { rows } = await pool.query(plumDailyAggSql(), [
-    BRAND_KEY,
-    startDate,
-    endDate,
-    storeIdsParam(storeIds),
-  ]);
-  return rows as Array<Record<string, string | number | null>>;
-}
-
-async function queryPlumStorePeriodAgg(
-  startDate: string,
-  endDate: string,
-  storeIds?: number[],
-) {
-  const { rows } = await pool.query(plumStorePeriodAggSql(), [
-    BRAND_KEY,
-    startDate,
-    endDate,
-    storeIdsParam(storeIds),
-  ]);
-  return rows as Array<Record<string, string | number | null>>;
-}
-
-async function queryPlumKpiAgg(input: {
-  startDate: string;
-  endDate: string;
-  lyStartDate: string;
-  lyEndDate: string;
-  storeIds?: number[];
-  systemLyStoreIds?: number[];
-  compStoreIds: number[];
-}) {
-  const { rows } = await pool.query(plumKpiAggSql(), [
-    BRAND_KEY,
-    input.startDate,
-    input.endDate,
-    input.lyStartDate,
-    input.lyEndDate,
-    storeIdsParam(input.storeIds),
-    storeIdsParam(input.systemLyStoreIds ?? input.storeIds),
-    storeIdsParam(input.compStoreIds),
-  ]);
-  return rows[0] ?? {};
 }
 
 async function queryChannelAgg(
@@ -670,7 +481,19 @@ export async function getRustyDaypartSales(
   range: string,
   storeIds?: number[],
 ): Promise<DaypartSalesResponse[]> {
-  return fetchDaypartSales(asOf, range, storeIds);
+  return (await fetchDaypartSalesWithCoverage(asOf, range, storeIds))
+    .daypartSales;
+}
+
+export async function getRustyDaypartSalesWithCoverage(
+  asOf: string,
+  range: string,
+  storeIds?: number[],
+): Promise<{
+  daypartSales: DaypartSalesResponse[];
+  daypartCoverage: RustyDaypartCoverage;
+}> {
+  return fetchDaypartSalesWithCoverage(asOf, range, storeIds);
 }
 
 export async function getRustyStores(asOf: string) {
@@ -1503,32 +1326,126 @@ type RustyHourlyTotals = {
 
 const DAYPART_DEFINITIONS = getDaypartProfile(BRAND_KEY);
 
+/**
+ * Select the hourly source using the same store/date routing periods that feed
+ * the canonical daily table. The legacy serving table remains the default;
+ * when a store is explicitly routed to Toast, its direct Toast hourly rows
+ * replace serving rows for that effective period.
+ */
+function selectedHourlyCteSql() {
+  return `
+selected_hourly AS (
+  SELECT
+    h.store_id,
+    s.store_key,
+    h.business_date,
+    h.hour_of_day::int AS hour_index,
+    COALESCE(h.net_sales_cents, 0)::bigint AS net_sales_cents,
+    COALESCE(h.check_count, 0)::bigint AS orders_count
+  FROM serving.fact_store_hour h
+  JOIN public.stores s
+    ON s.id = h.store_id
+   AND s.brand_key = h.brand_key
+  WHERE h.brand_key = $1
+    AND h.business_date BETWEEN $2::date AND $3::date
+    AND (
+      $4::int[] IS NULL
+      OR (
+        s.store_key ~ '^[0-9]+$'
+        AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+      )
+    )
+    AND (
+      $5::int IS NULL
+      OR (
+        s.store_key ~ '^[0-9]+$'
+        AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = $5::int
+      )
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM public.pos_store_source_periods source_period
+      WHERE source_period.brand_key = h.brand_key
+        AND source_period.store_id = h.store_id
+        AND source_period.source_system = 'toast_pos'
+        AND source_period.enabled = true
+        AND source_period.effective_start_date <= h.business_date
+        AND (
+          source_period.effective_end_date IS NULL
+          OR source_period.effective_end_date >= h.business_date
+        )
+    )
+
+  UNION ALL
+
+  SELECT
+    h.store_id,
+    s.store_key,
+    h.business_date,
+    h.hour_index::int,
+    ROUND(COALESCE(h.net_sales, 0) * 100)::bigint AS net_sales_cents,
+    COALESCE(h.trans_count, 0)::bigint AS orders_count
+  FROM public.toast_hourly_store_metrics h
+  JOIN public.stores s
+    ON s.id = h.store_id
+   AND s.brand_key = h.brand_key
+  WHERE h.brand_key = $1
+    AND h.business_date BETWEEN $2::date AND $3::date
+    AND (
+      $4::int[] IS NULL
+      OR (
+        s.store_key ~ '^[0-9]+$'
+        AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
+      )
+    )
+    AND (
+      $5::int IS NULL
+      OR (
+        s.store_key ~ '^[0-9]+$'
+        AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = $5::int
+      )
+    )
+    AND EXISTS (
+      SELECT 1
+      FROM public.pos_store_source_periods source_period
+      WHERE source_period.brand_key = h.brand_key
+        AND source_period.store_id = h.store_id
+        AND source_period.source_system = 'toast_pos'
+        AND source_period.enabled = true
+        AND source_period.effective_start_date <= h.business_date
+        AND (
+          source_period.effective_end_date IS NULL
+          OR source_period.effective_end_date >= h.business_date
+        )
+    )
+)
+  `.trim();
+}
+
 function hourlyAggSql() {
   return `
+WITH ${selectedHourlyCteSql()}
 SELECT
-  h.hour_of_day::int AS hour,
-  COALESCE(SUM(h.net_sales_cents), 0) AS net_sales_cents,
-  COALESCE(SUM(h.check_count), 0)     AS orders_count
-FROM serving.fact_store_hour h
-JOIN public.stores s ON s.id = h.store_id
-WHERE h.brand_key = $1
-  AND h.business_date BETWEEN $2::date AND $3::date
-  AND (
-    $4::int[] IS NULL
-    OR (
-      s.store_key ~ '^[0-9]+$'
-      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
-    )
-  )
-  AND (
-    $5::int IS NULL
-    OR (
-      s.store_key ~ '^[0-9]+$'
-      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = $5::int
-    )
-  )
-GROUP BY h.hour_of_day
-ORDER BY h.hour_of_day ASC
+  hour_index AS hour,
+  COALESCE(SUM(net_sales_cents), 0) AS net_sales_cents,
+  COALESCE(SUM(orders_count), 0)    AS orders_count
+FROM selected_hourly
+GROUP BY hour_index
+ORDER BY hour_index ASC
+  `.trim();
+}
+
+function hourlyCoverageSql() {
+  return `
+WITH ${selectedHourlyCteSql()}
+SELECT
+  COALESCE(NULLIF(ltrim(store_key, '0'), ''), '0') AS store_id,
+  business_date::text AS business_date,
+  COALESCE(SUM(net_sales_cents), 0) AS net_sales_cents,
+  COALESCE(SUM(orders_count), 0) AS orders_count
+FROM selected_hourly
+GROUP BY store_key, business_date
+ORDER BY store_key, business_date
   `.trim();
 }
 
@@ -1570,6 +1487,29 @@ async function queryHourlyAgg(input: {
   );
 
   return { hourly, totals };
+}
+
+async function queryHourlyCoverage(input: {
+  startDate: string;
+  endDate: string;
+  allowedStoreIdNums: number[];
+}): Promise<RustyHourlyCoverageRow[]> {
+  if (input.allowedStoreIdNums.length === 0) return [];
+
+  const { rows } = await pool.query(hourlyCoverageSql(), [
+    BRAND_KEY,
+    input.startDate,
+    input.endDate,
+    storeIdsParam(input.allowedStoreIdNums),
+    null,
+  ]);
+
+  return (rows as Array<Record<string, string | number | null>>).map((row) => ({
+    storeId: normalizedText(row.store_id, ""),
+    businessDate: normalizedText(row.business_date, ""),
+    netSalesCents: num(row.net_sales_cents),
+    checkCount: num(row.orders_count),
+  }));
 }
 
 function aggregateHourlyToDayparts(input: {
@@ -1631,35 +1571,53 @@ function aggregateHourlyToDayparts(input: {
   });
 }
 
-async function fetchDaypartSales(
+async function fetchDaypartSalesWithCoverage(
   asOf: string,
   range: string,
   storeIds?: number[],
-): Promise<DaypartSalesResponse[]> {
+): Promise<{
+  daypartSales: DaypartSalesResponse[];
+  daypartCoverage: RustyDaypartCoverage;
+}> {
   const { startDate, endDate } = resolveRange(asOf, range);
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
   const allowedStoreIdNums = storeIdsParam(storeIds) ?? [];
 
-  const [current, lastYear] = await Promise.all([
-    queryHourlyAgg({
-      startDate,
-      endDate,
-      allowedStoreIdNums,
-      selectedStoreIdNum: null,
-    }),
-    queryHourlyAgg({
-      startDate: lyStart,
-      endDate: lyEnd,
-      allowedStoreIdNums,
-      selectedStoreIdNum: null,
-    }),
-  ]);
+  const [current, lastYear, hourlyCoverageRows, dailyRows, storeMetadata] =
+    await Promise.all([
+      queryHourlyAgg({
+        startDate,
+        endDate,
+        allowedStoreIdNums,
+        selectedStoreIdNum: null,
+      }),
+      queryHourlyAgg({
+        startDate: lyStart,
+        endDate: lyEnd,
+        allowedStoreIdNums,
+        selectedStoreIdNum: null,
+      }),
+      queryHourlyCoverage({
+        startDate,
+        endDate,
+        allowedStoreIdNums,
+      }),
+      fetchAuthoritativeDailyRows(startDate, endDate, storeIds),
+      getBrandStoreMetadata(BRAND_KEY),
+    ]);
 
-  return aggregateHourlyToDayparts({
-    current: current.hourly,
-    lastYear: lastYear.hourly,
-  });
+  return {
+    daypartSales: aggregateHourlyToDayparts({
+      current: current.hourly,
+      lastYear: lastYear.hourly,
+    }),
+    daypartCoverage: buildRustyDaypartCoverage({
+      dailyRows,
+      hourlyRows: hourlyCoverageRows,
+      storeNames: normalizedStoreNameMap(storeMetadata),
+    }),
+  };
 }
 
 async function fetchQuartiles(
@@ -2620,47 +2578,53 @@ async function fetchKpis(
   const compStoreIds =
     resolvedCompStoreIds ?? (await resolveCompScopedStoreIds(storeIds));
 
-  const [aggregates, momosRatings] = await Promise.all([
-    queryPlumKpiAgg({
-      startDate,
-      endDate,
-      lyStartDate: lyStart,
-      lyEndDate: lyEnd,
-      storeIds,
-      systemLyStoreIds,
-      compStoreIds,
-    }),
+  const systemLyScope = systemLyStoreIds ?? storeIds;
+  const lyFetchScope = unionStoreScopes(storeIds, systemLyScope);
+  const [currentRows, lastYearRows, momosRatings] = await Promise.all([
+    fetchAuthoritativeDailyRows(startDate, endDate, storeIds),
+    fetchAuthoritativeDailyRows(lyStart, lyEnd, lyFetchScope),
     showMomosRating ? getMomosRatingsMap() : Promise.resolve(null),
   ]);
 
-  const netSales = c2d(
-    num(aggregates.cur_net_sales_cents as string | number | null),
-  );
-  const lyNetSales = c2d(
-    num(aggregates.system_ly_net_sales_cents as string | number | null),
-  );
-  const selectedLyNetSales = c2d(
-    num(aggregates.selected_ly_net_sales_cents as string | number | null),
-  );
-  const checkCount = num(aggregates.cur_check_count as string | number | null);
-  const lyCheckCount = num(
-    aggregates.selected_ly_check_count as string | number | null,
-  );
-  const traffic = showMomosRating
-    ? checkCount
-    : num(aggregates.comp_cur_check_count as string | number | null);
+  const currentTotals = aggregateRustyAuthoritativeRows(currentRows, {
+    storeIds,
+  });
+  const selectedLyTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
+    storeIds,
+  });
+  const systemLyTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
+    storeIds: systemLyScope,
+  });
+  // Preserve the dashboard's existing comp rule: a comp store contributes to
+  // both periods only when it has a usable row in the selected current period.
+  const openCompStoreIds = getValidRustyStoreIds(currentRows, compStoreIds);
+  const compCurrentTotals = aggregateRustyAuthoritativeRows(currentRows, {
+    storeIds: openCompStoreIds,
+  });
+  const compLyTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
+    storeIds: openCompStoreIds,
+  });
+  // Keep the established traffic comparison population: unlike comp sales,
+  // prior-year comp traffic includes every configured comp store in scope,
+  // even when that store has no usable current-period row.
+  const compLyTrafficTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
+    storeIds: compStoreIds,
+  });
+
+  const netSales = c2d(currentTotals.netSalesCents);
+  const lyNetSales = c2d(systemLyTotals.netSalesCents);
+  const selectedLyNetSales = c2d(selectedLyTotals.netSalesCents);
+  const checkCount = currentTotals.checkCount;
+  const lyCheckCount = selectedLyTotals.checkCount;
+  const traffic = showMomosRating ? checkCount : compCurrentTotals.checkCount;
   const lyTraffic = showMomosRating
     ? lyCheckCount
-    : num(aggregates.comp_ly_check_count as string | number | null);
+    : compLyTrafficTotals.checkCount;
   const avgCheck = checkCount > 0 ? netSales / checkCount : 0;
   const lyAvgCheck = lyCheckCount > 0 ? selectedLyNetSales / lyCheckCount : 0;
 
-  const compNetSales = c2d(
-    num(aggregates.comp_cur_net_sales_cents as string | number | null),
-  );
-  const compLyNetSales = c2d(
-    num(aggregates.comp_ly_net_sales_cents as string | number | null),
-  );
+  const compNetSales = c2d(compCurrentTotals.netSalesCents);
+  const compLyNetSales = c2d(compLyTotals.netSalesCents);
   const displayedCompSales = showMomosRating ? netSales : compNetSales;
   const displayedCompLySales = showMomosRating
     ? selectedLyNetSales
@@ -2752,18 +2716,26 @@ async function fetchDailyTrend(
   storeIds?: number[],
 ): Promise<DailyDataPointResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
-  const prefix = `rusty-plum:${[...(storeIds ?? [])].sort((a, b) => a - b).join(",")}`;
+  // Versioned separately from the former direct-Plum cache so deployments do
+  // not serve stale rows after switching to the report/export resolver.
+  const prefix = `rusty-authoritative-v1:${[...(storeIds ?? [])].sort((a, b) => a - b).join(",")}`;
   const rows = await getCachedDailyTotals({
     prefix,
     startDate,
     endDate,
     fetchRange: async (s, e) => {
-      const res = await queryPlumDailyAgg(s, e, storeIds);
-      return res.map((r) => ({
-        busi_date: (r.busi_date as string | null) ?? "",
-        net_sales_cents: num(r.net_sales_cents as string | number | null),
-        check_count: num(r.check_count as string | number | null),
-      }));
+      const authoritativeRows = await fetchAuthoritativeDailyRows(
+        s,
+        e,
+        storeIds,
+      );
+      return [...aggregateRustyAuthoritativeRowsByDate(authoritativeRows)]
+        .map(([busiDate, totals]) => ({
+          busi_date: busiDate,
+          net_sales_cents: totals.netSalesCents,
+          check_count: totals.checkCount,
+        }))
+        .sort((a, b) => a.busi_date.localeCompare(b.busi_date));
     },
   });
 
@@ -2805,28 +2777,54 @@ async function fetchTimeHorizons(
     },
   ];
 
-  const results = await Promise.all(
-    horizons.map(async (h) => {
-      const [cur, ly] = await Promise.all([
-        queryPlumPeriodAgg(h.startDate, h.endDate, storeIds),
-        queryPlumPeriodAgg(h.lyStartDate, h.lyEndDate, storeIds),
-      ]);
-
-      const sales = c2d(num(cur.net_sales_cents as string | number | null));
-      const lySales = c2d(num(ly.net_sales_cents as string | number | null));
-      const traffic = num(cur.check_count as string | number | null);
-
-      return {
-        horizon: h.label,
-        sales,
-        trafficCount: traffic,
-        varianceToLY: pctChange(sales, lySales),
-        varianceToIndustry: 0, // no industry data
-      };
-    }),
+  // The three fiscal horizons are nested. Fetch current and LY envelopes once
+  // each, then aggregate the requested windows in memory (two fixed queries,
+  // rather than one query per horizon and comparison period).
+  const currentStart = horizons.reduce(
+    (earliest, horizon) =>
+      horizon.startDate < earliest ? horizon.startDate : earliest,
+    horizons[0].startDate,
+  );
+  const currentEnd = horizons.reduce(
+    (latest, horizon) => (horizon.endDate > latest ? horizon.endDate : latest),
+    horizons[0].endDate,
+  );
+  const lyStart = horizons.reduce(
+    (earliest, horizon) =>
+      horizon.lyStartDate < earliest ? horizon.lyStartDate : earliest,
+    horizons[0].lyStartDate,
+  );
+  const lyEnd = horizons.reduce(
+    (latest, horizon) =>
+      horizon.lyEndDate > latest ? horizon.lyEndDate : latest,
+    horizons[0].lyEndDate,
   );
 
-  return results;
+  const [currentRows, lastYearRows] = await Promise.all([
+    fetchAuthoritativeDailyRows(currentStart, currentEnd, storeIds),
+    fetchAuthoritativeDailyRows(lyStart, lyEnd, storeIds),
+  ]);
+
+  return horizons.map((horizon) => {
+    const current = aggregateRustyAuthoritativeRows(currentRows, {
+      startDate: horizon.startDate,
+      endDate: horizon.endDate,
+    });
+    const lastYear = aggregateRustyAuthoritativeRows(lastYearRows, {
+      startDate: horizon.lyStartDate,
+      endDate: horizon.lyEndDate,
+    });
+    const sales = c2d(current.netSalesCents);
+    const lySales = c2d(lastYear.netSalesCents);
+
+    return {
+      horizon: horizon.label,
+      sales,
+      trafficCount: current.checkCount,
+      varianceToLY: pctChange(sales, lySales),
+      varianceToIndustry: 0, // no industry data
+    };
+  });
 }
 
 // ── internal: leaderboard ───────────────────────────────────────────────────
@@ -2852,31 +2850,28 @@ async function fetchLeaderboard(
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
 
-  const [curRows, lyRows, momosRatings] = await Promise.all([
-    queryPlumStorePeriodAgg(startDate, endDate, storeIds),
-    queryPlumStorePeriodAgg(lyStart, lyEnd, storeIds),
-    getMomosRatingsMap(),
-  ]);
+  const [currentRows, lastYearRows, momosRatings, storeMetadata] =
+    await Promise.all([
+      fetchAuthoritativeDailyRows(startDate, endDate, storeIds),
+      fetchAuthoritativeDailyRows(lyStart, lyEnd, storeIds),
+      getMomosRatingsMap(),
+      getBrandStoreMetadata(BRAND_KEY),
+    ]);
 
-  // Build LY lookup by normalized numeric store id
-  const lyMap = new Map<number, number>();
-  for (const r of lyRows) {
-    lyMap.set(
-      num(r.store_id as string | number | null),
-      num(r.net_sales_cents as string | number | null),
-    );
-  }
+  const currentByStore = aggregateRustyAuthoritativeRowsByStore(currentRows);
+  const lastYearByStore = aggregateRustyAuthoritativeRowsByStore(lastYearRows);
+  const storeNames = normalizedStoreNameMap(storeMetadata);
 
-  const allStores: StoreWithSales[] = curRows.map((r) => {
-    const storeId = (r.store_id as string | null) ?? "";
-    const storeNum = num(storeId);
-    return {
-      storeId,
-      storeName: (r.store_name as string | null) ?? storeId,
-      netSalesCur: num(r.net_sales_cents as string | number | null),
-      netSalesLy: lyMap.get(storeNum) ?? 0,
-    };
-  });
+  // Preserve the existing population: stores need a usable current-period row
+  // to appear, even if that row's net sales happens to be zero.
+  const allStores: StoreWithSales[] = [...currentByStore.values()]
+    .map((current) => ({
+      storeId: current.storeId,
+      storeName: storeNames.get(current.storeId) ?? `Store #${current.storeId}`,
+      netSalesCur: current.netSalesCents,
+      netSalesLy: lastYearByStore.get(current.storeId)?.netSalesCents ?? 0,
+    }))
+    .sort((left, right) => right.netSalesCur - left.netSalesCur);
 
   const compStoreIds =
     resolvedCompStoreIds ?? (await resolveCompScopedStoreIds(storeIds));

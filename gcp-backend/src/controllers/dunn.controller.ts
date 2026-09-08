@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import { pool } from "../config/db";
 import {
   getDunnDailyTrend,
-  getDunnDaypartSales,
+  getDunnDaypartSalesWithCoverage,
   getDunnKpis,
   getDunnLeaderboard,
   getDunnHourlySales,
@@ -726,8 +726,12 @@ export async function getDaypartSales(req: Request, res: Response) {
     );
     if (!storeIds) return;
 
-    const daypartSales = await getDunnDaypartSales(asOf, range, storeIds);
-    return res.json({ brand: "dunn_brothers", asOf, range, daypartSales });
+    const daypartResult = await getDunnDaypartSalesWithCoverage(
+      asOf,
+      range,
+      storeIds,
+    );
+    return res.json({ brand: "dunn_brothers", asOf, range, ...daypartResult });
   } catch (err) {
     console.error("[dunn/daypart-sales]", err);
     return res.status(500).json({ error: "internal error" });

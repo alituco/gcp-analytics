@@ -1,9 +1,10 @@
-import React from "react";
-import { Card, Table } from "react-bootstrap";
-import type { DaypartSalesDatum } from "../types";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { Card, Overlay, Table, Tooltip } from "react-bootstrap";
+import type { DaypartCoverage, DaypartSalesDatum } from "../types";
 
 interface DaypartSalesCardProps {
   data: DaypartSalesDatum[];
+  coverage?: DaypartCoverage;
   loading?: boolean;
 }
 
@@ -20,10 +21,32 @@ const formatPercent = (value: number): string => {
   return `${sign}${value.toFixed(1)}%`;
 };
 
+const formatDate = (value: string): string => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return value;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(
+    new Date(
+      Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+    ),
+  );
+};
+
 export default function DaypartSalesCard({
   data,
+  coverage,
   loading = false,
 }: DaypartSalesCardProps) {
+  const coverageButtonRef = useRef<HTMLButtonElement | null>(null);
+  const coverageHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const coverageTooltipId = useId();
+  const [coverageOpen, setCoverageOpen] = useState(false);
   const maxSales = Math.max(...data.map((row) => row.sales), 0);
   const skeletonRows = Array.from(
     { length: Math.max(data.length, 4) },
@@ -32,6 +55,43 @@ export default function DaypartSalesCard({
   const daypartSummary = data.length
     ? data.map((row) => row.daypart.toLowerCase()).join(", ")
     : "Sales by configured time of day";
+  const excludedStores = coverage?.excludedStores ?? [];
+  const coverageUnavailable = coverage === undefined;
+  const showCoverageNotice =
+    !loading &&
+    (excludedStores.length > 0 || (coverageUnavailable && data.length > 0));
+
+  const clearCoverageHideTimer = () => {
+    if (coverageHideTimerRef.current) {
+      clearTimeout(coverageHideTimerRef.current);
+      coverageHideTimerRef.current = null;
+    }
+  };
+
+  const showCoverage = () => {
+    clearCoverageHideTimer();
+    setCoverageOpen(true);
+  };
+
+  const scheduleCoverageHide = () => {
+    clearCoverageHideTimer();
+    coverageHideTimerRef.current = setTimeout(() => {
+      setCoverageOpen(false);
+    }, 180);
+  };
+
+  useEffect(
+    () => () => {
+      if (coverageHideTimerRef.current) {
+        clearTimeout(coverageHideTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!showCoverageNotice) setCoverageOpen(false);
+  }, [showCoverageNotice]);
 
   return (
     <Card className="custom-card daypart-sales-card">
@@ -40,9 +100,111 @@ export default function DaypartSalesCard({
           <Card.Title className="mb-0">Daypart Sales</Card.Title>
           <p className="text-muted fs-12 mb-0">{daypartSummary}</p>
         </div>
-        <span className="daypart-sales-card__status">
-          {loading ? "Updating" : "Live"}
-        </span>
+        <div className="d-flex align-items-center gap-2">
+          {showCoverageNotice ? (
+            <>
+              <button
+                ref={coverageButtonRef}
+                type="button"
+                className="daypart-sales-card__coverage-trigger"
+                aria-label={
+                  coverageUnavailable
+                    ? "Daypart hourly coverage check unavailable"
+                    : `${excludedStores.length} ${
+                        excludedStores.length === 1
+                          ? "store has"
+                          : "stores have"
+                      } sales days missing hourly detail`
+                }
+                aria-controls={coverageTooltipId}
+                aria-describedby={coverageOpen ? coverageTooltipId : undefined}
+                aria-expanded={coverageOpen}
+                onBlur={scheduleCoverageHide}
+                onClick={showCoverage}
+                onFocus={showCoverage}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    clearCoverageHideTimer();
+                    setCoverageOpen(false);
+                    coverageButtonRef.current?.focus();
+                  }
+                }}
+                onMouseEnter={showCoverage}
+                onMouseLeave={scheduleCoverageHide}
+              >
+                <i className="ri-information-line" aria-hidden="true" />
+              </button>
+              <Overlay
+                target={coverageButtonRef.current}
+                show={coverageOpen}
+                placement="left"
+                flip
+                rootClose
+                onHide={() => setCoverageOpen(false)}
+              >
+                {(overlayProps) => (
+                  <Tooltip
+                    {...overlayProps}
+                    id={coverageTooltipId}
+                    className="daypart-coverage-tooltip"
+                    onMouseEnter={showCoverage}
+                    onMouseLeave={scheduleCoverageHide}
+                  >
+                    <div className="daypart-coverage-tooltip__title">
+                      {coverageUnavailable
+                        ? "Coverage check unavailable"
+                        : "Missing hourly sales days"}
+                    </div>
+                    <div className="daypart-coverage-tooltip__summary">
+                      {coverageUnavailable
+                        ? "Daypart Sales loaded, but the API did not return its hourly coverage check. Totals may not represent every daily sale."
+                        : "For the selected period, these stores have daily sales on one or more dates with no usable hourly rows. Those dates cannot contribute to Daypart Sales."}
+                    </div>
+                    {!coverageUnavailable ? (
+                      <ul className="daypart-coverage-tooltip__stores">
+                        {excludedStores.map((store) => (
+                          <li key={store.storeId}>
+                            <span className="daypart-coverage-tooltip__store-name">
+                              {store.storeName} (#{store.storeId})
+                            </span>
+                            <span>
+                              {store.missingCurrentDays} of {store.salesDays}
+                              current sales
+                              {store.salesDays === 1 ? " day" : " days"} missing
+                              hourly rows
+                            </span>
+                            {store.firstMissingDate ? (
+                              <span>
+                                First missing:{" "}
+                                {formatDate(store.firstMissingDate)}
+                                {store.lastMissingDate &&
+                                store.lastMissingDate !== store.firstMissingDate
+                                  ? ` · Latest missing: ${formatDate(
+                                      store.lastMissingDate,
+                                    )}`
+                                  : ""}
+                              </span>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {!coverageUnavailable ? (
+                      <div className="daypart-coverage-tooltip__scope">
+                        This check covers the selected period. The Vs LY column
+                        reflects the hourly rows available for its comparison
+                        dates.
+                      </div>
+                    ) : null}
+                  </Tooltip>
+                )}
+              </Overlay>
+            </>
+          ) : null}
+          <span className="daypart-sales-card__status">
+            {loading ? "Updating" : "Live"}
+          </span>
+        </div>
       </Card.Header>
       <Card.Body className="p-0">
         <div className="daypart-sales-card__body">
@@ -157,6 +319,34 @@ export default function DaypartSalesCard({
           text-transform: uppercase;
         }
 
+        .daypart-sales-card__coverage-trigger {
+          align-items: center;
+          background: transparent;
+          border: 0;
+          border-radius: 999px;
+          color: #8ea2bd;
+          display: inline-flex;
+          font-size: 18px;
+          height: 36px;
+          justify-content: center;
+          padding: 0;
+          transition:
+            color 120ms ease,
+            background-color 120ms ease;
+          width: 36px;
+        }
+
+        .daypart-sales-card__coverage-trigger:hover,
+        .daypart-sales-card__coverage-trigger:focus-visible {
+          background: rgba(255, 255, 255, 0.08);
+          color: #f5f8fb;
+          outline: none;
+        }
+
+        .daypart-sales-card__coverage-trigger:focus-visible {
+          box-shadow: 0 0 0 3px rgba(90, 200, 250, 0.38);
+        }
+
         .daypart-sales-card__body {
           min-height: 248px;
           position: relative;
@@ -259,6 +449,70 @@ export default function DaypartSalesCard({
           .daypart-sales-table :global(th) {
             padding: 0.72rem 0.82rem;
           }
+        }
+      `}</style>
+      <style jsx global>{`
+        .daypart-coverage-tooltip {
+          opacity: 1 !important;
+          pointer-events: auto;
+        }
+
+        .daypart-coverage-tooltip .tooltip-inner {
+          background: #0d1622;
+          border: 1px solid #2b3a4d;
+          box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+          color: #eaf0f7;
+          max-width: 390px;
+          padding: 0.9rem 1rem;
+          text-align: left;
+        }
+
+        .daypart-coverage-tooltip__title {
+          color: #f8fafc;
+          font-size: 13px;
+          font-weight: 700;
+          margin-bottom: 0.35rem;
+        }
+
+        .daypart-coverage-tooltip__summary {
+          color: #b8c5d5;
+          font-size: 12px;
+          line-height: 1.45;
+        }
+
+        .daypart-coverage-tooltip__stores {
+          display: grid;
+          gap: 0.55rem;
+          list-style: none;
+          margin: 0.7rem 0 0;
+          max-height: 240px;
+          overflow-y: auto;
+          padding: 0;
+        }
+
+        .daypart-coverage-tooltip__stores li {
+          border-top: 1px solid rgba(255, 255, 255, 0.08);
+          color: #aebccd;
+          display: grid;
+          font-size: 11px;
+          gap: 0.12rem;
+          line-height: 1.35;
+          padding-top: 0.5rem;
+        }
+
+        .daypart-coverage-tooltip__store-name {
+          color: #f4f7fb;
+          font-size: 12px;
+          font-weight: 650;
+        }
+
+        .daypart-coverage-tooltip__scope {
+          border-top: 1px solid rgba(255, 255, 255, 0.08);
+          color: #8294aa;
+          font-size: 10px;
+          line-height: 1.4;
+          margin-top: 0.7rem;
+          padding-top: 0.55rem;
         }
       `}</style>
     </Card>
