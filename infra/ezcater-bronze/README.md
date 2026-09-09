@@ -85,50 +85,40 @@ and S3 location do not exist. The merge is intentionally rerun-safe and catches
 objects that arrived while the CTAS was running. Run the merge again until the
 validation query reports matching source and Bronze event counts.
 
-The EventBridge Scheduler resource exists but is disabled, so new Raw snapshots
-do not automatically enter Bronze yet.
+EventBridge Scheduler runs the Raw-to-Bronze ingestion daily.
 
 ## Scheduler
 
 `gcp-ezcater-raw-to-bronze-daily` exists in the `default` Scheduler group in
 `us-west-1`. It is configured for 5:30 AM daily in `America/Phoenix`
 (`cron(30 5 * * ? *)`), flexible window off, payload `{"mode":"ingest"}`, a
-one-hour maximum event age, and two retries. It
-uses `arn:aws:iam::377790490017:role/eventbridge-scheduler-invoke-lambda` and has
-no DLQ. Its state is intentionally `DISABLED`.
+one-hour maximum event age, and two retries. It uses the dedicated execution
+role `gcp-ezcater-raw-to-bronze-scheduler-role` and has no DLQ. Its state is
+`ENABLED`.
 
-Before enabling it, the role's attached `LambdaInvokeForScheduler` policy must
-allow `lambda:InvokeFunction` on:
-
-```text
-arn:aws:lambda:us-west-1:377790490017:function:gcp-ezcater-raw-to-bronze
-```
-
-The active policy version did not contain that ARN on September 9, 2026. The
-schedule itself was created successfully, but enabling it in that state would
-produce failed target invocations. After the policy is updated, run a one-time
-scheduler-path test, verify Lambda logs and Bronze validation, then enable the
-daily schedule. Because concurrency is not reserved, monitor runtimes and do
-not manually invoke the function while a scheduled run is active.
+The scheduler role was verified through a one-time EventBridge Scheduler test
+on September 9, 2026. The Lambda completed successfully with 158 distinct event
+snapshots, 78 orders, zero pending inserts, zero duplicates, and all validation
+error counters at zero. Because concurrency is not reserved, do not manually
+invoke the function while the daily run is active.
 
 Each current full-history run scans roughly 46 MB. Daily scheduling has a very
 small Athena cost at current volume, but scan bytes will grow with history; replace
 the full-history scan with a bounded incremental window before materially
 increasing frequency or volume.
 
-## Manual Lambda (September 9, 2026)
+## Ingestion Lambda (September 9, 2026)
 
 Created `gcp-ezcater-raw-to-bronze` in account `377790490017`, `us-west-1`,
 using `gcp-ezcater-raw-to-bronze-role`, Python 3.12, handler
 `handler.lambda_handler`, 256 MB memory, and a 600-second timeout.
 IAM details are in `docs/ezcater-lambda-iam-request.md` at the repository root.
-No IAM policy, scheduler, SQS queue, or DLQ was created by this deployment.
+No SQS queue or DLQ is configured.
 
-The function is intentionally manual and does not reserve concurrency. Invoke it
-synchronously and allow one run to finish before starting another; Iceberg does
-not enforce a unique-key constraint and overlapping writers are unsupported.
-Before adding a scheduler, add an overlap-control mechanism such as a lease/lock
-or reserved concurrency. Other manual writers must also remain stopped during runs.
+The function does not reserve concurrency. Manual invocations must be synchronous,
+must finish before another run begins, and must not overlap the daily schedule;
+Iceberg does not enforce a unique-key constraint and overlapping writers are
+unsupported. Other manual writers must also remain stopped during runs.
 
 Invoke synchronously with `{"mode":"dry_run"}` for source validation and pending
 counts, or `{"mode":"ingest"}` for preflight, insert-only MERGE, and reconciliation.
