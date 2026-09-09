@@ -90,9 +90,10 @@ do not automatically enter Bronze yet.
 
 ## Scheduler
 
-`gcp-ezcater-raw-to-bronze-hourly` exists in the `default` Scheduler group in
-`us-west-1`. It is configured for `rate(1 hour)` in UTC, flexible window off,
-payload `{"mode":"ingest"}`, a one-hour maximum event age, and two retries. It
+`gcp-ezcater-raw-to-bronze-daily` exists in the `default` Scheduler group in
+`us-west-1`. It is configured for 5:30 AM daily in `America/Phoenix`
+(`cron(30 5 * * ? *)`), flexible window off, payload `{"mode":"ingest"}`, a
+one-hour maximum event age, and two retries. It
 uses `arn:aws:iam::377790490017:role/eventbridge-scheduler-invoke-lambda` and has
 no DLQ. Its state is intentionally `DISABLED`.
 
@@ -107,11 +108,11 @@ The active policy version did not contain that ARN on September 9, 2026. The
 schedule itself was created successfully, but enabling it in that state would
 produce failed target invocations. After the policy is updated, run a one-time
 scheduler-path test, verify Lambda logs and Bronze validation, then enable the
-hourly schedule. Because concurrency is not reserved, monitor runtimes and do
+daily schedule. Because concurrency is not reserved, monitor runtimes and do
 not manually invoke the function while a scheduled run is active.
 
-Each current full-history run scans roughly 46 MB. Hourly scheduling is a small
-Athena cost at current volume, but scan bytes will grow with history; replace
+Each current full-history run scans roughly 46 MB. Daily scheduling has a very
+small Athena cost at current volume, but scan bytes will grow with history; replace
 the full-history scan with a bounded incremental window before materially
 increasing frequency or volume.
 
