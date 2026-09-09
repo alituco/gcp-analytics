@@ -85,8 +85,64 @@ and S3 location do not exist. The merge is intentionally rerun-safe and catches
 objects that arrived while the CTAS was running. Run the merge again until the
 validation query reports matching source and Bronze event counts.
 
-There is no schedule in this package yet. Until a recurring ingestion Lambda is
-approved and deployed, new Raw snapshots do not automatically enter Bronze.
+There is no schedule. New Raw snapshots do not automatically enter Bronze.
+
+## Manual Lambda (September 9, 2026)
+
+Created `gcp-ezcater-raw-to-bronze` in account `377790490017`, `us-west-1`,
+using `gcp-ezcater-raw-to-bronze-role`, Python 3.12, handler
+`handler.lambda_handler`, 256 MB memory, and a 600-second timeout.
+IAM details are in `docs/ezcater-lambda-iam-request.md` at the repository root.
+No IAM policy, scheduler, SQS queue, or DLQ was created by this deployment.
+
+The function is intentionally manual and does not reserve concurrency. Invoke it
+synchronously and allow one run to finish before starting another; Iceberg does
+not enforce a unique-key constraint and overlapping writers are unsupported.
+Before adding a scheduler, add an overlap-control mechanism such as a lease/lock
+or reserved concurrency. Other manual writers must also remain stopped during runs.
+
+Invoke synchronously with `{"mode":"dry_run"}` for source validation and pending
+counts, or `{"mode":"ingest"}` for preflight, insert-only MERGE, and reconciliation.
+Dry runs write operational state, but do not modify Bronze. No automatic retry
+or schedule is configured by this package. A timed-out query remains recorded:
+invoke again with the same mode to resume its query IDs instead of submitting
+a duplicate write. A completed/failed run starts a fresh run on next invocation.
+
+In dry-run results, the validation's `bronze_*` fields refer to a simulated
+candidate dataset, not the actual target: use `pending_rows` to identify the
+backlog. The live September 9 dry run validated 158 snapshots / 78 orders,
+with 21 pending inserts and all error counters zero (35,037,081 bytes scanned).
+The deployment was subsequently authorized for serialized manual ingestion
+without reserved concurrency. Its first live ingest inserted all 21 pending
+snapshots. Post-write validation reported 158 unique event snapshots across 78
+orders with every error counter at zero. An immediate repeat run reported zero
+pending and zero inserted rows, confirming rerun behavior without duplicates.
+
+State lives at `s3://gcp-lake-dev/operational/ezcater/bronze-ingestion/state.json`.
+The package is archived beneath the same prefix under `releases/initial/function.zip`.
+Results include query IDs, scan bytes, candidate/insert counts, and validation
+counters. Query results use the workgroup's managed-results configuration.
+
+This low-volume first version scans all historical source dates, with a capture
+cutoff two minutes before run start. It rejects malformed/duplicate records and
+unexpected caterer names rather than assigning another brand to Rusty. This is
+not a multi-brand ingestion implementation. Full-history scans cost more as
+history grows; add bounded ingestion and periodic reconciliation before scaling.
+
+Package `handler.py`, `sql/006_merge_new_snapshots.sql`, and
+`sql/007_validate.sql` into a ZIP; verify CLI account and region before uploading
+and updating the function. Keep ZIPs outside Git. Existing Glue objects/table
+must be bootstrapped first. Run tests with:
+
+```sh
+python3 -m unittest discover -s infra/ezcater-bronze/tests -v
+```
+
+Before enabling, require a successful live dry run; then verify an ingest and
+repeat invocation, matching source/target event sets and no duplicates. To roll
+back runtime code, redeploy the previous ZIP and stop invoking the function.
+Runtime rollback does not undo committed rows; investigate any data rollback
+separately.
 
 ## Validation gates
 
@@ -121,10 +177,10 @@ The bootstrap operator needs permission to:
   `raw/landing/ezcater/rusty_taco/order_details/*`;
 - read and write `bronze/ezcater/rusty_taco/order_snapshots_v1/*`.
 
-The future ingestion Lambda should receive only these scoped permissions. It
-should serialize Iceberg writers and adapt `006_merge_new_snapshots.sql` to a
-small parameterized rolling date window; the manual bootstrap merge currently
-scans all available dates so that it can close the CTAS race safely. Invoking
+The ingestion Lambda uses scoped read/write permissions, including Glue
+UpdateTable and operational state access, but does not create tables. A future
+optimization should adapt ingestion to a small parameterized rolling date window;
+the current merge scans all available dates. Invoking
 one Athena write per webhook would produce unnecessary small files and race
 concurrent Iceberg commits.
 
