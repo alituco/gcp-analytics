@@ -85,7 +85,35 @@ and S3 location do not exist. The merge is intentionally rerun-safe and catches
 objects that arrived while the CTAS was running. Run the merge again until the
 validation query reports matching source and Bronze event counts.
 
-There is no schedule. New Raw snapshots do not automatically enter Bronze.
+The EventBridge Scheduler resource exists but is disabled, so new Raw snapshots
+do not automatically enter Bronze yet.
+
+## Scheduler
+
+`gcp-ezcater-raw-to-bronze-hourly` exists in the `default` Scheduler group in
+`us-west-1`. It is configured for `rate(1 hour)` in UTC, flexible window off,
+payload `{"mode":"ingest"}`, a one-hour maximum event age, and two retries. It
+uses `arn:aws:iam::377790490017:role/eventbridge-scheduler-invoke-lambda` and has
+no DLQ. Its state is intentionally `DISABLED`.
+
+Before enabling it, the role's attached `LambdaInvokeForScheduler` policy must
+allow `lambda:InvokeFunction` on:
+
+```text
+arn:aws:lambda:us-west-1:377790490017:function:gcp-ezcater-raw-to-bronze
+```
+
+The active policy version did not contain that ARN on September 9, 2026. The
+schedule itself was created successfully, but enabling it in that state would
+produce failed target invocations. After the policy is updated, run a one-time
+scheduler-path test, verify Lambda logs and Bronze validation, then enable the
+hourly schedule. Because concurrency is not reserved, monitor runtimes and do
+not manually invoke the function while a scheduled run is active.
+
+Each current full-history run scans roughly 46 MB. Hourly scheduling is a small
+Athena cost at current volume, but scan bytes will grow with history; replace
+the full-history scan with a bounded incremental window before materially
+increasing frequency or volume.
 
 ## Manual Lambda (September 9, 2026)
 
