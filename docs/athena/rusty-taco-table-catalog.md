@@ -5,7 +5,8 @@ catalog. It is organized by role rather than alphabetically so dependencies are
 visible. The end-to-end flow, schedules, and non-Athena pipelines are documented
 in [Rusty Taco Data Pipelines](../data-pipelines/rusty-taco.md).
 
-Validated against Glue in `us-west-1` on **2026-08-05**.
+Validated against Glue in `us-west-1` on **2026-08-05**. The ezCater additions
+were separately validated on **2026-09-09**.
 
 ## Conventions
 
@@ -52,6 +53,10 @@ Validated against Glue in `us-west-1` on **2026-08-05**.
 | `rusty_taco_landing_raw`    | `s3://gcp-lake-dev/raw/landing/rusty_taco`     | `raw_line` plus `dt` partition; live AnyConnector POS payloads     |
 | `plum_landing_all`          | view                                           | Adds `restaurant` and unions Rusty and Dunn landing data           |
 | `olo_rusty_taco_orders_raw` | `s3://gcp-lake-dev/raw/landing/olo/rusty_taco` | Typed Olo payload with `landing_date` partition; standard Olo only |
+| `rusty_ezcater_webhook_raw_v1` | `s3://gcp-lake-dev/raw/landing/ezcater/rusty_taco/` | Original webhook JSON lines projected by receipt date/hour |
+| `rusty_ezcater_order_details_raw_v1` | `s3://gcp-lake-dev/raw/landing/ezcater/rusty_taco/order_details/` | Enriched GraphQL envelopes projected by detail date |
+| `rusty_ezcater_webhook_events_v1` | view | Safe webhook ID, event, timestamp, and exact S3 lineage |
+| `rusty_ezcater_order_details_sanitized_v1` | view | Non-PII typed projection and exact webhook-source join |
 
 ### Legacy and historical POS sources
 
@@ -261,6 +266,25 @@ All Olo entity rows retain:
 Raw payload fragments are retained in entity-specific `raw_*_payload` fields.
 The secure tables live under `bronze_secure/` and `silver_secure/`; access should
 be narrower than for standard analytics facts.
+
+## ezCater Bronze catalog
+
+`gcp_bronze.ezcater_order_snapshots_v1` is a ZSTD-compressed Iceberg table at
+`s3://gcp-lake-dev/bronze/ezcater/rusty_taco/order_snapshots_v1`, hidden-
+partitioned by month of webhook receipt date. Its grain is one immutable row
+per `(brand_key, notification_id)`; repeated notifications for an order remain
+separate snapshots.
+
+It contains typed order, store, event, lifecycle-at-capture, exact integer-cent
+totals, and nested item/customization/fee/tableware data. Customer/contact/
+address objects, customer-provided labels, free-text instructions, and the full
+GraphQL payload remain exclusively in Raw. Historical event type and time come
+from an exact join to the original webhook S3 key rather than the backfill's
+date-only placeholder.
+
+As of 2026-09-09, the one-time bootstrap and catch-up merge populated 137 event
+snapshots for 68 orders with exact Raw/Bronze event parity. No recurring Bronze
+ingestion schedule is deployed yet.
 
 ## Neon destinations related to the Athena paths
 

@@ -26,7 +26,10 @@ paths:
 3. a legacy Bronze-to-Neon serving sync used by many dashboards
 4. a separate Plum/Altametrics scrape directly into Neon
 
-Olo is a fifth, separate path. It does not currently join to Plum.
+Olo is a fifth, separate path. It does not currently join to Plum. ezCater is
+a sixth path: signed webhook metadata and GraphQL order snapshots land in S3,
+with a sanitized event-grain Bronze table. Its recurring Bronze ingestion is
+not deployed yet.
 
 ## System map
 
@@ -66,6 +69,11 @@ flowchart TD
   OloRaw --> OloBronzeJob["rusty_taco_olo_raw_to_bronze"]
   OloBronzeJob --> OloBronze["16 gcp_bronze.olo_* tables"]
   OloBronze --> OloSilver["16 source-faithful gcp_silver.olo_*_v1 tables"]
+
+  EzCater["ezCater webhook + GraphQL"] --> EzCaterApi["rusty_taco-ezcater-webhook\nus-east-1"]
+  EzCaterApi --> EzCaterRaw["S3 Raw webhook events + order_details"]
+  EzCaterRaw --> EzCaterRawViews["gcp_raw ezCater tables + sanitized view"]
+  EzCaterRawViews --> EzCaterBronze["gcp_bronze.ezcater_order_snapshots_v1"]
 ```
 
 ## Region and service ownership
@@ -277,6 +285,27 @@ not remain current without deployment of that job.
 
 The `/app/analytics/olo` page is not a consumer of these Athena Silver tables;
 its frontend expects backend routes that do not currently exist.
+
+## Pipeline 6: ezCater order enrichment
+
+The `rusty_taco-ezcater-webhook` Lambda preserves each signed webhook under
+`raw/landing/ezcater/rusty_taco/` and synchronously retrieves the associated
+order from ezCater GraphQL. Event-level snapshots are written beneath the
+`order_details/received_date=YYYY-MM-DD/` child prefix.
+
+Separate partition-projected Raw tables catalog the original webhook objects
+and only the enriched `order_details/` child prefix. A safe event view joins the
+enriched envelope back to its exact original S3 key so historical timestamps do
+not rely on the backfill placeholder. The sanitized order-detail view then
+removes customer/contact/address fields and free-text instructions before
+`gcp_bronze.ezcater_order_snapshots_v1` stores one typed Iceberg row per webhook
+notification. Exact money fields use integer subunits, and nested
+item/customization/fee/tableware data is retained without unsafe free text. See
+[`infra/ezcater-bronze/README.md`](../../infra/ezcater-bronze/README.md) for the
+grain, privacy boundary, bootstrap, validation, and future incremental plan.
+
+No recurring Raw-to-Bronze schedule exists yet. The initial CTAS and insert-only
+catch-up merge are manual until the incremental Lambda is approved.
 
 ## Schedules and ordering
 
