@@ -564,9 +564,11 @@ npm run test:ezcater-portal
 python3 -m unittest discover -s src/services/ezcaterPortal -p 'test_*.py'
 ```
 
-The path-filtered `ezcater-financials.yml` workflow runs these isolated TypeScript
-and Python tests without AWS, portal, or database credentials. Existing daily
-sales/report parity checks remain unchanged. Current durable-workflow results are listed
+The existing `CI` workflow runs these isolated TypeScript and Python tests under
+its `backend` job, alongside the daily sales/report parity tests, on pull requests
+and pushes to `dev`. Each suite has a clearly named step. Tests require no AWS,
+portal, or database credentials. The production deployment's existing parity
+check remains unchanged. Current durable-workflow results are listed
 in the dedicated staging QA section; earlier login/extraction results are historical.
 Production remains outside this work. A future design would need dedicated
 capability/account ownership, managed session keys, production storage/retention
