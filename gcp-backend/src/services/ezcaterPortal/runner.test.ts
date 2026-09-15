@@ -1,0 +1,1060 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { Module } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test, { type TestContext } from "node:test";
+import type { FinancialImportResult } from "./financialStorage.service";
+
+const RUN_ID = "11111111-1111-4111-8111-111111111111";
+const SNAPSHOT_RUN = "20260914T190000Z-abcdef12";
+const SOURCE_SNAPSHOT_ID = "22222222-2222-4222-8222-222222222222";
+const PORTAL_TIMEOUT_SQL =
+  "SET LOCAL idle_in_transaction_session_timeout = '15min'";
+type Payment = {
+  run_id: string;
+  payment_id: string;
+  status: string;
+  snapshot_path: string | null;
+  source_snapshot_id: string | null;
+  order_count: number;
+  error: string | null;
+};
+type Run = {
+  id: string;
+  status: string;
+  trigger: string;
+  start: string;
+  finish: string;
+  through: string | null;
+  payment_count: number | null;
+  completed_payments: number;
+  order_count: number;
+  error: string | null;
+  dry_run?: boolean;
+};
+
+/** Stateful orchestration double; no pg import or database configuration loads. */
+class FakeDatabase {
+  run: Run = {
+    id: RUN_ID,
+    status: "running",
+    trigger: "manual",
+    start: "2026-09-08",
+    finish: "2026-09-08",
+    through: "2026-09-08",
+    payment_count: 1,
+    completed_payments: 0,
+    order_count: 0,
+    error: null,
+  };
+  payments: Payment[] = [];
+  statements: { sql: string; params: unknown[] }[] = [];
+  alerts: unknown[][] = [];
+  sourceValidation = new Map<string, string>();
+  releases = 0;
+  clients: {
+    statements: string[];
+    inTransaction: boolean;
+    released: boolean;
+  }[] = [];
+  lockAvailable = true;
+  failSql: RegExp | null = null;
+  private beforeTransaction: { run: Run; payments: Payment[] } | undefined;
+  pool = {
+    query: (sql: string, params?: unknown[]) => this.query(sql, params),
+    connect: async () => {
+      const client = {
+        statements: [] as string[],
+        inTransaction: false,
+        released: false,
+      };
+      this.clients.push(client);
+      return {
+        query: async (sql: string, params?: unknown[]) => {
+          client.statements.push(sql);
+          if (sql === "BEGIN") client.inTransaction = true;
+          if (
+            sql.startsWith("SELECT pg_try_advisory_xact_lock") ||
+            sql === "SELECT 1" ||
+            sql === PORTAL_TIMEOUT_SQL
+          )
+            assert.equal(
+              client.inTransaction,
+              true,
+              "transaction lock and leader heartbeat use a pinned transaction",
+            );
+          const result = await this.query(sql, params);
+          if (sql === "COMMIT" || sql === "ROLLBACK")
+            client.inTransaction = false;
+          return result;
+        },
+        on: () => undefined,
+        release: () => {
+          this.releases++;
+          client.released = true;
+        },
+      };
+    },
+  };
+
+  async query(
+    rawSql: string,
+    params: unknown[] = [],
+  ): Promise<{ rows: Record<string, unknown>[]; rowCount: number }> {
+    const sql = rawSql.replace(/\s+/g, " ").trim();
+    this.statements.push({ sql, params });
+    if (this.failSql?.test(sql)) throw new Error("simulated database failure");
+    const result = (
+      rows: Record<string, unknown>[] = [],
+      rowCount = rows.length,
+    ) => ({ rows, rowCount });
+    if (sql === "BEGIN") {
+      this.beforeTransaction = structuredClone({
+        run: this.run,
+        payments: this.payments,
+      });
+      return result();
+    }
+    if (sql === "COMMIT") {
+      this.beforeTransaction = undefined;
+      return result();
+    }
+    if (sql === "ROLLBACK") {
+      if (this.beforeTransaction) {
+        this.run = this.beforeTransaction.run;
+        this.payments = this.beforeTransaction.payments;
+      }
+      this.beforeTransaction = undefined;
+      return result();
+    }
+    if (sql.startsWith("SELECT pg_try_advisory_xact_lock"))
+      return result([{ acquired: this.lockAvailable }]);
+    if (sql === PORTAL_TIMEOUT_SQL) return result();
+    if (sql === "SELECT 1") return result([{ value: 1 }]);
+    if (sql.startsWith("SELECT enabled,weekday,time_local"))
+      return result([{ enabled: false }]);
+    if (
+      sql.startsWith("INSERT INTO public.ezcater_portal_worker") ||
+      sql.startsWith("UPDATE public.ezcater_portal_worker")
+    )
+      return result([], 1);
+    if (sql.startsWith("SELECT * FROM public.ezcater_portal_alerts"))
+      return result();
+    if (sql.startsWith("SELECT *,start_date::text"))
+      return result([{ ...this.run }]);
+    if (sql.startsWith("SELECT id FROM public.ezcater_portal_runs")) {
+      assert.match(sql, /FOR UPDATE$/);
+      return result(
+        ["failed", "needs_review", "needs_verification"].includes(
+          this.run.status,
+        )
+          ? [{ id: RUN_ID }]
+          : [],
+      );
+    }
+    if (
+      sql.startsWith("UPDATE public.ezcater_portal_runs SET payment_count=")
+    ) {
+      this.run.payment_count = this.payments.length;
+      return result([], 1);
+    }
+    if (sql.startsWith("SELECT * FROM public.ezcater_portal_run_payments")) {
+      assert.match(sql, /status NOT IN \('imported','validated'\)/);
+      return result(
+        this.payments
+          .filter((p) => !["imported", "validated"].includes(p.status))
+          .map((p) => ({ ...p }))
+          .sort((a, b) => a.payment_id.localeCompare(b.payment_id)),
+      );
+    }
+    if (
+      sql.startsWith(
+        "UPDATE public.ezcater_portal_run_payments SET source_snapshot_id=",
+      )
+    ) {
+      const item = this.payments.find((p) => p.payment_id === params[1]);
+      assert.ok(item);
+      item.source_snapshot_id = String(params[2]);
+      return result([], 1);
+    }
+    if (
+      sql.startsWith(
+        "UPDATE public.ezcater_portal_run_payments SET status='pending'",
+      )
+    ) {
+      assert.match(sql, /status IN \('failed','needs_review'\)/);
+      for (const p of this.payments)
+        if (["failed", "needs_review"].includes(p.status)) {
+          p.status = "pending";
+          p.snapshot_path = null;
+          p.error = null;
+        }
+      return result([], 1);
+    }
+    if (
+      sql.startsWith("UPDATE public.ezcater_portal_run_payments SET status=")
+    ) {
+      const item = this.payments.find((p) => p.payment_id === params[1]);
+      assert.ok(item, "updates only a known run payment");
+      if (sql.includes("status=$4")) {
+        item.status = String(params[3]);
+        item.order_count = Number(params[2]);
+        item.error = null;
+      } else if (sql.includes("status='downloaded'")) {
+        item.status = "downloaded";
+        item.snapshot_path = String(params[2]);
+        item.source_snapshot_id = null;
+        item.error = params[3] === null ? null : String(params[3]);
+      } else if (sql.includes("status='needs_review'")) {
+        item.status = "needs_review";
+        item.error = sql.includes("error=$3") ? String(params[2]) : "review";
+        if (sql.includes("snapshot_path=$3"))
+          item.snapshot_path = String(params[2]);
+      } else assert.fail(`Unexpected child update: ${sql}`);
+      return result([], 1);
+    }
+    if (
+      sql.startsWith(
+        "UPDATE public.ezcater_portal_runs SET completed_payments=",
+      )
+    ) {
+      assert.match(
+        sql,
+        /count\(\*\) FILTER\(WHERE status IN \('imported','validated'\)\)/,
+      );
+      assert.match(
+        sql,
+        /sum\(order_count\) FILTER\(WHERE status IN \('imported','validated'\)\)/,
+      );
+      const imported = this.payments.filter((p) =>
+        ["imported", "validated"].includes(p.status),
+      );
+      this.run.completed_payments = imported.length;
+      this.run.order_count = imported.reduce(
+        (sum, p) => sum + p.order_count,
+        0,
+      );
+      return result([], 1);
+    }
+    if (
+      sql.startsWith("UPDATE public.ezcater_portal_runs SET status='succeeded'")
+    ) {
+      assert.match(sql, /completed_payments=payment_count/);
+      if (this.run.completed_payments !== this.run.payment_count)
+        return result();
+      this.run.status = "succeeded";
+      this.run.error = null;
+      return result([{ id: RUN_ID }]);
+    }
+    if (
+      sql.startsWith("UPDATE public.ezcater_portal_runs SET status='queued'")
+    ) {
+      if (
+        sql.includes("WHERE status='running'") &&
+        this.run.status !== "running"
+      )
+        return result();
+      this.run.status = "queued";
+      this.run.error = null;
+      return result([], 1);
+    }
+    if (
+      sql.startsWith("UPDATE public.ezcater_portal_runs SET status='running'")
+    ) {
+      if (this.run.status !== "queued") return result();
+      this.run.status = "running";
+      return result([{ id: RUN_ID }]);
+    }
+    if (sql.startsWith("UPDATE public.ezcater_portal_runs SET status=$2")) {
+      this.run.status = String(params[1]);
+      this.run.error = String(params[2]);
+      return result([], 1);
+    }
+    if (sql.startsWith("INSERT INTO public.ezcater_portal_alerts")) {
+      this.alerts.push(params);
+      return result([], 1);
+    }
+    if (sql.startsWith("UPDATE public.ezcater_portal_alerts SET resolved_at="))
+      return result([], 1);
+    if (
+      sql.startsWith(
+        "UPDATE public.ezcater_portal_source_snapshots SET validation_status=",
+      )
+    ) {
+      this.sourceValidation.set(
+        String(params[0]),
+        sql.includes("validation_status='matched'")
+          ? "matched"
+          : "needs_review",
+      );
+      return result([], 1);
+    }
+    if (sql.startsWith("SELECT id,status,start_date::text"))
+      return result([{ ...this.run }]);
+    if (sql.startsWith("SELECT payment_id AS id,status,order_count AS orders"))
+      return result(
+        this.payments.map((p) => ({
+          id: p.payment_id,
+          status: p.status,
+          orders: p.order_count,
+        })),
+      );
+    if (sql.startsWith("SELECT COALESCE(sum(payment_amount),0)"))
+      return result([{ total: "12.34" }]);
+    if (sql.startsWith("UPDATE public.ezcater_portal_runs SET result="))
+      return result([], 1);
+    assert.fail(`Unexpected orchestration SQL: ${sql}`);
+  }
+}
+
+async function harness(t: TestContext) {
+  const directory = await mkdtemp(path.join(tmpdir(), "ezcater-runner-test-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const db = new FakeDatabase();
+  const portalCalls: { action: string; input: Record<string, unknown> }[] = [];
+  const imports: string[] = [];
+  const importOptions: { validateOnly?: boolean; sourceSnapshotId?: string }[] =
+    [];
+  const archives: { folder: string; paymentId: string; runId?: string }[] = [];
+  const events: string[] = [];
+  const state = {
+    connection: "disconnected",
+    importFailure: null as Error | null,
+    portalFailure: null as Error | null,
+    importOrderCount: 3,
+    archiveEnabled: false,
+    archiveFailure: null as Error | null,
+    reconciliationStatus: "matched",
+    scrapeError: null as {
+      error: string;
+      errorKind: string;
+      status?: string;
+    } | null,
+  };
+  const freshDirectory = path.join(directory, "payments", "102", SNAPSHOT_RUN);
+  await mkdir(freshDirectory, { recursive: true });
+  await writeFile(
+    path.join(freshDirectory, "manifest.json"),
+    JSON.stringify({ paymentId: "102" }),
+  );
+
+  // Replace dependencies before loading either production module. In particular,
+  // config/db never executes, so tests cannot load credentials or create a pool.
+  const replacements: [string, Record<string, unknown>][] = [
+    ["../../config/db", { pool: db.pool }],
+    [
+      "./notifications.service",
+      {
+        createNotification: async (
+          kind: string,
+          message: string,
+          runId: string | null,
+          key: string,
+        ) => {
+          db.alerts.push([null, runId, kind, message, key]);
+        },
+        notificationSettings: async () => ({
+          enabled: false,
+          recipients: [],
+          transportReady: false,
+        }),
+        recordConnectionStatus: async () => {},
+        deliverNotifications: async () => {},
+      },
+    ],
+    [
+      "./connection.service",
+      {
+        enabled: () => true,
+        storage: () => directory,
+        connectionAction: async (
+          _actor: number,
+          action: string,
+          input: Record<string, unknown> = {},
+        ) => {
+          portalCalls.push({ action, input });
+          if (state.portalFailure) throw state.portalFailure;
+          if (action === "status") return { status: state.connection };
+          if (action === "scrape") {
+            assert.equal(input.paymentId, "102");
+            return {
+              status: "connected",
+              runId: SNAPSHOT_RUN,
+              reconciliation: { status: state.reconciliationStatus },
+              ...state.scrapeError,
+            };
+          }
+          assert.fail(`Unexpected portal action: ${action}`);
+        },
+      },
+    ],
+    [
+      "./financialStorage.service",
+      {
+        importFinancialSnapshot: async (
+          folder: string,
+          options: { validateOnly?: boolean; sourceSnapshotId?: string },
+        ): Promise<FinancialImportResult> => {
+          imports.push(folder);
+          importOptions.push(options);
+          events.push("import");
+          if (state.importFailure) throw state.importFailure;
+          return {
+            paymentId: "102",
+            orderCount: state.importOrderCount,
+            adSpendCount: 0,
+            paymentAmount: "12.34",
+          };
+        },
+        listFinancialPayments: async () => [],
+      },
+    ],
+    [
+      "./sourceSnapshots.service",
+      {
+        isSourceArchiveEnabled: () => state.archiveEnabled,
+        archiveSourceSnapshot: async (
+          folder: string,
+          options: { paymentId: string; runId?: string },
+        ) => {
+          archives.push({ folder, ...options });
+          events.push("archive");
+          if (state.archiveFailure) throw state.archiveFailure;
+          return {
+            id: SOURCE_SNAPSHOT_ID,
+            uploadStatus: "uploaded",
+            validationStatus: state.reconciliationStatus,
+          };
+        },
+      },
+    ],
+    [
+      "../email/sesSmtp.service",
+      {
+        sendSesSmtpEmail: async () =>
+          assert.fail("Tests must never send email"),
+      },
+    ],
+  ];
+  const moduleNames = [
+    ...replacements.map(([name]) => name),
+    "./jobs.service",
+    "./runner.service",
+  ];
+  const oldCache = new Map(
+    moduleNames.map((name) => {
+      const id = require.resolve(name);
+      return [id, require.cache[id]];
+    }),
+  );
+  t.after(() => {
+    for (const [id, value] of oldCache) {
+      if (value) require.cache[id] = value;
+      else delete require.cache[id];
+    }
+  });
+  for (const name of ["./jobs.service", "./runner.service"])
+    delete require.cache[require.resolve(name)];
+  for (const [name, value] of replacements) {
+    const id = require.resolve(name),
+      replacement = new Module(id);
+    replacement.filename = id;
+    replacement.loaded = true;
+    replacement.exports = value;
+    require.cache[id] = replacement;
+  }
+  // Load synchronously only after replacing dependency caches; dynamic imports
+  // can retain previously loaded ESM namespaces between these isolated cases.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const runner: typeof import("./runner.service") = require("./runner.service");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const jobs: typeof import("./jobs.service") = require("./jobs.service");
+  async function checkpoint(paymentId = "102", manifestPaymentId = paymentId) {
+    const folder = path.join(directory, "saved", paymentId);
+    await mkdir(folder, { recursive: true });
+    await writeFile(
+      path.join(folder, "manifest.json"),
+      JSON.stringify({ paymentId: manifestPaymentId }),
+    );
+    return folder;
+  }
+  return {
+    db,
+    state,
+    portalCalls,
+    imports,
+    importOptions,
+    archives,
+    events,
+    runner,
+    jobs,
+    checkpoint,
+    freshDirectory,
+  };
+}
+
+function payment(
+  id: string,
+  status: string,
+  folder: string | null,
+  orderCount = 0,
+): Payment {
+  return {
+    run_id: RUN_ID,
+    payment_id: id,
+    status,
+    snapshot_path: folder,
+    source_snapshot_id: null,
+    order_count: orderCount,
+    error: null,
+  };
+}
+
+test(
+  "a saved downloaded checkpoint imports without a portal connection or new verification",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.payments = [payment("102", "downloaded", folder)];
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "succeeded");
+    assert.equal(h.db.run.completed_payments, 1);
+    assert.equal(h.db.run.order_count, 3);
+    assert.deepEqual(h.imports, [folder]);
+    assert.deepEqual(h.portalCalls, []);
+    assert.equal(h.db.alerts.length, 0);
+  },
+);
+
+test(
+  "invalid saved evidence pauses for review and resume fetches fresh evidence",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.payments = [
+      payment("101", "imported", null, 7),
+      payment("102", "downloaded", folder, 99),
+    ];
+    h.state.importFailure = new Error(
+      "Invalid ezCater financial snapshot: independent financial sums do not match",
+    );
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "needs_review");
+    assert.equal(h.db.payments[1].status, "needs_review");
+    assert.equal(h.db.payments[1].snapshot_path, folder);
+    assert.equal(h.db.run.completed_payments, 1);
+    assert.equal(h.db.run.order_count, 7);
+    assert.equal(h.db.alerts.length, 1);
+    assert.equal(h.portalCalls.length, 0);
+
+    assert.deepEqual(await h.jobs.resumeRun(RUN_ID), { runId: RUN_ID });
+    assert.equal(h.db.run.status, "queued");
+    assert.equal(h.db.payments[1].status, "pending");
+    assert.equal(h.db.payments[1].snapshot_path, null);
+    assert.equal(h.db.payments[0].status, "imported");
+    h.db.run.status = "running";
+    h.state.connection = "connected";
+    h.state.importFailure = null;
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "succeeded");
+    assert.deepEqual(h.imports, [folder, h.freshDirectory]);
+    assert.deepEqual(
+      h.portalCalls.map((call) => call.action),
+      ["status", "scrape"],
+    );
+    assert.equal(h.db.run.completed_payments, 2);
+    assert.equal(h.db.run.order_count, 10);
+  },
+);
+
+test(
+  "a stale checkpoint is not marked imported and cannot bypass financial storage protection",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.payments = [
+      payment("101", "imported", null, 7),
+      payment("102", "downloaded", folder, 99),
+    ];
+    h.state.importFailure = new Error("Stale ezCater financial snapshot");
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "needs_review");
+    assert.equal(h.db.payments[1].status, "needs_review");
+    assert.equal(h.db.run.completed_payments, 1);
+    assert.equal(h.db.run.order_count, 7);
+    assert.deepEqual(h.imports, [folder]);
+    assert.deepEqual(h.portalCalls, []);
+    assert.equal(
+      h.db.statements.some(({ sql }) =>
+        /(?:INSERT INTO|UPDATE|DELETE FROM) public\.ezcater_portal_payments\b/.test(
+          sql,
+        ),
+      ),
+      false,
+    );
+    assert.equal(
+      h.db.statements.some(({ sql }) =>
+        /status='imported',order_count=/.test(sql),
+      ),
+      false,
+    );
+  },
+);
+
+test(
+  "wrong-payment evidence is rejected before invoking the financial importer",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint("102", "999");
+    h.db.payments = [payment("102", "downloaded", folder)];
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "needs_review");
+    assert.equal(h.db.payments[0].status, "needs_review");
+    assert.deepEqual(h.imports, []);
+    assert.deepEqual(h.portalCalls, []);
+  },
+);
+
+test(
+  "database failures retain downloaded evidence and resume retries it without login",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.payments = [payment("102", "downloaded", folder)];
+    h.state.importFailure = new Error("simulated database outage");
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "failed");
+    assert.equal(h.db.payments[0].status, "downloaded");
+    assert.equal(h.db.run.completed_payments, 0);
+    await h.jobs.resumeRun(RUN_ID);
+    assert.equal(h.db.payments[0].snapshot_path, folder);
+    assert.equal(h.db.payments[0].status, "downloaded");
+    h.db.run.status = "running";
+    h.state.importFailure = null;
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "succeeded");
+    assert.deepEqual(h.imports, [folder, folder]);
+    assert.deepEqual(h.portalCalls, []);
+  },
+);
+
+test(
+  "real runs archive downloaded evidence before import and link both records",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.payments = [payment("102", "downloaded", folder)];
+    h.state.archiveEnabled = true;
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "succeeded");
+    assert.deepEqual(h.events, ["archive", "import"]);
+    assert.deepEqual(h.archives, [{ folder, paymentId: "102", runId: RUN_ID }]);
+    assert.equal(h.db.payments[0].source_snapshot_id, SOURCE_SNAPSHOT_ID);
+    assert.deepEqual(h.importOptions, [
+      { validateOnly: false, sourceSnapshotId: SOURCE_SNAPSHOT_ID },
+    ]);
+    assert.equal(h.db.sourceValidation.get(SOURCE_SNAPSHOT_ID), "matched");
+    assert.deepEqual(h.portalCalls, []);
+  },
+);
+
+test(
+  "upload failures preserve downloaded evidence and retry without importing or revealing errors",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.payments = [payment("102", "downloaded", folder)];
+    h.state.archiveEnabled = true;
+    h.state.archiveFailure = new Error("private credential or signed URL");
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "failed");
+    assert.match(h.db.run.error!, /source archive failed/);
+    assert.equal(
+      JSON.stringify(h.db.alerts).includes("private credential"),
+      false,
+    );
+    assert.equal(h.db.payments[0].status, "downloaded");
+    assert.equal(h.db.payments[0].snapshot_path, folder);
+    assert.equal(h.db.payments[0].source_snapshot_id, null);
+    assert.deepEqual(h.imports, []);
+    await h.jobs.resumeRun(RUN_ID);
+    h.db.run.status = "running";
+    h.state.archiveFailure = null;
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "succeeded");
+    assert.deepEqual(
+      h.archives.map((a) => a.folder),
+      [folder, folder],
+    );
+    assert.deepEqual(h.imports, [folder]);
+    assert.deepEqual(h.portalCalls, []);
+  },
+);
+
+test(
+  "unmatched fresh snapshots are archived and linked before pausing for review",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    h.db.payments = [payment("102", "pending", null)];
+    h.state.archiveEnabled = true;
+    h.state.connection = "connected";
+    h.state.reconciliationStatus = "needs_review";
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "needs_review");
+    assert.equal(h.db.payments[0].status, "needs_review");
+    assert.equal(h.db.payments[0].snapshot_path, h.freshDirectory);
+    assert.equal(h.db.payments[0].source_snapshot_id, SOURCE_SNAPSHOT_ID);
+    assert.deepEqual(h.events, ["archive"]);
+    assert.deepEqual(h.imports, []);
+    assert.equal(h.db.sourceValidation.get(SOURCE_SNAPSHOT_ID), "needs_review");
+  },
+);
+
+test(
+  "independent validation failure changes an archived manifest's matched status to needs review",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.payments = [payment("102", "downloaded", folder)];
+    h.state.archiveEnabled = true;
+    h.state.importFailure = new Error(
+      "Invalid ezCater financial snapshot: source sum mismatch",
+    );
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "needs_review");
+    assert.equal(h.db.sourceValidation.get(SOURCE_SNAPSHOT_ID), "needs_review");
+    assert.equal(h.db.payments[0].source_snapshot_id, SOURCE_SNAPSHOT_ID);
+  },
+);
+
+test(
+  "database import retry revalidates the archive and preserves its checkpoint link",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.payments = [payment("102", "downloaded", folder)];
+    h.state.archiveEnabled = true;
+    h.state.importFailure = new Error("database outage");
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "failed");
+    assert.equal(h.db.payments[0].source_snapshot_id, SOURCE_SNAPSHOT_ID);
+    await h.jobs.resumeRun(RUN_ID);
+    h.db.run.status = "running";
+    h.state.importFailure = null;
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "succeeded");
+    assert.deepEqual(
+      h.importOptions.map((o) => o.sourceSnapshotId),
+      [SOURCE_SNAPSHOT_ID, SOURCE_SNAPSHOT_ID],
+    );
+    assert.deepEqual(h.events, ["archive", "import", "archive", "import"]);
+    assert.deepEqual(h.portalCalls, []);
+  },
+);
+
+for (const errorKind of ["extraction_failed", "auth_required", "transient"])
+  test(
+    `partial ${errorKind} captures archive before pausing and never import`,
+    { concurrency: false },
+    async (t) => {
+      const h = await harness(t);
+      h.db.payments = [payment("102", "pending", null)];
+      h.state.archiveEnabled = true;
+      h.state.connection = "connected";
+      h.state.scrapeError = { error: "private exception details", errorKind };
+      await h.runner.processRun(RUN_ID);
+      assert.equal(
+        h.db.run.status,
+        errorKind === "auth_required" ? "needs_verification" : "needs_review",
+      );
+      assert.equal(h.db.payments[0].status, "needs_review");
+      assert.equal(h.db.payments[0].source_snapshot_id, SOURCE_SNAPSHOT_ID);
+      assert.equal(h.db.payments[0].snapshot_path, h.freshDirectory);
+      assert.deepEqual(h.events, ["archive"]);
+      assert.deepEqual(h.imports, []);
+      assert.equal(
+        JSON.stringify(h.db.alerts).includes("private exception"),
+        false,
+      );
+      assert.deepEqual(
+        h.portalCalls.map((call) => call.action),
+        ["status", "scrape"],
+      );
+      await h.jobs.resumeRun(RUN_ID);
+      assert.equal(h.db.payments[0].status, "pending");
+      assert.equal(h.db.payments[0].snapshot_path, null);
+    },
+  );
+
+test(
+  "a failed scrape with a complete manifest remains nonimportable after upload retry",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    await writeFile(
+      path.join(h.freshDirectory, "manifest.json"),
+      JSON.stringify({
+        paymentId: "102",
+        status: "complete",
+        reconciliationStatus: "matched",
+      }),
+    );
+    h.db.payments = [payment("102", "pending", null)];
+    h.state.archiveEnabled = true;
+    h.state.connection = "connected";
+    h.state.scrapeError = {
+      error: "extraction failed",
+      errorKind: "extraction_failed",
+    };
+    h.state.archiveFailure = new Error("S3 unavailable");
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "failed");
+    assert.equal(h.db.payments[0].status, "downloaded");
+    assert.match(h.db.payments[0].error!, /Extraction failed/);
+    await h.jobs.resumeRun(RUN_ID);
+    h.db.run.status = "running";
+    h.state.archiveFailure = null;
+    h.state.connection = "disconnected";
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "needs_review");
+    assert.equal(h.db.payments[0].source_snapshot_id, SOURCE_SNAPSHOT_ID);
+    assert.equal(h.db.payments[0].snapshot_path, h.freshDirectory);
+    assert.deepEqual(h.events, ["archive", "archive"]);
+    assert.deepEqual(h.imports, []);
+    assert.deepEqual(
+      h.portalCalls.map((call) => call.action),
+      ["status", "scrape"],
+    );
+  },
+);
+
+test(
+  "partial dry runs retain local files without archiving or importing",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    h.db.payments = [payment("102", "pending", null)];
+    h.db.run.dry_run = true;
+    h.state.archiveEnabled = true;
+    h.state.connection = "connected";
+    h.state.scrapeError = {
+      error: "extraction failed",
+      errorKind: "transient",
+    };
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "needs_review");
+    assert.equal(h.db.payments[0].snapshot_path, h.freshDirectory);
+    assert.deepEqual(h.archives, []);
+    assert.deepEqual(h.imports, []);
+  },
+);
+
+test(
+  "dry runs never call the archive service even when S3 uploads are enabled",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.payments = [payment("102", "downloaded", folder)];
+    h.db.run.dry_run = true;
+    h.state.archiveEnabled = true;
+    h.state.archiveFailure = new Error("S3 must not be contacted");
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "succeeded");
+    assert.equal(h.db.payments[0].status, "validated");
+    assert.equal(h.db.payments[0].source_snapshot_id, null);
+    assert.deepEqual(h.archives, []);
+    assert.deepEqual(h.importOptions, [
+      { validateOnly: true, sourceSnapshotId: undefined },
+    ]);
+  },
+);
+
+test(
+  "pending remote work pauses for authentication without requesting a code",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    h.db.payments = [
+      payment("101", "imported", null, 7),
+      payment("102", "pending", null, 99),
+      payment("103", "failed", null, 88),
+    ];
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "needs_verification");
+    assert.deepEqual(
+      h.portalCalls.map((call) => call.action),
+      ["status"],
+    );
+    assert.deepEqual(h.imports, []);
+    assert.equal(h.db.run.completed_payments, 1);
+    assert.equal(h.db.run.order_count, 7);
+    assert.equal(h.db.payments[1].status, "pending");
+  },
+);
+
+test(
+  "resume rolls back child resets if requeueing the run fails",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.run.status = "needs_review";
+    h.db.payments = [
+      payment("101", "imported", null, 7),
+      payment("102", "needs_review", folder),
+    ];
+    const before = structuredClone({ run: h.db.run, payments: h.db.payments });
+    h.db.failSql = /UPDATE public\.ezcater_portal_runs SET status='queued'/;
+    await assert.rejects(
+      h.jobs.resumeRun(RUN_ID),
+      /simulated database failure/,
+    );
+    assert.deepEqual({ run: h.db.run, payments: h.db.payments }, before);
+    assert.equal(h.db.statements.at(-1)?.sql, "ROLLBACK");
+    assert.equal(h.db.releases, 1);
+  },
+);
+
+test(
+  "a busy portal lock rejects remote work and always releases its client",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    h.db.lockAvailable = false;
+    await assert.rejects(
+      h.jobs.portalAction(1, "scrape", { paymentId: "102" }),
+      /already running/,
+    );
+    assert.deepEqual(h.portalCalls, []);
+    assert.equal(h.db.releases, 1);
+    assert.deepEqual(h.db.clients[0].statements, [
+      "BEGIN",
+      PORTAL_TIMEOUT_SQL,
+      "SELECT pg_try_advisory_xact_lock($1) AS acquired",
+      "ROLLBACK",
+    ]);
+    assert.equal(h.db.clients[0].inTransaction, false);
+  },
+);
+
+test(
+  "a failed portal transaction commit rolls back and releases its client",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    h.db.failSql = /^COMMIT$/;
+    await assert.rejects(
+      h.jobs.portalAction(1, "scrape", { paymentId: "102" }),
+      /simulated database failure/,
+    );
+    assert.deepEqual(
+      h.portalCalls.map((call) => call.action),
+      ["scrape"],
+    );
+    assert.equal(h.db.releases, 1);
+    assert.deepEqual(h.db.clients[0].statements, [
+      "BEGIN",
+      PORTAL_TIMEOUT_SQL,
+      "SELECT pg_try_advisory_xact_lock($1) AS acquired",
+      "COMMIT",
+      "ROLLBACK",
+    ]);
+    assert.equal(h.db.clients[0].inTransaction, false);
+  },
+);
+
+test(
+  "a successful portal call commits its transaction lock before releasing the client",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    await h.jobs.portalAction(1, "scrape", { paymentId: "102" });
+    assert.deepEqual(h.db.clients[0].statements, [
+      "BEGIN",
+      PORTAL_TIMEOUT_SQL,
+      "SELECT pg_try_advisory_xact_lock($1) AS acquired",
+      "COMMIT",
+    ]);
+    assert.deepEqual(h.db.statements[2].params, [72261001]);
+    assert.equal(h.db.clients[0].inTransaction, false);
+    assert.equal(h.db.clients[0].released, true);
+    assert.equal(h.db.releases, 1);
+  },
+);
+
+test(
+  "a portal operation error rolls back its transaction lock and releases the client",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    h.state.portalFailure = new Error("simulated portal failure");
+    await assert.rejects(
+      h.jobs.portalAction(1, "scrape", { paymentId: "102" }),
+      /simulated portal failure/,
+    );
+    assert.deepEqual(h.db.clients[0].statements, [
+      "BEGIN",
+      PORTAL_TIMEOUT_SQL,
+      "SELECT pg_try_advisory_xact_lock($1) AS acquired",
+      "ROLLBACK",
+    ]);
+    assert.equal(h.db.clients[0].inTransaction, false);
+    assert.equal(h.db.clients[0].released, true);
+  },
+);
+
+test(
+  "a busy worker leader lock rolls back and releases its pinned transaction",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    h.db.lockAvailable = false;
+    await assert.rejects(
+      h.runner.runWorker({ once: true }),
+      /Another ezCater worker/,
+    );
+    assert.deepEqual(h.db.clients[0].statements, [
+      "BEGIN",
+      "SELECT pg_try_advisory_xact_lock($1) AS acquired",
+      "ROLLBACK",
+    ]);
+    assert.deepEqual(h.db.statements[1].params, [72261002]);
+    assert.equal(h.db.clients[0].inTransaction, false);
+    assert.equal(h.db.clients[0].released, true);
+    assert.deepEqual(h.portalCalls, []);
+  },
+);
+
+test(
+  "the worker heartbeats on its pinned leader transaction and rolls it back on exit",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    h.db.run.status = "succeeded";
+    await h.runner.runWorker({ once: true });
+    assert.deepEqual(h.db.clients[0].statements, [
+      "BEGIN",
+      "SELECT pg_try_advisory_xact_lock($1) AS acquired",
+      "SELECT 1",
+      "SELECT 1",
+      "ROLLBACK",
+    ]);
+    assert.equal(h.db.clients[0].inTransaction, false);
+    assert.equal(h.db.clients[0].released, true);
+    assert.equal(h.db.clients[1].released, true);
+    assert.equal(h.db.releases, 2);
+    assert.deepEqual(h.portalCalls, []);
+  },
+);

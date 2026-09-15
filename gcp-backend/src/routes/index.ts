@@ -8,6 +8,7 @@ import { rustyRoutes } from "./rusty.routes";
 import { reportRoutes } from "./reports.routes";
 import { cogsRoutes } from "./cogs.routes";
 import { dataValidationRoutes } from "./dataValidation.routes";
+import { ezcaterPortalRoutes } from "./ezcaterPortal.routes";
 
 export const routes = Router();
 
@@ -20,3 +21,4 @@ routes.use(rustyRoutes);
 routes.use(reportRoutes);
 routes.use(cogsRoutes);
 routes.use(dataValidationRoutes);
+routes.use(ezcaterPortalRoutes);
