@@ -3,6 +3,7 @@ import { buttonClass, inputClass, timezone, weekdays } from "../constants";
 
 type Props = Pick<
   EzcaterDashboardState,
+  | "accountLabel"
   | "dashboard"
   | "settings"
   | "settingsDirty"
@@ -12,6 +13,7 @@ type Props = Pick<
 >;
 
 export function SchedulePanel({
+  accountLabel,
   dashboard,
   settings,
   settingsDirty,
@@ -28,8 +30,9 @@ export function SchedulePanel({
         Weekly staging schedule
       </h2>
       <p className="mt-2 text-sm text-gray-400">
-        Each scheduled run extracts payments SENT in the previous calendar week,
-        Monday through Sunday. Order event dates do not determine this range.
+        Each scheduled run for {accountLabel} extracts payments SENT in the
+        previous calendar week, Monday through Sunday. Order event dates do not
+        determine this range.
       </p>
       <form
         className="mt-5 space-y-4"

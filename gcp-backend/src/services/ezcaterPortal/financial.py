@@ -60,7 +60,16 @@ def order_key(value):
 def money(value):
     if value is None or value == '': raise RuntimeError('A required financial amount is missing.')
     d = Decimal(str(value))
-    if not d.is_finite() or d != d.quantize(Decimal('.01')):
+    if not d.is_finite():
+        raise RuntimeError('An unexpected financial amount needs review.')
+    cent = d.quantize(Decimal('.01'))
+    if d != cent:
+        # JSON numbers can contain binary-float arithmetic noise (for example,
+        # 1.759999999999998). Only floats within one billionth of a dollar of an
+        # exact cent qualify; workbook decimal strings remain exact. Callers use
+        # this value for comparison/sums only, preserving the original raw amount.
+        if isinstance(value, float) and abs(d - cent) <= Decimal('0.000000001'):
+            return cent
         raise RuntimeError('An unexpected financial amount needs review.')
     return d
 
@@ -184,6 +193,9 @@ def write_private(path, value):
 def scrape_payment(portal, payment_id, output):
     payment_id = identifier(payment_id)
     if portal.state.get('status') != 'connected': raise RuntimeError('Connect before scraping payments.')
+    account_key = portal.state.get('accountKey')
+    if not isinstance(account_key, str) or not re.fullmatch(r'[a-z][a-z0-9_]{1,63}', account_key):
+        raise RuntimeError('A configured source account is required before scraping.')
     payment = None
     def page(offset):
         nonlocal payment
@@ -198,7 +210,8 @@ def scrape_payment(portal, payment_id, output):
     folder = Path(output) / payment_id / run_id
     folder.mkdir(parents=True, mode=0o700)
     os.chmod(folder.parent, 0o700)
-    manifest = {'schemaVersion': 1, 'paymentId': payment_id, 'runId': run_id,
+    manifest = {'schemaVersion': 2, 'accountKey': account_key,
+                'portalAccountId': portal.state.get('portalAccountId'), 'paymentId': payment_id, 'runId': run_id,
                 'fetchedAt': dt.datetime.now(dt.timezone.utc).isoformat(),
                 'source': 'ezCater partner portal', 'expectedOrderCount': len(entries), 'savedOrderCount': 0}
     try:
@@ -221,7 +234,7 @@ def scrape_payment(portal, payment_id, output):
                 if money(entry['paymentFinancials']['Food Total']) > 0 and not order['catererCart']['foodLineItems']:
                     reconciliation['warnings'].append('Paid food has no returned line items for payment item ' + entry['id'])
                     reconciliation['status'] = 'needs_review'
-                record = {'schemaVersion': 1, 'paymentId': payment_id, 'paymentItemId': entry['id'],
+                record = {'schemaVersion': 2, 'accountKey': account_key, 'paymentId': payment_id, 'paymentItemId': entry['id'],
                           'amountPaid': entry['amountPaid'], 'fetchedAt': dt.datetime.now(dt.timezone.utc).isoformat(),
                           'financials': entry['paymentFinancials'], 'order': order}
                 stream.write(json.dumps(record) + '\n'); stream.flush()

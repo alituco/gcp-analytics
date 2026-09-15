@@ -4,7 +4,8 @@ import { fetchDashboard, postAction } from "../api/ezcaterPortalApi";
 import { initialSettings, timezone } from "../constants";
 import { previousWeek } from "../utils/formatters";
 
-export function useEzcaterDashboard(enabled: boolean) {
+/** Mount this hook in a component keyed by accountKey: form state belongs to one account. */
+export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [settings, setSettings] = useState<Settings>(initialSettings);
   const [settingsDirty, setSettingsDirty] = useState(false);
@@ -13,6 +14,7 @@ export function useEzcaterDashboard(enabled: boolean) {
   const [busy, setBusy] = useState("");
   const mutationBusy = useRef(false);
   const mutationVersion = useRef(0);
+  const activeController = useRef<AbortController | null>(null);
   const [error, setError] = useState("");
   const [pollError, setPollError] = useState("");
   const [notice, setNotice] = useState("");
@@ -28,15 +30,15 @@ export function useEzcaterDashboard(enabled: boolean) {
   const [runTimezone, setRunTimezone] = useState(timezone);
 
   useEffect(() => {
-    if (!enabled) return;
     const controller = new AbortController();
+    activeController.current = controller;
     let pending = false;
     async function poll() {
       if (pending || mutationBusy.current) return;
       pending = true;
       const version = mutationVersion.current;
       try {
-        const next = await fetchDashboard(controller.signal);
+        const next = await fetchDashboard(accountKey, controller.signal);
         if (controller.signal.aborted || version !== mutationVersion.current)
           return;
         setDashboard(next);
@@ -62,8 +64,9 @@ export function useEzcaterDashboard(enabled: boolean) {
     return () => {
       window.clearInterval(interval);
       controller.abort();
+      activeController.current = null;
     };
-  }, [enabled]);
+  }, [accountKey]);
 
   useEffect(() => {
     if (dashboard?.connection.status !== "verification_required") setCode("");
@@ -76,14 +79,27 @@ export function useEzcaterDashboard(enabled: boolean) {
   }
 
   async function request(action: string, input: object = {}, key = action) {
-    if (mutationBusy.current) return;
+    const controller = activeController.current;
+    if (
+      mutationBusy.current ||
+      !dashboard ||
+      !controller ||
+      controller.signal.aborted
+    )
+      return;
     mutationBusy.current = true;
     mutationVersion.current++;
     setBusy(key);
     setError("");
     setNotice("");
     try {
-      const { ok, result: next } = await postAction(action, input);
+      const { ok, result: next } = await postAction(
+        accountKey,
+        action,
+        input,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
       if (next.status && ["start", "verify", "disconnect"].includes(action))
         setDashboard((old) =>
           old
@@ -104,25 +120,26 @@ export function useEzcaterDashboard(enabled: boolean) {
         setDashboard((old) =>
           old ? { ...old, settings: input as Settings } : old,
         );
-        setNotice("Staging schedule saved.");
+        setNotice(`${accountLabel} staging schedule saved.`);
       } else if (action === "notifications") {
         emailDirty.current = false;
         setNotice(
-          "Notification recipients saved. Check the email readiness status below.",
+          `${accountLabel} notification recipients saved. Check the email readiness status below.`,
         );
       } else if (action === "test-email") {
         setNotice(
-          next.message ||
-            "Test email queued. Check Email history for delivery status.",
+          `${accountLabel}: ${next.message || "Test email queued. Check Email history for delivery status."}`,
         );
       } else if (action === "cancel-dry-run") {
-        setNotice("Dry run cancelled before starting.");
+        setNotice(`${accountLabel} dry run cancelled before starting.`);
       } else if (action === "runs") {
         setNotice(
-          `Extraction queued${next.runId ? ` · Run ${next.runId}` : ""}. You can close this page; the staging worker will continue the job.`,
+          `${accountLabel} extraction queued${next.runId ? ` · Run ${next.runId}` : ""}. You can close this page; the staging worker will continue the job.`,
         );
       } else if (action === "resume") {
-        setNotice("Run queued to resume. Progress will update automatically.");
+        setNotice(
+          `${accountLabel} run queued to resume. Progress will update automatically.`,
+        );
       } else if (action === "acknowledge") {
         const { alertId } = input as { alertId: string };
         setDashboard((old) =>
@@ -137,27 +154,38 @@ export function useEzcaterDashboard(enabled: boolean) {
               }
             : old,
         );
-        setNotice("Alert acknowledged. Any paused run still needs attention.");
+        setNotice(
+          `${accountLabel} alert acknowledged. Any paused run still needs attention.`,
+        );
       } else {
         setNotice(
-          next.message ||
+          `${accountLabel}: ${
+            next.message ||
             (action === "disconnect"
-              ? "Shared staging connection cleared."
-              : "Connection updated."),
+              ? "Staging connection cleared."
+              : "Connection updated.")
+          }`,
         );
       }
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "Unable to reach the backend. Please try again.",
-      );
+      if (!controller.signal.aborted)
+        setError(
+          e instanceof Error
+            ? e.message
+            : "Unable to reach the backend. Please try again.",
+        );
     } finally {
-      if (action === "verify" || action === "start" || action === "disconnect")
-        setCode("");
-      mutationVersion.current++;
-      mutationBusy.current = false;
-      setBusy("");
+      if (!controller.signal.aborted) {
+        if (
+          action === "verify" ||
+          action === "start" ||
+          action === "disconnect"
+        )
+          setCode("");
+        mutationVersion.current++;
+        mutationBusy.current = false;
+        setBusy("");
+      }
     }
   }
 
@@ -170,6 +198,9 @@ export function useEzcaterDashboard(enabled: boolean) {
     !Number.isFinite(rangeDays) || rangeDays < 1 || rangeDays > 31;
 
   return {
+    accountLabel,
+    isMutationPending: () => mutationBusy.current,
+    hasUnsavedChanges: () => settingsDirtyRef.current || emailDirty.current,
     dashboard,
     status,
     busy,

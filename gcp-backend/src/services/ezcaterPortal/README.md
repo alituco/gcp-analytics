@@ -1,16 +1,27 @@
 # ezCater portal operations — staging
 
-Page: `/admin/ezcater-connection`. Backend: `/api/admin/ezcater-portal/:action`.
+Page: `/admin/ezcater-connection`. Backend:
+`/api/admin/ezcater-portal/:accountKey/:action`.
 
 ## Scope and decisions
 
-This is an admin-only, shared ezCater connection with persistent extraction jobs,
-an opt-in weekly schedule, financial imports into staging PostgreSQL, and opt-in
-source-file retention in S3. A separate
-local worker processes jobs; closing the operations page does not stop a queued or
-running job. Database checkpoints survive API/worker restarts, while the worker
-machine retains the local source artifacts and encrypted session. Uploaded source
-snapshots also survive loss of that machine.
+This is an admin-only ezCater operations page with separate portal accounts,
+persistent extraction jobs, opt-in weekly schedules, financial imports into staging
+PostgreSQL, and opt-in source-file retention in S3. Each account's connection,
+schedule, history and notification settings are shared by administrators.
+`accounts.ts` is the server-owned registry; it currently contains `rusty_taco`
+(Rusty Taco, portal identity `943610`) and `dunn_brothers` (Dunn Brothers, portal
+identity `945312`). Account identity identifies the source login; verified recipient
+mapping separately establishes the application brand/store for retained evidence.
+
+One local worker processes the combined queue sequentially; closing the page does
+not stop queued or running jobs. Its leader lock and heartbeat are global, while
+session locks, jobs, financial records, schedules and notifications are scoped by
+account. A run keeps its account from enqueue through scraping, archival and import.
+A paused account does not block queued work for another account. Database
+checkpoints survive API/worker restarts, while the worker machine retains separate
+local artifacts and encrypted sessions. Uploaded source snapshots also survive
+loss of that machine.
 
 This work supports staging S3 uploads without deploying production services and
 must not run against production.
@@ -25,12 +36,31 @@ The page has a direct URL for this pilot; it is not in the production menu.
 The backend checks the user's current active database record and exact admin role,
 not just frontend visibility or the JWT's role. POST also requires an allowed
 Origin, JSON content type and a custom header to prevent cross-site submissions.
-Apply the four staging migrations in order from `src/migrations/`: `0041`
-(financial tables), `0042` (durable jobs), `0043` (notifications and dry runs), and
-`0044` (source snapshots and references). The dashboard and worker require all
-four. These additions are separate from the official ezCater API ingestion
+Apply the five staging migrations in order from `src/migrations/`: `0041`
+(financial tables), `0042` (durable jobs), `0043` (notifications and dry runs),
+`0044` (source snapshots and references), and `0045_ezcater_portal_accounts.sql`
+(account ownership and composite keys). The dashboard and worker require all
+five. These additions are separate from the official ezCater API ingestion
 tables. S3 routing requires a verified brand/store mapping; unknown stores must
 be reviewed before they can be placed under a brand.
+
+### Upgrade from the shared Rusty connector
+
+Stop both the API and worker before applying `0045` or adopting the old session.
+This migration changes the settings key and the financial/queue constraints, so
+old unscoped application code must not run against the upgraded schema. Apply it
+once with the normal staging migration workflow, then use the updated API and
+worker together.
+
+`0045` assigns existing rows to `rusty_taco`, preserves Rusty's schedule and email
+settings, and seeds Dunn with scheduling and email disabled. It replaces the
+singleton settings row with `account_key` as primary key. Payment identity becomes
+`(account_key,payment_id)`; run checkpoints, payment children, source references,
+scheduled slots and notification deduplication also include account ownership.
+Composite foreign keys prevent a run or payment from attaching another account's
+source snapshot. Account keys have no implicit Rusty default after migration.
+The worker table remains a singleton. Session adoption is a separate local step
+described below; the SQL migration does not read or rewrite local secrets.
 
 ## Login and verification
 
@@ -51,20 +81,44 @@ was verified at that point, not that the remote session is perpetually valid.
 The worker never starts login or requests a verification email automatically.
 Expired authentication pauses a run as `needs_verification` and creates a persistent
 alert. Use **Connect ezCater** or **Reconnect ezCater**, then enter the emailed code.
-A successful verification on the page requeues runs waiting for verification.
-For an unsupported browser challenge, finish authentication with the existing
-secure browser helper on the worker machine, then use **Resume run** on the page.
-Coordinate this manual helper with the local worker so both do not write the
-shared session at once. Never paste cookies, passwords, or session exports into
-the operations page. The Connect button itself remains HTTP-only.
+A successful connection or verification on the page requeues only that account's
+runs waiting for verification. For an unsupported browser challenge, use the manual
+helper below, then use **Resume run** for that account. Never paste cookies,
+passwords, or session exports into the operations page. The Connect button itself
+remains HTTP-only.
+
+Authentication and every payment-list/scrape request verify
+`me.catererAccount.id` against the selected account's expected identity. Fresh
+sessions carry `accountKey` and `portalAccountId`; wrong-account state or a changed
+portal identity is rejected. The optional
+`EZCATER_PORTAL_<CREDENTIAL_PREFIX>_ACCOUNT_ID` environment override uses the
+registry's uppercase credential prefix, for example `EZCATER_PORTAL_DUNN_ACCOUNT_ID`.
+An account without a configured expected identity pins its first successful identity
+locally in `identity.json`; verify that identity during commissioning and record
+the expected ID before routine use. Clearing the session does not clear this pin.
 
 ## Storage and secrets
 
-Set `EZCATER_PORTAL_CREDENTIALS_FILE` to the env-format file with `email` and
-`password` (default `../scratch/ezcater_cred.env`, relative to backend cwd).
+Set `EZCATER_PORTAL_CREDENTIALS_FILE` to the private env-format credentials file
+(default `../scratch/ezcater_cred.env`, relative to backend cwd). Its keys are
+`<credentialPrefix>_email` and `<credentialPrefix>_password`: currently
+`rusty_email`, `rusty_password`, `dunn_email`, and `dunn_password`. Values remain
+only in that ignored backend file. Generic `email`/`password` entries are not used
+as a fallback for a selected account.
 Set `EZCATER_PORTAL_STATE_DIR` if needed; default is
-`../scratch/ezcater-portal-private`, gitignored. All administrators and the worker
-use one shared encrypted session, `portal.enc`, with the local `encryption.key`.
+`../scratch/ezcater-portal-private`, gitignored. New work uses
+`<state-root>/accounts/<accountKey>/`:
+
+```text
+accounts/<accountKey>/
+  portal.enc                      encrypted cookies and pending forms
+  encryption.key                  this account's local encryption key
+  identity.json                   pinned portal account ID
+  browser-profile/                isolated profile for manual browser sign-in
+  payments/<payment-id>/<snapshot-id>/
+  runs/<run-id>/dry-run.json
+```
+
 The API and worker must use the same private state directory and staging database.
 Pending forms and cookies are AES-256-GCM encrypted, atomically saved, mode 0600,
 under a mode-0700 directory. The random local key is also mode 0600 in that folder.
@@ -74,49 +128,111 @@ controls; this implementation is deliberately gated to staging.
 The password and entered code are not added to the session state. The worker
 communicates via private subprocess pipes; stderr is not forwarded. No cookies,
 form tokens or signed report URLs are returned to the browser or application logs.
-Clearing the shared connection deletes `portal.enc` for all administrators. It
+Clearing a connection deletes only that account's `portal.enc` for all administrators. It
 does not revoke remote ezCater sessions, delete downloaded records, or remove
-staging financial records and job history.
+staging financial records, job history, the identity pin, or the local browser
+profile. Other accounts' sessions are unchanged.
 No request body logging may be added to these endpoints.
 
 ### Explicit adoption of a legacy local session
 
-Old `admin-<user-id>.enc` files are not loaded automatically. To reuse a previously
-verified pilot connection, explicitly call `adoptLegacySession(userId)` from
-`connection.service.ts` with staging enabled and the original state directory/key.
-The helper copies that legacy file to `portal.enc` only when no shared session
-exists; it preserves the original and never overwrites an existing shared session.
-A missing source is a no-op, so check the dashboard after adoption. This is a local
-upgrade operation, not a public API action or automatic worker startup behavior.
+Old root-level `portal.enc` and `admin-<user-id>.enc` files are not loaded
+automatically. With the API and worker stopped, explicitly call
+`adoptSharedRustySession()` from `connection.service.ts` to reuse the old shared
+Rusty session. It decrypts the old file with the old root key, validates any stored
+identity, binds it to `rusty_taco`, and re-encrypts it under the new Rusty account
+key. It preserves the original file and never overwrites an existing scoped
+session. A missing source or existing destination returns `false` without replacing
+anything. Restart the API and worker afterward and check Rusty's status.
 
-Example from backend cwd, for the previously verified staging admin 1:
+For an older per-admin pilot file, `adoptLegacySession(userId)` performs the same
+explicit Rusty-only upgrade from `admin-<user-id>.enc`. Neither helper adopts a
+Rusty session into Dunn. This is local maintenance, not a public API action or
+automatic worker startup behavior.
+
+Example from backend cwd, while the API and worker are stopped:
 
 ```sh
 APP_ENV=staging EZCATER_PORTAL_ENABLED=true node --import tsx -e '
 require("./src/config/loadEnvironment").loadEnvironment();
-require("./src/services/ezcaterPortal/connection.service").adoptLegacySession(1)
-  .catch(() => { console.error("Legacy session adoption failed."); process.exitCode = 1; });
+require("./src/services/ezcaterPortal/connection.service").adoptSharedRustySession()
+  .then(adopted => console.log(adopted ? "Rusty session adopted." : "No session replaced."))
+  .catch(() => { console.error("Rusty session adoption failed."); process.exitCode = 1; });
 '
 ```
 
+### Manual browser sign-in
+
+`src/scripts/ezcater_browser_login.py` is the optional local commissioning helper.
+It requires macOS Google Chrome, Python `websocket-client`, Node and the backend's
+`tsx` dependency. Stop both API and worker before running it; it does not acquire
+their database session lock. Choose the account explicitly:
+
+```sh
+APP_ENV=staging EZCATER_PORTAL_ENABLED=true \
+  python3 src/scripts/ezcater_browser_login.py --account dunn_brothers
+```
+
+Run from backend cwd. If the API/worker use nondefault
+`EZCATER_PORTAL_CREDENTIALS_FILE` or `EZCATER_PORTAL_STATE_DIR`, export those same
+values first. This helper reads its inherited environment; it does not load
+`staging.env` itself. Optional `--port 9238` selects another unprivileged local
+debugging port when the default `9237` is occupied.
+
+The helper opens an account-specific Chrome profile, fills that account's
+credentials on supported sign-in pages, and waits for the operator to click
+continue/sign-in and complete any CAPTCHA or email verification manually. It
+does not read an inbox or bypass a challenge. Once connected, it verifies identity
+again over HTTP and imports the session encrypted through `importBrowserSession`.
+It prints only account/status/identity information and performs no scrape,
+PostgreSQL import or S3 upload. Restart API and worker afterward and resume the
+selected account's paused runs as needed. Use this helper for current accounts;
+the scratch browser scripts mentioned in historical QA below describe the old pilot.
+
 ## Operations page and durable jobs
 
-The page polls `GET /api/admin/ezcater-portal/dashboard` every five seconds without
-overlapping requests. It shows the shared connection, worker heartbeat, saved
-schedule, run progress/history, unacknowledged alerts, imported payment totals,
-and aggregate source snapshot upload counts. Upload counts include historical
-snapshots, independently of their reconciliation result. The page exposes no
-local source paths, customer payloads, or signed S3 download links.
-Unsaved schedule edits are retained during polling. Verification codes stay in
-transient form state and are cleared after submission.
+The account selector loads `GET /api/admin/ezcater-portal/accounts`, which returns
+`{accounts:[{key,label,brandKey}]}` from the server registry. Only authenticated
+administrators in the enabled staging environment can use it. An account-specific
+link such as `/admin/ezcater-connection?account=dunn_brothers` selects that account
+on initial load.
+
+The page polls `GET /api/admin/ezcater-portal/:accountKey/dashboard` every five
+seconds without overlapping requests. It shows that account's connection,
+schedule, run history, alerts, imported payments, email history and source upload
+counts, plus the shared worker heartbeat. The response includes
+`account:{key,label,brandKey}`. Upload counts include that account's historical
+snapshots independently of reconciliation result. The page exposes no local
+source paths, customer payloads or signed S3 download links.
+
+Unsaved schedule edits are retained during polling. Switching accounts asks before
+discarding unsaved schedule/email changes and remounts the account's form state;
+old reads are cancelled or ignored. Switching is disabled during a mutation.
+Verification codes remain transient, are cleared after submission, and are not
+carried into another account's form.
+
+All action URLs use `/api/admin/ezcater-portal/:accountKey/:action`:
+
+| Method | Actions                                                                                                                       |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `status`, `dashboard`                                                                                                         |
+| POST   | `start`, `verify`, `disconnect`, `settings`, `runs`, `resume`, `acknowledge`, `notifications`, `test-email`, `cancel-dry-run` |
+
+Unknown account keys are rejected. Resume/cancel/acknowledge also require the
+referenced run or alert to belong to the URL's account. The temporary legacy
+`/api/admin/ezcater-portal/:action` alias always means Rusty; it never follows
+the browser selector or another administrator's choice. New callers must use
+explicit account URLs. The `/accounts` discovery endpoint is the exception to
+that legacy alias, and never exposes credential names or paths.
 
 **Queue extraction** accepts an inclusive range of 1–31 **payment SENT dates**.
 This is not an order event-date filter. The API returns HTTP 202 with a durable run
 ID; the worker discovers all payments for each date, extracts them sequentially,
 validates each snapshot, and imports its financial records. The page may close
 after the queue request completes. When the worker is offline, jobs remain queued.
-Submitting the same range/trigger while a matching run is queued, running, or
-paused returns the existing run ID instead of creating another active run.
+Submitting the same range/trigger/dry-run timing within one account while a matching
+run is queued, running, or paused returns its existing run ID. Another account can
+queue the same date range independently.
 
 The **Import verified local files** button and public `import-local` action have
 been removed. The page now queues fresh portal extractions only. Internal local
@@ -137,7 +253,10 @@ locks, because staging uses a transaction pooler. A dedicated open transaction
 pins one backend connection and holds worker leadership; the heartbeat issues
 `SELECT 1` on that connection to verify ownership. Job/financial writes commit
 separately in short transactions. Each portal operation has its own transaction
-and connection lock to coordinate shared session writes between the API and worker.
+and account-specific connection lock to coordinate that account's session writes
+between the API and worker. A Dunn login can proceed between Rusty operations
+without sharing Rusty's session. Extraction jobs still run one at a time across
+all accounts; running a second worker is rejected by the global leader lock.
 Session-scoped advisory locks are not used across pooled transactions.
 
 The worker records a heartbeat every 15 seconds; the dashboard reports offline
@@ -145,10 +264,14 @@ after 90 seconds without a current heartbeat. On worker restart, abandoned
 `running` jobs return to `queued` and resume from saved checkpoints. Bounded retries
 apply to recognized transient portal errors; authentication and reconciliation
 problems require attention rather than an automatic login loop.
+The worker checks notifications for every configured account between payment
+checkpoints and discovery dates, so another account's MFA alert need not wait for
+an entire long extraction. A single portal request can still take up to its
+bounded timeout. Notification failures do not interrupt financial checkpoints.
 
 ### Weekly schedule
 
-The saved schedule is **disabled by default**, initially Monday at 10:00 in
+Each account's saved schedule is **disabled by default**, initially Monday at 10:00 in
 `America/Phoenix`. Administrators can change weekday, local time, timezone, and
 enabled state on the page. Each scheduled slot processes payments **SENT during
 the previous complete Monday–Sunday calendar week** in the selected schedule
@@ -159,9 +282,10 @@ First enable, re-enable, or an enabled schedule change sets the cursor to the mo
 recent slot. The first new run is therefore a future slot; enabling scheduling
 does not launch an unexpected historical run. Use a manual date range for earlier
 payments. Once enabled, missed slots during worker downtime are caught up from the
-saved cursor, with a unique schedule slot preventing duplicate scheduled runs.
-Disabling the schedule prevents new scheduled work; existing queued/running jobs
-remain in the queue. The separate ezCater worker evaluates this schedule; no system
+saved account cursor, with unique `(account_key,schedule_slot)` preventing duplicate
+scheduled runs. Both accounts may use the same day/time independently. Disabling
+an account's schedule prevents its new scheduled work; existing queued/running jobs
+remain in the queue. The separate ezCater worker evaluates these schedules; no system
 cron job or other application's scheduler is enabled by this feature.
 
 ### Persistent alerts and optional staging email
@@ -171,23 +295,26 @@ alerts. **Acknowledge** hides an alert from the active dashboard without resumin
 its run or deleting its history. Successful completion resolves that run's alerts.
 The local alert record exists even when email delivery is disabled or fails.
 
-Apply `0043_ezcater_notifications_dry_runs.sql` before using these controls.
+Apply all migrations through `0045_ezcater_portal_accounts.sql` before using these controls.
 Email is opt-in through **Email notifications** on `/admin/ezcater-connection`.
 Admins enable delivery, edit recipients (one per line or comma-separated, maximum
-20), and save settings in the staging database. **Send test email** queues a test
-for the worker. The existing SES SMTP transport requires `SES_SMTP_USERNAME` and
+20), and save settings for the selected account. **Send test email** queues a test
+for that account's recipients. The existing SES SMTP transport requires `SES_SMTP_USERNAME` and
 `SES_SMTP_PASSWORD` in `staging.env`; host/from overrides are optional. Restart
 the API and worker after changing environment variables. Existing global email
 delivery restrictions/allowlists still apply; this feature does not change them.
 
 The page shows missing configuration and email history. Enabling notifications
-requeues unresolved, unacknowledged local alerts. Manual connection failures and
+requeues only that account's unresolved, unacknowledged local alerts. Manual connection failures and
 verification challenges also create alerts, not just scheduled run failures.
-Repeated polling does not resend the same active incident. SMTP failures retry
+Repeated polling does not resend the same active incident; deduplication includes
+the account key. Reconnecting Rusty does not resolve Dunn connection alerts.
+SMTP failures retry
 up to three attempts, five minutes apart; missing configuration does not consume
 attempts. Sent means SMTP accepted the message, not guaranteed inbox delivery.
 Delivery is at-least-once: a process/database failure after SMTP acceptance can
-cause a duplicate. Messages contain a controlled issue summary and run ID, never
+cause a duplicate. Subjects and bodies identify the account, and the page link
+selects it with `?account=<accountKey>`. Messages contain a controlled issue summary and run ID, never
 a verification code, cookie, password, or financial attachment. Local page links
 in these staging emails require access to the laptop running the app.
 
@@ -204,11 +331,11 @@ same reconciliation checks, but `validateOnly` returns before any financial
 table connection/write. Run metadata and alerts are stored in Postgres; source
 files stay under ignored scratch. Dry runs do not upload to S3 or create source
 snapshot tracking records. The summary is recorded in the run result and
-`scratch/ezcater-portal-private/runs/<run-id>/dry-run.json`. Successful dry runs
+`scratch/ezcater-portal-private/accounts/<accountKey>/runs/<run-id>/dry-run.json`. Successful dry runs
 can send a completion email; failures and verification needs use normal alerts.
 It does not insert/update payments, payment orders, or advertising-spend rows.
 
-September 14 staging QA: 63 TypeScript tests passed and both frontend and backend
+Historical Rusty QA on September 14: 63 TypeScript tests passed and both frontend and backend
 source-only typechecks passed. A live dry run validated 20 payments, 69 orders,
 and $18,629.22. Full-row fingerprints (including update timestamps) of all three
 financial tables were unchanged. Future jobs stayed queued before their due time;
@@ -240,7 +367,7 @@ or newly generated report freshness: the URL could reference an existing report.
 The background worker invokes the internal `payments` action for each selected
 sent date, then `scrape` for each discovered payment. Each fresh extraction creates
 a local evidence snapshot before the financial import. Login and data extraction
-share the encrypted connection described above.
+use the encrypted connection belonging to the run's immutable account.
 
 `financial.py` follows the same relationships as the portal's "Orders in this
 payment" links, through authenticated GraphQL:
@@ -271,20 +398,27 @@ food totals with no returned food items are marked for review.
 ### Local files
 
 Default location, relative to repo root:
-`scratch/ezcater-portal-private/payments/<payment-id>/<snapshot-id>/`
+`scratch/ezcater-portal-private/accounts/<accountKey>/payments/<payment-id>/<snapshot-id>/`
 
 The snapshot ID is a timestamp/random suffix generated by extraction; it is
-distinct from the durable job's UUID. Legacy pilot snapshots remain under
-`admin-<user-id>/payments/`; existing imports and saved evidence are retained.
+distinct from the durable job's UUID. Legacy Rusty snapshots remain under the old
+state root's `payments/` or `admin-<user-id>/payments/`; existing imports and saved
+paths remain recoverable. Only Rusty accepts those explicit legacy layouts. Do
+not move an old schema-v1 snapshot into an account folder to relabel its provenance.
 
-| File                  | Contents                                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `payment.json`        | Payment ID, recipient/store, sent/period dates, amount and method                                                                                 |
-| `payment.xlsx`        | Original financial report bytes                                                                                                                   |
-| `workbook.json`       | Every sheet/column from the workbook, including source summary rows                                                                               |
-| `orders.ndjson`       | One row per payment/order link: payment item ID, amount paid, complete financial report row and selected order detail with nested items/modifiers |
-| `reconciliation.json` | Counts, order payouts, advertising, payment amount, difference and warnings                                                                       |
-| `manifest.json`       | Schema version, run ID, retrieval timestamps, expected/saved order counts, complete/incomplete status and reconciliation result                   |
+| File                  | Contents                                                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `payment.json`        | Payment ID, recipient/store, sent/period dates, amount and method                                                                                                |
+| `payment.xlsx`        | Original financial report bytes                                                                                                                                  |
+| `workbook.json`       | Every sheet/column from the workbook, including source summary rows                                                                                              |
+| `orders.ndjson`       | One row per payment/order link: payment item ID, amount paid, complete financial report row and selected order detail with nested items/modifiers                |
+| `reconciliation.json` | Counts, order payouts, advertising, payment amount, difference and warnings                                                                                      |
+| `manifest.json`       | Schema version, account key and portal identity, run ID, retrieval timestamps, expected/saved order counts, complete/incomplete status and reconciliation result |
+
+New captures use schema version 2 and include `accountKey` in both the manifest
+and each `orders.ndjson` record. The manifest also records `portalAccountId`.
+Account/path mismatches fail validation. Schema-v1 captures without account
+metadata remain accepted only for Rusty in its supported legacy locations.
 
 Artifacts are **not encrypted**, but are private local files (0600) under private
 directories (0700), all gitignored. They contain customer/business data; do not
@@ -299,9 +433,9 @@ incomplete manifest and any downloaded data; a hard process timeout may leave no
 manifest. An uploaded file is not proof of a valid payment. Financial consumers
 must require `status=complete` AND
 `reconciliationStatus=matched`, and must select one approved/latest successful run
-per payment, not concatenate every run. The relationship key is payment ID plus
-payment item ID. Do not globally deduplicate by order number: an order can appear
-in multiple payouts/adjustments. This v1 flags repeated order numbers within one
+per account/payment, not concatenate every run. The relationship key is account
+key plus payment ID plus payment item ID. Do not globally deduplicate by order number: an order can appear
+in multiple payouts/adjustments. The importer flags repeated order numbers within one
 payment for review instead of guessing an allocation.
 
 Order details are the portal's **current state at retrieval**, while the financial
@@ -320,12 +454,23 @@ capture has its own S3 prefix, so later captures preserve previous evidence:
 s3://<bucket>/raw/landing/ezcater/<brand>/financials/payment_id=<payment-id>/snapshot_id=<snapshot-id>/
 ```
 
-Verified Rusty Taco store mappings use the `rusty_taco` prefix. The shared portal
-account is not itself proof of brand ownership. Unknown or conflicting mappings,
-including recipients missing from the application's Rusty store registry, retain
-their evidence under `unmapped` with no application store association. They need
-review before they can be attributed to Rusty. A later mapping change cannot move
-an existing snapshot implicitly; capture a new snapshot after resolving it.
+`recipientMappings.ts` resolves a verified `(accountKey,recipientId)` pair to a
+brand/store, then the uploader confirms the corresponding application store exists.
+Verified Rusty Taco stores use the `rusty_taco` prefix. Account membership alone
+does not establish brand ownership, and a successful Dunn login does not populate
+Dunn recipient mappings. Unknown or conflicting mappings, including missing
+application stores, preserve evidence without a store association under:
+
+```text
+s3://<bucket>/raw/landing/ezcater/unmapped/financials/account_key=<accountKey>/payment_id=<payment-id>/snapshot_id=<snapshot-id>/
+```
+
+The extra account segment prevents different accounts from sharing an unmapped
+capture path. Existing Rusty archive records retain their original prefixes on
+retry. A mapping change cannot move an existing snapshot implicitly; capture a
+new snapshot after resolving it. Commissioning verified all 30 currently observed
+Dunn recipients; future recipients still require verification. This does not
+establish live S3 upload coverage.
 
 Configure the API and worker consistently in `staging.env`:
 
@@ -371,27 +516,33 @@ If upload succeeds but a later database operation fails, the files remain in S3
 and the operation can resume. This is recoverable work, not a cross-system atomic
 transaction. Older local path references remain during the transition.
 
-Staging rollout: apply `0044` after the existing three migrations, configure the
+Staging rollout: apply migrations through `0045`, configure the
 dedicated uploader, verify one payment from EC2, and then archive the existing
 validated snapshots. Verify the six object sizes/checksums and database references.
-Keep the weekly schedule disabled while reviewing the result. This rollout does
+Keep each affected account's weekly schedule disabled while reviewing the result. This rollout does
 not deploy or enable production services.
 
 The maintenance CLI archives snapshots already referenced by imported payments.
 Preview one payment from backend cwd (no S3 or snapshot-reference writes):
 
 ```sh
-npm run ezcater:archive:staging -- --payment-id 17167301
+npm run ezcater:archive:staging -- --account rusty_taco --payment-id 17167301
 ```
 
 Add `--upload` to archive that payment and attach its source reference. After the
-single-payment check, archive all imported snapshots:
+single-payment check, archive all imported snapshots for that account:
 
 ```sh
-npm run ezcater:archive:staging -- --all-imported --upload
+npm run ezcater:archive:staging -- --account rusty_taco --all-imported --upload
 ```
 
-The CLI loads `staging.env`, requires verified Rusty recipient mappings, and checks
+`--account ACCOUNT_KEY` is required even for preview and `--all-imported`; neither
+mode searches other accounts. Use another configured key only after its imported
+evidence and recipient mapping are ready. Preview is read-only but requires access
+to staging PostgreSQL and the retained local artifacts.
+
+The CLI loads `staging.env`, requires verified recipient mappings for the chosen
+account, and checks
 the retained files against the existing imported snapshot's exact hashes before
 writing. Complete imported snapshots must include all six files. Upload success
 attaches a source reference to the existing verified payment without changing its
@@ -400,8 +551,10 @@ command does not choose replacement financial evidence automatically.
 
 ### Staging financial storage
 
-`financialStorage.service.ts` imports only complete, matched schema-v1 snapshots
-without reconciliation warnings. It independently checks IDs, workbook/order
+`financialStorage.service.ts` imports only complete, matched schema-v2 account
+snapshots, or supported legacy Rusty schema-v1 snapshots, without reconciliation
+warnings. It validates real filesystem paths and manifest/order account ownership,
+then independently checks IDs, workbook/order
 mappings, counts, summary rows, advertising arithmetic, and decimal payout sums
 before opening the database transaction. Invalid files leave previously verified
 database records intact.
@@ -418,7 +571,7 @@ not copied into these financial tables.
 
 Monetary values use exact decimal strings in the importer and `NUMERIC(20,2)` in
 PostgreSQL. One transaction replaces the current verified financial snapshot for
-a payment and all of its child rows, so readers do not see mixed snapshots.
+an `(account_key,payment_id)` pair and its child rows, so readers do not see mixed snapshots.
 An older source `fetchedAt` is rejected before it can replace newer imported data.
 An exact reimport with unchanged source hashes is a no-op, preserving the existing
 rows and update timestamps. A newer valid snapshot replaces the payment instead
@@ -426,8 +579,20 @@ of multiplying its totals; previous source snapshots remain on disk and, when
 uploaded, in S3. Invalid or
 stale source files pause the run as `needs_review`; **Resume run** requests a fresh
 snapshot while retaining previously verified financial records.
-Preserve the payment ID/payment-item ID
-relationship rather than deduplicating orders globally.
+Preserve the account/payment/payment-item relationship rather than deduplicating
+orders globally. Backend maintenance callers must pass the account explicitly:
+
+```ts
+connectionAction(accountKey, actorId, action, input);
+importFinancialSnapshot(directory, { accountKey, validateOnly: true });
+prepareSourceSnapshot(directory, paymentId, accountKey);
+archiveSourceSnapshot(directory, { accountKey, paymentId, runId });
+listFinancialPayments(accountKey, limit);
+financialPaymentDetail(accountKey, paymentId);
+```
+
+These are service signatures, not commands to run as part of viewing the page.
+Archival and a non-validation import perform the opt-in writes described above.
 
 Separate orchestration tables hold settings, runs, payment checkpoints, worker
 heartbeats, and alerts. They contain job metadata, not complete order payloads.
@@ -439,11 +604,42 @@ manifest checksum, independent upload/validation status, and retry timestamps.
 The source table preserves history while the payment reference identifies the
 snapshot supporting its current financial values.
 
-All eight existing tables remain: three financial tables plus
+All nine tables remain: three financial tables plus
 `ezcater_portal_settings`, `ezcater_portal_runs`, `ezcater_portal_run_payments`,
-`ezcater_portal_worker`, and `ezcater_portal_alerts`. S3 does not replace their query,
+`ezcater_portal_worker`, `ezcater_portal_alerts`, and
+`ezcater_portal_source_snapshots`. `0045` adds account ownership to every table
+except the shared worker table. S3 does not replace their query,
 checkpoint, or notification responsibilities. No customer, food-item, or modifier
 tables are added; source detail remains in the retained files.
+
+### Adding another portal account
+
+The UI discovers accounts from the server registry; the worker iterates that
+registry. There is no two-brand enum or separate dashboard/worker implementation
+to extend. To commission a future account:
+
+1. Add a reviewed `accounts.ts` entry with a stable unique `key`, display `label`,
+   `brandKey`, `credentialPrefix`, and verified `expectedPortalAccountId` when known.
+   Keys must satisfy the database's lowercase identifier format. Do not rename an
+   existing key to represent another login; history and identity pins use that key.
+2. Add the matching `<prefix>_email` and `<prefix>_password` entries to the private
+   credential file. Restart API and worker with the same registry and state root.
+   Settings rows are created lazily for configured accounts with schedule/email
+   disabled; another schema migration is not needed just to add an account.
+3. Connect the selected account or use the stopped-process browser workflow.
+   Confirm the returned portal identity and bind the expected ID before enabling
+   recurring work. Inspect a small payment-sent-date sample and its reconciliation.
+4. Verify payment recipient IDs, order caterer/store IDs and workbook store numbers
+   against the application store registry. Add explicit entries under that account
+   in `PORTAL_RECIPIENTS`; never infer a brand from a name or login alone. Accounts
+   without verified mappings retain the `unmapped` behavior described above.
+5. Validate account separation, dry-run results and any required S3 checks. Configure
+   that account's schedule/timezone and notification recipients explicitly, then
+   enable only the reviewed operations. Existing accounts keep their own settings.
+
+Separate logins can still expose overlapping upstream stores/payments. Review
+coverage during onboarding: account-scoped IDs preserve source ownership and do
+not automatically deduplicate overlapping business activity across logins.
 
 ### Durable staging workflow QA — September 14, 2026
 
@@ -495,7 +691,7 @@ returned 200. Frontend and backend source-only TypeScript checks passed.
 
 Use backend cwd and `APP_ENV=staging`. Load `staging.env` through the existing
 loader with the intended staging PostgreSQL configuration. Set
-`EZCATER_PORTAL_ENABLED=true` for the API and worker and apply the four staging
+`EZCATER_PORTAL_ENABLED=true` for the API and worker and apply the five staging
 migrations listed above. For this pilot start `createApp()` directly on
 127.0.0.1:4001, omitting unrelated scheduler startup and cache warmers. Set
 `CORS_ORIGIN=http://localhost:3000`.
@@ -551,11 +747,13 @@ this establishes cookie lifetime, not a guarantee against earlier reauthenticati
 The checkbox for remembering the MFA device was not confirmed selected in this
 test. Preserve that distinction from the portal's 30-day remember cookie.
 
-Local helper: `scratch/ezcater_financial_scraper/browser_test.py` with
+Historical pilot helper: `scratch/ezcater_financial_scraper/browser_test.py` with
 `scratch/ezcater-browser-venv/bin/python`. Result metadata is saved in
 `scratch/ezcater_financial_scraper/browser-test-result.json`. The workbook bytes
 were validated in memory, not retained or imported. Browser-assisted connection
-is still a local helper; the web page's Connect button remains HTTP-only.
+is still local; current account commissioning uses
+`src/scripts/ezcater_browser_login.py` and separate account profiles as described
+above. The web page's Connect button remains HTTP-only.
 
 Focused local test commands from backend cwd:
 
@@ -595,3 +793,43 @@ to send source/customer files and staging/uploader credentials to that host.
 No source files were uploaded during this QA, no production database was changed,
 and no production service or weekly schedule was enabled. Local evidence and all
 credentials remain uncommitted. S3 upload success is not claimed by the mock test.
+
+## Separate-account commissioning QA — September 15, 2026
+
+Migration `0045_ezcater_portal_accounts.sql` was applied to staging. The current
+Dunn login was verified against portal account ID `945312`, separately from
+Rusty's `943610`. The initial Hastings payment `17207491` reconciled one order
+and $66.42.
+
+A live inventory contained 1,459 Dunn payment headers across 30 observed
+recipients. Commissioning examined the latest payment for each recipient and
+verified all 30 recipient identities against payment, order and workbook/store
+evidence; those 30 reviewed pairs were added to the Dunn recipient registry.
+This is coverage of the observed recipients and their sampled payments, not a
+full historical payment/order backfill or a guarantee about future recipients.
+
+Twenty-nine sampled payments reconciled, containing 47 orders and 3 advertising
+rows totaling $5,894.28. Davenport store `220`, payment `16853001`, remains
+`needs_review`: its adjustment's actual paid amount is $21.95 while the workbook
+reports $42.14. That exception is retained for review and is not treated as a
+matched financial import. The result does not waive reconciliation checks for
+later runs.
+
+The 29 matched samples were imported into staging and imported again to verify
+idempotency: payment rows, child records and update timestamps stayed unchanged.
+Rusty's 20 existing payments totaling $18,629.22 stayed unchanged. Account-specific
+dashboard queries and a cross-account payment lookup were checked against staging.
+Dunn scheduling and email delivery remain disabled; configure its own recipients
+and schedule explicitly before enabling them. No historical bulk backfill ran.
+
+The source API returned one adjustment as `1.759999999999998`. For JSON numeric
+values only, both parsers tolerate at most $0.000000001 of representation noise
+around a cent. Raw source values and checksums are preserved. Text amounts and
+meaningful fractional cents remain strict; no tolerance hides the workbook/payout
+mismatch. Davenport was recaptured with all six artifacts and both linked orders,
+marked `needs_review`, and left out of financial imports.
+
+No Dunn S3 upload is claimed by these identity, mapping and extraction checks.
+The archive workflow still requires explicit upload enablement and separate
+verification of objects/checksums. Unknown or newly appearing recipient mappings
+continue to use the `unmapped` handling above.

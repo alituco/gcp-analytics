@@ -18,10 +18,17 @@ import {
   recordConnectionStatus,
 } from "../services/ezcaterPortal/notifications.service";
 import { pool } from "../config/db";
+import {
+  getPortalAccount,
+  listPortalAccounts,
+} from "../services/ezcaterPortal/accounts";
 
 export const ezcaterPortalRoutes = Router();
 ezcaterPortalRoutes.all(
-  "/admin/ezcater-portal/:action",
+  [
+    "/admin/ezcater-portal/:accountKey/:action",
+    "/admin/ezcater-portal/:action",
+  ],
   requireAuth,
   async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -34,6 +41,27 @@ ezcaterPortalRoutes.all(
         error: "Connection feature is not enabled in this environment.",
       });
     const action = String(req.params.action);
+    // The old endpoint always means Rusty; it never follows a selected account.
+    const accountKey =
+      req.params.accountKey === undefined
+        ? "rusty_taco"
+        : String(req.params.accountKey);
+    if (action === "accounts" && req.params.accountKey === undefined) {
+      if (req.method !== "GET")
+        return res.status(405).json({ error: "Method not allowed." });
+      return res.json({
+        accounts: listPortalAccounts().map(({ key, label, brandKey }) => ({
+          key,
+          label,
+          brandKey,
+        })),
+      });
+    }
+    try {
+      getPortalAccount(accountKey);
+    } catch {
+      return res.status(404).json({ error: "Unknown ezCater account." });
+    }
     if (
       !new Set([
         "status",
@@ -71,46 +99,60 @@ ezcaterPortalRoutes.all(
     try {
       const actor = auth.user.id,
         body = req.body || {};
-      if (action === "dashboard") return res.json(await dashboard(actor));
+      if (action === "dashboard")
+        return res.json(await dashboard(accountKey, actor));
       if (action === "settings")
-        return res.json(await saveSettings(actor, body));
+        return res.json(await saveSettings(accountKey, actor, body));
       if (action === "notifications")
-        return res.json(await saveNotificationSettings(actor, body));
+        return res.json(
+          await saveNotificationSettings(accountKey, actor, body),
+        );
       if (action === "test-email")
-        return res.status(202).json(await queueTestEmail(actor));
+        return res.status(202).json(await queueTestEmail(accountKey, actor));
       if (action === "cancel-dry-run")
-        return res.json(await cancelDryRun(body.runId));
+        return res.json(await cancelDryRun(accountKey, body.runId));
       if (action === "runs")
         return res.status(202).json(
-          await enqueueRun(actor, body.startDate, body.endDate, "manual", {
-            dryRun: body.dryRun,
-            runDate: body.runDate,
-            runTime: body.runTime,
-            timezone: body.timezone,
-          }),
+          await enqueueRun(
+            accountKey,
+            actor,
+            body.startDate,
+            body.endDate,
+            "manual",
+            {
+              dryRun: body.dryRun,
+              runDate: body.runDate,
+              runTime: body.runTime,
+              timezone: body.timezone,
+            },
+          ),
         );
       if (action === "resume")
-        return res.status(202).json(await resumeRun(body.runId));
+        return res.status(202).json(await resumeRun(accountKey, body.runId));
       if (action === "acknowledge")
-        return res.json(await acknowledgeAlert(actor, body.alertId));
-      const result = await portalAction(actor, action, body);
+        return res.json(
+          await acknowledgeAlert(accountKey, actor, body.alertId),
+        );
+      const result = await portalAction(accountKey, actor, action, body);
       if (["start", "verify"].includes(action)) {
         if (result.error)
           await createNotification(
+            accountKey,
             "connection_failed",
             "An ezCater sign-in attempt failed. Open the operations page to review the connection and retry.",
             null,
             "connection:failure",
           );
-        await recordConnectionStatus();
+        await recordConnectionStatus(accountKey);
       }
       if (
-        action === "verify" &&
+        ["verify", "start"].includes(action) &&
         result.status === "connected" &&
         !result.error
       ) {
         await pool.query(
-          `UPDATE public.ezcater_portal_runs SET status='queued',error=NULL,finished_at=NULL WHERE status='needs_verification'`,
+          `UPDATE public.ezcater_portal_runs SET status='queued',error=NULL,finished_at=NULL WHERE account_key=$1 AND status='needs_verification'`,
+          [accountKey],
         );
       }
       return res.json(result);
@@ -119,6 +161,7 @@ ezcaterPortalRoutes.all(
       const message = e instanceof Error ? e.message : "";
       if (["start", "verify"].includes(action))
         await createNotification(
+          accountKey,
           "connection_failed",
           "The ezCater sign-in request could not complete. Open the operations page to review the connection.",
           null,

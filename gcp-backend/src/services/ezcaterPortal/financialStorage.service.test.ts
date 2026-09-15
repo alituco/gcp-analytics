@@ -1,15 +1,33 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import type { Pool } from "pg";
+import { getPortalAccount } from "./accounts";
 import {
-  financialPaymentDetail,
-  importFinancialSnapshot,
-  listFinancialPayments,
+  financialPaymentDetail as financialPaymentDetailImpl,
+  importFinancialSnapshot as importFinancialSnapshotImpl,
+  listFinancialPayments as listFinancialPaymentsImpl,
 } from "./financialStorage.service";
+
+const importFinancialSnapshot = (
+  directory: string,
+  options: Partial<Parameters<typeof importFinancialSnapshotImpl>[1]> = {},
+) =>
+  importFinancialSnapshotImpl(directory, {
+    accountKey: "rusty_taco",
+    ...options,
+  });
+const listFinancialPayments = (
+  limit = 100,
+  options: Parameters<typeof listFinancialPaymentsImpl>[2] = {},
+) => listFinancialPaymentsImpl("rusty_taco", limit, options);
+const financialPaymentDetail = (
+  paymentId: string,
+  options: Parameters<typeof financialPaymentDetailImpl>[2] = {},
+) => financialPaymentDetailImpl("rusty_taco", paymentId, options);
 
 type SavedState = {
   payments: Map<string, unknown[]>;
@@ -34,6 +52,7 @@ class FakeDatabase {
   sourceArchives = new Map<
     string,
     {
+      accountKey: string;
       paymentId: string;
       uploaded: boolean;
       manifestSha256: string;
@@ -72,6 +91,7 @@ class FakeDatabase {
       const hashes = JSON.parse(String(params[3])) as Record<string, string>;
       const matches =
         archive?.uploaded &&
+        archive.accountKey === params[4] &&
         archive.paymentId === params[1] &&
         archive.manifestSha256 === params[2] &&
         Object.entries(hashes).every(
@@ -86,25 +106,28 @@ class FakeDatabase {
         "UPDATE public.ezcater_portal_payments SET source_snapshot_id=",
       )
     ) {
-      const existing = this.state.payments.get(String(params[0]));
+      assert.match(sql, /account_key=\$3/);
+      const existing = this.state.payments.get(`${params[2]}:${params[0]}`);
       assert.ok(existing);
       assert.equal(sql.includes("updated_at"), false);
       existing[17] = params[1];
       return { rows: [], rowCount: 1 };
     } else if (sql.startsWith("INSERT INTO public.ezcater_portal_payments")) {
-      const existing = this.state.payments.get(String(params[0]));
+      assert.match(sql, /ON CONFLICT \(account_key,payment_id\)/);
+      const existing = this.state.payments.get(`${params[18]}:${params[0]}`);
       if (
         existing &&
         (Date.parse(String(existing[15])) > Date.parse(String(params[15])) ||
           (existing[12] === params[12] && existing[13] === params[13]))
       )
         return { rows: [], rowCount: 0 };
-      this.state.payments.set(String(params[0]), params);
+      this.state.payments.set(`${params[18]}:${params[0]}`, params);
       this.paymentWrites++;
       return { rows: [{ payment_id: params[0] }], rowCount: 1 };
     } else if (sql.startsWith("SELECT manifest_sha256=$2")) {
       assert.match(sql, /FOR UPDATE$/);
-      const existing = this.state.payments.get(String(params[0]));
+      assert.match(sql, /account_key=\$5/);
+      const existing = this.state.payments.get(`${params[4]}:${params[0]}`);
       return {
         rows: existing
           ? [
@@ -120,7 +143,8 @@ class FakeDatabase {
         rowCount: existing ? 1 : 0,
       };
     } else if (sql.startsWith("SELECT manifest_sha256=")) {
-      const existing = this.state.payments.get(String(params[0]));
+      assert.match(sql, /account_key=\$5/);
+      const existing = this.state.payments.get(`${params[4]}:${params[0]}`);
       return {
         rows: existing
           ? [
@@ -136,20 +160,56 @@ class FakeDatabase {
         rowCount: existing ? 1 : 0,
       };
     } else if (sql.startsWith("DELETE FROM")) {
+      assert.match(sql, /account_key=\$2/);
       const rows = sql.includes("payment_orders")
         ? this.state.orders
         : this.state.ads;
       for (const [key, values] of rows)
-        if (values[0] === params[0]) rows.delete(key);
+        if (values[0] === params[0] && values.at(-1) === params[1])
+          rows.delete(key);
     } else if (
       sql.startsWith("INSERT INTO public.ezcater_portal_payment_orders")
     ) {
       if (this.failOrderInsert) throw new Error("simulated insert failure");
-      this.state.orders.set(`${params[0]}:${params[1]}`, params);
+      this.state.orders.set(`${params[15]}:${params[0]}:${params[1]}`, params);
     } else if (
       sql.startsWith("INSERT INTO public.ezcater_portal_payment_ad_spend")
     ) {
-      this.state.ads.set(`${params[0]}:${params[1]}`, params);
+      this.state.ads.set(`${params[11]}:${params[0]}:${params[1]}`, params);
+    } else if (sql.startsWith("SELECT payment_id AS")) {
+      assert.match(sql, /account_key=\$2/);
+      const rows = sql.includes("FROM public.ezcater_portal_payment_orders")
+        ? [...this.state.orders.values()]
+            .filter((row) => row[0] === params[0] && row.at(-1) === params[1])
+            .map((row) => ({
+              accountKey: row.at(-1),
+              paymentId: row[0],
+              paymentItemId: row[1],
+            }))
+        : sql.includes("FROM public.ezcater_portal_payment_ad_spend")
+          ? [...this.state.ads.values()]
+              .filter((row) => row[0] === params[0] && row.at(-1) === params[1])
+              .map((row) => ({
+                accountKey: row.at(-1),
+                paymentId: row[0],
+                rowIndex: row[1],
+              }))
+          : [...this.state.payments.values()]
+              .filter(
+                (row) =>
+                  row[18] === params[1] &&
+                  (sql.includes("LIMIT") || row[0] === params[0]),
+              )
+              .map((row) => ({
+                accountKey: row[18],
+                paymentId: row[0],
+                amount: row[1],
+                fetchedAt: row[15],
+                finishedAt: row[16],
+                importedAt: row[15],
+                updatedAt: row[15],
+              }));
+      return { rows, rowCount: rows.length };
     }
     return { rows: [], rowCount: 0 };
   };
@@ -254,14 +314,33 @@ function fixture() {
   };
 }
 
+const fixtureRoots = new WeakMap<TestContext, string>();
 async function saveFixture(
   t: TestContext,
   value: ReturnType<typeof fixture>,
+  accountKey?: string,
 ): Promise<string> {
-  const directory = await mkdtemp(
-    path.join(tmpdir(), "ezcater-financial-storage-"),
+  let root = fixtureRoots.get(t);
+  if (!root) {
+    root = await mkdtemp(path.join(tmpdir(), "ezcater-financial-storage-"));
+    fixtureRoots.set(t, root);
+    const previous = process.env.EZCATER_PORTAL_STATE_DIR;
+    process.env.EZCATER_PORTAL_STATE_DIR = root;
+    const temporaryRoot = root;
+    t.after(async () => {
+      if (previous === undefined) delete process.env.EZCATER_PORTAL_STATE_DIR;
+      else process.env.EZCATER_PORTAL_STATE_DIR = previous;
+      await rm(temporaryRoot, { recursive: true, force: true });
+    });
+  }
+  const parent = path.join(
+    root,
+    ...(accountKey ? ["accounts", accountKey] : []),
+    "payments",
+    "101",
   );
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(parent, { recursive: true });
+  const directory = await mkdtemp(path.join(parent, "snapshot-"));
   await writeFixture(directory, value);
   return directory;
 }
@@ -298,6 +377,7 @@ async function archiveFixture(
       .update(await readFile(path.join(directory, filename)))
       .digest("hex");
   db.sourceArchives.set(id, {
+    accountKey: "rusty_taco",
     paymentId: "101",
     uploaded: true,
     manifestSha256: files["manifest.json"],
@@ -332,6 +412,7 @@ test("imports exact decimal amounts and financial-only cells with evidence hashe
   assert.deepEqual(
     await importFinancialSnapshot(directory, { pool: db.pool }),
     {
+      accountKey: "rusty_taco",
       paymentId: "101",
       orderCount: 2,
       adSpendCount: 1,
@@ -341,7 +422,7 @@ test("imports exact decimal amounts and financial-only cells with evidence hashe
   assert.equal(db.state.payments.size, 1);
   assert.equal(db.state.orders.size, 2);
   assert.equal(db.state.ads.size, 1);
-  const saved = db.state.payments.get("101")!;
+  const saved = db.state.payments.get("rusty_taco:101")!;
   assert.equal(saved[1], "0.29");
   assert.equal(saved[9], "0.30");
   assert.equal(saved[10], "-0.01");
@@ -353,13 +434,158 @@ test("imports exact decimal amounts and financial-only cells with evidence hashe
   );
   assert.equal(Object.keys(JSON.parse(String(saved[13]))).length, 5);
   assert.equal(JSON.stringify(db.queries).includes("private-"), false);
-  const first = db.state.orders.get("101:201")!;
-  assert.equal(first[5], "007");
+  const first = db.state.orders.get("rusty_taco:101:201")!;
+  assert.equal(first[5], "7");
   assert.equal(first[6], "0.10");
   assert.equal(first[13], 1);
   assert.equal(first[14], 1);
   assert.equal(db.releases, 1);
   assert.equal(db.queries.at(-1)?.sql, "COMMIT");
+});
+
+test("imports numeric floating noise as exact cents while preserving raw evidence", async (t) => {
+  const value = fixture();
+  const noisyAmount = 1.759999999999998;
+  Object.assign(value.orders[0], { amountPaid: noisyAmount });
+  Object.assign(value.orders[0].financials, {
+    "Food Total": noisyAmount,
+    "Caterer Total Due": noisyAmount,
+  });
+  Object.assign(value.workbook["Order Data"][2], {
+    "Food Total": "1.96",
+    "Caterer Total Due": "1.96",
+  });
+  value.payment.amount = 1.95;
+  value.reconciliation.orderPayoutTotal = "1.96";
+  value.reconciliation.paymentAmount = "1.95";
+  const directory = await saveFixture(t, value);
+  const filenames = [
+    "manifest.json",
+    "payment.json",
+    "workbook.json",
+    "orders.ndjson",
+    "reconciliation.json",
+  ];
+  const original = await Promise.all(
+    filenames.map((filename) => readFile(path.join(directory, filename))),
+  );
+  const db = new FakeDatabase();
+  const result = await importFinancialSnapshot(directory, { pool: db.pool });
+  assert.equal(result.paymentAmount, "1.95");
+  const saved = db.state.orders.get("rusty_taco:101:201")!;
+  assert.equal(saved[6], "1.76");
+  assert.equal(saved[7], "1.76");
+  assert.equal(saved[11], "1.76");
+  const rawRow = JSON.parse(String(saved[12]));
+  assert.equal(rawRow["Food Total"], noisyAmount);
+  assert.equal(rawRow["Caterer Total Due"], noisyAmount);
+  const hashes = JSON.parse(
+    String(db.state.payments.get("rusty_taco:101")![13]),
+  );
+  for (const [index, filename] of filenames.entries()) {
+    assert.deepEqual(
+      await readFile(path.join(directory, filename)),
+      original[index],
+    );
+    assert.equal(
+      hashes[filename],
+      createHash("sha256").update(original[index]).digest("hex"),
+    );
+  }
+});
+
+for (const [amount, expected] of [
+  [0.100000001, "0.10"],
+  [0.099999999, "0.10"],
+  [-1.759999999999998, "-1.76"],
+  [-0.100000001, "-0.10"],
+  [1e-9, "0.00"],
+  [-1e-9, "0.00"],
+  [Number.MIN_VALUE, "0.00"],
+  [90071992547409.9, "90071992547409.90"],
+] as const)
+  test(`accepts numeric ${amount} within cent tolerance and safe range`, async (t) => {
+    const value = fixture();
+    Object.assign(value.orders[0].financials, { Commission: amount });
+    const directory = await saveFixture(t, value);
+    const db = new FakeDatabase();
+    await importFinancialSnapshot(directory, { pool: db.pool });
+    assert.equal(db.state.orders.get("rusty_taco:101:201")![8], expected);
+  });
+
+for (const amount of [
+  1.755,
+  1.7600000011,
+  0.10000000100000002,
+  1e-8,
+  "1.759999999999998",
+  "0.000000001",
+  "1e-9",
+  90071992547410,
+] as const)
+  test(`rejects monetary ${JSON.stringify(amount)} (${typeof amount}) before database access`, async (t) => {
+    const value = fixture();
+    Object.assign(value.orders[0], { amountPaid: amount });
+    const directory = await saveFixture(t, value);
+    const db = new FakeDatabase();
+    await assert.rejects(
+      importFinancialSnapshot(directory, { pool: db.pool }),
+      /exact cents|not an exact amount/,
+    );
+    assert.equal(db.connections, 0);
+    assert.equal(db.queries.length, 0);
+  });
+
+test("rejects adjustment summary mismatch despite numeric noise and matched status", async (t) => {
+  const value = fixture();
+  Object.assign(value.orders[0], { amountPaid: 0.100000000000001 });
+  Object.assign(value.orders[0].financials, { Adjustments: "0.10" });
+  Object.assign(value.workbook["Order Data"][2], { Adjustments: "0.11" });
+  assert.equal(value.manifest.reconciliationStatus, "matched");
+  assert.equal(value.reconciliation.status, "matched");
+  const directory = await saveFixture(t, value);
+  const db = new FakeDatabase();
+  await assert.rejects(
+    importFinancialSnapshot(directory, { pool: db.pool }),
+    /workbook summary does not match Adjustments/,
+  );
+  assert.equal(db.connections, 0);
+  assert.equal(db.queries.length, 0);
+});
+
+test("rejects adjusted payout mismatch after accepting floating noise despite matched status", async (t) => {
+  const value = fixture();
+  Object.assign(value.orders[0], { amountPaid: 1.759999999999998 });
+  value.orders[1].amountPaid = "20.19";
+  Object.assign(value.orders[0].financials, {
+    "Food Total": "21.95",
+    "Caterer Total Due": "21.95",
+  });
+  Object.assign(value.orders[1].financials, {
+    "Food Total": "20.19",
+    "Caterer Total Due": "20.19",
+  });
+  Object.assign(value.workbook["Order Data"][2], {
+    "Food Total": "42.14",
+    "Caterer Total Due": "42.14",
+  });
+  value.workbook["Ad Spend Data"] = [];
+  value.payment.amount = 21.95;
+  Object.assign(value.reconciliation, {
+    orderPayoutTotal: "21.95",
+    advertisingTotal: "0.00",
+    paymentAmount: "21.95",
+  });
+  assert.equal(value.manifest.reconciliationStatus, "matched");
+  assert.equal(value.reconciliation.status, "matched");
+  const directory = await saveFixture(t, value);
+  const db = new FakeDatabase();
+  await assert.rejects(
+    importFinancialSnapshot(directory, { pool: db.pool }),
+    /order payout does not match workbook/,
+  );
+  assert.equal(db.connections, 0);
+  assert.equal(db.queries.length, 0);
 });
 
 test("a financial import links only a matching completed source archive", async (t) => {
@@ -370,7 +596,10 @@ test("a financial import links only a matching completed source archive", async 
     pool: db.pool,
     sourceSnapshotId: SOURCE_SNAPSHOT_ID,
   });
-  assert.equal(db.state.payments.get("101")![17], SOURCE_SNAPSHOT_ID);
+  assert.equal(
+    db.state.payments.get("rusty_taco:101")![17],
+    SOURCE_SNAPSHOT_ID,
+  );
   assert.ok(
     db.queries.findIndex(({ sql }) =>
       sql.startsWith("SELECT id FROM public.ezcater_portal_source_snapshots"),
@@ -394,7 +623,7 @@ test("attaching an archive to an exact import preserves financial rows and updat
     sourceSnapshotId: SOURCE_SNAPSHOT_ID,
   });
   const expected = structuredClone(previous);
-  expected.payments.get("101")![17] = SOURCE_SNAPSHOT_ID;
+  expected.payments.get("rusty_taco:101")![17] = SOURCE_SNAPSHOT_ID;
   assert.deepEqual(db.state, expected);
   assert.equal(db.paymentWrites, 1);
   assert.equal(
@@ -467,7 +696,7 @@ test("archive-only maintenance attaches identical evidence without upserting fin
     attachArchiveOnly: true,
   });
   const expected = structuredClone(previous);
-  expected.payments.get("101")![17] = SOURCE_SNAPSHOT_ID;
+  expected.payments.get("rusty_taco:101")![17] = SOURCE_SNAPSHOT_ID;
   assert.deepEqual(db.state, expected);
   assert.equal(
     db.queries
@@ -596,7 +825,7 @@ test("re-import is idempotent and a replacement removes stale order and ad rows"
   await importFinancialSnapshot(directory, { pool: db.pool });
   assert.equal(db.state.payments.size, 1);
   assert.equal(db.state.orders.size, 1);
-  assert.equal(db.state.orders.has("101:202"), false);
+  assert.equal(db.state.orders.has("rusty_taco:101:202"), false);
   assert.equal(db.state.ads.size, 0);
 });
 
@@ -661,7 +890,7 @@ test("resuming an older snapshot cannot replace a newer payment or its children"
     )!.sql,
     /existing\.fetched_at <= EXCLUDED\.fetched_at/,
   );
-  assert.equal(db.state.payments.get("101")![17], newerArchiveId);
+  assert.equal(db.state.payments.get("rusty_taco:101")![17], newerArchiveId);
 });
 
 const corruptions: [
@@ -875,6 +1104,7 @@ test("accepts advertising-only payments with an empty orders artifact", async (t
   assert.deepEqual(
     await importFinancialSnapshot(directory, { pool: db.pool }),
     {
+      accountKey: "rusty_taco",
       paymentId: "101",
       orderCount: 0,
       adSpendCount: 1,
@@ -890,7 +1120,7 @@ test("supports early complete v1 snapshots without optional completion metadata"
   const directory = await saveFixture(t, value);
   const db = new FakeDatabase();
   await importFinancialSnapshot(directory, { pool: db.pool });
-  assert.equal(db.state.payments.get("101")![16], null);
+  assert.equal(db.state.payments.get("rusty_taco:101")![16], null);
 });
 
 test("default database access is disabled outside staging", async (t) => {
@@ -915,13 +1145,13 @@ test("read APIs parameterize inputs, bound limits, and consistently return a mis
     /identifier/,
   );
   assert.deepEqual(await listFinancialPayments(25, { pool: db.pool }), []);
-  assert.deepEqual(db.queries.at(-1)?.params, [25]);
+  assert.deepEqual(db.queries.at(-1)?.params, [25, "rusty_taco"]);
   assert.equal(await financialPaymentDetail("101", { pool: db.pool }), null);
   assert.equal(
     db.queries.at(-3)?.sql,
     "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
   );
-  assert.deepEqual(db.queries.at(-2)?.params, ["101"]);
+  assert.deepEqual(db.queries.at(-2)?.params, ["101", "rusty_taco"]);
   assert.equal(db.queries.at(-1)?.sql, "COMMIT");
   assert.equal(db.releases, 1);
 });
@@ -944,4 +1174,323 @@ test("migration keeps exact numeric amounts, financial row keys and local eviden
     /CHECK \(amount = order_payout_total \+ advertising_total\)/,
   );
   assert.doesNotMatch(migration, /brand_key|customer.*JSONB|order_payload/i);
+});
+
+function accountFixture(accountKey: string) {
+  const value = fixture();
+  Object.assign(value.manifest, {
+    accountKey,
+    schemaVersion: 2,
+    portalAccountId: getPortalAccount(accountKey).expectedPortalAccountId,
+  });
+  for (const row of value.orders)
+    Object.assign(row, { accountKey, schemaVersion: 2 });
+  return value;
+}
+
+test("identical portal IDs coexist across accounts; reads, replacement and rollback preserve the other account", async (t) => {
+  const db = new FakeDatabase();
+  const rusty = accountFixture("rusty_taco");
+  const dunn = accountFixture("dunn_brothers");
+  const rustyDirectory = await saveFixture(t, rusty, "rusty_taco");
+  const dunnDirectory = await saveFixture(t, dunn, "dunn_brothers");
+  await importFinancialSnapshotImpl(rustyDirectory, {
+    accountKey: "rusty_taco",
+    pool: db.pool,
+  });
+  await importFinancialSnapshotImpl(dunnDirectory, {
+    accountKey: "dunn_brothers",
+    pool: db.pool,
+  });
+  assert.equal(db.state.payments.size, 2);
+  assert.equal(db.state.orders.size, 4);
+  assert.equal(db.state.ads.size, 2);
+  const rustyState = structuredClone(
+    [...db.state.payments, ...db.state.orders, ...db.state.ads].filter(
+      ([key]) => key.startsWith("rusty_taco:"),
+    ),
+  );
+  dunn.manifest.fetchedAt = "2026-09-15T17:50:54+00:00";
+  dunn.manifest.finishedAt = "2026-09-15T17:50:57+00:00";
+  await writeFixture(dunnDirectory, dunn);
+  db.failOrderInsert = true;
+  await assert.rejects(
+    importFinancialSnapshotImpl(dunnDirectory, {
+      accountKey: "dunn_brothers",
+      pool: db.pool,
+    }),
+    /simulated/,
+  );
+  db.failOrderInsert = false;
+  await importFinancialSnapshotImpl(dunnDirectory, {
+    accountKey: "dunn_brothers",
+    pool: db.pool,
+  });
+  assert.deepEqual(
+    [...db.state.payments, ...db.state.orders, ...db.state.ads].filter(
+      ([key]) => key.startsWith("rusty_taco:"),
+    ),
+    rustyState,
+  );
+  for (const accountKey of ["rusty_taco", "dunn_brothers"]) {
+    const listed = await listFinancialPaymentsImpl(accountKey, 100, {
+      pool: db.pool,
+    });
+    assert.deepEqual(
+      listed.map((row) => row.accountKey),
+      [accountKey],
+    );
+    const detail = await financialPaymentDetailImpl(accountKey, "101", {
+      pool: db.pool,
+    });
+    assert.equal(detail?.payment.accountKey, accountKey);
+    assert.equal(detail?.orders.length, 2);
+    assert.ok(detail?.orders.every((row) => row.accountKey === accountKey));
+    assert.ok(detail?.adSpend.every((row) => row.accountKey === accountKey));
+  }
+});
+
+test("otherwise identical financial archive from another account cannot attach", async (t) => {
+  const directory = await saveFixture(t, fixture());
+  const db = new FakeDatabase();
+  await importFinancialSnapshot(directory, { pool: db.pool });
+  await archiveFixture(db, directory);
+  db.sourceArchives.get(SOURCE_SNAPSHOT_ID)!.accountKey = "dunn_brothers";
+  const before = structuredClone(db.state);
+  await assert.rejects(
+    importFinancialSnapshot(directory, {
+      pool: db.pool,
+      sourceSnapshotId: SOURCE_SNAPSHOT_ID,
+      attachArchiveOnly: true,
+    }),
+    /source archive does not match/,
+  );
+  assert.deepEqual(db.state, before);
+});
+
+test("account path and manifest/order provenance are checked before database access", async (t) => {
+  const value = accountFixture("dunn_brothers");
+  const directory = await saveFixture(t, value, "dunn_brothers");
+  const db = new FakeDatabase();
+  await assert.rejects(
+    importFinancialSnapshotImpl(directory, {
+      accountKey: "rusty_taco",
+      pool: db.pool,
+    }),
+    /outside the selected account/,
+  );
+  Reflect.set(value.manifest, "accountKey", "rusty_taco");
+  await writeFixture(directory, value);
+  await assert.rejects(
+    importFinancialSnapshotImpl(directory, {
+      accountKey: "dunn_brothers",
+      pool: db.pool,
+    }),
+    /account provenance/,
+  );
+  Reflect.set(value.manifest, "accountKey", "dunn_brothers");
+  Reflect.set(value.orders[0], "accountKey", "rusty_taco");
+  await writeFixture(directory, value);
+  await assert.rejects(
+    importFinancialSnapshotImpl(directory, {
+      accountKey: "dunn_brothers",
+      pool: db.pool,
+    }),
+    /order schema/,
+  );
+  Reflect.deleteProperty(value.manifest, "accountKey");
+  await writeFixture(directory, value);
+  await assert.rejects(
+    importFinancialSnapshotImpl(directory, {
+      accountKey: "dunn_brothers",
+      pool: db.pool,
+    }),
+    /account provenance/,
+  );
+  assert.equal(db.connections, 0);
+});
+
+test("schema v1 may be imported only from an explicit legacy Rusty payments directory", async (t) => {
+  const value = fixture();
+  const legacy = await saveFixture(t, value);
+  await importFinancialSnapshot(legacy, { validateOnly: true });
+  await assert.rejects(
+    importFinancialSnapshotImpl(legacy, {
+      accountKey: "dunn_brothers",
+      validateOnly: true,
+    }),
+    /outside the selected account/,
+  );
+  const scoped = await saveFixture(t, value, "rusty_taco");
+  await assert.rejects(
+    importFinancialSnapshot(scoped, { validateOnly: true }),
+    /legacy Rusty path/,
+  );
+});
+
+test("schema v2 advertising-only evidence cannot omit provenance even on a legacy Rusty path", async (t) => {
+  const value = fixture();
+  value.manifest.schemaVersion = 2;
+  value.orders = [];
+  const directory = await saveFixture(t, value);
+  await assert.rejects(
+    importFinancialSnapshot(directory, { validateOnly: true }),
+    /account provenance/,
+  );
+});
+
+test("schema v2 financial imports reject absent, malformed or wrong-login portal account identity before database access", async (t) => {
+  const value = accountFixture("dunn_brothers");
+  const directory = await saveFixture(t, value, "dunn_brothers");
+  const db = new FakeDatabase();
+  for (const portalAccountId of [
+    undefined,
+    null,
+    "",
+    945312,
+    "not-an-id",
+    "943610",
+  ]) {
+    Reflect.set(value.manifest, "portalAccountId", portalAccountId);
+    await writeFixture(directory, value);
+    await assert.rejects(
+      importFinancialSnapshotImpl(directory, {
+        accountKey: "dunn_brothers",
+        pool: db.pool,
+      }),
+      /portal account provenance/,
+    );
+  }
+  assert.equal(db.connections, 0);
+  Reflect.set(
+    value.manifest,
+    "portalAccountId",
+    getPortalAccount("dunn_brothers").expectedPortalAccountId,
+  );
+  await writeFixture(directory, value);
+  await importFinancialSnapshotImpl(directory, {
+    accountKey: "dunn_brothers",
+    pool: db.pool,
+  });
+  assert.equal(db.state.payments.size, 1);
+});
+
+test("account artifacts must be stored in the payments/payment/snapshot layout", async (t) => {
+  const value = accountFixture("dunn_brothers");
+  await saveFixture(t, value, "dunn_brothers");
+  const misplaced = path.join(
+    fixtureRoots.get(t)!,
+    "accounts",
+    "dunn_brothers",
+    "auth",
+    "101",
+    "snapshot",
+  );
+  await mkdir(misplaced, { recursive: true });
+  await writeFixture(misplaced, value);
+  await assert.rejects(
+    importFinancialSnapshotImpl(misplaced, {
+      accountKey: "dunn_brothers",
+      validateOnly: true,
+    }),
+    /outside the selected account/,
+  );
+  const wrongPayment = path.join(
+    fixtureRoots.get(t)!,
+    "accounts",
+    "dunn_brothers",
+    "payments",
+    "102",
+    "snapshot",
+  );
+  await mkdir(wrongPayment, { recursive: true });
+  await writeFixture(wrongPayment, value);
+  await assert.rejects(
+    importFinancialSnapshotImpl(wrongPayment, {
+      accountKey: "dunn_brothers",
+      validateOnly: true,
+    }),
+    /directory payment id/,
+  );
+});
+
+test("zero-padded workbook and order store numbers have the same financial identity", async (t) => {
+  const value = fixture();
+  value.orders.forEach((order) => {
+    order.order.caterer.storeNumber = "7";
+  });
+  Reflect.set(value.orders[1].order.caterer, "storeNumber", 7);
+  Reflect.set(value.workbook["Ad Spend Data"][0], "Store Number", 7);
+  const db = new FakeDatabase();
+  const directory = await saveFixture(t, value);
+  await importFinancialSnapshot(directory, { pool: db.pool });
+  assert.equal(db.state.orders.get("rusty_taco:101:201")![5], "7");
+  assert.equal(db.state.ads.get("rusty_taco:101:1")![2], "7");
+});
+
+test("account migration preserves prior data and enforces composite account ownership", async () => {
+  const sql = await readFile(
+    path.join(__dirname, "../../migrations/0045_ezcater_portal_accounts.sql"),
+    "utf8",
+  );
+  assert.match(sql, /^BEGIN;/);
+  assert.match(sql, /COMMIT;\s*$/);
+  assert.match(sql, /settings ADD PRIMARY KEY \(account_key\)/);
+  assert.match(sql, /VALUES \('dunn_brothers',false,false,'\{\}'\)/);
+  for (const table of [
+    "settings",
+    "runs",
+    "alerts",
+    "payments",
+    "payment_orders",
+    "payment_ad_spend",
+    "run_payments",
+    "source_snapshots",
+  ]) {
+    assert.match(
+      sql,
+      new RegExp(
+        `ezcater_portal_${table} ADD COLUMN account_key text NOT NULL DEFAULT 'rusty_taco'`,
+      ),
+    );
+    assert.match(
+      sql,
+      new RegExp(
+        `ezcater_portal_${table} ALTER COLUMN account_key DROP DEFAULT`,
+      ),
+    );
+  }
+  assert.match(sql, /PRIMARY KEY\(account_key,payment_id\)/);
+  assert.match(sql, /UNIQUE\(account_key,payment_id,snapshot_id\)/);
+  assert.match(sql, /UNIQUE\(account_key,schedule_slot\)/);
+  assert.match(sql, /UNIQUE\(account_key,dedupe_key\)/);
+  assert.match(
+    sql,
+    /DROP CONSTRAINT ezcater_portal_source_snapshots_brand_key_check/,
+  );
+  assert.match(sql, /CHECK \(brand_key ~ '\^\[a-z\]\[a-z0-9_\]\{0,63\}\$'\)/);
+  assert.equal(
+    (sql.match(/FOREIGN KEY\(account_key,run_id\)/g) || []).length,
+    2,
+  );
+  assert.equal(
+    (
+      sql.match(/FOREIGN KEY\(account_key,payment_id,source_snapshot_id\)/g) ||
+      []
+    ).length,
+    2,
+  );
+  assert.doesNotMatch(
+    sql,
+    /ALTER TABLE public\.ezcater_portal_worker|DELETE FROM|TRUNCATE|UPDATE .*s3_|account_key IN\s*\(/,
+  );
+  assert.doesNotMatch(
+    sql,
+    /ALTER TABLE public\.ezcater_portal_source_snapshots[^;]*REFERENCES public\.ezcater_portal_payments/,
+  );
+  assert.ok(
+    sql.indexOf(
+      "DROP CONSTRAINT ezcater_portal_payment_orders_payment_id_fkey",
+    ) < sql.indexOf("DROP CONSTRAINT ezcater_portal_payments_pkey"),
+  );
 });

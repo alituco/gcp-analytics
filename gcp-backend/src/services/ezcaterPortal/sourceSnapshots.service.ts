@@ -1,12 +1,19 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import path from "node:path";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import type { Pool } from "pg";
-import { storage } from "./connection.service";
-import { RUSTY_PORTAL_RECIPIENTS } from "./recipientMappings";
-import { importFinancialSnapshot } from "./financialStorage.service";
+import { getPortalAccount } from "./accounts";
+import {
+  normalizeStoreNumber,
+  verifiedPortalRecipient,
+} from "./recipientMappings";
+import {
+  assertSnapshotAccount,
+  importFinancialSnapshot,
+  snapshotAccountPath,
+} from "./financialStorage.service";
 
 export const SOURCE_FILES = [
   "payment.json",
@@ -27,6 +34,9 @@ type FileRecord = {
   versionId?: string;
 };
 type Prepared = {
+  accountKey: string;
+  legacy: boolean;
+  brandKey: string | null;
   paymentId: string;
   snapshotId: string;
   directory: string;
@@ -37,6 +47,7 @@ type Prepared = {
   buffers: Map<string, Buffer>;
 };
 type Options = {
+  accountKey: string;
   paymentId: string;
   runId?: string;
   pool?: Pool;
@@ -86,15 +97,13 @@ const sha256 = (buffer: Buffer) =>
 export async function prepareSourceSnapshot(
   directory: string,
   paymentId: string,
+  accountKey: string,
 ): Promise<Prepared> {
+  getPortalAccount(accountKey);
   if (!/^\d{1,20}$/.test(paymentId))
     throw new Error("Invalid source payment ID.");
-  const root = await realpath(storage());
-  const resolved = await realpath(directory);
-  if (!resolved.startsWith(root + path.sep))
-    throw new Error(
-      "Source snapshot is outside the private artifact directory.",
-    );
+  const location = await snapshotAccountPath(directory, accountKey);
+  const resolved = location.directory;
   const snapshotId = path.basename(resolved);
   if (
     !/^\d{8}T\d{6}Z-[a-f0-9]{8}$/.test(snapshotId) ||
@@ -138,6 +147,7 @@ export async function prepareSourceSnapshot(
   const manifestBuffer = buffers.get("manifest.json")!;
   const manifest = parse(manifestBuffer),
     payment = parse(buffers.get("payment.json"));
+  assertSnapshotAccount(manifest, accountKey, location.legacy);
   if (
     manifest.paymentId !== paymentId ||
     manifest.runId !== snapshotId ||
@@ -148,27 +158,34 @@ export async function prepareSourceSnapshot(
   if (complete && SOURCE_FILES.some((name) => !buffers.has(name)))
     throw new Error("Complete source snapshot is missing an expected file.");
   const recipientId = String(payment.recipientId || "");
-  let storeKey: string | null = RUSTY_PORTAL_RECIPIENTS[recipientId] || null;
-  // A conflicting source identity must never be silently assigned to Rusty.
+  const mapping = verifiedPortalRecipient(accountKey, recipientId);
+  let storeKey: string | null = mapping?.storeKey || null;
+  let mismatchedProvenance = false;
+  // A conflicting source identity must never be silently assigned to a brand.
   for (const line of (buffers.get("orders.ndjson")?.toString("utf8") || "")
     .split("\n")
     .filter(Boolean)) {
     try {
       const row = object(JSON.parse(line)),
         caterer = object(object(row.order).caterer);
+      if (row.accountKey !== undefined && row.accountKey !== accountKey)
+        mismatchedProvenance = true;
       const financialStore = object(row.financials)["Store Number"];
       if (
         row.paymentId !== paymentId ||
+        (row.accountKey !== undefined && row.accountKey !== accountKey) ||
         String(caterer.id) !== recipientId ||
-        String(caterer.storeNumber) !== storeKey ||
+        normalizeStoreNumber(caterer.storeNumber) !== storeKey ||
         (financialStore != null &&
-          String(financialStore).replace(/^0+(?=\d)/, "") !== storeKey)
+          normalizeStoreNumber(financialStore) !== storeKey)
       )
         storeKey = null;
     } catch {
       storeKey = null;
     }
   }
+  if (mismatchedProvenance)
+    throw new Error("Source snapshot order account provenance mismatch.");
   // Ad-only payments may have no order rows. Check every workbook store cell too.
   try {
     const workbook = parse(buffers.get("workbook.json"));
@@ -180,7 +197,7 @@ export async function prepareSourceSnapshot(
         if (
           text &&
           text.toUpperCase() !== "TOTAL" &&
-          text.replace(/^0+(?=\d)/, "") !== storeKey
+          normalizeStoreNumber(text) !== storeKey
         )
           storeKey = null;
       }
@@ -189,6 +206,9 @@ export async function prepareSourceSnapshot(
     storeKey = null;
   }
   return {
+    accountKey,
+    legacy: location.legacy,
+    brandKey: storeKey ? mapping!.brandKey : null,
     paymentId,
     snapshotId,
     directory: resolved,
@@ -221,13 +241,20 @@ export async function archiveSourceSnapshot(
       "Source uploads require staging and an explicit upload opt-in.",
     );
   const config = sourceArchiveConfig();
-  const prepared = await prepareSourceSnapshot(directory, options.paymentId);
+  const prepared = await prepareSourceSnapshot(
+    directory,
+    options.paymentId,
+    options.accountKey,
+  );
   if (prepared.validationStatus === "matched") {
     try {
       await (
         options.validate ||
         ((folder: string) =>
-          importFinancialSnapshot(folder, { validateOnly: true }))
+          importFinancialSnapshot(folder, {
+            accountKey: options.accountKey,
+            validateOnly: true,
+          }))
       )(prepared.directory);
     } catch {
       // Preserve raw evidence even if independent financial validation rejects it.
@@ -238,13 +265,15 @@ export async function archiveSourceSnapshot(
   const store = prepared.storeKey
     ? (
         await db.query(
-          "SELECT id FROM public.stores WHERE brand_key='rusty_taco' AND store_key=$1",
-          [prepared.storeKey],
+          "SELECT id FROM public.stores WHERE brand_key=$2 AND store_key=$1",
+          [prepared.storeKey, prepared.brandKey],
         )
       ).rows[0]
     : null;
-  const brand = store ? "rusty_taco" : "unmapped";
-  const prefix = `raw/landing/ezcater/${brand}/financials/payment_id=${prepared.paymentId}/snapshot_id=${prepared.snapshotId}/`;
+  const brand = store ? prepared.brandKey! : "unmapped";
+  const accountSegment =
+    brand === "unmapped" ? `account_key=${prepared.accountKey}/` : "";
+  let prefix = `raw/landing/ezcater/${brand}/financials/${accountSegment}payment_id=${prepared.paymentId}/snapshot_id=${prepared.snapshotId}/`;
   const files: FileRecord[] = [...prepared.buffers].map(
     ([filename, buffer]) => ({
       filename,
@@ -255,8 +284,8 @@ export async function archiveSourceSnapshot(
   );
   await db.query(
     `INSERT INTO public.ezcater_portal_source_snapshots
-    (id,payment_id,snapshot_id,brand_key,store_id,s3_bucket,s3_prefix,source_path,manifest_sha256,files,validation_status)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11) ON CONFLICT(payment_id,snapshot_id) DO NOTHING`,
+    (id,payment_id,snapshot_id,brand_key,store_id,s3_bucket,s3_prefix,source_path,manifest_sha256,files,validation_status,account_key)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12) ON CONFLICT(account_key,payment_id,snapshot_id) DO NOTHING`,
     [
       randomUUID(),
       prepared.paymentId,
@@ -269,17 +298,32 @@ export async function archiveSourceSnapshot(
       prepared.manifestSha256,
       JSON.stringify(files),
       prepared.validationStatus,
+      prepared.accountKey,
     ],
   );
   const existing = (
     await db.query(
-      "SELECT * FROM public.ezcater_portal_source_snapshots WHERE payment_id=$1 AND snapshot_id=$2",
-      [prepared.paymentId, prepared.snapshotId],
+      "SELECT * FROM public.ezcater_portal_source_snapshots WHERE payment_id=$1 AND snapshot_id=$2 AND account_key=$3",
+      [prepared.paymentId, prepared.snapshotId, prepared.accountKey],
     )
   ).rows[0];
+  // Previously registered Rusty unmapped captures retain their original object
+  // keys and receipts. Every newly registered unmapped capture is account scoped.
+  const legacyPrefix = `raw/landing/ezcater/unmapped/financials/payment_id=${prepared.paymentId}/snapshot_id=${prepared.snapshotId}/`;
+  if (
+    prepared.accountKey === "rusty_taco" &&
+    brand === "unmapped" &&
+    existing.account_key === "rusty_taco" &&
+    existing.brand_key === "unmapped" &&
+    existing.s3_prefix === legacyPrefix
+  ) {
+    prefix = legacyPrefix;
+    for (const file of files) file.key = prefix + file.filename;
+  }
   const storedFiles = existing.files as FileRecord[];
   // Includes destination routing: remapping must never move existing evidence implicitly.
   if (
+    existing.account_key !== prepared.accountKey ||
     existing.manifest_sha256 !== prepared.manifestSha256 ||
     existing.s3_bucket !== config.bucket ||
     existing.s3_prefix !== prefix ||
@@ -308,8 +352,8 @@ export async function archiveSourceSnapshot(
   const claim = await db.query(
     `UPDATE public.ezcater_portal_source_snapshots SET upload_status='uploading',attempts=attempts+1,last_error=NULL,
       lease_token=$2,lease_expires_at=now()+interval '10 minutes',updated_at=now()
-      WHERE id=$1 AND upload_status<>'uploaded' AND (upload_status<>'uploading' OR lease_expires_at<now()) RETURNING id`,
-    [existing.id, lease],
+      WHERE id=$1 AND account_key=$3 AND upload_status<>'uploaded' AND (upload_status<>'uploading' OR lease_expires_at<now()) RETURNING id`,
+    [existing.id, lease, prepared.accountKey],
   );
   if (!claim.rowCount)
     throw new Error(
@@ -358,16 +402,16 @@ export async function archiveSourceSnapshot(
       file.versionId = result.VersionId;
       const checkpoint = await db.query(
         `UPDATE public.ezcater_portal_source_snapshots SET files=$3::jsonb,updated_at=now(),lease_expires_at=now()+interval '10 minutes'
-         WHERE id=$1 AND lease_token=$2 AND upload_status='uploading'`,
-        [existing.id, lease, JSON.stringify(storedFiles)],
+         WHERE id=$1 AND account_key=$4 AND lease_token=$2 AND upload_status='uploading'`,
+        [existing.id, lease, JSON.stringify(storedFiles), prepared.accountKey],
       );
       if (!checkpoint.rowCount)
         throw new Error("Source upload ownership was lost.");
     }
     const completed = await db.query(
       `UPDATE public.ezcater_portal_source_snapshots SET upload_status='uploaded',uploaded_at=now(),updated_at=now(),
-        last_error=NULL,lease_token=NULL,lease_expires_at=NULL WHERE id=$1 AND lease_token=$2 RETURNING id`,
-      [existing.id, lease],
+        last_error=NULL,lease_token=NULL,lease_expires_at=NULL WHERE id=$1 AND account_key=$3 AND lease_token=$2 RETURNING id`,
+      [existing.id, lease, prepared.accountKey],
     );
     if (!completed.rowCount)
       throw new Error("Source upload ownership was lost.");
@@ -380,8 +424,8 @@ export async function archiveSourceSnapshot(
     const message = safeUploadError(error);
     await db.query(
       `UPDATE public.ezcater_portal_source_snapshots SET upload_status='failed',last_error=$3,updated_at=now(),
-        lease_token=NULL,lease_expires_at=NULL WHERE id=$1 AND lease_token=$2`,
-      [existing.id, lease, message],
+        lease_token=NULL,lease_expires_at=NULL WHERE id=$1 AND account_key=$4 AND lease_token=$2`,
+      [existing.id, lease, message, prepared.accountKey],
     );
     throw new Error(message);
   } finally {

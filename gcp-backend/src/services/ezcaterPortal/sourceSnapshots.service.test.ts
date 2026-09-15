@@ -15,10 +15,12 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import type { Pool } from "pg";
+import { getPortalAccount } from "./accounts";
+import { PORTAL_RECIPIENTS, type VerifiedRecipient } from "./recipientMappings";
 import {
   archiveSourceSnapshot as archiveSourceSnapshotImpl,
   isSourceArchiveEnabled,
-  prepareSourceSnapshot,
+  prepareSourceSnapshot as prepareSourceSnapshotImpl,
   safeUploadError,
   sourceArchiveConfig,
   SOURCE_FILES,
@@ -35,12 +37,55 @@ const hex = (buffer: Buffer) =>
 // exercise validator failure and the default financial validator explicitly.
 function archiveSourceSnapshot(
   directory: string,
-  options: Parameters<typeof archiveSourceSnapshotImpl>[1],
+  options: Omit<
+    Parameters<typeof archiveSourceSnapshotImpl>[1],
+    "accountKey"
+  > & { accountKey?: string },
 ) {
   return archiveSourceSnapshotImpl(directory, {
+    accountKey: "rusty_taco",
     validate: async () => undefined,
     ...options,
   });
+}
+
+const prepareSourceSnapshot = (
+  directory: string,
+  paymentId: string,
+  accountKey = "rusty_taco",
+) => prepareSourceSnapshotImpl(directory, paymentId, accountKey);
+
+async function scopedSnapshot(
+  f: Awaited<ReturnType<typeof fixture>>,
+  accountKey: string,
+) {
+  const directory = path.join(
+    f.root,
+    "accounts",
+    accountKey,
+    "payments",
+    PAYMENT_ID,
+    SNAPSHOT_ID,
+  );
+  await mkdir(directory, { recursive: true });
+  for (const [filename, original] of f.buffers) {
+    let bytes = original;
+    if (filename === "manifest.json")
+      bytes = Buffer.from(
+        JSON.stringify({
+          ...f.manifest,
+          schemaVersion: 2,
+          accountKey,
+          portalAccountId: getPortalAccount(accountKey).expectedPortalAccountId,
+        }),
+      );
+    if (filename === "orders.ndjson")
+      bytes = Buffer.from(
+        JSON.stringify({ ...f.order, schemaVersion: 2, accountKey }) + "\n",
+      );
+    await writeFile(path.join(directory, filename), bytes);
+  }
+  return directory;
 }
 
 type FileReceipt = {
@@ -53,6 +98,7 @@ type FileReceipt = {
   versionId?: string;
 };
 type SnapshotRow = {
+  account_key: string;
   id: string;
   payment_id: string;
   snapshot_id: string;
@@ -73,6 +119,9 @@ type SnapshotRow = {
 /** Durable receipts and lease ownership without a database or AWS connection. */
 class FakeDatabase {
   snapshot: SnapshotRow | null = null;
+  snapshots = new Map<string, SnapshotRow>();
+  expectedBrandKey = "rusty_taco";
+  expectedStoreKey = STORE_KEY;
   storeAvailable = true;
   denyLease = false;
   loseLeaseOnCheckpoint = false;
@@ -87,8 +136,9 @@ class FakeDatabase {
     const normalized = sql.replace(/\s+/g, " ").trim();
     this.queries.push({ sql: normalized, params: structuredClone(params) });
     if (normalized.startsWith("SELECT id FROM public.stores")) {
-      assert.match(normalized, /brand_key='rusty_taco'/);
-      assert.equal(params[0], STORE_KEY);
+      assert.match(normalized, /brand_key=\$2/);
+      assert.equal(params[1], this.expectedBrandKey);
+      assert.equal(params[0], this.expectedStoreKey);
       return {
         rows: this.storeAvailable ? [{ id: 42 }] : [],
         rowCount: this.storeAvailable ? 1 : 0,
@@ -99,8 +149,11 @@ class FakeDatabase {
         "INSERT INTO public.ezcater_portal_source_snapshots",
       )
     ) {
+      const identity = `${params[11]}:${params[1]}:${params[2]}`;
+      this.snapshot = this.snapshots.get(identity) ?? null;
       if (!this.snapshot) {
         this.snapshot = {
+          account_key: String(params[11]),
           id: String(params[0]),
           payment_id: String(params[1]),
           snapshot_id: String(params[2]),
@@ -117,6 +170,7 @@ class FakeDatabase {
           last_error: null,
           lease_token: null,
         };
+        this.snapshots.set(identity, this.snapshot);
       }
       return { rows: [], rowCount: 1 };
     }
@@ -131,10 +185,14 @@ class FakeDatabase {
     ) {
       assert.equal(params[0], this.snapshot.payment_id);
       assert.equal(params[1], this.snapshot.snapshot_id);
+      assert.equal(params[2], this.snapshot.account_key);
+      assert.match(normalized, /account_key=\$3/);
       // A database read returns detached JSON: failed receipts cannot persist by reference.
       return { rows: [structuredClone(this.snapshot)], rowCount: 1 };
     }
     assert.equal(params[0], this.snapshot.id);
+    assert.equal(params.at(-1), this.snapshot.account_key);
+    assert.match(normalized, /account_key=\$[34]/);
     if (normalized.includes("SET upload_status='uploading'")) {
       assert.match(normalized, /lease_expires_at<now\(\)/);
       if (
@@ -222,6 +280,7 @@ async function fixture(t: TestContext) {
     financials: { "Store Number": `00${STORE_KEY}` },
   };
   const manifest = {
+    schemaVersion: 1,
     paymentId: PAYMENT_ID,
     runId: SNAPSHOT_ID,
     status: "complete",
@@ -409,7 +468,7 @@ test("rejects files outside the private root, directory traversal, and escaping 
   ]) {
     await assert.rejects(
       () => prepareSourceSnapshot(directory, PAYMENT_ID),
-      /outside the private artifact directory/,
+      /outside the selected account's private artifact directory/,
     );
   }
   assert.equal(f.db.queries.length, 0);
@@ -590,6 +649,7 @@ test("the default financial validator does not trust a matched manifest by itsel
   // The minimal archive fixture claims a match but omits the required financial
   // schema and reconciliation detail; the real validate-only importer rejects it.
   const result = await archiveSourceSnapshotImpl(f.directory, {
+    accountKey: "rusty_taco",
     paymentId: PAYMENT_ID,
     pool: f.db.pool,
     put: f.put,
@@ -858,4 +918,193 @@ test("public upload errors never include provider exception details", () => {
   ]) {
     assert.doesNotMatch(safeUploadError(error), /private|Bearer|https:/);
   }
+});
+
+test("source identities and receipts coexist across accounts with identical portal and snapshot IDs", async (t) => {
+  const f = await fixture(t);
+  const rustyDirectory = await scopedSnapshot(f, "rusty_taco");
+  const dunnDirectory = await scopedSnapshot(f, "dunn_brothers");
+  const rusty = await archiveSourceSnapshot(rustyDirectory, {
+    accountKey: "rusty_taco",
+    paymentId: PAYMENT_ID,
+    pool: f.db.pool,
+    put: f.put,
+  });
+  const rustyRecord = structuredClone(f.db.snapshot);
+  const dunn = await archiveSourceSnapshot(dunnDirectory, {
+    accountKey: "dunn_brothers",
+    paymentId: PAYMENT_ID,
+    pool: f.db.pool,
+    put: f.put,
+  });
+  assert.notEqual(rusty.id, dunn.id);
+  assert.equal(f.db.snapshots.size, 2);
+  assert.equal(
+    f.db.snapshot!.brand_key,
+    "unmapped",
+    "a Rusty recipient must never be reused in the Dunn login",
+  );
+  assert.match(
+    f.db.snapshot!.s3_prefix,
+    /unmapped\/financials\/account_key=dunn_brothers\//,
+  );
+  const puts = f.puts.length;
+  await archiveSourceSnapshot(rustyDirectory, {
+    accountKey: "rusty_taco",
+    paymentId: PAYMENT_ID,
+    pool: f.db.pool,
+    put: f.put,
+  });
+  assert.equal(f.puts.length, puts);
+  assert.deepEqual(f.db.snapshot, rustyRecord);
+});
+
+test("a verified Dunn recipient routes to the Dunn prefix using normalized order and workbook stores", async (t) => {
+  const f = await fixture(t);
+  // Synthetic evidence only: production Dunn registry deliberately remains empty.
+  const registry = PORTAL_RECIPIENTS.dunn_brothers as Record<
+    string,
+    VerifiedRecipient
+  >;
+  registry[RECIPIENT_ID] = { brandKey: "dunn_brothers", storeKey: "6" };
+  t.after(() => {
+    delete registry[RECIPIENT_ID];
+  });
+  f.db.expectedBrandKey = "dunn_brothers";
+  f.db.expectedStoreKey = "6";
+  const directory = await scopedSnapshot(f, "dunn_brothers");
+  await writeFile(
+    path.join(directory, "orders.ndjson"),
+    JSON.stringify({
+      ...f.order,
+      accountKey: "dunn_brothers",
+      order: { caterer: { id: RECIPIENT_ID, storeNumber: "006" } },
+      financials: { "Store Number": "6" },
+    }) + "\n",
+  );
+  await writeFile(
+    path.join(directory, "workbook.json"),
+    JSON.stringify({ "Order Data": [{ "Store Number": "006" }] }),
+  );
+  const prepared = await prepareSourceSnapshot(
+    directory,
+    PAYMENT_ID,
+    "dunn_brothers",
+  );
+  assert.equal(prepared.storeKey, "6");
+  assert.equal(prepared.brandKey, "dunn_brothers");
+  await archiveSourceSnapshot(directory, {
+    accountKey: "dunn_brothers",
+    paymentId: PAYMENT_ID,
+    pool: f.db.pool,
+    put: f.put,
+  });
+  assert.equal(f.db.snapshot!.brand_key, "dunn_brothers");
+  assert.equal(
+    f.db.snapshot!.s3_prefix,
+    `raw/landing/ezcater/dunn_brothers/financials/payment_id=${PAYMENT_ID}/snapshot_id=${SNAPSHOT_ID}/`,
+  );
+});
+
+test("source preparation rejects cross-account paths and mismatched manifest or order provenance", async (t) => {
+  const f = await fixture(t);
+  const dunn = await scopedSnapshot(f, "dunn_brothers");
+  await assert.rejects(
+    prepareSourceSnapshot(f.directory, PAYMENT_ID, "dunn_brothers"),
+    /outside the selected account/,
+  );
+  await assert.rejects(
+    prepareSourceSnapshot(dunn, PAYMENT_ID, "rusty_taco"),
+    /outside the selected account/,
+  );
+  await writeFile(
+    path.join(dunn, "manifest.json"),
+    JSON.stringify({
+      ...f.manifest,
+      schemaVersion: 2,
+      accountKey: "rusty_taco",
+    }),
+  );
+  await assert.rejects(
+    prepareSourceSnapshot(dunn, PAYMENT_ID, "dunn_brothers"),
+    /account provenance/,
+  );
+  await writeFile(
+    path.join(dunn, "manifest.json"),
+    JSON.stringify({
+      ...f.manifest,
+      schemaVersion: 2,
+      accountKey: "dunn_brothers",
+      portalAccountId:
+        getPortalAccount("dunn_brothers").expectedPortalAccountId,
+    }),
+  );
+  await writeFile(
+    path.join(dunn, "orders.ndjson"),
+    JSON.stringify({ ...f.order, accountKey: "rusty_taco" }) + "\n",
+  );
+  await assert.rejects(
+    prepareSourceSnapshot(dunn, PAYMENT_ID, "dunn_brothers"),
+    /account provenance/,
+  );
+  await writeFile(
+    path.join(f.directory, "manifest.json"),
+    JSON.stringify({ ...f.manifest, schemaVersion: 2 }),
+  );
+  await writeFile(path.join(f.directory, "orders.ndjson"), "");
+  await assert.rejects(
+    prepareSourceSnapshot(f.directory, PAYMENT_ID),
+    /account provenance/,
+  );
+  assert.equal(f.db.queries.length, 0);
+  assert.equal(f.puts.length, 0);
+});
+
+test("legacy Rusty unmapped archive keys and upload receipts survive account migration", async (t) => {
+  const f = await fixture(t);
+  f.db.storeAvailable = false;
+  await f.archive();
+  const legacyPrefix = `raw/landing/ezcater/unmapped/financials/payment_id=${PAYMENT_ID}/snapshot_id=${SNAPSHOT_ID}/`;
+  f.db.snapshot!.s3_prefix = legacyPrefix;
+  for (const file of f.db.snapshot!.files)
+    file.key = legacyPrefix + file.filename;
+  const before = structuredClone(f.db.snapshot);
+  const puts = f.puts.length;
+  await f.archive();
+  assert.deepEqual(f.db.snapshot, before);
+  assert.equal(f.puts.length, puts);
+});
+
+test("schema v2 archive rejects absent, malformed or wrong-login portal identities before registering or uploading", async (t) => {
+  const f = await fixture(t);
+  const directory = await scopedSnapshot(f, "dunn_brothers");
+  for (const portalAccountId of [
+    undefined,
+    null,
+    "",
+    945312,
+    "not-an-id",
+    "943610",
+  ]) {
+    await writeFile(
+      path.join(directory, "manifest.json"),
+      JSON.stringify({
+        ...f.manifest,
+        schemaVersion: 2,
+        accountKey: "dunn_brothers",
+        portalAccountId,
+      }),
+    );
+    await assert.rejects(
+      archiveSourceSnapshot(directory, {
+        accountKey: "dunn_brothers",
+        paymentId: PAYMENT_ID,
+        pool: f.db.pool,
+        put: f.put,
+      }),
+      /portal account provenance/,
+    );
+  }
+  assert.equal(f.db.queries.length, 0);
+  assert.equal(f.puts.length, 0);
 });

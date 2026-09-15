@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { Module } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -22,6 +22,7 @@ type Payment = {
 };
 type Run = {
   id: string;
+  account_key: string;
   status: string;
   trigger: string;
   start: string;
@@ -38,6 +39,7 @@ type Run = {
 class FakeDatabase {
   run: Run = {
     id: RUN_ID,
+    account_key: "rusty_taco",
     status: "running",
     trigger: "manual",
     start: "2026-09-08",
@@ -49,6 +51,37 @@ class FakeDatabase {
     error: null,
   };
   payments: Payment[] = [];
+  queuedRuns: {
+    id: string;
+    accountKey: string;
+    start: string;
+    end: string;
+    trigger: string;
+    dryRun: boolean;
+    notBefore: unknown;
+    slot?: string;
+  }[] = [];
+  schedules = new Map<
+    string,
+    {
+      enabled: boolean;
+      weekday: number;
+      timeLocal: string;
+      timezone: string;
+      cursor: string;
+    }
+  >(
+    ["rusty_taco", "dunn_brothers"].map((key) => [
+      key,
+      {
+        enabled: false,
+        weekday: 1,
+        timeLocal: "10:00",
+        timezone: "America/Phoenix",
+        cursor: "2026-09-07",
+      },
+    ]),
+  );
   statements: { sql: string; params: unknown[] }[] = [];
   alerts: unknown[][] = [];
   sourceValidation = new Map<string, string>();
@@ -130,10 +163,42 @@ class FakeDatabase {
     }
     if (sql.startsWith("SELECT pg_try_advisory_xact_lock"))
       return result([{ acquired: this.lockAvailable }]);
+    if (sql.startsWith("SELECT pg_advisory_xact_lock")) return result();
     if (sql === PORTAL_TIMEOUT_SQL) return result();
     if (sql === "SELECT 1") return result([{ value: 1 }]);
     if (sql.startsWith("SELECT enabled,weekday,time_local"))
-      return result([{ enabled: false }]);
+      return result([{ ...this.schedules.get(String(params[0])) }]);
+    if (
+      sql.startsWith(
+        "UPDATE public.ezcater_portal_settings SET schedule_cursor=",
+      )
+    ) {
+      this.schedules.get(String(params[1]))!.cursor = String(params[0]);
+      return result([], 1);
+    }
+    if (sql.startsWith("INSERT INTO public.ezcater_portal_runs")) {
+      const scheduled = sql.includes("schedule_slot");
+      const run = {
+        id: String(params[0]),
+        accountKey: String(scheduled ? params[4] : params[8]),
+        start: String(scheduled ? params[1] : params[2]),
+        end: String(scheduled ? params[2] : params[3]),
+        trigger: scheduled ? "scheduled" : String(params[1]),
+        dryRun: scheduled ? false : Boolean(params[5]),
+        notBefore: scheduled ? null : params[6],
+        ...(scheduled ? { slot: String(params[3]) } : {}),
+      };
+      if (scheduled)
+        assert.match(sql, /ON CONFLICT\(account_key,schedule_slot\)/);
+      if (
+        !scheduled ||
+        !this.queuedRuns.some(
+          (r) => r.accountKey === run.accountKey && r.slot === run.slot,
+        )
+      )
+        this.queuedRuns.push(run);
+      return result([], 1);
+    }
     if (
       sql.startsWith("INSERT INTO public.ezcater_portal_worker") ||
       sql.startsWith("UPDATE public.ezcater_portal_worker")
@@ -144,14 +209,41 @@ class FakeDatabase {
     if (sql.startsWith("SELECT *,start_date::text"))
       return result([{ ...this.run }]);
     if (sql.startsWith("SELECT id FROM public.ezcater_portal_runs")) {
+      if (sql.includes("ORDER BY created_at")) {
+        assert.match(sql, /account_key=\$6/);
+        const existing = this.queuedRuns.find(
+          (r) =>
+            r.accountKey === params[5] &&
+            r.start === params[0] &&
+            r.end === params[1] &&
+            r.trigger === params[2] &&
+            r.dryRun === params[3] &&
+            r.notBefore === params[4],
+        );
+        return result(existing ? [{ id: existing.id }] : []);
+      }
       assert.match(sql, /FOR UPDATE$/);
       return result(
-        ["failed", "needs_review", "needs_verification"].includes(
-          this.run.status,
-        )
+        this.run.account_key === params[1] &&
+          ["failed", "needs_review", "needs_verification"].includes(
+            this.run.status,
+          )
           ? [{ id: RUN_ID }]
           : [],
       );
+    }
+    if (
+      sql.startsWith("UPDATE public.ezcater_portal_runs SET status='cancelled'")
+    ) {
+      if (
+        this.run.account_key !== params[1] ||
+        this.run.id !== params[0] ||
+        !this.run.dry_run ||
+        this.run.status !== "queued"
+      )
+        return result();
+      this.run.status = "cancelled";
+      return result([{ id: this.run.id }]);
     }
     if (
       sql.startsWith("UPDATE public.ezcater_portal_runs SET payment_count=")
@@ -312,11 +404,26 @@ async function harness(t: TestContext) {
   const directory = await mkdtemp(path.join(tmpdir(), "ezcater-runner-test-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const db = new FakeDatabase();
-  const portalCalls: { action: string; input: Record<string, unknown> }[] = [];
+  const portalCalls: {
+    accountKey: string;
+    action: string;
+    input: Record<string, unknown>;
+  }[] = [];
   const imports: string[] = [];
-  const importOptions: { validateOnly?: boolean; sourceSnapshotId?: string }[] =
-    [];
-  const archives: { folder: string; paymentId: string; runId?: string }[] = [];
+  const importOptions: {
+    accountKey: string;
+    validateOnly?: boolean;
+    sourceSnapshotId?: string;
+  }[] = [];
+  const archives: {
+    accountKey: string;
+    folder: string;
+    paymentId: string;
+    runId?: string;
+  }[] = [];
+  const notificationChecks: string[] = [];
+  const notificationChecksAtImport: number[] = [];
+  const settingsSeeds: string[] = [];
   const events: string[] = [];
   const state = {
     connection: "disconnected",
@@ -332,7 +439,14 @@ async function harness(t: TestContext) {
       status?: string;
     } | null,
   };
-  const freshDirectory = path.join(directory, "payments", "102", SNAPSHOT_RUN);
+  const freshDirectory = path.join(
+    directory,
+    "accounts",
+    "rusty_taco",
+    "payments",
+    "102",
+    SNAPSHOT_RUN,
+  );
   await mkdir(freshDirectory, { recursive: true });
   await writeFile(
     path.join(freshDirectory, "manifest.json"),
@@ -344,36 +458,63 @@ async function harness(t: TestContext) {
   const replacements: [string, Record<string, unknown>][] = [
     ["../../config/db", { pool: db.pool }],
     [
+      "./accounts",
+      {
+        getPortalAccount: (key: string) => {
+          if (!["rusty_taco", "dunn_brothers"].includes(key))
+            throw new Error("Choose a configured ezCater account.");
+          return {
+            key,
+            label: key === "rusty_taco" ? "Rusty Taco" : "Dunn Brothers",
+            brandKey: key,
+            expectedPortalAccountId: key === "rusty_taco" ? "943610" : "945312",
+          };
+        },
+        listPortalAccounts: () => [
+          { key: "rusty_taco" },
+          { key: "dunn_brothers" },
+        ],
+        accountStorage: (key: string) => path.join(directory, "accounts", key),
+        legacyStorageRoot: () => directory,
+      },
+    ],
+    [
       "./notifications.service",
       {
         createNotification: async (
+          accountKey: string,
           kind: string,
           message: string,
           runId: string | null,
           key: string,
         ) => {
-          db.alerts.push([null, runId, kind, message, key]);
+          db.alerts.push([null, runId, kind, message, key, accountKey]);
         },
         notificationSettings: async () => ({
           enabled: false,
           recipients: [],
           transportReady: false,
         }),
+        ensureAccountSettings: async (accountKey: string) => {
+          settingsSeeds.push(accountKey);
+        },
         recordConnectionStatus: async () => {},
-        deliverNotifications: async () => {},
+        deliverNotifications: async (accountKey: string) => {
+          notificationChecks.push(accountKey);
+        },
       },
     ],
     [
       "./connection.service",
       {
         enabled: () => true,
-        storage: () => directory,
         connectionAction: async (
+          accountKey: string,
           _actor: number,
           action: string,
           input: Record<string, unknown> = {},
         ) => {
-          portalCalls.push({ action, input });
+          portalCalls.push({ accountKey, action, input });
           if (state.portalFailure) throw state.portalFailure;
           if (action === "status") return { status: state.connection };
           if (action === "scrape") {
@@ -394,13 +535,19 @@ async function harness(t: TestContext) {
       {
         importFinancialSnapshot: async (
           folder: string,
-          options: { validateOnly?: boolean; sourceSnapshotId?: string },
+          options: {
+            accountKey: string;
+            validateOnly?: boolean;
+            sourceSnapshotId?: string;
+          },
         ): Promise<FinancialImportResult> => {
           imports.push(folder);
+          notificationChecksAtImport.push(notificationChecks.length);
           importOptions.push(options);
           events.push("import");
           if (state.importFailure) throw state.importFailure;
           return {
+            accountKey: options.accountKey,
             paymentId: "102",
             orderCount: state.importOrderCount,
             adSpendCount: 0,
@@ -416,7 +563,7 @@ async function harness(t: TestContext) {
         isSourceArchiveEnabled: () => state.archiveEnabled,
         archiveSourceSnapshot: async (
           folder: string,
-          options: { paymentId: string; runId?: string },
+          options: { accountKey: string; paymentId: string; runId?: string },
         ) => {
           archives.push({ folder, ...options });
           events.push("archive");
@@ -461,7 +608,18 @@ async function harness(t: TestContext) {
       replacement = new Module(id);
     replacement.filename = id;
     replacement.loaded = true;
-    replacement.exports = value;
+    if (name === "./financialStorage.service") {
+      // Exercise the real account/path validation with our isolated account roots.
+      // Financial imports stay mocked, so no database module or credentials load.
+      delete require.cache[id];
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const validators: typeof import("./financialStorage.service") = require("./financialStorage.service");
+      replacement.exports = {
+        ...value,
+        snapshotAccountPath: validators.snapshotAccountPath,
+        assertSnapshotAccount: validators.assertSnapshotAccount,
+      };
+    } else replacement.exports = value;
     require.cache[id] = replacement;
   }
   // Load synchronously only after replacing dependency caches; dynamic imports
@@ -470,12 +628,19 @@ async function harness(t: TestContext) {
   const runner: typeof import("./runner.service") = require("./runner.service");
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const jobs: typeof import("./jobs.service") = require("./jobs.service");
-  async function checkpoint(paymentId = "102", manifestPaymentId = paymentId) {
+  async function checkpoint(
+    paymentId = "102",
+    manifestPaymentId = paymentId,
+    accountKey?: string,
+  ) {
     const folder = path.join(directory, "saved", paymentId);
     await mkdir(folder, { recursive: true });
     await writeFile(
       path.join(folder, "manifest.json"),
-      JSON.stringify({ paymentId: manifestPaymentId }),
+      JSON.stringify({
+        paymentId: manifestPaymentId,
+        ...(accountKey ? { accountKey } : {}),
+      }),
     );
     return folder;
   }
@@ -487,6 +652,10 @@ async function harness(t: TestContext) {
     importOptions,
     archives,
     events,
+    notificationChecks,
+    notificationChecksAtImport,
+    settingsSeeds,
+    directory,
     runner,
     jobs,
     checkpoint,
@@ -550,7 +719,9 @@ test(
     assert.equal(h.db.alerts.length, 1);
     assert.equal(h.portalCalls.length, 0);
 
-    assert.deepEqual(await h.jobs.resumeRun(RUN_ID), { runId: RUN_ID });
+    assert.deepEqual(await h.jobs.resumeRun("rusty_taco", RUN_ID), {
+      runId: RUN_ID,
+    });
     assert.equal(h.db.run.status, "queued");
     assert.equal(h.db.payments[1].status, "pending");
     assert.equal(h.db.payments[1].snapshot_path, null);
@@ -632,7 +803,7 @@ test(
     assert.equal(h.db.run.status, "failed");
     assert.equal(h.db.payments[0].status, "downloaded");
     assert.equal(h.db.run.completed_payments, 0);
-    await h.jobs.resumeRun(RUN_ID);
+    await h.jobs.resumeRun("rusty_taco", RUN_ID);
     assert.equal(h.db.payments[0].snapshot_path, folder);
     assert.equal(h.db.payments[0].status, "downloaded");
     h.db.run.status = "running";
@@ -655,10 +826,16 @@ test(
     await h.runner.processRun(RUN_ID);
     assert.equal(h.db.run.status, "succeeded");
     assert.deepEqual(h.events, ["archive", "import"]);
-    assert.deepEqual(h.archives, [{ folder, paymentId: "102", runId: RUN_ID }]);
+    assert.deepEqual(h.archives, [
+      { accountKey: "rusty_taco", folder, paymentId: "102", runId: RUN_ID },
+    ]);
     assert.equal(h.db.payments[0].source_snapshot_id, SOURCE_SNAPSHOT_ID);
     assert.deepEqual(h.importOptions, [
-      { validateOnly: false, sourceSnapshotId: SOURCE_SNAPSHOT_ID },
+      {
+        accountKey: "rusty_taco",
+        validateOnly: false,
+        sourceSnapshotId: SOURCE_SNAPSHOT_ID,
+      },
     ]);
     assert.equal(h.db.sourceValidation.get(SOURCE_SNAPSHOT_ID), "matched");
     assert.deepEqual(h.portalCalls, []);
@@ -685,7 +862,7 @@ test(
     assert.equal(h.db.payments[0].snapshot_path, folder);
     assert.equal(h.db.payments[0].source_snapshot_id, null);
     assert.deepEqual(h.imports, []);
-    await h.jobs.resumeRun(RUN_ID);
+    await h.jobs.resumeRun("rusty_taco", RUN_ID);
     h.db.run.status = "running";
     h.state.archiveFailure = null;
     await h.runner.processRun(RUN_ID);
@@ -749,7 +926,7 @@ test(
     await h.runner.processRun(RUN_ID);
     assert.equal(h.db.run.status, "failed");
     assert.equal(h.db.payments[0].source_snapshot_id, SOURCE_SNAPSHOT_ID);
-    await h.jobs.resumeRun(RUN_ID);
+    await h.jobs.resumeRun("rusty_taco", RUN_ID);
     h.db.run.status = "running";
     h.state.importFailure = null;
     await h.runner.processRun(RUN_ID);
@@ -791,7 +968,7 @@ for (const errorKind of ["extraction_failed", "auth_required", "transient"])
         h.portalCalls.map((call) => call.action),
         ["status", "scrape"],
       );
-      await h.jobs.resumeRun(RUN_ID);
+      await h.jobs.resumeRun("rusty_taco", RUN_ID);
       assert.equal(h.db.payments[0].status, "pending");
       assert.equal(h.db.payments[0].snapshot_path, null);
     },
@@ -822,7 +999,7 @@ test(
     assert.equal(h.db.run.status, "failed");
     assert.equal(h.db.payments[0].status, "downloaded");
     assert.match(h.db.payments[0].error!, /Extraction failed/);
-    await h.jobs.resumeRun(RUN_ID);
+    await h.jobs.resumeRun("rusty_taco", RUN_ID);
     h.db.run.status = "running";
     h.state.archiveFailure = null;
     h.state.connection = "disconnected";
@@ -876,7 +1053,11 @@ test(
     assert.equal(h.db.payments[0].source_snapshot_id, null);
     assert.deepEqual(h.archives, []);
     assert.deepEqual(h.importOptions, [
-      { validateOnly: true, sourceSnapshotId: undefined },
+      {
+        accountKey: "rusty_taco",
+        validateOnly: true,
+        sourceSnapshotId: undefined,
+      },
     ]);
   },
 );
@@ -918,7 +1099,7 @@ test(
     const before = structuredClone({ run: h.db.run, payments: h.db.payments });
     h.db.failSql = /UPDATE public\.ezcater_portal_runs SET status='queued'/;
     await assert.rejects(
-      h.jobs.resumeRun(RUN_ID),
+      h.jobs.resumeRun("rusty_taco", RUN_ID),
       /simulated database failure/,
     );
     assert.deepEqual({ run: h.db.run, payments: h.db.payments }, before);
@@ -934,7 +1115,7 @@ test(
     const h = await harness(t);
     h.db.lockAvailable = false;
     await assert.rejects(
-      h.jobs.portalAction(1, "scrape", { paymentId: "102" }),
+      h.jobs.portalAction("rusty_taco", 1, "scrape", { paymentId: "102" }),
       /already running/,
     );
     assert.deepEqual(h.portalCalls, []);
@@ -942,7 +1123,7 @@ test(
     assert.deepEqual(h.db.clients[0].statements, [
       "BEGIN",
       PORTAL_TIMEOUT_SQL,
-      "SELECT pg_try_advisory_xact_lock($1) AS acquired",
+      "SELECT pg_try_advisory_xact_lock($1,hashtext($2)) AS acquired",
       "ROLLBACK",
     ]);
     assert.equal(h.db.clients[0].inTransaction, false);
@@ -956,7 +1137,7 @@ test(
     const h = await harness(t);
     h.db.failSql = /^COMMIT$/;
     await assert.rejects(
-      h.jobs.portalAction(1, "scrape", { paymentId: "102" }),
+      h.jobs.portalAction("rusty_taco", 1, "scrape", { paymentId: "102" }),
       /simulated database failure/,
     );
     assert.deepEqual(
@@ -967,7 +1148,7 @@ test(
     assert.deepEqual(h.db.clients[0].statements, [
       "BEGIN",
       PORTAL_TIMEOUT_SQL,
-      "SELECT pg_try_advisory_xact_lock($1) AS acquired",
+      "SELECT pg_try_advisory_xact_lock($1,hashtext($2)) AS acquired",
       "COMMIT",
       "ROLLBACK",
     ]);
@@ -980,14 +1161,14 @@ test(
   { concurrency: false },
   async (t) => {
     const h = await harness(t);
-    await h.jobs.portalAction(1, "scrape", { paymentId: "102" });
+    await h.jobs.portalAction("rusty_taco", 1, "scrape", { paymentId: "102" });
     assert.deepEqual(h.db.clients[0].statements, [
       "BEGIN",
       PORTAL_TIMEOUT_SQL,
-      "SELECT pg_try_advisory_xact_lock($1) AS acquired",
+      "SELECT pg_try_advisory_xact_lock($1,hashtext($2)) AS acquired",
       "COMMIT",
     ]);
-    assert.deepEqual(h.db.statements[2].params, [72261001]);
+    assert.deepEqual(h.db.statements[2].params, [72261001, "rusty_taco"]);
     assert.equal(h.db.clients[0].inTransaction, false);
     assert.equal(h.db.clients[0].released, true);
     assert.equal(h.db.releases, 1);
@@ -1001,13 +1182,13 @@ test(
     const h = await harness(t);
     h.state.portalFailure = new Error("simulated portal failure");
     await assert.rejects(
-      h.jobs.portalAction(1, "scrape", { paymentId: "102" }),
+      h.jobs.portalAction("rusty_taco", 1, "scrape", { paymentId: "102" }),
       /simulated portal failure/,
     );
     assert.deepEqual(h.db.clients[0].statements, [
       "BEGIN",
       PORTAL_TIMEOUT_SQL,
-      "SELECT pg_try_advisory_xact_lock($1) AS acquired",
+      "SELECT pg_try_advisory_xact_lock($1,hashtext($2)) AS acquired",
       "ROLLBACK",
     ]);
     assert.equal(h.db.clients[0].inTransaction, false);
@@ -1054,7 +1235,257 @@ test(
     assert.equal(h.db.clients[0].inTransaction, false);
     assert.equal(h.db.clients[0].released, true);
     assert.equal(h.db.clients[1].released, true);
-    assert.equal(h.db.releases, 2);
+    assert.equal(h.db.releases, 3);
     assert.deepEqual(h.portalCalls, []);
   },
 );
+
+test("identical manual ranges create independent account jobs and deduplicate only within that account", async (t) => {
+  const h = await harness(t);
+  const rusty = await h.jobs.enqueueRun(
+    "rusty_taco",
+    1,
+    "2026-09-08",
+    "2026-09-08",
+  );
+  const dunn = await h.jobs.enqueueRun(
+    "dunn_brothers",
+    1,
+    "2026-09-08",
+    "2026-09-08",
+  );
+  assert.notEqual(rusty.runId, dunn.runId);
+  assert.deepEqual(
+    await h.jobs.enqueueRun("dunn_brothers", 1, "2026-09-08", "2026-09-08"),
+    dunn,
+  );
+  assert.equal(h.db.queuedRuns.length, 2);
+  assert.deepEqual(
+    h.db.queuedRuns.map((r) => r.accountKey),
+    ["rusty_taco", "dunn_brothers"],
+  );
+});
+
+test("the first direct enqueue seeds the selected account before opening its run transaction", async (t) => {
+  const h = await harness(t);
+  const connect = h.db.pool.connect;
+  h.db.pool.connect = async () => {
+    assert.deepEqual(h.settingsSeeds, ["dunn_brothers"]);
+    return connect();
+  };
+  await h.jobs.enqueueRun("dunn_brothers", 1, "2026-09-08", "2026-09-08");
+  assert.equal(h.db.queuedRuns[0].accountKey, "dunn_brothers");
+});
+
+test("invalid newer account provenance cannot hide a valid legacy Rusty local snapshot", async (t) => {
+  const h = await harness(t);
+  async function snapshot(
+    root: string,
+    stamp: string,
+    provenance: Record<string, unknown>,
+  ) {
+    const folder = path.join(root, "payments", "102", stamp);
+    await mkdir(folder, { recursive: true });
+    await writeFile(
+      path.join(folder, "manifest.json"),
+      JSON.stringify({
+        paymentId: "102",
+        status: "complete",
+        reconciliationStatus: "matched",
+        ...provenance,
+      }),
+    );
+    await writeFile(
+      path.join(folder, "payment.json"),
+      JSON.stringify({ sentOn: "2026-09-08" }),
+    );
+    return folder;
+  }
+  const validLegacy = await snapshot(h.directory, "20260913T190000Z-abcdef12", {
+    schemaVersion: 1,
+  });
+  const scopedRoot = path.join(h.directory, "accounts", "rusty_taco");
+  await snapshot(scopedRoot, "20260914T190000Z-abcdef12", { schemaVersion: 1 });
+  await snapshot(scopedRoot, "20260915T190000Z-abcdef12", {
+    schemaVersion: 2,
+    portalAccountId: "943610",
+  });
+  await snapshot(scopedRoot, "20260916T190000Z-abcdef12", {
+    schemaVersion: 2,
+    accountKey: "rusty_taco",
+    portalAccountId: "945312",
+  });
+  const candidates = await h.jobs.localSnapshots("rusty_taco");
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].directory, await realpath(validLegacy));
+  assert.deepEqual(await h.jobs.localSnapshots("dunn_brothers"), []);
+});
+
+test("Dunn local discovery accepts its bound schema2 capture and skips wrong-account evidence", async (t) => {
+  const h = await harness(t);
+  const base = path.join(
+    h.directory,
+    "accounts",
+    "dunn_brothers",
+    "payments",
+    "102",
+  );
+  for (const [stamp, accountKey] of [
+    ["20260914T190000Z-abcdef12", "dunn_brothers"],
+    ["20260915T190000Z-abcdef12", "rusty_taco"],
+  ]) {
+    const folder = path.join(base, stamp);
+    await mkdir(folder, { recursive: true });
+    await writeFile(
+      path.join(folder, "manifest.json"),
+      JSON.stringify({
+        schemaVersion: 2,
+        accountKey,
+        portalAccountId: "945312",
+        paymentId: "102",
+        status: "complete",
+        reconciliationStatus: "matched",
+      }),
+    );
+    await writeFile(
+      path.join(folder, "payment.json"),
+      JSON.stringify({ sentOn: "2026-09-08" }),
+    );
+  }
+  const candidates = await h.jobs.localSnapshots("dunn_brothers");
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].runId, "20260914T190000Z-abcdef12");
+});
+
+test("both accounts can schedule the same weekly slot without suppressing each other", async (t) => {
+  const h = await harness(t);
+  for (const schedule of h.db.schedules.values()) schedule.enabled = true;
+  await h.jobs.enqueueDueSchedules(new Date("2026-09-14T18:00:00Z"));
+  await h.jobs.enqueueDueSchedules(new Date("2026-09-14T19:00:00Z"));
+  assert.equal(h.db.queuedRuns.length, 2);
+  assert.deepEqual(
+    h.db.queuedRuns.map((r) => ({
+      account: r.accountKey,
+      slot: r.slot,
+      start: r.start,
+      end: r.end,
+    })),
+    [
+      {
+        account: "rusty_taco",
+        slot: "2026-09-14",
+        start: "2026-09-07",
+        end: "2026-09-13",
+      },
+      {
+        account: "dunn_brothers",
+        slot: "2026-09-14",
+        start: "2026-09-07",
+        end: "2026-09-13",
+      },
+    ],
+  );
+});
+
+test("resume and cancel reject run IDs owned by another account", async (t) => {
+  const h = await harness(t);
+  h.db.run.status = "needs_review";
+  h.db.payments = [payment("102", "needs_review", await h.checkpoint())];
+  await assert.rejects(
+    h.jobs.resumeRun("dunn_brothers", RUN_ID),
+    /Choose a failed or paused run/,
+  );
+  assert.equal(h.db.run.status, "needs_review");
+  assert.equal(h.db.payments[0].status, "needs_review");
+  h.db.run.status = "queued";
+  h.db.run.dry_run = true;
+  await assert.rejects(
+    h.jobs.cancelDryRun("dunn_brothers", RUN_ID),
+    /Choose a queued dry run/,
+  );
+  assert.equal(h.db.run.status, "queued");
+  await h.jobs.cancelDryRun("rusty_taco", RUN_ID);
+  assert.equal(h.db.run.status, "cancelled");
+});
+
+test("session advisory locks include account identity while worker leadership remains global", async (t) => {
+  const h = await harness(t);
+  await h.jobs.portalAction("rusty_taco", 1, "scrape", { paymentId: "102" });
+  await h.jobs.portalAction("dunn_brothers", 1, "scrape", { paymentId: "102" });
+  assert.deepEqual(
+    h.db.statements
+      .filter((s) => s.sql.startsWith("SELECT pg_try_advisory_xact_lock"))
+      .map((s) => s.params),
+    [
+      [72261001, "rusty_taco"],
+      [72261001, "dunn_brothers"],
+    ],
+  );
+  assert.deepEqual(
+    h.portalCalls.map((p) => p.accountKey),
+    ["rusty_taco", "dunn_brothers"],
+  );
+});
+
+test("a Dunn checkpoint passes immutable run ownership through archive and import", async (t) => {
+  const h = await harness(t);
+  h.db.run.account_key = "dunn_brothers";
+  h.state.archiveEnabled = true;
+  h.db.payments = [
+    payment(
+      "102",
+      "downloaded",
+      await h.checkpoint("102", "102", "dunn_brothers"),
+    ),
+  ];
+  await h.runner.processRun(RUN_ID);
+  assert.equal(h.db.run.status, "succeeded");
+  assert.equal(h.archives[0].accountKey, "dunn_brothers");
+  assert.equal(h.importOptions[0].accountKey, "dunn_brothers");
+  assert.deepEqual(h.portalCalls, []);
+});
+
+test("Dunn cannot import an unbound legacy Rusty checkpoint", async (t) => {
+  const h = await harness(t);
+  h.db.run.account_key = "dunn_brothers";
+  h.db.payments = [payment("102", "downloaded", await h.checkpoint())];
+  await h.runner.processRun(RUN_ID);
+  assert.equal(h.db.run.status, "needs_review");
+  assert.deepEqual(h.imports, []);
+  assert.equal(h.db.alerts[0][5], "dunn_brothers");
+});
+
+test("pausing Dunn for login does not prevent a Rusty run from completing", async (t) => {
+  const h = await harness(t);
+  h.db.run.account_key = "dunn_brothers";
+  h.db.payments = [payment("102", "pending", null)];
+  await h.runner.processRun(RUN_ID);
+  const dunn = h.db.run;
+  assert.equal(dunn.status, "needs_verification");
+  h.db.run = { ...dunn, account_key: "rusty_taco", status: "running" };
+  h.db.payments = [payment("102", "downloaded", await h.checkpoint())];
+  await h.runner.processRun(RUN_ID);
+  assert.equal(h.db.run.status, "succeeded");
+  assert.equal(dunn.status, "needs_verification");
+  assert.deepEqual(
+    h.portalCalls.map((p) => [p.accountKey, p.action]),
+    [["dunn_brothers", "status"]],
+  );
+});
+
+test("both accounts' notifications are delivered between payment checkpoints", async (t) => {
+  const h = await harness(t);
+  h.db.payments = [
+    payment("101", "downloaded", await h.checkpoint("101")),
+    payment("102", "downloaded", await h.checkpoint("102")),
+  ];
+  await h.runner.processRun(RUN_ID);
+  assert.equal(h.db.run.status, "succeeded");
+  assert.deepEqual(h.notificationChecksAtImport, [0, 2]);
+  assert.deepEqual(h.notificationChecks, [
+    "rusty_taco",
+    "dunn_brothers",
+    "rusty_taco",
+    "dunn_brothers",
+  ]);
+});

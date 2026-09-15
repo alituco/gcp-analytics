@@ -4,6 +4,7 @@ import test, { type TestContext } from "node:test";
 
 function harness(t: TestContext) {
   type Incident = {
+    account_key: string;
     id: string;
     run_id: string | null;
     kind: string;
@@ -25,6 +26,14 @@ function harness(t: TestContext) {
       status: "verification_required",
       verificationRequestedAt: "2026-09-14T20:00:00Z",
     },
+    dunn: {
+      enabled: true,
+      recipients: ["dunn@example.com"],
+      connection: {
+        status: "verification_required",
+        verificationRequestedAt: "2026-09-14T20:00:00Z",
+      },
+    },
     records: [] as Incident[],
     sent: [] as { recipients: string[]; subject: string; text: string }[],
     queries: [] as string[],
@@ -32,13 +41,27 @@ function harness(t: TestContext) {
   const pool = {
     query: async (sql: string, p: unknown[] = []) => {
       state.queries.push(sql);
+      const settings = (key: unknown) => {
+        assert.ok(key === "rusty_taco" || key === "dunn_brothers");
+        return key === "rusty_taco" ? state : state.dunn;
+      };
+      if (sql.startsWith("INSERT INTO public.ezcater_portal_settings")) {
+        settings(p[0]);
+        assert.match(sql, /ON CONFLICT\(account_key\) DO NOTHING/);
+        return { rows: [] };
+      }
       if (sql.startsWith("SELECT email_enabled"))
         return {
-          rows: [{ enabled: state.enabled, recipients: state.recipients }],
+          rows: [
+            {
+              enabled: settings(p[0]).enabled,
+              recipients: settings(p[0]).recipients,
+            },
+          ],
         };
       if (sql.startsWith("UPDATE public.ezcater_portal_settings")) {
-        state.enabled = Boolean(p[0]);
-        state.recipients = p[1] as string[];
+        settings(p[3]).enabled = Boolean(p[0]);
+        settings(p[3]).recipients = p[1] as string[];
         return { rows: [] };
       }
       if (sql.startsWith("INSERT INTO public.ezcater_portal_alerts")) {
@@ -46,15 +69,21 @@ function harness(t: TestContext) {
           sql,
           /WHERE ezcater_portal_alerts.resolved_at IS NOT NULL/,
         );
-        const existing = state.records.find((r) => r.key === p[4]);
+        assert.match(sql, /ON CONFLICT\(account_key,dedupe_key\)/);
+        const existing = state.records.find(
+          (r) => r.key === p[4] && r.account_key === p[5],
+        );
         if (!existing)
           state.records.push({
+            account_key: String(p[5]),
             id: String(p[0]),
             run_id: p[1] as string | null,
             kind: String(p[2]),
             message: String(p[3]),
             key: String(p[4]),
-            notification_status: state.enabled ? "pending" : "local_only",
+            notification_status: settings(p[5]).enabled
+              ? "pending"
+              : "local_only",
             notification_attempts: 0,
             resolved_at: null,
             acknowledged_at: null,
@@ -67,6 +96,7 @@ function harness(t: TestContext) {
         return {
           rows: state.records.filter(
             (r) =>
+              r.account_key === p[0] &&
               ["pending", "failed"].includes(r.notification_status) &&
               r.notification_attempts < 3 &&
               !r.resolved_at &&
@@ -77,6 +107,7 @@ function harness(t: TestContext) {
       if (sql.includes("SET resolved_at=now()")) {
         for (const r of state.records)
           if (
+            r.account_key === p[0] &&
             [
               "verification_required",
               "connection_failed",
@@ -87,7 +118,24 @@ function harness(t: TestContext) {
         return { rows: [] };
       }
       if (sql.startsWith("UPDATE public.ezcater_portal_alerts")) {
-        const r = state.records.find((r) => r.id === p[0]);
+        if (sql.includes("notification_status='pending'")) {
+          for (const r of state.records)
+            if (
+              r.account_key === p[0] &&
+              !r.resolved_at &&
+              !r.acknowledged_at &&
+              ["local_only", "pending", "failed"].includes(
+                r.notification_status,
+              )
+            ) {
+              r.notification_status = "pending";
+              r.notification_attempts = 0;
+            }
+          return { rows: [] };
+        }
+        const r = state.records.find(
+          (r) => r.id === p[0] && r.account_key === p.at(-1),
+        );
         if (r) {
           if (sql.includes("notification_status='sent'")) {
             r.notification_status = "sent";
@@ -109,7 +157,13 @@ function harness(t: TestContext) {
     ["../../config/db", { pool }],
     [
       "./connection.service",
-      { enabled: () => true, connectionAction: async () => state.connection },
+      {
+        enabled: () => true,
+        connectionAction: async (accountKey: string) =>
+          accountKey === "rusty_taco"
+            ? state.connection
+            : state.dunn.connection,
+      },
     ],
     [
       "../email/sesSmtp.service",
@@ -168,21 +222,24 @@ test("email recipients are normalized and reject header injection or oversized l
 test("missing SMTP credentials are visible and do not consume send attempts", async (t) => {
   const { api, state } = harness(t);
   state.missing = ["SES_SMTP_USERNAME", "SES_SMTP_PASSWORD"];
-  assert.equal((await api.notificationSettings()).transportReady, false);
-  await api.recordConnectionStatus();
-  await api.deliverNotifications();
+  assert.equal(
+    (await api.notificationSettings("rusty_taco")).transportReady,
+    false,
+  );
+  await api.recordConnectionStatus("rusty_taco");
+  await api.deliverNotifications("rusty_taco");
   assert.equal(state.sent.length, 0);
   assert.equal(state.records[0].notification_attempts, 0);
   assert.match(state.records[0].notification_error!, /SES_SMTP_USERNAME/);
-  await assert.rejects(api.queueTestEmail(1), /Email not ready/);
+  await assert.rejects(api.queueTestEmail("rusty_taco", 1), /Email not ready/);
 });
 test("verification polling creates one incident and delivers to configured recipients once", async (t) => {
   const { api, state } = harness(t);
-  await api.recordConnectionStatus();
-  await api.recordConnectionStatus();
+  await api.recordConnectionStatus("rusty_taco");
+  await api.recordConnectionStatus("rusty_taco");
   assert.equal(state.records.length, 1);
-  await api.deliverNotifications();
-  await api.deliverNotifications();
+  await api.deliverNotifications("rusty_taco");
+  await api.deliverNotifications("rusty_taco");
   assert.equal(state.sent.length, 1);
   assert.deepEqual(state.sent[0].recipients, ["a@example.com"]);
   assert.equal(state.records[0].notification_status, "sent");
@@ -190,21 +247,21 @@ test("verification polling creates one incident and delivers to configured recip
 });
 test("acknowledged incidents and global delivery restrictions prevent email", async (t) => {
   const { api, state } = harness(t);
-  await api.recordConnectionStatus();
+  await api.recordConnectionStatus("rusty_taco");
   state.records[0].acknowledged_at = "now";
-  await api.deliverNotifications();
+  await api.deliverNotifications("rusty_taco");
   assert.equal(state.sent.length, 0);
   state.records[0].acknowledged_at = null;
   state.blocked = true;
-  await api.deliverNotifications();
+  await api.deliverNotifications("rusty_taco");
   assert.equal(state.sent.length, 0);
   assert.match(state.records[0].notification_error!, /delivery policy/);
 });
 test("SMTP failure is recorded safely with bounded retries rather than reported sent", async (t) => {
   const { api, state } = harness(t);
   state.sendFailure = true;
-  await api.recordConnectionStatus();
-  await api.deliverNotifications();
+  await api.recordConnectionStatus("rusty_taco");
+  await api.deliverNotifications("rusty_taco");
   assert.equal(state.records[0].notification_status, "failed");
   assert.equal(state.records[0].notification_attempts, 1);
   assert.ok(state.queries.some((q) => q.includes("interval '5 minutes'")));
@@ -212,17 +269,74 @@ test("SMTP failure is recorded safely with bounded retries rather than reported 
 });
 test("test emails are deduplicated within a minute and disabling email prevents delivery", async (t) => {
   const { api, state } = harness(t);
-  await api.queueTestEmail(1);
-  await api.queueTestEmail(1);
+  await api.queueTestEmail("rusty_taco", 1);
+  await api.queueTestEmail("rusty_taco", 1);
   assert.equal(state.records.length, 1);
-  await api.saveNotificationSettings(1, {
+  await api.saveNotificationSettings("rusty_taco", 1, {
     enabled: false,
     recipients: ["b@example.com"],
   });
-  await api.deliverNotifications();
+  await api.deliverNotifications("rusty_taco");
   assert.equal(state.sent.length, 0);
   await assert.rejects(
-    api.saveNotificationSettings(1, { enabled: true, recipients: [] }),
+    api.saveNotificationSettings("rusty_taco", 1, {
+      enabled: true,
+      recipients: [],
+    }),
     /at least one/,
   );
+});
+
+test("matching connection incidents remain separate and email only their account recipients", async (t) => {
+  const { api, state } = harness(t);
+  await api.recordConnectionStatus("rusty_taco");
+  await api.recordConnectionStatus("dunn_brothers");
+  await api.recordConnectionStatus("dunn_brothers");
+  assert.equal(state.records.length, 2);
+  await api.deliverNotifications("dunn_brothers");
+  assert.equal(state.sent.length, 1);
+  assert.deepEqual(state.sent[0].recipients, ["dunn@example.com"]);
+  assert.match(state.sent[0].subject, /Dunn Brothers/);
+  assert.match(state.sent[0].text, /account=dunn_brothers/);
+  assert.equal(
+    state.records.find((r) => r.account_key === "rusty_taco")!
+      .notification_status,
+    "pending",
+  );
+  state.connection.status = "connected";
+  await api.recordConnectionStatus("rusty_taco");
+  assert.equal(
+    state.records.find((r) => r.account_key === "rusty_taco")!.resolved_at,
+    "now",
+  );
+  assert.equal(
+    state.records.find((r) => r.account_key === "dunn_brothers")!.resolved_at,
+    null,
+  );
+});
+
+test("enabling Dunn email requeues only Dunn alerts and preserves Rusty recipients", async (t) => {
+  const { api, state } = harness(t);
+  state.enabled = false;
+  state.dunn.enabled = false;
+  await api.recordConnectionStatus("rusty_taco");
+  await api.recordConnectionStatus("dunn_brothers");
+  await api.saveNotificationSettings("dunn_brothers", 1, {
+    enabled: true,
+    recipients: ["new-dunn@example.com"],
+  });
+  assert.deepEqual(state.recipients, ["a@example.com"]);
+  assert.equal(state.enabled, false);
+  assert.equal(
+    state.records.find((r) => r.account_key === "rusty_taco")!
+      .notification_status,
+    "local_only",
+  );
+  assert.equal(
+    state.records.find((r) => r.account_key === "dunn_brothers")!
+      .notification_status,
+    "pending",
+  );
+  await api.deliverNotifications("dunn_brothers");
+  assert.deepEqual(state.sent[0].recipients, ["new-dunn@example.com"]);
 });

@@ -18,7 +18,7 @@ const SOURCE_ID = "22222222-2222-4222-8222-222222222222";
 const digest = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
-async function harness(t: TestContext) {
+async function harness(t: TestContext, accountKey = "rusty_taco") {
   const directory = await mkdtemp(path.join(tmpdir(), "ezcater-archive-cli-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const previousEnvironment = process.env.APP_ENV;
@@ -53,26 +53,37 @@ async function harness(t: TestContext) {
         pool: {
           query: async (sql: string, params: unknown[]) => {
             assert.match(sql, /manifest_sha256,source_files_sha256/);
-            assert.deepEqual(params, ["101"]);
+            assert.deepEqual(params, ["101", accountKey]);
+            assert.match(sql, /account_key=\$2/);
             return { rows: [row] };
           },
         },
       },
     ],
     [
-      "../services/ezcaterPortal/connection.service",
-      { storage: () => directory },
+      "../services/ezcaterPortal/accounts",
+      {
+        accountStorage: () => directory,
+        legacyStorageRoot: () => directory,
+        getPortalAccount: (key: string) => {
+          assert.ok(["rusty_taco", "dunn_brothers"].includes(key));
+          return { key };
+        },
+      },
     ],
     [
       "../services/ezcaterPortal/sourceSnapshots.service",
       {
         SOURCE_FILES: FILES,
-        prepareSourceSnapshot: async () => ({
-          snapshotId: "20260915T190000Z-abcdef12",
-          buffers,
-          manifestSha256: digest(buffers.get("manifest.json")!),
-          storeKey: "7",
-        }),
+        prepareSourceSnapshot: async (...args: unknown[]) => {
+          assert.deepEqual(args, [directory, "101", accountKey]);
+          return {
+            snapshotId: "20260915T190000Z-abcdef12",
+            buffers,
+            manifestSha256: digest(buffers.get("manifest.json")!),
+            storeKey: "7",
+          };
+        },
         archiveSourceSnapshot: async (...args: unknown[]) => {
           archives.push(args);
           return { id: SOURCE_ID, uploadStatus: "uploaded" };
@@ -122,22 +133,76 @@ test(
   { concurrency: false },
   async (t) => {
     const h = await harness(t);
-    await h.cli.runSourceArchiveBackfill(["--payment-id", "101"]);
+    await h.cli.runSourceArchiveBackfill([
+      "--account",
+      "rusty_taco",
+      "--payment-id",
+      "101",
+    ]);
     assert.equal(h.output.length, 1);
     assert.deepEqual(h.archives, []);
     assert.deepEqual(h.imports, []);
   },
 );
 
+test("archive CLI requires an explicit source account before querying or uploading", async (t) => {
+  const h = await harness(t);
+  await assert.rejects(
+    h.cli.runSourceArchiveBackfill(["--payment-id", "101", "--upload"]),
+    /Specify --account/,
+  );
+  assert.deepEqual(h.archives, []);
+  assert.deepEqual(h.imports, []);
+});
+
+test("Dunn archive CLI scopes the database, source validation, upload and financial attachment to Dunn", async (t) => {
+  const h = await harness(t, "dunn_brothers");
+  await h.cli.runSourceArchiveBackfill([
+    "--account",
+    "dunn_brothers",
+    "--payment-id",
+    "101",
+    "--upload",
+  ]);
+  assert.deepEqual(h.archives, [
+    [h.directory, { accountKey: "dunn_brothers", paymentId: "101" }],
+  ]);
+  assert.deepEqual(h.imports, [
+    [
+      h.directory,
+      {
+        accountKey: "dunn_brothers",
+        sourceSnapshotId: SOURCE_ID,
+        attachArchiveOnly: true,
+      },
+    ],
+  ]);
+});
+
 test(
   "archive upload attaches only current identical evidence",
   { concurrency: false },
   async (t) => {
     const h = await harness(t);
-    await h.cli.runSourceArchiveBackfill(["--payment-id", "101", "--upload"]);
-    assert.deepEqual(h.archives, [[h.directory, { paymentId: "101" }]]);
+    await h.cli.runSourceArchiveBackfill([
+      "--account",
+      "rusty_taco",
+      "--payment-id",
+      "101",
+      "--upload",
+    ]);
+    assert.deepEqual(h.archives, [
+      [h.directory, { accountKey: "rusty_taco", paymentId: "101" }],
+    ]);
     assert.deepEqual(h.imports, [
-      [h.directory, { sourceSnapshotId: SOURCE_ID, attachArchiveOnly: true }],
+      [
+        h.directory,
+        {
+          accountKey: "rusty_taco",
+          sourceSnapshotId: SOURCE_ID,
+          attachArchiveOnly: true,
+        },
+      ],
     ]);
   },
 );
@@ -150,7 +215,13 @@ for (const name of FILES.filter((filename) => filename !== "payment.xlsx"))
       const h = await harness(t);
       h.buffers.set(name, Buffer.from("changed source"));
       await assert.rejects(
-        h.cli.runSourceArchiveBackfill(["--payment-id", "101", "--upload"]),
+        h.cli.runSourceArchiveBackfill([
+          "--account",
+          "rusty_taco",
+          "--payment-id",
+          "101",
+          "--upload",
+        ]),
         /source files differ/,
       );
       assert.deepEqual(h.archives, []);

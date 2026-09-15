@@ -4,7 +4,11 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { access } from "node:fs/promises";
 import { pool } from "../config/db";
-import { storage } from "../services/ezcaterPortal/connection.service";
+import {
+  accountStorage,
+  getPortalAccount,
+  legacyStorageRoot,
+} from "../services/ezcaterPortal/accounts";
 import {
   archiveSourceSnapshot,
   prepareSourceSnapshot,
@@ -16,6 +20,10 @@ import { importFinancialSnapshot } from "../services/ezcaterPortal/financialStor
 export async function runSourceArchiveBackfill(args = process.argv.slice(2)) {
   if (process.env.APP_ENV !== "staging")
     throw new Error("Source backfill is staging-only.");
+  const accountFlag = args.indexOf("--account");
+  if (accountFlag < 0 || !args[accountFlag + 1])
+    throw new Error("Specify --account ACCOUNT_KEY for source archival.");
+  const accountKey = getPortalAccount(args[accountFlag + 1]).key;
   const flag = args.indexOf("--payment-id");
   const paymentId = flag >= 0 ? args[flag + 1] : null;
   if (
@@ -27,8 +35,8 @@ export async function runSourceArchiveBackfill(args = process.argv.slice(2)) {
     );
   const rows = (
     await pool.query(
-      "SELECT payment_id,snapshot_path,manifest_sha256,source_files_sha256 FROM public.ezcater_portal_payments WHERE ($1::text IS NULL OR payment_id=$1) ORDER BY payment_id",
-      [paymentId],
+      "SELECT payment_id,snapshot_path,manifest_sha256,source_files_sha256 FROM public.ezcater_portal_payments WHERE ($1::text IS NULL OR payment_id=$1) AND account_key=$2 ORDER BY payment_id",
+      [paymentId, accountKey],
     )
   ).rows;
   if (!rows.length) throw new Error("No imported payments matched.");
@@ -40,13 +48,29 @@ export async function runSourceArchiveBackfill(args = process.argv.slice(2)) {
       await access(directory);
     } catch {
       directory = path.join(
-        storage(),
+        accountStorage(accountKey),
         "payments",
         row.payment_id,
         path.basename(directory),
       );
+      if (accountKey === "rusty_taco") {
+        try {
+          await access(directory);
+        } catch {
+          directory = path.join(
+            legacyStorageRoot(),
+            "payments",
+            row.payment_id,
+            path.basename(directory),
+          );
+        }
+      }
     }
-    const prepared = await prepareSourceSnapshot(directory, row.payment_id);
+    const prepared = await prepareSourceSnapshot(
+      directory,
+      row.payment_id,
+      accountKey,
+    );
     const importedHashes = row.source_files_sha256 as Record<string, string>;
     const financialFiles = SOURCE_FILES.filter(
       (name) => name !== "payment.xlsx",
@@ -69,11 +93,12 @@ export async function runSourceArchiveBackfill(args = process.argv.slice(2)) {
       );
     if (!prepared.storeKey)
       throw new Error(
-        `Payment ${row.payment_id} needs a verified Rusty recipient mapping before this backfill.`,
+        `Payment ${row.payment_id} needs a verified ${accountKey} recipient mapping before this backfill.`,
       );
     if (!args.includes("--upload")) {
       console.log(
         JSON.stringify({
+          accountKey,
           paymentId: row.payment_id,
           snapshotId: prepared.snapshotId,
           files: prepared.buffers.size,
@@ -87,14 +112,17 @@ export async function runSourceArchiveBackfill(args = process.argv.slice(2)) {
       continue;
     }
     const source = await archiveSourceSnapshot(directory, {
+      accountKey,
       paymentId: row.payment_id,
     });
     await importFinancialSnapshot(directory, {
+      accountKey,
       sourceSnapshotId: source.id,
       attachArchiveOnly: true,
     });
     console.log(
       JSON.stringify({
+        accountKey,
         paymentId: row.payment_id,
         sourceSnapshotId: source.id,
         upload: source.uploadStatus,

@@ -4,6 +4,7 @@ import { timestamp } from "../utils/formatters";
 
 type Props = Pick<
   EzcaterDashboardState,
+  | "accountLabel"
   | "dashboard"
   | "busy"
   | "request"
@@ -15,6 +16,7 @@ type Props = Pick<
 >;
 
 export function NotificationsPanel({
+  accountLabel,
   dashboard,
   busy,
   request,
@@ -30,12 +32,12 @@ export function NotificationsPanel({
       aria-labelledby="email-settings-heading"
     >
       <h2 id="email-settings-heading" className="text-lg font-semibold">
-        Email notifications
+        {accountLabel} email notifications
       </h2>
       <p className="mt-2 text-sm text-gray-400">
-        Notify these recipients when sign-in fails, an email code is required, a
-        scrape fails, or a dry run finishes. Add one email per line, or separate
-        with commas.
+        Notify these recipients when {accountLabel} sign-in fails, an email code
+        is required, a scrape fails, or a dry run finishes. Add one email per
+        line, or separate with commas.
       </p>
       {dashboard?.notifications?.issue && (
         <p role="alert" className="mt-3 text-sm text-amber-300">
@@ -82,6 +84,9 @@ export function NotificationsPanel({
           <button className={buttonClass} disabled={!!busy || !dashboard}>
             {busy === "notifications" ? "Saving…" : "Save email settings"}
           </button>
+          {emailDirty.current && (
+            <span className="text-xs text-amber-300">Unsaved changes</span>
+          )}
           <button
             type="button"
             className={buttonClass}

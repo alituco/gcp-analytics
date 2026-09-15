@@ -4,6 +4,7 @@ import { timestamp } from "../utils/formatters";
 
 type Props = Pick<
   EzcaterDashboardState,
+  | "accountLabel"
   | "dashboard"
   | "status"
   | "busy"
@@ -15,6 +16,7 @@ type Props = Pick<
 >;
 
 export function ConnectionPanel({
+  accountLabel,
   dashboard,
   status,
   busy,
@@ -31,7 +33,7 @@ export function ConnectionPanel({
       aria-busy={busy === "start" || busy === "verify" || busy === "disconnect"}
     >
       <h2 id="connection-heading" className="text-lg font-semibold">
-        Shared connection
+        {accountLabel} connection
       </h2>
       <p className="mt-3 text-sm">
         Status: <strong>{status.replaceAll("_", " ")}</strong>
@@ -76,8 +78,8 @@ export function ConnectionPanel({
             {busy === "start"
               ? "Connecting…"
               : status === "reconnect_required"
-                ? "Reconnect ezCater"
-                : "Connect ezCater"}
+                ? `Reconnect ${accountLabel}`
+                : `Connect ${accountLabel}`}
           </button>
         )}
       {status === "verification_required" && (
@@ -89,7 +91,7 @@ export function ConnectionPanel({
           }}
         >
           <label className="block text-sm">
-            Email verification code
+            Email verification code for {accountLabel}
             <input
               autoComplete="one-time-code"
               inputMode="numeric"
@@ -129,7 +131,7 @@ export function ConnectionPanel({
         >
           {busy === "disconnect"
             ? "Clearing…"
-            : "Clear shared staging connection"}
+            : `Clear ${accountLabel} staging connection`}
         </button>
       )}
     </section>

@@ -1,3 +1,8 @@
+export type PortalAccount = {
+  key: string;
+  label: string;
+  brandKey: string;
+};
 export type Settings = {
   enabled: boolean;
   weekday: number;
@@ -35,6 +40,7 @@ export type Run = {
   } | null;
 };
 export type Dashboard = {
+  account: PortalAccount;
   connection: { status: string; checkedAt: string | null };
   settings: Settings;
   notifications: {

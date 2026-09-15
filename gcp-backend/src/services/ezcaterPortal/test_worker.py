@@ -77,8 +77,8 @@ class WorkerTest(unittest.TestCase):
             failure = RuntimeError('private URL and secret response')
             failure.kind = kind
             failure.snapshot_run_id = '20260915T190000Z-abcdef12'
-            with patch('financial.scrape_payment', side_effect=failure):
-                result = run({'action': 'scrape', 'state': {'status': 'connected'},
+            with patch('financial.scrape_payment', side_effect=failure), patch.object(Portal, 'verify_identity', return_value='123'):
+                result = run({'accountKey': 'rusty_taco', 'action': 'scrape', 'state': {'status': 'connected'},
                               'paymentId': '123', 'output': '/private/artifact/path'})['result']
             self.assertEqual(result['runId'], failure.snapshot_run_id)
             self.assertEqual(result['errorKind'], kind)
@@ -90,9 +90,31 @@ class WorkerTest(unittest.TestCase):
         for snapshot_id in ('../../credentials', '/tmp/secret', '20260915T190000Z-abc', None):
             failure = RuntimeError('Extraction failed')
             failure.snapshot_run_id = snapshot_id
-            with patch('financial.scrape_payment', side_effect=failure):
-                result = run({'action': 'scrape', 'state': {'status': 'connected'},
+            with patch('financial.scrape_payment', side_effect=failure), patch.object(Portal, 'verify_identity', return_value='123'):
+                result = run({'accountKey': 'rusty_taco', 'action': 'scrape', 'state': {'status': 'connected'},
                               'paymentId': '123', 'output': '/private/artifact/path'})['result']
             self.assertNotIn('runId', result)
+
+    def test_account_identity_is_pinned_and_rechecked(self):
+        p = Portal({'accountKey': 'dunn_brothers'})
+        with patch.object(p, 'graphql', return_value={'me': {'catererAccount': {'id': '456'}}}):
+            self.assertEqual(p.verify_identity(), '456')
+            self.assertEqual(p.state['portalAccountId'], '456')
+        with patch.object(p, 'graphql', return_value={'me': {'catererAccount': {'id': '123'}}}):
+            with self.assertRaisesRegex(PortalFailure, 'different account'): p.verify_identity()
+        self.assertEqual(p.state['portalAccountId'], '456')
+
+    def test_wrong_account_cannot_scrape_or_make_requests(self):
+        with patch.object(Portal, 'request') as request, patch('financial.scrape_payment') as scrape:
+            result = run({'accountKey': 'dunn_brothers', 'action': 'scrape',
+                          'state': {'accountKey': 'rusty_taco', 'status': 'connected'}})['result']
+            self.assertEqual(result['errorKind'], 'account_mismatch')
+            request.assert_not_called(); scrape.assert_not_called()
+
+    def test_missing_account_stops_before_any_portal_request(self):
+        with patch.object(Portal, 'request') as request:
+            result = run({'action': 'start', 'state': {}})['result']
+            self.assertEqual(result['errorKind'], 'account_mismatch')
+            request.assert_not_called()
 
 if __name__ == '__main__': unittest.main()

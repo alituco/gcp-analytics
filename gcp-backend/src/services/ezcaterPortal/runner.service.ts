@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { readFile, mkdir, writeFile, rename } from "node:fs/promises";
 import { pool } from "../../config/db";
-import { storage } from "./connection.service";
+import {
+  accountStorage,
+  getPortalAccount,
+  listPortalAccounts,
+} from "./accounts";
 import { importFinancialSnapshot } from "./financialStorage.service";
 import {
   archiveSourceSnapshot,
@@ -36,15 +40,19 @@ const AUTH_FAILED_CAPTURE =
   "Extraction needs verification; reconnect and resume";
 const isSnapshotId = (value: unknown): value is string =>
   typeof value === "string" && /^\d{8}T\d{6}Z-[a-f0-9]{8}$/.test(value);
-async function callPortal(action: string, input: Record<string, unknown>) {
-  const status = await portalAction(1, "status");
+async function callPortal(
+  accountKey: string,
+  action: string,
+  input: Record<string, unknown>,
+) {
+  const status = await portalAction(accountKey, 1, "status");
   if (status.status !== "connected")
     throw new RunFailure(
       "needs_verification",
       "Connect ezCater, then resume this run. No new verification code was requested automatically.",
     );
   for (let attempt = 0; attempt < 3; attempt++) {
-    const result = await portalAction(1, action, input);
+    const result = await portalAction(accountKey, 1, action, input);
     if (!result.error) return result;
     // Preserve every partial capture before another request can create a new
     // snapshot. Authentication/transient failures still pause after archiving.
@@ -66,35 +74,36 @@ async function callPortal(action: string, input: Record<string, unknown>) {
   }
   throw new RunFailure("failed", "Portal request retries exhausted.");
 }
-async function refreshProgress(runId: string) {
+async function refreshProgress(runId: string, accountKey: string) {
   await pool.query(
     `UPDATE public.ezcater_portal_runs SET completed_payments=s.completed,order_count=s.orders,heartbeat_at=now()
     FROM (SELECT count(*) FILTER(WHERE status IN ('imported','validated'))::int AS completed,
       COALESCE(sum(order_count) FILTER(WHERE status IN ('imported','validated')),0)::int AS orders
-      FROM public.ezcater_portal_run_payments WHERE run_id=$1) s WHERE id=$1`,
-    [runId],
+      FROM public.ezcater_portal_run_payments WHERE run_id=$1 AND account_key=$2) s WHERE id=$1 AND account_key=$2`,
+    [runId, accountKey],
   );
 }
-async function writeDryRunReport(runId: string) {
+async function writeDryRunReport(runId: string, accountKey: string) {
   const run = (
     await pool.query(
-      "SELECT id,status,start_date::text AS start,end_date::text AS finish,completed_payments,order_count,error FROM public.ezcater_portal_runs WHERE id=$1",
-      [runId],
+      "SELECT id,status,start_date::text AS start,end_date::text AS finish,completed_payments,order_count,error FROM public.ezcater_portal_runs WHERE id=$1 AND account_key=$2",
+      [runId, accountKey],
     )
   ).rows[0];
   const rows = (
     await pool.query(
-      "SELECT payment_id AS id,status,order_count AS orders,payment_amount::text AS amount FROM public.ezcater_portal_run_payments WHERE run_id=$1 ORDER BY payment_id",
-      [runId],
+      "SELECT payment_id AS id,status,order_count AS orders,payment_amount::text AS amount FROM public.ezcater_portal_run_payments WHERE run_id=$1 AND account_key=$2 ORDER BY payment_id",
+      [runId, accountKey],
     )
   ).rows;
   const total = (
     await pool.query(
-      "SELECT COALESCE(sum(payment_amount),0)::numeric(20,2)::text AS total FROM public.ezcater_portal_run_payments WHERE run_id=$1 AND status='validated'",
-      [runId],
+      "SELECT COALESCE(sum(payment_amount),0)::numeric(20,2)::text AS total FROM public.ezcater_portal_run_payments WHERE run_id=$1 AND account_key=$2 AND status='validated'",
+      [runId, accountKey],
     )
   ).rows[0].total;
   const result = {
+    accountKey,
     dryRun: true,
     imported: false,
     paymentsValidated: run.completed_payments,
@@ -102,7 +111,7 @@ async function writeDryRunReport(runId: string) {
     totalPayments: total,
     currency: "USD",
   };
-  const directory = path.join(storage(), "runs", runId);
+  const directory = path.join(accountStorage(accountKey), "runs", runId);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await writeFile(
     path.join(directory, "dry-run.json.tmp"),
@@ -118,8 +127,8 @@ async function writeDryRunReport(runId: string) {
     path.join(directory, "dry-run.json"),
   );
   await pool.query(
-    "UPDATE public.ezcater_portal_runs SET result=$2 WHERE id=$1",
-    [runId, JSON.stringify(result)],
+    "UPDATE public.ezcater_portal_runs SET result=$2 WHERE id=$1 AND account_key=$3",
+    [runId, JSON.stringify(result), accountKey],
   );
 }
 export async function processRun(runId: string) {
@@ -132,24 +141,26 @@ export async function processRun(runId: string) {
     )
   ).rows[0];
   if (!run || run.status !== "running") return;
+  const accountKey = String(run.account_key);
   try {
+    getPortalAccount(accountKey);
     if (run.trigger === "local_import") {
       // Freeze the imported candidate set on first discovery; resumes retain its exact paths.
       if (run.payment_count === null) {
-        const snapshots = (await localSnapshots()).filter(
+        const snapshots = (await localSnapshots(accountKey)).filter(
           (s) => s.sentOn >= run.start && s.sentOn <= run.finish,
         );
         for (const s of snapshots)
           await pool.query(
-            `INSERT INTO public.ezcater_portal_run_payments(run_id,payment_id,status,snapshot_path)
-          VALUES($1,$2,'downloaded',$3) ON CONFLICT DO NOTHING`,
-            [runId, s.paymentId, s.directory],
+            `INSERT INTO public.ezcater_portal_run_payments(run_id,payment_id,status,snapshot_path,account_key)
+          VALUES($1,$2,'downloaded',$3,$4) ON CONFLICT DO NOTHING`,
+            [runId, s.paymentId, s.directory, accountKey],
           );
       }
     } else {
       for (const date of datesBetween(run.start, run.finish)) {
         if (run.through && date <= run.through) continue;
-        const response = await callPortal("payments", { date });
+        const response = await callPortal(accountKey, "payments", { date });
         const payments = response.payments as { id: string }[];
         if (!Array.isArray(payments))
           throw new RunFailure(
@@ -158,24 +169,25 @@ export async function processRun(runId: string) {
           );
         for (const p of payments)
           await pool.query(
-            `INSERT INTO public.ezcater_portal_run_payments(run_id,payment_id)
-          VALUES($1,$2) ON CONFLICT DO NOTHING`,
-            [runId, p.id],
+            `INSERT INTO public.ezcater_portal_run_payments(run_id,payment_id,account_key)
+          VALUES($1,$2,$3) ON CONFLICT DO NOTHING`,
+            [runId, p.id, accountKey],
           );
         await pool.query(
-          "UPDATE public.ezcater_portal_runs SET discovered_through=$2 WHERE id=$1",
-          [runId, date],
+          "UPDATE public.ezcater_portal_runs SET discovered_through=$2 WHERE id=$1 AND account_key=$3",
+          [runId, date, accountKey],
         );
+        await deliverAlerts();
       }
     }
     await pool.query(
-      `UPDATE public.ezcater_portal_runs SET payment_count=(SELECT count(*) FROM public.ezcater_portal_run_payments WHERE run_id=$1) WHERE id=$1`,
-      [runId],
+      `UPDATE public.ezcater_portal_runs SET payment_count=(SELECT count(*) FROM public.ezcater_portal_run_payments WHERE run_id=$1 AND account_key=$2) WHERE id=$1 AND account_key=$2`,
+      [runId, accountKey],
     );
     const items = (
       await pool.query(
-        `SELECT * FROM public.ezcater_portal_run_payments WHERE run_id=$1 AND status NOT IN ('imported','validated') ORDER BY payment_id`,
-        [runId],
+        `SELECT * FROM public.ezcater_portal_run_payments WHERE run_id=$1 AND account_key=$2 AND status NOT IN ('imported','validated') ORDER BY payment_id`,
+        [runId, accountKey],
       )
     ).rows;
     for (const item of items) {
@@ -189,7 +201,7 @@ export async function processRun(runId: string) {
         ? (item.error as string)
         : null;
       if (!folder || item.status !== "downloaded") {
-        const result = await callPortal("scrape", {
+        const result = await callPortal(accountKey, "scrape", {
           paymentId: item.payment_id,
         });
         if (!isSnapshotId(result.runId))
@@ -198,7 +210,7 @@ export async function processRun(runId: string) {
             "Scrape did not return a valid snapshot identifier.",
           );
         folder = path.join(
-          storage(),
+          accountStorage(accountKey),
           "payments",
           item.payment_id,
           result.runId,
@@ -217,8 +229,8 @@ export async function processRun(runId: string) {
         // Upload/database outages can then resume this exact capture without login.
         await pool.query(
           `UPDATE public.ezcater_portal_run_payments SET status='downloaded',snapshot_path=$3,source_snapshot_id=NULL,error=$4,updated_at=now()
-          WHERE run_id=$1 AND payment_id=$2`,
-          [runId, item.payment_id, folder, captureFailure],
+          WHERE run_id=$1 AND payment_id=$2 AND account_key=$5`,
+          [runId, item.payment_id, folder, captureFailure, accountKey],
         );
       }
       if (!run.dry_run && isSourceArchiveEnabled()) {
@@ -226,14 +238,15 @@ export async function processRun(runId: string) {
           // The archive service verifies/reuses this capture on retry. Do not trust
           // a saved reference alone if the source bytes changed after a failure.
           const snapshot = await archiveSourceSnapshot(folder, {
+            accountKey,
             paymentId: item.payment_id,
             runId,
           });
           sourceSnapshotId = snapshot.id;
           await pool.query(
             `UPDATE public.ezcater_portal_run_payments SET source_snapshot_id=$3,updated_at=now()
-            WHERE run_id=$1 AND payment_id=$2`,
-            [runId, item.payment_id, sourceSnapshotId],
+            WHERE run_id=$1 AND payment_id=$2 AND account_key=$4`,
+            [runId, item.payment_id, sourceSnapshotId, accountKey],
           );
         } catch {
           throw new RunFailure(
@@ -245,8 +258,8 @@ export async function processRun(runId: string) {
       if (captureFailure) {
         await pool.query(
           `UPDATE public.ezcater_portal_run_payments SET status='needs_review',error=$3,updated_at=now()
-          WHERE run_id=$1 AND payment_id=$2`,
-          [runId, item.payment_id, captureFailure],
+          WHERE run_id=$1 AND payment_id=$2 AND account_key=$4`,
+          [runId, item.payment_id, captureFailure, accountKey],
         );
         throw new RunFailure(
           captureFailure === AUTH_FAILED_CAPTURE
@@ -263,28 +276,38 @@ export async function processRun(runId: string) {
           throw new Error(
             "Invalid ezCater financial snapshot: unexpected payment",
           );
+        if (
+          manifest.accountKey
+            ? manifest.accountKey !== accountKey
+            : accountKey !== "rusty_taco"
+        )
+          throw new Error(
+            "Invalid ezCater financial snapshot: unexpected account",
+          );
         if (reconciliationNeedsReview)
           throw new Error(
             "Invalid ezCater financial snapshot: payment reconciliation needs review",
           );
         const imported = await importFinancialSnapshot(folder, {
+          accountKey,
           validateOnly: run.dry_run === true,
           sourceSnapshotId,
         });
         if (sourceSnapshotId)
           await pool.query(
-            "UPDATE public.ezcater_portal_source_snapshots SET validation_status='matched',updated_at=now() WHERE id=$1",
-            [sourceSnapshotId],
+            "UPDATE public.ezcater_portal_source_snapshots SET validation_status='matched',updated_at=now() WHERE id=$1 AND account_key=$2",
+            [sourceSnapshotId, accountKey],
           );
         await pool.query(
           `UPDATE public.ezcater_portal_run_payments SET status=$4,order_count=$3,payment_amount=$5,error=NULL,updated_at=now()
-          WHERE run_id=$1 AND payment_id=$2`,
+          WHERE run_id=$1 AND payment_id=$2 AND account_key=$6`,
           [
             runId,
             item.payment_id,
             imported.orderCount,
             run.dry_run ? "validated" : "imported",
             imported.paymentAmount,
+            accountKey,
           ],
         );
       } catch (error) {
@@ -295,14 +318,14 @@ export async function processRun(runId: string) {
         ) {
           if (sourceSnapshotId)
             await pool.query(
-              "UPDATE public.ezcater_portal_source_snapshots SET validation_status='needs_review',updated_at=now() WHERE id=$1",
-              [sourceSnapshotId],
+              "UPDATE public.ezcater_portal_source_snapshots SET validation_status='needs_review',updated_at=now() WHERE id=$1 AND account_key=$2",
+              [sourceSnapshotId, accountKey],
             );
           await pool.query(
             `UPDATE public.ezcater_portal_run_payments SET status='needs_review',
             error='Snapshot is invalid or superseded; resume to fetch fresh evidence',updated_at=now()
-            WHERE run_id=$1 AND payment_id=$2`,
-            [runId, item.payment_id],
+            WHERE run_id=$1 AND payment_id=$2 AND account_key=$3`,
+            [runId, item.payment_id, accountKey],
           );
           throw new RunFailure(
             "needs_review",
@@ -314,23 +337,25 @@ export async function processRun(runId: string) {
           `Payment ${item.payment_id}: snapshot validation or database import failed. Local files and previously verified data were retained.`,
         );
       }
-      await refreshProgress(runId);
+      await refreshProgress(runId, accountKey);
+      await deliverAlerts();
     }
-    await refreshProgress(runId);
+    await refreshProgress(runId, accountKey);
     const changed = await pool.query(
       `UPDATE public.ezcater_portal_runs SET status='succeeded',finished_at=now(),error=NULL
-      WHERE id=$1 AND completed_payments=payment_count RETURNING id`,
-      [runId],
+      WHERE id=$1 AND account_key=$2 AND completed_payments=payment_count RETURNING id`,
+      [runId, accountKey],
     );
     if (!changed.rowCount)
       throw new RunFailure("failed", "Payment counts did not reconcile.");
     await pool.query(
-      "UPDATE public.ezcater_portal_alerts SET resolved_at=now() WHERE run_id=$1 AND resolved_at IS NULL",
-      [runId],
+      "UPDATE public.ezcater_portal_alerts SET resolved_at=now() WHERE run_id=$1 AND account_key=$2 AND resolved_at IS NULL",
+      [runId, accountKey],
     );
     if (run.dry_run) {
-      await writeDryRunReport(runId);
+      await writeDryRunReport(runId, accountKey);
       await alert(
+        accountKey,
         "dry_run_complete",
         "The ezCater dry run completed successfully. Scraping and financial validation passed; imported financial records were not changed.",
         runId,
@@ -345,23 +370,34 @@ export async function processRun(runId: string) {
             "failed",
             "Run interrupted. Check the connection and local configuration, then resume.",
           );
-    await refreshProgress(runId);
+    await refreshProgress(runId, accountKey);
     await pool.query(
-      `UPDATE public.ezcater_portal_runs SET status=$2,error=$3,finished_at=now() WHERE id=$1`,
-      [runId, failure.status, failure.message],
+      `UPDATE public.ezcater_portal_runs SET status=$2,error=$3,finished_at=now() WHERE id=$1 AND account_key=$4`,
+      [runId, failure.status, failure.message, accountKey],
     );
     await alert(
+      accountKey,
       failure.status,
       failure.message,
       runId,
       `${runId}:${failure.status}`,
     );
-    if (run.dry_run) await writeDryRunReport(runId);
+    if (run.dry_run) await writeDryRunReport(runId, accountKey);
   }
 }
 async function deliverAlerts() {
-  await recordConnectionStatus();
-  await deliverNotifications();
+  for (const account of listPortalAccounts()) {
+    // A notification/configuration failure for one account must not interrupt a
+    // financial checkpoint or keep another account's queued work from running.
+    try {
+      await recordConnectionStatus(account.key);
+      await deliverNotifications(account.key);
+    } catch {
+      console.warn(
+        `ezCater notifications could not be checked for ${account.key}.`,
+      );
+    }
+  }
 }
 export async function runWorker(options: { once?: boolean } = {}) {
   requireStaging();
@@ -421,9 +457,10 @@ export async function runWorker(options: { once?: boolean } = {}) {
     // Exclusive leader lock proves the previous worker is no longer connected.
     const abandoned =
       await pool.query(`UPDATE public.ezcater_portal_runs SET status='queued',error='Resuming after worker restart'
-      WHERE status='running' RETURNING id`);
+      WHERE status='running' RETURNING id,account_key`);
     for (const r of abandoned.rows)
       await alert(
+        r.account_key,
         "worker_restarted",
         "Worker restarted; saved payment checkpoints will be resumed.",
         r.id,

@@ -1,5 +1,6 @@
 import io
 import json
+from decimal import Decimal
 from pathlib import Path
 import tempfile
 import unittest
@@ -27,6 +28,16 @@ class FinancialTest(unittest.TestCase):
             with self.assertRaises(RuntimeError): money(invalid)
         self.assertEqual(str(money(10.05)), '10.05')
 
+    def test_only_infinitesimal_json_float_noise_is_normalized_to_cents(self):
+        for value, expected in ((1.759999999999998, '1.76'),
+                                (-1.759999999999998, '-1.76'),
+                                (0.1 + 0.2, '0.30'), (1.760000001, '1.76')):
+            self.assertEqual(money(value), Decimal(expected))
+        for value in (1.755, -1.755, 1.7600000011, float('nan'), float('inf'),
+                      '1.759999999999998', Decimal('1.759999999999998')):
+            with self.subTest(value=value), self.assertRaises(RuntimeError):
+                money(value)
+
     def test_pagination_exhausts_all_pages(self):
         fetch = Mock(side_effect=[{'totalCount': 3, 'edges': [{'node': {'id': '1'}}, {'node': {'id': '2'}}]},
                                   {'totalCount': 3, 'edges': [{'node': {'id': '3'}}]}])
@@ -45,6 +56,14 @@ class FinancialTest(unittest.TestCase):
         self.assertEqual(result['difference'], '0.00')
         self.assertEqual(result['advertisingTotal'], '-1.00')
         self.assertEqual(rows[0]['paymentFinancials']['Caterer Total Due'], '10.05')
+
+    def test_matching_float_noise_uses_exact_totals_without_rewriting_source_entry(self):
+        rows = entries()
+        rows[0]['amountPaid'] = 10.049999999999998
+        result = reconcile({'amount': 9.05}, rows, sample_sheets())
+        self.assertEqual(result['status'], 'matched')
+        self.assertEqual(result['orderPayoutTotal'], '10.05')
+        self.assertEqual(rows[0]['amountPaid'], 10.049999999999998)
 
     def test_mismatches_are_not_successful_reconciliation(self):
         self.assertEqual(reconcile({'amount': 9}, entries(), sample_sheets())['status'], 'needs_review')
@@ -96,7 +115,7 @@ class FinancialTest(unittest.TestCase):
                   'vendorPaymentItems': {'totalCount': 1, 'edges': [{'node': entries()[0]}]}}
         with tempfile.TemporaryDirectory() as temp:
             for fail in (False, True):
-                portal = Mock(); portal.state = {'status': 'connected'}
+                portal = Mock(); portal.state = {'status': 'connected', 'accountKey': 'dunn_brothers', 'portalAccountId': '456'}
                 portal.download_report.return_value = (b'workbook', [])
                 portal.graphql.side_effect = [
                     {'me': {'catererAccount': {'billing': {'vendorPayment': header}}}},
@@ -119,5 +138,46 @@ class FinancialTest(unittest.TestCase):
             self.assertEqual(record['paymentId'], '123')
             self.assertEqual(record['order']['uuid'], 'uuid')
             self.assertEqual(saved[0].stat().st_mode & 0o777, 0o600)
+
+    def test_adjustment_mismatch_retains_all_orders_and_raw_noisy_amount_for_review(self):
+        noisy_amount = 1.759999999999998
+        references = [{'id': '11', 'uuid': 'uuid-11', 'orderNumber': 'Z4AJ7Z'},
+                      {'id': '12', 'uuid': 'uuid-12', 'orderNumber': '57XZ52'}]
+        items = [{'id': str(index + 1), 'amountPaid': amount, 'order': reference}
+                 for index, (reference, amount) in enumerate(zip(references, (noisy_amount, 20.19)))]
+        header = {'id': '16853001', 'amount': 21.95, 'recipientId': '6',
+                  'vendorPaymentItems': {'totalCount': 2, 'edges': [{'node': item} for item in items]}}
+        sheets = {'Order Data': [
+            {'Order Number': 'Z4AJ7Z', 'Caterer Total Due': '21.95', 'Food Total': '0'},
+            {'Order Number': '57XZ52', 'Caterer Total Due': '20.19', 'Food Total': '0'},
+            {'Order Number': 'Total', 'Caterer Total Due': '42.14', 'Food Total': '0'}]}
+        portal = Mock()
+        portal.state = {'status': 'connected', 'accountKey': 'dunn_brothers', 'portalAccountId': '945312'}
+        portal.download_report.return_value = (b'original adjustment workbook', [])
+        portal.graphql.side_effect = [
+            {'me': {'catererAccount': {'billing': {'vendorPayment': header}}}},
+            *[{'me': {'catererAccount': {'order': {
+                **reference, 'caterer': {'id': '6'}, 'catererCart': {'foodLineItems': []}
+            }}}} for reference in references]]
+        with tempfile.TemporaryDirectory() as temp, patch('financial.workbook_rows', return_value=sheets):
+            result = scrape_payment(portal, '16853001', temp)
+            self.assertEqual(result['reconciliation']['status'], 'needs_review')
+            self.assertEqual(result['reconciliation']['orderPayoutTotal'], '21.95')
+            self.assertEqual(result['reconciliation']['difference'], '0.00')
+            self.assertEqual(result['reconciliation']['warnings'],
+                             ['Workbook and payment amount differ for payment item 1'])
+            folder = Path(temp) / '16853001' / result['runId']
+            self.assertEqual({p.name for p in folder.iterdir()}, {
+                'payment.json', 'payment.xlsx', 'workbook.json', 'orders.ndjson',
+                'reconciliation.json', 'manifest.json'})
+            manifest = json.loads((folder / 'manifest.json').read_text())
+            self.assertEqual(manifest['status'], 'complete')
+            self.assertEqual(manifest['reconciliationStatus'], 'needs_review')
+            self.assertEqual(manifest['savedOrderCount'], 2)
+            saved = [json.loads(line) for line in (folder / 'orders.ndjson').read_text().splitlines()]
+            self.assertEqual([row['order']['orderNumber'] for row in saved], ['Z4AJ7Z', '57XZ52'])
+            self.assertEqual(saved[0]['amountPaid'], noisy_amount)
+            self.assertEqual(saved[0]['financials']['Caterer Total Due'], '21.95')
+            self.assertEqual((folder / 'payment.xlsx').read_bytes(), b'original adjustment workbook')
 
 if __name__ == '__main__': unittest.main()

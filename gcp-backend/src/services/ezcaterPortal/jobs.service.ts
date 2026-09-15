@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import { readdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "../../config/db";
+import { connectionAction, enabled, type Result } from "./connection.service";
 import {
-  connectionAction,
-  enabled,
-  storage,
-  type Result,
-} from "./connection.service";
+  accountStorage,
+  getPortalAccount,
+  legacyStorageRoot,
+  listPortalAccounts,
+} from "./accounts";
 import {
   addDays,
   datesBetween,
@@ -17,10 +18,15 @@ import {
   scheduledInstant,
   type ScheduleSettings,
 } from "./schedule";
-import { listFinancialPayments } from "./financialStorage.service";
+import {
+  assertSnapshotAccount,
+  listFinancialPayments,
+  snapshotAccountPath,
+} from "./financialStorage.service";
 import {
   createNotification,
   notificationSettings,
+  ensureAccountSettings,
 } from "./notifications.service";
 
 export const CONNECTION_LOCK = 72261001;
@@ -54,12 +60,14 @@ export function uuid(value: unknown): string {
   return value;
 }
 export async function portalAction(
+  accountKey: string,
   actor: number,
   action: string,
   input: Record<string, unknown> = {},
 ): Promise<Result> {
   requireStaging();
-  if (action === "status") return connectionAction(actor, action);
+  getPortalAccount(accountKey);
+  if (action === "status") return connectionAction(accountKey, actor, action);
   const client = await pool.connect();
   try {
     // Explicit transaction pins the backend when staging uses transaction pooling.
@@ -70,15 +78,16 @@ export async function portalAction(
       "SET LOCAL idle_in_transaction_session_timeout = '15min'",
     );
     const locked = (
-      await client.query("SELECT pg_try_advisory_xact_lock($1) AS acquired", [
-        CONNECTION_LOCK,
-      ])
+      await client.query(
+        "SELECT pg_try_advisory_xact_lock($1,hashtext($2)) AS acquired",
+        [CONNECTION_LOCK, accountKey],
+      )
     ).rows[0].acquired;
     if (!locked)
       throw new Error(
         "A connection request is already running. Try again after this payment.",
       );
-    const result = await connectionAction(actor, action, input);
+    const result = await connectionAction(accountKey, actor, action, input);
     await client.query("COMMIT");
     return result;
   } catch (error) {
@@ -88,25 +97,35 @@ export async function portalAction(
     client.release();
   }
 }
-export async function getSettings(): Promise<
-  ScheduleSettings & { cursor: string | null }
-> {
+export async function getSettings(
+  accountKey: string,
+): Promise<ScheduleSettings & { cursor: string | null }> {
+  await ensureAccountSettings(accountKey);
   const r = (
-    await pool.query(`SELECT enabled,weekday,time_local AS "timeLocal",timezone,schedule_cursor::text AS cursor
-    FROM public.ezcater_portal_settings WHERE id=true`)
+    await pool.query(
+      `SELECT enabled,weekday,time_local AS "timeLocal",timezone,schedule_cursor::text AS cursor
+    FROM public.ezcater_portal_settings WHERE account_key=$1`,
+      [accountKey],
+    )
   ).rows[0];
   if (!r) throw new Error("Staging ezCater migration is required.");
   return r;
 }
-export async function saveSettings(actor: number, input: unknown) {
+export async function saveSettings(
+  accountKey: string,
+  actor: number,
+  input: unknown,
+) {
   requireStaging();
   const settings = validateSchedule(input);
+  await ensureAccountSettings(accountKey);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     const old = (
       await client.query(
-        "SELECT * FROM public.ezcater_portal_settings WHERE id=true FOR UPDATE",
+        "SELECT * FROM public.ezcater_portal_settings WHERE account_key=$1 FOR UPDATE",
+        [accountKey],
       )
     ).rows[0];
     const reset =
@@ -120,7 +139,7 @@ export async function saveSettings(actor: number, input: unknown) {
       : old.schedule_cursor;
     await client.query(
       `UPDATE public.ezcater_portal_settings SET enabled=$1,weekday=$2,time_local=$3,timezone=$4,
-      schedule_cursor=$5,updated_by=$6,updated_at=now() WHERE id=true`,
+      schedule_cursor=$5,updated_by=$6,updated_at=now() WHERE account_key=$7`,
       [
         settings.enabled,
         settings.weekday,
@@ -128,6 +147,7 @@ export async function saveSettings(actor: number, input: unknown) {
         settings.timezone,
         cursor,
         actor,
+        accountKey,
       ],
     );
     await client.query("COMMIT");
@@ -140,6 +160,7 @@ export async function saveSettings(actor: number, input: unknown) {
   }
 }
 export async function enqueueRun(
+  accountKey: string,
   actor: number | null,
   startDate: string,
   endDate: string,
@@ -152,6 +173,7 @@ export async function enqueueRun(
   } = {},
 ): Promise<{ runId: string }> {
   requireStaging();
+  getPortalAccount(accountKey);
   datesBetween(startDate, endDate, trigger === "local_import" ? 3660 : 31);
   if (options.dryRun !== undefined && typeof options.dryRun !== "boolean")
     throw new Error("Choose a valid dry-run setting.");
@@ -160,24 +182,35 @@ export async function enqueueRun(
   const notBefore = options.runDate
     ? scheduledInstant(options.runDate, options.runTime, options.timezone)
     : null;
+  await ensureAccountSettings(accountKey);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock($1)", [ENQUEUE_LOCK]);
+    await client.query("SELECT pg_advisory_xact_lock($1,hashtext($2))", [
+      ENQUEUE_LOCK,
+      accountKey,
+    ]);
     const existing = (
       await client.query(
         `SELECT id FROM public.ezcater_portal_runs
-      WHERE start_date=$1 AND end_date=$2 AND trigger=$3 AND dry_run=$4 AND not_before IS NOT DISTINCT FROM $5::timestamptz
+      WHERE start_date=$1 AND end_date=$2 AND trigger=$3 AND dry_run=$4 AND not_before IS NOT DISTINCT FROM $5::timestamptz AND account_key=$6
       AND status IN ('queued','running','needs_verification','needs_review')
       ORDER BY created_at DESC LIMIT 1`,
-        [startDate, endDate, trigger, options.dryRun === true, notBefore],
+        [
+          startDate,
+          endDate,
+          trigger,
+          options.dryRun === true,
+          notBefore,
+          accountKey,
+        ],
       )
     ).rows[0];
     const id = existing?.id || randomUUID();
     if (!existing)
       await client.query(
-        `INSERT INTO public.ezcater_portal_runs(id,trigger,start_date,end_date,requested_by,dry_run,not_before,schedule_timezone)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+        `INSERT INTO public.ezcater_portal_runs(id,trigger,start_date,end_date,requested_by,dry_run,not_before,schedule_timezone,account_key)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [
           id,
           trigger,
@@ -187,6 +220,7 @@ export async function enqueueRun(
           options.dryRun === true,
           notBefore,
           notBefore ? options.timezone : null,
+          accountKey,
         ],
       );
     await client.query("COMMIT");
@@ -200,12 +234,21 @@ export async function enqueueRun(
 }
 export async function enqueueDueSchedules(now = new Date()) {
   requireStaging();
+  for (const account of listPortalAccounts()) {
+    await ensureAccountSettings(account.key);
+    await enqueueAccountSchedule(account.key, now);
+  }
+}
+async function enqueueAccountSchedule(accountKey: string, now: Date) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     const row = (
-      await client.query(`SELECT enabled,weekday,time_local AS "timeLocal",timezone,schedule_cursor::text AS cursor
-      FROM public.ezcater_portal_settings WHERE id=true FOR UPDATE`)
+      await client.query(
+        `SELECT enabled,weekday,time_local AS "timeLocal",timezone,schedule_cursor::text AS cursor
+      FROM public.ezcater_portal_settings WHERE account_key=$1 FOR UPDATE`,
+        [accountKey],
+      )
     ).rows[0];
     if (row.enabled) {
       const latest = mostRecentSlot(now, row);
@@ -215,14 +258,14 @@ export async function enqueueDueSchedules(now = new Date()) {
         cursor = addDays(cursor, 7);
         const range = previousWeek(cursor);
         await client.query(
-          `INSERT INTO public.ezcater_portal_runs(id,trigger,start_date,end_date,schedule_slot)
-          VALUES($1,'scheduled',$2,$3,$4) ON CONFLICT(schedule_slot) DO NOTHING`,
-          [randomUUID(), range.startDate, range.endDate, cursor],
+          `INSERT INTO public.ezcater_portal_runs(id,trigger,start_date,end_date,schedule_slot,account_key)
+          VALUES($1,'scheduled',$2,$3,$4,$5) ON CONFLICT(account_key,schedule_slot) DO NOTHING`,
+          [randomUUID(), range.startDate, range.endDate, cursor, accountKey],
         );
       }
       await client.query(
-        "UPDATE public.ezcater_portal_settings SET schedule_cursor=$1 WHERE id=true",
-        [cursor],
+        "UPDATE public.ezcater_portal_settings SET schedule_cursor=$1 WHERE account_key=$2",
+        [cursor, accountKey],
       );
     }
     await client.query("COMMIT");
@@ -233,27 +276,28 @@ export async function enqueueDueSchedules(now = new Date()) {
     client.release();
   }
 }
-export async function resumeRun(runId: unknown) {
+export async function resumeRun(accountKey: string, runId: unknown) {
   requireStaging();
+  getPortalAccount(accountKey);
   const id = uuid(runId);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     const r = await client.query(
       `SELECT id FROM public.ezcater_portal_runs
-      WHERE id=$1 AND status IN ('failed','needs_review','needs_verification') FOR UPDATE`,
-      [id],
+      WHERE id=$1 AND account_key=$2 AND status IN ('failed','needs_review','needs_verification') FOR UPDATE`,
+      [id, accountKey],
     );
     if (!r.rowCount)
       throw new Error("Choose a failed or paused run to resume.");
     await client.query(
       `UPDATE public.ezcater_portal_run_payments SET status='pending',snapshot_path=NULL,error=NULL
-      WHERE run_id=$1 AND status IN ('failed','needs_review')`,
-      [id],
+      WHERE run_id=$1 AND account_key=$2 AND status IN ('failed','needs_review')`,
+      [id, accountKey],
     );
     await client.query(
-      `UPDATE public.ezcater_portal_runs SET status='queued',error=NULL,finished_at=NULL WHERE id=$1`,
-      [id],
+      `UPDATE public.ezcater_portal_runs SET status='queued',error=NULL,finished_at=NULL WHERE id=$1 AND account_key=$2`,
+      [id, accountKey],
     );
     await client.query("COMMIT");
     return { runId: id };
@@ -265,32 +309,41 @@ export async function resumeRun(runId: unknown) {
   }
 }
 export async function alert(
+  accountKey: string,
   kind: string,
   message: string,
   runId: string | null,
   dedupeKey: string,
 ) {
-  await createNotification(kind, message, runId, dedupeKey);
+  await createNotification(accountKey, kind, message, runId, dedupeKey);
 }
-export async function cancelDryRun(runId: unknown) {
+export async function cancelDryRun(accountKey: string, runId: unknown) {
   requireStaging();
+  getPortalAccount(accountKey);
   const r = await pool.query(
-    `UPDATE public.ezcater_portal_runs SET status='cancelled',finished_at=now() WHERE id=$1 AND dry_run=true AND status='queued' RETURNING id`,
-    [uuid(runId)],
+    `UPDATE public.ezcater_portal_runs SET status='cancelled',finished_at=now() WHERE id=$1 AND account_key=$2 AND dry_run=true AND status='queued' RETURNING id`,
+    [uuid(runId), accountKey],
   );
   if (!r.rowCount) throw new Error("Choose a queued dry run to cancel.");
   return { ok: true };
 }
-export async function acknowledgeAlert(actor: number, alertId: unknown) {
+export async function acknowledgeAlert(
+  accountKey: string,
+  actor: number,
+  alertId: unknown,
+) {
   requireStaging();
-  await pool.query(
-    `UPDATE public.ezcater_portal_alerts SET acknowledged_at=now(),acknowledged_by=$2 WHERE id=$1`,
-    [uuid(alertId), actor],
+  getPortalAccount(accountKey);
+  const result = await pool.query(
+    `UPDATE public.ezcater_portal_alerts SET acknowledged_at=now(),acknowledged_by=$2 WHERE id=$1 AND account_key=$3 RETURNING id`,
+    [uuid(alertId), actor, accountKey],
   );
+  if (!result.rowCount) throw new Error("Choose an alert for this account.");
   return { ok: true };
 }
-export async function dashboard(actor: number) {
+export async function dashboard(accountKey: string, actor: number) {
   requireStaging();
+  const { key, label, brandKey } = getPortalAccount(accountKey);
   const [
     connection,
     settings,
@@ -302,30 +355,43 @@ export async function dashboard(actor: number) {
     emailHistory,
     sourceSnapshots,
   ] = await Promise.all([
-    connectionAction(actor, "status"),
-    getSettings(),
-    pool.query(`SELECT id,status,start_date::text AS "startDate",end_date::text AS "endDate",trigger,
+    connectionAction(accountKey, actor, "status"),
+    getSettings(accountKey),
+    pool.query(
+      `SELECT id,status,start_date::text AS "startDate",end_date::text AS "endDate",trigger,
       payment_count AS "paymentCount",completed_payments AS "completedPayments",order_count AS "orderCount",error,
       created_at AS "createdAt",started_at AS "startedAt",finished_at AS "finishedAt",dry_run AS "dryRun",not_before AS "notBefore",schedule_timezone AS "scheduleTimezone",result
-      FROM public.ezcater_portal_runs ORDER BY created_at DESC LIMIT 50`),
-    pool.query(`SELECT id,kind,message,run_id AS "runId",created_at AS "createdAt",resolved_at AS "resolvedAt",
+      FROM public.ezcater_portal_runs WHERE account_key=$1 ORDER BY created_at DESC LIMIT 50`,
+      [accountKey],
+    ),
+    pool.query(
+      `SELECT id,kind,message,run_id AS "runId",created_at AS "createdAt",resolved_at AS "resolvedAt",
       notification_status AS "notificationStatus" FROM public.ezcater_portal_alerts
-      WHERE acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY created_at DESC LIMIT 50`),
-    listFinancialPayments(100),
+      WHERE account_key=$1 AND acknowledged_at IS NULL AND resolved_at IS NULL ORDER BY created_at DESC LIMIT 50`,
+      [accountKey],
+    ),
+    listFinancialPayments(accountKey, 100),
     pool.query(`SELECT heartbeat_at AS "heartbeatAt",heartbeat_at>now()-interval '90 seconds' AS online
       FROM public.ezcater_portal_worker WHERE id=true`),
-    notificationSettings(),
-    pool.query(`SELECT id,kind,notification_status AS status,notification_error AS error,notification_attempts AS attempts,
-        notification_recipients AS recipients,created_at AS "createdAt" FROM public.ezcater_portal_alerts ORDER BY created_at DESC LIMIT 20`),
-    pool.query(`SELECT
+    notificationSettings(accountKey),
+    pool.query(
+      `SELECT id,kind,notification_status AS status,notification_error AS error,notification_attempts AS attempts,
+        notification_recipients AS recipients,created_at AS "createdAt" FROM public.ezcater_portal_alerts WHERE account_key=$1 ORDER BY created_at DESC LIMIT 20`,
+      [accountKey],
+    ),
+    pool.query(
+      `SELECT
         count(*) FILTER (WHERE upload_status='uploaded')::int AS uploaded,
         count(*) FILTER (WHERE upload_status='pending')::int AS pending,
         count(*) FILTER (WHERE upload_status='uploading')::int AS uploading,
         count(*) FILTER (WHERE upload_status='failed')::int AS failed,
         max(uploaded_at) AS "lastUploadedAt"
-      FROM public.ezcater_portal_source_snapshots`),
+      FROM public.ezcater_portal_source_snapshots WHERE account_key=$1`,
+      [accountKey],
+    ),
   ]);
   return {
+    account: { key, label, brandKey },
     connection,
     settings,
     notifications,
@@ -353,15 +419,35 @@ export type LocalSnapshot = {
   sentOn: string;
   runId: string;
 };
-export async function localSnapshots(): Promise<LocalSnapshot[]> {
-  const root = await realpath(storage());
-  const bases = [path.join(root, "payments")];
-  // Include the old per-admin test folders when adopting the shared connector.
-  for (const entry of await readdir(root, { withFileTypes: true }))
-    if (entry.isDirectory() && /^admin-\d+$/.test(entry.name))
-      bases.push(path.join(root, entry.name, "payments"));
+export async function localSnapshots(
+  accountKey: string,
+): Promise<LocalSnapshot[]> {
+  getPortalAccount(accountKey);
+  const roots: string[] = [];
+  for (const candidate of [
+    accountStorage(accountKey),
+    ...(accountKey === "rusty_taco" ? [legacyStorageRoot()] : []),
+  ]) {
+    try {
+      roots.push(await realpath(candidate));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  const bases: { root: string; base: string }[] = [];
+  for (const root of new Set(roots)) {
+    bases.push({ root, base: path.join(root, "payments") });
+    // Only Rusty can discover evidence from the original shared/admin connector.
+    if (
+      accountKey === "rusty_taco" &&
+      root === (await realpath(legacyStorageRoot()).catch(() => ""))
+    )
+      for (const entry of await readdir(root, { withFileTypes: true }))
+        if (entry.isDirectory() && /^admin-\d+$/.test(entry.name))
+          bases.push({ root, base: path.join(root, entry.name, "payments") });
+  }
   const latest = new Map<string, LocalSnapshot>();
-  for (const base of bases) {
+  for (const { root, base } of bases) {
     let dirs;
     try {
       dirs = await readdir(base, { withFileTypes: true });
@@ -390,6 +476,14 @@ export async function localSnapshots(): Promise<LocalSnapshot[]> {
         } catch {
           continue;
         } // Hard-stopped/incomplete snapshots are not candidates.
+        try {
+          const location = await snapshotAccountPath(directory, accountKey);
+          assertSnapshotAccount(manifest, accountKey, location.legacy);
+        } catch {
+          // Reject invalid provenance before choosing the latest capture, so it
+          // cannot hide an older valid legacy or account-scoped snapshot.
+          continue;
+        }
         if (
           manifest.status !== "complete" ||
           manifest.reconciliationStatus !== "matched" ||
@@ -412,13 +506,13 @@ export async function localSnapshots(): Promise<LocalSnapshot[]> {
   }
   return [...latest.values()];
 }
-export async function queueLocalImport(actor: number) {
+export async function queueLocalImport(accountKey: string, actor: number) {
   requireStaging();
-  const snapshots = await localSnapshots();
+  const snapshots = await localSnapshots(accountKey);
   if (!snapshots.length)
     throw new Error(
       "Choose a scrape first; no verified local snapshots were found.",
     );
   const dates = snapshots.map((s) => s.sentOn).sort();
-  return enqueueRun(actor, dates[0], dates.at(-1)!, "local_import");
+  return enqueueRun(accountKey, actor, dates[0], dates.at(-1)!, "local_import");
 }

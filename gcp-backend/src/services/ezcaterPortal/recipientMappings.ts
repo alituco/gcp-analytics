@@ -26,3 +26,77 @@ export const RUSTY_PORTAL_RECIPIENTS: Readonly<Record<string, string>> = {
   "371169": "3958",
   "342434": "3858",
 };
+
+/**
+ * Verified 2026-09-15 against one latest payment per recipient, every linked
+ * order's caterer.id/storeNumber, workbook Store Number, and the Dunn store
+ * roster. Thirty recipients appeared across 1,459 historical payment headers.
+ * Identity verification does not waive financial reconciliation: Davenport
+ * payment 16853001 is an adjustment and must remain needs_review.
+ */
+export const DUNN_PORTAL_RECIPIENTS: Readonly<Record<string, string>> = {
+  "340185": "235",
+  "344740": "41",
+  "340187": "6",
+  "383056": "252",
+  "399531": "253",
+  "344733": "7",
+  "252519": "199",
+  "344753": "120",
+  "344759": "186",
+  "344770": "237",
+  "382058": "236",
+  "344741": "42",
+  "344743": "51",
+  "340188": "219",
+  "340184": "247",
+  "344755": "150",
+  "344761": "190",
+  "344765": "221",
+  "340183": "238",
+  "340186": "152",
+  "344734": "20",
+  "367732": "249",
+  "344744": "52",
+  "344736": "23",
+  "344735": "22",
+  "344768": "227",
+  "344763": "217",
+  "344764": "220",
+  "340189": "159",
+  "344738": "31",
+};
+
+export type VerifiedRecipient = { brandKey: string; storeKey: string };
+
+/** Account membership does not prove brand ownership. Only verified pairs route. */
+export const PORTAL_RECIPIENTS: Readonly<
+  Record<string, Readonly<Record<string, VerifiedRecipient>>>
+> = {
+  rusty_taco: Object.fromEntries(
+    Object.entries(RUSTY_PORTAL_RECIPIENTS).map(([recipient, storeKey]) => [
+      recipient,
+      { brandKey: "rusty_taco", storeKey },
+    ]),
+  ),
+  dunn_brothers: Object.fromEntries(
+    Object.entries(DUNN_PORTAL_RECIPIENTS).map(([recipient, storeKey]) => [
+      recipient,
+      { brandKey: "dunn_brothers", storeKey },
+    ]),
+  ),
+};
+
+export function verifiedPortalRecipient(
+  accountKey: string,
+  recipientId: string,
+) {
+  return PORTAL_RECIPIENTS[accountKey]?.[recipientId] ?? null;
+}
+
+export function normalizeStoreNumber(value: unknown): string | null {
+  const normalized = String(value ?? "")
+    .trim()
+    .replace(/^0+(?=\d)/, "");
+  return normalized || null;
+}

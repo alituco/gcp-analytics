@@ -6,10 +6,10 @@ Admin-only staging operations at `/admin/ezcater-connection`. This follows the e
 
 - `pages/admin/ezcater-connection.tsx`: thin route entry retaining `ContentLayout`.
 - `index.ts`: public dashboard export.
-- `api/types.ts`: existing dashboard, settings, run, and action-response contracts.
-- `api/ezcaterPortalApi.ts`: authenticated dashboard GET and action POST transport.
+- `api/types.ts`: public account metadata, dashboard, settings, run, and action-response contracts.
+- `api/ezcaterPortalApi.ts`: authenticated account discovery, account-scoped dashboard GET, and action POST transport.
 - `hooks/useEzcaterDashboard.ts`: polling, form state, mutation handling, notices, and date-range validation.
-- `components/EzcaterOperationsDashboard.tsx`: existing admin guard and page composition.
+- `components/EzcaterOperationsDashboard.tsx`: admin guard, account discovery and selector, and a dashboard mounted separately for each selected account.
 - `components/ConnectionPanel.tsx`: connection, worker status, and email verification.
 - `components/SchedulePanel.tsx`: weekly schedule settings.
 - `components/NotificationsPanel.tsx`: notification recipients, test email, and delivery history.
@@ -19,22 +19,24 @@ Admin-only staging operations at `/admin/ezcater-connection`. This follows the e
 - `components/SourceUploadsPanel.tsx`: upload readiness and snapshot counts.
 - `components/PaymentsTable.tsx`: imported payment summaries.
 - `components/EzcaterOperationsDashboard.module.css`: original page styles scoped to the dashboard, including extracted child panels.
-- `constants.ts` and `utils/formatters.ts`: existing defaults, control classes, Phoenix date and currency formatting.
+- `constants.ts`, `utils/accounts.ts`, and `utils/formatters.ts`: defaults, account selection, control classes, Phoenix date and currency formatting.
 
 ## Behavior preserved
 
-Only administrators poll the backend. The hook polls every five seconds, prevents overlapping reads/writes, ignores responses superseded by mutations, and aborts polling on unmount. Unsaved schedule and notification edits are preserved. Verification codes are cleared after submission or connection-state changes; no browser session or secrets are persisted by this frontend.
+Only administrators load `GET /api/admin/ezcater-portal/accounts`. Its public `{ key, label, brandKey }` records populate the selector; adding another backend account requires no new UI branch. The initial `?account=dunn_brothers` preference is accepted only when the key appears in that list. Without a valid preference, Rusty Taco is selected when available, otherwise the first configured account.
 
-The route, API endpoints, request payloads, staging restrictions, 31-day payment-sent date limit, previous Monday–Sunday default, and scheduled dry-run behavior are unchanged. Mutation responses retain connection status even when HTTP fails, so verification/reconnect requirements remain visible.
+Every dashboard and action request requires the explicit account key and uses `/api/admin/ezcater-portal/:accountKey/:action`. Dashboard responses must include matching `account` metadata. The hook polls every five seconds, prevents overlapping reads/writes, ignores responses superseded by mutations, and aborts polling and pending mutation responses on unmount. Each account dashboard is keyed by account key, so switching clears form values, verification codes, notices, and old account data before the new dashboard loads.
 
-This refactor introduces no database, worker, authentication, or upload-policy changes. Backend workflow documentation is in `gcp-backend/src/services/ezcaterPortal/README.md`.
+The account selector is disabled during mutations and also checks the immediate mutation guard. Switching with unsaved schedule or email changes requires confirmation to discard them; cancelling retains the current account and edits. Polling preserves unsaved edits. Verification codes are also cleared after submission or connection-state changes. This frontend stores no credentials, cookies, or verification codes in browser persistence and has no credential-entry fields.
+
+The admin route, action payloads, staging restrictions, 31-day payment-sent date limit, previous Monday–Sunday default, and scheduled dry-run behavior remain. Mutation responses retain connection status even when HTTP fails, so verification/reconnect requirements remain visible. Account names identify connection controls, extraction actions, notification recipients, and success notices. Backend workflow documentation is in `gcp-backend/src/services/ezcaterPortal/README.md`.
 
 ## Checks
 
 From `gcp-frontend`:
 
 ```sh
-node --import tsx --test src/features/ezcaterPortal/api/ezcaterPortalApi.test.ts src/features/ezcaterPortal/utils/formatters.test.ts
+node --import tsx --test src/features/ezcaterPortal/api/ezcaterPortalApi.test.ts src/features/ezcaterPortal/utils/*.test.ts
 npm run typecheck
 npm run lint
 npm run build

@@ -3,11 +3,18 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Pool } from "pg";
+import {
+  accountStorage,
+  getPortalAccount,
+  legacyStorageRoot,
+} from "./accounts";
+import { normalizeStoreNumber } from "./recipientMappings";
 
 type JsonObject = Record<string, unknown>;
 /** Source cell values, with customer/address/account columns excluded. */
 export type FinancialRow = Record<string, string | number | null>;
 type StorageOptions = {
+  accountKey: string;
   pool?: Pool;
   validateOnly?: boolean;
   sourceSnapshotId?: string;
@@ -17,6 +24,7 @@ type StorageOptions = {
 
 /** Monetary values are fixed two-place decimal strings, never JS money floats. */
 export type FinancialImportResult = {
+  accountKey: string;
   paymentId: string;
   orderCount: number;
   adSpendCount: number;
@@ -25,6 +33,7 @@ export type FinancialImportResult = {
 
 /** Dates are ISO calendar dates; timestamps are returned as ISO strings. */
 export type FinancialPayment = {
+  accountKey: string;
   paymentId: string;
   amount: string;
   sentOn: string;
@@ -49,6 +58,7 @@ export type FinancialPayment = {
 
 /** References a local orders.ndjson line and the 1-based workbook data-row index. */
 export type FinancialPaymentOrder = {
+  accountKey: string;
   paymentId: string;
   paymentItemId: string;
   orderId: string;
@@ -68,6 +78,7 @@ export type FinancialPaymentOrder = {
 
 /** transactionDate is the source-local wall time, without an invented timezone. */
 export type FinancialPaymentAdSpend = {
+  accountKey: string;
   paymentId: string;
   rowIndex: number;
   storeNumber: string | null;
@@ -157,10 +168,14 @@ function text(value: unknown, label: string): string {
   return value;
 }
 
-function optionalText(value: unknown, label: string): string | null {
-  return value === null || value === undefined || value === ""
-    ? null
-    : text(value, label);
+function optionalStoreNumber(value: unknown, label: string): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value) || value < 0)
+      invalid(`${label} must be an exact store identifier`);
+    return normalizeStoreNumber(value);
+  }
+  return normalizeStoreNumber(text(value, label));
 }
 
 function identifier(value: unknown, label: string): string {
@@ -191,12 +206,32 @@ function cents(value: unknown, label: string): bigint {
     (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER / 100)
   )
     invalid(`${label} is not an exact amount`);
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(value));
-  if (!match || (match[3]?.slice(2).replace(/0/g, "") ?? ""))
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(value));
+  if (!match || (typeof value === "string" && match[4] !== undefined))
     invalid(`${label} must have exact cents`);
-  const magnitude =
-    BigInt(match[2]) * 100n +
-    BigInt((match[3] ?? "").slice(0, 2).padEnd(2, "0"));
+  const fraction = match[3] ?? "";
+  const scale = fraction.length - Number(match[4] ?? 0);
+  const coefficient = BigInt(match[2] + fraction);
+  let magnitude: bigint;
+  if (scale <= 2) {
+    magnitude = coefficient * 10n ** BigInt(2 - scale);
+  } else {
+    const divisor = 10n ** BigInt(scale - 2);
+    const remainder = coefficient % divisor;
+    magnitude = coefficient / divisor;
+    if (remainder !== 0n) {
+      const distance =
+        remainder * 2n <= divisor ? remainder : divisor - remainder;
+      // JSON numbers may carry <= $1e-9 of floating-point noise. Compare
+      // decimal integers so multiplying a large JS number by 100 cannot
+      // lose a cent. Text amounts remain strict, including exponent syntax.
+      if (typeof value !== "number" || distance * 10_000_000n > divisor)
+        invalid(`${label} must have exact cents`);
+      if (remainder * 2n > divisor) magnitude += 1n;
+    }
+  }
+  if (typeof value === "number" && magnitude > BigInt(Number.MAX_SAFE_INTEGER))
+    invalid(`${label} is not an exact amount`);
   if (magnitude > MAX_CENTS)
     invalid(`${label} exceeds the database amount range`);
   return match[1] ? -magnitude : magnitude;
@@ -299,11 +334,80 @@ function verifySummary(
   }
 }
 
-async function storagePool(options: StorageOptions): Promise<Pool> {
+async function storagePool(
+  options: Pick<StorageOptions, "pool">,
+): Promise<Pool> {
   if (options.pool) return options.pool;
   if (process.env.APP_ENV !== "staging")
     throw new Error("ezCater portal financial storage is staging-only");
   return (await import("../../config/db")).pool;
+}
+
+/** Resolve actual paths, including the two explicitly supported Rusty layouts. */
+export async function snapshotAccountPath(
+  directory: string,
+  accountKey: string,
+) {
+  getPortalAccount(accountKey);
+  const resolved = await realpath(directory);
+  const root = await realpath(accountStorage(accountKey)).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    },
+  );
+  if (
+    root &&
+    /^payments\/[0-9]{1,20}\/[^/]+$/.test(path.relative(root, resolved))
+  )
+    return { directory: resolved, legacy: false };
+  if (accountKey === "rusty_taco") {
+    const legacyRoot = await realpath(legacyStorageRoot());
+    const relative = path.relative(legacyRoot, resolved);
+    if (/^(?:admin-[0-9]+\/)?payments\/[0-9]{1,20}\/[^/]+$/.test(relative))
+      return { directory: resolved, legacy: true };
+  }
+  throw new Error(
+    "Source snapshot is outside the selected account's private artifact directory.",
+  );
+}
+
+export function assertSnapshotAccount(
+  manifest: JsonObject,
+  accountKey: string,
+  legacy: boolean,
+) {
+  const account = getPortalAccount(accountKey);
+  if (manifest.schemaVersion === 1 && (!legacy || accountKey !== "rusty_taco"))
+    invalid("schema v1 source provenance requires a legacy Rusty path");
+  if (
+    manifest.accountKey !== accountKey &&
+    !(
+      manifest.accountKey === undefined &&
+      manifest.schemaVersion === 1 &&
+      accountKey === "rusty_taco" &&
+      legacy
+    )
+  )
+    invalid("source account provenance does not match the selected account");
+  if (manifest.schemaVersion === 2) {
+    if (
+      typeof manifest.portalAccountId !== "string" ||
+      !/^[0-9]{1,20}$/.test(manifest.portalAccountId)
+    )
+      invalid(
+        "source portal account provenance requires a valid portal account id",
+      );
+    if (
+      account.expectedPortalAccountId &&
+      manifest.portalAccountId !== account.expectedPortalAccountId
+    )
+      invalid(
+        "source portal account provenance does not match the selected account",
+      );
+  } else if (manifest.schemaVersion !== 1) {
+    invalid("source account provenance requires a supported snapshot schema");
+  }
 }
 
 /**
@@ -317,9 +421,11 @@ async function storagePool(options: StorageOptions): Promise<Pool> {
  */
 export async function importFinancialSnapshot(
   directory: string,
-  options: StorageOptions = {},
+  options: StorageOptions,
 ): Promise<FinancialImportResult> {
-  const snapshotPath = await realpath(directory);
+  const accountKey = getPortalAccount(options.accountKey).key;
+  const location = await snapshotAccountPath(directory, accountKey);
+  const snapshotPath = location.directory;
   const names = [
     "manifest.json",
     "payment.json",
@@ -347,16 +453,22 @@ export async function importFinancialSnapshot(
     payment = parse(1),
     workbook = parse(2),
     reconciliation = parse(4);
+  assertSnapshotAccount(manifest, accountKey, location.legacy);
   if (
-    manifest.schemaVersion !== 1 ||
+    (manifest.schemaVersion !== 2 &&
+      !(manifest.schemaVersion === 1 && location.legacy)) ||
     manifest.status !== "complete" ||
     manifest.reconciliationStatus !== "matched" ||
     reconciliation.status !== "matched"
   )
-    invalid("only complete, matched schema v1 snapshots can be imported");
+    invalid(
+      "only complete, matched account-scoped snapshots or legacy Rusty schema v1 snapshots can be imported",
+    );
   if (!Array.isArray(reconciliation.warnings) || reconciliation.warnings.length)
     invalid("reconciliation contains warnings");
   const paymentId = identifier(payment.id, "payment id");
+  if (path.basename(path.dirname(snapshotPath)) !== paymentId)
+    invalid("snapshot directory payment id does not match payment");
   if (identifier(manifest.paymentId, "manifest payment id") !== paymentId)
     invalid("manifest payment id does not match payment");
   const recipientId = identifier(payment.recipientId, "recipient id");
@@ -431,7 +543,9 @@ export async function importFinancialSnapshot(
       return invalid("orders.ndjson contains an invalid record");
     }
     if (
-      record.schemaVersion !== 1 ||
+      record.schemaVersion !== manifest.schemaVersion ||
+      (manifest.schemaVersion === 2 && record.accountKey !== accountKey) ||
+      (record.accountKey !== undefined && record.accountKey !== accountKey) ||
       identifier(record.paymentId, "order payment id") !== paymentId
     )
       invalid("order schema or payment id does not match");
@@ -465,8 +579,14 @@ export async function importFinancialSnapshot(
     const caterer = object(order.caterer, "order caterer");
     if (identifier(caterer.id, "caterer id") !== recipientId)
       invalid("order recipient does not match payment");
-    const storeNumber = optionalText(row["Store Number"], "store number");
-    if (optionalText(caterer.storeNumber, "order store number") !== storeNumber)
+    const storeNumber = optionalStoreNumber(
+      row["Store Number"],
+      "store number",
+    );
+    if (
+      optionalStoreNumber(caterer.storeNumber, "order store number") !==
+      storeNumber
+    )
       invalid("order store number does not match workbook");
     const amountPaid = money(record.amountPaid, "amount paid");
     const catererTotalDue = money(
@@ -476,6 +596,7 @@ export async function importFinancialSnapshot(
     if (amountPaid !== catererTotalDue)
       invalid("order payout does not match workbook");
     return {
+      accountKey,
       paymentId,
       paymentItemId,
       orderId,
@@ -527,9 +648,10 @@ export async function importFinancialSnapshot(
     )
       invalid("advertising order count is invalid");
     adSpend.push({
+      accountKey,
       paymentId,
       rowIndex: index + 1,
-      storeNumber: optionalText(
+      storeNumber: optionalStoreNumber(
         row["Store Number"],
         "advertising store number",
       ),
@@ -580,6 +702,7 @@ export async function importFinancialSnapshot(
     );
 
   const result: FinancialImportResult = {
+    accountKey,
     paymentId,
     orderCount: orders.length,
     adSpendCount: adSpend.length,
@@ -602,7 +725,7 @@ export async function importFinancialSnapshot(
     if (options.sourceSnapshotId) {
       const archive = await client.query(
         `SELECT id FROM public.ezcater_portal_source_snapshots
-        WHERE id=$1 AND payment_id=$2 AND upload_status='uploaded' AND manifest_sha256=$3
+        WHERE id=$1 AND payment_id=$2 AND account_key=$5 AND upload_status='uploaded' AND manifest_sha256=$3
           AND NOT EXISTS (
             SELECT 1 FROM jsonb_each_text($4::jsonb) AS evidence(filename, sha256)
             WHERE NOT EXISTS (
@@ -616,6 +739,7 @@ export async function importFinancialSnapshot(
           paymentId,
           sourceFilesSha256["manifest.json"],
           JSON.stringify(sourceFilesSha256),
+          accountKey,
         ],
       );
       if (!archive.rowCount)
@@ -631,12 +755,13 @@ export async function importFinancialSnapshot(
       }>(
         `SELECT manifest_sha256=$2 AND source_files_sha256=$3::jsonb AS identical,
           fetched_at>$4::timestamptz AS newer
-          FROM public.ezcater_portal_payments WHERE payment_id=$1 FOR UPDATE`,
+          FROM public.ezcater_portal_payments WHERE payment_id=$1 AND account_key=$5 FOR UPDATE`,
         [
           paymentId,
           sourceFilesSha256["manifest.json"],
           JSON.stringify(sourceFilesSha256),
           fetchedAt,
+          accountKey,
         ],
       );
       if (current.rows[0]?.newer)
@@ -647,8 +772,8 @@ export async function importFinancialSnapshot(
         );
       await client.query(
         `UPDATE public.ezcater_portal_payments SET source_snapshot_id=$2
-        WHERE payment_id=$1 AND source_snapshot_id IS DISTINCT FROM $2::uuid`,
-        [paymentId, options.sourceSnapshotId],
+        WHERE payment_id=$1 AND account_key=$3 AND source_snapshot_id IS DISTINCT FROM $2::uuid`,
+        [paymentId, options.sourceSnapshotId, accountKey],
       );
       await client.query("COMMIT");
       return result;
@@ -660,9 +785,9 @@ export async function importFinancialSnapshot(
       `INSERT INTO public.ezcater_portal_payments AS existing
       (payment_id, amount, sent_on, start_date, end_date, name, recipient_id,
        order_count, ad_spend_count, order_payout_total, advertising_total,
-       snapshot_path, manifest_sha256, source_files_sha256, run_id, fetched_at, finished_at, source_snapshot_id)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-      ON CONFLICT (payment_id) DO UPDATE SET
+       snapshot_path, manifest_sha256, source_files_sha256, run_id, fetched_at, finished_at, source_snapshot_id, account_key)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+      ON CONFLICT (account_key,payment_id) DO UPDATE SET
        amount=EXCLUDED.amount, sent_on=EXCLUDED.sent_on, start_date=EXCLUDED.start_date,
        end_date=EXCLUDED.end_date, name=EXCLUDED.name, recipient_id=EXCLUDED.recipient_id,
        order_count=EXCLUDED.order_count, ad_spend_count=EXCLUDED.ad_spend_count,
@@ -694,6 +819,7 @@ export async function importFinancialSnapshot(
         fetchedAt,
         finishedAt,
         options.sourceSnapshotId ?? null,
+        accountKey,
       ],
     );
     if (!upsert.rowCount) {
@@ -703,12 +829,13 @@ export async function importFinancialSnapshot(
       }>(
         `SELECT manifest_sha256=$3 AND source_files_sha256=$4::jsonb AS identical,
           fetched_at>$2::timestamptz AS newer
-          FROM public.ezcater_portal_payments WHERE payment_id=$1`,
+          FROM public.ezcater_portal_payments WHERE payment_id=$1 AND account_key=$5`,
         [
           paymentId,
           fetchedAt,
           sourceFilesSha256["manifest.json"],
           JSON.stringify(sourceFilesSha256),
+          accountKey,
         ],
       );
       if (current.rows[0]?.identical) {
@@ -717,8 +844,8 @@ export async function importFinancialSnapshot(
         if (options.sourceSnapshotId)
           await client.query(
             `UPDATE public.ezcater_portal_payments SET source_snapshot_id=$2
-            WHERE payment_id=$1 AND source_snapshot_id IS DISTINCT FROM $2::uuid`,
-            [paymentId, options.sourceSnapshotId],
+            WHERE payment_id=$1 AND account_key=$3 AND source_snapshot_id IS DISTINCT FROM $2::uuid`,
+            [paymentId, options.sourceSnapshotId, accountKey],
           );
         await client.query("COMMIT");
         return result;
@@ -728,20 +855,20 @@ export async function importFinancialSnapshot(
       throw new Error("Could not resolve current ezCater financial snapshot");
     }
     await client.query(
-      "DELETE FROM public.ezcater_portal_payment_orders WHERE payment_id=$1",
-      [paymentId],
+      "DELETE FROM public.ezcater_portal_payment_orders WHERE payment_id=$1 AND account_key=$2",
+      [paymentId, accountKey],
     );
     await client.query(
-      "DELETE FROM public.ezcater_portal_payment_ad_spend WHERE payment_id=$1",
-      [paymentId],
+      "DELETE FROM public.ezcater_portal_payment_ad_spend WHERE payment_id=$1 AND account_key=$2",
+      [paymentId, accountKey],
     );
     for (const row of orders)
       await client.query(
         `INSERT INTO public.ezcater_portal_payment_orders
       (payment_id,payment_item_id,order_id,order_uuid,order_number,store_number,
        amount_paid,food_total,commission,sales_tax,payment_transaction_fee,caterer_total_due,
-       raw_financial_row,source_order_line,source_workbook_row)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+       raw_financial_row,source_order_line,source_workbook_row,account_key)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
         [
           paymentId,
           row.paymentItemId,
@@ -758,13 +885,14 @@ export async function importFinancialSnapshot(
           JSON.stringify(row.rawFinancialRow),
           row.sourceOrderLine,
           row.sourceWorkbookRow,
+          accountKey,
         ],
       );
     for (const row of adSpend)
       await client.query(
         `INSERT INTO public.ezcater_portal_payment_ad_spend
-      (payment_id,row_index,store_number,transaction_date,charge_type,cost,tax,credit,total,order_count,raw_financial_row)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      (payment_id,row_index,store_number,transaction_date,charge_type,cost,tax,credit,total,order_count,raw_financial_row,account_key)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
           paymentId,
           row.rowIndex,
@@ -777,6 +905,7 @@ export async function importFinancialSnapshot(
           row.total,
           row.orderCount,
           JSON.stringify(row.rawFinancialRow),
+          accountKey,
         ],
       );
     await client.query("COMMIT");
@@ -789,7 +918,7 @@ export async function importFinancialSnapshot(
   return result;
 }
 
-const PAYMENT_SELECT = `SELECT payment_id AS "paymentId", amount::text AS amount,
+const PAYMENT_SELECT = `SELECT payment_id AS "paymentId", account_key AS "accountKey", amount::text AS amount,
   sent_on::text AS "sentOn", start_date::text AS "startDate", end_date::text AS "endDate",
   name, recipient_id AS "recipientId", order_count AS "orderCount", ad_spend_count AS "adSpendCount",
   order_payout_total::text AS "orderPayoutTotal", advertising_total::text AS "advertisingTotal",
@@ -811,52 +940,56 @@ function paymentResult(row: FinancialPayment): FinancialPayment {
 
 /** Latest imported payments, newest sent date first; limit must be 1..1000. */
 export async function listFinancialPayments(
+  accountKey: string,
   limit = 100,
-  options: StorageOptions = {},
+  options: Pick<StorageOptions, "pool"> = {},
 ): Promise<FinancialPayment[]> {
+  getPortalAccount(accountKey);
   if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
     throw new Error("Payment limit must be between 1 and 1000");
   const db = await storagePool(options);
   const result = await db.query<FinancialPayment>(
-    `${PAYMENT_SELECT} ORDER BY sent_on DESC, payment_id LIMIT $1`,
-    [limit],
+    `${PAYMENT_SELECT} WHERE account_key=$2 ORDER BY sent_on DESC, payment_id LIMIT $1`,
+    [limit, accountKey],
   );
   return result.rows.map(paymentResult);
 }
 
 /** Returns null when absent. Financial children are read in one consistent snapshot. */
 export async function financialPaymentDetail(
+  accountKey: string,
   paymentId: string,
-  options: StorageOptions = {},
+  options: Pick<StorageOptions, "pool"> = {},
 ): Promise<FinancialPaymentDetail | null> {
+  getPortalAccount(accountKey);
   identifier(paymentId, "payment id");
   const db = await storagePool(options);
   const client = await db.connect();
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const payment = await client.query<FinancialPayment>(
-      `${PAYMENT_SELECT} WHERE payment_id=$1`,
-      [paymentId],
+      `${PAYMENT_SELECT} WHERE payment_id=$1 AND account_key=$2`,
+      [paymentId, accountKey],
     );
     if (!payment.rows.length) {
       await client.query("COMMIT");
       return null;
     }
     const orders = await client.query<FinancialPaymentOrder>(
-      `SELECT payment_id AS "paymentId", payment_item_id AS "paymentItemId",
+      `SELECT payment_id AS "paymentId", account_key AS "accountKey", payment_item_id AS "paymentItemId",
       order_id AS "orderId", order_uuid::text AS "orderUuid", order_number AS "orderNumber", store_number AS "storeNumber",
       amount_paid::text AS "amountPaid", food_total::text AS "foodTotal", commission::text AS commission,
       sales_tax::text AS "salesTax", payment_transaction_fee::text AS "paymentTransactionFee", caterer_total_due::text AS "catererTotalDue",
       raw_financial_row AS "rawFinancialRow", source_order_line AS "sourceOrderLine", source_workbook_row AS "sourceWorkbookRow"
-      FROM public.ezcater_portal_payment_orders WHERE payment_id=$1 ORDER BY source_order_line`,
-      [paymentId],
+      FROM public.ezcater_portal_payment_orders WHERE payment_id=$1 AND account_key=$2 ORDER BY source_order_line`,
+      [paymentId, accountKey],
     );
     const adSpend = await client.query<FinancialPaymentAdSpend>(
-      `SELECT payment_id AS "paymentId", row_index AS "rowIndex", store_number AS "storeNumber",
+      `SELECT payment_id AS "paymentId", account_key AS "accountKey", row_index AS "rowIndex", store_number AS "storeNumber",
       replace(transaction_date::text, ' ', 'T') AS "transactionDate", charge_type AS "chargeType", cost::text AS cost, tax::text AS tax,
       credit::text AS credit, total::text AS total, order_count AS "orderCount", raw_financial_row AS "rawFinancialRow"
-      FROM public.ezcater_portal_payment_ad_spend WHERE payment_id=$1 ORDER BY row_index`,
-      [paymentId],
+      FROM public.ezcater_portal_payment_ad_spend WHERE payment_id=$1 AND account_key=$2 ORDER BY row_index`,
+      [paymentId, accountKey],
     );
     await client.query("COMMIT");
     return {

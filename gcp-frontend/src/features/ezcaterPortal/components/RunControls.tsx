@@ -3,6 +3,7 @@ import { buttonClass, inputClass, timezone } from "../constants";
 
 type Props = Pick<
   EzcaterDashboardState,
+  | "accountLabel"
   | "dashboard"
   | "busy"
   | "request"
@@ -23,6 +24,7 @@ type Props = Pick<
 >;
 
 export function RunControls({
+  accountLabel,
   dashboard,
   busy,
   request,
@@ -50,8 +52,9 @@ export function RunControls({
         Run an import or dry run
       </h2>
       <p className="mt-2 text-sm text-gray-400">
-        Choose PAYMENT SENT dates, inclusive, up to 31 days per run. Jobs run on
-        the staging worker and continue after this page closes.
+        Extract {accountLabel} payments by PAYMENT SENT dates, inclusive, up to
+        31 days per run. Jobs run on the staging worker and continue after this
+        page closes.
       </p>
       <form
         className="mt-5 flex flex-wrap items-end gap-4"
@@ -165,7 +168,7 @@ export function RunControls({
               ? runLater
                 ? "Schedule dry run"
                 : "Run dry run now"
-              : "Queue extraction"}
+              : `Queue ${accountLabel} extraction`}
         </button>
       </form>
       {dryRun && (

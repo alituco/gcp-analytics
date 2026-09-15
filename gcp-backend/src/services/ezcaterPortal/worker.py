@@ -61,6 +61,17 @@ class Portal:
         self.state = state; self.jar = http.cookiejar.CookieJar()
         for c in state.get('cookies', []): self.jar.set_cookie(http.cookiejar.Cookie(**c))
         self.opener = urllib.request.build_opener(Redirect(), urllib.request.HTTPCookieProcessor(self.jar))
+        self.expected_account_id = None
+    def verify_identity(self):
+        data = self.graphql('query PortalConnectionIdentity { me { catererAccount { id } } }')
+        account_id = str(((data.get('me') or {}).get('catererAccount') or {}).get('id') or '')
+        if not re.fullmatch(r'\d{1,20}', account_id):
+            raise PortalFailure('auth_required', 'Account verification failed. Reconnect this account.')
+        expected = self.expected_account_id or self.state.get('portalAccountId')
+        if expected and account_id != str(expected):
+            raise PortalFailure('account_mismatch', 'The portal returned a different account. Check the selected account credentials before continuing.')
+        self.state['portalAccountId'] = account_id
+        return account_id
     def export(self):
         self.state['cookies'] = [dict(version=c.version, name=c.name, value=c.value, port=c.port,
             port_specified=c.port_specified, domain=c.domain, domain_specified=c.domain_specified,
@@ -108,8 +119,7 @@ class Portal:
         return result['data']
     def finish(self, url, html):
         if urllib.parse.urlsplit(url).hostname == 'partnerportal.ezcater.com':
-            data = self.graphql('query PortalConnectionIdentity { me { catererAccount { id } } }')
-            if not data.get('me', {}).get('catererAccount', {}).get('id'): raise RuntimeError('Account verification failed.')
+            self.verify_identity()
             self.state.update(status='connected', checkedAt=time.time())
             self.state.pop('challenge', None)
             return {'status': 'connected', 'message': 'Connected to ezCater.'}
@@ -197,10 +207,38 @@ class Portal:
 def run(payload):
     client = Portal(payload.get('state', {}))
     try:
+        account_key = payload.get('accountKey')
+        if not isinstance(account_key, str) or not re.fullmatch(r'[a-z][a-z0-9_]{1,63}', account_key):
+            raise PortalFailure('account_mismatch', 'A configured account is required.')
+        if client.state.get('accountKey') not in (None, account_key):
+            raise PortalFailure('account_mismatch', 'Saved session belongs to a different account.')
+        client.state['accountKey'] = account_key
+        client.expected_account_id = payload.get('expectedPortalAccountId') or client.state.get('portalAccountId')
         action = payload['action']
+        if action in ('test', 'payments', 'scrape', 'inspect', 'inventory', 'identity'):
+            if client.state.get('status') != 'connected': raise RuntimeError('Connect before reading this account.')
+            client.verify_identity()
         if action == 'start': result = client.start(payload['email'], payload['password'])
         elif action == 'verify': result = client.verify(payload['code'], payload.get('remember', True))
         elif action == 'test': result = client.test(payload['date'])
+        elif action == 'identity':
+            client.state['checkedAt'] = time.time()
+            result = {'status': 'connected', 'portalAccountId': client.state['portalAccountId']}
+        elif action == 'inspect':
+            from financial import PAYMENTS
+            page = client.graphql(PAYMENTS, {'date': None, 'offset': 0})['me']['catererAccount']['billing']['vendorPayments']
+            result = {'status': 'connected', 'portalAccountId': client.state['portalAccountId'],
+                      'totalPayments': page['totalCount'], 'payments': [edge['node'] for edge in page['edges'][:10]]}
+        elif action == 'inventory':
+            from financial import PAYMENTS, collect
+            payments = collect(lambda offset: client.graphql(PAYMENTS, {'date': None, 'offset': offset})['me']['catererAccount']['billing']['vendorPayments'])
+            recipients = {}
+            for payment in payments:
+                key = str(payment['recipientId'])
+                if key not in recipients: recipients[key] = {'recipientId': key, 'latestPayment': payment, 'paymentCount': 0}
+                recipients[key]['paymentCount'] += 1
+            result = {'status': 'connected', 'portalAccountId': client.state['portalAccountId'],
+                      'totalPayments': len(payments), 'recipients': list(recipients.values())}
         elif action == 'payments':
             from financial import list_payments
             if client.state.get('status') != 'connected': raise RuntimeError('Connect before listing payments.')
@@ -212,7 +250,7 @@ def run(payload):
         else: raise RuntimeError('Unknown action.')
     except Exception as e:
         kind = getattr(e, 'kind', 'extraction_failed')
-        if kind == 'auth_required': client.state['status'] = 'reconnect_required'
+        if kind in ('auth_required', 'account_mismatch'): client.state['status'] = 'reconnect_required'
         result = {'status': client.state.get('status', 'reconnect_required'), 'errorKind': kind,
                   'error': str(e) if isinstance(e, RuntimeError) else 'Portal request failed; inspect the run before retrying.'}
         snapshot_id = getattr(e, 'snapshot_run_id', None)
