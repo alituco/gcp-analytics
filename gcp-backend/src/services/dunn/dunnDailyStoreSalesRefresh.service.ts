@@ -1,13 +1,16 @@
 import { pool } from "../../config/db";
+import type { PoolClient } from "pg";
 
 const BRAND_KEY = "dunn_brothers";
+const REFERENCE_IMPORT_LOCK = "dunn_daily_report_reference_import";
 
 type DunnDailySource =
   | "plum_daily_scrape"
   | "altametrics_daily_scrape"
   | "legacy_checks"
   | "plum_checks"
-  | "historical_override";
+  | "historical_override"
+  | "workbook_reference";
 
 type SourceSelectionInput = {
   businessDate: string;
@@ -17,6 +20,17 @@ type SourceSelectionInput = {
   scrapedSource: string | null;
   hasCheckRow: boolean;
   checkSourceSystem: string | null;
+};
+
+type WorkbookMetricSelectionInput = {
+  referenceValue: number | null;
+  scrapedValue: number | null;
+  scrapedNoData: boolean | null;
+  scrapedSource: string | null;
+  overrideValue: number | null;
+  checkValue: number | null;
+  checkSourceSystem: string | null;
+  baseSource: DunnDailySource | null;
 };
 
 function directScrapeSource(source: string | null): DunnDailySource {
@@ -48,6 +62,27 @@ function selectSource(input: SourceSelectionInput): DunnDailySource | null {
   if (input.hasCheckRow) return "plum_checks";
   if (input.hasScrapedRow) return directScrapeSource(input.scrapedSource);
   return null;
+}
+
+function selectWorkbookMetricSource(
+  input: WorkbookMetricSelectionInput,
+): DunnDailySource | null {
+  if (input.referenceValue == null) return input.baseSource;
+  if (
+    input.scrapedNoData === false &&
+    input.scrapedValue === input.referenceValue
+  ) {
+    return directScrapeSource(input.scrapedSource);
+  }
+  if (input.overrideValue === input.referenceValue) {
+    return "historical_override";
+  }
+  if (input.checkValue === input.referenceValue) {
+    return input.checkSourceSystem === "legacy"
+      ? "legacy_checks"
+      : "plum_checks";
+  }
+  return "workbook_reference";
 }
 
 function assertYmd(value: string): void {
@@ -92,7 +127,11 @@ function resolvedCte(): string {
         handoff.plum_start_date,
         overrides.net_sales AS override_net_sales,
         overrides.trans_count AS override_trans_count,
-        overrides.updated_at AS override_updated_at
+        overrides.updated_at AS override_updated_at,
+        reference.net_sales AS reference_net_sales,
+        reference.trans_count AS reference_trans_count,
+        reference.source_batch_id AS reference_batch_id,
+        reference.reference_updated_at
       FROM source_keys keys
       LEFT JOIN public.plum_daily_store_sales scraped
         ON scraped.brand_key = keys.brand_key
@@ -110,6 +149,10 @@ function resolvedCte(): string {
        AND overrides.store_id = keys.store_id
        AND overrides.business_date = keys.business_date
        AND overrides.active = true
+      LEFT JOIN public.dunn_daily_report_workbook_effective reference
+        ON reference.brand_key = keys.brand_key
+       AND reference.store_id = keys.store_id
+       AND reference.business_date = keys.business_date
     ),
     -- QU is authoritative before each store's handoff. On and after the
     -- handoff, direct Plum is authoritative even if partial QU rows linger.
@@ -145,11 +188,9 @@ function resolvedCte(): string {
         END AS selected_source
       FROM joined
     ),
-    resolved AS (
+    base_values AS (
       SELECT
-        brand_key,
-        store_id,
-        business_date,
+        prioritized.*,
         COALESCE(
           override_trans_count,
           CASE selected_source
@@ -157,7 +198,7 @@ function resolvedCte(): string {
             WHEN 'plum_checks' THEN check_count
             ELSE COALESCE(scraped_trans_count, 0)
           END
-        )::integer AS trans_count,
+        )::integer AS base_trans_count,
         COALESCE(
           override_net_sales,
           CASE selected_source
@@ -165,7 +206,45 @@ function resolvedCte(): string {
             WHEN 'plum_checks' THEN check_net_sales
             ELSE COALESCE(scraped_net_sales, 0)
           END
-        )::numeric(18, 2) AS net_sales,
+        )::numeric(18, 2) AS base_net_sales,
+        CASE
+          WHEN override_net_sales IS NOT NULL THEN 'historical_override'
+          ELSE selected_source
+        END AS base_net_sales_source,
+        CASE
+          WHEN override_trans_count IS NOT NULL THEN 'historical_override'
+          ELSE selected_source
+        END AS base_trans_count_source
+      FROM prioritized
+      WHERE selected_source IS NOT NULL
+    ),
+    resolved AS (
+      SELECT
+        brand_key,
+        store_id,
+        business_date,
+        CASE
+          WHEN reference_batch_id IS NULL THEN base_trans_count
+          WHEN scraped_no_data = false
+           AND scraped_trans_count = reference_trans_count
+            THEN scraped_trans_count
+          WHEN override_trans_count = reference_trans_count
+            THEN override_trans_count
+          WHEN check_count = reference_trans_count
+            THEN check_count
+          ELSE reference_trans_count
+        END::integer AS trans_count,
+        CASE
+          WHEN reference_batch_id IS NULL THEN base_net_sales
+          WHEN scraped_no_data = false
+           AND scraped_net_sales = reference_net_sales
+            THEN scraped_net_sales
+          WHEN override_net_sales = reference_net_sales
+            THEN override_net_sales
+          WHEN check_net_sales = reference_net_sales
+            THEN check_net_sales
+          ELSE reference_net_sales
+        END::numeric(18, 2) AS net_sales,
         CASE selected_source
           WHEN 'legacy_checks' THEN check_gross_sales
           WHEN 'plum_checks' THEN check_gross_sales
@@ -177,29 +256,89 @@ function resolvedCte(): string {
           ELSE COALESCE(scraped_tax, 0)
         END::numeric(18, 2) AS tax,
         CASE
-          WHEN override_net_sales IS NOT NULL THEN 'historical_override'
-          ELSE selected_source
+          WHEN reference_batch_id IS NULL THEN base_net_sales_source
+          WHEN scraped_no_data = false
+           AND scraped_net_sales = reference_net_sales
+            THEN CASE scraped_source
+              WHEN 'altametrics' THEN 'altametrics_daily_scrape'
+              ELSE 'plum_daily_scrape'
+            END
+          WHEN override_net_sales = reference_net_sales
+            THEN 'historical_override'
+          WHEN check_net_sales = reference_net_sales
+            THEN CASE check_source_system
+              WHEN 'legacy' THEN 'legacy_checks'
+              ELSE 'plum_checks'
+            END
+          ELSE 'workbook_reference'
         END AS net_sales_source,
         CASE
-          WHEN override_trans_count IS NOT NULL THEN 'historical_override'
-          ELSE selected_source
+          WHEN reference_batch_id IS NULL THEN base_trans_count_source
+          WHEN scraped_no_data = false
+           AND scraped_trans_count = reference_trans_count
+            THEN CASE scraped_source
+              WHEN 'altametrics' THEN 'altametrics_daily_scrape'
+              ELSE 'plum_daily_scrape'
+            END
+          WHEN override_trans_count = reference_trans_count
+            THEN 'historical_override'
+          WHEN check_count = reference_trans_count
+            THEN CASE check_source_system
+              WHEN 'legacy' THEN 'legacy_checks'
+              ELSE 'plum_checks'
+            END
+          ELSE 'workbook_reference'
         END AS trans_count_source,
         selected_source AS gross_sales_source,
         selected_source AS tax_source,
+        reference_batch_id,
         (scraped_id IS NOT NULL) AS has_scraped_row,
         (check_id IS NOT NULL) AS has_check_row,
         GREATEST(
           COALESCE(scraped_at, '-infinity'::timestamptz),
           COALESCE(check_refreshed_at, '-infinity'::timestamptz),
-          COALESCE(override_updated_at, '-infinity'::timestamptz)
+          COALESCE(override_updated_at, '-infinity'::timestamptz),
+          COALESCE(reference_updated_at, '-infinity'::timestamptz)
         ) AS source_refreshed_at
-      FROM prioritized
-      WHERE selected_source IS NOT NULL
+      FROM base_values
     )
   `;
 }
 
 export async function refreshDunnDailyStoreSales(
+  startDate: string,
+  endDate: string,
+): Promise<number> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await lockDunnDailyReportReference(client);
+    const refreshedRows = await refreshDunnDailyStoreSalesWithinTransaction(
+      client,
+      startDate,
+      endDate,
+    );
+    await client.query("COMMIT");
+    return refreshedRows;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function lockDunnDailyReportReference(
+  client: Pick<PoolClient, "query">,
+): Promise<void> {
+  await client.query(
+    `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`,
+    [BRAND_KEY, REFERENCE_IMPORT_LOCK],
+  );
+}
+
+export async function refreshDunnDailyStoreSalesWithinTransaction(
+  client: Pick<PoolClient, "query">,
   startDate: string,
   endDate: string,
 ): Promise<number> {
@@ -209,23 +348,20 @@ export async function refreshDunnDailyStoreSales(
     throw new Error("Dunn refresh end date cannot precede start date");
   }
 
-  const client = await pool.connect();
   const params = [BRAND_KEY, startDate, endDate];
-  try {
-    await client.query("BEGIN");
-    const result = await client.query(
-      `${resolvedCte()}
+  const result = await client.query(
+    `${resolvedCte()}
         INSERT INTO public.dunn_daily_store_sales (
           brand_key, store_id, business_date, trans_count, net_sales,
           gross_sales, tax, net_sales_source, trans_count_source,
           gross_sales_source, tax_source, has_scraped_row, has_check_row,
-          source_refreshed_at, materialized_at
+          reference_batch_id, source_refreshed_at, materialized_at
         )
         SELECT
           brand_key, store_id, business_date, trans_count, net_sales,
           gross_sales, tax, net_sales_source, trans_count_source,
           gross_sales_source, tax_source, has_scraped_row, has_check_row,
-          source_refreshed_at, now()
+          reference_batch_id, source_refreshed_at, now()
         FROM resolved
         ON CONFLICT (brand_key, store_id, business_date)
         DO UPDATE SET
@@ -239,22 +375,18 @@ export async function refreshDunnDailyStoreSales(
           tax_source = EXCLUDED.tax_source,
           has_scraped_row = EXCLUDED.has_scraped_row,
           has_check_row = EXCLUDED.has_check_row,
+          reference_batch_id = EXCLUDED.reference_batch_id,
           source_refreshed_at = EXCLUDED.source_refreshed_at,
           materialized_at = EXCLUDED.materialized_at,
           updated_at = now()
       `,
-      params,
-    );
-    await client.query("COMMIT");
-    return result.rowCount ?? 0;
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
+    params,
+  );
+  return result.rowCount ?? 0;
 }
 
 export const dunnDailyStoreSalesRefreshTestUtils = {
   selectSource,
+  selectWorkbookMetricSource,
+  resolvedCte,
 };
