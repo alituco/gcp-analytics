@@ -662,6 +662,9 @@ async function harness(t: TestContext) {
     ...replacements.map(([name]) => name),
     "./jobs.service",
     "./runner.service",
+    "../../repositories/ezcaterJobs.repo",
+    "./localSnapshots.service",
+    "./financialSnapshot.service",
   ];
   const oldCache = new Map(
     moduleNames.map((name) => {
@@ -675,7 +678,13 @@ async function harness(t: TestContext) {
       else delete require.cache[id];
     }
   });
-  for (const name of ["./jobs.service", "./runner.service"])
+  for (const name of [
+    "./jobs.service",
+    "./runner.service",
+    "../../repositories/ezcaterJobs.repo",
+    "./localSnapshots.service",
+    "./financialSnapshot.service",
+  ])
     delete require.cache[require.resolve(name)];
   for (const [name, value] of replacements) {
     const id = require.resolve(name),

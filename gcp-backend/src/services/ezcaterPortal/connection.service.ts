@@ -8,6 +8,8 @@ import {
 import { mkdir, readFile, writeFile, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "dotenv";
+import { portalEnabled } from "./runtime";
+import { diagnostic } from "./diagnostics";
 import {
   accountStorage,
   getPortalAccount,
@@ -44,10 +46,7 @@ const locks = new Set<string>();
 // Legacy helper retained for offline maintenance; new work requires accountStorage.
 export const storage = legacyStorageRoot;
 export function enabled() {
-  return (
-    process.env.APP_ENV === "staging" &&
-    process.env.EZCATER_PORTAL_ENABLED === "true"
-  );
+  return portalEnabled();
 }
 export function encrypt(value: unknown, key: Buffer): Buffer {
   const iv = randomBytes(12);
@@ -242,11 +241,19 @@ export async function worker(
     );
     let output = "";
     let settled = false;
-    const fail = () => {
+    const fail = (code = "REQUEST_FAILED") => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       child.kill();
+      diagnostic(
+        {
+          accountKey: String(payload.accountKey || ""),
+          paymentId: String(payload.paymentId || ""),
+          stage: String(payload.action || "http"),
+        },
+        code,
+      );
       reject(
         new Error(
           "Portal request stopped or timed out. Check connection before retrying.",
@@ -254,11 +261,11 @@ export async function worker(
       );
     };
     const timer = setTimeout(
-      fail,
+      () => fail("TIMEOUT"),
       payload.action === "scrape" ? 600_000 : 110_000,
     );
-    child.on("error", fail);
-    child.stdin.on("error", fail);
+    child.on("error", () => fail("CONFIGURATION_FAILED"));
+    child.stdin.on("error", () => fail());
     child.stderr.resume(); // Never print remote errors or sensitive tracebacks.
     child.stdout.on("data", (chunk: Buffer) => {
       output += chunk;
@@ -546,6 +553,11 @@ export async function connectionAction(
       payload.output = output;
     } else throw new Error("Unknown action.");
     const response = await worker(payload);
+    if (response.result.error)
+      diagnostic(
+        { accountKey, paymentId: String(input.paymentId || ""), stage: action },
+        String(response.result.errorKind || "EXTRACTION_FAILED"),
+      );
     await save(accountKey, response.state);
     // Only return the worker's explicitly public result, never state/cookies/forms.
     const safe = { ...response.result };

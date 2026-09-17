@@ -47,9 +47,7 @@ export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
       } catch (e) {
         if (!controller.signal.aborted && version === mutationVersion.current)
           setPollError(
-            e instanceof Error
-              ? e.message
-              : "Unable to refresh the staging dashboard.",
+            e instanceof Error ? e.message : "Unable to refresh the dashboard.",
           );
       } finally {
         pending = false;
@@ -116,7 +114,7 @@ export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
         setDashboard((old) =>
           old ? { ...old, settings: input as Settings } : old,
         );
-        setNotice(`${accountLabel} staging schedule saved.`);
+        setNotice(`${accountLabel} schedule saved.`);
       } else if (action === "notifications") {
         emailDirty.current = false;
         setNotice(
@@ -130,7 +128,7 @@ export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
         setNotice(`${accountLabel} dry run cancelled before starting.`);
       } else if (action === "runs") {
         setNotice(
-          `${accountLabel} extraction queued${next.runId ? ` · Run ${next.runId}` : ""}. You can close this page; the staging worker will continue the job.`,
+          `${accountLabel} extraction queued${next.runId ? ` · Run ${next.runId}` : ""}. You can close this page; the worker will continue the job.`,
         );
       } else if (action === "resume") {
         setNotice(

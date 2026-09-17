@@ -58,7 +58,7 @@ export async function fetchDashboard(
   });
   const next: Dashboard & { error?: string } = await response.json();
   if (!response.ok || next.error)
-    throw new Error(next.error || "Unable to refresh the staging dashboard.");
+    throw new Error(next.error || "Unable to refresh the dashboard.");
   if (next.account?.key !== accountKey)
     throw new Error(
       "The dashboard does not match the selected ezCater account.",

@@ -15,7 +15,18 @@ import threading
 import time
 from uuid import UUID
 
-ACCOUNTS = {'rusty_taco': '943610', 'dunn_brothers': '945312', 'mooyah': '945902'}
+def account_id(account):
+    registry = Path(__file__).resolve().parent / 'ezcaterPortal' / 'accounts.json'
+    if not registry.exists():
+        registry = Path(__file__).resolve().parents[2] / 'gcp-backend/src/services/ezcaterPortal/accounts.json'
+    records = json.loads(registry.read_text())
+    definition = next((item for item in records if item['key'] == account), None)
+    if not definition:
+        raise ValueError('Unknown account')
+    identity = os.environ.get('EZCATER_PORTAL_' + definition['credentialPrefix'].upper() + '_ACCOUNT_ID', '').strip() or definition['expectedPortalAccountId']
+    if not identity.isascii() or not identity.isdigit() or not 1 <= len(identity) <= 20:
+        raise ValueError('Invalid account identity')
+    return identity
 MAX_BODY = 16384
 
 
@@ -50,7 +61,8 @@ class BrowserHost:
     def step(self, body):
         account, session_id = body.get('accountKey'), body.get('id')
         command = body.get('input', {})
-        if account not in ACCOUNTS or not isinstance(command, dict):
+        expected_identity = account_id(account)
+        if not isinstance(command, dict):
             raise ValueError('Invalid account or command')
         UUID(str(session_id))
         action = command.get('action')
@@ -68,7 +80,7 @@ class BrowserHost:
             if not session:
                 if action != 'start':
                     raise ValueError('Browser session ended. Connect again.')
-                if command.get('expectedPortalAccountId') != ACCOUNTS[account]:
+                if command.get('expectedPortalAccountId') != expected_identity:
                     raise ValueError('Account identity mismatch')
                 if not all(isinstance(command.get(k), str) and command[k] for k in ('email', 'password')):
                     raise ValueError('Credentials required')

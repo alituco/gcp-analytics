@@ -15,13 +15,13 @@ export function PaymentsTable({ dashboard }: Props) {
         aria-labelledby="payments-heading"
       >
         <h2 id="payments-heading" className="text-lg font-semibold">
-          Imported staging payments
+          Imported payments
         </h2>
         {!dashboard ? (
           <p className="mt-3 text-sm text-gray-400">Waiting for dashboard…</p>
         ) : dashboard.payments.length === 0 ? (
           <p className="mt-3 text-sm text-gray-400">
-            No payments imported into staging PostgreSQL yet.
+            No payments imported into PostgreSQL yet.
           </p>
         ) : (
           <div className="mt-4 overflow-x-auto">

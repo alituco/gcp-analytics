@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from ezcater_browser_host import BrowserHost, handle_browser_request
+from ezcater_browser_host import BrowserHost, handle_browser_request, account_id
 
 
 class Handler:
@@ -23,6 +23,19 @@ class Handler:
 
 
 class BrowserHostTests(unittest.TestCase):
+    def test_shared_account_registry_and_environment_overrides(self):
+        registry = Path(__file__).resolve().parents[2] / 'gcp-backend/src/services/ezcaterPortal/accounts.json'
+        for definition in json.loads(registry.read_text()):
+            key = 'EZCATER_PORTAL_' + definition['credentialPrefix'].upper() + '_ACCOUNT_ID'
+            with patch.dict(os.environ, {key: ''}):
+                self.assertEqual(account_id(definition['key']), definition['expectedPortalAccountId'])
+            with patch.dict(os.environ, {key: ' 123456 '}):
+                self.assertEqual(account_id(definition['key']), '123456')
+            for bad in ['../../secret', '9' * 21, '１２３']:
+                with patch.dict(os.environ, {key: bad}):
+                    with self.assertRaises(ValueError):
+                        account_id(definition['key'])
+
     def test_disabled_and_unauthorized_requests_do_not_launch_browser(self):
         with patch.dict(os.environ, {'EZCATER_BROWSER_HOST_ENABLED': 'false'}):
             handler = Handler({})

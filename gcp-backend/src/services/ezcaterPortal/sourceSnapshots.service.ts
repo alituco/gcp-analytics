@@ -4,6 +4,7 @@ import { open } from "node:fs/promises";
 import path from "node:path";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import type { Pool } from "pg";
+import { portalEnabled } from "./runtime";
 import { getPortalAccount } from "./accounts";
 import {
   normalizeStoreNumber,
@@ -236,9 +237,9 @@ export async function archiveSourceSnapshot(
   directory: string,
   options: Options,
 ) {
-  if (process.env.APP_ENV !== "staging" || !isSourceArchiveEnabled())
+  if (!portalEnabled() || !isSourceArchiveEnabled())
     throw new Error(
-      "Source uploads require staging and an explicit upload opt-in.",
+      "Source uploads require an enabled ezCater feature and explicit upload opt-in.",
     );
   const config = sourceArchiveConfig();
   const prepared = await prepareSourceSnapshot(

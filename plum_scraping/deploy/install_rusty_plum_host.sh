@@ -116,6 +116,10 @@ declare -A shared_env_defaults=(
   [TOAST_PROFILE_LOCK_TIMEOUT_SEC]="30"
   [TOAST_HOST_SERVICE_TIMEOUT_SEC]="600"
 )
+# Keep optional identity overrides aligned with the same registry used by Node.
+while IFS= read -r account_env; do
+  shared_env_keys+=("$account_env")
+done < <("$VENV_PATH/bin/python" -c 'import json,sys; print("\n".join("EZCATER_PORTAL_"+x["credentialPrefix"].upper()+"_ACCOUNT_ID" for x in json.load(open(sys.argv[1]))))' "$REPO_ROOT/plum_scraping/scripts/ezcaterPortal/accounts.json")
 env_tmp="$(mktemp)"
 trap 'rm -f "$env_tmp"' EXIT
 

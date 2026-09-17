@@ -1,4 +1,9 @@
-# ezCater portal operations — staging
+# ezCater portal operations
+
+See [the production rollout guide](../../../../../deploy/EZCATER.md) for persistent
+worker/state setup and the required live smoke test. No schedules are enabled by
+this change. Dated commissioning sections below describe earlier staging tests,
+not validation of the current VPS rollout.
 
 Page: `/admin/ezcater-connection`. Backend:
 `/api/admin/ezcater-portal/:accountKey/:action`.
@@ -6,10 +11,10 @@ Page: `/admin/ezcater-connection`. Backend:
 ## Scope and decisions
 
 This is an admin-only ezCater operations page with separate portal accounts,
-persistent extraction jobs, opt-in weekly schedules, financial imports into staging
+persistent extraction jobs, opt-in weekly schedules, financial imports into
 PostgreSQL, and opt-in source-file retention in S3. Each account's connection,
 schedule, history and notification settings are shared by administrators.
-`accounts.ts` is the server-owned registry; it currently contains `rusty_taco`
+`accounts.json` is the shared TS/Python registry; it currently contains `rusty_taco`
 (Rusty Taco, portal identity `943610`) and `dunn_brothers` (Dunn Brothers, portal
 identity `945312`) and `mooyah` (Mooyah, portal identity `945902`).
 Account identity identifies the source login; verified recipient
@@ -24,15 +29,14 @@ checkpoints survive API/worker restarts, while the worker machine retains separa
 local artifacts and encrypted sessions. Uploaded source snapshots also survive
 loss of that machine.
 
-This work supports staging S3 uploads without deploying production services and
-must not run against production.
+Production use requires explicit activation and the rollout checks above.
 It does not mutate ezCater orders, access a mailbox, or create application accounts.
 Data extraction uses authenticated HTTP GraphQL and XLSX downloads. Authentication
 may require the existing visible-browser helper when HTTP login is challenged;
 order/payment extraction continues over HTTP after browser authentication.
-Existing application login reads staging's users/store authorization tables.
+Application login reads the configured database's authorization tables.
 
-Enabled only when `APP_ENV=staging` AND `EZCATER_PORTAL_ENABLED=true`.
+Enabled only in staging/production with `EZCATER_PORTAL_ENABLED=true`.
 The page has a direct URL for this pilot; it is not in the production menu.
 The backend checks the user's current active database record and exact admin role,
 not just frontend visibility or the JWT's role. POST also requires an allowed
@@ -41,7 +45,7 @@ Apply the five staging migrations in order from `src/migrations/`: `0041`
 (financial tables), `0042` (durable jobs), `0043` (notifications and dry runs),
 `0044` (source snapshots and references), and `0045_ezcater_portal_accounts.sql`
 (account ownership and composite keys). The dashboard and worker require all
-five. These additions are separate from the official ezCater API ingestion
+five plus 0046–0048 below. These additions are separate from the official ezCater API ingestion
 tables. S3 routing requires a verified brand/store mapping; unknown stores must
 be reviewed before they can be placed under a brand.
 
@@ -162,7 +166,7 @@ Run the continuous worker, not only the API. Linux needs Chrome and either an
 existing graphical `DISPLAY` or Xvfb; automatic Xvfb alone does not provide a remote
 desktop. To handle CAPTCHA on the VPS, configure secure operator access to the same
 display/profile. Do not expose Chrome debugging or a remote desktop publicly.
-This remains staging-only; this change does not provision or deploy the VPS.
+Local staging supports a direct browser; production uses the existing VPS bridge.
 
 Authentication and every payment-list/scrape request verify
 `me.catererAccount.id` against the selected account's expected identity. Fresh
@@ -198,12 +202,12 @@ accounts/<accountKey>/
   runs/<run-id>/dry-run.json
 ```
 
-The API and worker must use the same private state directory and staging database.
+The API and worker must use the same private state directory and database.
 Pending forms and cookies are AES-256-GCM encrypted, atomically saved, mode 0600,
 under a mode-0700 directory. The random local key is also mode 0600 in that folder.
 This protects accidental disclosure, NOT compromise of the laptop/OS account.
-Any future production design needs externally managed session keys and deployment
-controls; this implementation is deliberately gated to staging.
+Production mounts this directory persistently with restricted permissions.
+Externally managed encryption keys would be a separate hardening step.
 The password and entered code are not added to the session state. The worker
 communicates via private subprocess pipes; stderr is not forwarded. No cookies,
 form tokens or signed report URLs are returned to the browser or application logs.
@@ -394,8 +398,8 @@ attempts. Sent means SMTP accepted the message, not guaranteed inbox delivery.
 Delivery is at-least-once: a process/database failure after SMTP acceptance can
 cause a duplicate. Subjects and bodies identify the account, and the page link
 selects it with `?account=<accountKey>`. Messages contain a controlled issue summary and run ID, never
-a verification code, cookie, password, or financial attachment. Local page links
-in these staging emails require access to the laptop running the app.
+a verification code, cookie, password, or financial attachment. Production links
+use the required HTTPS `EZCATER_PORTAL_PUBLIC_URL`; local staging defaults to localhost.
 
 ### Dry runs and one-time scheduling
 
@@ -939,7 +943,7 @@ The bearer token protects credentials/cookies on this new endpoint; HTTP is
 appropriate only over that private same-host connection (use TLS otherwise).
 
 Profiles live under `/home/opsgui/chrome-profiles/ezcater/<account-key>` and are
-separate from Toast and Plum. Host account identities are pinned independently.
+separate from Toast and Plum. Host account identities use the same registry and overrides as TypeScript.
 The website's verification code is forwarded to that same browser. CAPTCHA
 still requires an operator on the existing VNC desktop. Sessions expire after
 15 minutes, including when the backend disappears. Host restarts require a new
@@ -950,10 +954,9 @@ Production-mode Node will not silently attempt to launch a local Chrome.
 The backend Docker image now includes Python for standard-library HTTP extraction
 and packages the adjacent Python modules in `dist`.
 
-This infrastructure integration does **not** enable the staging-only portal in
-production, apply migrations, provision its persistent worker/state mounts, or
-enable schedules. Those remain rollout tasks. Never set `APP_ENV=staging` against
-production to bypass the feature's existing guards.
+The opt-in production worker and persistent mounts are now defined in
+`deploy/ezcater.compose.yml`. Deployment does not apply migrations or enable
+schedules. Follow the rollout guide; never use `APP_ENV=staging` against production.
 
 Offline bridge test: `python3 -m unittest discover -s plum_scraping/scripts -p
 test_ezcater_browser_host.py` from the repository root. It uses harmless Python

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { readFile, mkdir, writeFile, rename } from "node:fs/promises";
 import { pool } from "../../config/db";
+import { diagnostic } from "./diagnostics";
 import {
   accountStorage,
   getPortalAccount,
@@ -17,7 +18,7 @@ import {
   enqueueDueSchedules,
   localSnapshots,
   portalAction,
-  requireStaging,
+  requireEnabled,
   resumeRun,
   WORKER_LOCK,
 } from "./jobs.service";
@@ -138,7 +139,7 @@ async function writeDryRunReport(runId: string, accountKey: string) {
   );
 }
 export async function processRun(runId: string) {
-  requireStaging();
+  requireEnabled();
   const run = (
     await pool.query(
       `SELECT *,start_date::text AS start,end_date::text AS finish,
@@ -252,6 +253,15 @@ export async function processRun(runId: string) {
             [runId, item.payment_id, sourceSnapshotId, accountKey],
           );
         } catch {
+          diagnostic(
+            {
+              accountKey,
+              runId,
+              paymentId: item.payment_id,
+              stage: "source_archive",
+            },
+            "UPLOAD_FAILED",
+          );
           throw new RunFailure(
             "failed",
             `Payment ${item.payment_id}: source archive failed. Local files were retained; resume to retry the upload before importing financial records.`,
@@ -314,6 +324,18 @@ export async function processRun(runId: string) {
           ],
         );
       } catch (error) {
+        diagnostic(
+          {
+            accountKey,
+            runId,
+            paymentId: item.payment_id,
+            stage: "financial_import",
+          },
+          error instanceof Error &&
+            /^(Invalid|Stale) ezCater/.test(error.message)
+            ? "VALIDATION_FAILED"
+            : "DATABASE_FAILED",
+        );
         if (
           error instanceof SyntaxError ||
           (error instanceof Error &&
@@ -366,6 +388,7 @@ export async function processRun(runId: string) {
       );
     }
   } catch (error) {
+    diagnostic({ accountKey, runId, stage: "run" }, "EXTRACTION_FAILED");
     const failure =
       error instanceof RunFailure
         ? error
@@ -415,7 +438,7 @@ async function deliverAlerts() {
   }
 }
 export async function runWorker(options: { once?: boolean } = {}) {
-  requireStaging();
+  requireEnabled();
   const leader = await pool.connect();
   // Hold one explicit transaction solely for leadership. Unlike a session lock,
   // this remains on one backend through the staging transaction pooler.

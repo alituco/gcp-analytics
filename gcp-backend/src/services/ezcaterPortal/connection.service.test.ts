@@ -330,7 +330,7 @@ test("public status excludes cookies and challenge tokens, and expires pending c
   assert.equal("cookies" in status, false);
   assert.equal("challenge" in status, false);
 });
-test("production cannot enable this local feature", () => {
+test("staging and production require explicit feature opt-in", () => {
   const old = {
     env: process.env.APP_ENV,
     flag: process.env.EZCATER_PORTAL_ENABLED,
@@ -338,7 +338,7 @@ test("production cannot enable this local feature", () => {
   try {
     process.env.APP_ENV = "production";
     process.env.EZCATER_PORTAL_ENABLED = "true";
-    assert.equal(enabled(), false);
+    assert.equal(enabled(), true);
     process.env.APP_ENV = "staging";
     assert.equal(enabled(), true);
     process.env.EZCATER_PORTAL_ENABLED = "false";

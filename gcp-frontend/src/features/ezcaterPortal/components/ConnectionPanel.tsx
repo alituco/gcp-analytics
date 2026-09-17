@@ -56,7 +56,7 @@ export function ConnectionPanel({
       </p>
       {dashboard && !dashboard.worker.online && (
         <p className="mt-3 text-sm text-amber-300">
-          Queued jobs will wait until the staging worker is running.
+          Queued jobs will wait until the worker is running.
         </p>
       )}
       {dashboard?.connection.message && (

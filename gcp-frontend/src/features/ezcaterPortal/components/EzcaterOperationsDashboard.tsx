@@ -189,7 +189,7 @@ function AccountDashboard({
       )}
       {!dashboard && !pollError && (
         <p role="status" className="mt-6 animate-pulse text-sm">
-          Loading {account.label} staging operations…
+          Loading {account.label} operations…
         </p>
       )}
 

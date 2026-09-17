@@ -435,10 +435,10 @@ test("uses only dedicated uploader credentials and enforces the staging bucket",
   assert.throws(sourceArchiveConfig, /Unexpected ezCater source bucket/);
 });
 
-test("requires staging and explicit opt-in before database or S3 access", async (t) => {
+test("requires a supported environment and explicit opt-in before database or S3 access", async (t) => {
   const f = await fixture(t);
   for (const [appEnv, enabled] of [
-    ["production", "true"],
+    ["development", "true"],
     ["staging", "false"],
     ["staging", "TRUE"],
     ["staging", ""],
@@ -448,7 +448,7 @@ test("requires staging and explicit opt-in before database or S3 access", async 
     assert.equal(isSourceArchiveEnabled(), enabled === "true");
     await assert.rejects(
       f.archive,
-      /require staging and an explicit upload opt-in/,
+      /require an enabled ezCater feature and explicit upload opt-in/,
     );
   }
   assert.equal(f.db.queries.length, 0);

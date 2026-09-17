@@ -1,4 +1,5 @@
 import path from "node:path";
+import accountDefinitions from "./accounts.json";
 
 export type PortalAccount = {
   key: string;
@@ -11,29 +12,7 @@ export type PortalAccount = {
 // Add future logins here plus verified recipient mappings. The database and UI
 // operate on account keys, not a two-brand enum. Never accept credential names,
 // filesystem paths, or arbitrary account definitions from a browser request.
-const accounts: readonly PortalAccount[] = [
-  {
-    key: "mooyah",
-    label: "Mooyah",
-    brandKey: "mooyah",
-    credentialPrefix: "mooyah",
-    expectedPortalAccountId: "945902",
-  },
-  {
-    key: "rusty_taco",
-    label: "Rusty Taco",
-    brandKey: "rusty_taco",
-    credentialPrefix: "rusty",
-    expectedPortalAccountId: "943610",
-  },
-  {
-    key: "dunn_brothers",
-    label: "Dunn Brothers",
-    brandKey: "dunn_brothers",
-    credentialPrefix: "dunn",
-    expectedPortalAccountId: "945312",
-  },
-];
+const accounts: readonly PortalAccount[] = accountDefinitions;
 
 export function getPortalAccount(key: string): PortalAccount {
   const account = accounts.find((item) => item.key === key);

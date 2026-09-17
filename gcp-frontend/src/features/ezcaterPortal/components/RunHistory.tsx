@@ -19,7 +19,7 @@ export function RunHistory({ dashboard, status, busy, request }: Props) {
       {!dashboard ? (
         <p className="mt-3 text-sm text-gray-400">Waiting for dashboard…</p>
       ) : dashboard.runs.length === 0 ? (
-        <p className="mt-3 text-sm text-gray-400">No staging runs yet.</p>
+        <p className="mt-3 text-sm text-gray-400">No runs yet.</p>
       ) : (
         <ul className="mt-4 space-y-4">
           {dashboard.runs.map((run) => (
@@ -63,7 +63,7 @@ export function RunHistory({ dashboard, status, busy, request }: Props) {
                 <p className="mt-2 text-xs text-gray-400">
                   {run.notBefore
                     ? `Scheduled for ${new Date(run.notBefore).toLocaleString("en-US", { timeZone: run.scheduleTimezone || timezone })} (${run.scheduleTimezone || timezone}).`
-                    : "Waiting for the staging worker."}
+                    : "Waiting for the worker."}
                 </p>
               )}
               {run.status === "running" && run.paymentCount === null && (

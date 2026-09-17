@@ -1,4 +1,5 @@
 // Server-only transport. Never return the token or cookie-bearing reply to logs.
+import { diagnostic } from "./diagnostics";
 export function browserHostConfigured() {
   return Boolean(process.env.EZCATER_BROWSER_HOST_URL);
 }
@@ -33,6 +34,7 @@ export async function browserHostStep(
     if (!result || typeof result.status !== "string") throw new Error();
     return result;
   } catch {
+    diagnostic({ accountKey, stage: "browser_host" }, "HOST_UNAVAILABLE");
     throw new Error(
       "Host browser unavailable or login ended. Check the host service and connect again.",
     );

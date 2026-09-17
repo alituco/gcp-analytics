@@ -1,0 +1,23 @@
+[
+  {
+    "key": "mooyah",
+    "label": "Mooyah",
+    "brandKey": "mooyah",
+    "credentialPrefix": "mooyah",
+    "expectedPortalAccountId": "945902"
+  },
+  {
+    "key": "rusty_taco",
+    "label": "Rusty Taco",
+    "brandKey": "rusty_taco",
+    "credentialPrefix": "rusty",
+    "expectedPortalAccountId": "943610"
+  },
+  {
+    "key": "dunn_brothers",
+    "label": "Dunn Brothers",
+    "brandKey": "dunn_brothers",
+    "credentialPrefix": "dunn",
+    "expectedPortalAccountId": "945312"
+  }
+]

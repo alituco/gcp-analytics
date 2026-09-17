@@ -1143,7 +1143,7 @@ test("supports early complete v1 snapshots without optional completion metadata"
   assert.equal(db.state.payments.get("rusty_taco:101")![16], null);
 });
 
-test("default database access is disabled outside staging", async (t) => {
+test("default database access requires feature opt-in", async (t) => {
   const previous = process.env.APP_ENV;
   process.env.APP_ENV = "production";
   t.after(() => {
@@ -1151,9 +1151,12 @@ test("default database access is disabled outside staging", async (t) => {
     else process.env.APP_ENV = previous;
   });
   const directory = await saveFixture(t, fixture());
-  await assert.rejects(importFinancialSnapshot(directory), /staging-only/);
-  await assert.rejects(listFinancialPayments(), /staging-only/);
-  await assert.rejects(financialPaymentDetail("101"), /staging-only/);
+  await assert.rejects(
+    importFinancialSnapshot(directory),
+    /feature is disabled/,
+  );
+  await assert.rejects(listFinancialPayments(), /feature is disabled/);
+  await assert.rejects(financialPaymentDetail("101"), /feature is disabled/);
 });
 
 test("read APIs parameterize inputs, bound limits, and consistently return a missing payment", async () => {

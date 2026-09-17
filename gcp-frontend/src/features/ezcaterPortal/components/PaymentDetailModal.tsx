@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { fetchPaymentDetail } from "../api/ezcaterPortalApi";
 import type { PaymentDetail } from "../api/types";
 import { amount, timestamp } from "../utils/formatters";
 import styles from "./EzcaterOperationsDashboard.module.css";
+import { OrderFinancialBreakdown } from "./OrderFinancialBreakdown";
 
 export function PaymentDetailModal({
   accountKey,
@@ -15,6 +16,7 @@ export function PaymentDetailModal({
 }) {
   const [detail, setDetail] = useState<PaymentDetail | null>(null);
   const [error, setError] = useState("");
+  const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -121,23 +123,50 @@ export function PaymentDetailModal({
                   </thead>
                   <tbody>
                     {detail.orders.map((order) => (
-                      <tr key={order.orderId}>
-                        <td>{order.orderNumber}</td>
-                        <td>{order.storeNumber || "—"}</td>
-                        <td className="text-right">
-                          {amount(order.foodTotal)}
-                        </td>
-                        <td className="text-right">
-                          {amount(order.commission)}
-                        </td>
-                        <td className="text-right">{amount(order.salesTax)}</td>
-                        <td className="text-right">
-                          {amount(order.paymentTransactionFee)}
-                        </td>
-                        <td className="text-right font-semibold">
-                          {amount(order.catererTotalDue)}
-                        </td>
-                      </tr>
+                      <Fragment key={order.orderId}>
+                        <tr>
+                          <td>
+                            <button
+                              className="underline"
+                              aria-expanded={expandedOrder === order.orderId}
+                              onClick={() =>
+                                setExpandedOrder(
+                                  expandedOrder === order.orderId
+                                    ? null
+                                    : order.orderId,
+                                )
+                              }
+                            >
+                              {order.orderNumber}
+                            </button>
+                          </td>
+                          <td>{order.storeNumber || "—"}</td>
+                          <td className="text-right">
+                            {amount(order.foodTotal)}
+                          </td>
+                          <td className="text-right">
+                            {amount(order.commission)}
+                          </td>
+                          <td className="text-right">
+                            {amount(order.salesTax)}
+                          </td>
+                          <td className="text-right">
+                            {amount(order.paymentTransactionFee)}
+                          </td>
+                          <td className="text-right font-semibold">
+                            {amount(order.catererTotalDue)}
+                          </td>
+                        </tr>
+                        {expandedOrder === order.orderId && (
+                          <tr>
+                            <td colSpan={7}>
+                              <OrderFinancialBreakdown
+                                lines={order.breakdown || []}
+                              />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>

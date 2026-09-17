@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { pool } from "../../config/db";
 import { enabled, connectionAction } from "./connection.service";
 import { getPortalAccount } from "./accounts";
+import { portalEnvironment, portalPageUrl } from "./runtime";
+import { diagnostic } from "./diagnostics";
 import {
   assertEmailDeliveryAllowed,
   missingSesSmtpEnvironment,
@@ -53,7 +55,7 @@ export async function notificationSettings(accountKey: string) {
   let issue: string | null = null;
   const missing = missingSesSmtpEnvironment();
   if (missing.length)
-    issue = `Add ${missing.join(" and ")} to staging.env, then restart the API and worker.`;
+    issue = `Configure ${missing.join(" and ")} for the API and worker.`;
   else if (!row.recipients.length)
     issue = "Add at least one notification recipient.";
   else {
@@ -61,7 +63,7 @@ export async function notificationSettings(accountKey: string) {
       assertEmailDeliveryAllowed(row.recipients);
     } catch {
       issue =
-        "The staging email delivery policy blocks one or more recipients. Check EMAIL_DELIVERY_MODE and EMAIL_DELIVERY_ALLOWLIST.";
+        "The email delivery policy blocks one or more recipients. Check EMAIL_DELIVERY_MODE and EMAIL_DELIVERY_ALLOWLIST.";
     }
   }
   return { ...row, transportReady: !issue, issue };
@@ -162,14 +164,18 @@ export async function queueTestEmail(accountKey: string, actor: number) {
     message: "Test email queued. Delivery status appears in Email history.",
   };
 }
-export async function deliverNotifications(accountKey: string) {
+export async function deliverNotifications(
+  accountKey: string,
+  workerMonitor = false,
+) {
   const account = getPortalAccount(accountKey);
   const s = await notificationSettings(accountKey);
   if (!s.enabled) return;
   const records = (
     await pool.query(
       `SELECT * FROM public.ezcater_portal_alerts WHERE account_key=$1 AND notification_status IN ('pending','failed')
-    AND notification_attempts<3 AND resolved_at IS NULL AND acknowledged_at IS NULL AND next_attempt_at<=now() ORDER BY created_at LIMIT 3`,
+    AND notification_attempts<3 AND resolved_at IS NULL AND acknowledged_at IS NULL AND next_attempt_at<=now()
+    AND ${workerMonitor ? "kind='worker_offline'" : "kind<>'worker_offline'"} ORDER BY created_at LIMIT 3`,
       [accountKey],
     )
   ).rows;
@@ -185,13 +191,13 @@ export async function deliverNotifications(accountKey: string) {
       const id = await sendSesSmtpEmail({
         recipients: s.recipients,
         subject:
-          `[Staging] ${account.label} · ` +
+          `${portalEnvironment() === "production" ? "" : "[Staging] "}${account.label} · ` +
           (r.kind === "email_test"
             ? "ezCater test notification"
             : r.kind === "dry_run_complete"
               ? "ezCater dry run completed"
               : "ezCater needs attention"),
-        text: `Account: ${account.label}\n${r.message}\n\n${r.run_id ? `Run: ${r.run_id}\n` : ""}Local staging page: http://localhost:3000/admin/ezcater-connection?account=${encodeURIComponent(accountKey)}\nThis URL works on the laptop running the app. No verification codes or credentials are included in this notification.`,
+        text: `Account: ${account.label}\n${r.message}\n\n${r.run_id ? `Run: ${r.run_id}\n` : ""}Open ezCater operations: ${portalPageUrl(accountKey)}\nNo verification codes or credentials are included in this notification.`,
       });
       await pool.query(
         `UPDATE public.ezcater_portal_alerts SET notification_status='sent',notification_attempts=notification_attempts+1,
@@ -199,6 +205,10 @@ export async function deliverNotifications(accountKey: string) {
         [r.id, s.recipients, id, accountKey],
       );
     } catch {
+      diagnostic(
+        { accountKey, runId: r.run_id || undefined, stage: "notification" },
+        "INTERNAL",
+      );
       await pool.query(
         `UPDATE public.ezcater_portal_alerts SET notification_status='failed',notification_attempts=notification_attempts+1,
         notification_error='Email delivery failed. Check SMTP credentials, verified sender and recipient restrictions.',notification_recipients=$2,

@@ -122,6 +122,7 @@ export type PaymentDetail = {
     paymentTransactionFee: string;
     amountPaid: string;
     catererTotalDue: string;
+    breakdown: { label: string; amount: string }[];
   }[];
   adSpend: {
     rowIndex: number;

@@ -1,6 +1,6 @@
 # ezCater operations frontend
 
-Admin-only staging operations at `/admin/ezcater-connection`. This follows the existing feature layout used by `cogsModel`, `dataValidation`, and the sales dashboards.
+Admin-only ezCater operations at `/admin/ezcater-connection`, explicitly enabled by the backend in staging or production. This follows the existing feature layout used by `cogsModel`, `dataValidation`, and the sales dashboards.
 
 ## Structure
 
@@ -56,7 +56,11 @@ Every dashboard and action request requires the explicit account key and uses `/
 
 The account selector is disabled during mutations and also checks the immediate mutation guard. Switching with unsaved schedule or email changes requires confirmation to discard them; cancelling retains the current account and edits. Polling preserves unsaved edits. Verification codes are also cleared after submission or connection-state changes. This frontend stores no credentials, cookies, or verification codes in browser persistence and has no credential-entry fields.
 
-The admin route, action payloads, staging restrictions, 31-day payment-sent date limit, previous Monday–Sunday default, and scheduled dry-run behavior remain. Mutation responses retain connection status even when HTTP fails, so verification/reconnect requirements remain visible. Account names identify connection controls, extraction actions, notification recipients, and success notices. Backend workflow documentation is in `gcp-backend/src/services/ezcaterPortal/README.md`.
+The admin route, action payloads, 31-day payment-sent date limit, previous Monday–Sunday default, and scheduled dry-run behavior remain. Mutation responses retain connection status even when HTTP fails, so verification/reconnect requirements remain visible. Account names identify connection controls, extraction actions, notification recipients, and success notices. Backend workflow documentation is in `gcp-backend/src/services/ezcaterPortal/README.md`.
+
+Click an order number in payment details to expand its financial breakdown, including tips, rewards, discounts and adjustments. Net earnings remain independent of cash payout timing. The API sends only allowlisted financial amounts, not customer data.
+
+`npm run test:ezcater-portal` runs the API, utility and financial-breakdown tests in both CI and the production deployment gate.
 
 ## Checks
 

@@ -3,6 +3,12 @@ import { Module } from "node:module";
 import test, { type TestContext } from "node:test";
 
 function harness(t: TestContext) {
+  const oldEnv = process.env.APP_ENV;
+  process.env.APP_ENV = "staging";
+  t.after(() => {
+    if (oldEnv === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = oldEnv;
+  });
   type Incident = {
     account_key: string;
     id: string;
@@ -97,6 +103,9 @@ function harness(t: TestContext) {
           rows: state.records.filter(
             (r) =>
               r.account_key === p[0] &&
+              (sql.includes("kind='worker_offline'")
+                ? r.kind === "worker_offline"
+                : r.kind !== "worker_offline") &&
               ["pending", "failed"].includes(r.notification_status) &&
               r.notification_attempts < 3 &&
               !r.resolved_at &&
@@ -218,6 +227,49 @@ test("email recipients are normalized and reject header injection or oversized l
     Array(21).fill("a@example.com"),
   ])
     assert.throws(() => api.validateRecipients(bad));
+});
+test("production emails link to the real site without a staging label", async (t) => {
+  const { api, state } = harness(t);
+  const oldUrl = process.env.EZCATER_PORTAL_PUBLIC_URL;
+  t.after(() => {
+    if (oldUrl === undefined) delete process.env.EZCATER_PORTAL_PUBLIC_URL;
+    else process.env.EZCATER_PORTAL_PUBLIC_URL = oldUrl;
+  });
+  process.env.APP_ENV = "production";
+  process.env.EZCATER_PORTAL_PUBLIC_URL = "https://analytics.example.com";
+  await api.recordConnectionStatus("rusty_taco");
+  await api.deliverNotifications("rusty_taco");
+  assert.equal(state.sent.length, 1);
+  assert.ok(!state.sent[0].subject.toLowerCase().includes("staging"));
+  assert.ok(!state.sent[0].text.includes("localhost"));
+  assert.ok(
+    state.sent[0].text.includes(
+      "https://analytics.example.com/admin/ezcater-connection?account=rusty_taco",
+    ),
+  );
+});
+test("offline monitor and scraper own separate alert queues without duplicate sends", async (t) => {
+  const { api, state } = harness(t);
+  await api.createNotification(
+    "rusty_taco",
+    "worker_offline",
+    "Worker offline",
+    null,
+    "worker:offline",
+  );
+  await api.createNotification(
+    "rusty_taco",
+    "worker_offline",
+    "Worker offline",
+    null,
+    "worker:offline",
+  );
+  await api.recordConnectionStatus("rusty_taco");
+  await api.deliverNotifications("rusty_taco", true);
+  await api.deliverNotifications("rusty_taco", true);
+  assert.equal(state.sent.length, 1);
+  await api.deliverNotifications("rusty_taco");
+  assert.equal(state.sent.length, 2);
 });
 test("missing SMTP credentials are visible and do not consume send attempts", async (t) => {
   const { api, state } = harness(t);
