@@ -1,4 +1,9 @@
-import type { ActionResult, Dashboard, PortalAccount } from "./types";
+import type {
+  ActionResult,
+  Dashboard,
+  PaymentDetail,
+  PortalAccount,
+} from "./types";
 
 const basePath = "/api/admin/ezcater-portal";
 
@@ -58,6 +63,29 @@ export async function fetchDashboard(
     throw new Error(
       "The dashboard does not match the selected ezCater account.",
     );
+  return next;
+}
+
+export async function fetchPaymentDetail(
+  accountKey: string,
+  paymentId: string,
+  signal: AbortSignal,
+): Promise<PaymentDetail> {
+  if (!paymentId.trim()) throw new Error("Choose a payment.");
+  const query = new URLSearchParams({ paymentId });
+  const response = await fetch(
+    `${accountPath(accountKey, "payment")}?${query}`,
+    {
+      credentials: "include",
+      cache: "no-store",
+      signal,
+    },
+  );
+  const next: PaymentDetail & { error?: string } = await response.json();
+  if (!response.ok || next.error)
+    throw new Error(next.error || "Unable to load payment details.");
+  if (next.payment?.paymentId !== paymentId || !Array.isArray(next.orders))
+    throw new Error("The payment response is invalid.");
   return next;
 }
 

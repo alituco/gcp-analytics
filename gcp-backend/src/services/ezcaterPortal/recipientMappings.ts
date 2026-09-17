@@ -69,10 +69,81 @@ export const DUNN_PORTAL_RECIPIENTS: Readonly<Record<string, string>> = {
 
 export type VerifiedRecipient = { brandKey: string; storeKey: string };
 
+// Verified against one linked order per observed payment recipient on 2026-09-17.
+// Full payment extraction revalidates every order and workbook store number.
+export const MOOYAH_PORTAL_RECIPIENTS: Readonly<Record<string, string>> = {
+  "431129": "113",
+  "250858": "117",
+  "352016": "119",
+  "251143": "120",
+  "342333": "125",
+  "251144": "136",
+  "394893": "141",
+  "247597": "151",
+  "247596": "152",
+  "252352": "160",
+  "166785": "162",
+  "166786": "163",
+  "252353": "170",
+  "254624": "172",
+  "303297": "173",
+  "250521": "181",
+  "247576": "186",
+  "420286": "187",
+  "260758": "203",
+  "257397": "204",
+  "251140": "217",
+  "265026": "222",
+  "368798": "237",
+  "247574": "238",
+  "252651": "252",
+  "241261": "257",
+  "252640": "272",
+  "317054": "276",
+  "250764": "283",
+  "247589": "285",
+  "275501": "288",
+  "300102": "290",
+  "247861": "291",
+  "276725": "296",
+  "315821": "300",
+  "308910": "302",
+  "275118": "303",
+  "302815": "306",
+  "334405": "308",
+  "419744": "309",
+  "308912": "311",
+  "308544": "318",
+  "239420": "319",
+  "310123": "320",
+  "340394": "321",
+  "315346": "323",
+  "414712": "330",
+  "359562": "333",
+  "360963": "334",
+  "401323": "338",
+  "351480": "339",
+  "382460": "340",
+  "375815": "351",
+  "430916": "352",
+  "384625": "353",
+  "409188": "356",
+  "404427": "357",
+  "399831": "358",
+  "393007": "359",
+  "382481": "360",
+};
+
 /** Account membership does not prove brand ownership. Only verified pairs route. */
 export const PORTAL_RECIPIENTS: Readonly<
   Record<string, Readonly<Record<string, VerifiedRecipient>>>
 > = {
+  mooyah: Object.fromEntries(
+    Object.entries(MOOYAH_PORTAL_RECIPIENTS).map(([recipient, storeKey]) => [
+      recipient,
+      { brandKey: "mooyah", storeKey },
+    ]),
+  ),
   rusty_taco: Object.fromEntries(
     Object.entries(RUSTY_PORTAL_RECIPIENTS).map(([recipient, storeKey]) => [
       recipient,

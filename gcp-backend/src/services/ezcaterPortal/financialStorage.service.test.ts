@@ -553,7 +553,7 @@ test("rejects adjustment summary mismatch despite numeric noise and matched stat
   assert.equal(db.queries.length, 0);
 });
 
-test("rejects adjusted payout mismatch after accepting floating noise despite matched status", async (t) => {
+test("imports lifetime earnings separately from the current adjusted payout", async (t) => {
   const value = fixture();
   Object.assign(value.orders[0], { amountPaid: 1.759999999999998 });
   value.orders[1].amountPaid = "20.19";
@@ -580,12 +580,32 @@ test("rejects adjusted payout mismatch after accepting floating noise despite ma
   assert.equal(value.reconciliation.status, "matched");
   const directory = await saveFixture(t, value);
   const db = new FakeDatabase();
-  await assert.rejects(
-    importFinancialSnapshot(directory, { pool: db.pool }),
-    /order payout does not match workbook/,
+  const result = await importFinancialSnapshot(directory, { pool: db.pool });
+  assert.equal(result.orderCount, 2);
+  const inserted = db.queries.filter((q) =>
+    q.sql.startsWith("INSERT INTO public.ezcater_portal_payment_orders"),
   );
-  assert.equal(db.connections, 0);
-  assert.equal(db.queries.length, 0);
+  assert.equal(inserted.length, 2);
+  assert.equal(db.state.orders.get("rusty_taco:101:201")![6], "1.76");
+  assert.equal(db.state.orders.get("rusty_taco:101:201")![11], "21.95");
+  assert.equal(db.queries.at(-1)?.sql, "COMMIT");
+});
+
+test("legacy settlement-only review is importable without editing original evidence", async (t) => {
+  const value = fixture();
+  value.manifest.reconciliationStatus = "needs_review";
+  value.reconciliation.status = "needs_review";
+  value.reconciliation.warnings = [
+    "Order payouts plus advertising do not equal the payment.",
+  ];
+  value.payment.amount = 0.1;
+  value.reconciliation.paymentAmount = "0.10";
+  value.reconciliation.difference = "0.19";
+  const directory = await saveFixture(t, value);
+  const db = new FakeDatabase();
+  await importFinancialSnapshot(directory, { pool: db.pool });
+  await importFinancialSnapshot(directory, { pool: db.pool });
+  assert.equal(db.state.orders.size, 2);
 });
 
 test("a financial import links only a matching completed source archive", async (t) => {
@@ -1004,7 +1024,7 @@ const corruptions: [
     (v) => {
       v.orders[0].amountPaid = "0.11";
     },
-    /payout/,
+    /independent financial sums/,
   ],
   [
     "fractional cents",

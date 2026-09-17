@@ -59,19 +59,33 @@ export function ConnectionPanel({
           Queued jobs will wait until the staging worker is running.
         </p>
       )}
-      {status === "reconnect_required" && (
+      {dashboard?.connection.message && (
+        <p role="alert" className="mt-4 text-sm text-amber-300">
+          {dashboard.connection.message}
+        </p>
+      )}
+      {status === "connecting" && (
+        <p className="mt-4 text-sm">Signing in automatically…</p>
+      )}
+      {status === "verifying" && (
+        <p className="mt-4 text-sm">Submitting your code…</p>
+      )}
+      {status === "browser_attention_required" && (
         <p className="mt-4 text-sm text-amber-300">
-          Reconnect to continue paused runs. If ezCater requires a browser
-          challenge, complete sign-in with the existing secure browser helper on
-          the staging worker machine, then return here. Never paste cookies,
-          passwords, or browser session data into this page.
+          Open the scraper machine’s browser and complete the CAPTCHA or login
+          prompt. This page will update automatically.
         </p>
       )}
       {dashboard &&
         status !== "connected" &&
-        status !== "verification_required" && (
+        ![
+          "verification_required",
+          "connecting",
+          "verifying",
+          "browser_attention_required",
+        ].includes(status) && (
           <button
-            disabled={!!busy}
+            disabled={!!busy || !dashboard.worker.online}
             onClick={() => void request("start")}
             className={`mt-5 ${buttonClass}`}
           >
@@ -129,9 +143,7 @@ export function ConnectionPanel({
           onClick={() => void request("disconnect")}
           className="mt-5 block text-sm text-gray-400 underline disabled:opacity-50"
         >
-          {busy === "disconnect"
-            ? "Clearing…"
-            : `Clear ${accountLabel} staging connection`}
+          {busy === "disconnect" ? "Clearing…" : `Disconnect ${accountLabel}`}
         </button>
       )}
     </section>

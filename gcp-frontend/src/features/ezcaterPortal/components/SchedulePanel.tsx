@@ -1,5 +1,12 @@
 import type { EzcaterDashboardState } from "../hooks/useEzcaterDashboard";
-import { buttonClass, inputClass, timezone, weekdays } from "../constants";
+import type { Settings } from "../api/types";
+import {
+  buttonClass,
+  inputClass,
+  timezone,
+  weekdays,
+  initialSettings,
+} from "../constants";
 
 type Props = Pick<
   EzcaterDashboardState,
@@ -11,9 +18,71 @@ type Props = Pick<
   | "busy"
   | "request"
 >;
+type Weekly = NonNullable<Settings["dryRunSchedule"]>;
+
+function WeeklyFields({
+  title,
+  value,
+  update,
+  disabled,
+}: {
+  title: string;
+  value: Weekly;
+  update: (patch: Partial<Weekly>) => void;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset className="space-y-4" disabled={disabled}>
+      <legend className="mb-3 text-lg font-semibold">{title}</legend>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={value.enabled}
+          onChange={(e) => update({ enabled: e.target.checked })}
+        />{" "}
+        Enable {title.toLowerCase()}
+      </label>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <label className="block text-sm">
+          Day
+          <select
+            value={value.weekday}
+            onChange={(e) => update({ weekday: Number(e.target.value) })}
+            className={inputClass}
+          >
+            {weekdays.map((day, index) => (
+              <option key={day} value={index} className="bg-gray-900">
+                {day}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-sm">
+          Time
+          <input
+            required
+            type="time"
+            value={value.timeLocal}
+            onChange={(e) => update({ timeLocal: e.target.value })}
+            className={inputClass}
+          />
+        </label>
+        <label className="block text-sm">
+          Timezone
+          <input
+            required
+            list="ezcater-timezones"
+            value={value.timezone}
+            onChange={(e) => update({ timezone: e.target.value })}
+            className={inputClass}
+          />
+        </label>
+      </div>
+    </fieldset>
+  );
+}
 
 export function SchedulePanel({
-  accountLabel,
   dashboard,
   settings,
   settingsDirty,
@@ -21,108 +90,59 @@ export function SchedulePanel({
   busy,
   request,
 }: Props) {
+  const dry = settings.dryRunSchedule || initialSettings.dryRunSchedule!;
   return (
     <section
       className="rounded-xl border border-gray-700 p-6"
-      aria-labelledby="schedule-heading"
+      aria-label="Weekly schedules"
     >
-      <h2 id="schedule-heading" className="text-lg font-semibold">
-        Weekly staging schedule
-      </h2>
-      <p className="mt-2 text-sm text-gray-400">
-        Each scheduled run for {accountLabel} extracts payments SENT in the
-        previous calendar week, Monday through Sunday. Order event dates do not
-        determine this range.
+      <p className="text-sm text-gray-400">
+        Payments sent the previous Monday–Sunday. Runs when the worker is
+        online.
       </p>
       <form
-        className="mt-5 space-y-4"
+        className="mt-5 space-y-6"
         onSubmit={(event) => {
           event.preventDefault();
-          void request("settings", settings);
+          void request("settings", { ...settings, dryRunSchedule: dry });
         }}
       >
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={settings.enabled}
-            disabled={!!busy || !dashboard}
-            onChange={(event) =>
-              updateSettings({ enabled: event.target.checked })
+        <WeeklyFields
+          title="Weekly scrape"
+          value={settings}
+          update={updateSettings}
+          disabled={!!busy || !dashboard}
+        />
+        <div className="border-t border-gray-700 pt-6">
+          <WeeklyFields
+            title="Weekly dry run"
+            value={dry}
+            update={(patch) =>
+              updateSettings({ dryRunSchedule: { ...dry, ...patch } })
             }
+            disabled={!!busy || !dashboard}
           />
-          Enable weekly staging extraction
-        </label>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block text-sm">
-            Run on
-            <select
-              value={settings.weekday}
-              disabled={!!busy || !dashboard}
-              onChange={(event) =>
-                updateSettings({ weekday: Number(event.target.value) })
-              }
-              className={inputClass}
-            >
-              {weekdays.map((day, index) => (
-                <option key={day} value={index} className="bg-gray-900">
-                  {day}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block text-sm">
-            Local time
-            <input
-              type="time"
-              required
-              value={settings.timeLocal}
-              disabled={!!busy || !dashboard}
-              onChange={(event) =>
-                updateSettings({ timeLocal: event.target.value })
-              }
-              className={inputClass}
-            />
-          </label>
+          <p className="mt-3 text-sm text-gray-400">
+            Validate only. No financial imports or S3 uploads.
+          </p>
         </div>
-        <label className="block text-sm">
-          Schedule timezone
-          <input
-            required
-            list="ezcater-timezones"
-            value={settings.timezone}
-            disabled={!!busy || !dashboard}
-            onChange={(event) =>
-              updateSettings({ timezone: event.target.value })
-            }
-            className={inputClass}
-          />
-          <datalist id="ezcater-timezones">
-            {[
-              timezone,
-              "America/Los_Angeles",
-              "America/Denver",
-              "America/Chicago",
-              "America/New_York",
-              "UTC",
-            ].map((zone) => (
-              <option key={zone} value={zone} />
-            ))}
-          </datalist>
-        </label>
-        <p className="text-xs text-gray-400">
-          Scheduling is disabled until an administrator enables it.
-        </p>
+        <datalist id="ezcater-timezones">
+          {[
+            timezone,
+            "America/Los_Angeles",
+            "America/Denver",
+            "America/Chicago",
+            "America/New_York",
+            "UTC",
+          ].map((zone) => (
+            <option key={zone} value={zone} />
+          ))}
+        </datalist>
         <button
-          disabled={
-            !!busy ||
-            !dashboard ||
-            !settingsDirty ||
-            !settings.timeLocal ||
-            !settings.timezone
-          }
+          disabled={!!busy || !dashboard || !settingsDirty}
           className={buttonClass}
         >
-          {busy === "settings" ? "Saving…" : "Save schedule"}
+          {busy === "settings" ? "Saving…" : "Save schedules"}
         </button>
         {settingsDirty && (
           <span className="ml-3 text-xs text-amber-300">Unsaved changes</span>

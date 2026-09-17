@@ -21,12 +21,12 @@ import {
 test("account registry exposes metadata, not credential configuration", () => {
   assert.deepEqual(
     listPortalAccounts().map((a) => a.key),
-    ["rusty_taco", "dunn_brothers"],
+    ["mooyah", "rusty_taco", "dunn_brothers"],
   );
   for (const account of listPortalAccounts()) {
     assert.deepEqual(Object.keys(account).sort(), ["brandKey", "key", "label"]);
   }
-  for (const key of ["", "../../rusty_taco", "mooyah", "RUSTY_TACO"])
+  for (const key of ["", "../../rusty_taco", "unknown_brand", "RUSTY_TACO"])
     assert.throws(() => getPortalAccount(key), /configured/);
   assert.notEqual(
     accountStorage("rusty_taco"),

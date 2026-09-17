@@ -5,7 +5,7 @@ import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 import { fetchAccounts } from "../api/ezcaterPortalApi";
 import type { PortalAccount } from "../api/types";
 import { useEzcaterDashboard } from "../hooks/useEzcaterDashboard";
-import { inputClass, timezone } from "../constants";
+import { inputClass } from "../constants";
 import { initialAccount } from "../utils/accounts";
 import { ConnectionPanel } from "./ConnectionPanel";
 import { SchedulePanel } from "./SchedulePanel";
@@ -15,6 +15,7 @@ import { RunControls } from "./RunControls";
 import { AlertsPanel } from "./AlertsPanel";
 import { RunHistory } from "./RunHistory";
 import { PaymentsTable } from "./PaymentsTable";
+import { ScrapeOverview } from "./ScrapeOverview";
 import styles from "./EzcaterOperationsDashboard.module.css";
 
 export default function EzcaterOperationsDashboard() {
@@ -29,20 +30,11 @@ export default function EzcaterOperationsDashboard() {
         ← Analytics
       </Link>
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">ezCater operations</h1>
+        <h1 className="text-2xl font-semibold">ezCater connection</h1>
         <span className="rounded-full border border-amber-500 px-3 py-1 text-xs text-amber-300">
           Staging only
         </span>
       </div>
-      <p className="mt-2 text-sm text-gray-400">
-        Import payment reports, orders, fees, and reconciliation into staging
-        PostgreSQL and preserve source files in S3 when uploads are enabled.
-        Each account has its own connection, schedule, and notification
-        settings, shared by administrators.
-      </p>
-      <p className="mt-2 text-xs text-gray-400">
-        Updates every 5 seconds · Times shown in {timezone}
-      </p>
       <AccountOperations />
     </main>
   );
@@ -115,6 +107,7 @@ function AccountDashboard({
   accounts: PortalAccount[];
   onSelect: (account: PortalAccount) => void;
 }) {
+  const [page, setPage] = useState("overview");
   const model = useEzcaterDashboard(account.key, account.label);
   const { dashboard, error, pollError, notice } = model;
   return (
@@ -148,14 +141,28 @@ function AccountDashboard({
           ))}
         </select>
       </label>
-      <h2 className="mt-6 text-lg font-semibold">{account.label} operations</h2>
-      <p className="mt-2 text-sm text-gray-400">
-        Connections, extractions, schedules, and emails below apply to{" "}
-        {account.label}.
-        {model.busy
-          ? " Finish the current request before switching accounts."
-          : ""}
-      </p>
+      <nav className={styles.navigation} aria-label="ezCater views">
+        {[
+          ["overview", "Overview"],
+          ["run", "Run scrape"],
+          ["history", "History"],
+          ["payments", "Payments"],
+          ["settings", "Settings"],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            aria-current={page === key ? "page" : undefined}
+            onClick={() => setPage(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      {page === "connection" && (
+        <button className="underline mt-4" onClick={() => setPage("overview")}>
+          ← Overview
+        </button>
+      )}
       {pollError && (
         <p
           role="alert"
@@ -186,80 +193,87 @@ function AccountDashboard({
         </p>
       )}
 
-      <div className="operations-grid mt-8 grid gap-6 lg:grid-cols-2">
-        <ConnectionPanel
-          accountLabel={account.label}
-          dashboard={model.dashboard}
+      {page === "overview" && dashboard && (
+        <ScrapeOverview
+          dashboard={dashboard}
           status={model.status}
-          busy={model.busy}
-          request={model.request}
-          code={model.code}
-          setCode={model.setCode}
-          remember={model.remember}
-          setRemember={model.setRemember}
+          open={setPage}
         />
+      )}
+      {page === "connection" && (
+        <div className="mt-6">
+          <ConnectionPanel
+            accountLabel={account.label}
+            dashboard={model.dashboard}
+            status={model.status}
+            busy={model.busy}
+            request={model.request}
+            code={model.code}
+            setCode={model.setCode}
+            remember={model.remember}
+            setRemember={model.setRemember}
+          />
+        </div>
+      )}
+      {page === "settings" && (
+        <div className="mt-6">
+          <SchedulePanel
+            accountLabel={account.label}
+            dashboard={model.dashboard}
+            settings={model.settings}
+            settingsDirty={model.settingsDirty}
+            updateSettings={model.updateSettings}
+            busy={model.busy}
+            request={model.request}
+          />
+          <SourceUploadsPanel dashboard={model.dashboard} />
 
-        <SchedulePanel
+          <NotificationsPanel
+            accountLabel={account.label}
+            dashboard={model.dashboard}
+            busy={model.busy}
+            request={model.request}
+            emailEnabled={model.emailEnabled}
+            setEmailEnabled={model.setEmailEnabled}
+            emailRecipients={model.emailRecipients}
+            setEmailRecipients={model.setEmailRecipients}
+            emailDirty={model.emailDirty}
+          />
+        </div>
+      )}
+      {page === "run" && (
+        <RunControls
           accountLabel={account.label}
           dashboard={model.dashboard}
-          settings={model.settings}
-          settingsDirty={model.settingsDirty}
-          updateSettings={model.updateSettings}
           busy={model.busy}
           request={model.request}
+          dates={model.dates}
+          setDates={model.setDates}
+          dryRun={model.dryRun}
+          setDryRun={model.setDryRun}
+          invalidDates={model.invalidDates}
+          rangeDays={model.rangeDays}
         />
-      </div>
+      )}
 
-      <SourceUploadsPanel dashboard={model.dashboard} />
+      {page === "history" && (
+        <>
+          <AlertsPanel
+            dashboard={model.dashboard}
+            activeAlerts={model.activeAlerts}
+            busy={model.busy}
+            request={model.request}
+          />
 
-      <NotificationsPanel
-        accountLabel={account.label}
-        dashboard={model.dashboard}
-        busy={model.busy}
-        request={model.request}
-        emailEnabled={model.emailEnabled}
-        setEmailEnabled={model.setEmailEnabled}
-        emailRecipients={model.emailRecipients}
-        setEmailRecipients={model.setEmailRecipients}
-        emailDirty={model.emailDirty}
-      />
-
-      <RunControls
-        accountLabel={account.label}
-        dashboard={model.dashboard}
-        busy={model.busy}
-        request={model.request}
-        dates={model.dates}
-        setDates={model.setDates}
-        dryRun={model.dryRun}
-        setDryRun={model.setDryRun}
-        runLater={model.runLater}
-        setRunLater={model.setRunLater}
-        runDate={model.runDate}
-        setRunDate={model.setRunDate}
-        runTime={model.runTime}
-        setRunTime={model.setRunTime}
-        runTimezone={model.runTimezone}
-        setRunTimezone={model.setRunTimezone}
-        invalidDates={model.invalidDates}
-        rangeDays={model.rangeDays}
-      />
-
-      <AlertsPanel
-        dashboard={model.dashboard}
-        activeAlerts={model.activeAlerts}
-        busy={model.busy}
-        request={model.request}
-      />
-
-      <RunHistory
-        dashboard={model.dashboard}
-        status={model.status}
-        busy={model.busy}
-        request={model.request}
-      />
-
-      <PaymentsTable dashboard={model.dashboard} />
+          <RunHistory
+            dashboard={model.dashboard}
+            status={model.status}
+            busy={model.busy}
+            request={model.request}
+          />
+        </>
+      )}
+      {page === "payments" && <PaymentsTable dashboard={model.dashboard} />}
     </div>
   );
 }

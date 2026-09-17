@@ -15,6 +15,7 @@ export const initialSettings: Settings = {
   weekday: 1,
   timeLocal: "10:00",
   timezone,
+  dryRunSchedule: { enabled: false, weekday: 1, timeLocal: "10:00", timezone },
 };
 export const buttonClass =
   "rounded-lg bg-white px-4 py-2 text-sm text-black disabled:opacity-50";

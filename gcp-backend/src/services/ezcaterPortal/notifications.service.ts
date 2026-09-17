@@ -120,11 +120,12 @@ export async function recordConnectionStatus(accountKey: string) {
   const state = await connectionAction(accountKey, 1, "status");
   if (state.status === "connected") {
     await pool.query(
-      `UPDATE public.ezcater_portal_alerts SET resolved_at=now() WHERE account_key=$1 AND kind IN ('verification_required','connection_failed','reconnect_required') AND run_id IS NULL AND resolved_at IS NULL`,
+      `UPDATE public.ezcater_portal_alerts SET resolved_at=now() WHERE account_key=$1 AND kind IN ('verification_required','connection_failed','reconnect_required','browser_attention_required','needs_verification') AND resolved_at IS NULL`,
       [accountKey],
     );
   } else if (
     state.status === "verification_required" ||
+    state.status === "browser_attention_required" ||
     state.status === "reconnect_required"
   ) {
     const kind = state.status;
@@ -136,7 +137,9 @@ export async function recordConnectionStatus(accountKey: string) {
       kind,
       kind === "verification_required"
         ? "ezCater requested an email verification code. Open the ezCater operations page to complete sign-in. The code itself is only in the email from ezCater."
-        : "The ezCater connection needs attention. Reconnect on the operations page before the next scrape.",
+        : kind === "browser_attention_required"
+          ? "Open the scraper machine's browser to complete the CAPTCHA or login prompt. The same login will continue automatically afterward."
+          : "The ezCater connection needs attention. Reconnect on the operations page before the next scrape.",
       null,
       `connection:${kind}:${stamp}`,
     );

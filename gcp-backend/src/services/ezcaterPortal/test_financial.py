@@ -65,15 +65,17 @@ class FinancialTest(unittest.TestCase):
         self.assertEqual(result['orderPayoutTotal'], '10.05')
         self.assertEqual(rows[0]['amountPaid'], 10.049999999999998)
 
-    def test_mismatches_are_not_successful_reconciliation(self):
-        self.assertEqual(reconcile({'amount': 9}, entries(), sample_sheets())['status'], 'needs_review')
+    def test_settlement_mismatches_are_nonblocking_warnings(self):
+        result = reconcile({'amount': 9}, entries(), sample_sheets())
+        self.assertEqual(result['status'], 'matched')
+        self.assertTrue(result['payoutWarnings'])
         sheets = sample_sheets(); sheets['Order Data'][0]['Caterer Total Due'] = '10.04'
-        self.assertEqual(reconcile({'amount': 9.05}, entries(), sheets)['status'], 'needs_review')
+        self.assertTrue(reconcile({'amount': 9.05}, entries(), sheets)['payoutWarnings'])
 
     def test_optional_advertising_sheet(self):
         sheets = sample_sheets(); del sheets['Ad Spend Data']
         self.assertEqual(reconcile({'amount': 10.05}, entries(), sheets)['status'], 'matched')
-        self.assertEqual(reconcile({'amount': 9.05}, entries(), sheets)['status'], 'needs_review')
+        self.assertTrue(reconcile({'amount': 9.05}, entries(), sheets)['payoutWarnings'])
         del sheets['Order Data']
         with self.assertRaises(RuntimeError): reconcile({'amount': 10.05}, entries(), sheets)
 
@@ -161,10 +163,10 @@ class FinancialTest(unittest.TestCase):
             }}}} for reference in references]]
         with tempfile.TemporaryDirectory() as temp, patch('financial.workbook_rows', return_value=sheets):
             result = scrape_payment(portal, '16853001', temp)
-            self.assertEqual(result['reconciliation']['status'], 'needs_review')
+            self.assertEqual(result['reconciliation']['status'], 'matched')
             self.assertEqual(result['reconciliation']['orderPayoutTotal'], '21.95')
             self.assertEqual(result['reconciliation']['difference'], '0.00')
-            self.assertEqual(result['reconciliation']['warnings'],
+            self.assertEqual(result['reconciliation']['payoutWarnings'],
                              ['Workbook and payment amount differ for payment item 1'])
             folder = Path(temp) / '16853001' / result['runId']
             self.assertEqual({p.name for p in folder.iterdir()}, {
@@ -172,7 +174,7 @@ class FinancialTest(unittest.TestCase):
                 'reconciliation.json', 'manifest.json'})
             manifest = json.loads((folder / 'manifest.json').read_text())
             self.assertEqual(manifest['status'], 'complete')
-            self.assertEqual(manifest['reconciliationStatus'], 'needs_review')
+            self.assertEqual(manifest['reconciliationStatus'], 'matched')
             self.assertEqual(manifest['savedOrderCount'], 2)
             saved = [json.loads(line) for line in (folder / 'orders.ndjson').read_text().splitlines()]
             self.assertEqual([row['order']['orderNumber'] for row in saved], ['Z4AJ7Z', '57XZ52'])

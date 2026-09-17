@@ -1006,6 +1006,44 @@ test("a verified Dunn recipient routes to the Dunn prefix using normalized order
   );
 });
 
+test("verified Mooyah evidence archives all six files under the Mooyah prefix", async (t) => {
+  const f = await fixture(t);
+  f.db.expectedBrandKey = "mooyah";
+  f.db.expectedStoreKey = "360";
+  const directory = await scopedSnapshot(f, "mooyah");
+  await writeFile(
+    path.join(directory, "payment.json"),
+    JSON.stringify({ id: PAYMENT_ID, recipientId: "382481" }),
+  );
+  await writeFile(
+    path.join(directory, "orders.ndjson"),
+    JSON.stringify({
+      ...f.order,
+      accountKey: "mooyah",
+      order: { caterer: { id: "382481", storeNumber: "360" } },
+      financials: { "Store Number": "360" },
+    }) + "\n",
+  );
+  await writeFile(
+    path.join(directory, "workbook.json"),
+    JSON.stringify({ "Order Data": [{ "Store Number": "360" }] }),
+  );
+  const prepared = await prepareSourceSnapshot(directory, PAYMENT_ID, "mooyah");
+  assert.equal(prepared.brandKey, "mooyah");
+  assert.equal(prepared.storeKey, "360");
+  await archiveSourceSnapshot(directory, {
+    accountKey: "mooyah",
+    paymentId: PAYMENT_ID,
+    pool: f.db.pool,
+    put: f.put,
+  });
+  assert.equal(f.db.snapshot!.brand_key, "mooyah");
+  assert.equal(
+    f.db.snapshot!.s3_prefix,
+    `raw/landing/ezcater/mooyah/financials/payment_id=${PAYMENT_ID}/snapshot_id=${SNAPSHOT_ID}/`,
+  );
+});
+
 test("source preparation rejects cross-account paths and mismatched manifest or order provenance", async (t) => {
   const f = await fixture(t);
   const dunn = await scopedSnapshot(f, "dunn_brothers");

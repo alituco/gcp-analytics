@@ -18,9 +18,11 @@ import {
   localSnapshots,
   portalAction,
   requireStaging,
+  resumeRun,
   WORKER_LOCK,
 } from "./jobs.service";
 import { datesBetween } from "./schedule";
+import { closeLoginBrowsers } from "./browserLogin.service";
 import {
   deliverNotifications,
   recordConnectionStatus,
@@ -46,11 +48,13 @@ async function callPortal(
   input: Record<string, unknown>,
 ) {
   const status = await portalAction(accountKey, 1, "status");
-  if (status.status !== "connected")
+  if (status.status !== "connected") {
+    await portalAction(accountKey, 1, "recover");
     throw new RunFailure(
       "needs_verification",
-      "Connect ezCater, then resume this run. No new verification code was requested automatically.",
+      "Waiting for connection. Check the connection panel for login progress or a code request.",
     );
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     const result = await portalAction(accountKey, 1, action, input);
     if (!result.error) return result;
@@ -61,11 +65,13 @@ async function callPortal(
       result.errorKind === "auth_required" ||
       result.status === "reconnect_required" ||
       result.status === "verification_required"
-    )
+    ) {
+      await portalAction(accountKey, 1, "recover");
       throw new RunFailure(
         "needs_verification",
-        "ezCater needs login or browser verification. Reconnect, then resume this run.",
+        "Restoring the ezCater connection. Check the connection panel for a code or browser request.",
       );
+    }
     if (result.errorKind === "transient" && attempt < 2) {
       await pause((attempt + 1) * 5000);
       continue;
@@ -194,7 +200,6 @@ export async function processRun(runId: string) {
       let folder = item.snapshot_path;
       let sourceSnapshotId: string | undefined =
         item.source_snapshot_id ?? undefined;
-      let reconciliationNeedsReview = false;
       let captureFailure = [FAILED_CAPTURE, AUTH_FAILED_CAPTURE].includes(
         item.error,
       )
@@ -215,8 +220,6 @@ export async function processRun(runId: string) {
           item.payment_id,
           result.runId,
         );
-        reconciliationNeedsReview =
-          (result.reconciliation as { status?: string })?.status !== "matched";
         captureFailure = result.error
           ? result.errorKind === "auth_required" ||
             result.status === "reconnect_required" ||
@@ -256,6 +259,8 @@ export async function processRun(runId: string) {
         }
       }
       if (captureFailure) {
+        if (captureFailure === AUTH_FAILED_CAPTURE)
+          await portalAction(accountKey, 1, "recover");
         await pool.query(
           `UPDATE public.ezcater_portal_run_payments SET status='needs_review',error=$3,updated_at=now()
           WHERE run_id=$1 AND payment_id=$2 AND account_key=$4`,
@@ -284,10 +289,8 @@ export async function processRun(runId: string) {
           throw new Error(
             "Invalid ezCater financial snapshot: unexpected account",
           );
-        if (reconciliationNeedsReview)
-          throw new Error(
-            "Invalid ezCater financial snapshot: payment reconciliation needs review",
-          );
+        // Importer independently validates saved evidence; payout warnings alone
+        // must not block otherwise valid order earnings.
         const imported = await importFinancialSnapshot(folder, {
           accountKey,
           validateOnly: run.dry_run === true,
@@ -390,6 +393,18 @@ async function deliverAlerts() {
     // A notification/configuration failure for one account must not interrupt a
     // financial checkpoint or keep another account's queued work from running.
     try {
+      const connection = await portalAction(account.key, 1, "login_tick");
+      if (connection.status === "connected") {
+        const waiting = await pool.query(
+          "SELECT id FROM public.ezcater_portal_runs WHERE account_key=$1 AND status='needs_verification'",
+          [account.key],
+        );
+        for (const run of waiting.rows) await resumeRun(account.key, run.id);
+      }
+    } catch {
+      console.warn(`ezCater login could not advance for ${account.key}.`);
+    }
+    try {
       await recordConnectionStatus(account.key);
       await deliverNotifications(account.key);
     } catch {
@@ -485,6 +500,7 @@ export async function runWorker(options: { once?: boolean } = {}) {
       if (!run) await pause(3000);
     } while (!stopping);
   } finally {
+    closeLoginBrowsers();
     clearInterval(heartbeat);
     process.off("SIGINT", signal);
     process.off("SIGTERM", signal);

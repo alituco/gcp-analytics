@@ -10,6 +10,15 @@ FORM = '''<form method="post"><input type="hidden" name="state" value="secret-st
 <button type="submit" name="action" value="default">Continue</button></form>'''
 
 class WorkerTest(unittest.TestCase):
+    def test_http_captcha_form_requests_browser_fallback_without_submitting_password(self):
+        p = Portal({})
+        html = '<form><input name="password"><input type="hidden" name="captcha" value=""></form>'
+        with patch.object(p, 'request', return_value=('https://account.ezcater.com/u/login/password', html)) as request:
+            with self.assertRaises(PortalFailure) as error:
+                p.start('test@example.com', 'synthetic-password')
+            self.assertEqual(error.exception.kind, 'browser_required')
+            request.assert_called_once_with('https://www.ezcater.com/caterer_portal/sign_in')
+
     def test_destination_guard(self):
         self.assertTrue(allowed('https://account.ezcater.com/u/mfa-email-challenge'))
         for url in ['http://account.ezcater.com', 'https://account.ezcater.com.evil.com', 'https://evil.com', 'https://a@account.ezcater.com', 'https://account.ezcater.com:444']:

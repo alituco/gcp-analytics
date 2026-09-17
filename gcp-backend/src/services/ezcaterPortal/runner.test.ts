@@ -69,9 +69,16 @@ class FakeDatabase {
       timeLocal: string;
       timezone: string;
       cursor: string;
+      dryRunSchedule?: {
+        enabled: boolean;
+        weekday: number;
+        timeLocal: string;
+        timezone: string;
+      };
+      dryRunCursor?: string;
     }
   >(
-    ["rusty_taco", "dunn_brothers"].map((key) => [
+    ["mooyah", "rusty_taco", "dunn_brothers"].map((key) => [
       key,
       {
         enabled: false,
@@ -166,8 +173,59 @@ class FakeDatabase {
     if (sql.startsWith("SELECT pg_advisory_xact_lock")) return result();
     if (sql === PORTAL_TIMEOUT_SQL) return result();
     if (sql === "SELECT 1") return result([{ value: 1 }]);
+    if (
+      sql ===
+      "SELECT id FROM public.ezcater_portal_runs WHERE account_key=$1 AND status='needs_verification'"
+    )
+      return result(
+        this.run.account_key === params[0] &&
+          this.run.status === "needs_verification"
+          ? [{ id: this.run.id }]
+          : [],
+      );
     if (sql.startsWith("SELECT enabled,weekday,time_local"))
       return result([{ ...this.schedules.get(String(params[0])) }]);
+    if (sql.startsWith("SELECT * FROM public.ezcater_portal_settings")) {
+      const row = this.schedules.get(String(params[0]))!;
+      return result([
+        {
+          ...row,
+          time_local: row.timeLocal,
+          schedule_cursor: row.cursor,
+          dry_run_schedule: row.dryRunSchedule,
+          dry_run_schedule_cursor: row.dryRunCursor,
+        },
+      ]);
+    }
+    if (sql.startsWith("UPDATE public.ezcater_portal_settings SET enabled=")) {
+      Object.assign(this.schedules.get(String(params[6]))!, {
+        enabled: params[0],
+        weekday: params[1],
+        timeLocal: params[2],
+        timezone: params[3],
+        cursor: params[4],
+      });
+      return result();
+    }
+    if (
+      sql.startsWith(
+        "UPDATE public.ezcater_portal_settings SET dry_run_schedule=",
+      )
+    ) {
+      Object.assign(this.schedules.get(String(params[2]))!, {
+        dryRunSchedule: JSON.parse(String(params[0])),
+        dryRunCursor: params[1],
+      });
+      return result();
+    }
+    if (
+      sql.startsWith(
+        "UPDATE public.ezcater_portal_settings SET dry_run_schedule_cursor=",
+      )
+    ) {
+      this.schedules.get(String(params[1]))!.dryRunCursor = String(params[0]);
+      return result();
+    }
     if (
       sql.startsWith(
         "UPDATE public.ezcater_portal_settings SET schedule_cursor=",
@@ -184,16 +242,19 @@ class FakeDatabase {
         start: String(scheduled ? params[1] : params[2]),
         end: String(scheduled ? params[2] : params[3]),
         trigger: scheduled ? "scheduled" : String(params[1]),
-        dryRun: scheduled ? false : Boolean(params[5]),
+        dryRun: Boolean(params[5]),
         notBefore: scheduled ? null : params[6],
         ...(scheduled ? { slot: String(params[3]) } : {}),
       };
       if (scheduled)
-        assert.match(sql, /ON CONFLICT\(account_key,schedule_slot\)/);
+        assert.match(sql, /ON CONFLICT\(account_key,schedule_slot,dry_run\)/);
       if (
         !scheduled ||
         !this.queuedRuns.some(
-          (r) => r.accountKey === run.accountKey && r.slot === run.slot,
+          (r) =>
+            r.accountKey === run.accountKey &&
+            r.slot === run.slot &&
+            r.dryRun === run.dryRun,
         )
       )
         this.queuedRuns.push(run);
@@ -461,13 +522,23 @@ async function harness(t: TestContext) {
       "./accounts",
       {
         getPortalAccount: (key: string) => {
-          if (!["rusty_taco", "dunn_brothers"].includes(key))
+          if (!["mooyah", "rusty_taco", "dunn_brothers"].includes(key))
             throw new Error("Choose a configured ezCater account.");
           return {
             key,
-            label: key === "rusty_taco" ? "Rusty Taco" : "Dunn Brothers",
+            label:
+              key === "mooyah"
+                ? "Mooyah"
+                : key === "rusty_taco"
+                  ? "Rusty Taco"
+                  : "Dunn Brothers",
             brandKey: key,
-            expectedPortalAccountId: key === "rusty_taco" ? "943610" : "945312",
+            expectedPortalAccountId:
+              key === "mooyah"
+                ? "945902"
+                : key === "rusty_taco"
+                  ? "943610"
+                  : "945312",
           };
         },
         listPortalAccounts: () => [
@@ -514,9 +585,12 @@ async function harness(t: TestContext) {
           action: string,
           input: Record<string, unknown> = {},
         ) => {
+          // Ticks inspect queued login state; keep the scrape-call assertions separate.
+          if (action === "login_tick") return { status: state.connection };
           portalCalls.push({ accountKey, action, input });
           if (state.portalFailure) throw state.portalFailure;
           if (action === "status") return { status: state.connection };
+          if (action === "recover") return { status: "connecting" };
           if (action === "scrape") {
             assert.equal(input.paymentId, "102");
             return {
@@ -885,13 +959,16 @@ test(
     h.state.archiveEnabled = true;
     h.state.connection = "connected";
     h.state.reconciliationStatus = "needs_review";
+    h.state.importFailure = new Error(
+      "Invalid ezCater financial snapshot: incomplete order evidence",
+    );
     await h.runner.processRun(RUN_ID);
     assert.equal(h.db.run.status, "needs_review");
     assert.equal(h.db.payments[0].status, "needs_review");
     assert.equal(h.db.payments[0].snapshot_path, h.freshDirectory);
     assert.equal(h.db.payments[0].source_snapshot_id, SOURCE_SNAPSHOT_ID);
-    assert.deepEqual(h.events, ["archive"]);
-    assert.deepEqual(h.imports, []);
+    assert.deepEqual(h.events, ["archive", "import"]);
+    assert.deepEqual(h.imports, [h.freshDirectory]);
     assert.equal(h.db.sourceValidation.get(SOURCE_SNAPSHOT_ID), "needs_review");
   },
 );
@@ -966,7 +1043,9 @@ for (const errorKind of ["extraction_failed", "auth_required", "transient"])
       );
       assert.deepEqual(
         h.portalCalls.map((call) => call.action),
-        ["status", "scrape"],
+        errorKind === "auth_required"
+          ? ["status", "scrape", "recover"]
+          : ["status", "scrape"],
       );
       await h.jobs.resumeRun("rusty_taco", RUN_ID);
       assert.equal(h.db.payments[0].status, "pending");
@@ -1063,7 +1142,7 @@ test(
 );
 
 test(
-  "pending remote work pauses for authentication without requesting a code",
+  "pending remote work queues connection recovery and pauses for authentication",
   { concurrency: false },
   async (t) => {
     const h = await harness(t);
@@ -1076,7 +1155,7 @@ test(
     assert.equal(h.db.run.status, "needs_verification");
     assert.deepEqual(
       h.portalCalls.map((call) => call.action),
-      ["status"],
+      ["status", "recover"],
     );
     assert.deepEqual(h.imports, []);
     assert.equal(h.db.run.completed_payments, 1);
@@ -1235,7 +1314,7 @@ test(
     assert.equal(h.db.clients[0].inTransaction, false);
     assert.equal(h.db.clients[0].released, true);
     assert.equal(h.db.clients[1].released, true);
-    assert.equal(h.db.releases, 3);
+    assert.equal(h.db.releases, 5);
     assert.deepEqual(h.portalCalls, []);
   },
 );
@@ -1263,6 +1342,23 @@ test("identical manual ranges create independent account jobs and deduplicate on
   assert.deepEqual(
     h.db.queuedRuns.map((r) => r.accountKey),
     ["rusty_taco", "dunn_brothers"],
+  );
+});
+
+test("Mooyah can enqueue the same dates as the other accounts without sharing their run", async (t) => {
+  const h = await harness(t);
+  const keys = ["rusty_taco", "dunn_brothers", "mooyah"];
+  const runs = [];
+  for (const key of keys)
+    runs.push(await h.jobs.enqueueRun(key, 1, "2026-09-15", "2026-09-15"));
+  assert.equal(new Set(runs.map((r) => r.runId)).size, 3);
+  assert.deepEqual(
+    await h.jobs.enqueueRun("mooyah", 1, "2026-09-15", "2026-09-15"),
+    runs[2],
+  );
+  assert.deepEqual(
+    h.db.queuedRuns.map((r) => r.accountKey),
+    keys,
   );
 });
 
@@ -1355,6 +1451,72 @@ test("Dunn local discovery accepts its bound schema2 capture and skips wrong-acc
   const candidates = await h.jobs.localSnapshots("dunn_brothers");
   assert.equal(candidates.length, 1);
   assert.equal(candidates[0].runId, "20260914T190000Z-abcdef12");
+});
+
+test("weekly dry runs have independent timing, deduplicate, and coexist with real scrapes", async (t) => {
+  const h = await harness(t);
+  const rusty = h.db.schedules.get("rusty_taco")!;
+  rusty.enabled = true;
+  rusty.dryRunSchedule = {
+    enabled: true,
+    weekday: 1,
+    timeLocal: "11:00",
+    timezone: "America/Phoenix",
+  };
+  rusty.dryRunCursor = "2026-09-07";
+  await h.jobs.enqueueDueSchedules(new Date("2026-09-14T17:30:00Z"));
+  assert.deepEqual(
+    h.db.queuedRuns.map((r) => r.dryRun),
+    [false],
+  );
+  await h.jobs.enqueueDueSchedules(new Date("2026-09-14T18:00:00Z"));
+  await h.jobs.enqueueDueSchedules(new Date("2026-09-14T19:00:00Z"));
+  assert.deepEqual(
+    h.db.queuedRuns.map((r) => r.dryRun),
+    [false, true],
+  );
+  assert.equal(h.db.queuedRuns[1].start, "2026-09-07");
+  assert.equal(h.db.queuedRuns[1].end, "2026-09-13");
+  assert.equal(h.db.queuedRuns[1].accountKey, "rusty_taco");
+  await h.jobs.enqueueDueSchedules(new Date("2026-09-21T18:00:00Z"));
+  assert.equal(h.db.queuedRuns.filter((r) => r.dryRun).length, 2);
+});
+
+test("saving weekly dry schedule validates it and does not backfill before activation", async (t) => {
+  const h = await harness(t);
+  const input = {
+    enabled: false,
+    weekday: 1,
+    timeLocal: "10:00",
+    timezone: "America/Phoenix",
+    dryRunSchedule: {
+      enabled: true,
+      weekday: 4,
+      timeLocal: "09:00",
+      timezone: "America/Chicago",
+    },
+  };
+  await assert.rejects(
+    h.jobs.saveSettings("rusty_taco", 1, {
+      ...input,
+      dryRunSchedule: { ...input.dryRunSchedule, weekday: 9 },
+    }),
+    /valid weekday/,
+  );
+  await h.jobs.saveSettings("rusty_taco", 1, input);
+  await h.jobs.enqueueDueSchedules(new Date());
+  assert.equal(h.db.queuedRuns.length, 0);
+  assert.equal(h.db.schedules.get("rusty_taco")!.enabled, false);
+  assert.deepEqual(
+    h.db.schedules.get("rusty_taco")!.dryRunSchedule,
+    input.dryRunSchedule,
+  );
+  await h.jobs.saveSettings("rusty_taco", 1, {
+    ...input,
+    dryRunSchedule: { ...input.dryRunSchedule, enabled: false },
+  });
+  await h.jobs.enqueueDueSchedules(new Date(Date.now() + 14 * 86400000));
+  assert.equal(h.db.queuedRuns.length, 0);
 });
 
 test("both accounts can schedule the same weekly slot without suppressing each other", async (t) => {
@@ -1469,7 +1631,10 @@ test("pausing Dunn for login does not prevent a Rusty run from completing", asyn
   assert.equal(dunn.status, "needs_verification");
   assert.deepEqual(
     h.portalCalls.map((p) => [p.accountKey, p.action]),
-    [["dunn_brothers", "status"]],
+    [
+      ["dunn_brothers", "status"],
+      ["dunn_brothers", "recover"],
+    ],
   );
 });
 
@@ -1488,4 +1653,16 @@ test("both accounts' notifications are delivered between payment checkpoints", a
     "rusty_taco",
     "dunn_brothers",
   ]);
+});
+
+test("connected worker resumes authentication-paused jobs and resets partial captures", async (t) => {
+  const h = await harness(t);
+  h.db.run.status = "needs_verification";
+  h.db.payments = [payment("102", "needs_review", await h.checkpoint())];
+  h.state.connection = "connected";
+  await h.runner.runWorker({ once: true });
+  assert.equal(h.db.run.status, "queued");
+  assert.equal(h.db.payments[0].status, "pending");
+  assert.equal(h.db.payments[0].snapshot_path, null);
+  assert.equal(h.imports.length, 0);
 });

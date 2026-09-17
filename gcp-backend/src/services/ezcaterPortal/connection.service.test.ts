@@ -16,6 +16,7 @@ import {
   importBrowserSession,
   publicStatus,
 } from "./connection.service";
+import { closeLoginBrowsers } from "./browserLogin.service";
 
 type WorkerState = Parameters<typeof importBrowserSession>[1];
 type IdentityPayload = {
@@ -23,6 +24,7 @@ type IdentityPayload = {
   accountKey: string;
   expectedPortalAccountId: string;
   state: WorkerState;
+  code?: string;
 };
 
 async function sessionHarness(t: TestContext) {
@@ -35,12 +37,18 @@ async function sessionHarness(t: TestContext) {
     EZCATER_PORTAL_STATE_DIR: root,
     EZCATER_PORTAL_RUSTY_ACCOUNT_ID: "943610",
     EZCATER_PORTAL_DUNN_ACCOUNT_ID: "945312",
+    EZCATER_PORTAL_CREDENTIALS_FILE: path.join(root, "credentials.env"),
   };
   const previous = Object.fromEntries(
     Object.keys(environment).map((name) => [name, process.env[name]]),
   );
   Object.assign(process.env, environment);
+  await writeFile(
+    environment.EZCATER_PORTAL_CREDENTIALS_FILE,
+    "dunn_email=synthetic@example.com\ndunn_password=synthetic-password\n",
+  );
   t.after(async () => {
+    closeLoginBrowsers();
     for (const [name, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -49,7 +57,14 @@ async function sessionHarness(t: TestContext) {
   });
 
   const calls: IdentityPayload[] = [];
-  let reply = (payload: IdentityPayload) => ({
+  const browserCalls: Record<string, unknown>[] = [];
+  let browserReply: (
+    payload: Record<string, unknown>,
+  ) => Record<string, unknown> = () => ({ status: "verification_required" });
+  let reply: (payload: IdentityPayload) => {
+    state: WorkerState;
+    result: { status: string; error?: string };
+  } = (payload) => ({
     state: {
       ...payload.state,
       portalAccountId: payload.expectedPortalAccountId,
@@ -59,7 +74,7 @@ async function sessionHarness(t: TestContext) {
   });
   // Exercise the real private-pipe transport and session writes without starting
   // Python or making portal requests. Any subprocess in these tests is mocked.
-  t.mock.method(childProcess, "spawn", () => {
+  t.mock.method(childProcess, "spawn", (_program: string, args: string[]) => {
     const child = Object.assign(new EventEmitter(), {
       stdin: new PassThrough(),
       stdout: new PassThrough(),
@@ -67,6 +82,14 @@ async function sessionHarness(t: TestContext) {
       kill: () => true,
     });
     let input = "";
+    if (args.some((arg) => arg.endsWith("browser_login.py"))) {
+      child.stdin.on("data", (chunk: Buffer) => {
+        const payload = JSON.parse(chunk.toString());
+        browserCalls.push(payload);
+        child.stdout.write(JSON.stringify(browserReply(payload)) + "\n");
+      });
+      return child;
+    }
     child.stdin.on("data", (chunk: Buffer) => (input += chunk.toString()));
     child.stdin.on("finish", () => {
       const payload: IdentityPayload = JSON.parse(input);
@@ -95,7 +118,23 @@ async function sessionHarness(t: TestContext) {
     path.join(accountStorage("dunn_brothers"), name);
   return {
     calls,
+    browserCalls,
     dunnFile,
+    setBrowserReply(next: typeof browserReply) {
+      browserReply = next;
+    },
+    async readState() {
+      return decrypt(
+        await readFile(dunnFile("portal.enc")),
+        await readFile(dunnFile("encryption.key")),
+      );
+    },
+    async writeState(state: WorkerState) {
+      await writeFile(
+        dunnFile("portal.enc"),
+        encrypt(state, await readFile(dunnFile("encryption.key"))),
+      );
+    },
     setReply(next: typeof reply) {
       reply = next;
     },
@@ -111,6 +150,163 @@ async function sessionHarness(t: TestContext) {
     },
   };
 }
+
+test("queued HTTP login falls back to a persistent brand browser and accepts the website code", async (t) => {
+  const h = await sessionHarness(t);
+  h.setReply((p) => ({
+    state: p.state,
+    result: { status: "reconnect_required", error: "Portal returned HTTP 400" },
+  }));
+  assert.equal(
+    (await connectionAction("dunn_brothers", 1, "start")).status,
+    "connecting",
+  );
+  assert.equal(
+    h.calls.length,
+    0,
+    "the API queues; only the worker contacts ezCater",
+  );
+  assert.equal(
+    (await connectionAction("dunn_brothers", 1, "login_tick")).status,
+    "connecting",
+  );
+  assert.equal((await h.readState()).loginJob?.phase, "browser");
+  assert.equal(
+    (await connectionAction("dunn_brothers", 1, "login_tick")).status,
+    "verification_required",
+  );
+  assert.equal(h.browserCalls[0].accountKey, "dunn_brothers");
+  assert.equal(h.browserCalls[0].expectedPortalAccountId, "945312");
+  assert.equal(
+    h.browserCalls[0].profile,
+    path.join(
+      path.dirname(h.dunnFile("portal.enc")),
+      "automated-browser-profile",
+    ),
+  );
+  assert.equal(
+    (
+      await connectionAction("dunn_brothers", 1, "verify", {
+        code: "123456",
+        remember: true,
+      })
+    ).status,
+    "verifying",
+  );
+  assert.equal(h.browserCalls.length, 1);
+  assert.equal(
+    (await readFile(h.dunnFile("portal.enc"))).includes(Buffer.from("123456")),
+    false,
+  );
+  h.setBrowserReply((p) => ({
+    status: "connected",
+    state: {
+      accountKey: p.accountKey,
+      portalAccountId: "945312",
+      status: "connected",
+      cookies: [{ value: "synthetic" }],
+    },
+  }));
+  assert.equal(
+    (await connectionAction("dunn_brothers", 1, "login_tick")).status,
+    "connected",
+  );
+  assert.equal(h.browserCalls[1].action, "verify");
+  assert.equal(h.browserCalls[1].code, "123456");
+  assert.equal((await h.readState()).pendingVerification, undefined);
+  assert.equal((await h.readState()).loginJob, undefined);
+  await h.assertRustyUnchanged();
+});
+
+test("HTTP success never opens a browser and manual disconnect blocks automatic recovery", async (t) => {
+  const h = await sessionHarness(t);
+  h.setReply((p) => ({
+    state: { ...p.state, status: "connected", portalAccountId: "945312" },
+    result: { status: "connected" },
+  }));
+  await connectionAction("dunn_brothers", 1, "start");
+  assert.equal(
+    (await connectionAction("dunn_brothers", 1, "login_tick")).status,
+    "connected",
+  );
+  assert.equal(h.browserCalls.length, 0);
+  await connectionAction("dunn_brothers", 1, "disconnect");
+  await connectionAction("dunn_brothers", 1, "recover");
+  await connectionAction("dunn_brothers", 1, "login_tick");
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.browserCalls.length, 0);
+});
+
+test("CAPTCHA pauses for the operator without submitting or exposing credentials", async (t) => {
+  const h = await sessionHarness(t);
+  await connectionAction("dunn_brothers", 1, "start");
+  const state = await h.readState();
+  state.loginJob!.phase = "browser";
+  await h.writeState(state);
+  h.setBrowserReply(() => ({ status: "browser_attention_required" }));
+  const result = await connectionAction("dunn_brothers", 1, "login_tick");
+  assert.equal(result.status, "browser_attention_required");
+  assert.equal("cookies" in result, false);
+  assert.equal("loginJob" in result, false);
+  await assert.rejects(
+    connectionAction("dunn_brothers", 1, "verify", { code: "123456" }),
+    /waiting for an email code/,
+  );
+  await connectionAction("dunn_brothers", 1, "login_tick");
+  assert.equal(h.browserCalls[1].action, "status");
+});
+
+test("expired or restarted login jobs fail closed and do not replay codes", async (t) => {
+  const h = await sessionHarness(t);
+  await connectionAction("dunn_brothers", 1, "start");
+  const state = await h.readState();
+  state.loginJob!.phase = "browser";
+  state.loginJob!.owner = "old-worker";
+  state.pendingVerification = { code: "123456", remember: true };
+  await h.writeState(state);
+  assert.equal(
+    (await connectionAction("dunn_brothers", 1, "login_tick")).status,
+    "reconnect_required",
+  );
+  assert.equal((await h.readState()).pendingVerification, undefined);
+  assert.equal(h.browserCalls.length, 0);
+  assert.equal(h.calls.length, 0);
+  await connectionAction("dunn_brothers", 1, "recover");
+  assert.equal(
+    (await h.readState()).loginJob,
+    undefined,
+    "no automatic retry loop after a failed recovery",
+  );
+  state.loginJob!.owner = undefined;
+  state.loginJob!.created = Date.now() - 901000;
+  await h.writeState(state);
+  assert.equal(
+    (await connectionAction("dunn_brothers", 1, "login_tick")).status,
+    "reconnect_required",
+  );
+  assert.equal(h.browserCalls.length, 0);
+});
+
+test("a browser returning the wrong account cannot replace the pinned identity", async (t) => {
+  const h = await sessionHarness(t);
+  await connectionAction("dunn_brothers", 1, "start");
+  const state = await h.readState();
+  state.loginJob!.phase = "browser";
+  await h.writeState(state);
+  h.setBrowserReply(() => ({
+    status: "connected",
+    state: {
+      accountKey: "rusty_taco",
+      portalAccountId: "943610",
+      status: "connected",
+    },
+  }));
+  assert.equal(
+    (await connectionAction("dunn_brothers", 1, "login_tick")).status,
+    "reconnect_required",
+  );
+  await h.assertRustyUnchanged();
+});
 
 test("session encryption authenticates data and does not expose cookie plaintext", () => {
   const key = randomBytes(32);

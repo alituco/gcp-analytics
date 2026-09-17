@@ -13,6 +13,13 @@ export type PortalAccount = {
 // filesystem paths, or arbitrary account definitions from a browser request.
 const accounts: readonly PortalAccount[] = [
   {
+    key: "mooyah",
+    label: "Mooyah",
+    brandKey: "mooyah",
+    credentialPrefix: "mooyah",
+    expectedPortalAccountId: "945902",
+  },
+  {
     key: "rusty_taco",
     label: "Rusty Taco",
     brandKey: "rusty_taco",

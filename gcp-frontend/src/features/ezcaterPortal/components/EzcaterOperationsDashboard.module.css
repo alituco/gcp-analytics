@@ -5,6 +5,104 @@
   color: var(--default-text-color);
   font-size: 14px;
 }
+.navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 24px 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--default-border);
+}
+.dashboard .navigation button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted, #94a3b8);
+}
+.dashboard .navigation button[aria-current="page"] {
+  color: var(--default-text-color);
+  background: var(--custom-white);
+  border-color: var(--default-border);
+}
+.summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.eyebrow {
+  display: block;
+  color: var(--text-muted, #94a3b8);
+  font-size: 13px;
+}
+.metric {
+  display: block;
+  margin: 12px 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.muted {
+  display: block;
+  color: var(--text-muted, #94a3b8);
+  font-size: 13px;
+}
+.modalBackdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 72%);
+}
+.dashboard .modal {
+  width: min(1100px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 28px;
+  border: 1px solid var(--default-border);
+  border-radius: 14px;
+  background: var(--custom-white);
+  box-shadow: 0 24px 80px rgb(0 0 0 / 42%);
+}
+.paymentSummary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 24px;
+}
+.paymentSummary > div {
+  padding: 14px;
+  border: 1px solid var(--default-border);
+  border-radius: 10px;
+}
+.paymentSummary span,
+.paymentSummary strong {
+  display: block;
+}
+.paymentSummary span {
+  color: var(--text-muted, #94a3b8);
+  font-size: 12px;
+}
+.paymentSummary strong {
+  margin-top: 8px;
+  font-size: 17px;
+}
+@media (max-width: 800px) {
+  .summary {
+    grid-template-columns: 1fr;
+  }
+  .paymentSummary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .modalBackdrop {
+    padding: 10px;
+  }
+  .dashboard .modal {
+    max-height: calc(100vh - 20px);
+    padding: 20px;
+  }
+}
 .dashboard :global(h1) {
   margin: 0;
   font-size: 28px;

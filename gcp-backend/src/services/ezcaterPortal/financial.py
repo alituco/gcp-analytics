@@ -163,7 +163,7 @@ def reconcile(payment, entries, sheets):
         key = order_key(row['Order Number'])
         if key in by_number: raise RuntimeError('Repeated workbook order number needs manual review.')
         by_number[key] = row
-    seen, warnings = set(), []
+    seen, warnings, payout_warnings = set(), [], []
     for entry in entries:
         key = order_key(entry['order']['orderNumber'])
         if not key or key in seen or key not in by_number:
@@ -171,7 +171,7 @@ def reconcile(payment, entries, sheets):
         seen.add(key)
         entry['paymentFinancials'] = by_number[key]
         if money(entry['amountPaid']) != money(by_number[key]['Caterer Total Due']):
-            warnings.append('Workbook and payment amount differ for payment item ' + entry['id'])
+            payout_warnings.append('Workbook and payment amount differ for payment item ' + entry['id'])
     if seen != set(by_number): raise RuntimeError('Workbook contains unmatched orders.')
     order_total = sum((money(e['amountPaid']) for e in entries), Decimal(0))
     # Report's last row is its summary; do not add it a second time.
@@ -179,11 +179,11 @@ def reconcile(payment, entries, sheets):
                and str(r.get('Charge Type') or '').strip()]
     ad_total = sum((money(r['Total']) for r in ad_rows), Decimal(0))
     delta = order_total + ad_total - money(payment['amount'])
-    if delta: warnings.append('Order payouts plus advertising do not equal the payment.')
+    if delta: payout_warnings.append('Order payouts plus advertising do not equal the payment.')
     return {'status': 'needs_review' if warnings else 'matched', 'orderCount': len(entries),
             'orderPayoutTotal': format(order_total, '.2f'), 'advertisingTotal': format(ad_total, '.2f'),
             'paymentAmount': format(money(payment['amount']), '.2f'), 'difference': format(delta, '.2f'), 'warnings': warnings,
-            'sourceSheets': list(sheets)}
+            'payoutWarnings': payout_warnings, 'sourceSheets': list(sheets)}
 
 def write_private(path, value):
     raw = value if isinstance(value, bytes) else (json.dumps(value, indent=2) + '\n').encode()

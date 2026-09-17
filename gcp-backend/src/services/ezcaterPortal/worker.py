@@ -143,6 +143,8 @@ class Portal:
             url, html = self.request(f['action'], f['fields'], True)
         f = parse_form(html, url, 'password')
         if f:
+            if any(re.search(r'captcha', name, re.I) for name in f['fields']):
+                raise PortalFailure('browser_required', 'Browser login is required.')
             f['fields'].update(username=email, password=password)
             url, html = self.request(f['action'], f['fields'], True)
         return self.finish(url, html)

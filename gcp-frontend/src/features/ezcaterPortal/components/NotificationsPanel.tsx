@@ -35,9 +35,7 @@ export function NotificationsPanel({
         {accountLabel} email notifications
       </h2>
       <p className="mt-2 text-sm text-gray-400">
-        Notify these recipients when {accountLabel} sign-in fails, an email code
-        is required, a scrape fails, or a dry run finishes. Add one email per
-        line, or separate with commas.
+        Login issues, verification codes, scrape failures, and dry-run results.
       </p>
       {dashboard?.notifications?.issue && (
         <p role="alert" className="mt-3 text-sm text-amber-300">

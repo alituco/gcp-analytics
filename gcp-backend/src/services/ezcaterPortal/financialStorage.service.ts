@@ -454,17 +454,33 @@ export async function importFinancialSnapshot(
     workbook = parse(2),
     reconciliation = parse(4);
   assertSnapshotAccount(manifest, accountKey, location.legacy);
+  // Older captures blocked on cash settlement differences. Accept only those
+  // known warnings; every order/workbook identity and amount is revalidated below.
+  const settlementOnly =
+    Array.isArray(reconciliation.warnings) &&
+    reconciliation.warnings.length > 0 &&
+    reconciliation.warnings.every(
+      (w) =>
+        typeof w === "string" &&
+        (/^Workbook and payment amount differ for payment item \d+$/.test(w) ||
+          w === "Order payouts plus advertising do not equal the payment."),
+    );
   if (
     (manifest.schemaVersion !== 2 &&
       !(manifest.schemaVersion === 1 && location.legacy)) ||
     manifest.status !== "complete" ||
-    manifest.reconciliationStatus !== "matched" ||
-    reconciliation.status !== "matched"
+    (manifest.reconciliationStatus !== "matched" &&
+      !(settlementOnly && manifest.reconciliationStatus === "needs_review")) ||
+    (reconciliation.status !== "matched" &&
+      !(settlementOnly && reconciliation.status === "needs_review"))
   )
     invalid(
       "only complete, matched account-scoped snapshots or legacy Rusty schema v1 snapshots can be imported",
     );
-  if (!Array.isArray(reconciliation.warnings) || reconciliation.warnings.length)
+  if (
+    !Array.isArray(reconciliation.warnings) ||
+    (reconciliation.warnings.length && !settlementOnly)
+  )
     invalid("reconciliation contains warnings");
   const paymentId = identifier(payment.id, "payment id");
   if (path.basename(path.dirname(snapshotPath)) !== paymentId)
@@ -593,8 +609,8 @@ export async function importFinancialSnapshot(
       row["Caterer Total Due"],
       "caterer total due",
     );
-    if (amountPaid !== catererTotalDue)
-      invalid("order payout does not match workbook");
+    // Cash allocated to this payment is not the order's lifetime net earnings.
+    // Retain both independently; never subtract earlier payouts from earnings.
     return {
       accountKey,
       paymentId,
@@ -688,14 +704,14 @@ export async function importFinancialSnapshot(
   );
   const paymentAmount = cents(payment.amount, "payment amount");
   if (
-    orderTotal + adTotal !== paymentAmount ||
     cents(reconciliation.orderPayoutTotal, "reconciled order total") !==
       orderTotal ||
     cents(reconciliation.advertisingTotal, "reconciled advertising total") !==
       adTotal ||
     cents(reconciliation.paymentAmount, "reconciled payment amount") !==
       paymentAmount ||
-    cents(reconciliation.difference, "reconciled difference") !== 0n
+    cents(reconciliation.difference, "reconciled difference") !==
+      orderTotal + adTotal - paymentAmount
   )
     invalid(
       "independent financial sums do not match payment and reconciliation",

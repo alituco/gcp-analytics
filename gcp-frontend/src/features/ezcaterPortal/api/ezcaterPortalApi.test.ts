@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { fetchAccounts, fetchDashboard, postAction } from "./ezcaterPortalApi";
+import {
+  fetchAccounts,
+  fetchDashboard,
+  fetchPaymentDetail,
+  postAction,
+} from "./ezcaterPortalApi";
 
 const originalFetch = globalThis.fetch;
 const rusty = {
@@ -65,6 +70,33 @@ test("dashboard polling scopes the account and preserves session, no-cache and a
     return Response.json(payload);
   };
   assert.deepEqual(await fetchDashboard(dunn.key, controller.signal), payload);
+});
+
+test("payment detail is account-scoped, encoded, uncached and validated", async () => {
+  const controller = new AbortController();
+  const detail = {
+    payment: { paymentId: "17/20" },
+    orders: [],
+    adSpend: [],
+  };
+  globalThis.fetch = async (url, options) => {
+    assert.equal(
+      url,
+      "/api/admin/ezcater-portal/mooyah/payment?paymentId=17%2F20",
+    );
+    assert.equal(options?.credentials, "include");
+    assert.equal(options?.cache, "no-store");
+    assert.equal(options?.signal, controller.signal);
+    return Response.json(detail);
+  };
+  assert.deepEqual(
+    await fetchPaymentDetail("mooyah", "17/20", controller.signal),
+    detail,
+  );
+  await assert.rejects(
+    fetchPaymentDetail("mooyah", " ", controller.signal),
+    /Choose a payment/,
+  );
 });
 
 test("dashboard surfaces backend and HTTP errors instead of accepting stale data", async () => {

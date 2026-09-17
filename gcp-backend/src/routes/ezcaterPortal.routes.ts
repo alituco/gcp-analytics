@@ -10,6 +10,7 @@ import {
   acknowledgeAlert,
   portalAction,
   cancelDryRun,
+  paymentDetail,
 } from "../services/ezcaterPortal/jobs.service";
 import {
   saveNotificationSettings,
@@ -76,11 +77,13 @@ ezcaterPortalRoutes.all(
         "notifications",
         "test-email",
         "cancel-dry-run",
+        "payment",
       ]).has(action)
     )
       return res.status(404).json({ error: "Unknown action." });
     if (
-      req.method !== (["status", "dashboard"].includes(action) ? "GET" : "POST")
+      req.method !==
+      (["status", "dashboard", "payment"].includes(action) ? "GET" : "POST")
     )
       return res.status(405).json({ error: "Method not allowed." });
     if (req.method === "POST") {
@@ -101,6 +104,15 @@ ezcaterPortalRoutes.all(
         body = req.body || {};
       if (action === "dashboard")
         return res.json(await dashboard(accountKey, actor));
+      if (action === "payment") {
+        const detail = await paymentDetail(
+          accountKey,
+          String(req.query.paymentId || ""),
+        );
+        return detail
+          ? res.json(detail)
+          : res.status(404).json({ error: "Payment not found." });
+      }
       if (action === "settings")
         return res.json(await saveSettings(accountKey, actor, body));
       if (action === "notifications")
@@ -150,10 +162,11 @@ ezcaterPortalRoutes.all(
         result.status === "connected" &&
         !result.error
       ) {
-        await pool.query(
-          `UPDATE public.ezcater_portal_runs SET status='queued',error=NULL,finished_at=NULL WHERE account_key=$1 AND status='needs_verification'`,
+        const waiting = await pool.query(
+          `SELECT id FROM public.ezcater_portal_runs WHERE account_key=$1 AND status='needs_verification'`,
           [accountKey],
         );
+        for (const run of waiting.rows) await resumeRun(accountKey, run.id);
       }
       return res.json(result);
     } catch (e) {

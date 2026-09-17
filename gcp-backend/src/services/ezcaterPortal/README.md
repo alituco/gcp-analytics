@@ -11,7 +11,8 @@ PostgreSQL, and opt-in source-file retention in S3. Each account's connection,
 schedule, history and notification settings are shared by administrators.
 `accounts.ts` is the server-owned registry; it currently contains `rusty_taco`
 (Rusty Taco, portal identity `943610`) and `dunn_brothers` (Dunn Brothers, portal
-identity `945312`). Account identity identifies the source login; verified recipient
+identity `945312`) and `mooyah` (Mooyah, portal identity `945902`).
+Account identity identifies the source login; verified recipient
 mapping separately establishes the application brand/store for retained evidence.
 
 One local worker processes the combined queue sequentially; closing the page does
@@ -44,6 +45,37 @@ five. These additions are separate from the official ezCater API ingestion
 tables. S3 routing requires a verified brand/store mapping; unknown stores must
 be reviewed before they can be placed under a brand.
 
+### Mooyah onboarding
+
+Apply `0046_mooyah_ezcater_store_roster.sql` after the five connector migrations.
+It seeds the Mooyah brand and 60 observed stores, all inactive and non-comp.
+Required ownership points to an inactive "Mooyah / Ownership Unconfirmed"
+placeholder; this is not a verified franchisee assignment. Unknown business
+attributes are not inferred. Existing rows are preserved on rerun.
+
+Mooyah uses `mooyah_email` / `mooyah_password` in the private credentials file,
+its own encrypted session and local `accounts/mooyah/` directory. Scheduling
+and emails start disabled, with no notification recipients. Authentication
+must return portal identity `945902`; another brand's login is rejected.
+
+The 60 recipient/store mappings were observed from payment history and a linked
+order per recipient. This is an observed roster, not proof all stores remain open.
+Each new snapshot independently checks order and workbook store evidence before
+brand-specific archival. Inactive stores remain eligible for historical financial
+imports; they are not activated for ordinary sales/comp reporting.
+S3 files route to `raw/landing/ezcater/mooyah/financials/` using the existing
+uploader. Local commissioning leaves S3 uploads disabled; live uploads must be
+verified from the permitted server IP. No AWS role or production changes are
+part of this account onboarding.
+
+Staging commissioning on 2026-09-17: a dry run and then a normal import for
+payments sent 2026-09-15 both completed (26 payments, 67 orders). Payment totals
+were $25,754.60 = $25,878.95 order payouts less $124.35 advertising, with $0.00
+reconciliation difference. Reimporting the same snapshots preserved order counts
+and payout totals. All 26 snapshots passed brand/store archival routing checks;
+no live S3 upload was performed. This validates that payment date, not every
+historical payment or all 60 stores' workbooks.
+
 ### Upgrade from the shared Rusty connector
 
 Stop both the API and worker before applying `0045` or adopting the old session.
@@ -64,13 +96,36 @@ described below; the SQL migration does not read or rewrite local secrets.
 
 ## Login and verification
 
+Order earnings and cash settlement are independent. `caterer_total_due` is the
+workbook's order net earnings; `amount_paid` is the payment's allocation. Neither
+is overwritten with the other. Settlement differences are nonblocking
+`payoutWarnings` in new captures. Older complete captures with only known settlement
+warnings are independently revalidated and importable without rewriting evidence.
+Unknown warnings, missing items, duplicate IDs, source mismatches, summary errors,
+and corrupted reconciliation sums still block import. Migration 0048 removes the
+two cash-equality constraints. Use `ezcater_portal_order_earnings` for cross-payment
+analytics: one latest payment-date observation per account/order UUID, with fetch
+time as the tie-breaker. Never sum lifetime earnings across payment-order evidence
+rows; those intentionally preserve each payment's observation. Earnings are not
+the outstanding unpaid balance. Order detail displays earnings, not allocated cash.
+
+Weekly dry runs are configured independently from real scrapes in Settings.
+Migration `0047_ezcater_weekly_dry_runs.sql` adds per-account `dry_run_schedule`
+and its cursor. Both schedules use the previous Monday–Sunday payment-sent range.
+Enabling/changing a schedule starts from the next occurrence, without historical
+backfill. The worker catches up due occurrences after downtime. Weekly slots are
+unique by account, date, and dry-run mode so validation never suppresses imports.
+Dry schedules default to disabled. The manual Run scrape screen only runs now;
+previously queued one-time dry runs remain intact. Dry runs still retain local
+evidence/history without importing financial records or uploading to S3.
+
 Python 3 standard-library worker handles the normal HTTP login forms, redirects,
 and cookies. The verified source challenge is `/u/mfa-email-challenge` with
 `code`, hidden `state`, `rememberBrowser=true`, and `action=default`.
 Fresh hidden tokens come from the server, not historical HAR replay.
 Users enter codes on the page; credentials are read from the backend file only.
-No email-code bypass or automated inbox reading. Unsupported challenges and
-HTTP access failures stop. At most five code attempts per challenge; local
+No email-code bypass or automated inbox reading. HTTP 400/unsupported login
+challenges fall back to SeleniumBase. At most five code attempts per challenge; local
 challenge expiry is ten minutes. Start requests have a sixty-second cooldown.
 
 Remember is selected by default but only posted when the source form contains
@@ -78,14 +133,36 @@ the checkbox. A captured remember cookie expires after thirty days; this is not
 a guarantee of thirty days without reauthentication. Connected means identity
 was verified at that point, not that the remote session is perpetually valid.
 
-The worker never starts login or requests a verification email automatically.
-Expired authentication pauses a run as `needs_verification` and creates a persistent
-alert. Use **Connect ezCater** or **Reconnect ezCater**, then enter the emailed code.
-A successful connection or verification on the page requeues only that account's
-runs waiting for verification. For an unsupported browser challenge, use the manual
-helper below, then use **Resume run** for that account. Never paste cookies,
-passwords, or session exports into the operations page. The Connect button itself
-remains HTTP-only.
+Connect queues a login job; the worker first tries HTTP. If unsupported, it opens
+an isolated SeleniumBase Chrome profile, enters the account's credentials, and
+waits for the next step. Enter the emailed code on the connection page; the worker
+submits it to the same waiting HTTP or browser session. Verification requests and
+browser-attention states create account-scoped alerts and use that account's email
+notification settings. The code is stored temporarily in encrypted session state,
+consumed before submission, and never returned in status, logs, or notifications.
+
+If a CAPTCHA or unfamiliar prompt appears, the worker pauses for an operator to
+complete it in that same browser on the scraper machine. It does not solve or
+bypass CAPTCHA. The worker detects completion, verifies the portal account identity,
+saves encrypted cookies, and resumes only that account's verification-paused jobs.
+Subsequent financial extraction stays HTTP-based. Login jobs expire after 15 minutes;
+a worker restart during browser login requires a new Connect. Waiting for a code
+does not hold an account/database lock between polls.
+
+An expired session during a scrape queues one recovery attempt automatically.
+An explicit Disconnect writes a local suppression marker: automatic reconnect is
+disabled until Connect is clicked again. Disconnect keeps financial records and
+the per-account browser profile; it does not revoke remote sessions. A failed
+recovery needs explicit Connect, preventing endless login/email loops.
+
+Local prerequisites: Chrome plus a Python environment with SeleniumBase. Set
+`EZCATER_PORTAL_PYTHON` to that environment's Python executable on both API and worker
+(tested locally with `scratch/ezcater-browser-venv/bin/python`, SeleniumBase 4.52.4).
+Run the continuous worker, not only the API. Linux needs Chrome and either an
+existing graphical `DISPLAY` or Xvfb; automatic Xvfb alone does not provide a remote
+desktop. To handle CAPTCHA on the VPS, configure secure operator access to the same
+display/profile. Do not expose Chrome debugging or a remote desktop publicly.
+This remains staging-only; this change does not provision or deploy the VPS.
 
 Authentication and every payment-list/scrape request verify
 `me.catererAccount.id` against the selected account's expected identity. Fresh
@@ -111,9 +188,11 @@ Set `EZCATER_PORTAL_STATE_DIR` if needed; default is
 
 ```text
 accounts/<accountKey>/
-  portal.enc                      encrypted cookies and pending forms
+  portal.enc                      encrypted cookies, login job, pending forms/code
   encryption.key                  this account's local encryption key
   identity.json                   pinned portal account ID
+  login-disabled                  present after an explicit Disconnect
+  automated-browser-profile/      isolated worker-owned SeleniumBase profile
   browser-profile/                isolated profile for manual browser sign-in
   payments/<payment-id>/<snapshot-id>/
   runs/<run-id>/dry-run.json
@@ -751,9 +830,9 @@ Historical pilot helper: `scratch/ezcater_financial_scraper/browser_test.py` wit
 `scratch/ezcater-browser-venv/bin/python`. Result metadata is saved in
 `scratch/ezcater_financial_scraper/browser-test-result.json`. The workbook bytes
 were validated in memory, not retained or imported. Browser-assisted connection
-is still local; current account commissioning uses
-`src/scripts/ezcater_browser_login.py` and separate account profiles as described
-above. The web page's Connect button remains HTTP-only.
+is still local. That pilot used the manual helper; the current Connect button
+queues the HTTP → SeleniumBase fallback described under Login and verification.
+`src/scripts/ezcater_browser_login.py` remains an offline commissioning option.
 
 Focused local test commands from backend cwd:
 

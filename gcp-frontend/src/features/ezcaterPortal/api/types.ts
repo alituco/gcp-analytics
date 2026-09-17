@@ -8,6 +8,12 @@ export type Settings = {
   weekday: number;
   timeLocal: string;
   timezone: string;
+  dryRunSchedule?: {
+    enabled: boolean;
+    weekday: number;
+    timeLocal: string;
+    timezone: string;
+  };
 };
 export type Run = {
   id: string;
@@ -41,7 +47,7 @@ export type Run = {
 };
 export type Dashboard = {
   account: PortalAccount;
-  connection: { status: string; checkedAt: string | null };
+  connection: { status: string; checkedAt: string | null; message?: string };
   settings: Settings;
   notifications: {
     enabled: boolean;
@@ -90,4 +96,41 @@ export type ActionResult = {
   error?: string;
   message?: string;
   runId?: string;
+};
+
+export type PaymentDetail = {
+  payment: {
+    paymentId: string;
+    name: string;
+    sentOn: string;
+    startDate: string;
+    endDate: string;
+    amount: string;
+    orderCount: number;
+    adSpendCount: number;
+    orderPayoutTotal: string;
+    advertisingTotal: string;
+    updatedAt: string;
+  };
+  orders: {
+    orderId: string;
+    orderNumber: string;
+    storeNumber: string | null;
+    foodTotal: string;
+    commission: string;
+    salesTax: string;
+    paymentTransactionFee: string;
+    amountPaid: string;
+    catererTotalDue: string;
+  }[];
+  adSpend: {
+    rowIndex: number;
+    storeNumber: string | null;
+    transactionDate: string | null;
+    chargeType: string;
+    cost: string;
+    tax: string;
+    credit: string;
+    total: string;
+  }[];
 };

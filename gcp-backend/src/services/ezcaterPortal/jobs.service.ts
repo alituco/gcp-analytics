@@ -20,6 +20,7 @@ import {
 } from "./schedule";
 import {
   assertSnapshotAccount,
+  financialPaymentDetail,
   listFinancialPayments,
   snapshotAccountPath,
 } from "./financialStorage.service";
@@ -99,11 +100,13 @@ export async function portalAction(
 }
 export async function getSettings(
   accountKey: string,
-): Promise<ScheduleSettings & { cursor: string | null }> {
+): Promise<
+  ScheduleSettings & { cursor: string | null; dryRunSchedule: ScheduleSettings }
+> {
   await ensureAccountSettings(accountKey);
   const r = (
     await pool.query(
-      `SELECT enabled,weekday,time_local AS "timeLocal",timezone,schedule_cursor::text AS cursor
+      `SELECT enabled,weekday,time_local AS "timeLocal",timezone,schedule_cursor::text AS cursor,dry_run_schedule AS "dryRunSchedule"
     FROM public.ezcater_portal_settings WHERE account_key=$1`,
       [accountKey],
     )
@@ -118,6 +121,9 @@ export async function saveSettings(
 ) {
   requireStaging();
   const settings = validateSchedule(input);
+  const dryInput = (input as { dryRunSchedule?: unknown }).dryRunSchedule;
+  const drySettings =
+    dryInput === undefined ? undefined : validateSchedule(dryInput);
   await ensureAccountSettings(accountKey);
   const client = await pool.connect();
   try {
@@ -150,8 +156,27 @@ export async function saveSettings(
         accountKey,
       ],
     );
+    if (drySettings) {
+      const previous = old.dry_run_schedule as ScheduleSettings;
+      const dryReset =
+        drySettings.enabled &&
+        (!previous?.enabled ||
+          previous.weekday !== drySettings.weekday ||
+          previous.timeLocal !== drySettings.timeLocal ||
+          previous.timezone !== drySettings.timezone);
+      await client.query(
+        `UPDATE public.ezcater_portal_settings SET dry_run_schedule=$1::jsonb,dry_run_schedule_cursor=$2 WHERE account_key=$3`,
+        [
+          JSON.stringify(drySettings),
+          dryReset
+            ? mostRecentSlot(new Date(), drySettings)
+            : old.dry_run_schedule_cursor,
+          accountKey,
+        ],
+      );
+    }
     await client.query("COMMIT");
-    return settings;
+    return { ...settings, dryRunSchedule: drySettings || old.dry_run_schedule };
   } catch (e) {
     await client.query("ROLLBACK");
     throw e;
@@ -245,26 +270,38 @@ async function enqueueAccountSchedule(accountKey: string, now: Date) {
     await client.query("BEGIN");
     const row = (
       await client.query(
-        `SELECT enabled,weekday,time_local AS "timeLocal",timezone,schedule_cursor::text AS cursor
+        `SELECT enabled,weekday,time_local AS "timeLocal",timezone,schedule_cursor::text AS cursor,
+        dry_run_schedule AS "dryRunSchedule",dry_run_schedule_cursor::text AS "dryRunCursor"
       FROM public.ezcater_portal_settings WHERE account_key=$1 FOR UPDATE`,
         [accountKey],
       )
     ).rows[0];
-    if (row.enabled) {
-      const latest = mostRecentSlot(now, row);
+    for (const dryRun of [false, true]) {
+      const schedule = dryRun ? row.dryRunSchedule : row;
+      if (!schedule?.enabled) continue;
+      const latest = mostRecentSlot(now, schedule);
       // No surprise historical run on first enable; settings save establishes cursor.
-      let cursor = row.cursor || latest;
+      let cursor = (dryRun ? row.dryRunCursor : row.cursor) || latest;
       for (let i = 0; i < 52 && addDays(cursor, 7) <= latest; i++) {
         cursor = addDays(cursor, 7);
         const range = previousWeek(cursor);
         await client.query(
-          `INSERT INTO public.ezcater_portal_runs(id,trigger,start_date,end_date,schedule_slot,account_key)
-          VALUES($1,'scheduled',$2,$3,$4,$5) ON CONFLICT(account_key,schedule_slot) DO NOTHING`,
-          [randomUUID(), range.startDate, range.endDate, cursor, accountKey],
+          `INSERT INTO public.ezcater_portal_runs(id,trigger,start_date,end_date,schedule_slot,account_key,dry_run)
+          VALUES($1,'scheduled',$2,$3,$4,$5,$6) ON CONFLICT(account_key,schedule_slot,dry_run) DO NOTHING`,
+          [
+            randomUUID(),
+            range.startDate,
+            range.endDate,
+            cursor,
+            accountKey,
+            dryRun,
+          ],
         );
       }
       await client.query(
-        "UPDATE public.ezcater_portal_settings SET schedule_cursor=$1 WHERE account_key=$2",
+        dryRun
+          ? "UPDATE public.ezcater_portal_settings SET dry_run_schedule_cursor=$1 WHERE account_key=$2"
+          : "UPDATE public.ezcater_portal_settings SET schedule_cursor=$1 WHERE account_key=$2",
         [cursor, accountKey],
       );
     }
@@ -411,6 +448,50 @@ export async function dashboard(accountKey: string, actor: number) {
       updatedAt: p.updatedAt,
     })),
     worker: worker.rows[0] || { online: false, heartbeatAt: null },
+  };
+}
+
+/** Admin-facing financial detail. Internal paths, hashes and raw rows stay server-side. */
+export async function paymentDetail(accountKey: string, paymentId: string) {
+  requireStaging();
+  const detail = await financialPaymentDetail(accountKey, paymentId);
+  if (!detail) return null;
+  const { payment, orders, adSpend } = detail;
+  return {
+    payment: {
+      paymentId: payment.paymentId,
+      name: payment.name,
+      sentOn: payment.sentOn,
+      startDate: payment.startDate,
+      endDate: payment.endDate,
+      amount: payment.amount,
+      orderCount: payment.orderCount,
+      adSpendCount: payment.adSpendCount,
+      orderPayoutTotal: payment.orderPayoutTotal,
+      advertisingTotal: payment.advertisingTotal,
+      updatedAt: payment.updatedAt,
+    },
+    orders: orders.map((order) => ({
+      orderId: order.orderId,
+      orderNumber: order.orderNumber,
+      storeNumber: order.storeNumber,
+      foodTotal: order.foodTotal,
+      commission: order.commission,
+      salesTax: order.salesTax,
+      paymentTransactionFee: order.paymentTransactionFee,
+      amountPaid: order.amountPaid,
+      catererTotalDue: order.catererTotalDue,
+    })),
+    adSpend: adSpend.map((row) => ({
+      rowIndex: row.rowIndex,
+      storeNumber: row.storeNumber,
+      transactionDate: row.transactionDate,
+      chargeType: row.chargeType,
+      cost: row.cost,
+      tax: row.tax,
+      credit: row.credit,
+      total: row.total,
+    })),
   };
 }
 export type LocalSnapshot = {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Dashboard, Settings } from "../api/types";
 import { fetchDashboard, postAction } from "../api/ezcaterPortalApi";
-import { initialSettings, timezone } from "../constants";
+import { initialSettings } from "../constants";
 import { previousWeek } from "../utils/formatters";
 
 /** Mount this hook in a component keyed by accountKey: form state belongs to one account. */
@@ -24,10 +24,6 @@ export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
   const [emailRecipients, setEmailRecipients] = useState("");
   const emailDirty = useRef(false);
   const [dryRun, setDryRun] = useState(false);
-  const [runLater, setRunLater] = useState(false);
-  const [runDate, setRunDate] = useState("");
-  const [runTime, setRunTime] = useState("10:00");
-  const [runTimezone, setRunTimezone] = useState(timezone);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -221,14 +217,6 @@ export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
     setDates,
     dryRun,
     setDryRun,
-    runLater,
-    setRunLater,
-    runDate,
-    setRunDate,
-    runTime,
-    setRunTime,
-    runTimezone,
-    setRunTimezone,
     invalidDates,
     rangeDays,
     activeAlerts,
