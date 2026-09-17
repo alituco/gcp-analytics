@@ -16,9 +16,9 @@ import time
 from uuid import UUID
 
 def account_id(account):
-    registry = Path(__file__).resolve().parent / 'ezcaterPortal' / 'accounts.json'
+    registry = Path(__file__).resolve().parent / 'ezcaterPortal' / 'config' / 'accounts.json'
     if not registry.exists():
-        registry = Path(__file__).resolve().parents[2] / 'gcp-backend/src/services/ezcaterPortal/accounts.json'
+        registry = Path(__file__).resolve().parents[2] / 'gcp-backend/src/services/ezcaterPortal/config/accounts.json'
     records = json.loads(registry.read_text())
     definition = next((item for item in records if item['key'] == account), None)
     if not definition:
@@ -87,7 +87,7 @@ class BrowserHost:
                 root = Path(os.environ.get('EZCATER_BROWSER_PROFILE_DIR', '/home/opsgui/chrome-profiles/ezcater'))
                 profile = root / account
                 profile.mkdir(parents=True, exist_ok=True, mode=0o700)
-                script = Path(__file__).resolve().parent / 'ezcaterPortal' / 'browser_login.py'
+                script = Path(__file__).resolve().parent / 'ezcaterPortal' / 'scraping' / 'browser_login.py'
                 child = subprocess.Popen([sys.executable, '-u', str(script)],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     start_new_session=True)

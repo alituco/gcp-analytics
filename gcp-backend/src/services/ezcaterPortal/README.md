@@ -1,6 +1,70 @@
 # ezCater portal operations
 
-See [the production rollout guide](../../../../../deploy/EZCATER.md) for persistent
+## Start here: code layout
+
+This folder is the **Partner Portal financial scraper**, not the separate ezCater
+webhook/GraphQL ingestion pipeline under `infra/`.
+
+```text
+ezcaterPortal/
+├── config/       Account identities, store mappings and runtime settings
+├── auth/         Saved sessions, email verification and browser fallback
+├── scraping/     Python HTTP client, payment extraction and browser login
+├── financials/   Snapshot validation, payment storage and S3 source archives
+├── jobs/         Queue operations, scrape execution, schedules and alerts
+├── tests/        TypeScript and Python regression tests
+├── diagnostics.ts  Shared safe logging
+└── README.md
+```
+
+### Where to make a change
+
+| Responsibility                                                | File                                         |
+| ------------------------------------------------------------- | -------------------------------------------- |
+| Brand logins and expected account IDs                         | `config/accounts.json`, `config/accounts.ts` |
+| ezCater recipient → application store                         | `config/recipientStoreMappings.ts`           |
+| Environment/startup checks                                    | `config/runtime.ts`                          |
+| Saved cookies, HTTP connection and code submission            | `auth/portalConnection.service.ts`           |
+| Browser-login lifecycle                                       | `auth/browserLogin.service.ts`               |
+| Request to the existing VPS browser host                      | `auth/browserHostClient.service.ts`          |
+| HTTP login and portal API commands                            | `scraping/portal_http_worker.py`             |
+| Fetch payments/orders, download XLSX and capture source files | `scraping/payment_scraper.py`                |
+| SeleniumBase login and verification                           | `scraping/browser_login.py`                  |
+| Validate captured identities and financial amounts            | `financials/snapshotValidation.service.ts`   |
+| Import/read validated payments                                | `financials/paymentStorage.service.ts`       |
+| Archive original source files in S3                           | `financials/sourceArchive.service.ts`        |
+| Safe order amounts for the expanded UI                        | `financials/orderBreakdown.ts`               |
+| Dashboard responses, enqueue/resume and settings              | `jobs/portalOperations.service.ts`           |
+| Execute queued scrapes and recover checkpoints                | `jobs/scrapeWorker.service.ts`               |
+| Weekly date/time calculations                                 | `jobs/weeklySchedule.ts`                     |
+| Alert incidents and email delivery                            | `jobs/notifications.service.ts`              |
+| Detect a stopped worker from the API                          | `jobs/workerMonitor.service.ts`              |
+| Discover older local captures for maintenance                 | `jobs/legacySnapshots.service.ts`            |
+
+SQL stays in the existing backend repository layer:
+`src/repositories/ezcaterJobs.repo.ts` and `ezcaterFinancials.repo.ts`.
+The HTTP routes stay in `src/routes/ezcaterPortal.routes.ts`.
+The worker entry point stays in `src/scripts/run_ezcater_portal_worker.ts`.
+The frontend is already separated under `gcp-frontend/src/features/ezcaterPortal/`.
+The VPS adapter remains `plum_scraping/scripts/ezcater_browser_host.py`.
+
+Names distinguish the Node **scrape worker** (queue execution) from the Python
+**HTTP worker** (one private request/response). No new service or process was added
+by this directory reorganization. Routes, environment variables, database tables,
+S3 keys and saved browser/session directories are unchanged.
+
+### Tests (from the backend directory)
+
+```bash
+npm run test:ezcater-portal
+python3 -m unittest discover -s src/services/ezcaterPortal/tests -p 'test_*.py'
+python3 -m unittest discover -s ../plum_scraping/scripts -p 'test_ezcater_browser_host.py'
+```
+
+CI and Docker/VPS deployment use these same source locations. The sections below
+retain detailed operating notes and dated commissioning history.
+
+See [the production rollout guide](../../../../deploy/EZCATER.md) for persistent
 worker/state setup and the required live smoke test. No schedules are enabled by
 this change. Dated commissioning sections below describe earlier staging tests,
 not validation of the current VPS rollout.
@@ -14,7 +78,7 @@ This is an admin-only ezCater operations page with separate portal accounts,
 persistent extraction jobs, opt-in weekly schedules, financial imports into
 PostgreSQL, and opt-in source-file retention in S3. Each account's connection,
 schedule, history and notification settings are shared by administrators.
-`accounts.json` is the shared TS/Python registry; it currently contains `rusty_taco`
+`config/accounts.json` is the shared TS/Python registry; it currently contains `rusty_taco`
 (Rusty Taco, portal identity `943610`) and `dunn_brothers` (Dunn Brothers, portal
 identity `945312`) and `mooyah` (Mooyah, portal identity `945902`).
 Account identity identifies the source login; verified recipient
@@ -221,7 +285,7 @@ No request body logging may be added to these endpoints.
 
 Old root-level `portal.enc` and `admin-<user-id>.enc` files are not loaded
 automatically. With the API and worker stopped, explicitly call
-`adoptSharedRustySession()` from `connection.service.ts` to reuse the old shared
+`adoptSharedRustySession()` from `auth/portalConnection.service.ts` to reuse the old shared
 Rusty session. It decrypts the old file with the old root key, validates any stored
 identity, binds it to `rusty_taco`, and re-encrypts it under the new Rusty account
 key. It preserves the original file and never overwrites an existing scoped
@@ -238,7 +302,7 @@ Example from backend cwd, while the API and worker are stopped:
 ```sh
 APP_ENV=staging EZCATER_PORTAL_ENABLED=true node --import tsx -e '
 require("./src/config/loadEnvironment").loadEnvironment();
-require("./src/services/ezcaterPortal/connection.service").adoptSharedRustySession()
+require("./src/services/ezcaterPortal/auth/portalConnection.service").adoptSharedRustySession()
   .then(adopted => console.log(adopted ? "Rusty session adopted." : "No session replaced."))
   .catch(() => { console.error("Rusty session adoption failed."); process.exitCode = 1; });
 '
@@ -452,7 +516,7 @@ sent date, then `scrape` for each discovered payment. Each fresh extraction crea
 a local evidence snapshot before the financial import. Login and data extraction
 use the encrypted connection belonging to the run's immutable account.
 
-`financial.py` follows the same relationships as the portal's "Orders in this
+`scraping/payment_scraper.py` follows the same relationships as the portal's "Orders in this
 payment" links, through authenticated GraphQL:
 
 1. `me.catererAccount.billing.vendorPayments`: date-filtered list, 50 at a time.
@@ -529,7 +593,7 @@ payment arithmetic and mapping, not the correctness of ezCater's commission cont
 
 ### S3 source snapshots
 
-`sourceSnapshots.service.ts` tracks and uploads the six artifacts listed above,
+`financials/sourceArchive.service.ts` tracks and uploads the six artifacts listed above,
 including the original XLSX and all available order/customer detail. Each new
 capture has its own S3 prefix, so later captures preserve previous evidence:
 
@@ -537,7 +601,7 @@ capture has its own S3 prefix, so later captures preserve previous evidence:
 s3://<bucket>/raw/landing/ezcater/<brand>/financials/payment_id=<payment-id>/snapshot_id=<snapshot-id>/
 ```
 
-`recipientMappings.ts` resolves a verified `(accountKey,recipientId)` pair to a
+`config/recipientStoreMappings.ts` resolves a verified `(accountKey,recipientId)` pair to a
 brand/store, then the uploader confirms the corresponding application store exists.
 Verified Rusty Taco stores use the `rusty_taco` prefix. Account membership alone
 does not establish brand ownership, and a successful Dunn login does not populate
@@ -634,7 +698,7 @@ command does not choose replacement financial evidence automatically.
 
 ### Staging financial storage
 
-`financialStorage.service.ts` imports only complete, matched schema-v2 account
+`financials/paymentStorage.service.ts` imports only complete, matched schema-v2 account
 snapshots, or supported legacy Rusty schema-v1 snapshots, without reconciliation
 warnings. It validates real filesystem paths and manifest/order account ownership,
 then independently checks IDs, workbook/order
@@ -701,7 +765,7 @@ The UI discovers accounts from the server registry; the worker iterates that
 registry. There is no two-brand enum or separate dashboard/worker implementation
 to extend. To commission a future account:
 
-1. Add a reviewed `accounts.ts` entry with a stable unique `key`, display `label`,
+1. Add a reviewed `config/accounts.ts` entry with a stable unique `key`, display `label`,
    `brandKey`, `credentialPrefix`, and verified `expectedPortalAccountId` when known.
    Keys must satisfy the database's lowercase identifier format. Do not rename an
    existing key to represent another login; history and identity pins use that key.
@@ -842,7 +906,7 @@ Focused local test commands from backend cwd:
 
 ```sh
 npm run test:ezcater-portal
-python3 -m unittest discover -s src/services/ezcaterPortal -p 'test_*.py'
+python3 -m unittest discover -s src/services/ezcaterPortal/tests -p 'test_*.py'
 ```
 
 The existing `CI` workflow runs these isolated TypeScript and Python tests under
@@ -934,8 +998,8 @@ EZCATER_BROWSER_HOST_TOKEN=<one-random-shared-token-at-least-32-characters>
 EZCATER_PORTAL_PYTHON=python3
 ```
 
-The deployment workflow copies `ezcater_browser_host.py`, `browser_login.py` and
-`worker.py` to the host. The existing installer copies the enable flag and token
+The deployment workflow copies `ezcater_browser_host.py`, `scraping/browser_login.py` and
+`scraping/portal_http_worker.py` to the host. The existing installer copies the enable flag and token
 into the root-only host environment file and restarts the existing service.
 No ezCater passwords or AWS keys need to be copied into that host environment.
 Keep port 8787 private to the host/backend network; do not expose it publicly.

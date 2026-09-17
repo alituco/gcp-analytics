@@ -101,15 +101,15 @@ SSH trust first; never disable host-key checking to get around it.
 
 ## Code boundaries and tests
 
-- `accounts.json`: shared TS/Python account registry; identity overrides use the
+- `config/accounts.json`: shared TS/Python account registry; identity overrides use the
   same names on both paths.
-- `jobs.service.ts`: orchestration and safe dashboard/payment responses.
+- `jobs/portalOperations.service.ts`: orchestration and safe dashboard/payment responses.
 - `repositories/ezcaterJobs.repo.ts`: job/settings/read SQL and locking.
-- `localSnapshots.service.ts`: legacy local-file discovery.
-- `financialSnapshot.service.ts`: validation/reconciliation without DB writes.
+- `jobs/legacySnapshots.service.ts`: legacy local-file discovery.
+- `financials/snapshotValidation.service.ts`: validation/reconciliation without DB writes.
 - `repositories/ezcaterFinancials.repo.ts`: transactional persistence/read SQL.
-- `financialStorage.service.ts`: compatibility facade.
-- `workerMonitor.service.ts`: independent API-side liveness alerts.
+- `financials/paymentStorage.service.ts`: compatibility facade.
+- `jobs/workerMonitor.service.ts`: independent API-side liveness alerts.
 
 CI on PRs and dev/prod pushes runs backend ezCater, Python extraction, Python
 host-bridge and frontend ezCater tests. Production image/deploy jobs depend on

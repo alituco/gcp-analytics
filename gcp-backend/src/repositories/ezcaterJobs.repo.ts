@@ -8,7 +8,7 @@ import {
   validateSchedule,
   scheduledInstant,
   type ScheduleSettings,
-} from "../services/ezcaterPortal/schedule";
+} from "../services/ezcaterPortal/jobs/weeklySchedule";
 const CONNECTION_LOCK = 72261001;
 const ENQUEUE_LOCK = 72061003;
 export function uuid(value: unknown): string {

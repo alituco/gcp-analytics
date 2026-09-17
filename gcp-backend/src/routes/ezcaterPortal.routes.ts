@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/requireAuth";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
-import { enabled } from "../services/ezcaterPortal/connection.service";
+import { enabled } from "../services/ezcaterPortal/auth/portalConnection.service";
 import {
   dashboard,
   saveSettings,
@@ -11,18 +11,18 @@ import {
   portalAction,
   cancelDryRun,
   paymentDetail,
-} from "../services/ezcaterPortal/jobs.service";
+} from "../services/ezcaterPortal/jobs/portalOperations.service";
 import {
   saveNotificationSettings,
   queueTestEmail,
   createNotification,
   recordConnectionStatus,
-} from "../services/ezcaterPortal/notifications.service";
+} from "../services/ezcaterPortal/jobs/notifications.service";
 import { pool } from "../config/db";
 import {
   getPortalAccount,
   listPortalAccounts,
-} from "../services/ezcaterPortal/accounts";
+} from "../services/ezcaterPortal/config/accounts";
 
 export const ezcaterPortalRoutes = Router();
 ezcaterPortalRoutes.all(

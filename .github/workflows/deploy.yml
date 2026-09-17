@@ -46,7 +46,7 @@ jobs:
         working-directory: gcp-backend
       - run: npm run test:ezcater-portal
         working-directory: gcp-backend
-      - run: python -m unittest discover -s gcp-backend/src/services/ezcaterPortal -p 'test_*.py'
+      - run: python -m unittest discover -s gcp-backend/src/services/ezcaterPortal/tests -p 'test_*.py'
       - run: python -m unittest discover -s plum_scraping/scripts -p 'test_ezcater_browser_host.py'
       - run: npm ci
         working-directory: gcp-frontend
@@ -109,8 +109,8 @@ jobs:
           ls -la plum_scraping/scripts/fetch_toast_daily_metrics.py
           ls -la plum_scraping/scripts/rusty_plum_host_service.py
           ls -la plum_scraping/scripts/ezcater_browser_host.py
-          ls -la gcp-backend/src/services/ezcaterPortal/browser_login.py
-          ls -la gcp-backend/src/services/ezcaterPortal/worker.py
+          ls -la gcp-backend/src/services/ezcaterPortal/scraping/browser_login.py
+          ls -la gcp-backend/src/services/ezcaterPortal/scraping/portal_http_worker.py
           ls -la plum_scraping/data/dunn_sspk_inventory.csv
           ls -la plum_scraping/data/plum_store_mapping.json
           ls -la plum_scraping/deploy/install_rusty_plum_host.sh
@@ -121,7 +121,8 @@ jobs:
           sudo -n mkdir -p /opt/gcp-analytics/plum_scraping/scripts
           sudo -n mkdir -p /opt/gcp-analytics/plum_scraping/data
           sudo -n mkdir -p /opt/gcp-analytics/plum_scraping/deploy
-          sudo -n mkdir -p /opt/gcp-analytics/plum_scraping/scripts/ezcaterPortal
+          sudo -n mkdir -p /opt/gcp-analytics/plum_scraping/scripts/ezcaterPortal/config
+          sudo -n mkdir -p /opt/gcp-analytics/plum_scraping/scripts/ezcaterPortal/scraping
 
           sudo -n cp plum_scraping/requirements.txt /opt/gcp-analytics/plum_scraping/requirements.txt
           sudo -n cp plum_scraping/scripts/plumpos_get_session_chrome.py /opt/gcp-analytics/plum_scraping/scripts/
@@ -132,7 +133,8 @@ jobs:
           sudo -n cp plum_scraping/scripts/fetch_toast_daily_metrics.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/rusty_plum_host_service.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/ezcater_browser_host.py /opt/gcp-analytics/plum_scraping/scripts/
-          sudo -n cp gcp-backend/src/services/ezcaterPortal/browser_login.py gcp-backend/src/services/ezcaterPortal/worker.py gcp-backend/src/services/ezcaterPortal/accounts.json /opt/gcp-analytics/plum_scraping/scripts/ezcaterPortal/
+          sudo -n cp gcp-backend/src/services/ezcaterPortal/scraping/*.py /opt/gcp-analytics/plum_scraping/scripts/ezcaterPortal/scraping/
+          sudo -n cp gcp-backend/src/services/ezcaterPortal/config/accounts.json /opt/gcp-analytics/plum_scraping/scripts/ezcaterPortal/config/
           sudo -n cp plum_scraping/data/dunn_sspk_inventory.csv /opt/gcp-analytics/plum_scraping/data/
           sudo -n cp plum_scraping/data/plum_store_mapping.json /opt/gcp-analytics/plum_scraping/data/
           sudo -n cp plum_scraping/deploy/install_rusty_plum_host.sh /opt/gcp-analytics/plum_scraping/deploy/

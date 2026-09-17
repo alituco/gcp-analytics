@@ -8,13 +8,13 @@ import {
   accountStorage,
   getPortalAccount,
   legacyStorageRoot,
-} from "../services/ezcaterPortal/accounts";
+} from "../services/ezcaterPortal/config/accounts";
 import {
   archiveSourceSnapshot,
   prepareSourceSnapshot,
   SOURCE_FILES,
-} from "../services/ezcaterPortal/sourceSnapshots.service";
-import { importFinancialSnapshot } from "../services/ezcaterPortal/financialStorage.service";
+} from "../services/ezcaterPortal/financials/sourceArchive.service";
+import { importFinancialSnapshot } from "../services/ezcaterPortal/financials/paymentStorage.service";
 
 /** Explicit maintenance CLI, not an admin-page action. Preview is the default. */
 export async function runSourceArchiveBackfill(args = process.argv.slice(2)) {

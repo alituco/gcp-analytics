@@ -12,7 +12,7 @@ COPY . .
 
 # Build only if you have a build script (TS, etc.)
 RUN npm run build --if-present
-RUN mkdir -p dist/services/ezcaterPortal && cp src/services/ezcaterPortal/*.py dist/services/ezcaterPortal/
+RUN mkdir -p dist/services/ezcaterPortal/scraping && cp src/services/ezcaterPortal/scraping/*.py dist/services/ezcaterPortal/scraping/
 
 FROM node:20-alpine AS runner
 WORKDIR /app

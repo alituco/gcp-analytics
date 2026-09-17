@@ -61,7 +61,7 @@ async function harness(t: TestContext, accountKey = "rusty_taco") {
       },
     ],
     [
-      "../services/ezcaterPortal/accounts",
+      "../services/ezcaterPortal/config/accounts",
       {
         accountStorage: () => directory,
         legacyStorageRoot: () => directory,
@@ -72,7 +72,7 @@ async function harness(t: TestContext, accountKey = "rusty_taco") {
       },
     ],
     [
-      "../services/ezcaterPortal/sourceSnapshots.service",
+      "../services/ezcaterPortal/financials/sourceArchive.service",
       {
         SOURCE_FILES: FILES,
         prepareSourceSnapshot: async (...args: unknown[]) => {
@@ -91,7 +91,7 @@ async function harness(t: TestContext, accountKey = "rusty_taco") {
       },
     ],
     [
-      "../services/ezcaterPortal/financialStorage.service",
+      "../services/ezcaterPortal/financials/paymentStorage.service",
       {
         importFinancialSnapshot: async (...args: unknown[]) =>
           imports.push(args),

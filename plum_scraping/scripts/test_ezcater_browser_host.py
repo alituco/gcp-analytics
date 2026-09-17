@@ -2,6 +2,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,8 +24,22 @@ class Handler:
 
 
 class BrowserHostTests(unittest.TestCase):
+    def test_deployed_layout_resolves_registry_and_python_dependencies(self):
+        source = Path(__file__).resolve().parents[2] / 'gcp-backend/src/services/ezcaterPortal'
+        with tempfile.TemporaryDirectory() as temporary:
+            scripts = Path(temporary) / 'scripts'
+            portal = scripts / 'ezcaterPortal'
+            shutil.copytree(source / 'config', portal / 'config')
+            shutil.copytree(source / 'scraping', portal / 'scraping')
+            with patch('ezcater_browser_host.__file__', str(scripts / 'ezcater_browser_host.py')), patch.dict(os.environ, {'EZCATER_PORTAL_RUSTY_ACCOUNT_ID': ''}):
+                self.assertEqual(account_id('rusty_taco'), '943610')
+            result = subprocess.run([sys.executable, '-c',
+                'import sys;sys.path.insert(0,sys.argv[1]);import portal_http_worker,payment_scraper,browser_login;assert callable(payment_scraper.scrape_payment)',
+                str(portal / 'scraping')], capture_output=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+
     def test_shared_account_registry_and_environment_overrides(self):
-        registry = Path(__file__).resolve().parents[2] / 'gcp-backend/src/services/ezcaterPortal/accounts.json'
+        registry = Path(__file__).resolve().parents[2] / 'gcp-backend/src/services/ezcaterPortal/config/accounts.json'
         for definition in json.loads(registry.read_text()):
             key = 'EZCATER_PORTAL_' + definition['credentialPrefix'].upper() + '_ACCOUNT_ID'
             with patch.dict(os.environ, {key: ''}):
@@ -62,7 +77,7 @@ class BrowserHostTests(unittest.TestCase):
         real_popen = subprocess.Popen
         configs = []
         def launch(args, **kwargs):
-            self.assertTrue(str(args[-1]).endswith('ezcaterPortal/browser_login.py'))
+            self.assertTrue(str(args[-1]).endswith('ezcaterPortal/scraping/browser_login.py'))
             # A harmless subprocess stands in for Chrome, exercising real pipes.
             code = "import sys,json; c=json.loads(input()); print(json.dumps({'status':'verification_required','profile':c['profile']}),flush=True); v=json.loads(input()); print(json.dumps({'status':'connected','state':{'accountKey':c['accountKey']}}),flush=True)"
             child = real_popen([sys.executable, '-u', '-c', code], **kwargs)

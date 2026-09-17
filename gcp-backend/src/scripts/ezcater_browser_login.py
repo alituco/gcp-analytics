@@ -37,8 +37,8 @@ def main():
         raise RuntimeError('Choose an unprivileged local browser port.')
     import websocket
     config = node('''const fs=require('node:fs'),path=require('node:path');
-const {parse}=require('dotenv');const {getPortalAccount,accountStorage}=require('./src/services/ezcaterPortal/accounts');
-const {accountCredentials}=require('./src/services/ezcaterPortal/connection.service');
+const {parse}=require('dotenv');const {getPortalAccount,accountStorage}=require('./src/services/ezcaterPortal/config/accounts');
+const {accountCredentials}=require('./src/services/ezcaterPortal/auth/portalConnection.service');
 const key=process.argv[1],account=getPortalAccount(key);
 const creds=accountCredentials(key,parse(fs.readFileSync(path.resolve(process.env.EZCATER_PORTAL_CREDENTIALS_FILE||'../scratch/ezcater_cred.env'))));
 console.log(JSON.stringify({key,label:account.label,root:accountStorage(key),...creds}));''', args.account)
@@ -123,7 +123,7 @@ e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('ch
         state = {'accountKey': args.account, 'status': 'connected', 'cookies': serialized,
                  'userAgent': evaluate('navigator.userAgent')}
         result = node('''const fs=require('node:fs');
-const {importBrowserSession}=require('./src/services/ezcaterPortal/connection.service');
+const {importBrowserSession}=require('./src/services/ezcaterPortal/auth/portalConnection.service');
 importBrowserSession(process.argv[1],JSON.parse(fs.readFileSync(0,'utf8')))
 .then(r=>console.log(JSON.stringify(r))).catch(()=>{process.exitCode=1;});''', args.account, json.dumps(state))
         print(json.dumps({'account': args.account, 'status': result['status'], 'portalAccountId': result.get('portalAccountId')}), flush=True)

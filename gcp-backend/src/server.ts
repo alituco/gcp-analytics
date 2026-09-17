@@ -6,7 +6,7 @@ import { startFranchiseeInvoiceScheduler } from "./services/franchiseeInvoices/f
 import { startCogsSalesSyncScheduler } from "./services/cogs/cogsSalesSyncScheduler.service";
 import { getMomosRatingsMap } from "./services/momos/momos.service";
 import { startDunnDailyReportScheduler } from "./services/dunn/dunnDailyReportScheduler.service";
-import { startPortalWorkerMonitor } from "./services/ezcaterPortal/workerMonitor.service";
+import { startPortalWorkerMonitor } from "./services/ezcaterPortal/jobs/workerMonitor.service";
 
 const app = createApp();
 startPortalWorkerMonitor();

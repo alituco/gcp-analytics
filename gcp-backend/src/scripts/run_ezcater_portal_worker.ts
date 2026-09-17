@@ -2,11 +2,11 @@ import { loadEnvironment } from "../config/loadEnvironment";
 loadEnvironment();
 async function main() {
   const { runWorker } =
-    await import("../services/ezcaterPortal/runner.service");
+    await import("../services/ezcaterPortal/jobs/scrapeWorker.service");
   const { pool } = await import("../config/db");
   try {
     const { validateWorkerRuntime } =
-      await import("../services/ezcaterPortal/runtime");
+      await import("../services/ezcaterPortal/config/runtime");
     await validateWorkerRuntime();
     await runWorker({ once: process.argv.includes("--once") });
   } finally {

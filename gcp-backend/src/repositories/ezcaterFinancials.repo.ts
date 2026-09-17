@@ -8,7 +8,7 @@ import {
   type FinancialPaymentOrder,
   type FinancialPaymentAdSpend,
   type FinancialPaymentDetail,
-} from "../services/ezcaterPortal/financialSnapshot.service";
+} from "../services/ezcaterPortal/financials/snapshotValidation.service";
 
 export async function persistFinancialSnapshot(
   db: Pool,
