@@ -1,4 +1,5 @@
-import "dotenv/config";
+import { loadEnvironment } from "../config/loadEnvironment";
+loadEnvironment();
 
 import {
   getBrandStoresByIdNums,

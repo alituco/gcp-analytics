@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [dev]
+    branches: [dev, prod]
   workflow_dispatch:
 
 jobs:
@@ -26,6 +26,7 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run test:ezcater-portal
       - run: npm run build
 
   backend:
@@ -43,9 +44,20 @@ jobs:
           cache: npm
           cache-dependency-path: gcp-backend/package-lock.json
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm run test:daily-sales-report-parity
+      - name: Daily sales dashboard/report parity tests
+        run: npm run test:daily-sales-report-parity
+      - name: ezCater financials tests (TypeScript)
+        run: npm run test:ezcater-portal
+      - name: ezCater financials tests (Python)
+        run: python -m unittest discover -s src/services/ezcaterPortal/tests -p 'test_*.py'
+      - name: ezCater VPS bridge tests
+        run: python -m unittest discover -s ../plum_scraping/scripts -p 'test_ezcater_browser_host.py'
       - run: npm run build
