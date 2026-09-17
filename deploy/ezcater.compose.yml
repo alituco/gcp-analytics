@@ -1,0 +1,33 @@
+# Additive override: preserve the VPS's existing backend/frontend/network config.
+services:
+  backend:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      EZCATER_PORTAL_STATE_DIR: /var/lib/ezcater
+      EZCATER_PORTAL_CREDENTIALS_FILE: /run/ezcater/credentials.env
+    volumes:
+      - /var/lib/gcp-analytics/ezcater:/var/lib/ezcater
+      - /opt/gcp-analytics/ezcater-config:/run/ezcater:ro
+  ezcater-worker:
+    profiles: [ezcater]
+    image: ${GCP_BACKEND_IMAGE:?Use deploy_ezcater.sh}
+    command: ["node", "dist/scripts/run_ezcater_portal_worker.js"]
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 12m
+    env_file: backend.env
+    environment:
+      EZCATER_PORTAL_STATE_DIR: /var/lib/ezcater
+      EZCATER_PORTAL_CREDENTIALS_FILE: /run/ezcater/credentials.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - /var/lib/gcp-analytics/ezcater:/var/lib/ezcater
+      - /opt/gcp-analytics/ezcater-config:/run/ezcater:ro
+    healthcheck:
+      test: ["CMD", "node", "dist/scripts/check_ezcater_worker.js"]
+      interval: 30s
+      timeout: 15s
+      start_period: 180s
+      retries: 3

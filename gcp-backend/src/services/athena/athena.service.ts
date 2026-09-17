@@ -4,7 +4,10 @@
  * Starts a query, polls until it finishes, and returns typed rows.
  * Uses the AWS SDK v3 Athena client that is already a project dependency.
  */
-import "dotenv/config"; // ensure env vars are loaded before client init
+import { loadEnvironment } from "../../config/loadEnvironment";
+// Respect staging isolation; importing dotenv/config here also loaded .env
+// and silently supplied production-only credentials to the staging API.
+loadEnvironment();
 
 import {
   AthenaClient,

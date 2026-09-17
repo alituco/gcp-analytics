@@ -38,6 +38,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from fetch_toast_daily_metrics import ToastBrowserError, ToastBrowserWorker
+from ezcater_browser_host import browser_host, handle_browser_request
 
 HELPER_SCRIPT = SCRIPT_DIR / "plumpos_get_session_chrome.py"
 SALES_SCRIPT = SCRIPT_DIR / "fetch_daily_sales.py"
@@ -1058,6 +1059,9 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def do_POST(self) -> None:
+        if self.path == "/ezcater_browser_login":
+            handle_browser_request(self)
+            return
         if self.path not in {
             "/rusty_plum_daily_sales_report",
             "/rusty_plum_daily_flash_report",
@@ -1269,6 +1273,7 @@ def main() -> None:
     finally:
         server.server_close()
         _toast_browser_worker.stop()
+        browser_host.close_all()
 
 
 if __name__ == "__main__":

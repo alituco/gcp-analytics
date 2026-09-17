@@ -43,6 +43,8 @@ plum_scraping/scripts/retry_401_failures.py
 !plum_scraping/scripts/
 plum_scraping/scripts/*
 !plum_scraping/scripts/fetch_toast_daily_metrics.py
+!plum_scraping/scripts/ezcater_browser_host.py
+!plum_scraping/scripts/test_ezcater_browser_host.py
 
 scraping/*
 /downloaded_files/
