@@ -912,3 +912,50 @@ No Dunn S3 upload is claimed by these identity, mapping and extraction checks.
 The archive workflow still requires explicit upload enablement and separate
 verification of objects/checksums. Unknown or newly appearing recipient mappings
 continue to use the `unmapped` handling above.
+
+# Existing VPS browser infrastructure
+
+Browser fallback can now use the existing `rusty-plum-host.service`, running as
+`opsgui` with `.venv-plum`, Chrome and the VNC desktop (`DISPLAY=:1`). Do not install
+a second browser stack in the backend container. HTTP scraping stays in the
+backend; only browser login/verification uses the host bridge.
+
+Set these server-only values in `/opt/gcp-analytics/backend.env` (and the worker's
+environment). Use the same private Docker-to-host address used for Plum/Toast:
+
+```dotenv
+EZCATER_BROWSER_HOST_URL=http://<existing-host-address>:8787/ezcater_browser_login
+EZCATER_BROWSER_HOST_ENABLED=true
+EZCATER_BROWSER_HOST_TOKEN=<one-random-shared-token-at-least-32-characters>
+EZCATER_PORTAL_PYTHON=python3
+```
+
+The deployment workflow copies `ezcater_browser_host.py`, `browser_login.py` and
+`worker.py` to the host. The existing installer copies the enable flag and token
+into the root-only host environment file and restarts the existing service.
+No ezCater passwords or AWS keys need to be copied into that host environment.
+Keep port 8787 private to the host/backend network; do not expose it publicly.
+The bearer token protects credentials/cookies on this new endpoint; HTTP is
+appropriate only over that private same-host connection (use TLS otherwise).
+
+Profiles live under `/home/opsgui/chrome-profiles/ezcater/<account-key>` and are
+separate from Toast and Plum. Host account identities are pinned independently.
+The website's verification code is forwarded to that same browser. CAPTCHA
+still requires an operator on the existing VNC desktop. Sessions expire after
+15 minutes, including when the backend disappears. Host restarts require a new
+Connect attempt; previously saved backend cookies are unaffected.
+
+Without a host URL, local staging retains the direct SeleniumBase subprocess.
+Production-mode Node will not silently attempt to launch a local Chrome.
+The backend Docker image now includes Python for standard-library HTTP extraction
+and packages the adjacent Python modules in `dist`.
+
+This infrastructure integration does **not** enable the staging-only portal in
+production, apply migrations, provision its persistent worker/state mounts, or
+enable schedules. Those remain rollout tasks. Never set `APP_ENV=staging` against
+production to bypass the feature's existing guards.
+
+Offline bridge test: `python3 -m unittest discover -s plum_scraping/scripts -p
+test_ezcater_browser_host.py` from the repository root. It uses harmless Python
+subprocesses, not a real portal login. Validate a real Connect/code/CAPTCHA cycle
+on the VPS before enabling scheduled scraping.

@@ -115,7 +115,9 @@ class BrowserLogin:
         return {'status': 'browser_attention_required'}
 
 def main():
-    if os.environ.get('APP_ENV') != 'staging' or os.environ.get('EZCATER_PORTAL_ENABLED') != 'true':
+    local_enabled = os.environ.get('APP_ENV') == 'staging' and os.environ.get('EZCATER_PORTAL_ENABLED') == 'true'
+    host_enabled = os.environ.get('EZCATER_BROWSER_HOST_ENABLED') == 'true'
+    if not (local_enabled or host_enabled):
         return
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     os.umask(0o077)

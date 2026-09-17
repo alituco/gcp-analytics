@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { accountStorage } from "./accounts";
+import { browserHostConfigured, browserHostStep } from "./browserHost.service";
 
 export const loginOwner = randomUUID();
 type Reply = {
@@ -16,8 +17,17 @@ type Browser = {
   pending?: { resolve: (reply: Reply) => void; reject: (error: Error) => void };
 };
 const browsers = new Map<string, Browser>();
+const hostBrowsers = new Map<string, string>();
 
 export function closeLoginBrowser(accountKey: string) {
+  const hostId = hostBrowsers.get(accountKey);
+  if (hostId) {
+    hostBrowsers.delete(accountKey);
+    // Host also has a 15-minute lifetime if shutdown/network loss prevents close.
+    void browserHostStep(accountKey, hostId, { action: "close" }).catch(
+      () => {},
+    );
+  }
   const browser = browsers.get(accountKey);
   if (!browser) return;
   browsers.delete(accountKey);
@@ -36,7 +46,8 @@ export function closeLoginBrowser(accountKey: string) {
   timer.unref();
 }
 export function closeLoginBrowsers() {
-  for (const key of browsers.keys()) closeLoginBrowser(key);
+  for (const key of new Set([...browsers.keys(), ...hostBrowsers.keys()]))
+    closeLoginBrowser(key);
 }
 
 export async function browserLoginStep(
@@ -44,6 +55,14 @@ export async function browserLoginStep(
   id: string,
   input: Record<string, unknown>,
 ): Promise<Reply> {
+  if (browserHostConfigured()) {
+    hostBrowsers.set(accountKey, id);
+    return browserHostStep(accountKey, id, input);
+  }
+  if (process.env.NODE_ENV === "production")
+    throw new Error(
+      "Configure EZCATER_BROWSER_HOST_URL for the existing VPS browser service.",
+    );
   let browser = browsers.get(accountKey);
   if (browser && browser.id !== id) {
     closeLoginBrowser(accountKey);

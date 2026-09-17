@@ -84,6 +84,9 @@ fi
 # processes. Copy only the shared values the host service needs, while keeping
 # the resulting EnvironmentFile root-readable only.
 shared_env_keys=(
+  EZCATER_BROWSER_HOST_ENABLED
+  EZCATER_BROWSER_HOST_TOKEN
+  EZCATER_BROWSER_PROFILE_DIR
   DATABASE_URL
   PLUM_ALTAMETRICS_USERNAME
   PLUM_ALTAMETRICS_PASSWORD
@@ -101,6 +104,8 @@ shared_env_keys=(
   TOAST_REPORT_LOCATION_TOKEN
 )
 declare -A shared_env_defaults=(
+  [EZCATER_BROWSER_HOST_ENABLED]="false"
+  [EZCATER_BROWSER_PROFILE_DIR]="/home/opsgui/chrome-profiles/ezcater"
   [TOAST_CHROME_PROFILE_DIR]="/home/opsgui/chrome-profiles/toast"
   [TOAST_SESSION_HEADFUL]="true"
   [TOAST_LOGIN_TIMEOUT_SEC]="600"
@@ -137,6 +142,7 @@ done
 install -o root -g root -m 0600 "$env_tmp" "$ENV_DEST"
 
 install -d -o opsgui -g opsgui -m 0700 /home/opsgui/chrome-profiles/toast
+install -d -o opsgui -g opsgui -m 0700 /home/opsgui/chrome-profiles/ezcater
 install -d -o opsgui -g opsgui -m 0700 "$REPO_ROOT/downloaded_files"
 chown -R opsgui:opsgui "$REPO_ROOT/plum_scraping"
 chmod +x "$REPO_ROOT/plum_scraping/scripts/"*.py
