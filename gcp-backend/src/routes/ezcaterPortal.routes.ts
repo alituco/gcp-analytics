@@ -37,6 +37,10 @@ ezcaterPortalRoutes.all(
     if (!auth) return;
     if (auth.role !== "admin")
       return res.status(403).json({ error: "Administrators only." });
+    if (process.env.EZCATER_PORTAL_READ_ONLY === "true" && req.method !== "GET")
+      return res.status(403).json({
+        error: "Read-only preview: changes and scraping are disabled.",
+      });
     if (!enabled())
       return res.status(404).json({
         error: "Connection feature is not enabled in this environment.",

@@ -71,9 +71,14 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
       .then(async (response) => {
         if (!response.ok) return EMPTY_MODULE_ACCESS_CONTEXT;
         const payload = (await response.json()) as {
-          user?: { accessibleBrands?: unknown; capabilities?: unknown };
+          user?: {
+            role?: string;
+            accessibleBrands?: unknown;
+            capabilities?: unknown;
+          };
         };
         return {
+          role: payload.user?.role,
           accessibleBrands: Array.isArray(payload.user?.accessibleBrands)
             ? payload.user.accessibleBrands.map((value) => String(value))
             : [],

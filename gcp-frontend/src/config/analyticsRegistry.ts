@@ -38,6 +38,8 @@ export type AnalyticsEntry = {
   status?: "ready" | "wip" | "coming_soon";
   category?: "analytics" | "plum_admin" | "admin" | "catering" | "intelligence";
   showOnHome?: boolean;
+  adminOnly?: boolean;
+  beta?: boolean;
   brandAvailability: AnalyticsBrandAvailability;
   requiredCapability?: AnalyticsCapability;
   requiredAnyCapabilities?: readonly AnalyticsCapability[];
@@ -69,6 +71,28 @@ const DUNN_DEVELOPMENT = {
 } as const satisfies AnalyticsBrandAvailability;
 
 export const ANALYTICS_REGISTRY = [
+  {
+    id: "ezcater-connection",
+    title: "ezCater Connection",
+    description: "Manage connections, scrape schedules and payment imports",
+    href: "/admin/ezcater-connection",
+    status: "ready",
+    category: "plum_admin",
+    adminOnly: true,
+    brandAvailability: BOTH_READY,
+  },
+  {
+    id: "ezcater-overview",
+    title: "ezCater Overview",
+    description: "Catering sales, store earnings and fees",
+    href: "/app/analytics/ezcater-overview",
+    status: "ready",
+    category: "admin",
+    adminOnly: true,
+    beta: true,
+    brandAvailability: BOTH_READY,
+    requiredCapability: "analytics.read",
+  },
   {
     id: "daily-sales",
     title: "Daily Sales Dashboard",

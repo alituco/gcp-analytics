@@ -104,7 +104,7 @@ export const MENUITEMS: any = [
     ],
   },
   {
-    menutitle: "ADMIN",
+    menutitle: "ADMIN TOOLS",
     requiredCapability: "data_validation.admin",
   },
   {
@@ -116,5 +116,31 @@ export const MENUITEMS: any = [
     title: "Data Validation",
     icon: ValidationIcon,
     requiredCapability: "data_validation.admin",
+  },
+  {
+    moduleId: "ezcater-connection",
+    path: "/admin/ezcater-connection",
+    title: "ezCater Connection",
+    type: "link",
+    icon: <i className="ri-plug-line side-menu__icon" />,
+    active: false,
+    selected: false,
+  },
+  {
+    title: "Beta Features",
+    type: "sub",
+    adminOnly: true,
+    icon: <i className="ri-flask-line side-menu__icon" />,
+    active: false,
+    children: [
+      {
+        moduleId: "ezcater-overview",
+        path: "/app/analytics/ezcater-overview",
+        title: "ezCater Overview · Beta",
+        type: "link",
+        active: false,
+        selected: false,
+      },
+    ],
   },
 ];
