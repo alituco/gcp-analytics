@@ -12,6 +12,7 @@ import {
 export type ReleaseChannel = "development" | "staging" | "production";
 
 export type ModuleAccessContext = {
+  role?: string;
   accessibleBrands: readonly string[];
   capabilities: readonly string[];
   selectedBrand?: string | null;
@@ -38,6 +39,7 @@ export const EMPTY_MODULE_ACCESS_CONTEXT: ModuleAccessContext = {
 };
 
 export const LOCAL_PREVIEW_ACCESS_CONTEXT: ModuleAccessContext = {
+  role: "admin",
   accessibleBrands: ["rusty_taco", "dunn_brothers"],
   capabilities: [
     "analytics.read",
@@ -159,7 +161,10 @@ export function getAnalyticsModuleAccess(
     );
   const preferredHref = getAnalyticsModuleHref(entry, preferredBrand);
 
-  if (!hasRequiredCapabilities(entry, context.capabilities)) {
+  if (
+    ((entry.adminOnly || entry.beta) && context.role !== "admin") ||
+    !hasRequiredCapabilities(entry, context.capabilities)
+  ) {
     return {
       allowed: false,
       activeBrand: preferredBrand,

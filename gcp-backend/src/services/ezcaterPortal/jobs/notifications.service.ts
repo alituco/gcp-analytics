@@ -38,6 +38,7 @@ function guard() {
 export async function ensureAccountSettings(accountKey: string) {
   guard();
   getPortalAccount(accountKey);
+  if (process.env.EZCATER_PORTAL_READ_ONLY === "true") return;
   await pool.query(
     "INSERT INTO public.ezcater_portal_settings(account_key) VALUES($1) ON CONFLICT(account_key) DO NOTHING",
     [accountKey],

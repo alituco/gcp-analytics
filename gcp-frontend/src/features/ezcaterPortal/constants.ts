@@ -1,6 +1,14 @@
 import type { Settings } from "./api/types";
 
 export const timezone = "America/Phoenix";
+export const timezones = [
+  { value: "America/Phoenix", label: "Phoenix — Arizona" },
+  { value: "America/Los_Angeles", label: "Los Angeles — Pacific" },
+  { value: "America/Chicago", label: "Dallas — Central" },
+  { value: "America/Denver", label: "Denver — Mountain" },
+  { value: "America/New_York", label: "New York — Eastern" },
+  { value: "UTC", label: "UTC" },
+];
 export const weekdays = [
   "Sunday",
   "Monday",

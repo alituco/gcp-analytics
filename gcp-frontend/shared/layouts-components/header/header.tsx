@@ -102,6 +102,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
           setOrganizationName(normalizedOrg);
           setSearchMenuItems(
             filterMenuItemsForAccess(MENUITEMS, {
+              role: normalizedRole,
               accessibleBrands,
               capabilities,
               selectedBrand: localStorage.getItem("selectedBrand"),

@@ -136,6 +136,7 @@ export async function dashboard(accountKey: string, actor: number) {
   ]);
   return {
     account: { key, label, brandKey },
+    readOnly: process.env.EZCATER_PORTAL_READ_ONLY === "true",
     connection,
     settings,
     notifications,
