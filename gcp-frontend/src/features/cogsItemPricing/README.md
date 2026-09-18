@@ -1,6 +1,7 @@
 # COGS Item Pricing
 
 - Route: `/app/analytics/cogs-items`
+- Access: admin-only Rusty Taco beta feature
 - Frontend: `src/features/cogsItemPricing/`
 - API: reuses `/api/:brand/cogs/*`
 - Backend: `cogs.controller.ts`, `cogs.service.ts`, `cogs.repo.ts`
