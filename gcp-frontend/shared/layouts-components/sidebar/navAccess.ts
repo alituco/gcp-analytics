@@ -37,6 +37,7 @@ export function filterMenuItemsForAccess(
   context: ModuleAccessContext,
 ): MenuItem[] {
   return items.flatMap((item) => {
+    if (item.adminOnly && context.role !== "admin") return [];
     if (!hasMenuCapabilities(item, context.capabilities)) return [];
 
     let nextItem: MenuItem = { ...item };

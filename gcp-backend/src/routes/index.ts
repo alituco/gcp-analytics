@@ -9,6 +9,7 @@ import { reportRoutes } from "./reports.routes";
 import { cogsRoutes } from "./cogs.routes";
 import { dataValidationRoutes } from "./dataValidation.routes";
 import { ezcaterPortalRoutes } from "./ezcaterPortal.routes";
+import { ezcaterOverviewRoutes } from "./ezcaterOverview.routes";
 
 export const routes = Router();
 
@@ -22,3 +23,4 @@ routes.use(reportRoutes);
 routes.use(cogsRoutes);
 routes.use(dataValidationRoutes);
 routes.use(ezcaterPortalRoutes);
+routes.use(ezcaterOverviewRoutes);

@@ -46,6 +46,7 @@ export type Run = {
   } | null;
 };
 export type Dashboard = {
+  readOnly?: boolean;
   account: PortalAccount;
   connection: { status: string; checkedAt: string | null; message?: string };
   settings: Settings;

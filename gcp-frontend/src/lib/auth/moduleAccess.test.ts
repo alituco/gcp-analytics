@@ -5,6 +5,46 @@ import { getAnalyticsModuleAccess } from "./moduleAccess";
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
 
+test("ezCater beta overview and connection are admin-only in every environment", () => {
+  for (const id of ["ezcater-overview", "ezcater-connection"] as const) {
+    for (const releaseChannel of [
+      "development",
+      "staging",
+      "production",
+    ] as const) {
+      assert.equal(
+        getAnalyticsModuleAccess(id, {
+          role: "viewer",
+          accessibleBrands: ["dunn_brothers"],
+          capabilities: ["analytics.read", "features.preview"],
+          releaseChannel,
+        }).allowed,
+        false,
+      );
+    }
+  }
+  for (const brand of ["rusty_taco", "dunn_brothers"] as const) {
+    const access = getAnalyticsModuleAccess("ezcater-overview", {
+      role: "admin",
+      accessibleBrands: [brand],
+      capabilities: ["analytics.read"],
+      selectedBrand: brand,
+      releaseChannel: "production",
+    });
+    assert.equal(access.allowed, true);
+    assert.equal(access.activeBrand, brand);
+  }
+  assert.equal(
+    getAnalyticsModuleAccess("ezcater-overview", {
+      accessibleBrands: [],
+      capabilities: ["analytics.read"],
+      selectedBrand: null,
+      releaseChannel: "production",
+    }).allowed,
+    false,
+  );
+});
+
 test("multi-brand viewer falls back to the Rusty labor route while Dunn is selected", () => {
   const access = getAnalyticsModuleAccess("rusty-plum-labor-report", {
     accessibleBrands: ["dunn_brothers", "rusty_taco"],

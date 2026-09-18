@@ -3,7 +3,7 @@ import type { Settings } from "../api/types";
 import {
   buttonClass,
   inputClass,
-  timezone,
+  timezones,
   weekdays,
   initialSettings,
 } from "../constants";
@@ -69,13 +69,25 @@ function WeeklyFields({
         </label>
         <label className="block text-sm">
           Timezone
-          <input
+          <select
             required
-            list="ezcater-timezones"
             value={value.timezone}
             onChange={(e) => update({ timezone: e.target.value })}
             className={inputClass}
-          />
+          >
+            {!timezones.some((zone) => zone.value === value.timezone) && (
+              <option value={value.timezone}>{value.timezone}</option>
+            )}
+            {timezones.map((zone) => (
+              <option
+                key={zone.value}
+                value={zone.value}
+                className="bg-gray-900"
+              >
+                {zone.label}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
     </fieldset>
@@ -126,18 +138,6 @@ export function SchedulePanel({
             Validate only. No financial imports or S3 uploads.
           </p>
         </div>
-        <datalist id="ezcater-timezones">
-          {[
-            timezone,
-            "America/Los_Angeles",
-            "America/Denver",
-            "America/Chicago",
-            "America/New_York",
-            "UTC",
-          ].map((zone) => (
-            <option key={zone} value={zone} />
-          ))}
-        </datalist>
         <button
           disabled={!!busy || !dashboard || !settingsDirty}
           className={buttonClass}

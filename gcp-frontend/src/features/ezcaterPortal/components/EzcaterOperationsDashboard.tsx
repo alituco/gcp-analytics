@@ -112,6 +112,13 @@ function AccountDashboard({
   const { dashboard, error, pollError, notice } = model;
   return (
     <div>
+      {dashboard?.readOnly && (
+        <p className="mt-4 text-sm text-amber-300">
+          Read-only production preview. Settings, history and payments are live
+          database data; browser connection status is local to this machine.
+          Saving and scraping are disabled.
+        </p>
+      )}
       <label className="mt-6 block text-sm">
         ezCater account
         <select

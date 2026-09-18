@@ -35,12 +35,14 @@ export function useRequireAnalyticsModule(
       };
     }
     return getAnalyticsModuleAccess(moduleId, {
+      role: auth.user?.role,
       accessibleBrands: auth.accessibleBrands,
       capabilities: auth.capabilities,
       selectedBrand: auth.selectedBrand,
       brandOverride,
     });
   }, [
+    auth.user?.role,
     auth.accessibleBrands,
     auth.capabilities,
     auth.selectedBrand,

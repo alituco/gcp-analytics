@@ -34,6 +34,7 @@ type MenuCard = {
 };
 
 const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
+  "ezcater-connection": { icon: "ri-plug-line", tone: "green" },
   "daily-sales": { icon: "ri-line-chart-line", tone: "blue" },
   "weekly-sales": { icon: "ri-calendar-line", tone: "green" },
   "net-sales": { icon: "ri-funds-line", tone: "cyan" },
@@ -189,9 +190,10 @@ function LoadingSkeleton() {
 }
 
 const AnalyticsHome = () => {
-  const { checking, accessibleBrands, capabilities, selectedBrand } =
+  const { checking, accessibleBrands, capabilities, selectedBrand, user } =
     useRequireAuth();
   const accessContext = {
+    role: user?.role,
     accessibleBrands,
     capabilities,
     selectedBrand,
@@ -232,7 +234,11 @@ const AnalyticsHome = () => {
         statusLabel: inProgressStatusById[entry.id],
       }),
     );
+  const betaCards = visibleAnalyticsEntries
+    .filter((entry) => entry.beta)
+    .map((entry) => toMenuCard(entry, { statusLabel: "Beta" }));
   const visibleCount =
+    betaCards.length +
     visibleAnalyticsCards.length +
     visiblePlumCards.length +
     visibleProgressCards.length;
@@ -280,6 +286,20 @@ const AnalyticsHome = () => {
           </section>
         ) : null}
 
+        {!checking && betaCards.length > 0 && (
+          <section className="analytics-home__section">
+            <SectionHeader
+              title="Beta Features"
+              subtitle="Admin preview."
+              count={betaCards.length}
+            />
+            <div className="analytics-home__grid">
+              {betaCards.map((card) => (
+                <ToolCard card={card} key={card.id} />
+              ))}
+            </div>
+          </section>
+        )}
         {!checking && visibleProgressCards.length > 0 ? (
           <section className="analytics-home__section">
             <SectionHeader
