@@ -45,6 +45,47 @@ test("ezCater beta overview and connection are admin-only in every environment",
   );
 });
 
+test("COGS Item Pricing is an admin-only Rusty beta module", () => {
+  for (const releaseChannel of [
+    "development",
+    "staging",
+    "production",
+  ] as const) {
+    assert.equal(
+      getAnalyticsModuleAccess("cogs-items", {
+        role: "viewer",
+        accessibleBrands: ["rusty_taco"],
+        capabilities: ["analytics.read", "features.preview"],
+        selectedBrand: "rusty_taco",
+        releaseChannel,
+      }).allowed,
+      false,
+    );
+  }
+
+  const adminAccess = getAnalyticsModuleAccess("cogs-items", {
+    role: "admin",
+    accessibleBrands: ["rusty_taco"],
+    capabilities: ["analytics.read"],
+    selectedBrand: "rusty_taco",
+    releaseChannel: "production",
+  });
+  assert.equal(adminAccess.allowed, true);
+  assert.equal(adminAccess.activeBrand, "rusty_taco");
+  assert.equal(adminAccess.href, "/app/analytics/cogs-items");
+
+  assert.equal(
+    getAnalyticsModuleAccess("cogs-items", {
+      role: "admin",
+      accessibleBrands: ["dunn_brothers"],
+      capabilities: ["analytics.read"],
+      selectedBrand: "dunn_brothers",
+      releaseChannel: "production",
+    }).allowed,
+    false,
+  );
+});
+
 test("multi-brand viewer falls back to the Rusty labor route while Dunn is selected", () => {
   const access = getAnalyticsModuleAccess("rusty-plum-labor-report", {
     accessibleBrands: ["dunn_brothers", "rusty_taco"],

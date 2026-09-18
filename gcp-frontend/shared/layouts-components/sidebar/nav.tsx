@@ -141,6 +141,14 @@ export const MENUITEMS: any = [
         active: false,
         selected: false,
       },
+      {
+        moduleId: "cogs-items",
+        path: "/app/analytics/cogs-items",
+        title: "COGS Item Pricing · Beta",
+        type: "link",
+        active: false,
+        selected: false,
+      },
     ],
   },
 ];

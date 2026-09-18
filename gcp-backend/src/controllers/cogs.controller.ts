@@ -145,6 +145,15 @@ async function resolveBrandAndStoreScope(
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return null;
 
+  const capability = requireCapability(authz, "rusty.plum.admin");
+  if (!capability.ok) {
+    res.status(capability.status).json({
+      error: capability.error,
+      detail: capability.detail,
+    });
+    return null;
+  }
+
   const brandKey = resolveBrandKey(req.params.brand);
   if (!brandKey) {
     res.status(400).json({

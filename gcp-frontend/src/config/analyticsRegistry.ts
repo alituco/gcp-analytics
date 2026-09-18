@@ -251,7 +251,9 @@ export const ANALYTICS_REGISTRY = [
       "Store item pricing and food-cost comparison (Sales vs USFoods DB)",
     href: "/app/analytics/cogs-items",
     status: "ready",
-    category: "analytics",
+    category: "admin",
+    adminOnly: true,
+    beta: true,
     brandAvailability: RUSTY_READY,
   },
   {
