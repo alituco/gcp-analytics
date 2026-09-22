@@ -8,7 +8,7 @@ import {
   dunnHotColdSnapshotDirectory,
   mondayForYmd,
   refreshDunnHotColdWeeks,
-} from "../services/dunn/dunnHotCold.service";
+} from "../services/dunn/hotCold/analysis.service";
 
 export const MAX_DUNN_HOT_COLD_BACKFILL_WEEKS = 53;
 

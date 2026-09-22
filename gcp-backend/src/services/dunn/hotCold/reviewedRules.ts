@@ -1,4 +1,4 @@
-import type { DunnHotColdRule } from "./dunnHotColdAthena.service";
+import type { DunnHotColdRule } from "./sourceQuery.service";
 
 /**
  * Exact POS pairs reviewed after the initial workbook import. Item IDs are

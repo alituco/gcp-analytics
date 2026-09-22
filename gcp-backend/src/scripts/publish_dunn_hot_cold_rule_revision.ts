@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 
 import { pool } from "../config/db";
 import { getPublishedDunnHotColdRuleSet } from "../repositories/dunnHotCold.repo";
-import type { DunnHotColdRule } from "../services/dunn/dunnHotColdAthena.service";
-import { DUNN_HOT_COLD_REVIEWED_RULES } from "../services/dunn/dunnHotColdReviewedRules";
+import type { DunnHotColdRule } from "../services/dunn/hotCold/sourceQuery.service";
+import { DUNN_HOT_COLD_REVIEWED_RULES } from "../services/dunn/hotCold/reviewedRules";
 import {
   publishDunnHotColdRules,
   type DunnHotColdWorkbookInspection,

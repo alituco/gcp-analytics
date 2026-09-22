@@ -1,9 +1,9 @@
-import { runAthenaQuery } from "../athena/athena.service";
+import { runAthenaQuery } from "../../athena/athena.service";
 import {
   DUNN_COLD_MODIFIER_NAMES,
   DUNN_HOT_MODIFIER_NAMES,
   DUNN_KNOWN_NON_BEVERAGE_ITEMS,
-} from "./dunnHotColdModifiers";
+} from "./modifiers";
 
 export type DunnHotColdRule = Readonly<{
   itemId: string;

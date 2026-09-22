@@ -84,7 +84,7 @@ class StubHotColdError extends Error {
   }
 }
 
-installModuleStub("../services/dunn/dunnHotCold.service", {
+installModuleStub("../services/dunn/hotCold/analysis.service", {
   DunnHotColdError: StubHotColdError,
   getDunnHotColdAnalysis: async (input: unknown) => {
     analysisInputs.push(input);

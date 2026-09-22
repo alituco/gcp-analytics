@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dunnHotColdSchedulePlan } from "./dunnHotColdScheduler.service";
+import { dunnHotColdSchedulePlan } from "./scheduler.service";
 
 test("Tuesday before 06:00 Central still belongs to the prior schedule", () => {
   assert.deepEqual(

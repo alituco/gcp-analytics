@@ -6,7 +6,7 @@ import {
   buildDunnHotColdRawExtractSql,
   buildDunnHotColdReadinessSql,
   dunnHotColdSourceThroughDate,
-} from "./dunnHotColdAthena.service";
+} from "./sourceQuery.service";
 
 test("raw range extraction is rules-independent and Iceberg-partition pruned", () => {
   const sql = buildDunnHotColdRawExtractSql(

@@ -12,9 +12,9 @@ import {
   validateDunnHotColdPublicationReadiness,
   validateDunnHotColdSourceReadiness,
   validateDunnHotColdOutput,
-} from "./dunnHotCold.service";
-import type { DunnHotColdSourceRow } from "./dunnHotColdAthena.service";
-import { mapDunnHotColdAggregateRow } from "../../repositories/dunnHotCold.repo";
+} from "./analysis.service";
+import type { DunnHotColdSourceRow } from "./sourceQuery.service";
+import { mapDunnHotColdAggregateRow } from "../../../repositories/dunnHotCold.repo";
 
 test("week boundaries are Monday through Sunday", () => {
   assert.equal(mondayForYmd("2026-09-21"), "2026-09-21");

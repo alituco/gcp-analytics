@@ -2,7 +2,7 @@ import { runAthenaQuery } from "../athena/athena.service";
 import {
   buildDunnLatestSourceCtes,
   dunnHotColdSourceThroughDate,
-} from "./dunnHotColdAthena.service";
+} from "./hotCold/sourceQuery.service";
 
 const TIME_ZONE = "America/Los_Angeles";
 const LOOKBACK_DAYS = 90;

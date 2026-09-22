@@ -4,8 +4,8 @@ import test from "node:test";
 import type {
   DunnHotColdRawSourceRow,
   DunnHotColdRule,
-} from "./dunnHotColdAthena.service";
-import { classifyDunnHotColdRawWeek } from "./dunnHotColdLocalClassifier.service";
+} from "./sourceQuery.service";
+import { classifyDunnHotColdRawWeek } from "./classifier.service";
 
 const rules: DunnHotColdRule[] = [
   {

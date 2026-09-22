@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { DunnHotColdRule } from "../services/dunn/dunnHotColdAthena.service";
+import type { DunnHotColdRule } from "../services/dunn/hotCold/sourceQuery.service";
 import {
   assertReviewedRuleTargetSafe,
   buildReviewedDunnHotColdRules,

@@ -10,7 +10,7 @@ import {
   getDunnHotColdDataStatus,
   getDunnHotColdAnalysis,
   refreshDunnHotColdWeek,
-} from "../services/dunn/dunnHotCold.service";
+} from "../services/dunn/hotCold/analysis.service";
 
 const BRAND_KEY = "dunn_brothers";
 

@@ -4,7 +4,7 @@ import { pool } from "../config/db";
 import type {
   DunnHotColdRule,
   DunnHotColdSourceReadiness,
-} from "../services/dunn/dunnHotColdAthena.service";
+} from "../services/dunn/hotCold/sourceQuery.service";
 
 export type DunnHotColdPublishedRuleSet = Readonly<{
   id: number;

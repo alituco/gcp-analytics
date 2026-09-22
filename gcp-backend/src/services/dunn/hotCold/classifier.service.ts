@@ -3,12 +3,12 @@ import type {
   DunnHotColdRule,
   DunnHotColdSourceReadiness,
   DunnHotColdSourceRow,
-} from "./dunnHotColdAthena.service";
+} from "./sourceQuery.service";
 import {
   isDunnColdModifierName,
   isDunnHotModifierName,
   isDunnKnownNonBeverage,
-} from "./dunnHotColdModifiers";
+} from "./modifiers";
 
 export type DunnHotColdProcessedSourceWeek = Readonly<{
   rows: DunnHotColdSourceRow[];

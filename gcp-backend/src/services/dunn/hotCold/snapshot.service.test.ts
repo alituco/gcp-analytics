@@ -8,7 +8,7 @@ import test from "node:test";
 import {
   parseDunnHotColdRawSourceRow,
   validateDunnHotColdSnapshot,
-} from "./dunnHotColdSnapshot.service";
+} from "./snapshot.service";
 
 test("snapshot parser keeps only the evidence needed for local classification", () => {
   assert.deepEqual(

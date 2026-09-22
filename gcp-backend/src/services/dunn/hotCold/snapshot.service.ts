@@ -12,14 +12,14 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { streamAthenaQueryRows } from "../athena/athena.service";
+import { streamAthenaQueryRows } from "../../athena/athena.service";
 import {
   buildDunnHotColdRawExtractSql,
   DUNN_HOT_COLD_SOURCE_SELECTION_VERSION,
   dunnHotColdAthenaSourceTables,
   dunnHotColdSourceThroughDate,
   type DunnHotColdRawSourceRow,
-} from "./dunnHotColdAthena.service";
+} from "./sourceQuery.service";
 
 const SNAPSHOT_SCHEMA_VERSION = 2;
 
