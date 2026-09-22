@@ -72,16 +72,30 @@ export function buildReviewedRuleInspection(
   };
 }
 
+export function assertReviewedRuleTargetSafe(input: {
+  apply: boolean;
+  allowProduction: boolean;
+  environment: string;
+}): void {
+  const environment = input.environment.trim().toLowerCase();
+  if (
+    input.apply &&
+    ["production", "prod"].includes(environment) &&
+    !input.allowProduction
+  ) {
+    throw new Error(
+      "Refusing a production reviewed-rule publication without --allow-production",
+    );
+  }
+}
+
 async function main(): Promise<void> {
   const apply = process.argv.includes("--apply");
+  const allowProduction = process.argv.includes("--allow-production");
   const environment = String(process.env.APP_ENV ?? process.env.NODE_ENV ?? "")
     .trim()
     .toLowerCase();
-  if (apply && ["production", "prod"].includes(environment)) {
-    throw new Error(
-      "Reviewed rule revisions must be published to staging first",
-    );
-  }
+  assertReviewedRuleTargetSafe({ apply, allowProduction, environment });
   const current = await getPublishedDunnHotColdRuleSet();
   if (!current) throw new Error("No published Dunn hot/cold rule set exists");
   const inspection = buildReviewedRuleInspection(current.rules);

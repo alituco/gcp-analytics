@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { DunnHotColdRule } from "../services/dunn/dunnHotColdAthena.service";
-import { buildReviewedDunnHotColdRules } from "./publish_dunn_hot_cold_rule_revision";
+import {
+  assertReviewedRuleTargetSafe,
+  buildReviewedDunnHotColdRules,
+} from "./publish_dunn_hot_cold_rule_revision";
 
 test("reviewed rules replace exact pairs without changing reused item IDs", () => {
   const base: DunnHotColdRule[] = [
@@ -41,5 +44,31 @@ test("reviewed rules replace exact pairs without changing reused item IDs", () =
       ["4955", "BurritoPhillyCheeseSteak", "excluded"],
       ["4955", "PhillyCheeseSteakBurrito", "excluded"],
     ],
+  );
+});
+
+test("production reviewed-rule publication requires an explicit override", () => {
+  assert.doesNotThrow(() =>
+    assertReviewedRuleTargetSafe({
+      apply: true,
+      allowProduction: false,
+      environment: "staging",
+    }),
+  );
+  assert.throws(
+    () =>
+      assertReviewedRuleTargetSafe({
+        apply: true,
+        allowProduction: false,
+        environment: "production",
+      }),
+    /--allow-production/,
+  );
+  assert.doesNotThrow(() =>
+    assertReviewedRuleTargetSafe({
+      apply: true,
+      allowProduction: true,
+      environment: "prod",
+    }),
   );
 });
