@@ -43,6 +43,7 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
   "export-data": { icon: "ri-export-line", tone: "green" },
   "reciprofity-recipes": { icon: "ri-book-open-line", tone: "orange" },
   "dunn-historical-checks": { icon: "ri-receipt-line", tone: "cyan" },
+  "dunn-hot-cold-analysis": { icon: "ri-cup-line", tone: "cyan" },
   "rusty-plum-labor-report": { icon: "ri-pulse-line", tone: "pink" },
   "store-profiles": { icon: "ri-store-2-line", tone: "slate" },
   "franchisee-score-card": {

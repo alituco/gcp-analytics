@@ -53,8 +53,24 @@ jobs:
       - run: npm run test:ezcater-portal
         working-directory: gcp-frontend
 
+  dunn-hot-cold-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+        working-directory: gcp-backend
+      - run: npm run test:dunn-hot-cold
+        working-directory: gcp-backend
+      - run: npm ci
+        working-directory: gcp-frontend
+      - run: npm run test:dunn-hot-cold
+        working-directory: gcp-frontend
+
   build-and-push:
-    needs: [daily-sales-report-parity, ezcater-tests]
+    needs: [daily-sales-report-parity, ezcater-tests, dunn-hot-cold-tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -152,7 +168,7 @@ jobs:
 
           echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u ${{ github.repository_owner }} --password-stdin
 
-          sudo -n install -d -m 0700 /var/lib/gcp-analytics/ezcater /opt/gcp-analytics/ezcater-config
+          sudo -n install -d -m 0700 /var/lib/gcp-analytics/ezcater /var/lib/gcp-analytics/dunn-hot-cold-snapshots /opt/gcp-analytics/ezcater-config
           sudo -n bash /opt/gcp-analytics/plum_scraping/deploy/install_rusty_plum_host.sh /opt/gcp-analytics
           bash /opt/gcp-analytics/deploy/deploy_ezcater.sh
 

@@ -40,6 +40,7 @@ function validateStagingEnvironment(): void {
     "DUNN_DAILY_REPORT_SCHEDULER_ENABLED",
     "FRANCHISEE_INVOICE_SCHEDULER_ENABLED",
     "COGS_SYNC_SCHEDULER_ENABLED",
+    "DUNN_HOT_COLD_SCHEDULER_ENABLED",
   ];
   const enabledSchedulers = schedulerKeys.filter((key) =>
     isEnabled(process.env[key]),

@@ -173,6 +173,18 @@ export const ANALYTICS_REGISTRY = [
     requiredCapability: "analytics.read",
   },
   {
+    id: "dunn-hot-cold-analysis",
+    title: "Dunn Hot / Cold Analysis",
+    description: "Weekly beverage temperature mix by item and store",
+    href: "/app/analytics/dunn-hot-cold-analysis",
+    status: "ready",
+    category: "admin",
+    adminOnly: true,
+    beta: true,
+    brandAvailability: DUNN_READY,
+    requiredCapability: "dunn.plum.admin",
+  },
+  {
     id: "daily-reports",
     title: "Daily Reports",
     description: "Preview, send, and configure brand sales reports",

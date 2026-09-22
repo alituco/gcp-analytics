@@ -27,6 +27,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test:ezcater-portal
+      - name: Dunn hot/cold analysis tests
+        run: npm run test:dunn-hot-cold
       - run: npm run build
 
   backend:
@@ -54,6 +56,8 @@ jobs:
       - run: npm run typecheck
       - name: Daily sales dashboard/report parity tests
         run: npm run test:daily-sales-report-parity
+      - name: Dunn hot/cold analysis tests
+        run: npm run test:dunn-hot-cold
       - name: ezCater financials tests (TypeScript)
         run: npm run test:ezcater-portal
       - name: ezCater financials tests (Python)
