@@ -64,12 +64,33 @@ import {
   listDunnHistoricalChecksController,
   summarizeDunnHistoricalChecksController,
 } from "../controllers/dunnHistoricalChecks.controller";
+import {
+  getDunnHotColdAnalysisController,
+  getDunnHotColdStatusController,
+  refreshDunnHotColdAnalysisController,
+} from "../controllers/dunnHotCold.controller";
 
 export const dunnRoutes = Router();
 
 dunnRoutes.get("/dunn/hello", requireAuth, hello);
 
 dunnRoutes.get("/dunn/stores", requireAuth, listStores);
+
+dunnRoutes.get(
+  "/dunn/hot-cold-analysis",
+  requireAuth,
+  getDunnHotColdAnalysisController,
+);
+dunnRoutes.get(
+  "/dunn/hot-cold-analysis/status",
+  requireAuth,
+  getDunnHotColdStatusController,
+);
+dunnRoutes.post(
+  "/dunn/hot-cold-analysis/refresh",
+  requireAuth,
+  refreshDunnHotColdAnalysisController,
+);
 
 dunnRoutes.get("/dunn/dashboard", requireAuth, getDashboard);
 

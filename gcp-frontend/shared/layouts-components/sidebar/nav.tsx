@@ -149,6 +149,14 @@ export const MENUITEMS: any = [
         active: false,
         selected: false,
       },
+      {
+        moduleId: "dunn-hot-cold-analysis",
+        path: "/app/analytics/dunn-hot-cold-analysis",
+        title: "Dunn Hot / Cold · Beta",
+        type: "link",
+        active: false,
+        selected: false,
+      },
     ],
   },
 ];

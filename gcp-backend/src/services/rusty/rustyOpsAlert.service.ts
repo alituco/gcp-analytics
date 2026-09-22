@@ -28,8 +28,12 @@ function toPositiveInt(raw: string, fallback: number): number {
   return parsed;
 }
 
-function configuredAlertRecipients(): string[] {
-  const raw = getEnvTrimmed("RUSTY_OPS_ALERT_TO");
+function configuredAlertRecipients(
+  brandKey: PlumFailureAlertInput["brandKey"],
+): string[] {
+  const raw =
+    (brandKey === "dunn_brothers" ? getEnvTrimmed("DUNN_OPS_ALERT_TO") : "") ||
+    getEnvTrimmed("RUSTY_OPS_ALERT_TO");
   const values = raw ? raw.split(",") : [DEFAULT_ALERT_TO];
   const seen = new Set<string>();
   const out: string[] = [];
@@ -42,8 +46,11 @@ function configuredAlertRecipients(): string[] {
   return out.length > 0 ? out : [DEFAULT_ALERT_TO];
 }
 
-function normalizeRecipients(raw: string[] | undefined): string[] {
-  if (!raw || raw.length === 0) return configuredAlertRecipients();
+function normalizeRecipients(
+  raw: string[] | undefined,
+  brandKey: PlumFailureAlertInput["brandKey"],
+): string[] {
+  if (!raw || raw.length === 0) return configuredAlertRecipients(brandKey);
   const seen = new Set<string>();
   const out: string[] = [];
   for (const value of raw) {
@@ -54,7 +61,7 @@ function normalizeRecipients(raw: string[] | undefined): string[] {
     seen.add(email);
     out.push(email);
   }
-  return out.length > 0 ? out : configuredAlertRecipients();
+  return out.length > 0 ? out : configuredAlertRecipients(brandKey);
 }
 
 function shouldSuppressByDedupe(key: string): boolean {
@@ -117,7 +124,7 @@ export async function sendPlumFailureAlert(
       200,
     );
   const body = buildBody(input);
-  const recipients = normalizeRecipients(input.recipients);
+  const recipients = normalizeRecipients(input.recipients, input.brandKey);
 
   try {
     await sendSesSmtpEmail({ recipients, subject, text: body });
