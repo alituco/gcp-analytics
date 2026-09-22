@@ -86,6 +86,41 @@ test("COGS Item Pricing is an admin-only Rusty beta module", () => {
   );
 });
 
+test("Dunn Hot / Cold Analysis is an admin-only Dunn beta module", () => {
+  assert.equal(
+    getAnalyticsModuleAccess("dunn-hot-cold-analysis", {
+      role: "viewer",
+      accessibleBrands: ["dunn_brothers"],
+      capabilities: ["analytics.read", "dunn.plum.admin"],
+      selectedBrand: "dunn_brothers",
+      releaseChannel: "production",
+    }).allowed,
+    false,
+  );
+
+  const access = getAnalyticsModuleAccess("dunn-hot-cold-analysis", {
+    role: "admin",
+    accessibleBrands: ["dunn_brothers"],
+    capabilities: ["dunn.plum.admin"],
+    selectedBrand: "dunn_brothers",
+    releaseChannel: "production",
+  });
+  assert.equal(access.allowed, true);
+  assert.equal(access.activeBrand, "dunn_brothers");
+  assert.equal(access.href, "/app/analytics/dunn-hot-cold-analysis");
+
+  assert.equal(
+    getAnalyticsModuleAccess("dunn-hot-cold-analysis", {
+      role: "admin",
+      accessibleBrands: ["rusty_taco"],
+      capabilities: ["dunn.plum.admin"],
+      selectedBrand: "rusty_taco",
+      releaseChannel: "production",
+    }).allowed,
+    false,
+  );
+});
+
 test("multi-brand viewer falls back to the Rusty labor route while Dunn is selected", () => {
   const access = getAnalyticsModuleAccess("rusty-plum-labor-report", {
     accessibleBrands: ["dunn_brothers", "rusty_taco"],

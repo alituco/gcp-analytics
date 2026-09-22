@@ -15,6 +15,7 @@ import {
   GetQueryExecutionCommand,
   GetQueryResultsCommand,
   QueryExecutionState,
+  StopQueryExecutionCommand,
   type ResultSet,
 } from "@aws-sdk/client-athena";
 import { defaultProvider } from "@aws-sdk/credential-provider-node";
@@ -66,6 +67,17 @@ export type RunAthenaQueryOptions = {
   timeoutMs?: number;
 };
 
+export type AthenaQueryRow = Record<string, string | null>;
+
+export type StreamAthenaQueryOptions = Pick<RunAthenaQueryOptions, "timeoutMs">;
+
+export type StreamAthenaQueryResult = {
+  queryExecutionId: string;
+  rowCount: number;
+  /** Null when Athena does not report scan statistics. */
+  dataScannedBytes: number | null;
+};
+
 const queryCache = new Map<string, CacheEntry>();
 
 function getCached(cacheKey: string, ttlSeconds: number) {
@@ -111,6 +123,32 @@ export async function runAthenaQuery(
   const cacheKey = `${cacheTtlSeconds}\u0000${sql}`;
   const cached = getCached(cacheKey, cacheTtlSeconds);
   if (cached) return cached;
+
+  const allRows: AthenaQueryRow[] = [];
+  await streamAthenaQueryRows(
+    sql,
+    async (rows) => {
+      allRows.push(...rows);
+    },
+    options,
+  );
+  setCached(cacheKey, allRows, cacheTtlSeconds);
+  return allRows;
+}
+
+/**
+ * Execute once and deliver one parsed result page at a time, without caching or
+ * retaining earlier pages. Awaiting the callback provides backpressure: the
+ * next page is not requested until the current batch has been consumed.
+ *
+ * Empty batches are omitted. Callback failures stop pagination and propagate
+ * unchanged. Row values and first-page header handling match runAthenaQuery.
+ */
+export async function streamAthenaQueryRows(
+  sql: string,
+  onRows: (rows: AthenaQueryRow[]) => Promise<void>,
+  options: StreamAthenaQueryOptions = {},
+): Promise<StreamAthenaQueryResult> {
   // 1. Start the query
   // When the workgroup has Managed Query Results enabled, passing
   // ResultConfiguration causes an InvalidRequestException. Only set it
@@ -138,6 +176,7 @@ export async function runAthenaQuery(
       : TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
   let state: string | undefined;
+  let dataScannedBytes: number | null = null;
   let pollMs = INITIAL_POLL_MS;
 
   while (Date.now() < deadline) {
@@ -150,6 +189,8 @@ export async function runAthenaQuery(
     state = exec.QueryExecution?.Status?.State;
 
     if (state === QueryExecutionState.SUCCEEDED) {
+      dataScannedBytes =
+        exec.QueryExecution?.Statistics?.DataScannedInBytes ?? null;
       break;
     }
 
@@ -166,11 +207,17 @@ export async function runAthenaQuery(
   }
 
   if (state !== QueryExecutionState.SUCCEEDED) {
+    // A client-side timeout does not stop Athena. Cancel best-effort before
+    // surfacing the timeout so a retry cannot leave the original paid query
+    // running in the background.
+    await athena
+      .send(new StopQueryExecutionCommand({ QueryExecutionId: queryId }))
+      .catch(() => undefined);
     throw new Error(`Athena query timed out after ${timeoutMs / 1000}s`);
   }
 
   // 3. Paginate through results
-  const allRows: Record<string, string | null>[] = [];
+  let rowCount = 0;
   let nextToken: string | undefined;
   let isFirstPage = true;
 
@@ -190,21 +237,26 @@ export async function runAthenaQuery(
     // The first row of the first page is the header — skip it.
     const startIdx = isFirstPage ? 1 : 0;
 
+    const rows: AthenaQueryRow[] = [];
     for (let i = startIdx; i < dataRows.length; i++) {
-      const row: Record<string, string | null> = {};
+      const row: AthenaQueryRow = {};
       const cells = dataRows[i].Data ?? [];
       for (let c = 0; c < columns.length; c++) {
         row[columns[c]] = cells[c]?.VarCharValue ?? null;
       }
-      allRows.push(row);
+      rows.push(row);
+    }
+
+    if (rows.length > 0) {
+      rowCount += rows.length;
+      await onRows(rows);
     }
 
     isFirstPage = false;
     nextToken = page.NextToken;
   } while (nextToken);
 
-  setCached(cacheKey, allRows, cacheTtlSeconds);
-  return allRows;
+  return { queryExecutionId: queryId, rowCount, dataScannedBytes };
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────

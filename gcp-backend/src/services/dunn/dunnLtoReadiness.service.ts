@@ -1,4 +1,8 @@
 import { runAthenaQuery } from "../athena/athena.service";
+import {
+  buildDunnLatestSourceCtes,
+  dunnHotColdSourceThroughDate,
+} from "./dunnHotColdAthena.service";
 
 const TIME_ZONE = "America/Los_Angeles";
 const LOOKBACK_DAYS = 90;
@@ -21,6 +25,14 @@ export type DunnLtoReadiness = {
   evaluatedDate: string;
   isComplete: boolean;
   latestCompleteDate: string | null;
+  evaluatedAt: string;
+};
+
+export type DunnLtoRangeReadiness = {
+  startDate: string;
+  endDate: string;
+  isComplete: boolean;
+  incompleteDates: string[];
   evaluatedAt: string;
 };
 
@@ -115,6 +127,53 @@ export function evaluateDunnLtoReadiness(
   return { evaluatedDate, isComplete, latestCompleteDate };
 }
 
+/**
+ * Applies the established Dunn LTO daily completeness thresholds to every day
+ * in an inclusive range. Missing dates fail closed.
+ */
+export function evaluateDunnLtoRangeReadiness(
+  metrics: DunnLtoDailyMetric[],
+  startDate: string,
+  endDate: string,
+): Omit<DunnLtoRangeReadiness, "evaluatedAt"> {
+  if (!isYmd(startDate) || !isYmd(endDate)) {
+    throw new Error("startDate and endDate must use YYYY-MM-DD");
+  }
+  if (startDate > endDate) {
+    throw new Error("startDate cannot be after endDate");
+  }
+
+  const sorted = [...metrics]
+    .filter((metric) => isYmd(metric.businessDate))
+    .sort((left, right) => left.businessDate.localeCompare(right.businessDate));
+  const byDate = new Map(sorted.map((metric) => [metric.businessDate, metric]));
+  const incompleteDates: string[] = [];
+
+  for (
+    let businessDate = startDate;
+    businessDate <= endDate;
+    businessDate = shiftYmd(businessDate, 1)
+  ) {
+    const candidate = byDate.get(businessDate);
+    if (
+      !candidate ||
+      !metricIsComplete(
+        candidate,
+        sorted.filter((metric) => metric.businessDate < businessDate),
+      )
+    ) {
+      incompleteDates.push(businessDate);
+    }
+  }
+
+  return {
+    startDate,
+    endDate,
+    isComplete: incompleteDates.length === 0,
+    incompleteDates,
+  };
+}
+
 export function yesterdayInLosAngeles(now = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: TIME_ZONE,
@@ -128,16 +187,21 @@ export function yesterdayInLosAngeles(now = new Date()): string {
   return shiftYmd(localDate, -1);
 }
 
-function buildReadinessSql(startDate: string, endDate: string): string {
+export function buildDunnLtoReadinessSql(
+  startDate: string,
+  endDate: string,
+  sourceThroughDate = dunnHotColdSourceThroughDate(endDate),
+): string {
   return `
-WITH checks AS (
+WITH
+${buildDunnLatestSourceCtes(startDate, endDate, sourceThroughDate)},
+checks AS (
   SELECT
     busi_date AS business_date,
     COUNT(*) AS checks,
     COUNT(DISTINCT site_id) AS check_sites
-  FROM gcp_bronze.plum_checks_latest
-  WHERE restaurant = 'dunn_brothers'
-    AND check_status = 'Closed'
+  FROM latest_source_checks
+  WHERE check_status = 'Closed'
     AND busi_date BETWEEN DATE '${startDate}' AND DATE '${endDate}'
   GROUP BY busi_date
 ),
@@ -146,9 +210,8 @@ items AS (
     busi_date AS business_date,
     COUNT(*) AS items,
     COUNT(DISTINCT site_id) AS item_sites
-  FROM gcp_bronze.plum_items_latest
-  WHERE restaurant = 'dunn_brothers'
-    AND check_status = 'Closed'
+  FROM latest_source_items
+  WHERE check_status = 'Closed'
     AND busi_date BETWEEN DATE '${startDate}' AND DATE '${endDate}'
   GROUP BY busi_date
 )
@@ -172,18 +235,17 @@ function parseCount(value: string | null, field: string): number {
   return parsed;
 }
 
-export async function getDunnLtoReadiness(
-  now = new Date(),
-): Promise<DunnLtoReadiness> {
-  const evaluatedDate = yesterdayInLosAngeles(now);
-  const startDate = shiftYmd(evaluatedDate, -LOOKBACK_DAYS);
+async function loadDunnLtoDailyMetrics(
+  startDate: string,
+  endDate: string,
+): Promise<DunnLtoDailyMetric[]> {
   const rows = await runAthenaQuery(
-    buildReadinessSql(startDate, evaluatedDate),
+    buildDunnLtoReadinessSql(startDate, endDate),
     {
       cacheTtlSeconds: READINESS_CACHE_TTL_SECONDS,
     },
   );
-  const metrics = rows.map((row) => {
+  return rows.map((row) => {
     const businessDate = row.business_date ?? "";
     if (!isYmd(businessDate)) {
       throw new Error(`Invalid Dunn readiness business_date: ${businessDate}`);
@@ -196,9 +258,32 @@ export async function getDunnLtoReadiness(
       itemSites: parseCount(row.item_sites, "item_sites"),
     };
   });
+}
+
+export async function getDunnLtoReadiness(
+  now = new Date(),
+): Promise<DunnLtoReadiness> {
+  const evaluatedDate = yesterdayInLosAngeles(now);
+  const startDate = shiftYmd(evaluatedDate, -LOOKBACK_DAYS);
+  const metrics = await loadDunnLtoDailyMetrics(startDate, evaluatedDate);
 
   return {
     ...evaluateDunnLtoReadiness(metrics, evaluatedDate),
+    evaluatedAt: now.toISOString(),
+  };
+}
+
+export async function getDunnLtoRangeReadiness(
+  startDate: string,
+  endDate: string,
+  now = new Date(),
+): Promise<DunnLtoRangeReadiness> {
+  const metrics = await loadDunnLtoDailyMetrics(
+    shiftYmd(startDate, -LOOKBACK_DAYS),
+    endDate,
+  );
+  return {
+    ...evaluateDunnLtoRangeReadiness(metrics, startDate, endDate),
     evaluatedAt: now.toISOString(),
   };
 }

@@ -6,9 +6,11 @@ services:
     environment:
       EZCATER_PORTAL_STATE_DIR: /var/lib/ezcater
       EZCATER_PORTAL_CREDENTIALS_FILE: /run/ezcater/credentials.env
+      DUNN_HOT_COLD_SNAPSHOT_ROOT: /var/lib/dunn-hot-cold-snapshots
     volumes:
       - /var/lib/gcp-analytics/ezcater:/var/lib/ezcater
       - /opt/gcp-analytics/ezcater-config:/run/ezcater:ro
+      - /var/lib/gcp-analytics/dunn-hot-cold-snapshots:/var/lib/dunn-hot-cold-snapshots
   ezcater-worker:
     profiles: [ezcater]
     image: ${GCP_BACKEND_IMAGE:?Use deploy_ezcater.sh}
