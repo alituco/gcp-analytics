@@ -559,6 +559,12 @@
   font-size: 11px;
   text-align: right;
 }
+.itemTableHeader > .centeredMetric,
+.itemRow > .centeredMetric,
+.storeTableHeader > .centeredMetric,
+.storeRow > .centeredMetric {
+  text-align: center;
+}
 .itemRow .splitBar,
 .storeRow .splitBar {
   border-radius: 3px;
@@ -985,7 +991,9 @@
     grid-row: 2;
   }
   .itemRow > span,
+  .itemRow > .centeredMetric,
   .storeRow > span,
+  .storeRow > .centeredMetric,
   .storeRow > b,
   .storeRow > em {
     text-align: left;
