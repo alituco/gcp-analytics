@@ -178,11 +178,9 @@ export const ANALYTICS_REGISTRY = [
     description: "Weekly beverage temperature mix by item and store",
     href: "/app/analytics/dunn-hot-cold-analysis",
     status: "ready",
-    category: "admin",
-    adminOnly: true,
-    beta: true,
+    category: "analytics",
     brandAvailability: DUNN_READY,
-    requiredCapability: "dunn.plum.admin",
+    requiredCapability: "analytics.read",
   },
   {
     id: "daily-reports",

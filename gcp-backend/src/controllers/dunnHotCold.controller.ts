@@ -48,7 +48,28 @@ function parseView(value: unknown): "week" | "period" | undefined {
   return parsed;
 }
 
-async function authorize(req: Request, res: Response) {
+async function authorizeAnalysisRead(req: Request, res: Response) {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return null;
+  const capability = requireCapability(authz, "analytics.read");
+  if (!capability.ok) {
+    res.status(capability.status).json({
+      error: capability.error,
+      detail: capability.detail,
+    });
+    return null;
+  }
+  if (!authz.hasBrandAccess(BRAND_KEY)) {
+    res.status(403).json({
+      error: "forbidden",
+      detail: "Dunn Brothers brand access is required",
+    });
+    return null;
+  }
+  return authz;
+}
+
+async function authorizeAnalysisAdmin(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return null;
   if (
@@ -104,7 +125,7 @@ export async function getDunnHotColdAnalysisController(
   res: Response,
 ) {
   try {
-    const authz = await authorize(req, res);
+    const authz = await authorizeAnalysisRead(req, res);
     if (!authz) return;
     const requestedStoreIds = parseStoreId(req.query.storeId);
     const scope = resolveScopedStoreIdNums(authz, BRAND_KEY, requestedStoreIds);
@@ -137,7 +158,7 @@ export async function getDunnHotColdStatusController(
   res: Response,
 ) {
   try {
-    const authz = await authorize(req, res);
+    const authz = await authorizeAnalysisAdmin(req, res);
     if (!authz) return;
     return res.json(await getDunnHotColdDataStatus());
   } catch (error) {
@@ -150,7 +171,7 @@ export async function refreshDunnHotColdAnalysisController(
   res: Response,
 ) {
   try {
-    const authz = await authorize(req, res);
+    const authz = await authorizeAnalysisAdmin(req, res);
     if (!authz) return;
     const weekStart = String(req.body?.weekStart ?? "").trim();
     const result = await refreshDunnHotColdWeek({

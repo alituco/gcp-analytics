@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 import Seo from "@/shared/layouts-components/seo/seo";
+import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
 import type {
   HotColdAggregate,
@@ -24,6 +25,7 @@ import {
   splitKind,
   unclassifiedQuantityShare,
 } from "../utils/metrics";
+import { canManageDunnHotColdData } from "../utils/access";
 import styles from "./DunnHotColdDashboard.module.css";
 import { DataStatusModal } from "./DataStatusModal";
 
@@ -453,6 +455,8 @@ function StoreBreakdown({
 }
 
 export function DunnHotColdDashboard() {
+  const { user, capabilities } = useRequireAuth({ redirectIfNoBrand: false });
+  const canManageData = canManageDunnHotColdData(user?.role, capabilities);
   const [measure, setMeasure] = useState<HotColdMeasure>("quantity");
   const [timeView, setTimeView] = useState<TimeView>("week");
   const [requestedWeek, setRequestedWeek] = useState<string | null>(null);
@@ -680,14 +684,16 @@ export function DunnHotColdDashboard() {
                 ))}
               </select>
             </label>
-            <button
-              className={styles.dataStatusButton}
-              type="button"
-              onClick={() => setStatusOpen(true)}
-            >
-              <i className="ri-database-2-line" aria-hidden="true" />
-              Data status
-            </button>
+            {canManageData ? (
+              <button
+                className={styles.dataStatusButton}
+                type="button"
+                onClick={() => setStatusOpen(true)}
+              >
+                <i className="ri-database-2-line" aria-hidden="true" />
+                Data status
+              </button>
+            ) : null}
           </div>
         </header>
 
@@ -862,11 +868,13 @@ export function DunnHotColdDashboard() {
           </>
         ) : null}
 
-        <DataStatusModal
-          open={statusOpen}
-          onClose={() => setStatusOpen(false)}
-          onPublished={retry}
-        />
+        {canManageData ? (
+          <DataStatusModal
+            open={statusOpen}
+            onClose={() => setStatusOpen(false)}
+            onPublished={retry}
+          />
+        ) : null}
 
         {reviewOpen ? (
           <div

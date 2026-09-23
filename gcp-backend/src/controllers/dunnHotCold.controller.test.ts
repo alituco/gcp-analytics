@@ -48,13 +48,13 @@ installModuleStub("../services/auth/authorization.service", {
       ? { ...authContext, user: { id: 7, role: "viewer" } }
       : authContext;
   },
-  requireCapability: () =>
+  requireCapability: (_authz: unknown, capability: string) =>
     authMode === "missing_capability"
       ? {
           ok: false,
           status: 403,
           error: "forbidden",
-          detail: "missing capability: dunn.plum.admin",
+          detail: `missing capability: ${capability}`,
         }
       : { ok: true },
   resolveScopedStoreIdNums: (
@@ -134,11 +134,10 @@ test.beforeEach(() => {
   statusCalls = 0;
 });
 
-test("requires authentication, Dunn admin capability, and Dunn brand", async () => {
+test("requires authentication, analytics read capability, and Dunn brand", async () => {
   for (const [mode, expected] of [
     ["unauthenticated", 401],
     ["missing_capability", 403],
-    ["viewer", 403],
     ["wrong_brand", 403],
   ] as const) {
     authMode = mode;
@@ -150,6 +149,24 @@ test("requires authentication, Dunn admin capability, and Dunn brand", async () 
     assert.equal(recorded.status(), expected);
     assert.equal(analysisInputs.length, 0);
   }
+});
+
+test("allows a Dunn viewer to read analysis within their store scope", async () => {
+  authMode = "viewer";
+  const recorded = responseRecorder();
+  await controller.getDunnHotColdAnalysisController(
+    { query: { storeId: "120" } } as unknown as Request,
+    recorded.response,
+  );
+  assert.equal(recorded.status(), 200);
+  assert.deepEqual(analysisInputs, [
+    {
+      storeIds: [120],
+      availableStoreIds: [109, 120, 235],
+      weeks: 12,
+      weekStart: undefined,
+    },
+  ]);
 });
 
 test("passes only the authorized Dunn store scope to the service", async () => {
@@ -231,7 +248,7 @@ test("returns a safe validation error for malformed weekStart", async () => {
   });
 });
 
-test("status and manual refresh require the same admin authorization", async () => {
+test("status and manual refresh remain restricted to Dunn admins", async () => {
   const status = responseRecorder();
   await controller.getDunnHotColdStatusController(
     { query: {} } as Request,
@@ -262,4 +279,29 @@ test("status and manual refresh require the same admin authorization", async () 
   );
   assert.equal(forbidden.status(), 403);
   assert.equal(statusCalls, 1);
+
+  const forbiddenRefresh = responseRecorder();
+  await controller.refreshDunnHotColdAnalysisController(
+    { body: { weekStart: "2026-09-14" } } as Request,
+    forbiddenRefresh.response,
+  );
+  assert.equal(forbiddenRefresh.status(), 403);
+  assert.equal(refreshInputs.length, 1);
+
+  authMode = "missing_capability";
+  const missingCapabilityStatus = responseRecorder();
+  await controller.getDunnHotColdStatusController(
+    { query: {} } as Request,
+    missingCapabilityStatus.response,
+  );
+  assert.equal(missingCapabilityStatus.status(), 403);
+
+  const missingCapabilityRefresh = responseRecorder();
+  await controller.refreshDunnHotColdAnalysisController(
+    { body: { weekStart: "2026-09-14" } } as Request,
+    missingCapabilityRefresh.response,
+  );
+  assert.equal(missingCapabilityRefresh.status(), 403);
+  assert.equal(statusCalls, 1);
+  assert.equal(refreshInputs.length, 1);
 });
