@@ -1,0 +1,242 @@
+# Shopify raw orders — AWS setup handoff
+
+## Current status — September 23, 2026
+
+The Lambda **has been created**, but **ingestion is not implemented or enabled**.
+This is intentionally a bootstrap placeholder, not a working data pipeline.
+It raises `SHOPIFY_INGESTION_NOT_CONFIGURED` if invoked. No Shopify credentials
+were uploaded, no orders were fetched, and no schedule or API Gateway was created.
+
+| Setting | Value |
+| --- | --- |
+| Account | `377790490017` |
+| Region | `us-west-1` (same as the landing bucket) |
+| Function | `gcp-shopify-fetch-orders` |
+| Function ARN | `arn:aws:lambda:us-west-1:377790490017:function:gcp-shopify-fetch-orders` |
+| Runtime / handler | Python 3.12, arm64 / `handler.lambda_handler` |
+| Bootstrap memory / timeout | 128 MB / 30 seconds |
+| Initial brand | `dbac` — Dunn Brothers Alternative Channels |
+| Shop | `dunn-brothers-coffee.myshopify.com` |
+| Raw destination | `s3://gcp-lake-dev/raw/landing/shopify/dbac/` |
+| Planned checkpoint prefix | `s3://gcp-lake-dev/control/shopify/dbac/` |
+| API version configuration | `2026-07` |
+
+[Open the Lambda console](https://us-west-1.console.aws.amazon.com/lambda/home?region=us-west-1#/functions/gcp-shopify-fetch-orders)
+
+### Temporary role — replace before using the function
+
+The existing role below was passed to Lambda solely to allow creation:
+
+`arn:aws:iam::377790490017:role/service-role/anyconnector-webhook-role-w22jojve`
+
+Its policies were inspected before use: it has no inline policies and one
+attached logging-only policy. That policy is scoped to **us-east-1**, including
+the existing AnyConnector log group. It does **not** permit S3, Secrets Manager,
+or logging for the new function in us-west-1. Nothing on that shared role was
+changed. **Do not add Shopify permissions to it.** Replace it with the dedicated
+role below; do not delete or modify the old role, which may serve another function.
+
+Ali's current identity was denied `iam:CreateRole` and
+`secretsmanager:CreateSecret` (also `secretsmanager:DescribeSecret`). Creating
+Lambda with the existing limited role was permitted. Those denied operations
+did not create a role or a secret.
+
+## Administrator checklist
+
+Perform these steps in account **377790490017**. Regional resources belong in
+**us-west-1**. Commands below assume this package directory is the working directory
+and an administrator-authorized AWS CLI session. Check `aws sts get-caller-identity`
+first. IAM roles are account-global, not regional.
+
+### 1. Create the dedicated Lambda execution role
+
+Name: **`gcp-shopify-fetch-orders-role`**.
+
+Use [iam/trust-policy.json](iam/trust-policy.json); it allows only the Lambda
+service principal to assume the role.
+
+```bash
+aws iam create-role \
+  --role-name gcp-shopify-fetch-orders-role \
+  --assume-role-policy-document file://iam/trust-policy.json \
+  --query 'Role.Arn' --output text
+```
+
+Expected ARN: `arn:aws:iam::377790490017:role/gcp-shopify-fetch-orders-role`.
+
+### 2. Create the secret and return its ARN
+
+In **Secrets Manager → us-west-1 → Store a new secret → Other type of secret**:
+
+- Name: **`gcp/shopify/dbac`**.
+- Use the default Secrets Manager encryption key unless organizational policy
+  requires a customer-managed key.
+- Enter the existing app credentials securely as JSON key/value pairs:
+
+```json
+{
+  "SHOPIFY_CLIENT_ID": "<existing app client ID>",
+  "SHOPIFY_CLIENT_SECRET": "<existing app client secret>"
+}
+```
+
+Ali has the values locally in `scratch/shopify/.env`. That local file currently
+spells the secret key `SHOPIDY_SECRET`; copy its **value** into the correctly named
+`SHOPIFY_CLIENT_SECRET` key above. Do not commit credentials, include them in
+this document, paste them into CLI arguments, or email them back.
+
+**Return the complete secret ARN**, including its generated suffix. Its form is:
+`arn:aws:secretsmanager:us-west-1:377790490017:secret:gcp/shopify/dbac-<suffix>`.
+We do not need the secret value returned in chat/email.
+
+### 3. Create the function's log group
+
+```bash
+aws logs create-log-group --region us-west-1 \
+  --log-group-name /aws/lambda/gcp-shopify-fetch-orders
+aws logs put-retention-policy --region us-west-1 \
+  --log-group-name /aws/lambda/gcp-shopify-fetch-orders \
+  --retention-in-days 30
+```
+
+If the group already exists, skip creation and set retention. The runtime policy
+does not grant log-group creation; this is deliberately an administrator step.
+
+### 4. Attach the scoped runtime policy
+
+Copy [iam/runtime-policy.template.json](iam/runtime-policy.template.json) to
+`iam/runtime-policy.json`. Replace `REPLACE_WITH_DBAC_SECRET_ARN` with the **actual
+ARN from step 2**, then apply:
+
+```bash
+aws iam put-role-policy \
+  --role-name gcp-shopify-fetch-orders-role \
+  --policy-name ShopifyDBACRawIngestion \
+  --policy-document file://iam/runtime-policy.json
+```
+
+The policy grants only:
+
+- Write logs to this function's log group.
+- Read this one secret; no ability to create or modify secrets.
+- Write raw objects under `raw/landing/shopify/dbac/`; no delete permission.
+- Read/write checkpoints under `control/shopify/dbac/` and restricted listing
+  there to distinguish a missing checkpoint from an access error.
+
+No Athena, Bronze, other-brand data, or general S3 access is included.
+If the bucket or secret uses a customer-managed KMS key, have the key owner add
+the necessary key-specific permissions and key-policy authorization (secret
+decryption; S3 data-key generation and decryption as applicable). Do not add
+wildcard KMS access. Check bucket policies for any additional encryption requirements.
+
+### 5. Replace the temporary execution role
+
+```bash
+aws lambda update-function-configuration --region us-west-1 \
+  --function-name gcp-shopify-fetch-orders \
+  --role arn:aws:iam::377790490017:role/gcp-shopify-fetch-orders-role
+aws lambda wait function-updated-v2 --region us-west-1 \
+  --function-name gcp-shopify-fetch-orders
+```
+
+This requires `lambda:UpdateFunctionConfiguration` on this function and
+`iam:PassRole` on the dedicated role. The latter can be limited with
+`iam:PassedToService = lambda.amazonaws.com`. Do not grant Ali general IAM
+administration just for this setup; the administrator can perform these steps.
+
+In Lambda configuration, **add** `SHOPIFY_SECRET_ARN` with the ARN from step 2,
+preserving all existing non-secret environment settings. Do not store the actual
+client secret or access token in Lambda environment variables.
+
+### 6. Send this completion note to Ali
+
+```text
+Account: 377790490017
+Region: us-west-1
+Role ARN: arn:aws:iam::377790490017:role/gcp-shopify-fetch-orders-role
+Secret ARN: <actual full ARN>
+Runtime policy attached: yes/no
+Dedicated role attached to Lambda: yes/no
+Log group created and retention set: yes/no
+SHOPIFY_SECRET_ARN added, other environment settings preserved: yes/no
+Any customer-managed KMS key requirements: <none, or key ARN/details>
+```
+
+## Remaining engineering work — after administrator setup
+
+IAM and the secret alone will **not** activate ingestion. The deployed handler
+is still a placeholder. Next steps:
+
+1. Implement/deploy the actual GraphQL fetcher. Read the secret at runtime;
+   obtain store-specific access tokens without logging them. Define and validate
+   the order-field contract (GraphQL returns selected fields, not every field).
+2. Fetch orders by `updated_at`, initially covering the previous 24 hours with
+   a fixed upper bound. Paginate all orders and selected nested connections
+   such as line items. Handle API throttling and GraphQL errors, including errors
+   returned with HTTP 200. Do not treat partial responses as successful batches.
+3. Preserve raw response pages under the DBAC landing prefix with unique run/page
+   keys. Record batch completion outside the raw payloads. Advance the checkpoint
+   only after the full batch is durable; overlap windows and catch up from the
+   last successful checkpoint after outages. Bronze must later deduplicate snapshots.
+4. Test pagination, time windows, retries, incomplete runs, checkpoint safety,
+   and replay. Increase timeout/memory for the real fetcher as needed; configure
+   concurrency control before overlapping executions can update one checkpoint.
+5. Run one limited manual ingestion, verify S3 output and checkpoint, and check
+   logs contain no tokens or customer payloads. No historical backfill is included
+   in this bootstrap. Any backfill needs a separately approved window and runbook.
+6. Only after validation, create an EventBridge Scheduler schedule for every six
+   hours (proposed UTC 00:00, 06:00, 12:00, 18:00). Give its **separate** execution
+   role only `lambda:InvokeFunction` on this function. Agree retry/event-age limits,
+   failed-invocation handling, and alerts before enabling. API Gateway is not needed.
+
+No Scheduler retry policy, Lambda async failure destination, or alarms have been
+configured at bootstrap. The placeholder deliberately fails if invoked; do not
+attach automatic invokers yet. A later Bronze transformer is outside this setup
+and has not been created. New brands can reuse the implementation later but need
+explicit shop/secret/prefix configuration and appropriately extended IAM scopes;
+tokens must not be reused across shops.
+
+## Source, validation, recreation, and rollback
+
+Source is isolated on branch `ali/shopify-fetch-orders-bootstrap`. No existing
+application or ingestion function was modified. No PR or merge is part of this task.
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 -m py_compile src/handler.py create_bootstrap.py
+```
+
+The bootstrap test verifies that every invocation fails closed and does not echo
+its input. It does **not** test Shopify ingestion because none is implemented yet.
+
+`create_bootstrap.py` requires the AWS CLI and standard-library Python only. It
+checks the account and bucket region, packages the handler in a temporary directory,
+creates the function and waits for Active. It never changes existing functions,
+IAM policies, secrets, or schedules. If the function already exists, creation fails
+rather than overwriting it. Only use it if recreating a missing bootstrap:
+
+```bash
+python3 create_bootstrap.py \
+  --role-arn arn:aws:iam::377790490017:role/gcp-shopify-fetch-orders-role
+```
+
+Verify AWS status without invoking the placeholder:
+
+```bash
+aws lambda get-function-configuration --region us-west-1 \
+  --function-name gcp-shopify-fetch-orders \
+  --query '{Name:FunctionName,State:State,Role:Role,LastUpdateStatus:LastUpdateStatus}'
+```
+
+For rollback, leave the bootstrap unscheduled. If removal is requested, remove only
+this new Lambda after confirming no invokers were added; never delete the temporary
+shared role or existing landing data. After actual ingestion is enabled, disable
+its schedule first and retain raw data/checkpoints for investigation before rolling
+back code. Deployment archives and credentials must not be committed.
+
+Without invocations, this bootstrap creates no ingestion/storage workload.
+Later costs include Secrets Manager storage/API use, Lambda execution, S3
+requests/storage, logs, and Scheduler. Monitor page counts/runtime and storage
+growth before expanding to more shops or historical data.
+
+AWS reference: [Lambda execution roles](https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html).
