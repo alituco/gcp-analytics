@@ -6,6 +6,128 @@ permissions policies, the existing secret ARN, and the requested confirmation ch
 
 ## Current status — September 23, 2026
 
+### Manual S3 ingestion
+
+The fetcher now supports `{"mode":"ingest_orders"}` when
+`DEPLOYMENT_STAGE=manual_ingestion`. Automatic scheduling is not configured or
+enabled. A plain scheduled event is rejected. This section supersedes the
+earlier bootstrap and API-only test descriptions below.
+
+Live validation succeeded on September 23, 2026:
+
+| Check | Result |
+| --- | --- |
+| Initial window (UTC) | Sep 22 23:33:37 through Sep 23 23:31:45, upper bound excluded |
+| Initial batch | `76a4f265937541509460772ff8ccc6d7` |
+| Initial data | 77 updated orders, 109 line items, 8 gzip JSON files, 24,171 compressed bytes |
+| Initial execution | 7.56 seconds, 106 MB used, 8 GraphQL requests, 172 query-cost points |
+| S3 verification | Every object hash/size/encoding/encryption checked; counts and checkpoint matched |
+| Resume batch | `31837036fa524fdb920a38e292b4a704` |
+| Resume behavior | Started at previous checkpoint minus 10 minutes; 2 order snapshots / 2 line items / 1 raw file; conditional checkpoint update succeeded |
+
+The resume batch overlaps the initial capture intentionally; its two orders must
+not be added to the initial count as new sales. Counts refer to updated orders,
+not orders placed within those dates. Local tests exercise nested line-item
+pagination; no live order in these two batches needed an extra line-item page.
+The source/durability tests total 26 passing checks. The scheduler remains off.
+
+Source responsibilities:
+
+- `src/handler.py`: explicit invocation modes and sanitized diagnostics.
+- `src/shopify_api.py`: existing Secrets Manager credentials and HTTP transport.
+- `src/ingestion.py`: GraphQL pagination, raw uploads, completion, checkpoint.
+- `deploy_ingestion.py`: account/region/revision-checked deployment and optional
+  single synchronous ingestion.
+- `verify_ingestion.py`: read-only verification of the actual S3 files.
+
+The first deployment anchors `SHOPIFY_INITIAL_START_UTC` to the previous 24
+hours. This timestamp is retained across retries and deployments. Subsequent
+runs start at the last completed checkpoint minus ten minutes, never before
+the initial anchor, and stop two minutes behind the current time. Each run
+advances at most 24 hours; a backlog needs successive invocations. This is
+incremental capture from the configured start, not a historical backfill.
+
+Orders are selected by `updated_at` with a fixed inclusive lower/exclusive upper
+bound and sorted by `UPDATED_AT`. Every order page and remaining line-item page
+is fetched. Each original GraphQL response, query, variables, shop, API version,
+run ID, capture time, and window is stored in a gzip JSON envelope under:
+
+```text
+raw/landing/shopify/dbac/received_date=YYYY-MM-DD/<run-id>-page-NNNN.json.gz
+raw/landing/shopify/dbac/_control/completed/<run-id>.json
+raw/landing/shopify/dbac/_control/fetch-state.json
+```
+
+Contract v1 selects order identifiers, creation/update/processing/cancellation
+timestamps, test/status fields, currencies, original/current totals, subtotal,
+discount/tax/shipping/refunded totals, and line identifiers, SKU/title, quantities,
+prices, and product/variant references. It excludes customer contact/address
+fields. These are raw responses for the selected fields, not every possible
+Shopify field. Individual refund transactions and payouts are not ingested.
+GraphQL `totalRefundedSet` is an aggregate on the order only. The stored contract
+version must change if downstream meaning or selected coverage changes.
+
+The completion record lists each raw object's key, compressed size, SHA-256,
+and type, plus order/line/page counts. It is written only after all pages succeed;
+only then is the checkpoint advanced. A failed run's files remain for diagnosis
+and are ignored by consumers unless a completion record exists. Unique keys and
+`If-None-Match` prevent overwriting raw/completion files. Checkpoint updates use
+the previously read ETag (`If-Match`), or `If-None-Match` for the first run.
+Competing runs can produce duplicate valid batches, but cannot blindly overwrite
+progress. Downstream processing must deduplicate by shop, order ID and update
+timestamp, attaching extra line pages from the same batch. A checkpoint conflict
+fails the invocation; it does not invalidate an already complete manifest.
+
+Missing checkpoints are checked using a permitted control-prefix listing.
+AccessDenied is never treated as missing state. A corrupt or mismatched
+checkpoint fails closed. An order changing during nested pagination fails the
+batch for retry. Shopify is a live API, not a transactionally frozen snapshot;
+the overlap captures late updates, but unusually late indexing or permissions
+that hide old orders require operational review/replay. Order history visibility
+remains subject to the installed app's Shopify scopes.
+
+HTTP throttling/server/network errors and retryable GraphQL errors get up to
+three bounded retries. Access failures, other GraphQL errors, partial data,
+invalid cursors, search warnings, API-version drift, and duplicate nodes fail.
+The job stops before the Lambda deadline or after 300 GraphQL attempts, leaving
+progress unchanged. Exhausting those limits repeatedly means the window/page
+strategy needs adjustment; it must not skip forward.
+
+Deployment increases this function to 256 MB and a 300-second timeout, sets
+only ingestion-related environment values while preserving others, and keeps
+the dedicated execution role. No IAM, secret, schedule, bucket policy, Athena,
+or database change is needed. Cost is bounded Lambda runtime, Secrets Manager,
+S3 requests/storage, and CloudWatch logs. The log group has 30-day retention;
+raw data has no new lifecycle/deletion policy.
+
+Validate and deploy only with authorization:
+
+```bash
+python3 -m unittest discover -s infra/shopify-fetch-orders/tests -v
+python3 -m py_compile infra/shopify-fetch-orders/src/*.py infra/shopify-fetch-orders/deploy_ingestion.py infra/shopify-fetch-orders/verify_ingestion.py
+python3 infra/shopify-fetch-orders/deploy_ingestion.py \
+  --expected-code-sha256 '<inspected current hash>' --invoke
+python3 infra/shopify-fetch-orders/verify_ingestion.py \
+  --completion-key 'raw/landing/shopify/dbac/_control/completed/<run-id>.json'
+```
+
+The verifier downloads only that manifest, its raw objects, and the checkpoint;
+it verifies hashes, compression/encryption metadata, parent references, counts,
+and the checkpoint link without printing raw payloads. Verification uses the
+operator's authorized read access; the Lambda's role still only needs raw writes
+and control-prefix reads/writes. The temporary local downloads are removed when
+verification exits.
+
+For rollback, first stop manual invocations and set `DEPLOYMENT_STAGE=bootstrap`
+while preserving other environment values. Redeploy the prior source if needed.
+Retain raw files, manifests, and checkpoint. Do not remove or move a checkpoint
+to force a retry; successful batches may already be consumed. Scheduler retries,
+monitoring, failure destinations, and activation are a separate next step.
+
+References: [Shopify orders](https://shopify.dev/docs/api/admin-graphql/latest/queries/orders),
+[line items](https://shopify.dev/docs/api/admin-graphql/latest/objects/LineItem),
+[S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html).
+
 ### Manual API test follow-up
 
 The dedicated runtime role now exists and has been attached to the Lambda. Its

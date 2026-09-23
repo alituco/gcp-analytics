@@ -1,11 +1,10 @@
-"""Explicit manual Shopify API test. Scheduled ingestion is not implemented."""
+"""Explicit manual Shopify API test or orders ingestion; scheduling stays gated."""
 
 import json
 import os
 import re
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from shopify_api import SafeTestError, parse_credentials, post_json, read_credentials
 
 
 QUERY = """
@@ -22,81 +21,6 @@ query ManualOrderSample {
   }
 }
 """
-
-
-class SafeTestError(Exception):
-    def __init__(self, stage, code):
-        self.stage = stage
-        self.code = code
-        super().__init__(f"{stage}: {code}")
-
-
-class NoRedirects(HTTPRedirectHandler):
-    # Never forward a credential-bearing request to another host.
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def post_json(url, data, headers, stage):
-    request = Request(url, data=data, headers=headers, method="POST")
-    try:
-        with build_opener(NoRedirects()).open(request, timeout=7) as response:
-            payload = json.loads(response.read(1_000_000))
-            if not isinstance(payload, dict):
-                raise SafeTestError(stage, "INVALID_RESPONSE")
-            return payload, response.headers.get("X-Shopify-API-Version")
-    except HTTPError as error:
-        raise SafeTestError(stage, f"HTTP_{error.code}") from None
-    except (URLError, TimeoutError):
-        raise SafeTestError(stage, "NETWORK_ERROR") from None
-    except (ValueError, UnicodeError):
-        raise SafeTestError(stage, "INVALID_JSON") from None
-
-
-def read_credentials(secret_arn, region):
-    import boto3
-    from botocore.config import Config
-    from botocore.exceptions import BotoCoreError, ClientError
-
-    try:
-        client = boto3.client(
-            "secretsmanager", region_name=region,
-            config=Config(connect_timeout=3, read_timeout=3,
-                          retries={"total_max_attempts": 1}),
-        )
-        response = client.get_secret_value(SecretId=secret_arn)
-    except ClientError as error:
-        code = error.response.get("Error", {}).get("Code", "AWS_ERROR")
-        # Only a service error code, never the secret or full AWS message.
-        raise SafeTestError("secret", re.sub(r"[^A-Za-z0-9_]", "", code)[:80]) from None
-    except BotoCoreError:
-        raise SafeTestError("secret", "AWS_CONNECTION_ERROR") from None
-    return parse_credentials(response.get("SecretString"))
-
-
-def parse_credentials(raw):
-    try:
-        secret = json.loads(raw)
-    except (KeyError, ValueError, TypeError):
-        raise SafeTestError("secret", "EXPECTED_JSON_SECRET_STRING") from None
-    if not isinstance(secret, dict):
-        raise SafeTestError("secret", "EXPECTED_JSON_OBJECT")
-    # Existing administrator-created secret uses {"<client ID>": "<secret>"}.
-    # Support that exact shape without exposing either keys or values.
-    if len(secret) == 1:
-        client_id, client_secret = next(iter(secret.items()))
-        if (re.fullmatch(r"[0-9a-fA-F]{32}", client_id)
-                and isinstance(client_secret, str) and client_secret.strip()):
-            return client_id, client_secret
-    try:
-        client_id = secret["SHOPIFY_CLIENT_ID"]
-        client_secret = secret["SHOPIFY_CLIENT_SECRET"]
-        if not all(isinstance(value, str) and value.strip()
-                   for value in (client_id, client_secret)):
-            raise ValueError()
-        return client_id, client_secret
-    except (KeyError, ValueError, TypeError):
-        raise SafeTestError("secret", "UNSUPPORTED_CREDENTIAL_FORMAT") from None
 
 
 def manual_test():
@@ -157,8 +81,21 @@ def manual_test():
 
 
 def lambda_handler(event, context):
+    if (isinstance(event, dict) and event.get("mode") == "ingest_orders"
+            and os.environ.get("DEPLOYMENT_STAGE") == "manual_ingestion"):
+        from ingestion import run_ingestion
+        try:
+            result = run_ingestion(context)
+            print(json.dumps(result))
+            return result
+        except SafeTestError as error:
+            print(json.dumps({"ok": False, "stage": error.stage, "code": error.code}))
+            raise RuntimeError(f"SHOPIFY_INGESTION_FAILED: {error.stage}: {error.code}") from None
+        except Exception:
+            # Never allow SDK/HTTP exception bodies into Lambda error output.
+            raise RuntimeError("SHOPIFY_INGESTION_FAILED: UNEXPECTED_ERROR") from None
     if (not isinstance(event, dict) or event.get("mode") != "manual_api_test"
-            or os.environ.get("DEPLOYMENT_STAGE") != "manual_test"):
+            or os.environ.get("DEPLOYMENT_STAGE") not in {"manual_test", "manual_ingestion"}):
         raise RuntimeError("SHOPIFY_INGESTION_NOT_CONFIGURED: explicit manual API test only")
     try:
         result = manual_test()

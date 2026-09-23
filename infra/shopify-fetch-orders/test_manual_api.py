@@ -64,7 +64,8 @@ def main():
             raise SystemExit("Refusing deployment: Lambda code changed during configuration")
         archive = directory / "manual-test.zip"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
-            package.write(ROOT / "src" / "handler.py", "handler.py")
+            for source in sorted((ROOT / "src").glob("*.py")):
+                package.write(source, source.name)
         deployed = call("lambda", "update-function-code", "--function-name", FUNCTION,
                         "--revision-id", config["RevisionId"],
                         "--zip-file", f"fileb://{archive}")
