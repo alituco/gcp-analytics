@@ -29,12 +29,7 @@ export default function EzcaterOperationsDashboard() {
       <Link href="/app/analytics" className="text-sm text-gray-400">
         ← Analytics
       </Link>
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">ezCater connection</h1>
-        <span className="rounded-full border border-amber-500 px-3 py-1 text-xs text-amber-300">
-          Staging only
-        </span>
-      </div>
+      <h1 className="mt-6 text-2xl font-semibold">ezCater connection</h1>
       <AccountOperations />
     </main>
   );
