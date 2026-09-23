@@ -11,6 +11,18 @@ spec.loader.exec_module(bootstrap)
 
 
 class LayoutTests(unittest.TestCase):
+    def test_secret_policy_and_region_match_configured_arn(self):
+        settings = bootstrap.ENVIRONMENT
+        arn = settings["SHOPIFY_SECRET_ARN"]
+        self.assertEqual(arn.split(":")[3], settings["SHOPIFY_SECRET_REGION"])
+        self.assertEqual(settings["SHOPIFY_SECRET_REGION"], "us-east-1")
+        self.assertEqual(bootstrap.REGION, "us-west-1")
+        policy = json.loads((ROOT / "iam/runtime-policy.template.json").read_text())
+        secrets = [s for s in policy["Statement"] if s["Action"] == "secretsmanager:GetSecretValue"]
+        self.assertEqual(len(secrets), 1)
+        self.assertEqual(secrets[0]["Resource"], arn)
+        self.assertNotIn("*", arn)
+
     def test_progress_stays_under_brand_landing_root(self):
         settings = bootstrap.ENVIRONMENT
         root = "raw/landing/shopify/dbac/"

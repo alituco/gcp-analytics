@@ -17,6 +17,8 @@ ENVIRONMENT = {
     "BRAND": "dbac",
     "SHOPIFY_SHOP_DOMAIN": "dunn-brothers-coffee.myshopify.com",
     "SHOPIFY_API_VERSION": "2026-07",
+    "SHOPIFY_SECRET_ARN": "arn:aws:secretsmanager:us-east-1:377790490017:secret:shopify/dunn-brothers/client-credentials-bYCsQ7",
+    "SHOPIFY_SECRET_REGION": "us-east-1",
     "LANDING_BUCKET": "gcp-lake-dev",
     "LANDING_PREFIX": "raw/landing/shopify/dbac/",
     "CHECKPOINT_KEY": "raw/landing/shopify/dbac/_control/fetch-state.json",

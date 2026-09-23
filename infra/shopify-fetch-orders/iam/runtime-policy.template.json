@@ -11,7 +11,7 @@
       "Sid": "ReadShopifyAppSecret",
       "Effect": "Allow",
       "Action": "secretsmanager:GetSecretValue",
-      "Resource": "REPLACE_WITH_DBAC_SECRET_ARN"
+      "Resource": "arn:aws:secretsmanager:us-east-1:377790490017:secret:shopify/dunn-brothers/client-credentials-bYCsQ7"
     },
     {
       "Sid": "WriteDBACRawOrders",

@@ -4,8 +4,9 @@
 
 The Lambda **has been created**, but **ingestion is not implemented or enabled**.
 This is intentionally a bootstrap placeholder, not a working data pipeline.
-It raises `SHOPIFY_INGESTION_NOT_CONFIGURED` if invoked. No Shopify credentials
-were uploaded to AWS, no orders were fetched by Lambda, and no schedule or API
+It raises `SHOPIFY_INGESTION_NOT_CONFIGURED` if invoked. The user has now supplied
+an existing secret ARN in us-east-1; its contents and runtime access have not been
+verified. No orders were fetched by Lambda, and no schedule or API
 Gateway was created. A separate local read-only Shopify sample fetch succeeded;
 that did not write to S3 or activate ingestion.
 
@@ -67,7 +68,7 @@ s3://gcp-lake-dev/raw/landing/shopify/
 | Fetch Lambda | `gcp-shopify-fetch-orders`, `us-west-1` | Created; placeholder only |
 | Dedicated runtime role | `gcp-shopify-fetch-orders-role` | Not created; IAM permission blocked |
 | Runtime inline policy | `ShopifyDBACRawIngestion` | Local template; not attached |
-| App secret | `gcp/shopify/dbac`, `us-west-1` | Administrator setup pending; current user cannot inspect it |
+| App secret | `shopify/dunn-brothers/client-credentials`, `us-east-1` | ARN supplied by user; values and runtime access not verified |
 | Log group | `/aws/lambda/gcp-shopify-fetch-orders`, `us-west-1` | Dedicated log setup pending |
 | Landing data and progress | Tree above | No ingestion or checkpoint writes yet |
 | Fetch schedule | Every six hours, UTC | Not created; enable only after implementation/testing |
@@ -97,8 +98,8 @@ did not create a role or a secret.
 
 ## Administrator checklist
 
-Perform these steps in account **377790490017**. Regional resources belong in
-**us-west-1**. Commands below assume this package directory is the working directory
+Perform these steps in account **377790490017**. Lambda, logs, and the landing bucket
+are in **us-west-1**; the supplied secret is in **us-east-1**. Commands below assume this package directory is the working directory
 and an administrator-authorized AWS CLI session. Check `aws sts get-caller-identity`
 first. IAM roles are account-global, not regional.
 
@@ -118,14 +119,17 @@ aws iam create-role \
 
 Expected ARN: `arn:aws:iam::377790490017:role/gcp-shopify-fetch-orders-role`.
 
-### 2. Create the secret and return its ARN
+### 2. Use the supplied secret — do not create a duplicate
 
-In **Secrets Manager → us-west-1 → Store a new secret → Other type of secret**:
+The user supplied this secret ARN:
 
-- Name: **`gcp/shopify/dbac`**.
-- Use the default Secrets Manager encryption key unless organizational policy
-  requires a customer-managed key.
-- Enter the existing app credentials securely as JSON key/value pairs:
+```text
+arn:aws:secretsmanager:us-east-1:377790490017:secret:shopify/dunn-brothers/client-credentials-bYCsQ7
+```
+
+Use this secret in **us-east-1**. Do not create the previously proposed
+`gcp/shopify/dbac` secret. Its values have not been read or validated. The expected
+JSON keys for the future fetcher remain:
 
 ```json
 {
@@ -139,9 +143,11 @@ spells the secret key `SHOPIDY_SECRET`; copy its **value** into the correctly na
 `SHOPIFY_CLIENT_SECRET` key above. Do not commit credentials, include them in
 this document, paste them into CLI arguments, or email them back.
 
-**Return the complete secret ARN**, including its generated suffix. Its form is:
-`arn:aws:secretsmanager:us-west-1:377790490017:secret:gcp/shopify/dbac-<suffix>`.
-We do not need the secret value returned in chat/email.
+The future fetcher must explicitly configure its Secrets Manager client for
+`SHOPIFY_SECRET_REGION=us-east-1`, using `SHOPIFY_SECRET_ARN` as the secret ID.
+It must not inherit the Lambda's us-west-1 region for this client. S3 and logs
+remain in us-west-1. Do not return secret values in chat/email. If a customer-managed
+KMS key encrypts this secret, review decrypt access to that key in us-east-1.
 
 ### 3. Create the function's log group
 
@@ -158,15 +164,14 @@ does not grant log-group creation; this is deliberately an administrator step.
 
 ### 4. Attach the scoped runtime policy
 
-Copy [iam/runtime-policy.template.json](iam/runtime-policy.template.json) to
-`iam/runtime-policy.json`. Replace `REPLACE_WITH_DBAC_SECRET_ARN` with the **actual
-ARN from step 2**, then apply:
+The [runtime policy](iam/runtime-policy.template.json) now contains the exact
+supplied secret ARN (no secret-ARN substitution is needed). Apply:
 
 ```bash
 aws iam put-role-policy \
   --role-name gcp-shopify-fetch-orders-role \
   --policy-name ShopifyDBACRawIngestion \
-  --policy-document file://iam/runtime-policy.json
+  --policy-document file://iam/runtime-policy.template.json
 ```
 
 The policy grants only:
@@ -200,7 +205,8 @@ This requires `lambda:UpdateFunctionConfiguration` on this function and
 `iam:PassedToService = lambda.amazonaws.com`. Do not grant Ali general IAM
 administration just for this setup; the administrator can perform these steps.
 
-In Lambda configuration, **add** `SHOPIFY_SECRET_ARN` with the ARN from step 2,
+In Lambda configuration, **add** `SHOPIFY_SECRET_ARN` with the ARN from step 2
+and `SHOPIFY_SECRET_REGION=us-east-1`,
 preserving all existing non-secret environment settings. Do not store the actual
 client secret or access token in Lambda environment variables.
 
@@ -222,11 +228,12 @@ their behavior before invocation or scheduling.
 Account: 377790490017
 Region: us-west-1
 Role ARN: arn:aws:iam::377790490017:role/gcp-shopify-fetch-orders-role
-Secret ARN: <actual full ARN>
+Secret ARN: arn:aws:secretsmanager:us-east-1:377790490017:secret:shopify/dunn-brothers/client-credentials-bYCsQ7
+Secret region: us-east-1
 Runtime policy attached: yes/no
 Dedicated role attached to Lambda: yes/no
 Log group created and retention set: yes/no
-SHOPIFY_SECRET_ARN added, other environment settings preserved: yes/no
+SHOPIFY_SECRET_ARN and SHOPIFY_SECRET_REGION added, other environment settings preserved: yes/no
 Any customer-managed KMS key requirements: <none, or key ARN/details>
 ```
 
@@ -235,7 +242,8 @@ Any customer-managed KMS key requirements: <none, or key ARN/details>
 IAM and the secret alone will **not** activate ingestion. The deployed handler
 is still a placeholder. Next steps:
 
-1. Implement/deploy the actual GraphQL fetcher. Read the secret at runtime;
+1. Implement/deploy the actual GraphQL fetcher. Read the secret at runtime using
+   an explicitly us-east-1 Secrets Manager client;
    obtain store-specific access tokens without logging them. Define and validate
    the order-field contract (GraphQL returns selected fields, not every field).
 2. Fetch orders by `updated_at`, initially covering the previous 24 hours with
