@@ -1,5 +1,9 @@
 # Shopify raw orders — AWS setup handoff
 
+For a standalone document to send to an administrator, use
+[ADMIN_SETUP.md](ADMIN_SETUP.md). It includes both roles' complete trust and
+permissions policies, the existing secret ARN, and the requested confirmation checklist.
+
 ## Current status — September 23, 2026
 
 The Lambda **has been created**, but **ingestion is not implemented or enabled**.
@@ -68,6 +72,7 @@ s3://gcp-lake-dev/raw/landing/shopify/
 | Fetch Lambda | `gcp-shopify-fetch-orders`, `us-west-1` | Created; placeholder only |
 | Dedicated runtime role | `gcp-shopify-fetch-orders-role` | Not created; IAM permission blocked |
 | Runtime inline policy | `ShopifyDBACRawIngestion` | Local template; not attached |
+| Scheduler execution role | `gcp-shopify-fetch-orders-scheduler-role` | Trust/invoke policy files prepared; not deployed |
 | App secret | `shopify/dunn-brothers/client-credentials`, `us-east-1` | ARN supplied by user; values and runtime access not verified |
 | Log group | `/aws/lambda/gcp-shopify-fetch-orders`, `us-west-1` | Dedicated log setup pending |
 | Landing data and progress | Tree above | No ingestion or checkpoint writes yet |
@@ -263,7 +268,11 @@ is still a placeholder. Next steps:
    in this bootstrap. Any backfill needs a separately approved window and runbook.
 6. Only after validation, create an EventBridge Scheduler schedule for every six
    hours (proposed UTC 00:00, 06:00, 12:00, 18:00). Give its **separate** execution
-   role only `lambda:InvokeFunction` on this function. Agree retry/event-age limits,
+   role only `lambda:InvokeFunction` on this function. Use the `default` schedule
+   group in us-west-1, matching [the scheduler trust policy](iam/scheduler-trust-policy.json).
+   Its [invocation policy](iam/scheduler-invoke-policy.json) grants no data access.
+   These files are prepared only; no scheduler role or schedule was deployed.
+   Agree retry/event-age limits,
    failed-invocation handling, and alerts before enabling. API Gateway is not needed.
 
 No Scheduler retry policy, Lambda async failure destination, or alarms have been
