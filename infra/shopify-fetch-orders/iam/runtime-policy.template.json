@@ -23,14 +23,14 @@
       "Sid": "ReadWriteDBACCheckpoint",
       "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject"],
-      "Resource": "arn:aws:s3:::gcp-lake-dev/control/shopify/dbac/*"
+      "Resource": "arn:aws:s3:::gcp-lake-dev/raw/landing/shopify/dbac/_control/*"
     },
     {
-      "Sid": "DetectMissingCheckpoint",
+      "Sid": "ListCheckpointPrefix",
       "Effect": "Allow",
       "Action": "s3:ListBucket",
       "Resource": "arn:aws:s3:::gcp-lake-dev",
-      "Condition": {"StringLike": {"s3:prefix": "control/shopify/dbac/*"}}
+      "Condition": {"StringLike": {"s3:prefix": "raw/landing/shopify/dbac/_control/*"}}
     }
   ]
 }

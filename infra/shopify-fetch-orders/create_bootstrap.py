@@ -12,6 +12,16 @@ ACCOUNT = "377790490017"
 REGION = "us-west-1"
 FUNCTION = "gcp-shopify-fetch-orders"
 ROOT = Path(__file__).resolve().parent
+ENVIRONMENT = {
+    "DEPLOYMENT_STAGE": "bootstrap",
+    "BRAND": "dbac",
+    "SHOPIFY_SHOP_DOMAIN": "dunn-brothers-coffee.myshopify.com",
+    "SHOPIFY_API_VERSION": "2026-07",
+    "LANDING_BUCKET": "gcp-lake-dev",
+    "LANDING_PREFIX": "raw/landing/shopify/dbac/",
+    "CHECKPOINT_KEY": "raw/landing/shopify/dbac/_control/fetch-state.json",
+    "COMPLETION_PREFIX": "raw/landing/shopify/dbac/_control/completed/",
+}
 
 
 def main():
@@ -45,14 +55,7 @@ def main():
             "--handler", "handler.lambda_handler", "--role", args.role_arn,
             "--memory-size", "128", "--timeout", "30",
             "--zip-file", f"fileb://{archive}",
-            "--environment", json.dumps({"Variables": {
-                "DEPLOYMENT_STAGE": "bootstrap",
-                "BRAND": "dbac",
-                "SHOPIFY_SHOP_DOMAIN": "dunn-brothers-coffee.myshopify.com",
-                "SHOPIFY_API_VERSION": "2026-07",
-                "LANDING_BUCKET": "gcp-lake-dev",
-                "LANDING_PREFIX": "raw/landing/shopify/dbac/"
-            }}),
+            "--environment", json.dumps({"Variables": ENVIRONMENT}),
             "--query", "{Name:FunctionName,ARN:FunctionArn,State:State,Role:Role}",
             "--output", "json"
         ], check=True)

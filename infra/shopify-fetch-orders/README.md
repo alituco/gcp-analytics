@@ -5,7 +5,9 @@
 The Lambda **has been created**, but **ingestion is not implemented or enabled**.
 This is intentionally a bootstrap placeholder, not a working data pipeline.
 It raises `SHOPIFY_INGESTION_NOT_CONFIGURED` if invoked. No Shopify credentials
-were uploaded, no orders were fetched, and no schedule or API Gateway was created.
+were uploaded to AWS, no orders were fetched by Lambda, and no schedule or API
+Gateway was created. A separate local read-only Shopify sample fetch succeeded;
+that did not write to S3 or activate ingestion.
 
 | Setting | Value |
 | --- | --- |
@@ -18,10 +20,62 @@ were uploaded, no orders were fetched, and no schedule or API Gateway was create
 | Initial brand | `dbac` — Dunn Brothers Alternative Channels |
 | Shop | `dunn-brothers-coffee.myshopify.com` |
 | Raw destination | `s3://gcp-lake-dev/raw/landing/shopify/dbac/` |
-| Planned checkpoint prefix | `s3://gcp-lake-dev/control/shopify/dbac/` |
+| Planned checkpoint | `s3://gcp-lake-dev/raw/landing/shopify/dbac/_control/fetch-state.json` |
 | API version configuration | `2026-07` |
 
 [Open the Lambda console](https://us-west-1.console.aws.amazon.com/lambda/home?region=us-west-1#/functions/gcp-shopify-fetch-orders)
+
+## Updated layout — all ingestion files under Shopify / DBAC
+
+The following is the agreed target layout, **not populated infrastructure**.
+Only the Lambda placeholder and existing landing prefix have been created.
+The policy/configuration changes below are local source changes, not an AWS deployment.
+
+```text
+s3://gcp-lake-dev/raw/landing/shopify/
+  dbac/
+    received_date=2026-09-23/
+      <run-id>-page-0001.json.gz
+      <run-id>-page-0002.json.gz
+    received_date=2026-09-24/
+      <run-id>-page-0001.json.gz
+    _control/
+      fetch-state.json
+      completed/
+        <run-id>.json
+```
+
+- `received_date` is the UTC ingestion date, not the original order date. Store
+  the original Shopify creation/update timestamps inside each response snapshot.
+- Each unique run/page file preserves a raw API response. Do not overwrite older
+  captures. Pagination may produce multiple files; overlapping fetches intentionally
+  capture repeated order snapshots.
+- `_control/fetch-state.json` holds the last successfully completed fetch window.
+- `_control/completed/<run-id>.json` records the window and exact raw object keys
+  for a fully saved batch. Write it only after all pages succeed, then advance the
+  checkpoint. Incomplete batches must not advance progress or be processed as complete.
+- The future Bronze transformer should use completion records to discover complete
+  batches, read only their raw response files, and never parse `_control/` JSON as
+  order data. It must reconcile snapshots by shop/order ID and update timestamp.
+- There is no separate top-level control prefix. No order/item/product subfolders
+  are required for this initial order feed; items remain nested in order responses.
+
+### Resource inventory
+
+| Resource | Name / location | Status |
+| --- | --- | --- |
+| Fetch Lambda | `gcp-shopify-fetch-orders`, `us-west-1` | Created; placeholder only |
+| Dedicated runtime role | `gcp-shopify-fetch-orders-role` | Not created; IAM permission blocked |
+| Runtime inline policy | `ShopifyDBACRawIngestion` | Local template; not attached |
+| App secret | `gcp/shopify/dbac`, `us-west-1` | Administrator setup pending; current user cannot inspect it |
+| Log group | `/aws/lambda/gcp-shopify-fetch-orders`, `us-west-1` | Dedicated log setup pending |
+| Landing data and progress | Tree above | No ingestion or checkpoint writes yet |
+| Fetch schedule | Every six hours, UTC | Not created; enable only after implementation/testing |
+| Raw-to-Bronze transformer | Separate future job | Not created; outside this bootstrap |
+
+The role's trust policy is unchanged. Credentials stay in Secrets Manager, not
+S3. Logs stay in CloudWatch. The Shopify folder restriction applies to S3 ingestion
+files, including all checkpoint and completion metadata.
 
 ### Temporary role — replace before using the function
 
@@ -120,8 +174,10 @@ The policy grants only:
 - Write logs to this function's log group.
 - Read this one secret; no ability to create or modify secrets.
 - Write raw objects under `raw/landing/shopify/dbac/`; no delete permission.
-- Read/write checkpoints under `control/shopify/dbac/` and restricted listing
-  there to distinguish a missing checkpoint from an access error.
+- Read/write checkpoint and completion metadata under
+  `raw/landing/shopify/dbac/_control/`, with listing restricted to that prefix.
+  The fetcher should explicitly list that prefix when checking for initial state;
+  an access-denied error must never be treated as a missing checkpoint.
 
 No Athena, Bronze, other-brand data, or general S3 access is included.
 If the bucket or secret uses a customer-managed KMS key, have the key owner add
@@ -147,6 +203,18 @@ administration just for this setup; the administrator can perform these steps.
 In Lambda configuration, **add** `SHOPIFY_SECRET_ARN` with the ARN from step 2,
 preserving all existing non-secret environment settings. Do not store the actual
 client secret or access token in Lambda environment variables.
+
+Also add these planned path settings without replacing the existing settings:
+
+```text
+CHECKPOINT_KEY=raw/landing/shopify/dbac/_control/fetch-state.json
+COMPLETION_PREFIX=raw/landing/shopify/dbac/_control/completed/
+```
+
+`LANDING_BUCKET=gcp-lake-dev` and `LANDING_PREFIX=raw/landing/shopify/dbac/`
+remain unchanged. The local creation script now includes the new path settings,
+but does not update the already-created function. The actual fetcher must implement
+their behavior before invocation or scheduling.
 
 ### 6. Send this completion note to Ali
 
@@ -174,8 +242,9 @@ is still a placeholder. Next steps:
    a fixed upper bound. Paginate all orders and selected nested connections
    such as line items. Handle API throttling and GraphQL errors, including errors
    returned with HTTP 200. Do not treat partial responses as successful batches.
-3. Preserve raw response pages under the DBAC landing prefix with unique run/page
-   keys. Record batch completion outside the raw payloads. Advance the checkpoint
+3. Preserve raw response pages under `raw/landing/shopify/dbac/received_date=YYYY-MM-DD/`
+   with unique run/page keys. Record batch completion under the same DBAC root's
+   `_control/completed/` prefix, separate from the response payloads. Advance the checkpoint
    only after the full batch is durable; overlap windows and catch up from the
    last successful checkpoint after outages. Bronze must later deduplicate snapshots.
 4. Test pagination, time windows, retries, incomplete runs, checkpoint safety,
@@ -207,7 +276,9 @@ python3 -m py_compile src/handler.py create_bootstrap.py
 ```
 
 The bootstrap test verifies that every invocation fails closed and does not echo
-its input. It does **not** test Shopify ingestion because none is implemented yet.
+its input. Layout tests ensure configured progress paths and S3 object permissions
+stay under the Shopify/DBAC landing root. They do **not** test Shopify ingestion
+because none is implemented yet.
 
 `create_bootstrap.py` requires the AWS CLI and standard-library Python only. It
 checks the account and bucket region, packages the handler in a temporary directory,
