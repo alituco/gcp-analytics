@@ -6,6 +6,76 @@ permissions policies, the existing secret ARN, and the requested confirmation ch
 
 ## Current status — September 23, 2026
 
+### Manual API test follow-up
+
+The dedicated runtime role now exists and has been attached to the Lambda. Its
+inline policy matches the scoped template. The log group has been created for
+the manual test with 30-day retention. The bootstrap inventory and handoff below describe the original
+setup; this section records the follow-up work.
+
+The deployed manual test succeeded on September 23, 2026 (request
+`f68faf94-237c-4654-b259-5a2f4da1759f`): five orders returned, all paid and
+fulfilled, totaling USD 245.30. Both requested and served API versions were
+`2026-07`. Query cost was 6 points; Shopify reported 3,994 of 4,000 available
+points and a restore rate of 200 points/second. Lambda execution took 6.43
+seconds and used 95 MB of its configured 128 MB. CloudWatch received the safe
+success/count summary. The first two attempts stopped before Shopify while
+diagnosing the existing secret format; the final attempt succeeded after the
+reader was adapted. Sixteen local tests passed. S3 access was not exercised.
+
+`src/handler.py` now supports only an explicitly requested `manual_api_test` when
+`DEPLOYMENT_STAGE=manual_test`. It reads the existing secret from us-east-1,
+exchanges the app credentials for a Shopify token, and requests the five most
+recently updated orders. The response includes order IDs/numbers, timestamps,
+financial/fulfillment statuses, original and current totals, API version, and
+query cost. It excludes customer fields and never logs credentials, tokens,
+or order payloads. GraphQL errors, including partial responses, fail the test.
+
+The reader supports both the documented `SHOPIFY_CLIENT_ID` /
+`SHOPIFY_CLIENT_SECRET` JSON fields and the existing administrator-created
+single-field format where a 32-character hexadecimal client ID is the key and
+the client secret is its value. No secret edits or rotation are required.
+
+The test performs no S3 writes, checkpoint changes, backfill, or scheduler work.
+`hasMoreOrders` explicitly indicates that this is a sample, not a complete batch.
+The existing DBAC landing paths and IAM grants remain in place. A multi-brand
+prefix redesign has not been deployed. Scheduled events still fail closed.
+
+Validate locally before deployment:
+
+```bash
+python3 -m unittest discover -s infra/shopify-fetch-orders/tests -v
+python3 -m py_compile infra/shopify-fetch-orders/src/handler.py infra/shopify-fetch-orders/test_manual_api.py
+```
+
+With explicit authorization to deploy/invoke the test, inspect the function's
+`CodeSha256` and run:
+
+```bash
+python3 infra/shopify-fetch-orders/test_manual_api.py \
+  --expected-code-sha256 '<inspected Lambda CodeSha256>'
+```
+
+The script checks the AWS account, exact runtime role, shop, current code hash,
+and update status; preserves existing environment settings; adds the secret ARN
+and explicit secret region; deploys the tested handler; and synchronously invokes
+one sample request. Revision IDs protect configuration/code updates against
+concurrent modification. AWS failures stop the script. A returned `ok: false`
+also fails the script, even though Lambda itself completed the invocation.
+
+Expected incremental costs are one secret read, one short Lambda invocation,
+and its logs. There are no Athena queries or recurring jobs. This validates
+Secrets Manager and Shopify API access only; S3 writes and full ingestion still
+need separate tests. Shopify authentication follows the
+[client credentials grant](https://shopify.dev/docs/apps/build/authentication-authorization/client-credentials-grant).
+
+To disable the manual test, set `DEPLOYMENT_STAGE=bootstrap`, preserving the
+other environment settings. For code rollback, redeploy the prior bootstrap
+handler from Git. Keep the dedicated role and log group; do not restore the
+shared AnyConnector role or remove existing data.
+
+### Original bootstrap status
+
 The Lambda **has been created**, but **ingestion is not implemented or enabled**.
 This is intentionally a bootstrap placeholder, not a working data pipeline.
 It raises `SHOPIFY_INGESTION_NOT_CONFIGURED` if invoked. The user has now supplied
