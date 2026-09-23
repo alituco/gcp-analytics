@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 import Seo from "@/shared/layouts-components/seo/seo";
+import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
 import type {
   HotColdAggregate,
@@ -24,6 +25,7 @@ import {
   splitKind,
   unclassifiedQuantityShare,
 } from "../utils/metrics";
+import { canManageDunnHotColdData } from "../utils/access";
 import styles from "./DunnHotColdDashboard.module.css";
 import { DataStatusModal } from "./DataStatusModal";
 
@@ -242,12 +244,12 @@ function ItemBreakdown({
             <div className={styles.breakdownTable}>
               <div className={styles.itemTableHeader} aria-hidden="true">
                 <span>POS item</span>
-                <span>
+                <span className={styles.centeredMetric}>
                   {measure === "quantity" ? "Drinks sold" : "Net sales"}
                 </span>
                 <span>Hot vs. cold</span>
-                <span>Hot</span>
-                <span>Cold</span>
+                <span className={styles.centeredMetric}>Hot</span>
+                <span className={styles.centeredMetric}>Cold</span>
               </div>
               {rows.map((item) => {
                 const kind = splitKind(item);
@@ -264,14 +266,14 @@ function ItemBreakdown({
                         </small>
                       ) : null}
                     </strong>
-                    <span>
+                    <span className={styles.centeredMetric}>
                       {formatMeasure(classifiedTotal(item, measure), measure)}
                     </span>
                     <SplitBar aggregate={item} measure={measure} labels />
-                    <span>
+                    <span className={styles.centeredMetric}>
                       {formatMeasure(metricValue(item.hot, measure), measure)}
                     </span>
-                    <span>
+                    <span className={styles.centeredMetric}>
                       {formatMeasure(metricValue(item.cold, measure), measure)}
                     </span>
                   </div>
@@ -403,11 +405,11 @@ function StoreBreakdown({
             <div className={styles.breakdownTable}>
               <div className={styles.storeTableHeader} aria-hidden="true">
                 <span>Store</span>
-                <span>
+                <span className={styles.centeredMetric}>
                   {measure === "quantity" ? "Drinks sold" : "Net sales"}
                 </span>
                 <span>Hot vs. cold</span>
-                <span>Cold</span>
+                <span className={styles.centeredMetric}>Cold</span>
                 <span>Vs. all stores</span>
               </div>
               {rows.map((store) => {
@@ -419,7 +421,7 @@ function StoreBreakdown({
                       {store.storeName}
                       <small>#{store.storeId}</small>
                     </strong>
-                    <span>
+                    <span className={styles.centeredMetric}>
                       {formatMeasure(classifiedTotal(store, measure), measure)}
                     </span>
                     <SplitBar
@@ -428,7 +430,7 @@ function StoreBreakdown({
                       labels
                       benchmark={benchmark}
                     />
-                    <b>{percent(cold)}</b>
+                    <b className={styles.centeredMetric}>{percent(cold)}</b>
                     <em
                       className={delta >= 0 ? styles.positive : styles.negative}
                     >
@@ -453,6 +455,8 @@ function StoreBreakdown({
 }
 
 export function DunnHotColdDashboard() {
+  const { user, capabilities } = useRequireAuth({ redirectIfNoBrand: false });
+  const canManageData = canManageDunnHotColdData(user?.role, capabilities);
   const [measure, setMeasure] = useState<HotColdMeasure>("quantity");
   const [timeView, setTimeView] = useState<TimeView>("week");
   const [requestedWeek, setRequestedWeek] = useState<string | null>(null);
@@ -680,14 +684,16 @@ export function DunnHotColdDashboard() {
                 ))}
               </select>
             </label>
-            <button
-              className={styles.dataStatusButton}
-              type="button"
-              onClick={() => setStatusOpen(true)}
-            >
-              <i className="ri-database-2-line" aria-hidden="true" />
-              Data status
-            </button>
+            {canManageData ? (
+              <button
+                className={styles.dataStatusButton}
+                type="button"
+                onClick={() => setStatusOpen(true)}
+              >
+                <i className="ri-database-2-line" aria-hidden="true" />
+                Data status
+              </button>
+            ) : null}
           </div>
         </header>
 
@@ -862,11 +868,13 @@ export function DunnHotColdDashboard() {
           </>
         ) : null}
 
-        <DataStatusModal
-          open={statusOpen}
-          onClose={() => setStatusOpen(false)}
-          onPublished={retry}
-        />
+        {canManageData ? (
+          <DataStatusModal
+            open={statusOpen}
+            onClose={() => setStatusOpen(false)}
+            onPublished={retry}
+          />
+        ) : null}
 
         {reviewOpen ? (
           <div

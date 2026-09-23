@@ -5,7 +5,7 @@ export default createAuthenticatedPage(DunnHotColdDashboard, {
   moduleId: "dunn-hot-cold-analysis",
   moduleBrand: "dunn_brothers",
   auth: {
-    requiredCapability: "dunn.plum.admin",
+    requiredCapability: "analytics.read",
     requiredBrand: "dunn_brothers",
     unauthorizedRedirect: "/app/analytics",
   },
