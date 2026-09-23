@@ -4,7 +4,7 @@ import {
   addDays,
   datesBetween,
   mostRecentSlot,
-  previousWeek,
+  scheduledPaymentWindow,
   validateSchedule,
   scheduledInstant,
   type ScheduleSettings,
@@ -198,7 +198,7 @@ export async function enqueueAccountSchedule(accountKey: string, now: Date) {
       let cursor = (dryRun ? row.dryRunCursor : row.cursor) || latest;
       for (let i = 0; i < 52 && addDays(cursor, 7) <= latest; i++) {
         cursor = addDays(cursor, 7);
-        const range = previousWeek(cursor);
+        const range = scheduledPaymentWindow(cursor);
         await client.query(
           `INSERT INTO public.ezcater_portal_runs(id,trigger,start_date,end_date,schedule_slot,account_key,dry_run)
           VALUES($1,'scheduled',$2,$3,$4,$5,$6) ON CONFLICT(account_key,schedule_slot,dry_run) DO NOTHING`,

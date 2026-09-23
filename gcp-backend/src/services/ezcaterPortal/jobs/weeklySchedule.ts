@@ -86,6 +86,14 @@ export function previousWeek(slot: string): {
   return { startDate: addDays(monday, -7), endDate: addDays(monday, -1) };
 }
 
+/** Include the payout day while retaining the previous week's retry overlap. */
+export function scheduledPaymentWindow(slot: string): {
+  startDate: string;
+  endDate: string;
+} {
+  return { startDate: previousWeek(slot).startDate, endDate: validDate(slot) };
+}
+
 /** Resolve a chosen wall-clock minute; reject nonexistent/ambiguous DST times. */
 export function scheduledInstant(
   day: unknown,

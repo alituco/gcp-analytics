@@ -179,7 +179,8 @@ the outstanding unpaid balance. Order detail displays earnings, not allocated ca
 
 Weekly dry runs are configured independently from real scrapes in Settings.
 Migration `0047_ezcater_weekly_dry_runs.sql` adds per-account `dry_run_schedule`
-and its cursor. Both schedules use the previous Monday–Sunday payment-sent range.
+and its cursor. Both schedules scan the previous Monday through their scheduled
+day, including that day's payout when available.
 Enabling/changing a schedule starts from the next occurrence, without historical
 backfill. The worker catches up due occurrences after downtime. Weekly slots are
 unique by account, date, and dry-run mode so validation never suppresses imports.
@@ -420,10 +421,11 @@ bounded timeout. Notification failures do not interrupt financial checkpoints.
 
 Each account's saved schedule is **disabled by default**, initially Monday at 10:00 in
 `America/Phoenix`. Administrators can change weekday, local time, timezone, and
-enabled state on the page. Each scheduled slot processes payments **SENT during
-the previous complete Monday–Sunday calendar week** in the selected schedule
-timezone. Order event dates and the payment's accounting-period dates do not
-determine that selection.
+enabled state on the page. Each scheduled slot scans from the Monday of the
+previous calendar week **through the scheduled day, inclusive**, in the selected
+schedule timezone. The portal listing filters expected execution date; it does
+not filter the payment's `sentOn` field. Order event dates and the payment's
+accounting-period dates do not determine the scan range.
 
 First enable, re-enable, or an enabled schedule change sets the cursor to the most
 recent slot. The first new run is therefore a future slot; enabling scheduling
