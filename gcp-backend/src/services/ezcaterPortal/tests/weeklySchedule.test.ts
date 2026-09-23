@@ -4,6 +4,7 @@ import {
   datesBetween,
   mostRecentSlot,
   previousWeek,
+  scheduledPaymentWindow,
   validateSchedule,
   validDate,
   scheduledInstant,
@@ -99,6 +100,25 @@ test("weekly range is the previous fully completed Monday through Sunday", () =>
     startDate: "2025-12-22",
     endDate: "2025-12-28",
   });
+});
+test("scheduled payment window includes the slot day and previous week", () => {
+  assert.deepEqual(scheduledPaymentWindow("2026-09-22"), {
+    startDate: "2026-09-14",
+    endDate: "2026-09-22",
+  });
+  assert.deepEqual(scheduledPaymentWindow("2026-09-14"), {
+    startDate: "2026-09-07",
+    endDate: "2026-09-14",
+  });
+  assert.deepEqual(scheduledPaymentWindow("2026-09-20"), {
+    startDate: "2026-09-07",
+    endDate: "2026-09-20",
+  });
+  assert.deepEqual(scheduledPaymentWindow("2026-01-01"), {
+    startDate: "2025-12-22",
+    endDate: "2026-01-01",
+  });
+  assert.equal(datesBetween("2026-09-14", "2026-09-22").length, 9);
 });
 test("DST spring gap becomes due after skipped wall time; fall fold shares a slot", () => {
   const spring = {

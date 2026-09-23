@@ -1485,7 +1485,7 @@ test("weekly dry runs have independent timing, deduplicate, and coexist with rea
     [false, true],
   );
   assert.equal(h.db.queuedRuns[1].start, "2026-09-07");
-  assert.equal(h.db.queuedRuns[1].end, "2026-09-13");
+  assert.equal(h.db.queuedRuns[1].end, "2026-09-14");
   assert.equal(h.db.queuedRuns[1].accountKey, "rusty_taco");
   await h.jobs.enqueueDueSchedules(new Date("2026-09-21T18:00:00Z"));
   assert.equal(h.db.queuedRuns.filter((r) => r.dryRun).length, 2);
@@ -1546,15 +1546,44 @@ test("both accounts can schedule the same weekly slot without suppressing each o
         account: "rusty_taco",
         slot: "2026-09-14",
         start: "2026-09-07",
-        end: "2026-09-13",
+        end: "2026-09-14",
       },
       {
         account: "dunn_brothers",
         slot: "2026-09-14",
         start: "2026-09-07",
-        end: "2026-09-13",
+        end: "2026-09-14",
       },
     ],
+  );
+});
+
+test("Tuesday scheduled scrapes include the payout day", async (t) => {
+  const h = await harness(t);
+  for (const key of ["rusty_taco", "dunn_brothers"]) {
+    const schedule = h.db.schedules.get(key)!;
+    schedule.enabled = true;
+    schedule.weekday = 2;
+    schedule.timeLocal = "13:30";
+    schedule.cursor = "2026-09-15";
+  }
+  await h.jobs.enqueueDueSchedules(new Date("2026-09-22T20:29:00Z"));
+  assert.equal(h.db.queuedRuns.length, 0);
+  await h.jobs.enqueueDueSchedules(new Date("2026-09-22T20:30:00Z"));
+  await h.jobs.enqueueDueSchedules(new Date("2026-09-22T20:31:00Z"));
+  assert.deepEqual(
+    h.db.queuedRuns.map((run) => ({
+      account: run.accountKey,
+      slot: run.slot,
+      start: run.start,
+      end: run.end,
+    })),
+    ["rusty_taco", "dunn_brothers"].map((account) => ({
+      account,
+      slot: "2026-09-22",
+      start: "2026-09-14",
+      end: "2026-09-22",
+    })),
   );
 });
 
