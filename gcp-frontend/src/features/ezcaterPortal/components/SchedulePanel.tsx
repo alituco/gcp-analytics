@@ -109,8 +109,8 @@ export function SchedulePanel({
       aria-label="Weekly schedules"
     >
       <p className="text-sm text-gray-400">
-        Payments sent the previous Monday–Sunday. Runs when the worker is
-        online.
+        Scans the previous Monday through the scheduled day for payments. Runs
+        when the worker is online.
       </p>
       <form
         className="mt-5 space-y-6"
