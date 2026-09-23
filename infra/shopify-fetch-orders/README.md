@@ -6,6 +6,74 @@ permissions policies, the existing secret ARN, and the requested confirmation ch
 
 ## Current status — September 23, 2026
 
+### Scheduling setup — waiting on operator PassRole permission
+
+The scheduler role and its scoped Lambda invoke permission were verified. The
+operator attempted to create a **disabled** six-hour recurring schedule, but
+AWS rejected `CreateSchedule` because user `Ali-Altaraif` lacks `iam:PassRole`
+on `gcp-shopify-fetch-orders-scheduler-role`. No schedule was created, enabled,
+or tested. No IAM permissions were changed to work around the denial.
+
+Successfully configured before that denial:
+
+- Lambda asynchronous execution: two function-error retries, maximum event age
+  3,600 seconds. This applies separately from Scheduler delivery retries.
+- Function-scoped CloudWatch alarms for `Errors`, `Throttles`, and
+  `AsyncEventsDropped`: Sum >= 1 over five minutes, missing data not breaching.
+- `InvocationDroppedCount` alarm for Scheduler's `default` group. AWS exposes
+  this metric per group, so this alarm also includes other schedules in that
+  group. Its name and description explicitly identify that scope.
+
+These are console alarms with no email/SNS actions. No DLQ or failure
+destination has been configured. Exhausted invocation retries are visible in
+logs/metrics; the next successful ingestion resumes the persisted checkpoint.
+An outage longer than a day needs successive catch-up invocations, as described
+below. Alarms incur normal CloudWatch charges.
+
+An administrator must attach the scoped permission in
+[iam/operator-pass-scheduler-role.json](iam/operator-pass-scheduler-role.json)
+to the **operator user or its group**, not the runtime/scheduler role. It permits
+passing only this role and only to `scheduler.amazonaws.com`. The failed AWS
+request named this specific missing permission. Other scheduler management
+permissions will be evaluated again on retry; no broader IAM access is requested.
+
+`configure_schedule.py` implements separate phases:
+
+```bash
+python3 infra/shopify-fetch-orders/configure_schedule.py prepare
+python3 infra/shopify-fetch-orders/configure_schedule.py test
+# Observe the one-time scheduled run in CloudWatch and locate its new S3 manifest.
+python3 infra/shopify-fetch-orders/configure_schedule.py enable \
+  --verified-completion-key 'raw/landing/shopify/dbac/_control/completed/<scheduled-test-run>.json'
+```
+
+`prepare` validates the account, function, destination, and scheduler trust/invoke
+policy; configures retries/alarms; then creates the recurring schedule disabled.
+It refuses to overwrite an existing recurring schedule. Rerun after the PassRole
+grant to complete the interrupted setup. `test` creates a one-time invocation
+roughly two minutes ahead with automatic schedule deletion after completion.
+Keep the recurring schedule disabled until the one-time run has been correlated
+with a new successful ingestion in CloudWatch/S3. `enable` reruns the S3 verifier
+against the supplied manifest and refuses unexpected schedule configuration.
+The operator remains responsible for establishing that the supplied manifest
+came from the scheduled test, not an earlier manual run.
+
+Planned recurring name: `gcp-shopify-fetch-orders-six-hourly`, group `default`,
+region `us-west-1`, expression `cron(0 0,6,12,18 * * ? *)`, timezone UTC, flexible
+window OFF. Target input is `{"mode":"ingest_orders"}`. Delivery has three
+retries and a one-hour event-age limit. The existing `manual_ingestion` environment
+value is the handler's ingestion gate; it accepts this explicit target payload
+regardless of whether the caller is an operator or Scheduler. No code change is
+required to use the role-backed schedule.
+
+Rollback: use `configure_schedule.py disable` to stop the recurring schedule.
+Check for any pending one-time test schedule before considering all triggers
+stopped. Keep the Lambda role, checkpoint, and data. This script never creates
+IAM grants or edits other schedules. CloudWatch logs remain at 30-day retention.
+
+AWS references: [asynchronous Lambda retries](https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html)
+and [Scheduler metrics](https://docs.aws.amazon.com/scheduler/latest/UserGuide/monitoring-cloudwatch.html).
+
 ### Manual S3 ingestion
 
 The fetcher now supports `{"mode":"ingest_orders"}` when
