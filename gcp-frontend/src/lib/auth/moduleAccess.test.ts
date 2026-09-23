@@ -86,22 +86,11 @@ test("COGS Item Pricing is an admin-only Rusty beta module", () => {
   );
 });
 
-test("Dunn Hot / Cold Analysis is an admin-only Dunn beta module", () => {
-  assert.equal(
-    getAnalyticsModuleAccess("dunn-hot-cold-analysis", {
-      role: "viewer",
-      accessibleBrands: ["dunn_brothers"],
-      capabilities: ["analytics.read", "dunn.plum.admin"],
-      selectedBrand: "dunn_brothers",
-      releaseChannel: "production",
-    }).allowed,
-    false,
-  );
-
+test("Dunn Hot / Cold Analysis is production-ready for Dunn analytics viewers", () => {
   const access = getAnalyticsModuleAccess("dunn-hot-cold-analysis", {
-    role: "admin",
+    role: "viewer",
     accessibleBrands: ["dunn_brothers"],
-    capabilities: ["dunn.plum.admin"],
+    capabilities: ["analytics.read"],
     selectedBrand: "dunn_brothers",
     releaseChannel: "production",
   });
@@ -111,9 +100,20 @@ test("Dunn Hot / Cold Analysis is an admin-only Dunn beta module", () => {
 
   assert.equal(
     getAnalyticsModuleAccess("dunn-hot-cold-analysis", {
-      role: "admin",
+      role: "viewer",
+      accessibleBrands: ["dunn_brothers"],
+      capabilities: [],
+      selectedBrand: "dunn_brothers",
+      releaseChannel: "production",
+    }).allowed,
+    false,
+  );
+
+  assert.equal(
+    getAnalyticsModuleAccess("dunn-hot-cold-analysis", {
+      role: "viewer",
       accessibleBrands: ["rusty_taco"],
-      capabilities: ["dunn.plum.admin"],
+      capabilities: ["analytics.read"],
       selectedBrand: "rusty_taco",
       releaseChannel: "production",
     }).allowed,
