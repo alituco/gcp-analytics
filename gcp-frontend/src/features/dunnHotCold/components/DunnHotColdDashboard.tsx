@@ -403,7 +403,10 @@ function StoreBreakdown({
       </button>
       {open ? (
         <div className={styles.breakdownBody}>
-          <div className={`${styles.breakdownControls} ${styles.alignRight}`}>
+          <div
+            className={`${styles.breakdownControls} ${styles.storeControls}`}
+          >
+            <MixLegend benchmark={benchmark} />
             <label>
               <span>Sort by</span>
               <select
@@ -419,7 +422,6 @@ function StoreBreakdown({
               </select>
             </label>
           </div>
-          <MixLegend benchmark={benchmark} />
           <p className={styles.benchmarkNote}>
             The white line uses the combined {measureNoun(measure)} for the
             stores shown in this selection, so larger stores carry more weight.

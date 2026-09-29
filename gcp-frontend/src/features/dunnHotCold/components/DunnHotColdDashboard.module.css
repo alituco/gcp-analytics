@@ -509,8 +509,13 @@
   justify-content: space-between;
   margin-bottom: 20px;
 }
-.alignRight {
-  justify-content: flex-end;
+.storeControls {
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.storeControls .mixLegend {
+  margin: 0;
 }
 .pills {
   display: flex;
