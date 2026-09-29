@@ -1,0 +1,37 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadAnyConnectorWebhookSecret",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "arn:aws:secretsmanager:us-east-1:377790490017:secret:anyconnector/webhook/secret-??????"
+    },
+    {
+      "Sid": "WriteOperationalLandingAndQuarantine",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": [
+        "arn:aws:s3:::gcp-lake-dev/raw/landing/dunn_brothers/operational/*",
+        "arn:aws:s3:::gcp-lake-dev/raw/landing/rusty_taco/operational/*",
+        "arn:aws:s3:::gcp-lake-dev/raw/landing/mooyah/operational/*",
+        "arn:aws:s3:::gcp-lake-dev/raw/landing/quarantine/anyconnector/operational/*"
+      ]
+    },
+    {
+      "Sid": "CreateOperationsLogGroup",
+      "Effect": "Allow",
+      "Action": "logs:CreateLogGroup",
+      "Resource": "arn:aws:logs:us-east-1:377790490017:log-group:/aws/lambda/anyconnector-operations-webhook"
+    },
+    {
+      "Sid": "WriteOwnLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:us-east-1:377790490017:log-group:/aws/lambda/anyconnector-operations-webhook:*"
+    }
+  ]
+}

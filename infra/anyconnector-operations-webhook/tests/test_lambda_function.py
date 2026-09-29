@@ -1,0 +1,433 @@
+import base64
+import contextlib
+from datetime import datetime, timezone
+import gzip
+import hashlib
+import hmac
+import importlib.util
+import io
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import Mock, patch
+
+# The checks package also has a lambda_function.py. Never reuse that module.
+SOURCE = Path(__file__).resolve().parents[1] / "src" / "lambda_function.py"
+SPEC = importlib.util.spec_from_file_location("anyconnector_operations_test_handler", SOURCE)
+webhook = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(webhook)
+
+
+KEY = "test-operations-key-id"
+SECRET = "test-only-operations-shared-secret"
+SECRET_JSON = json.dumps({"keyId": KEY, "sharedSecret": SECRET})
+ENV = {"ANYCONNECTOR_SECRET_ID": "anyconnector/webhook/secret",
+       "ANYCONNECTOR_SECRET_REGION": "us-east-1",
+       "S3_BUCKET": "gcp-lake-dev", "S3_REGION": "us-west-1"}
+EPOCH_MS = int(datetime(2026, 9, 25, 12, tzinfo=timezone.utc).timestamp() * 1000)
+CLIENTS = {"dunn_brothers": "DBC", "rusty_taco": "RUSTYTACO"}
+SENSITIVE = "employee-ssn-do-not-log"
+
+
+class FakeAWSFailure(Exception):
+    def __init__(self, code, message="synthetic storage error"):
+        super().__init__(message)
+        self.response = {"Error": {"Code": code, "Message": message}}
+
+
+class FakeS3:
+    def __init__(self, fail=None):
+        self.objects, self.fail = {}, fail
+        self.attempts = []
+
+    def put_object(self, **args):
+        self.attempts.append(args)
+        if self.fail:
+            raise FakeAWSFailure(self.fail)
+        if args.get("IfNoneMatch") == "*" and args["Key"] in self.objects:
+            raise FakeAWSFailure("PreconditionFailed")
+        self.objects[args["Key"]] = args
+        return {"ETag": '"etag"'}
+
+
+def packet(packet_type="INVENTORY", client="DBC"):
+    return {"packetType": packet_type,
+            "schemaInfo": {"schemaName": client, "clientName": client, "envName": "PROD"},
+            "packetData": {"rows": [{"note": SENSITIVE}]}, "siteIdenNo": "1001"}
+
+
+def request(brand="dunn_brothers", body=None, key=KEY, compress=False, raw=None, encoded=None,
+            timestamp=None, secret=SECRET):
+    content = raw if raw is not None else json.dumps(
+        body if body is not None else packet(client=CLIENTS[brand])).encode()
+    if compress:
+        content = gzip.compress(content)
+    headers = {"content-type": "application/json"}
+    timestamp = str(EPOCH_MS // 1000) if timestamp is None else str(timestamp)
+    headers["x-ac-timestamp"] = timestamp
+    headers["x-ac-id"] = "test-message-id"
+    headers["x-ac-signature"] = "sha256=" + hmac.new(
+        secret.encode(), timestamp.encode() + b"\n" + content, hashlib.sha256).hexdigest()
+    if key is not None:
+        headers["x-ac-key"] = key
+    encoded = compress if encoded is None else encoded
+    return {
+        "version": "2.0", "routeKey": f"POST /anyconnector/{brand}/operations",
+        "headers": headers, "requestContext": {"requestId": "ER2fUhSpIAMEPzg=", "timeEpoch": EPOCH_MS},
+        "body": base64.b64encode(content).decode() if encoded else content.decode("latin-1"),
+        "isBase64Encoded": encoded,
+    }
+
+
+def call(event, s3=None, env=ENV, secret_payload=SECRET_JSON, secret_error=None):
+    s3 = s3 or FakeS3()
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output), \
+            patch.object(webhook.time, "time", return_value=EPOCH_MS // 1000), \
+            patch.object(webhook, "_secret_cache", None):
+        response = webhook.handle(event, lambda: s3, env,
+                                  Mock(return_value=secret_payload, side_effect=secret_error))
+    return response, json.loads(response["body"]), s3, output.getvalue()
+
+
+class RoutingTests(unittest.TestCase):
+    def test_each_packet_type_lands_in_its_brand_folder(self):
+        cases = (("INVENTORY", "inventory"), ("Invoices", "invoices"), ("CREDIT_MEMO", "credit_memos"),
+                 ("transfer", "transfers"), ("PAYROLL", "payroll"), ("Schedules", "schedules"))
+        for brand, client in CLIENTS.items():
+            for packet_type, folder in cases:
+                with self.subTest(brand=brand, packet_type=packet_type):
+                    body = packet(packet_type, client)
+                    response, result, s3, _ = call(request(brand, body))
+                    digest = hashlib.sha256(json.dumps(body).encode()).hexdigest()
+                    key = f"raw/landing/{brand}/operational/{folder}/received_date=2026-09-25/{digest}.json"
+                    self.assertEqual(response["statusCode"], 200)
+                    self.assertEqual(result, {"status": "stored", "receiptId": digest})
+                    self.assertEqual(list(s3.objects), [key])
+                    stored = s3.objects[key]
+                    self.assertEqual((stored["Bucket"], stored["IfNoneMatch"]), ("gcp-lake-dev", "*"))
+                    self.assertEqual(stored["Metadata"]["brand"], brand)
+                    self.assertNotIn("reason", stored["Metadata"])
+
+    def test_gzip_body_is_stored_exactly_as_received(self):
+        content = json.dumps(packet("PAYROLL")).encode()
+        event = request(raw=content, compress=True)
+        response, result, s3, _ = call(event)
+        digest = hashlib.sha256(content).hexdigest()
+        key = f"raw/landing/dunn_brothers/operational/payroll/received_date=2026-09-25/{digest}.json.gz"
+        self.assertEqual((response["statusCode"], result["status"]), (200, "stored"))
+        self.assertEqual(s3.objects[key]["Body"], base64.b64decode(event["body"]))
+        self.assertEqual(s3.objects[key]["ContentEncoding"], "gzip")
+
+    def test_plain_text_body_is_accepted(self):
+        response, result, s3, _ = call(request("rusty_taco", encoded=False))
+        self.assertEqual((response["statusCode"], result["status"]), (200, "stored"))
+        self.assertTrue(next(iter(s3.objects)).startswith("raw/landing/rusty_taco/operational/inventory/"))
+
+    def test_payload_format_1_events_are_accepted(self):
+        signed = request("rusty_taco", packet("SCHEDULE", "RUSTYTACO"))
+        event = {"httpMethod": "POST", "resource": "/anyconnector/rusty_taco/operations",
+                 "headers": {k.title(): v for k, v in signed["headers"].items()},
+                 "requestContext": {"requestId": "abc", "requestTimeEpoch": EPOCH_MS},
+                 "body": json.dumps(packet("SCHEDULE", "RUSTYTACO")), "isBase64Encoded": False}
+        response, result, s3, _ = call(event)
+        self.assertEqual((response["statusCode"], result["status"]), (200, "stored"))
+        self.assertIn("raw/landing/rusty_taco/operational/schedules/received_date=2026-09-25/",
+                      next(iter(s3.objects)))
+
+    def test_retried_packet_is_stored_once(self):
+        s3 = FakeS3()
+        first = call(request(), s3)
+        second = call(request(), s3)
+        self.assertEqual(first[1]["status"], "stored")
+        self.assertEqual((second[0]["statusCode"], second[1]["status"]), (200, "duplicate"))
+        self.assertEqual(len(s3.objects), 1)
+
+
+class QuarantineTests(unittest.TestCase):
+    def assert_quarantined(self, event, reason, detail=None):
+        response, result, s3, _ = call(event)
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual((result["status"], result["reason"]), ("quarantined", reason))
+        [(key, stored)] = s3.objects.items()
+        self.assertTrue(key.startswith(
+            f"raw/landing/quarantine/anyconnector/operational/{reason}/received_date=2026-09-25/"), key)
+        self.assertEqual(stored["Metadata"]["reason"], reason)
+        self.assertEqual(stored["Metadata"].get("detail"), detail)
+        return key, stored
+
+    def test_unknown_or_missing_packet_type(self):
+        _, stored = self.assert_quarantined(request(body=packet("POSTRANS")), "unknown_packet_type")
+        self.assertEqual(stored["Metadata"]["packet-type"], "POSTRANS")
+        body = packet()
+        del body["packetType"]
+        self.assert_quarantined(request(body=body), "unknown_packet_type")
+
+    def test_brand_mismatch(self):
+        _, stored = self.assert_quarantined(request("rusty_taco", packet("PAYROLL", "DBC")),
+                                            "brand_mismatch")
+        self.assertEqual((stored["Metadata"]["brand"], stored["Metadata"]["client-name"]),
+                         ("rusty_taco", "DBC"))
+
+    def test_missing_client_name_trusts_the_route(self):
+        body = packet()
+        del body["schemaInfo"]
+        response, result, s3, _ = call(request(body=body))
+        self.assertEqual(result["status"], "stored")
+
+    def test_unusable_payloads_are_kept_as_received(self):
+        valid = gzip.compress(json.dumps(packet()).encode())
+        cases = (
+            (b"not json", False, "not_json"),
+            (b"[1, 2]", False, "not_object"),
+            (b"\x1f\x8bnot really gzip", True, "bad_gzip"),
+            (valid[:-12], True, "bad_gzip"),
+        )
+        for raw, gzipped, detail in cases:
+            with self.subTest(detail=detail):
+                key, stored = self.assert_quarantined(
+                    request(raw=raw, encoded=True), "invalid_payload", detail)
+                self.assertEqual(stored["Body"], raw)
+                self.assertEqual(key.endswith(".json.gz"), gzipped)
+
+    def test_oversized_gzip_is_kept_not_parsed(self):
+        with patch.object(webhook, "MAX_PACKET_BYTES", 64):
+            self.assert_quarantined(request(compress=True), "invalid_payload", "too_large")
+
+
+class RejectionTests(unittest.TestCase):
+    def test_missing_or_wrong_key_stores_nothing(self):
+        for key in (None, "", "wrong", KEY + "x"):
+            with self.subTest(key=key):
+                response, result, s3, output = call(request(key=key))
+                expected = (400, "missing auth headers") if not key else (401, "bad key id")
+                self.assertEqual((response["statusCode"], result["error"]), expected)
+                self.assertEqual(s3.objects, {})
+                self.assertNotIn(SENSITIVE, output)
+
+    def test_missing_auth_headers_and_legacy_key_are_rejected(self):
+        for header in ("x-ac-key", "x-ac-timestamp", "x-ac-signature"):
+            event = request()
+            del event["headers"][header]
+            event["headers"]["x-partner-key"] = SECRET
+            response, result, s3, _ = call(event)
+            self.assertEqual((response["statusCode"], result["error"]), (400, "missing auth headers"))
+            self.assertEqual(s3.objects, {})
+
+    def test_timestamp_window_matches_checks_including_future_timestamps(self):
+        now = EPOCH_MS // 1000
+        for offset in (-3601, -3600, 3600, 3601):
+            response, result, s3, _ = call(request(timestamp=now + offset))
+            self.assertEqual(response["statusCode"], 401 if abs(offset) > 3600 else 200)
+            if abs(offset) > 3600:
+                self.assertEqual(result["error"], "stale timestamp")
+                self.assertEqual(s3.objects, {})
+        response, result, s3, _ = call(request(timestamp="not-an-integer"))
+        self.assertEqual((response["statusCode"], result["error"]), (400, "bad timestamp"))
+        self.assertEqual(s3.objects, {})
+
+    def test_wrong_secret_tampered_body_timestamp_and_signature_are_rejected(self):
+        wrong_secret = request(secret="wrong-secret")
+        tampered_body = request()
+        tampered_body["body"] += " "
+        tampered_timestamp = request()
+        tampered_timestamp["headers"]["x-ac-timestamp"] = str(EPOCH_MS // 1000 + 1)
+        bad_signature = request()
+        bad_signature["headers"]["x-ac-signature"] = "sha256=not-a-digest"
+        for event in (wrong_secret, tampered_body, tampered_timestamp, bad_signature):
+            response, result, s3, _ = call(event)
+            self.assertEqual((response["statusCode"], result["error"]), (401, "bad signature"))
+            self.assertEqual(s3.objects, {})
+
+    def test_gzip_signature_must_cover_compressed_bytes_before_parsing(self):
+        event = request(compress=True)
+        event["headers"]["x-ac-signature"] = request()["headers"]["x-ac-signature"]
+        with patch.object(webhook, "unpack", side_effect=AssertionError("must authenticate first")):
+            response, result, s3, _ = call(event)
+        self.assertEqual((response["statusCode"], result["error"]), (401, "bad signature"))
+        self.assertEqual(s3.objects, {})
+
+    def test_message_id_is_optional_as_in_checks_authentication(self):
+        event = request()
+        del event["headers"]["x-ac-id"]
+        self.assertEqual(call(event)[0]["statusCode"], 200)
+
+    def test_fails_closed_without_configuration(self):
+        for variable in ENV:
+            for value in (None, "", " \t"):
+                env = ENV.copy()
+                if value is None:
+                    del env[variable]
+                else:
+                    env[variable] = value
+                with self.subTest(variable=variable, value=value):
+                    response, result, s3, _ = call(request(), env=env)
+                    self.assertEqual((response["statusCode"], result), (500, {"error": "not_configured"}))
+                    self.assertEqual(s3.attempts, [])
+
+    def test_other_routes_are_refused(self):
+        event = request()
+        event["routeKey"] = "POST /anyconnector/dunn_brothers/tld"
+        response, result, s3, _ = call(event)
+        self.assertEqual((response["statusCode"], result), (404, {"error": "unknown_route"}))
+        self.assertEqual(s3.objects, {})
+
+    def test_empty_body_is_refused(self):
+        response, result, s3, _ = call(request(raw=b""))
+        self.assertEqual((response["statusCode"], result), (400, {"error": "empty_body"}))
+        self.assertEqual(s3.objects, {})
+
+
+class SharedSecretTests(unittest.TestCase):
+    def test_sdk_reads_secret_string_from_configured_region_and_id(self):
+        sdk = Mock()
+        sdk.client.return_value.get_secret_value.return_value = {"SecretString": SECRET_JSON}
+        with patch.dict("sys.modules", {"boto3": sdk}):
+            value = webhook.secret_string(ENV["ANYCONNECTOR_SECRET_ID"], ENV["ANYCONNECTOR_SECRET_REGION"])
+        self.assertEqual(value, SECRET_JSON)
+        sdk.client.assert_called_once_with("secretsmanager", region_name="us-east-1")
+        sdk.client.return_value.get_secret_value.assert_called_once_with(SecretId="anyconnector/webhook/secret")
+
+    def test_invalid_secret_schema_fails_closed_without_legacy_env_fallback(self):
+        invalid = [None, b"binary", "not-json", "null", "[]", "{}",
+                   json.dumps({"keyId": KEY}), json.dumps({"sharedSecret": SECRET})]
+        for field in ("keyId", "sharedSecret"):
+            for value in (None, "", " \t", 123, {}, []):
+                invalid.append(json.dumps({"keyId": KEY, "sharedSecret": SECRET, field: value}))
+        env = {**ENV, "ANYCONNECTOR_OPERATIONS_KEY_ID": KEY,
+               "ANYCONNECTOR_OPERATIONS_SHARED_SECRET": SECRET}
+        for value in invalid:
+            with self.subTest(value=value):
+                response, result, s3, logs = call(request(), env=env, secret_payload=value)
+                self.assertEqual((response["statusCode"], result), (500, {"error": "not_configured"}))
+                self.assertEqual(s3.attempts, [])
+                for sensitive in (SECRET, KEY, SENSITIVE):
+                    self.assertNotIn(sensitive, logs + response["body"])
+
+    def test_retrieval_failures_are_retryable_and_never_log_details_or_write_s3(self):
+        failures = [FakeAWSFailure(code, SECRET + KEY + SENSITIVE)
+                    for code in ("AccessDeniedException", "ResourceNotFoundException", "DecryptionFailure")]
+        failures.append(RuntimeError(SECRET + KEY + SENSITIVE))
+        env = {**ENV, "ANYCONNECTOR_OPERATIONS_KEY_ID": KEY,
+               "ANYCONNECTOR_OPERATIONS_SHARED_SECRET": SECRET}
+        for failure in failures:
+            with self.subTest(failure=type(failure).__name__):
+                response, result, s3, logs = call(request(), env=env, secret_error=failure)
+                self.assertEqual((response["statusCode"], result), (500, {"error": "secret_unavailable"}))
+                self.assertEqual(s3.attempts, [])
+                for sensitive in (SECRET, KEY, SENSITIVE):
+                    self.assertNotIn(sensitive, logs + response["body"])
+
+    def test_cache_refreshes_at_five_minutes_and_preserves_exact_credential_bytes(self):
+        rotated = (" rotated-key ", " rotated-secret ")
+        loader = Mock(side_effect=[SECRET_JSON, json.dumps(dict(zip(("keyId", "sharedSecret"), rotated)))])
+        with patch.object(webhook, "_secret_cache", None), \
+                patch.object(webhook.time, "monotonic", side_effect=[100, 399.999, 400, 401]):
+            self.assertEqual(webhook.webhook_credentials("id", "region", loader), (KEY, SECRET))
+            self.assertEqual(webhook.webhook_credentials("id", "region", loader), (KEY, SECRET))
+            loader.assert_called_once_with("id", "region")
+            self.assertEqual(webhook.webhook_credentials("id", "region", loader), rotated)
+            self.assertEqual(webhook.webhook_credentials("id", "region", loader), rotated)
+            self.assertEqual(loader.call_count, 2)
+
+    def test_expired_cache_is_not_used_after_retrieval_or_validation_failure(self):
+        for failure, expected_error in ((RuntimeError(SECRET), webhook.SecretUnavailableError),
+                                        ("{}", webhook.SecretConfigurationError)):
+            loader = Mock(side_effect=[SECRET_JSON, failure, SECRET_JSON])
+            with self.subTest(error=expected_error.__name__), \
+                    patch.object(webhook, "_secret_cache", None), \
+                    patch.object(webhook.time, "monotonic", side_effect=[100, 400, 401]):
+                webhook.webhook_credentials("id", "region", loader)
+                with self.assertRaises(expected_error):
+                    webhook.webhook_credentials("id", "region", loader)
+                self.assertIsNone(webhook._secret_cache)
+                self.assertEqual(webhook.webhook_credentials("id", "region", loader), (KEY, SECRET))
+                self.assertEqual(loader.call_count, 3)
+
+    def test_cache_does_not_cross_secret_ids_or_regions(self):
+        loader = Mock(return_value=SECRET_JSON)
+        with patch.object(webhook, "_secret_cache", None), \
+                patch.object(webhook.time, "monotonic", return_value=100):
+            for secret_id, region in (("id", "one"), ("other-id", "one"), ("other-id", "two")):
+                webhook.webhook_credentials(secret_id, region, loader)
+                loader.assert_called_with(secret_id, region)
+            self.assertEqual(loader.call_count, 3)
+
+    def test_cached_credentials_cannot_authorize_requests_after_expiry_failure(self):
+        s3 = FakeS3()
+        with patch.dict(webhook.os.environ, ENV, clear=True), \
+                patch.object(webhook, "s3_client", return_value=s3) as factory, \
+                patch.object(webhook, "secret_string", side_effect=[SECRET_JSON, RuntimeError(SECRET)]), \
+                patch.object(webhook, "_secret_cache", None), \
+                patch.object(webhook.time, "monotonic", side_effect=[100, 400]), \
+                patch.object(webhook.time, "time", return_value=EPOCH_MS // 1000), \
+                contextlib.redirect_stdout(io.StringIO()):
+            first = webhook.lambda_handler(request(body=packet("INVENTORY")), None)
+            second = webhook.lambda_handler(request(body=packet("PAYROLL")), None)
+        self.assertEqual(first["statusCode"], 200)
+        self.assertEqual((second["statusCode"], json.loads(second["body"])),
+                         (500, {"error": "secret_unavailable"}))
+        factory.assert_called_once_with()
+        self.assertEqual(len(s3.attempts), 1)
+
+    def test_refresh_uses_rotated_credentials_for_authentication(self):
+        rotated = json.dumps({"keyId": "rotated-id", "sharedSecret": "rotated-secret"})
+        s3 = FakeS3()
+        with patch.dict(webhook.os.environ, ENV, clear=True), \
+                patch.object(webhook, "s3_client", return_value=s3), \
+                patch.object(webhook, "secret_string", side_effect=[SECRET_JSON, rotated]) as loader, \
+                patch.object(webhook, "_secret_cache", None), \
+                patch.object(webhook.time, "monotonic", side_effect=[100, 400, 401]), \
+                patch.object(webhook.time, "time", return_value=EPOCH_MS // 1000), \
+                contextlib.redirect_stdout(io.StringIO()):
+            first = webhook.lambda_handler(request(), None)
+            old_pair = webhook.lambda_handler(request(), None)
+            new_pair = webhook.lambda_handler(request("rusty_taco", key="rotated-id",
+                                                       secret="rotated-secret"), None)
+        self.assertEqual(first["statusCode"], 200)
+        self.assertEqual((old_pair["statusCode"], json.loads(old_pair["body"])),
+                         (401, {"error": "bad key id"}))
+        self.assertEqual(new_pair["statusCode"], 200)
+        self.assertEqual(loader.call_count, 2)
+        self.assertEqual(len(s3.attempts), 2)
+
+    def test_unknown_route_does_not_read_shared_secret(self):
+        with patch.dict(webhook.os.environ, ENV, clear=True), \
+                patch.object(webhook, "secret_string") as loader, \
+                contextlib.redirect_stdout(io.StringIO()):
+            event = request()
+            event["routeKey"] = "POST /anyconnector/mooyah/operations"
+            response = webhook.lambda_handler(event, None)
+        self.assertEqual(response["statusCode"], 404)
+        loader.assert_not_called()
+
+
+class SafetyTests(unittest.TestCase):
+    def test_storage_failure_returns_500_so_anyconnector_retries(self):
+        output = io.StringIO()
+        with patch.dict(webhook.os.environ, ENV, clear=True), \
+                patch.object(webhook.time, "time", return_value=EPOCH_MS // 1000), \
+                patch.object(webhook, "s3_client", lambda: FakeS3(fail="AccessDenied")), \
+                patch.object(webhook, "secret_string", return_value=SECRET_JSON), \
+                patch.object(webhook, "_secret_cache", None), \
+                contextlib.redirect_stdout(output):
+            response = webhook.lambda_handler(request(body=packet("PAYROLL")), None)
+        self.assertEqual((response["statusCode"], json.loads(response["body"])),
+                         (500, {"error": "internal_error"}))
+        self.assertIn('"code": "AccessDenied"', output.getvalue())
+        self.assertNotIn(SENSITIVE, output.getvalue())
+
+    def test_logs_and_responses_never_contain_key_or_body(self):
+        events = (request(), request(key="wrong"), request(body=packet("POSTRANS")),
+                  request("rusty_taco", packet("PAYROLL", "DBC")))
+        for event in events:
+            response, _, _, output = call(event)
+            for text in (output, response["body"]):
+                self.assertNotIn(KEY, text)
+                self.assertNotIn(SECRET, text)
+                self.assertNotIn(event["headers"]["x-ac-signature"], text)
+                self.assertNotIn(SENSITIVE, text)
+
+
+if __name__ == "__main__":
+    unittest.main()
