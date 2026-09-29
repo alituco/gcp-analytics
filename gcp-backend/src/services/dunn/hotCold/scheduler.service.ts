@@ -10,12 +10,11 @@ import {
 } from "./analysis.service";
 
 const TIMEZONE = "America/Chicago";
-const TUESDAY = 2;
 const HOUR = 6;
 const MINUTE = 0;
 // Winning Dunn source files have been observed up to 31 days after their
-// business date. Rebuild six completed weeks in one Athena query so those late
-// corrections are incorporated without issuing one query per week.
+// business date. Keep Tuesday's six-week correction sweep; on other days,
+// refresh WTD and the latest completed week in one bounded Athena query.
 const CORRECTION_WINDOW_WEEKS = 6;
 const POLL_MS = 30_000;
 const LOOKUP_RETRY_MS = 5 * 60_000;
@@ -69,34 +68,62 @@ function addCalendarDays(ymd: string, days: number): string {
 export type DunnHotColdSchedulePlan = Readonly<{
   scheduleDate: string;
   weekStarts: readonly string[];
+  dataThrough: string;
+  correctionScheduleDate: string;
+  correctionWeekStarts: readonly string[];
 }>;
 
-/**
- * Returns the most recent Tuesday 06:00 America/Chicago schedule boundary and
- * the completed six-week correction window that boundary is responsible for.
- * Working from the local calendar date keeps the result stable across CST/CDT
- * changes.
- */
+/** Daily 06:00 Central boundary; Tuesday retains the six-week correction sweep. */
 export function dunnHotColdSchedulePlan(
   now = new Date(),
 ): DunnHotColdSchedulePlan {
   const parts = localParts(now);
   const localDate = `${parts.year}-${parts.month}-${parts.day}`;
-  let daysSinceTuesday = (parts.weekday - TUESDAY + 7) % 7;
-  if (
-    parts.weekday === TUESDAY &&
-    (parts.hour < HOUR || (parts.hour === HOUR && parts.minute < MINUTE))
-  ) {
-    daysSinceTuesday = 7;
-  }
-  const scheduleDate = addCalendarDays(localDate, -daysSinceTuesday);
-  const latestCompletedWeek = addCalendarDays(scheduleDate, -8);
+  const beforeBoundary =
+    parts.hour < HOUR || (parts.hour === HOUR && parts.minute < MINUTE);
+  const scheduleDate = addCalendarDays(localDate, beforeBoundary ? -1 : 0);
+  const dataThrough = addCalendarDays(scheduleDate, -1);
+  const weekday = new Date(`${scheduleDate}T00:00:00Z`).getUTCDay();
+  const monday = addCalendarDays(
+    scheduleDate,
+    -(weekday === 0 ? 6 : weekday - 1),
+  );
+  const completed = [addCalendarDays(monday, -7)];
+  const correctionScheduleDate = addCalendarDays(
+    scheduleDate,
+    -((weekday - 2 + 7) % 7),
+  );
+  const correctionWeekStarts = Array.from(
+    { length: CORRECTION_WINDOW_WEEKS },
+    (_, index) => addCalendarDays(correctionScheduleDate, -8 - index * 7),
+  );
   return {
     scheduleDate,
-    weekStarts: Array.from({ length: CORRECTION_WINDOW_WEEKS }, (_, index) =>
-      addCalendarDays(latestCompletedWeek, index * -7),
-    ),
+    dataThrough,
+    // Monday has no complete current-week business day: never publish zero WTD.
+    weekStarts: dataThrough >= monday ? [monday, ...completed] : completed,
+    correctionScheduleDate,
+    correctionWeekStarts,
   };
+}
+
+/** Keep Tuesday's unfinished correction work due after restarts on later days. */
+export async function listDunnHotColdScheduledWeeksDue(
+  plan: DunnHotColdSchedulePlan,
+): Promise<string[]> {
+  const [daily, corrections] = await Promise.all([
+    listDunnHotColdWeeksNeedingScheduledRefresh({
+      weekStarts: plan.weekStarts,
+      scheduleDate: plan.scheduleDate,
+      dataThrough: plan.dataThrough,
+    }),
+    listDunnHotColdWeeksNeedingScheduledRefresh({
+      weekStarts: plan.correctionWeekStarts,
+      scheduleDate: plan.correctionScheduleDate,
+      dataThrough: plan.dataThrough,
+    }),
+  ]);
+  return [...new Set([...daily, ...corrections])].sort().reverse();
 }
 
 async function alertScheduledRefreshFailure(input: {
@@ -146,10 +173,7 @@ async function scheduledRefresh(now = new Date()): Promise<void> {
       try {
         // Recheck after acquiring the schedule-wide lock so two replicas never
         // split the weeks and perform duplicate Athena extractions.
-        weekStarts = await listDunnHotColdWeeksNeedingScheduledRefresh({
-          weekStarts: plan.weekStarts,
-          scheduleDate: plan.scheduleDate,
-        });
+        weekStarts = await listDunnHotColdScheduledWeeksDue(plan);
         attemptedAtByKey.set(lookupKey, now.getTime());
       } catch (error) {
         attemptedAtByKey.set(lookupKey, now.getTime());
@@ -183,6 +207,7 @@ async function scheduledRefresh(now = new Date()): Promise<void> {
         await refreshDunnHotColdWeeks({
           weekStarts: due,
           triggerType: "scheduled",
+          dataThrough: plan.dataThrough,
           now,
         });
       } catch (error) {
@@ -220,7 +245,7 @@ export function startDunnHotColdScheduler(): void {
   }
   if (timer) return;
   console.log(
-    `[dunn/hot-cold] scheduler enabled with catch-up after Tuesday 06:00 ${TIMEZONE}`,
+    `[dunn/hot-cold] scheduler enabled with daily catch-up after 06:00 ${TIMEZONE}`,
   );
   void scheduledRefresh();
   timer = setInterval(() => void scheduledRefresh(), POLL_MS);

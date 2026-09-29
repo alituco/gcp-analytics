@@ -225,6 +225,47 @@ export async function publishDunnHotColdWeek(input: {
     if (!lock.rows[0]?.locked) {
       throw new Error(`refresh already publishing week ${input.weekStart}`);
     }
+    const current = await client.query<{
+      data_through: string;
+      extracted_at: string | null;
+      rule_snapshot_hash: string;
+    }>(
+      `SELECT COALESCE(r.metadata->>'dataThrough', (p.week_start + 6)::text) AS data_through,
+              COALESCE(r.metadata->'sourceSnapshot'->>'extractionStartedAt', r.metadata->'sourceSnapshot'->>'extractedAt') AS extracted_at,
+              r.rule_snapshot_hash
+         FROM public.dunn_hot_cold_week_publications p
+         JOIN public.dunn_hot_cold_refresh_runs r ON r.id = p.refresh_run_id
+        WHERE p.week_start = $1::date`,
+      [input.weekStart],
+    );
+    const nextThrough =
+      typeof input.metadata.dataThrough === "string"
+        ? input.metadata.dataThrough
+        : new Date(Date.parse(input.weekStart) + 6 * 86_400_000)
+            .toISOString()
+            .slice(0, 10);
+    if (current.rows[0]?.data_through > nextThrough) {
+      throw new Error(
+        `Publication would reduce data coverage for week ${input.weekStart}`,
+      );
+    }
+    const sourceSnapshot = input.metadata.sourceSnapshot as
+      | { extractionStartedAt?: string; extractedAt?: string }
+      | undefined;
+    const extractionTime =
+      sourceSnapshot?.extractionStartedAt ?? sourceSnapshot?.extractedAt;
+    const previous = current.rows[0];
+    if (
+      previous?.data_through === nextThrough &&
+      previous.rule_snapshot_hash === input.ruleSnapshotHash &&
+      previous.extracted_at &&
+      extractionTime &&
+      Date.parse(previous.extracted_at) > Date.parse(extractionTime)
+    ) {
+      throw new Error(
+        `Publication would replace a newer source snapshot for week ${input.weekStart}`,
+      );
+    }
     await insertRows(
       client,
       input.runId,
@@ -369,20 +410,59 @@ const AGG_SQL = `
     FILTER (WHERE resolved_temperature = 'unclassified'), 0) AS unclassified_line_count
 `;
 
+export type DunnHotColdPublicationSnapshot = Readonly<{
+  weekStart: string;
+  refreshRunId: string;
+  generatedAt: string;
+}>;
+
+function publicationSnapshotJson(
+  publications: readonly DunnHotColdPublicationSnapshot[],
+): string {
+  return JSON.stringify(
+    publications.map((publication) => ({
+      week_start: publication.weekStart,
+      refresh_run_id: publication.refreshRunId,
+      published_at: publication.generatedAt,
+    })),
+  );
+}
+
+function pinnedPublicationsSql(parameter: number): string {
+  return `jsonb_to_recordset($${parameter}::jsonb) AS p(week_start date, refresh_run_id bigint, published_at timestamptz)`;
+}
+
 export async function listDunnHotColdAvailableWeeks(): Promise<
-  Array<{ weekStart: string; generatedAt: string }>
+  Array<{
+    weekStart: string;
+    refreshRunId: string;
+    generatedAt: string;
+    dataThrough: string;
+    isPartial: boolean;
+  }>
 > {
   const { rows } = await pool.query<{
     week_start: string;
+    refresh_run_id: string;
     published_at: string;
+    data_through: string;
   }>(
-    `SELECT p.week_start::text, p.published_at::text
+    `SELECT p.week_start::text, p.refresh_run_id::text, p.published_at::text,
+            COALESCE(r.metadata->>'dataThrough', (p.week_start + 6)::text) AS data_through
        FROM public.dunn_hot_cold_week_publications p
+       JOIN public.dunn_hot_cold_refresh_runs r ON r.id = p.refresh_run_id
       ORDER BY p.week_start DESC`,
   );
   return rows.map((row) => ({
     weekStart: String(row.week_start).slice(0, 10),
+    refreshRunId: String(row.refresh_run_id),
     generatedAt: new Date(row.published_at).toISOString(),
+    dataThrough: row.data_through,
+    isPartial:
+      row.data_through <
+      new Date(Date.parse(String(row.week_start).slice(0, 10)) + 6 * 86_400_000)
+        .toISOString()
+        .slice(0, 10),
   }));
 }
 
@@ -496,6 +576,7 @@ export async function listDunnHotColdFiscalWeekOptions(
 export async function listDunnHotColdWeeksNeedingScheduledRefresh(input: {
   weekStarts: readonly string[];
   scheduleDate: string;
+  dataThrough?: string;
 }): Promise<string[]> {
   if (input.weekStarts.length === 0) return [];
   const { rows } = await pool.query<{ week_start: string }>(
@@ -513,12 +594,18 @@ export async function listDunnHotColdWeeksNeedingScheduledRefresh(input: {
            AND run.rule_set_id = rules.id
            AND run.rule_snapshot_hash = rules.content_hash
          WHERE p.week_start = requested.week_start
+           AND COALESCE((run.metadata->>'dataThrough')::date, p.week_start + 6)
+               >= LEAST(requested.week_start + 6, $3::date)
            AND p.published_at >= (
              ($2::date + time '06:00') AT TIME ZONE 'America/Chicago'
            )
       )
       ORDER BY requested.week_start DESC`,
-    [input.weekStarts, input.scheduleDate],
+    [
+      input.weekStarts,
+      input.scheduleDate,
+      input.dataThrough ?? input.scheduleDate,
+    ],
   );
   return rows.map((row) => String(row.week_start).slice(0, 10));
 }
@@ -564,6 +651,7 @@ export async function withDunnHotColdScheduleLock<T>(
 
 export async function getDunnHotColdAnalysisData(input: {
   storeIds: number[];
+  publications: readonly DunnHotColdPublicationSnapshot[];
   selectionStartWeek: string;
   selectionEndWeek: string;
   selectedWeekCutoff: string;
@@ -576,17 +664,24 @@ export async function getDunnHotColdAnalysisData(input: {
   items: DunnHotColdAggregateRow[];
   stores: DunnHotColdAggregateRow[];
 }> {
+  const snapshot = publicationSnapshotJson(input.publications);
   const selectionParams = [
     input.storeIds,
     input.selectionStartWeek,
     input.selectionEndWeek,
+    snapshot,
   ];
-  const windowParams = [input.storeIds, input.windowStart, input.windowEnd];
+  const windowParams = [
+    input.storeIds,
+    input.windowStart,
+    input.windowEnd,
+    snapshot,
+  ];
   const [totalsResult, weeksResult, periodsResult, itemsResult, storesResult] =
     await Promise.all([
       pool.query<Record<string, unknown>>(
         `SELECT ${AGG_SQL}
-           FROM public.dunn_hot_cold_week_publications p
+           FROM ${pinnedPublicationsSql(4)}
            JOIN serving.dunn_hot_cold_weekly_item_v1 f ON f.refresh_run_id = p.refresh_run_id
           WHERE p.week_start BETWEEN $2::date AND $3::date
             AND f.store_id_num = ANY($1::int[])`,
@@ -594,7 +689,7 @@ export async function getDunnHotColdAnalysisData(input: {
       ),
       pool.query<Record<string, unknown>>(
         `SELECT p.week_start::text AS key, p.week_start::text AS label, ${AGG_SQL}
-           FROM public.dunn_hot_cold_week_publications p
+           FROM ${pinnedPublicationsSql(4)}
            JOIN serving.dunn_hot_cold_weekly_item_v1 f ON f.refresh_run_id = p.refresh_run_id
           WHERE p.week_start BETWEEN $2::date AND $3::date
             AND f.store_id_num = ANY($1::int[])
@@ -605,7 +700,7 @@ export async function getDunnHotColdAnalysisData(input: {
         `SELECT fp.fiscal_year::text || '-P' || fp.period_number::text AS key,
                 'P' || fp.period_number::text AS label,
                 ${AGG_SQL}
-           FROM public.dunn_hot_cold_week_publications p
+           FROM ${pinnedPublicationsSql(3)}
            JOIN serving.dunn_hot_cold_weekly_item_v1 f ON f.refresh_run_id = p.refresh_run_id
            JOIN public.fiscal_periods fp
              ON fp.brand_key = 'dunn_brothers'
@@ -614,7 +709,7 @@ export async function getDunnHotColdAnalysisData(input: {
             AND f.store_id_num = ANY($1::int[])
           GROUP BY fp.fiscal_year, fp.period_number
           ORDER BY fp.period_number`,
-        [input.storeIds, input.selectedWeekCutoff],
+        [input.storeIds, input.selectedWeekCutoff, snapshot],
       ),
       pool.query<Record<string, unknown>>(
         `SELECT f.item_id || '|' || f.item_name AS key,
@@ -622,7 +717,7 @@ export async function getDunnHotColdAnalysisData(input: {
                 -- exact POS button name for unmapped review candidates.
                 COALESCE(max(f.drink_name), max(f.item_name)) AS label,
                 ${AGG_SQL}
-           FROM public.dunn_hot_cold_week_publications p
+           FROM ${pinnedPublicationsSql(4)}
            JOIN serving.dunn_hot_cold_weekly_item_v1 f ON f.refresh_run_id = p.refresh_run_id
           WHERE p.week_start BETWEEN $2::date AND $3::date
             AND f.store_id_num = ANY($1::int[])
@@ -634,7 +729,7 @@ export async function getDunnHotColdAnalysisData(input: {
         `SELECT f.store_id_num::text AS key,
                 COALESCE(NULLIF(max(s.display_name), ''), f.store_id_num::text) AS label,
                 ${AGG_SQL}
-           FROM public.dunn_hot_cold_week_publications p
+           FROM ${pinnedPublicationsSql(4)}
            JOIN serving.dunn_hot_cold_weekly_item_v1 f ON f.refresh_run_id = p.refresh_run_id
            LEFT JOIN public.stores s
              ON s.brand_key = 'dunn_brothers'
@@ -664,9 +759,9 @@ export async function getDunnHotColdAnalysisData(input: {
   };
 }
 
-export async function listDunnHotColdFiscalPeriods(): Promise<
-  DunnHotColdFiscalPeriod[]
-> {
+export async function listDunnHotColdFiscalPeriods(
+  publications: readonly DunnHotColdPublicationSnapshot[],
+): Promise<DunnHotColdFiscalPeriod[]> {
   const { rows } = await pool.query<{
     fiscal_year: number | string;
     period_number: number | string;
@@ -686,19 +781,23 @@ export async function listDunnHotColdFiscalPeriods(): Promise<
             fp.end_date::text,
             min(p.week_start)::text AS first_published_week,
             max(p.week_start)::text AS last_published_week,
-            (max(p.week_start) + 6)::text AS data_through,
+            max(COALESCE((r.metadata->>'dataThrough')::date, p.week_start + 6))::text AS data_through,
             (
               min(p.week_start) = fp.start_date
-              AND max(p.week_start) + 6 >= fp.end_date
+              AND max(COALESCE((r.metadata->>'dataThrough')::date, p.week_start + 6)) >= fp.end_date
+              AND count(*) = ((fp.end_date - fp.start_date + 1) / 7)
+              AND bool_and(COALESCE((r.metadata->>'dataThrough')::date, p.week_start + 6) >= p.week_start + 6)
             ) AS is_complete,
             max(p.published_at)::text AS generated_at
        FROM public.fiscal_periods fp
-       JOIN public.dunn_hot_cold_week_publications p
+       JOIN ${pinnedPublicationsSql(1)}
          ON p.week_start BETWEEN fp.start_date AND fp.end_date
+       JOIN public.dunn_hot_cold_refresh_runs r ON r.id = p.refresh_run_id
       WHERE fp.brand_key = 'dunn_brothers'
       GROUP BY fp.fiscal_year, fp.period_number, fp.quarter_number,
                fp.start_date, fp.end_date
       ORDER BY fp.fiscal_year DESC, fp.period_number DESC`,
+    [publicationSnapshotJson(publications)],
   );
   return rows.map((row) => ({
     periodKey: `${Number(row.fiscal_year)}-P${Number(row.period_number)}`,

@@ -43,6 +43,7 @@ export type DunnHotColdSnapshotManifest = Readonly<{
   startDate: string;
   endDate: string;
   extractedAt: string;
+  extractionStartedAt?: string;
   queryExecutionId: string;
   dataScannedBytes: number | null;
   rowCount: number;
@@ -183,7 +184,9 @@ export async function validateDunnHotColdSnapshot(input: {
     (manifest.dataScannedBytes != null &&
       (!Number.isSafeInteger(manifest.dataScannedBytes) ||
         manifest.dataScannedBytes < 0)) ||
-    !Number.isFinite(Date.parse(manifest.extractedAt))
+    !Number.isFinite(Date.parse(manifest.extractedAt)) ||
+    (manifest.extractionStartedAt != null &&
+      !Number.isFinite(Date.parse(manifest.extractionStartedAt)))
   ) {
     throw new Error("Invalid Dunn hot/cold snapshot manifest metadata");
   }
@@ -269,6 +272,7 @@ export async function extractDunnHotColdSnapshot(input: {
   const counts = new Map<string, number>();
 
   try {
+    const extractionStartedAt = new Date().toISOString();
     const query = await streamAthenaQueryRows(
       buildDunnHotColdRawExtractSql(
         input.startDate,
@@ -335,6 +339,7 @@ export async function extractDunnHotColdSnapshot(input: {
       startDate: input.startDate,
       endDate: input.endDate,
       extractedAt: new Date().toISOString(),
+      extractionStartedAt,
       queryExecutionId: query.queryExecutionId,
       dataScannedBytes: query.dataScannedBytes,
       rowCount: query.rowCount,

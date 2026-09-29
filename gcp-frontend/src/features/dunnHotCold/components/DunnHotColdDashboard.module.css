@@ -14,9 +14,10 @@
   width: 100%;
 }
 .header {
-  align-items: flex-end;
+  align-items: flex-start;
   display: flex;
-  gap: 32px;
+  flex-direction: column;
+  gap: 28px;
   justify-content: space-between;
 }
 .titleBlock {
@@ -52,7 +53,10 @@
   align-items: flex-end;
   display: flex;
   flex: 0 0 auto;
+  flex-wrap: wrap;
   gap: 10px;
+  row-gap: 28px;
+  width: 100%;
 }
 .measureToggle,
 .timeToggle {
@@ -256,15 +260,33 @@
   display: flex;
   font-size: 10px;
   font-weight: 800;
-  justify-content: flex-start;
+  flex-shrink: 0;
+  justify-content: center;
   min-width: 0;
-  padding-left: 8px;
+  padding: 0;
 }
 .coldFill {
   background: var(--cold);
-  justify-content: flex-end;
-  padding-left: 0;
-  padding-right: 8px;
+}
+.hotBarLabel,
+.coldBarLabel {
+  background: var(--hot);
+  border-radius: 2px;
+  color: #071017;
+  font-size: 10px;
+  font-weight: 800;
+  left: 5px;
+  line-height: 1.2;
+  padding: 1px 3px;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+}
+.coldBarLabel {
+  background: var(--cold);
+  left: auto;
+  right: 5px;
 }
 .benchmark {
   background: rgba(255, 255, 255, 0.9);
@@ -323,6 +345,7 @@
 .periodCard {
   min-height: 390px;
   padding: 26px 34px;
+  overflow-x: auto;
 }
 .periodHeading h2 {
   color: #eaf0f7;
@@ -352,21 +375,17 @@
 .periodChart {
   align-items: stretch;
   display: flex;
-  gap: clamp(10px, 2vw, 26px);
+  gap: clamp(10px, 1.5vw, 20px);
   height: 255px;
   margin-top: 22px;
+  min-width: 720px;
 }
 .periodColumn {
   align-items: center;
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  min-width: 36px;
-}
-.periodColumn > b {
-  color: var(--cold);
-  font-size: 11px;
-  height: 22px;
+  min-width: 44px;
 }
 .periodColumn > div {
   background: rgba(139, 159, 181, 0.11);
@@ -375,7 +394,60 @@
   flex-direction: column;
   height: 190px;
   overflow: hidden;
+  position: relative;
   width: 100%;
+}
+.hotTrendLabel,
+.coldTrendLabel {
+  background: var(--hot);
+  border-radius: 2px;
+  color: #071017;
+  font-size: 10px;
+  left: 50%;
+  padding: 1px;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+.coldTrendLabel {
+  background: var(--cold);
+}
+.mixLegend {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11px;
+  gap: 12px 18px;
+  margin: 0 0 14px;
+}
+.mixLegend span {
+  align-items: center;
+  display: inline-flex;
+  gap: 7px;
+}
+.mixLegend i {
+  border-radius: 3px;
+  flex: 0 0 auto;
+  height: 10px;
+  width: 10px;
+}
+.mixLegend .benchmarkKey {
+  background: white;
+  border-radius: 0;
+  width: 2px;
+}
+.periodHeading .mixLegend {
+  margin: 0;
+}
+.benchmarkNote,
+.freshnessNote {
+  color: var(--muted);
+  font-size: 12px;
+  margin: -4px 0 18px;
+}
+.freshnessNote {
+  margin: -4px 0 -4px;
 }
 .periodColumn > div span {
   padding: 0;
@@ -437,8 +509,13 @@
   justify-content: space-between;
   margin-bottom: 20px;
 }
-.alignRight {
-  justify-content: flex-end;
+.storeControls {
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.storeControls .mixLegend {
+  margin: 0;
 }
 .pills {
   display: flex;
@@ -922,25 +999,64 @@
 .statusLoading span:last-child {
   grid-column: 1 / -1;
 }
-.unclassifiedList {
+.unclassifiedModal {
+  max-width: 820px;
+}
+.copyTableControls {
+  align-items: center;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
   margin-top: 18px;
 }
-.unclassifiedList > div {
-  align-items: center;
-  border-top: 1px solid var(--border);
-  display: flex;
-  justify-content: space-between;
-  padding: 13px 0;
-}
-.unclassifiedList span {
-  display: flex;
-  flex-direction: column;
-}
-.unclassifiedList small {
+.copyTableControls > span,
+.copyStatus {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
+}
+.copyTableControls button {
+  background: var(--green);
+  border: 0;
+  border-radius: 8px;
+  color: #04130c;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 9px 13px;
+}
+.copyStatus {
+  margin: 10px 0;
+}
+.unclassifiedTableScroll {
+  overflow-x: auto;
+}
+.unclassifiedTable {
+  border-collapse: collapse;
+  font-size: 12px;
+  min-width: 540px;
+  user-select: text;
+  width: 100%;
+}
+.unclassifiedTable caption {
+  color: var(--muted);
+  font-size: 11px;
+  text-align: left;
+}
+.unclassifiedTable th,
+.unclassifiedTable td {
+  border-bottom: 1px solid var(--border);
+  padding: 12px 10px;
+  text-align: left;
+}
+.unclassifiedTable th {
+  background: #192333;
+  color: #dce5ef;
+  font-size: 11px;
+}
+.unclassifiedTable th:nth-child(n + 3),
+.unclassifiedTable td:nth-child(n + 3) {
+  text-align: right;
+  white-space: nowrap;
 }
 @media (max-width: 1180px) {
   .header {
@@ -1002,7 +1118,7 @@
     overflow-x: auto;
   }
   .periodChart {
-    min-width: 650px;
+    min-width: 720px;
   }
 }
 @media (max-width: 560px) {

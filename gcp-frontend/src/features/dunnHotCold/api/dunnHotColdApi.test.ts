@@ -146,3 +146,51 @@ test("normalizes admin refresh status and preserves zero counts", () => {
   assert.equal(response.refreshableWeeks[0]?.periodNumber, 9);
   assert.equal(response.refreshableWeeks[0]?.weekNumber, 3);
 });
+
+test("preserves WTD cutoffs and weekly trend totals separately from navigation weeks", () => {
+  const partial = {
+    weekStart: "2026-09-21",
+    weekEnd: "2026-09-27",
+    dataThrough: "2026-09-23",
+    isPartial: true,
+    hotQuantity: 75,
+    coldQuantity: 25,
+  };
+  const response = normalizeHotColdResponse({
+    sourceThrough: "2026-09-23",
+    selectedWeek: partial,
+    priorWeek: null,
+    availableWeeks: [{ ...partial, hotQuantity: 0, coldQuantity: 0 }],
+    weeklyTrend: [partial],
+  });
+  assert.equal(response.selectedWeek?.dataThrough, "2026-09-23");
+  assert.equal(response.selectedWeek?.isPartial, true);
+  assert.equal(response.priorWeek, null);
+  assert.equal(response.availableWeeks[0].hot.quantity, 0);
+  assert.equal(response.weeklyTrend[0].hot.quantity, 75);
+  assert.equal(response.weeklyTrend[0].isPartial, true);
+});
+
+test("supports legacy complete weeks and new daily publication status", () => {
+  const response = normalizeHotColdResponse({
+    selectedWeek: {
+      weekStart: "2026-09-14",
+      weekEnd: "2026-09-20",
+    },
+  });
+  assert.equal(response.selectedWeek?.dataThrough, "2026-09-20");
+  assert.equal(response.selectedWeek?.isPartial, false);
+  const status = normalizeHotColdDataStatus({
+    latestPublication: {
+      weekStart: "2026-09-21",
+      weekEnd: "2026-09-27",
+      dataThrough: "2026-09-23",
+      isPartial: true,
+      publishedAt: "2026-09-24T11:00:00Z",
+    },
+    schedule: { weekday: "Daily", time: "06:00", timezone: "America/Chicago" },
+  });
+  assert.equal(status.schedule.weekday, "Daily");
+  assert.equal(status.latestPublication?.dataThrough, "2026-09-23");
+  assert.equal(status.latestPublication?.isPartial, true);
+});
