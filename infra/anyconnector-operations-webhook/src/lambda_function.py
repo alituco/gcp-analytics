@@ -1,4 +1,4 @@
-"""Land AnyConnector operational packets for Dunn Brothers and Rusty Taco in S3."""
+"""Land AnyConnector operational packets for Dunn Brothers, Rusty Taco, and Mooyah."""
 
 import base64
 import binascii
@@ -17,9 +17,14 @@ SECRET_CACHE_SECONDS = 300
 ROUTES = {
     "POST /anyconnector/dunn_brothers/operations": "dunn_brothers",
     "POST /anyconnector/rusty_taco/operations": "rusty_taco",
+    "POST /anyconnector/mooyah/operations": "mooyah",
 }
-# schemaInfo.clientName that AnyConnector sends on each brand's packets.
-CLIENT_NAMES = {"dunn_brothers": "DBC", "rusty_taco": "RUSTYTACO"}
+# Exact schemaInfo.clientName aliases accepted on each brand's route.
+CLIENT_NAMES = {
+    "dunn_brothers": {"DBC"},
+    "rusty_taco": {"RUSTYTACO"},
+    "mooyah": {"MOOYAH", "MOOYAH_BURGER"},
+}
 # packetType, lowercased with separators removed, to its operational folder.
 FOLDERS = {
     "inventory": "inventory", "inventories": "inventory",
@@ -130,7 +135,7 @@ def client_name(packet):
 def classify(packet, brand):
     """Return (folder, reason); exactly one of them is None."""
     client = client_name(packet)
-    if isinstance(client, str) and client.strip().upper() != CLIENT_NAMES[brand]:
+    if isinstance(client, str) and client.strip().upper() not in CLIENT_NAMES[brand]:
         return None, "brand_mismatch"
     packet_type = packet.get("packetType")
     name = re.sub(r"[^a-z0-9]", "", packet_type.lower()) if isinstance(packet_type, str) else ""

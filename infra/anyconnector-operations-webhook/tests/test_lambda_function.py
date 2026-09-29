@@ -25,7 +25,7 @@ ENV = {"ANYCONNECTOR_SECRET_ID": "anyconnector/webhook/secret",
        "ANYCONNECTOR_SECRET_REGION": "us-east-1",
        "S3_BUCKET": "gcp-lake-dev", "S3_REGION": "us-west-1"}
 EPOCH_MS = int(datetime(2026, 9, 25, 12, tzinfo=timezone.utc).timestamp() * 1000)
-CLIENTS = {"dunn_brothers": "DBC", "rusty_taco": "RUSTYTACO"}
+CLIENTS = {"dunn_brothers": "DBC", "rusty_taco": "RUSTYTACO", "mooyah": "MOOYAH"}
 SENSITIVE = "employee-ssn-do-not-log"
 
 
@@ -110,14 +110,27 @@ class RoutingTests(unittest.TestCase):
                     self.assertNotIn("reason", stored["Metadata"])
 
     def test_gzip_body_is_stored_exactly_as_received(self):
-        content = json.dumps(packet("PAYROLL")).encode()
-        event = request(raw=content, compress=True)
-        response, result, s3, _ = call(event)
-        digest = hashlib.sha256(content).hexdigest()
-        key = f"raw/landing/dunn_brothers/operational/payroll/received_date=2026-09-25/{digest}.json.gz"
-        self.assertEqual((response["statusCode"], result["status"]), (200, "stored"))
-        self.assertEqual(s3.objects[key]["Body"], base64.b64decode(event["body"]))
-        self.assertEqual(s3.objects[key]["ContentEncoding"], "gzip")
+        for brand, client in CLIENTS.items():
+            with self.subTest(brand=brand):
+                content = json.dumps(packet("PAYROLL", client)).encode()
+                event = request(brand, raw=content, compress=True)
+                response, result, s3, _ = call(event)
+                digest = hashlib.sha256(content).hexdigest()
+                key = f"raw/landing/{brand}/operational/payroll/received_date=2026-09-25/{digest}.json.gz"
+                self.assertEqual((response["statusCode"], result["status"]), (200, "stored"))
+                self.assertEqual(s3.objects[key]["Body"], base64.b64decode(event["body"]))
+                self.assertEqual(s3.objects[key]["ContentEncoding"], "gzip")
+
+    def test_client_aliases_accept_case_and_surrounding_whitespace(self):
+        aliases = {"dunn_brothers": ("DBC",), "rusty_taco": ("RUSTYTACO",),
+                   "mooyah": ("MOOYAH", "MOOYAH_BURGER")}
+        for brand, names in aliases.items():
+            for alias in names:
+                for value in (alias, alias.lower(), " \t" + alias.lower() + "\n"):
+                    with self.subTest(brand=brand, client=value):
+                        response, result, s3, _ = call(request(brand, packet(client=value)))
+                        self.assertEqual((response["statusCode"], result["status"]), (200, "stored"))
+                        self.assertTrue(next(iter(s3.objects)).startswith(f"raw/landing/{brand}/operational/"))
 
     def test_plain_text_body_is_accepted(self):
         response, result, s3, _ = call(request("rusty_taco", encoded=False))
@@ -136,12 +149,14 @@ class RoutingTests(unittest.TestCase):
                       next(iter(s3.objects)))
 
     def test_retried_packet_is_stored_once(self):
-        s3 = FakeS3()
-        first = call(request(), s3)
-        second = call(request(), s3)
-        self.assertEqual(first[1]["status"], "stored")
-        self.assertEqual((second[0]["statusCode"], second[1]["status"]), (200, "duplicate"))
-        self.assertEqual(len(s3.objects), 1)
+        for brand in CLIENTS:
+            with self.subTest(brand=brand):
+                s3 = FakeS3()
+                first = call(request(brand), s3)
+                second = call(request(brand), s3)
+                self.assertEqual(first[1]["status"], "stored")
+                self.assertEqual((second[0]["statusCode"], second[1]["status"]), (200, "duplicate"))
+                self.assertEqual(len(s3.objects), 1)
 
 
 class QuarantineTests(unittest.TestCase):
@@ -164,10 +179,28 @@ class QuarantineTests(unittest.TestCase):
         self.assert_quarantined(request(body=body), "unknown_packet_type")
 
     def test_brand_mismatch(self):
-        _, stored = self.assert_quarantined(request("rusty_taco", packet("PAYROLL", "DBC")),
-                                            "brand_mismatch")
-        self.assertEqual((stored["Metadata"]["brand"], stored["Metadata"]["client-name"]),
-                         ("rusty_taco", "DBC"))
+        for brand in CLIENTS:
+            for packet_brand, client in CLIENTS.items():
+                if brand == packet_brand:
+                    continue
+                with self.subTest(route_brand=brand, packet_brand=packet_brand):
+                    _, stored = self.assert_quarantined(request(brand, packet("PAYROLL", client)),
+                                                       "brand_mismatch")
+                    self.assertEqual((stored["Metadata"]["brand"], stored["Metadata"]["client-name"]),
+                                     (brand, client))
+        for brand in ("dunn_brothers", "rusty_taco"):
+            with self.subTest(route_brand=brand, client="MOOYAH_BURGER"):
+                self.assert_quarantined(request(brand, packet(client="MOOYAH_BURGER")),
+                                        "brand_mismatch")
+
+    def test_partial_and_unapproved_client_aliases_are_quarantined(self):
+        cases = {"dunn_brothers": ("DB", "Dunn Brothers", "DBC_EXTRA"),
+                 "rusty_taco": ("RUSTY", "Rusty Taco", "RUSTYTACO_EXTRA"),
+                 "mooyah": ("MOO", "MOOYAH_BURG", "MOOYAH_BURGERS", "Mooyah Burger", "MOOYAH_EXTRA")}
+        for brand, clients in cases.items():
+            for client in (*clients, "", " \t"):
+                with self.subTest(brand=brand, client=client):
+                    self.assert_quarantined(request(brand, packet(client=client)), "brand_mismatch")
 
     def test_missing_client_name_trusts_the_route(self):
         body = packet()
@@ -197,13 +230,14 @@ class QuarantineTests(unittest.TestCase):
 
 class RejectionTests(unittest.TestCase):
     def test_missing_or_wrong_key_stores_nothing(self):
-        for key in (None, "", "wrong", KEY + "x"):
-            with self.subTest(key=key):
-                response, result, s3, output = call(request(key=key))
-                expected = (400, "missing auth headers") if not key else (401, "bad key id")
-                self.assertEqual((response["statusCode"], result["error"]), expected)
-                self.assertEqual(s3.objects, {})
-                self.assertNotIn(SENSITIVE, output)
+        for brand in CLIENTS:
+            for key in (None, "", "wrong", KEY + "x"):
+                with self.subTest(brand=brand, key=key):
+                    response, result, s3, output = call(request(brand, key=key))
+                    expected = (400, "missing auth headers") if not key else (401, "bad key id")
+                    self.assertEqual((response["statusCode"], result["error"]), expected)
+                    self.assertEqual(s3.attempts, [])
+                    self.assertNotIn(SENSITIVE, output)
 
     def test_missing_auth_headers_and_legacy_key_are_rejected(self):
         for header in ("x-ac-key", "x-ac-timestamp", "x-ac-signature"):
@@ -227,25 +261,29 @@ class RejectionTests(unittest.TestCase):
         self.assertEqual(s3.objects, {})
 
     def test_wrong_secret_tampered_body_timestamp_and_signature_are_rejected(self):
-        wrong_secret = request(secret="wrong-secret")
-        tampered_body = request()
-        tampered_body["body"] += " "
-        tampered_timestamp = request()
-        tampered_timestamp["headers"]["x-ac-timestamp"] = str(EPOCH_MS // 1000 + 1)
-        bad_signature = request()
-        bad_signature["headers"]["x-ac-signature"] = "sha256=not-a-digest"
-        for event in (wrong_secret, tampered_body, tampered_timestamp, bad_signature):
-            response, result, s3, _ = call(event)
-            self.assertEqual((response["statusCode"], result["error"]), (401, "bad signature"))
-            self.assertEqual(s3.objects, {})
+        for brand in CLIENTS:
+            wrong_secret = request(brand, secret="wrong-secret")
+            tampered_body = request(brand)
+            tampered_body["body"] += " "
+            tampered_timestamp = request(brand)
+            tampered_timestamp["headers"]["x-ac-timestamp"] = str(EPOCH_MS // 1000 + 1)
+            bad_signature = request(brand)
+            bad_signature["headers"]["x-ac-signature"] = "sha256=not-a-digest"
+            for event in (wrong_secret, tampered_body, tampered_timestamp, bad_signature):
+                with self.subTest(brand=brand):
+                    response, result, s3, _ = call(event)
+                    self.assertEqual((response["statusCode"], result["error"]), (401, "bad signature"))
+                    self.assertEqual(s3.attempts, [])
 
     def test_gzip_signature_must_cover_compressed_bytes_before_parsing(self):
-        event = request(compress=True)
-        event["headers"]["x-ac-signature"] = request()["headers"]["x-ac-signature"]
-        with patch.object(webhook, "unpack", side_effect=AssertionError("must authenticate first")):
-            response, result, s3, _ = call(event)
-        self.assertEqual((response["statusCode"], result["error"]), (401, "bad signature"))
-        self.assertEqual(s3.objects, {})
+        for brand in CLIENTS:
+            event = request(brand, compress=True)
+            event["headers"]["x-ac-signature"] = request(brand)["headers"]["x-ac-signature"]
+            with self.subTest(brand=brand), \
+                    patch.object(webhook, "unpack", side_effect=AssertionError("must authenticate first")):
+                response, result, s3, _ = call(event)
+                self.assertEqual((response["statusCode"], result["error"]), (401, "bad signature"))
+                self.assertEqual(s3.attempts, [])
 
     def test_message_id_is_optional_as_in_checks_authentication(self):
         event = request()
@@ -396,7 +434,7 @@ class SharedSecretTests(unittest.TestCase):
                 patch.object(webhook, "secret_string") as loader, \
                 contextlib.redirect_stdout(io.StringIO()):
             event = request()
-            event["routeKey"] = "POST /anyconnector/mooyah/operations"
+            event["routeKey"] = "POST /anyconnector/unknown_brand/operations"
             response = webhook.lambda_handler(event, None)
         self.assertEqual(response["statusCode"], 404)
         loader.assert_not_called()

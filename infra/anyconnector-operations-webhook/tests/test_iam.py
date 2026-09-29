@@ -21,15 +21,14 @@ def policy(name):
 
 
 class IamTests(unittest.TestCase):
-    def test_runtime_covers_routes_and_quarantine_with_preapproved_mooyah_prefix(self):
+    def test_runtime_exactly_covers_routes_and_quarantine(self):
         statements = policy("runtime-policy.json")["Statement"]
         [s3] = [s for s in statements if s["Action"] == "s3:PutObject"]
         landing = {webhook.LANDING_PREFIX.split("{folder}")[0].format(brand=brand)
                    for brand in webhook.ROUTES.values()}
         quarantine = webhook.QUARANTINE_PREFIX.split("{reason}")[0]
         bucket = create.ENVIRONMENT["S3_BUCKET"]
-        # Mooyah landing access is already granted; no Mooyah route is enabled yet.
-        approved = landing | {quarantine, "raw/landing/mooyah/operational/"}
+        approved = landing | {quarantine}
         self.assertEqual(sorted(s3["Resource"]),
                          sorted(f"arn:aws:s3:::{bucket}/{prefix}*" for prefix in approved))
         self.assertEqual(quarantine, "raw/landing/quarantine/anyconnector/operational/")

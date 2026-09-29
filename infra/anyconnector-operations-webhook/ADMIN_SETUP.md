@@ -1,10 +1,16 @@
 # AnyConnector operations webhook — AWS setup reference
 
-**Status (2026-09-29): shared-secret code and configuration deployed and verified.**
-The existing Lambda is Active with a Successful update. It now references the
+**Status (2026-09-29): Mooyah operations support prepared; deployment pending.**
+The code update adds Mooyah alongside Dunn/Rusty without changing the shared
+secret, execution role, environment, or storage conventions. Mooyah endpoint
+setup and its new Lambda invoke permission are separate steps in the
+[unified endpoint guide](../anyconnector-api-endpoints/README.md).
+
+The previous shared-secret code/configuration revision was deployed and verified
+Active with a Successful update. It references the
 shared secret and writes future quarantine packets to the operations-specific
 landing quarantine prefix. The role already had the required permissions; no
-IAM changes were made during this deployment. All 36 offline tests passed.
+IAM changes were made during that previous deployment. Its 36 offline tests passed.
 Do not repeat resource creation or replace policies without checking the
 current resources.
 
@@ -25,6 +31,7 @@ migration. See [README.md](README.md) for the deployment order and validation.
 | Shared secret | `anyconnector/webhook/secret` | us-east-1 |
 | Dunn route | `POST /anyconnector/dunn_brothers/operations` on HTTP API `ibfimmdkz3` | us-east-1 |
 | Rusty route | `POST /anyconnector/rusty_taco/operations` on HTTP API `08hr3yvkm0` | us-east-1 |
+| Mooyah route | `POST /anyconnector/mooyah/operations` on `anyconnector-checks-api` (API ID/setup pending) | us-east-1 |
 | Landing bucket | `gcp-lake-dev` (existing) | us-west-1 |
 
 ## 1. Execution role reference
@@ -98,9 +105,11 @@ bucket uses SSE-S3. Use `aws/secretsmanager` for the secret's encryption key;
 a customer-managed key requires a separate KMS/key-policy review. Do not attach
 additional broad managed policies.
 
-The policy includes Mooyah operational landing access, but this deployment still
-accepts only Dunn/Rusty operations routes. A Mooyah route requires separate code
-and endpoint configuration. Existing objects in `raw/quarantine/anyconnector/`
+The policy already includes Mooyah operational landing access. The prepared code
+adds its operations route with `MOOYAH` and `MOOYAH_BURGER` client-name aliases,
+matched case-insensitively after trimming surrounding whitespace. Confirm the
+actual sender values with a real sample before enabling delivery. No execution
+role update is needed, but API integration and a new invoke permission are. Existing objects in `raw/quarantine/anyconnector/`
 are not moved; new quarantine objects use
 `raw/landing/quarantine/anyconnector/operational/`.
 
@@ -154,17 +163,24 @@ already in place.
 
 For a fresh bootstrap only, run `python3 create_function.py --profile dev` from
 this folder after the prerequisites exist. It refuses to replace a function.
-For the existing function, use the migration steps in `README.md`.
+For the existing function, use the code-only Mooyah deployment steps in `README.md`.
 
 ## 4. API Gateway routes
 
-Both APIs are the existing per-brand HTTP APIs. Preserve their `/tld` routes.
-Create these routes only if missing; otherwise verify their integrations:
+Dunn/Rusty keep their existing per-brand HTTP APIs and `/tld` routes. Add Mooyah
+operations to the new/shared `anyconnector-checks-api` HTTP API using a second
+integration pointing to the operations Lambda; its `/tld` integration continues
+to point to the checks Lambda. Follow the
+[unified endpoint guide](../anyconnector-api-endpoints/README.md).
+
+After the Mooyah Lambda update is deployed, create missing routes or verify
+existing integrations:
 
 | API | Route | Integration |
 | --- | --- | --- |
 | Dunn `ibfimmdkz3` | `POST /anyconnector/dunn_brothers/operations` | Lambda `anyconnector-operations-webhook`, payload format 2.0 |
 | Rusty `08hr3yvkm0` | `POST /anyconnector/rusty_taco/operations` | same Lambda, payload format 2.0 |
+| `anyconnector-checks-api` (ID pending) | `POST /anyconnector/mooyah/operations` | same operations Lambda, payload format 2.0 |
 
 - No authorizer; the function verifies HMAC itself.
 - Preserve the body bytes and authentication headers.
@@ -172,7 +188,7 @@ Create these routes only if missing; otherwise verify their integrations:
 - Use Rusty API `08hr3yvkm0`, not the obsolete `vww5oi5si3` identifier.
 - The paths must match exactly; the function refuses other routes.
 
-Route-scoped Lambda invoke permissions were observed for both APIs. Their
+Route-scoped Lambda invoke permissions were observed for the Dunn/Rusty APIs. Their
 existence does not prove a route is integrated or deployed. Check existing
 statements before adding duplicates. If a permission is missing, an administrator
 can add the corresponding statement:
@@ -184,6 +200,21 @@ aws lambda add-permission --region us-east-1 --function-name anyconnector-operat
 ```bash
 aws lambda add-permission --region us-east-1 --function-name anyconnector-operations-webhook --statement-id apigw-rusty-operations --action lambda:InvokeFunction --principal apigateway.amazonaws.com --source-account 377790490017 --source-arn "arn:aws:execute-api:us-east-1:377790490017:08hr3yvkm0/*/POST/anyconnector/rusty_taco/operations"
 ```
+
+Mooyah needs a **new resource-based invoke permission on the operations Lambda**
+for the actual API ID of `anyconnector-checks-api`. The Dunn/Rusty statements above
+cover other APIs and cannot authorize it. Allow `apigateway.amazonaws.com` to
+perform `lambda:InvokeFunction`, scoped to account `377790490017` and this source
+ARN (replace the API ID placeholder):
+
+```text
+arn:aws:execute-api:us-east-1:377790490017:<CHECKS_API_ID>/*/POST/anyconnector/mooyah/operations
+```
+
+This permission belongs to the operations Lambda even though the API name
+contains `checks`. Verify the integration is attached to the operations route,
+then deploy/confirm the `$default` stage. The code-only rollout does not create
+this API integration or invoke permission.
 
 ## 5. One shared AnyConnector secret
 
@@ -205,7 +236,8 @@ Coordinate the values with AnyConnector over a secure channel. Never put actual
 credential values into Git, tickets, logs, or ordinary chat. Leave automatic
 rotation off until a coordinated sender-rotation process is established.
 
-The prepared operations code uses these environment references:
+The operations code already uses these environment references; the Mooyah update
+keeps them unchanged:
 
 | Variable | Value |
 | --- | --- |
@@ -213,10 +245,11 @@ The prepared operations code uses these environment references:
 | `ANYCONNECTOR_SECRET_REGION` | `us-east-1` |
 
 Preserve `S3_BUCKET=gcp-lake-dev`, `S3_REGION=us-west-1`, and any unrelated
-settings. Remove the old empty `ANYCONNECTOR_OPERATIONS_KEY_ID` and
-`ANYCONNECTOR_OPERATIONS_SHARED_SECRET` placeholders as part of the code cutover.
-The new handler does not fall back to either variable. Full environment updates
-replace all variables, so follow the guarded deployment order in `README.md`.
+settings. The old empty `ANYCONNECTOR_OPERATIONS_KEY_ID` and
+`ANYCONNECTOR_OPERATIONS_SHARED_SECRET` placeholders were removed in the earlier
+shared-secret migration; the handler does not fall back to either variable.
+The Mooyah addition needs no environment changes. Full environment updates
+replace all variables, so preserve all settings if a separate update is needed.
 
 Valid credentials are cached for 300 seconds per execution environment. Missing
 or invalid fields, or a failed secret read after cache expiry, refuse intake
@@ -233,6 +266,8 @@ content hash. See `README.md` for the complete authentication contract.
 
 1. Verify the shared secret is created with the agreed fields, without returning
    its values in ordinary chat.
-2. Deploy and verify the code/configuration migration, then validate signed
-   landing and quarantine writes. The old smoke results do not cover this change.
-3. Verify both API routes and return their stage names and full invoke URLs.
+2. Deploy and verify the Mooyah code update, then validate signed landing and
+   quarantine writes for all three brands. The old smoke results do not cover
+   Mooyah, shared-secret retrieval, or the current quarantine prefix.
+3. Verify all three operations routes and return their stage names and full
+   invoke URLs. Mooyah requires the new API-scoped operations invoke permission.

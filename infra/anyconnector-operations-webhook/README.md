@@ -1,15 +1,22 @@
 # AnyConnector operations webhook
 
-**Status (2026-09-29): shared-secret and quarantine migration deployed and verified.**
-The Lambda is Active with a Successful update in `us-east-1`. Its deployed code,
+**Status (2026-09-29): Mooyah operations support prepared; deployment pending.**
+This code update adds `POST /anyconnector/mooyah/operations` alongside the existing
+Dunn/Rusty routes. It reuses the same shared secret, folder routing, quarantine
+prefix, and execution-role permissions. It needs no environment change. The
+Mooyah API route and its permission to invoke this Lambda remain separate setup
+work in the [unified endpoint guide](../anyconnector-api-endpoints/README.md).
+
+The previous shared-secret/quarantine migration was deployed and verified. That
+Lambda revision was Active with a Successful update in `us-east-1`. Its code,
 role, runtime, storage settings, and shared-secret reference were verified. The
 old empty credential variables were removed; other environment settings were
 preserved. Both this function and the new checks receiver now reference
 `anyconnector/webhook/secret` in `us-east-1`. Existing IAM permissions already
 covered the secret and new quarantine prefix, so no IAM change was made.
 
-All 36 offline tests and Python compilation passed. The deployed ZIP SHA-256
-(base64) is `tUYgeUgiodzXO9HuieoqdLXDYkLcK3oNeOm838taTwU=`. No secret, API route,
+For that previous migration, all 36 offline tests and Python compilation passed.
+Its ZIP SHA-256 (base64) is `tUYgeUgiodzXO9HuieoqdLXDYkLcK3oNeOm838taTwU=`. No secret, API route,
 schedule, or stored object was created or modified; no live invocation was run.
 The existing CloudWatch log group retains its configured 30-day retention.
 
@@ -21,7 +28,7 @@ they do not validate this migration. See [ENDPOINT_SETUP.md](ENDPOINT_SETUP.md)
 for endpoint work and [ADMIN_SETUP.md](ADMIN_SETUP.md) for prerequisites.
 
 Receives AnyConnector's operational packets — inventory, invoices, credit memos,
-transfers, payroll, and schedules — for Dunn Brothers and Rusty Taco, and stores
+transfers, payroll, and schedules — for Dunn Brothers, Rusty Taco, and Mooyah, and stores
 each body unchanged in S3. It only lands data; nothing downstream reads it yet.
 
 The POS `/tld` webhooks and their pipeline are unaffected. The raw POS Athena
@@ -38,6 +45,7 @@ never read `operational/`, and the bucket has no S3 event triggers.
 | Log group      | `/aws/lambda/anyconnector-operations-webhook` (30-day retention) | us-east-1 |
 | Dunn route     | `POST /anyconnector/dunn_brothers/operations` on HTTP API `ibfimmdkz3` | us-east-1 |
 | Rusty route    | `POST /anyconnector/rusty_taco/operations` on HTTP API `08hr3yvkm0`   | us-east-1 |
+| Mooyah route   | `POST /anyconnector/mooyah/operations` on `anyconnector-checks-api` (API ID/setup pending) | us-east-1 |
 | Bucket         | `gcp-lake-dev` (existing, SSE-S3, versioned)  | us-west-1 |
 | Shared secret  | `anyconnector/webhook/secret` (existence not yet verified) | us-east-1 |
 
@@ -45,12 +53,12 @@ never read `operational/`, and the bucket has no S3 event triggers.
 
 ```text
 AnyConnector ── POST /anyconnector/<brand>/operations, X-AC-* HMAC headers ──▶
-API Gateway HTTP API (per brand, us-east-1) ──▶ anyconnector-operations-webhook ──▶ s3://gcp-lake-dev
+API Gateway HTTP API (us-east-1) ──▶ anyconnector-operations-webhook ──▶ s3://gcp-lake-dev
 ```
 
 1. The brand comes from the route (`routeKey`), never from the body.
 2. Read the key ID and shared secret from Secrets Manager and authenticate
-   with the HMAC protocol below. One credential pair serves both operations
+   with the HMAC protocol below. One credential pair serves all enabled operations
    routes and the new multibrand `anyconnector-checks-webhook`. The existing
    standalone Dunn/Rusty `/tld` receiver credentials remain unchanged.
 3. The body is base64-decoded if needed, gunzipped if it starts with the gzip
@@ -75,15 +83,26 @@ decompress gzip or reserialize JSON before computing the HMAC. Header names are
 case-insensitive. The secret itself is never sent in a request header. The legacy
 `X-Partner-Key` is no longer accepted; there is no fallback authentication.
 
-The HMAC protocol mirrors checks. Operational packet routing, receipt dates,
+The HMAC protocol mirrors checks. Existing packet routing, receipt dates,
 and content-hash/conditional-PUT deduplication remain unchanged. Quarantine
-writes move to the operations-specific prefix below.
+writes use the operations-specific prefix below.
 `X-AC-ID` is not used as the S3 key. No `HeadObject` or additional S3 read access
 is introduced. The route and message ID are not covered by the checks signature;
 a shared credential does not isolate brands. Present, mismatched client names
 are quarantined, but an absent client name still trusts the route.
 
 ## Routing
+
+| Exact route | Accepted `schemaInfo.clientName` |
+| --- | --- |
+| `POST /anyconnector/dunn_brothers/operations` | `DBC` |
+| `POST /anyconnector/rusty_taco/operations` | `RUSTYTACO` |
+| `POST /anyconnector/mooyah/operations` | `MOOYAH` or `MOOYAH_BURGER` |
+
+Client names are compared case-insensitively after trimming surrounding
+whitespace; spelling and underscores otherwise must match. The Mooyah aliases
+match the new checks receiver's configuration, but still require confirmation
+with a real sender sample. Dunn/Rusty routing is unchanged.
 
 `packetType` is matched case-insensitively with `_`, `-` and spaces ignored:
 
@@ -116,16 +135,18 @@ raw/landing/quarantine/anyconnector/operational/<reason>/received_date=YYYY-MM-D
 
 | Quarantine reason     | When                                                                 |
 | --------------------- | -------------------------------------------------------------------- |
-| `brand_mismatch`      | `schemaInfo.clientName` is present and is not `DBC` on the Dunn route or `RUSTYTACO` on the Rusty route |
+| `brand_mismatch`      | `schemaInfo.clientName` is present and does not match an accepted alias for the route above |
 | `unknown_packet_type` | A JSON object whose `packetType` is missing or not in the routing table |
 | `invalid_payload`     | `detail` is `not_json`, `not_object`, `bad_gzip`, or `too_large`     |
 
-A packet without `clientName` is trusted to the route's brand. This release keeps
-the existing Dunn/Rusty route allowlist. The role also grants Mooyah operations
-writes, but IAM access alone does not enable a Mooyah route or packet routing.
+A packet without `clientName` is trusted to the route's brand, including Mooyah.
+Mooyah packets use `raw/landing/mooyah/operational/<folder>/...`, already covered
+by the runtime role. A configured API route and route-scoped Lambda invoke
+permission are also required; IAM landing access alone does not enable delivery.
 
-Existing objects under `raw/quarantine/anyconnector/` remain there. This release
-changes future writes only; no S3 migration, deletion, or replay is performed.
+Existing objects under `raw/quarantine/anyconnector/` remain there. The earlier
+quarantine change affected future writes only; no S3 migration, deletion, or
+replay is performed by the Mooyah update.
 
 ## Responses and retries
 
@@ -137,7 +158,7 @@ changes future writes only; no S3 migration, deletion, or replay is performed.
 | Missing auth header / invalid timestamp | 400                                      | nothing           |
 | Wrong key ID/signature / stale timestamp | 401                                      | nothing           |
 | Empty or unreadable body              | 400                                        | nothing           |
-| Any route other than the two above    | 404                                        | nothing           |
+| Any route other than the three above    | 404                                        | nothing           |
 | Missing configuration or invalid secret fields | 500 `not_configured`                | nothing           |
 | Secret retrieval fails                       | 500 `secret_unavailable`                    | nothing           |
 | S3 or other failure                   | 500 `internal_error`; AnyConnector retries | nothing           |
@@ -181,17 +202,43 @@ code only and validates the expected secret references before deployment.
   not part of the secret name.
 - These grants already exist on the runtime role; using the shared secret does
   not require adding another runtime policy. No S3 read/list/delete or new
-  Glue/Athena permissions are needed. IAM's Mooyah grant does not enable its route.
+  Glue/Athena permissions are needed. Mooyah landing access is already present;
+  enabling its route changes code and requires API integration setup.
 - Use the Secrets Manager managed encryption key, `aws/secretsmanager`, for this
   setup. A customer-managed key would need a separate KMS/key-policy review.
 - Operator (`iam/operator-policy.json`): lets Ali pass only this role, only to
   Lambda, and create/update only this function. A runtime read permission does
   not grant the operator `secretsmanager:CreateSecret`.
 - API Gateway invoke permission: one per route, scoped to `POST` on that path.
+  Mooyah needs a new permission on the operations Lambda for the API ID of
+  `anyconnector-checks-api`. Existing Dunn/Rusty API permissions do not cover it.
+  This resource-based invoke permission is separate from the execution role.
 
 ## Deployment and bootstrap
 
-### Existing function: migrate credentials and quarantine
+### Existing function: add Mooyah operations
+
+1. Run the documented offline tests and compilation, and record the current
+   deployed code hash. The starting shared-secret revision has ZIP hash
+   `tUYgeUgiodzXO9HuieoqdLXDYkLcK3oNeOm838taTwU=`.
+2. Deploy the code, preserving all environment settings and the existing role:
+   ```bash
+   python3 deploy_code.py --profile dev --expected-code-sha256 <current CodeSha256>
+   ```
+   This deployment changes code only; it creates no resource,
+   secret, table, schedule, or backfill and does not migrate stored objects.
+3. Verify the Lambda is `Active`, the update is `Successful`, and its code hash
+   matches the prepared package. Keep Dunn/Rusty route handling unchanged.
+4. Follow the [unified endpoint guide](../anyconnector-api-endpoints/README.md)
+   to add the Mooyah route on `anyconnector-checks-api`, attached to a second
+   integration for this operations Lambda. Add/verify a route-scoped invoke
+   permission for that API ID on this Lambda; Dunn/Rusty permissions are
+   insufficient. This API setup is separate from the code-only deployment.
+5. Before enabling the sender, confirm the shared secret and verify a real
+   Mooyah sample's client name and packet types. Validate signed landing and
+   quarantine behavior plus existing Dunn/Rusty requests.
+
+### Earlier migration reference: credentials and quarantine
 
 1. Confirm the shared reference will be `anyconnector/webhook/secret` in
    `us-east-1`, as for the new multibrand checks Lambda. Code/configuration can
@@ -216,8 +263,8 @@ code only and validates the expected secret references before deployment.
    settings, then validate signed delivery and the new quarantine prefix below.
    Configure or verify API routes using `ENDPOINT_SETUP.md` as needed.
 
-The update changes the existing function's code and credential references, plus
-future quarantine destinations. It creates no new API, schedule, table, or
+That earlier migration changes the existing function's code and credential
+references, plus future quarantine destinations. It creates no new API, schedule, table, or
 backfill job and does not change the existing checks receivers.
 
 ### Fresh bootstrap
@@ -230,7 +277,8 @@ backfill job and does not change the existing checks receivers.
    ```
 3. Create or verify the shared secret and coordinate the sender credentials.
    The function refuses intake until the secret is valid and readable.
-4. Add the two API integrations and invoke permissions, then validate end to end.
+4. Add the three operations routes, their integrations, and invoke permissions
+   using the unified endpoint guide, then validate end to end.
 
 ### Scheduling, retries, and backfill
 
@@ -244,8 +292,15 @@ day can produce a second object with the same content hash.
 
 ### Rollback
 
-Retain the previous code and environment snapshot before deployment. The previous
-release reads credential environment variables and writes to
+For the Mooyah addition, retain the prior shared-secret package, whose ZIP hash
+is `tUYgeUgiodzXO9HuieoqdLXDYkLcK3oNeOm838taTwU=`. Restoring that code preserves
+Dunn/Rusty handling, shared-secret configuration, and the current quarantine
+prefix, but returns `404 unknown_route` for Mooyah. Pause the Mooyah sender before
+rollback and preserve all environment settings. Use the then-current deployed
+hash when running `deploy_code.py` to avoid overwriting another deployment.
+
+Do not roll back to the older environment-credential release. That version
+reads credential environment variables and writes to
 `raw/quarantine/anyconnector/*`, which the current scoped role no longer grants.
 Do not restore that version blindly: a rollback must preserve the new quarantine
 path or have the old path permission explicitly restored, and it must restore
@@ -254,7 +309,7 @@ these changes is not sufficient. Coordinate any IAM change separately.
 
 For later compatible releases, check out the previous package version and run
 `deploy_code.py` with the then-current deployed hash. Intake can be paused by an
-administrator disabling the two operations routes.
+administrator disabling the affected operations routes.
 
 ## Validation
 
@@ -290,12 +345,16 @@ python3 -m unittest discover -s tests -v
 python3 -m py_compile src/lambda_function.py create_function.py deploy_code.py
 ```
 
-After the shared-secret deployment and route integration are configured (live
-validation pending), verify secret loading without logging its values, both
-Dunn/Rusty landing destinations, and the new quarantine prefix. Also verify:
+After the Mooyah code deployment and route integrations are configured (live
+validation pending), verify secret loading without logging its values, all
+three brands' landing destinations, and the operations quarantine prefix. Also verify:
 missing auth headers return 400; wrong key IDs,
 signatures, and out-of-window timestamps return 401 and store nothing. Test
 plain and gzip signed requests, body tampering, and both ±1-hour boundaries.
+Confirm `MOOYAH` and `MOOYAH_BURGER` are accepted on the Mooyah route and a
+Dunn/Rusty client name there is quarantined as `brand_mismatch`; a Mooyah client
+name on either legacy brand route is also quarantined. Each Mooyah packet type
+must land under `raw/landing/mooyah/operational/<folder>/`.
 One test packet per type lands in its folder; `POSTRANS` goes to
 `unknown_packet_type`; a `DBC` packet on the Rusty route goes to
 `brand_mismatch`; sending the same packet twice returns `duplicate`; `/tld`
@@ -318,7 +377,7 @@ so mark test packets clearly.
   that access separately. The existing standalone Dunn/Rusty checks credentials
   are unchanged.
 - **Unconfirmed with AnyConnector:** adoption of the checks HMAC contract for operations, the operational
-  `packetType` values, maximum size (Lambda rejects requests over about 6 MB),
+  `packetType` values, Mooyah's actual `schemaInfo.clientName`, maximum size (Lambda rejects requests over about 6 MB),
   and gzip use. Unknown types are quarantined, not lost; a different header
   name means missing-auth rejections and nothing stored.
 - **Logs** never include headers or bodies.
