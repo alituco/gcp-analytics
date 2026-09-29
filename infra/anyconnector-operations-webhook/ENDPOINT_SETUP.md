@@ -11,14 +11,15 @@ existing correct permissions instead of adding duplicate statements.
 
 ## Shared authentication prerequisite
 
-The prepared Lambda update reads **one shared Secrets Manager secret**,
+The deployed Lambda reads **one shared Secrets Manager secret**,
 `anyconnector/webhook/secret` in `us-east-1`, containing nonblank string fields
 `keyId` and `sharedSecret`. It is shared with the new multibrand checks Lambda;
 no separate operations or per-brand secret is needed. Its existence and values
-have not yet been verified, and the code/configuration migration is pending.
+have not yet been verified. The code/configuration migration was deployed and
+verified Active on 2026-09-29; signed intake validation remains pending.
 
-Before enabling AnyConnector delivery, deploy that update, verify the secret is
-readable, and agree its credentials with the sender through a secure channel.
+Before enabling AnyConnector delivery, verify the secret is readable and agree
+its credentials with the sender through a secure channel.
 The Lambda uses `ANYCONNECTOR_SECRET_ID` and `ANYCONNECTOR_SECRET_REGION` as
 references; actual credentials no longer go into environment variables. See
 [ADMIN_SETUP.md](ADMIN_SETUP.md) for setup and [README.md](README.md) for migration

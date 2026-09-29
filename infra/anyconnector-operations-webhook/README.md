@@ -1,12 +1,17 @@
 # AnyConnector operations webhook
 
-**Status (2026-09-29): shared-secret and quarantine migration prepared; deployment
-pending.** The existing Lambda is Active in `us-east-1`, with its execution role
-and a CloudWatch log group with 30-day retention. The role already permits
-reading `anyconnector/webhook/secret` and writing to the new operations quarantine
-prefix. The prepared code reads that secret instead of credential environment
-variables. Its deployment must add the secret reference and region, remove the
-old empty credential placeholders, and preserve other environment settings.
+**Status (2026-09-29): shared-secret and quarantine migration deployed and verified.**
+The Lambda is Active with a Successful update in `us-east-1`. Its deployed code,
+role, runtime, storage settings, and shared-secret reference were verified. The
+old empty credential variables were removed; other environment settings were
+preserved. Both this function and the new checks receiver now reference
+`anyconnector/webhook/secret` in `us-east-1`. Existing IAM permissions already
+covered the secret and new quarantine prefix, so no IAM change was made.
+
+All 36 offline tests and Python compilation passed. The deployed ZIP SHA-256
+(base64) is `tUYgeUgiodzXO9HuieoqdLXDYkLcK3oNeOm838taTwU=`. No secret, API route,
+schedule, or stored object was created or modified; no live invocation was run.
+The existing CloudWatch log group retains its configured 30-day retention.
 
 The shared secret's existence and values have not been verified. API Gateway
 inspection is denied to the operator, so route integration and full HTTP delivery

@@ -1,10 +1,12 @@
 # AnyConnector operations webhook — AWS setup reference
 
-**Status (2026-09-29): the existing Lambda, execution role, and log group are
-already set up.** The role has been updated to read the shared secret and write
-the operations-specific quarantine prefix. The corresponding code/configuration
-migration is prepared, pending deployment. Do not repeat resource creation or
-replace policies without checking the current resources.
+**Status (2026-09-29): shared-secret code and configuration deployed and verified.**
+The existing Lambda is Active with a Successful update. It now references the
+shared secret and writes future quarantine packets to the operations-specific
+landing quarantine prefix. The role already had the required permissions; no
+IAM changes were made during this deployment. All 36 offline tests passed.
+Do not repeat resource creation or replace policies without checking the
+current resources.
 
 The shared secret's existence and values have not been verified. API Gateway
 inspection remains denied to Ali; an administrator needs to verify the routes,
