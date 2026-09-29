@@ -1,7 +1,7 @@
 # AnyConnector operations — create and deploy endpoints
 
 Please create or verify these three POST routes. Dunn/Rusty stay on their
-existing HTTP APIs; Mooyah uses the new/shared `anyconnector-checks-api` HTTP API.
+existing HTTP APIs; Mooyah uses the new/shared `anyconnector-api` HTTP API.
 Follow the [unified endpoint guide](../anyconnector-api-endpoints/README.md) for
 that API's setup. Ali cannot inspect API Gateway, so route deployment is
 unverified. Dunn/Rusty invoke permissions have been observed; preserve them.
@@ -41,7 +41,7 @@ does not validate this update or the HTTP routes.
 | --- | --- | --- | --- |
 | Dunn Brothers | `ibfimmdkz3` | POST | `/anyconnector/dunn_brothers/operations` |
 | Rusty Taco | `08hr3yvkm0` | POST | `/anyconnector/rusty_taco/operations` |
-| Mooyah | `anyconnector-checks-api` (actual API ID from setup) | POST | `/anyconnector/mooyah/operations` |
+| Mooyah | `anyconnector-api` (actual API ID from setup) | POST | `/anyconnector/mooyah/operations` |
 
 In **API Gateway → select API → Routes**, create each route if it does not already exist.
 
@@ -57,12 +57,12 @@ Use these settings:
 - Authorization: **NONE** — the Lambda handles authentication.
 - Verify API Gateway permission to invoke this Lambda for each API/route.
 - Add Mooyah's permission on the **operations Lambda** for the actual API ID of
-  `anyconnector-checks-api`, scoped to `POST /anyconnector/mooyah/operations` and
+  `anyconnector-api`, scoped to `POST /anyconnector/mooyah/operations` and
   account `377790490017`. Existing Dunn/Rusty grants cover different API IDs.
 - Preserve the request body and headers without rewriting them.
 
 Leave the existing checks `/tld` routes and their integrations unchanged.
-On `anyconnector-checks-api`, add a second integration for operations; retain
+On `anyconnector-api`, add a second integration for operations; retain
 the checks integration on `/anyconnector/{brand}/tld`. The existing runtime role
 already permits Mooyah operational landing writes. The code-only deployment
 does not create its API integration or resource-based invoke permission.
@@ -70,7 +70,7 @@ does not create its API integration or resource-based invoke permission.
 ## 2. Deploy
 
 Deploy Dunn/Rusty routes to their intended existing stages. Use the `$default`
-stage with automatic deployment on `anyconnector-checks-api` for Mooyah. Confirm
+stage with automatic deployment on `anyconnector-api` for Mooyah. Confirm
 each integration and route is deployed, then validate signed delivery before
 enabling its sender.
 

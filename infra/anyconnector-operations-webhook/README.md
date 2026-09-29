@@ -50,7 +50,7 @@ never read `operational/`, and the bucket has no S3 event triggers.
 | Log group      | `/aws/lambda/anyconnector-operations-webhook` (30-day retention) | us-east-1 |
 | Dunn route     | `POST /anyconnector/dunn_brothers/operations` on HTTP API `ibfimmdkz3` | us-east-1 |
 | Rusty route    | `POST /anyconnector/rusty_taco/operations` on HTTP API `08hr3yvkm0`   | us-east-1 |
-| Mooyah route   | `POST /anyconnector/mooyah/operations` on `anyconnector-checks-api` (API ID/setup pending) | us-east-1 |
+| Mooyah route   | `POST /anyconnector/mooyah/operations` on `anyconnector-api` (API ID/setup pending) | us-east-1 |
 | Bucket         | `gcp-lake-dev` (existing, SSE-S3, versioned)  | us-west-1 |
 | Shared secret  | `anyconnector/webhook/secret` (existence not yet verified) | us-east-1 |
 
@@ -216,7 +216,7 @@ code only and validates the expected secret references before deployment.
   not grant the operator `secretsmanager:CreateSecret`.
 - API Gateway invoke permission: one per route, scoped to `POST` on that path.
   Mooyah needs a new permission on the operations Lambda for the API ID of
-  `anyconnector-checks-api`. Existing Dunn/Rusty API permissions do not cover it.
+  `anyconnector-api`. Existing Dunn/Rusty API permissions do not cover it.
   This resource-based invoke permission is separate from the execution role.
 
 ## Deployment and bootstrap
@@ -235,7 +235,7 @@ code only and validates the expected secret references before deployment.
 3. Verify the Lambda is `Active`, the update is `Successful`, and its code hash
    matches the prepared package. Keep Dunn/Rusty route handling unchanged.
 4. Follow the [unified endpoint guide](../anyconnector-api-endpoints/README.md)
-   to add the Mooyah route on `anyconnector-checks-api`, attached to a second
+   to add the Mooyah route on `anyconnector-api`, attached to a second
    integration for this operations Lambda. Add/verify a route-scoped invoke
    permission for that API ID on this Lambda; Dunn/Rusty permissions are
    insufficient. This API setup is separate from the code-only deployment.

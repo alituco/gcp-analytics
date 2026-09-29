@@ -32,7 +32,7 @@ migration. See [README.md](README.md) for the deployment order and validation.
 | Shared secret | `anyconnector/webhook/secret` | us-east-1 |
 | Dunn route | `POST /anyconnector/dunn_brothers/operations` on HTTP API `ibfimmdkz3` | us-east-1 |
 | Rusty route | `POST /anyconnector/rusty_taco/operations` on HTTP API `08hr3yvkm0` | us-east-1 |
-| Mooyah route | `POST /anyconnector/mooyah/operations` on `anyconnector-checks-api` (API ID/setup pending) | us-east-1 |
+| Mooyah route | `POST /anyconnector/mooyah/operations` on `anyconnector-api` (API ID/setup pending) | us-east-1 |
 | Landing bucket | `gcp-lake-dev` (existing) | us-west-1 |
 
 ## 1. Execution role reference
@@ -169,7 +169,7 @@ For the existing function, use the code-only Mooyah deployment steps in `README.
 ## 4. API Gateway routes
 
 Dunn/Rusty keep their existing per-brand HTTP APIs and `/tld` routes. Add Mooyah
-operations to the new/shared `anyconnector-checks-api` HTTP API using a second
+operations to the new/shared `anyconnector-api` HTTP API using a second
 integration pointing to the operations Lambda; its `/tld` integration continues
 to point to the checks Lambda. Follow the
 [unified endpoint guide](../anyconnector-api-endpoints/README.md).
@@ -181,7 +181,7 @@ existing integrations:
 | --- | --- | --- |
 | Dunn `ibfimmdkz3` | `POST /anyconnector/dunn_brothers/operations` | Lambda `anyconnector-operations-webhook`, payload format 2.0 |
 | Rusty `08hr3yvkm0` | `POST /anyconnector/rusty_taco/operations` | same Lambda, payload format 2.0 |
-| `anyconnector-checks-api` (ID pending) | `POST /anyconnector/mooyah/operations` | same operations Lambda, payload format 2.0 |
+| `anyconnector-api` (ID pending) | `POST /anyconnector/mooyah/operations` | same operations Lambda, payload format 2.0 |
 
 - No authorizer; the function verifies HMAC itself.
 - Preserve the body bytes and authentication headers.
@@ -203,13 +203,13 @@ aws lambda add-permission --region us-east-1 --function-name anyconnector-operat
 ```
 
 Mooyah needs a **new resource-based invoke permission on the operations Lambda**
-for the actual API ID of `anyconnector-checks-api`. The Dunn/Rusty statements above
+for the actual API ID of `anyconnector-api`. The Dunn/Rusty statements above
 cover other APIs and cannot authorize it. Allow `apigateway.amazonaws.com` to
 perform `lambda:InvokeFunction`, scoped to account `377790490017` and this source
 ARN (replace the API ID placeholder):
 
 ```text
-arn:aws:execute-api:us-east-1:377790490017:<CHECKS_API_ID>/*/POST/anyconnector/mooyah/operations
+arn:aws:execute-api:us-east-1:377790490017:<ANYCONNECTOR_API_ID>/*/POST/anyconnector/mooyah/operations
 ```
 
 This permission belongs to the operations Lambda even though the API name
