@@ -20,8 +20,8 @@ no separate operations or per-brand secret is needed. Its existence and values
 have not yet been verified. The code/configuration migration was deployed and
 verified Active on 2026-09-29; signed intake validation remains pending.
 
-**Mooyah prerequisite: code update prepared, deployment pending.** Deploy the
-operations Lambda update before enabling its Mooyah route. It accepts
+**Mooyah code support is deployed and verified Active (2026-09-29).** All 38
+offline tests passed; signed intake validation remains pending. It accepts
 `schemaInfo.clientName` equal to `MOOYAH` or `MOOYAH_BURGER`, case-insensitively
 with surrounding whitespace trimmed. Verify those values with a real sender
 sample. The update preserves existing Dunn/Rusty behavior and needs no new

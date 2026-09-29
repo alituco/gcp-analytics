@@ -1,11 +1,16 @@
 # AnyConnector operations webhook
 
-**Status (2026-09-29): Mooyah operations support prepared; deployment pending.**
+**Status (2026-09-29): Mooyah operations support deployed and verified Active.**
 This code update adds `POST /anyconnector/mooyah/operations` alongside the existing
 Dunn/Rusty routes. It reuses the same shared secret, folder routing, quarantine
 prefix, and execution-role permissions. It needs no environment change. The
 Mooyah API route and its permission to invoke this Lambda remain separate setup
 work in the [unified endpoint guide](../anyconnector-api-endpoints/README.md).
+
+All **38 tests** and Python compilation passed. The live update is Successful,
+with ZIP SHA-256 (base64) `hRBr+X3f3qUfrg7qN9UtrVNv9HmMXXNYaDNle/A+AzY=`.
+The deployed hash, unchanged environment/runtime settings, and existing IAM policy
+were verified. This deployment changed code only; signed live intake remains untested.
 
 The previous shared-secret/quarantine migration was deployed and verified. That
 Lambda revision was Active with a Successful update in `us-east-1`. Its code,

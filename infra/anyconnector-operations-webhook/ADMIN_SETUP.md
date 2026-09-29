@@ -1,6 +1,7 @@
 # AnyConnector operations webhook — AWS setup reference
 
-**Status (2026-09-29): Mooyah operations support prepared; deployment pending.**
+**Status (2026-09-29): Mooyah operations support deployed and verified Active.**
+All 38 offline tests passed and the live update is Successful.
 The code update adds Mooyah alongside Dunn/Rusty without changing the shared
 secret, execution role, environment, or storage conventions. Mooyah endpoint
 setup and its new Lambda invoke permission are separate steps in the
@@ -105,7 +106,7 @@ bucket uses SSE-S3. Use `aws/secretsmanager` for the secret's encryption key;
 a customer-managed key requires a separate KMS/key-policy review. Do not attach
 additional broad managed policies.
 
-The policy already includes Mooyah operational landing access. The prepared code
+The policy already includes Mooyah operational landing access. The deployed code
 adds its operations route with `MOOYAH` and `MOOYAH_BURGER` client-name aliases,
 matched case-insensitively after trimming surrounding whitespace. Confirm the
 actual sender values with a real sample before enabling delivery. No execution
@@ -173,7 +174,7 @@ integration pointing to the operations Lambda; its `/tld` integration continues
 to point to the checks Lambda. Follow the
 [unified endpoint guide](../anyconnector-api-endpoints/README.md).
 
-After the Mooyah Lambda update is deployed, create missing routes or verify
+The Mooyah Lambda update is deployed. Create missing routes or verify
 existing integrations:
 
 | API | Route | Integration |
@@ -266,7 +267,7 @@ content hash. See `README.md` for the complete authentication contract.
 
 1. Verify the shared secret is created with the agreed fields, without returning
    its values in ordinary chat.
-2. Deploy and verify the Mooyah code update, then validate signed landing and
+2. Validate signed landing and
    quarantine writes for all three brands. The old smoke results do not cover
    Mooyah, shared-secret retrieval, or the current quarantine prefix.
 3. Verify all three operations routes and return their stage names and full
