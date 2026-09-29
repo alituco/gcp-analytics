@@ -3,7 +3,52 @@ import type {
   HotColdMeasure,
   HotColdMetric,
   HotColdStoreOption,
+  HotColdStore,
+  HotColdWeek,
 } from "../api/types";
+
+export type StoreSort = "hot" | "cold" | "total" | "name";
+
+export function sortStores(
+  stores: readonly HotColdStore[],
+  sort: StoreSort,
+  measure: HotColdMeasure,
+): HotColdStore[] {
+  return [...stores].sort((left, right) => {
+    const nameOrder = left.storeName.localeCompare(right.storeName);
+    if (sort === "name") return nameOrder;
+    if (sort === "total") {
+      return (
+        classifiedTotal(right, measure) - classifiedTotal(left, measure) ||
+        nameOrder
+      );
+    }
+    const noDataOrder =
+      Number(displayClassifiedTotal(left, measure) <= 0) -
+      Number(displayClassifiedTotal(right, measure) <= 0);
+    return (
+      noDataOrder ||
+      classifiedShare(right, sort, measure) -
+        classifiedShare(left, sort, measure) ||
+      nameOrder
+    );
+  });
+}
+
+export function weeklyTrendWindow(
+  weeks: readonly HotColdWeek[],
+  selectedWeekStart: string,
+): HotColdWeek[] {
+  const first = new Date(`${selectedWeekStart}T00:00:00Z`);
+  first.setUTCDate(first.getUTCDate() - 11 * 7);
+  const firstWeekStart = first.toISOString().slice(0, 10);
+  return weeks
+    .filter(
+      (week) =>
+        week.weekStart >= firstWeekStart && week.weekStart <= selectedWeekStart,
+    )
+    .sort((left, right) => left.weekStart.localeCompare(right.weekStart));
+}
 
 export function mergeStoreOptions(
   current: readonly HotColdStoreOption[],

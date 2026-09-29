@@ -107,11 +107,11 @@ export function DataStatusModal({
     [data?.refreshableWeeks, selectedPeriodKey],
   );
   const scheduleLabel = useMemo(() => {
-    if (!data) return "Tuesdays at 6:00 AM CT";
+    if (!data) return "Daily at 6:00 AM CT";
     const [hourText, minute] = data.schedule.time.split(":");
     const hour = Number(hourText);
     const clock = `${hour > 12 ? hour - 12 : hour || 12}:${minute || "00"} ${hour >= 12 ? "PM" : "AM"}`;
-    return `${data.schedule.weekday}s at ${clock} CT`;
+    return `${data.schedule.weekday === "Daily" ? "Daily" : `${data.schedule.weekday}s`} at ${clock} CT`;
   }, [data]);
 
   const runRefresh = async () => {
@@ -160,7 +160,7 @@ export function DataStatusModal({
         <header>
           <div>
             <h2 id="data-status-title">Data status</h2>
-            <p>Weekly hot/cold publication and refresh controls.</p>
+            <p>Daily hot/cold publication and refresh controls.</p>
           </div>
           <button
             type="button"
@@ -198,8 +198,8 @@ export function DataStatusModal({
                 </strong>
                 <small>
                   {data.latestPublication
-                    ? `Published ${formatTimestamp(data.latestPublication.publishedAt)}`
-                    : "No completed week has been published."}
+                    ? `${data.latestPublication.isPartial ? `WTD through ${data.latestPublication.dataThrough} · ` : ""}Published ${formatTimestamp(data.latestPublication.publishedAt)}`
+                    : "No week has been published."}
                 </small>
               </div>
               <div>
@@ -217,7 +217,7 @@ export function DataStatusModal({
 
             <section className={styles.manualRefresh}>
               <div>
-                <strong>Refresh a completed week</strong>
+                <strong>Refresh a week</strong>
                 <small>Automatic refresh: {scheduleLabel}</small>
               </div>
               <div className={styles.refreshControls}>

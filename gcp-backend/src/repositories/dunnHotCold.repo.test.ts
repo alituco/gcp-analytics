@@ -6,6 +6,8 @@ import type { PoolClient, QueryConfig } from "pg";
 import { pool } from "../config/db";
 import {
   getDunnHotColdAnalysisData,
+  listDunnHotColdAvailableWeeks,
+  listDunnHotColdFiscalPeriods,
   listDunnHotColdFiscalWeekOptions,
   listDunnHotColdRefreshRuns,
   listDunnHotColdWeeksNeedingScheduledRefresh,
@@ -135,6 +137,7 @@ test("scheduled refresh lookup binds its weeks and Central boundary date", async
   const result = await listDunnHotColdWeeksNeedingScheduledRefresh({
     weekStarts: ["2026-09-14", "2026-09-07"],
     scheduleDate: "2026-09-22",
+    dataThrough: "2026-09-21",
   });
 
   assert.deepEqual(result, ["2026-09-14"]);
@@ -142,10 +145,16 @@ test("scheduled refresh lookup binds its weeks and Central boundary date", async
   assert.deepEqual(calls[0]?.values, [
     ["2026-09-14", "2026-09-07"],
     "2026-09-22",
+    "2026-09-21",
   ]);
   assert.match(calls[0]?.sql ?? "", /AT TIME ZONE 'America\/Chicago'/);
   assert.match(calls[0]?.sql ?? "", /rules\.status = 'published'/);
   assert.match(calls[0]?.sql ?? "", /run\.status = 'succeeded'/);
+  assert.match(calls[0]?.sql ?? "", /run\.metadata->>'dataThrough'/);
+  assert.match(
+    calls[0]?.sql ?? "",
+    /LEAST\(requested.week_start \+ 6, \$3::date\)/,
+  );
 });
 
 test("scheduled refresh work runs only while its cross-process lock is held", async (t) => {
@@ -224,6 +233,13 @@ test("analysis queries bind exactly the parameters referenced by their SQL", asy
   );
 
   await getDunnHotColdAnalysisData({
+    publications: [
+      {
+        weekStart: "2026-09-14",
+        refreshRunId: "41",
+        generatedAt: "2026-09-22T11:00:00Z",
+      },
+    ],
     storeIds: [109, 120],
     selectionStartWeek: "2026-09-14",
     selectionEndWeek: "2026-09-14",
@@ -245,6 +261,15 @@ test("analysis queries bind exactly the parameters referenced by their SQL", asy
       uniqueIndexes,
       Array.from({ length: highestPlaceholder }, (_, index) => index + 1),
       `expected contiguous placeholders for query: ${call.sql.slice(0, 80)}`,
+    );
+    assert.match(call.sql, /jsonb_to_recordset/);
+    assert.equal(
+      (
+        JSON.parse(String(call.values.at(-1))) as Array<{
+          refresh_run_id: string;
+        }>
+      )[0].refresh_run_id,
+      "41",
     );
     assert.equal(
       call.values.length,
@@ -325,4 +350,136 @@ test("publication rolls back when its refresh run is no longer running", async (
     ),
     false,
   );
+});
+
+test("week navigation returns legacy full coverage and explicit WTD cutoffs", async (t) => {
+  t.mock.method(
+    pool,
+    "query",
+    async () =>
+      ({
+        rows: [
+          {
+            week_start: "2026-09-21",
+            published_at: "2026-09-24T11:00:00Z",
+            data_through: "2026-09-23",
+          },
+          {
+            week_start: "2026-09-14",
+            published_at: "2026-09-24T11:00:00Z",
+            data_through: "2026-09-20",
+          },
+        ],
+        rowCount: 2,
+      }) as never,
+  );
+  const weeks = await listDunnHotColdAvailableWeeks();
+  assert.equal(weeks[0].dataThrough, "2026-09-23");
+  assert.equal(weeks[0].isPartial, true);
+  assert.equal(weeks[1].isPartial, false);
+});
+
+test("period completeness requires every interior week to have full coverage", async (t) => {
+  let sql = "";
+  t.mock.method(pool, "query", async (query: string | QueryConfig) => {
+    sql = typeof query === "string" ? query : query.text;
+    return { rows: [], rowCount: 0 } as never;
+  });
+  await listDunnHotColdFiscalPeriods([]);
+  assert.match(
+    sql,
+    /bool_and\(COALESCE\(\(r.metadata->>'dataThrough'\)::date, p.week_start \+ 6\) >= p.week_start \+ 6\)/,
+  );
+  assert.match(
+    sql,
+    /count\(\*\) = \(\(fp.end_date - fp.start_date \+ 1\) \/ 7\)/,
+  );
+});
+
+test("a delayed refresh cannot replace newer WTD with fewer covered days", async (t) => {
+  const calls: string[] = [];
+  const client = {
+    query: async (query: string | QueryConfig) => {
+      const sql = typeof query === "string" ? query : query.text;
+      calls.push(sql);
+      if (sql.includes("pg_try_advisory_xact_lock"))
+        return { rows: [{ locked: true }], rowCount: 1 };
+      if (sql.includes("AS data_through"))
+        return { rows: [{ data_through: "2026-09-23" }], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    },
+    release: () => undefined,
+  } as unknown as PoolClient;
+  t.mock.method(pool, "connect", async () => client);
+  await assert.rejects(
+    publishDunnHotColdWeek({
+      runId: 42,
+      ruleSetId: 7,
+      ruleSnapshotHash: "a".repeat(64),
+      weekStart: "2026-09-21",
+      readiness: {
+        sourceDayCount: 2,
+        sourceRowCount: 100,
+        sourceConflictingPhysicalKeyCount: 0,
+        sourceMaxIngestedAt: "2026-09-23T11:00:00Z",
+      },
+      rows: [],
+      metadata: { dataThrough: "2026-09-22", isPartial: true },
+    }),
+    /reduce data coverage/,
+  );
+  assert.ok(calls.includes("ROLLBACK"));
+  assert.ok(!calls.some((sql) => sql.includes("INSERT INTO")));
+});
+
+test("an older extraction cannot overwrite the same covered dates from a newer snapshot", async (t) => {
+  const calls: string[] = [];
+  const client = {
+    query: async (query: string | QueryConfig) => {
+      const sql = typeof query === "string" ? query : query.text;
+      calls.push(sql);
+      if (sql.includes("pg_try_advisory_xact_lock"))
+        return { rows: [{ locked: true }], rowCount: 1 };
+      if (sql.includes("AS data_through"))
+        return {
+          rows: [
+            {
+              data_through: "2026-09-23",
+              extracted_at: "2026-09-24T12:00:00Z",
+              rule_snapshot_hash: "a".repeat(64),
+            },
+          ],
+          rowCount: 1,
+        };
+      return { rows: [], rowCount: 1 };
+    },
+    release: () => undefined,
+  } as unknown as PoolClient;
+  t.mock.method(pool, "connect", async () => client);
+  await assert.rejects(
+    publishDunnHotColdWeek({
+      runId: 42,
+      ruleSetId: 7,
+      ruleSnapshotHash: "a".repeat(64),
+      weekStart: "2026-09-21",
+      readiness: {
+        sourceDayCount: 3,
+        sourceRowCount: 100,
+        sourceConflictingPhysicalKeyCount: 0,
+        sourceMaxIngestedAt: "2026-09-24T11:00:00Z",
+      },
+      rows: [],
+      metadata: {
+        dataThrough: "2026-09-23",
+        isPartial: true,
+        sourceSnapshot: {
+          extractionStartedAt: "2026-09-24T11:00:00Z",
+          extractedAt: "2026-09-24T13:00:00Z",
+        },
+      },
+    }),
+    /replace a newer source snapshot/,
+  );
+  assert.ok(calls.includes("ROLLBACK"));
+  assert.ok(!calls.some((sql) => sql.includes("INSERT INTO")));
 });
