@@ -124,6 +124,8 @@ function week(value: unknown): HotColdWeek | null {
     ...totals,
     weekStart,
     weekEnd,
+    dataThrough: text(source.dataThrough, source.data_through) || weekEnd,
+    isPartial: source.isPartial === true || source.is_partial === true,
     periodLabel: text(source.periodLabel, source.period_label) || null,
     weekNumber: number(source.weekNumber, source.week_number) || null,
   };
@@ -303,6 +305,9 @@ export function normalizeHotColdResponse(
     selectedWeek,
     priorWeek: week(root.priorWeek ?? root.prior_week),
     availableWeeks,
+    weeklyTrend: list(root.weeklyTrend ?? root.weekly_trend)
+      .map(week)
+      .filter((value): value is HotColdWeek => value !== null),
     selectedPeriod: selectedPeriodSource
       ? period(selectedPeriodSource, 0)
       : null,
@@ -412,6 +417,9 @@ export function normalizeHotColdDataStatus(
             weekStart: latestWeekStart,
             weekEnd: latestWeekEnd,
             publishedAt: latestPublishedAt,
+            dataThrough:
+              text(latest.dataThrough, latest.data_through) || latestWeekEnd,
+            isPartial: latest.isPartial === true || latest.is_partial === true,
           }
         : null,
     refreshableWeeks: list(root.refreshableWeeks ?? root.refreshable_weeks)
@@ -436,7 +444,7 @@ export function normalizeHotColdDataStatus(
       .map(refreshRun)
       .filter((value): value is HotColdRefreshRun => value !== null),
     schedule: {
-      weekday: text(schedule.weekday) || "Tuesday",
+      weekday: text(schedule.weekday) || "Daily",
       time: text(schedule.time) || "06:00",
       timezone: text(schedule.timezone) || "America/Chicago",
     },

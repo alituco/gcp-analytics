@@ -23,11 +23,15 @@ import {
   metricValue,
   percentagePointDelta,
   splitKind,
+  sortStores,
+  weeklyTrendWindow,
+  type StoreSort,
   unclassifiedQuantityShare,
 } from "../utils/metrics";
 import { canManageDunnHotColdData } from "../utils/access";
 import styles from "./DunnHotColdDashboard.module.css";
 import { DataStatusModal } from "./DataStatusModal";
+import { UnclassifiedItemsTable } from "./UnclassifiedItemsTable";
 
 const EMPTY: HotColdAggregate = {
   hot: { quantity: 0, netSales: 0 },
@@ -46,7 +50,7 @@ function percent(value: number): string {
 }
 
 function measureNoun(measure: HotColdMeasure): string {
-  return measure === "quantity" ? "drinks" : "net sales";
+  return measure === "quantity" ? "quantity" : "net sales";
 }
 
 function formatSourceDate(value: string): string {
@@ -61,7 +65,7 @@ function formatSourceDate(value: string): string {
 function SplitBar({
   aggregate,
   measure,
-  labels = false,
+  labels = true,
   benchmark,
 }: {
   aggregate: HotColdAggregate;
@@ -83,12 +87,14 @@ function SplitBar({
     >
       {hasData ? (
         <>
-          <span className={styles.hotFill} style={{ width: `${hot}%` }}>
-            {labels && hot >= 10 ? percent(hot) : null}
-          </span>
-          <span className={styles.coldFill} style={{ width: `${cold}%` }}>
-            {labels && cold >= 10 ? percent(cold) : null}
-          </span>
+          <span className={styles.hotFill} style={{ width: `${hot}%` }} />
+          <span className={styles.coldFill} style={{ width: `${cold}%` }} />
+          {labels && hot > 0 ? (
+            <span className={styles.hotBarLabel}>{percent(hot)}</span>
+          ) : null}
+          {labels && cold > 0 ? (
+            <span className={styles.coldBarLabel}>{percent(cold)}</span>
+          ) : null}
           {typeof benchmark === "number" ? (
             <i
               className={styles.benchmark}
@@ -99,6 +105,28 @@ function SplitBar({
             />
           ) : null}
         </>
+      ) : null}
+    </div>
+  );
+}
+
+function MixLegend({ benchmark }: { benchmark?: number }) {
+  return (
+    <div className={styles.mixLegend} aria-label="Chart legend">
+      <span>
+        <i className={styles.hotDot} aria-hidden="true" />
+        Red = Hot
+      </span>
+      <span>
+        <i className={styles.coldDot} aria-hidden="true" />
+        Blue = Cold
+      </span>
+      {typeof benchmark === "number" ? (
+        <span>
+          <i className={styles.benchmarkKey} aria-hidden="true" />
+          White line = combined store mix ({percent(100 - benchmark)} hot /{" "}
+          {percent(benchmark)} cold)
+        </span>
       ) : null}
     </div>
   );
@@ -232,7 +260,7 @@ function ItemBreakdown({
                   }
                 >
                   <option value="total">
-                    {measure === "quantity" ? "Drinks sold" : "Net sales"}
+                    {measure === "quantity" ? "Quantity" : "Net sales"}
                   </option>
                   <option value="cold">Cold share</option>
                   <option value="name">Item name</option>
@@ -240,12 +268,13 @@ function ItemBreakdown({
               </label>
             </div>
           </div>
+          <MixLegend />
           {rows.length ? (
             <div className={styles.breakdownTable}>
               <div className={styles.itemTableHeader} aria-hidden="true">
                 <span>POS item</span>
                 <span className={styles.centeredMetric}>
-                  {measure === "quantity" ? "Drinks sold" : "Net sales"}
+                  {measure === "quantity" ? "Quantity" : "Net sales"}
                 </span>
                 <span>Hot vs. cold</span>
                 <span className={styles.centeredMetric}>Hot</span>
@@ -303,7 +332,7 @@ function StoreBreakdown({
   measure: HotColdMeasure;
 }) {
   const [open, setOpen] = useState(false);
-  const [sort, setSort] = useState<"cold" | "total" | "name">("cold");
+  const [sort, setSort] = useState<StoreSort>("cold");
   const overall: HotColdAggregate = stores.reduce(
     (sum, store) => ({
       hot: {
@@ -327,19 +356,7 @@ function StoreBreakdown({
   );
   const benchmark = classifiedShare(overall, "cold", measure);
   const rows = useMemo(
-    () =>
-      [...stores].sort((left, right) => {
-        if (sort === "name")
-          return left.storeName.localeCompare(right.storeName);
-        if (sort === "total")
-          return (
-            classifiedTotal(right, measure) - classifiedTotal(left, measure)
-          );
-        return (
-          classifiedShare(right, "cold", measure) -
-          classifiedShare(left, "cold", measure)
-        );
-      }),
+    () => sortStores(stores, sort, measure),
     [measure, sort, stores],
   );
   const min = rows.reduce<HotColdStore | null>(
@@ -393,20 +410,27 @@ function StoreBreakdown({
                 value={sort}
                 onChange={(event) => setSort(event.target.value as typeof sort)}
               >
-                <option value="cold">Cold share</option>
+                <option value="cold">Highest cold %</option>
+                <option value="hot">Highest hot %</option>
                 <option value="total">
-                  {measure === "quantity" ? "Drinks sold" : "Net sales"}
+                  {measure === "quantity" ? "Quantity" : "Net sales"}
                 </option>
                 <option value="name">Store name</option>
               </select>
             </label>
           </div>
+          <MixLegend benchmark={benchmark} />
+          <p className={styles.benchmarkNote}>
+            The white line uses the combined {measureNoun(measure)} for the
+            stores shown in this selection, so larger stores carry more weight.
+            “Vs. all stores” compares cold share in percentage points.
+          </p>
           {rows.length ? (
             <div className={styles.breakdownTable}>
               <div className={styles.storeTableHeader} aria-hidden="true">
                 <span>Store</span>
                 <span className={styles.centeredMetric}>
-                  {measure === "quantity" ? "Drinks sold" : "Net sales"}
+                  {measure === "quantity" ? "Quantity" : "Net sales"}
                 </span>
                 <span>Hot vs. cold</span>
                 <span className={styles.centeredMetric}>Cold</span>
@@ -440,13 +464,9 @@ function StoreBreakdown({
                   </div>
                 );
               })}
-              <p className={styles.tableNote}>
-                The white tick marks the all-store split (
-                {percent(100 - benchmark)} hot / {percent(benchmark)} cold).
-              </p>
             </div>
           ) : (
-            <EmptyCard message="No store breakdown is available for this week." />
+            <EmptyCard message="No store breakdown is available for this selection." />
           )}
         </div>
       ) : null}
@@ -502,8 +522,7 @@ export function DunnHotColdDashboard() {
   const prior =
     timeView === "period"
       ? (data?.priorPeriod ?? null)
-      : (data?.priorWeek ??
-        (selectedIndex > 0 ? availableWeeks[selectedIndex - 1] : null));
+      : (data?.priorWeek ?? null);
   const delta = selected
     ? percentagePointDelta(selected, prior, measure)
     : null;
@@ -516,20 +535,43 @@ export function DunnHotColdDashboard() {
       : data.selectedWeek
         ? {
             start: data.selectedWeek.weekStart,
-            end: data.selectedWeek.weekEnd,
+            end: data.selectedWeek.dataThrough,
           }
         : null
     : null;
   const selectionLabel =
     timeView === "period" && data?.selectedPeriod
       ? `P${data.selectedPeriod.periodNumber}`
-      : "Week";
+      : data?.selectedWeek?.isPartial
+        ? "Week to date"
+        : "Week";
   const selectedFiscalYear =
     data?.selectedPeriod?.fiscalYear ??
     data?.periods[0]?.fiscalYear ??
     (data?.selectedWeek
       ? new Date(`${data.selectedWeek.weekStart}T00:00:00Z`).getUTCFullYear()
       : null);
+  const weeklyTrend = useMemo(
+    () =>
+      data?.selectedWeek
+        ? weeklyTrendWindow(data.weeklyTrend, data.selectedWeek.weekStart)
+        : [],
+    [data?.weeklyTrend, data?.selectedWeek],
+  );
+  const trend =
+    timeView === "week"
+      ? weeklyTrend.map((week) => ({
+          key: week.weekStart,
+          label: `${formatSourceDate(week.weekStart).replace(/, \d{4}$/, "")}${week.isPartial ? " · WTD" : ""}`,
+          description: `${formatWeekRange(week.weekStart, week.dataThrough)}${week.isPartial ? " · week to date" : ""}`,
+          aggregate: week,
+        }))
+      : (data?.periods ?? []).map((period) => ({
+          key: period.periodKey,
+          label: period.label,
+          description: `${period.label} · ${formatWeekRange(period.dataStartDate, period.dataThrough)}`,
+          aggregate: period,
+        }));
   const selectedStoreName =
     storeId === "ALL"
       ? "All stores"
@@ -557,9 +599,7 @@ export function DunnHotColdDashboard() {
                 aria-pressed={measure === "quantity"}
                 onClick={() => setMeasure("quantity")}
               >
-                Drinks
-                <br />
-                sold
+                Quantity
               </button>
               <button
                 type="button"
@@ -619,7 +659,7 @@ export function DunnHotColdDashboard() {
                     ? `P${data.selectedPeriod.periodNumber} · ${formatWeekRange(data.selectedPeriod.startDate, data.selectedPeriod.endDate)}`
                     : data?.selectedWeek
                       ? `Week of ${formatWeekRange(data.selectedWeek.weekStart, data.selectedWeek.weekEnd)}`
-                      : "Completed week"}
+                      : "Latest available week"}
                 </strong>
                 {timeView === "period" && data?.selectedPeriod ? (
                   <small>
@@ -629,17 +669,18 @@ export function DunnHotColdDashboard() {
                       ? "Complete"
                       : `Through ${formatSourceDate(data.selectedPeriod.dataThrough)}`}
                   </small>
-                ) : data?.selectedWeek?.periodLabel ||
-                  data?.selectedWeek?.weekNumber ? (
+                ) : data?.selectedWeek ? (
                   <small>
-                    {data?.selectedWeek?.periodLabel}
-                    {data?.selectedWeek?.periodLabel &&
-                    data?.selectedWeek?.weekNumber
-                      ? " · "
-                      : ""}
-                    {data?.selectedWeek?.weekNumber
-                      ? `Week ${data.selectedWeek.weekNumber}`
-                      : ""}
+                    {data.selectedWeek.isPartial
+                      ? `WTD · through ${formatSourceDate(data.selectedWeek.dataThrough)}`
+                      : [
+                          data.selectedWeek.periodLabel,
+                          data.selectedWeek.weekNumber
+                            ? `Week ${data.selectedWeek.weekNumber}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                   </small>
                 ) : null}
               </div>
@@ -719,6 +760,16 @@ export function DunnHotColdDashboard() {
                 <button onClick={retry}>Retry</button>
               </div>
             ) : null}
+            <p className={styles.freshnessNote}>
+              Refreshed daily · Data through{" "}
+              {data.sourceThrough
+                ? formatSourceDate(data.sourceThrough)
+                : "the latest publication"}
+              .
+              {data.selectedWeek?.isPartial && timeView === "week"
+                ? " Current week shows week to date through the latest published business day."
+                : ""}
+            </p>
             <section className={styles.currentGrid}>
               <article className={styles.heroCard}>
                 <div className={styles.cardHeading}>
@@ -786,7 +837,9 @@ export function DunnHotColdDashboard() {
                   <small>
                     {prior
                       ? `${percent(classifiedShare(prior, "cold", measure))} cold ${"periodNumber" in prior ? `P${prior.periodNumber} · ${formatWeekRange(prior.dataStartDate, prior.dataThrough)}` : formatWeekRange(prior.weekStart, prior.weekEnd)}`
-                      : `No prior ${timeView} available`}
+                      : timeView === "week" && data.selectedWeek?.isPartial
+                        ? "Week to date · comparison resumes after the week is complete"
+                        : `No prior ${timeView} available`}
                   </small>
                 </article>
                 <article>
@@ -817,49 +870,80 @@ export function DunnHotColdDashboard() {
             <section className={styles.periodCard}>
               <div className={styles.periodHeading}>
                 <h2>
-                  Hot / cold mix by {measureNoun(measure)} and period,{" "}
-                  {selectedFiscalYear} year to date
+                  Hot / cold mix by {measureNoun(measure)} ·{" "}
+                  {timeView === "week"
+                    ? "Last 12 weeks"
+                    : `${selectedFiscalYear} year to date by period`}
                 </h2>
-                <div>
-                  <span>
-                    <i className={styles.hotDot} />
-                    Hot
-                  </span>
-                  <span>
-                    <i className={styles.coldDot} />
-                    Cold
-                  </span>
-                </div>
+                <MixLegend />
               </div>
-              {data.periods.length ? (
-                <div className={styles.periodChart}>
-                  {data.periods.map((period) => {
-                    const hot = classifiedShare(period, "hot", measure);
-                    const cold = classifiedShare(period, "cold", measure);
-                    return (
-                      <div
-                        className={styles.periodColumn}
-                        key={period.periodKey}
-                        title={`${period.label}: ${percent(hot)} hot, ${percent(cold)} cold`}
-                      >
-                        <b>{Math.round(cold)}%</b>
-                        <div>
-                          <span
-                            className={styles.coldFill}
-                            style={{ height: `${cold}%` }}
-                          />
-                          <span
-                            className={styles.hotFill}
-                            style={{ height: `${hot}%` }}
-                          />
+              {trend.length ? (
+                <>
+                  <div className={styles.periodChart}>
+                    {trend.map((point) => {
+                      const hot = classifiedShare(
+                        point.aggregate,
+                        "hot",
+                        measure,
+                      );
+                      const cold = classifiedShare(
+                        point.aggregate,
+                        "cold",
+                        measure,
+                      );
+                      const hasData =
+                        displayClassifiedTotal(point.aggregate, measure) > 0;
+                      return (
+                        <div
+                          className={styles.periodColumn}
+                          key={point.key}
+                          title={`${point.description}: ${hasData ? `${percent(hot)} hot, ${percent(cold)} cold` : "No classified quantity or sales"}`}
+                          aria-label={`${point.description}: ${hasData ? `${percent(hot)} hot, ${percent(cold)} cold` : "No classified quantity or sales"}`}
+                        >
+                          <div>
+                            <span
+                              className={styles.coldFill}
+                              style={{ height: `${cold}%` }}
+                            />
+                            <span
+                              className={styles.hotFill}
+                              style={{ height: `${hot}%` }}
+                            />
+                            {cold > 0 ? (
+                              <b
+                                className={styles.coldTrendLabel}
+                                style={{ top: `${Math.max(7, cold / 2)}%` }}
+                              >
+                                {percent(cold)}
+                              </b>
+                            ) : null}
+                            {hot > 0 ? (
+                              <b
+                                className={styles.hotTrendLabel}
+                                style={{
+                                  top: `${Math.min(93, cold + hot / 2)}%`,
+                                }}
+                              >
+                                {percent(hot)}
+                              </b>
+                            ) : null}
+                          </div>
+                          <small>{point.label}</small>
                         </div>
-                        <small>{period.label}</small>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                  {timeView === "week" ? (
+                    <p className={styles.tableNote}>
+                      The 12-week window ends with the selected week. WTD = week
+                      to date; only published business days are included.
+                    </p>
+                  ) : null}
+                </>
               ) : (
-                <EmptyCard message="Fiscal period totals have not been published yet." />
+                <EmptyCard
+                  message={`${timeView === "week" ? "Weekly" : "Fiscal period"} totals have not been published yet.`}
+                />
               )}
             </section>
 
@@ -885,7 +969,7 @@ export function DunnHotColdDashboard() {
             }}
           >
             <section
-              className={styles.modal}
+              className={`${styles.modal} ${styles.unclassifiedModal}`}
               role="dialog"
               aria-modal="true"
               aria-labelledby="unclassified-title"
@@ -907,29 +991,14 @@ export function DunnHotColdDashboard() {
                 </button>
               </header>
               {data?.unclassifiedItems.length ? (
-                <div className={styles.unclassifiedList}>
-                  {data.unclassifiedItems.map((item) => (
-                    <div key={`${item.itemId}:${item.itemName}`}>
-                      <span>
-                        <strong>{item.itemName}</strong>
-                        <small>Item {item.itemId || "ID unavailable"}</small>
-                      </span>
-                      <b>
-                        {formatMeasure(
-                          measure === "quantity"
-                            ? item.quantity
-                            : item.netSales,
-                          measure,
-                        )}
-                      </b>
-                    </div>
-                  ))}
-                </div>
+                <UnclassifiedItemsTable items={data.unclassifiedItems} />
               ) : (
                 <EmptyCard message="No unclassified item detail was returned for this selection." />
               )}
               <footer>
-                Mappings are reviewed before the next weekly publication.
+                Copy the table to share with operations for mapping review.
+                Approved mapping changes appear after the next successful daily
+                refresh.
               </footer>
             </section>
           </div>
