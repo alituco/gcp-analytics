@@ -1,16 +1,28 @@
 # AnyConnector operations webhook
 
-**Status (2026-09-29): Mooyah operations support deployed and verified Active.**
+**Status (2026-09-30): all three operations HTTP endpoints passed full synthetic
+ingestion E2E validation: 54 cases, 90 requests, and 36 S3 objects read back.**
+Coverage includes six landing categories per brand, gzip, raw-byte preservation,
+metadata, duplicate retries without new object versions, authentication rejection
+without landing writes, and quarantine. No real sender records or downstream
+analytics were tested. See the [validation report](../anyconnector-api-endpoints/E2E_VALIDATION.md)
+and [sender handoff](../anyconnector-api-endpoints/ANYCONNECTOR_HANDOFF.md).
+The final full run also tested all three operations endpoints alongside Mooyah
+checks: 68 cases and 112 requests passed with zero failures. All four endpoints
+are ready for signed sender samples.
+
+**Deployment (2026-09-29): Mooyah operations support deployed and verified Active.**
 This code update adds `POST /anyconnector/mooyah/operations` alongside the existing
 Dunn/Rusty routes. It reuses the same shared secret, folder routing, quarantine
 prefix, and execution-role permissions. It needs no environment change. The
-Mooyah API route and its permission to invoke this Lambda remain separate setup
-work in the [unified endpoint guide](../anyconnector-api-endpoints/README.md).
+Mooyah API route and its permission to invoke this Lambda were verified through
+live delivery; setup is recorded in the [unified endpoint guide](../anyconnector-api-endpoints/README.md).
 
 All **38 tests** and Python compilation passed. The live update is Successful,
 with ZIP SHA-256 (base64) `hRBr+X3f3qUfrg7qN9UtrVNv9HmMXXNYaDNle/A+AzY=`.
 The deployed hash, unchanged environment/runtime settings, and existing IAM policy
-were verified. This deployment changed code only; signed live intake remains untested.
+were verified. That deployment changed code only; the September 30 tests then
+verified signed live intake without changing any AWS configuration.
 
 The previous shared-secret/quarantine migration was deployed and verified. That
 Lambda revision was Active with a Successful update in `us-east-1`. Its code,
@@ -25,9 +37,9 @@ Its ZIP SHA-256 (base64) is `tUYgeUgiodzXO9HuieoqdLXDYkLcK3oNeOm838taTwU=`. No s
 schedule, or stored object was created or modified; no live invocation was run.
 The existing CloudWatch log group retains its configured 30-day retention.
 
-The shared secret's existence and values have not been verified. API Gateway
-inspection is denied to the operator, so route integration and full HTTP delivery
-remain unverified. The 2026-09-28 direct Lambda-to-S3 smoke results below apply to
+The shared secret was verified functionally by valid/invalid signed delivery.
+API Gateway inspection is still denied, so deployed throttle settings remain
+unverified. The 2026-09-28 direct Lambda-to-S3 smoke results below apply to
 the earlier environment-credential implementation and old quarantine path;
 they do not validate this migration. See [ENDPOINT_SETUP.md](ENDPOINT_SETUP.md)
 for endpoint work and [ADMIN_SETUP.md](ADMIN_SETUP.md) for prerequisites.
@@ -48,11 +60,11 @@ never read `operational/`, and the bucket has no S3 event triggers.
 | Lambda         | `anyconnector-operations-webhook` (Python 3.14, arm64, 256 MB, 10 s) | us-east-1 |
 | Execution role | `anyconnector-operations-webhook-role` + inline `AnyConnectorOperationsRuntime` | global |
 | Log group      | `/aws/lambda/anyconnector-operations-webhook` (30-day retention) | us-east-1 |
-| Dunn route     | `POST /anyconnector/dunn_brothers/operations` on HTTP API `ibfimmdkz3` | us-east-1 |
-| Rusty route    | `POST /anyconnector/rusty_taco/operations` on HTTP API `08hr3yvkm0`   | us-east-1 |
-| Mooyah route   | `POST /anyconnector/mooyah/operations` on `anyconnector-api` (API ID/setup pending) | us-east-1 |
+| Dunn route     | `POST /anyconnector/dunn_brothers/operations` on HTTP API `ibfimmdkz3`, stage `prod` | us-east-1 |
+| Rusty route    | `POST /anyconnector/rusty_taco/operations` on HTTP API `08hr3yvkm0`, stage `prod` | us-east-1 |
+| Mooyah route   | `POST /anyconnector/mooyah/operations` on `anyconnector-multi-brand-api` (`asj9xj079d`), stage `$default` | us-east-1 |
 | Bucket         | `gcp-lake-dev` (existing, SSE-S3, versioned)  | us-west-1 |
-| Shared secret  | `anyconnector/webhook/secret` (existence not yet verified) | us-east-1 |
+| Shared secret  | `anyconnector/webhook/secret` (verified through signed delivery) | us-east-1 |
 
 ## Request flow
 
