@@ -1,6 +1,15 @@
 # AnyConnector operations webhook
 
-**Status (2026-09-30): all three operations HTTP endpoints passed full synthetic
+**Vendor compatibility update deployed (2026-09-30):** accepts `X-Partner-Key`
+using the existing shared secret, retains HMAC, and routes `packetType: CREDIT`
+to `credit_memos`. All **46 offline tests** and compilation passed. The full
+live suite passed **98 cases / 160 requests**, including **25 cases / 41 requests
+per operations endpoint**. Current ZIP SHA-256:
+`dqWSCrxoS7iDBYkypEY7B1cDiHsT059y0k2+ibBb6Uo=`. Existing URLs, roles, secret,
+environment, storage paths, and schedules were preserved. See the
+[latest validation](../anyconnector-api-endpoints/E2E_VALIDATION.md).
+
+**Earlier HMAC baseline (2026-09-30): all three operations HTTP endpoints passed full synthetic
 ingestion E2E validation: 54 cases, 90 requests, and 36 S3 objects read back.**
 Coverage includes six landing categories per brand, gzip, raw-byte preservation,
 metadata, duplicate retries without new object versions, authentication rejection
@@ -9,7 +18,8 @@ analytics were tested. See the [validation report](../anyconnector-api-endpoints
 and [sender handoff](../anyconnector-api-endpoints/ANYCONNECTOR_HANDOFF.md).
 The final full run also tested all three operations endpoints alongside Mooyah
 checks: 68 cases and 112 requests passed with zero failures. All four endpoints
-are ready for signed sender samples.
+were verified using synthetic HMAC requests; they did not establish compatibility
+with the vendor's static-key authentication or `CREDIT` packet type.
 
 **Deployment (2026-09-29): Mooyah operations support deployed and verified Active.**
 This code update adds `POST /anyconnector/mooyah/operations` alongside the existing
@@ -69,23 +79,33 @@ never read `operational/`, and the bucket has no S3 event triggers.
 ## Request flow
 
 ```text
-AnyConnector ── POST /anyconnector/<brand>/operations, X-AC-* HMAC headers ──▶
+AnyConnector ── POST /anyconnector/<brand>/operations, X-Partner-Key or HMAC ──▶
 API Gateway HTTP API (us-east-1) ──▶ anyconnector-operations-webhook ──▶ s3://gcp-lake-dev
 ```
 
 1. The brand comes from the route (`routeKey`), never from the body.
 2. Read the key ID and shared secret from Secrets Manager and authenticate
-   with the HMAC protocol below. One credential pair serves all enabled operations
+   with either the static partner key or the HMAC protocol below. One credential pair serves all enabled operations
    routes and the new multibrand `anyconnector-checks-webhook`. The existing
    standalone Dunn/Rusty `/tld` receiver credentials remain unchanged.
 3. The body is base64-decoded if needed, gunzipped if it starts with the gzip
    magic bytes (at most 25 MiB decompressed), and parsed as the AnyConnector
    envelope: `packetType`, `schemaInfo.clientName`, `packetData`, `siteIdenNo`
-   (the same envelope as the POS packets).
+   (including the documented `packetData.packetDataArray` structure). The receiver
+   routes this envelope and preserves its content; it does not validate individual
+   inventory, payroll, or other business records.
 4. The packet is routed to a folder or a quarantine reason, then written with
    `If-None-Match: *` exactly as received.
 
 ## Authentication contract
+
+The documented vendor method is `X-Partner-Key: <sharedSecret>` over HTTPS.
+The value must exactly match the existing Secrets Manager `sharedSecret` as
+UTF-8 text; comparison is constant-time and does not trim or normalize it.
+No timestamp or key ID header is needed for this method. Empty, incorrect, or
+non-string partner keys return 401 `bad partner key` before parsing or storage.
+
+Alternatively, existing clients can keep using HMAC:
 
 | Header | Value |
 | --- | --- |
@@ -97,8 +117,13 @@ API Gateway HTTP API (us-east-1) ──▶ anyconnector-operations-webhook ─�
 Sign `UTF8(timestamp) + LF + exact_body_bytes`, using the UTF-8 shared secret.
 Decode API Gateway's base64 transport encoding before verification, but do not
 decompress gzip or reserialize JSON before computing the HMAC. Header names are
-case-insensitive. The secret itself is never sent in a request header. The legacy
-`X-Partner-Key` is no longer accepted; there is no fallback authentication.
+case-insensitive. HMAC requests send a digest, while static-key requests send
+`sharedSecret` itself in `X-Partner-Key` over HTTPS. Do not send both methods:
+if `X-Partner-Key` is present alongside any `X-AC-Key`, `X-AC-Timestamp`, or
+`X-AC-Signature` header (even empty), the request returns 400 `ambiguous auth headers`.
+`X-AC-ID` is optional and may accompany either method. Missing `X-Partner-Key`
+retains the existing HMAC authentication path; failed HMAC never falls back to
+static-key authentication.
 
 The HMAC protocol mirrors checks. Existing packet routing, receipt dates,
 and content-hash/conditional-PUT deduplication remain unchanged. Quarantine
@@ -127,13 +152,13 @@ with a real sender sample. Dunn/Rusty routing is unchanged.
 | ------------------------------ | -------------- |
 | `INVENTORY`, `INVENTORIES`     | `inventory`    |
 | `INVOICE`, `INVOICES`          | `invoices`     |
-| `CREDIT_MEMO`, `CREDITMEMOS`…  | `credit_memos` |
+| `CREDIT`, `CREDIT_MEMO`, `CREDITMEMOS`… | `credit_memos` |
 | `TRANSFER`, `TRANSFERS`        | `transfers`    |
 | `PAYROLL`                      | `payroll`      |
 | `SCHEDULE`, `SCHEDULES`        | `schedules`    |
 
-AnyConnector has not confirmed the exact operational `packetType` values. Any
-other value is kept in `unknown_packet_type` quarantine; to route it, add it to
+The vendor operations specification documents `CREDIT` for credit memos. Any
+other unrecognized value is kept in `unknown_packet_type` quarantine; to route it, add it to
 `FOLDERS` in `src/lambda_function.py` and deploy.
 
 ## Storage layout
@@ -172,8 +197,8 @@ replay is performed by the Mooyah update.
 | Routed                                | 200 `{"status": "stored"}`                 | landing folder    |
 | Quarantined                           | 200 `{"status": "quarantined", "reason"}`  | quarantine        |
 | Same content again, same UTC day      | 200 `{"status": "duplicate"}`              | already stored    |
-| Missing auth header / invalid timestamp | 400                                      | nothing           |
-| Wrong key ID/signature / stale timestamp | 401                                      | nothing           |
+| Missing HMAC headers / invalid timestamp / mixed auth methods | 400                                      | nothing           |
+| Wrong/empty partner key, wrong key ID/signature, or stale timestamp | 401                                      | nothing           |
 | Empty or unreadable body              | 400                                        | nothing           |
 | Any route other than the three above    | 404                                        | nothing           |
 | Missing configuration or invalid secret fields | 500 `not_configured`                | nothing           |
@@ -193,7 +218,7 @@ lands under the new date as a second object with the same hash.
 | `ANYCONNECTOR_SECRET_REGION` | `us-east-1` | Secret region |
 
 The secret's `SecretString` must be a JSON object containing two nonblank string
-fields: `keyId` and `sharedSecret`. Store the agreed signing credentials there;
+fields: `keyId` and `sharedSecret`. Store the agreed credentials there;
 they are not AWS access keys. Environment variables contain only the secret
 reference, never its value. The handler has no fallback to
 `ANYCONNECTOR_OPERATIONS_KEY_ID` or `ANYCONNECTOR_OPERATIONS_SHARED_SECRET`.
@@ -232,6 +257,28 @@ code only and validates the expected secret references before deployment.
   This resource-based invoke permission is separate from the execution role.
 
 ## Deployment and bootstrap
+
+### Existing function: vendor compatibility update
+
+1. Run the offline tests and compilation below. Save the current deployment ZIP
+   securely and record its code hash for rollback.
+2. Deploy code only with the then-current hash:
+   ```bash
+   python3 deploy_code.py --profile dev --expected-code-sha256 <current CodeSha256>
+   ```
+3. Confirm `Active` / `Successful`, then verify static-key `CREDIT` packets for
+   all three brands, including `packetData.packetDataArray`, gzip, exact S3 bytes,
+   duplicates, quarantine, rejected keys, and mixed-auth rejection. Verify
+   existing HMAC delivery still succeeds.
+4. Update the sender handoff only after live verification. There are no new
+   resources, API routes, IAM permissions, secrets, environment variables, or
+   schedules for this change; existing standalone Dunn/Rusty checks stay unchanged.
+
+To roll back this update, restore the saved prior deployment ZIP using the
+then-current code hash and preserve configuration. Coordinate with the sender:
+that version requires HMAC and quarantines `CREDIT`, so pause static-key delivery
+or switch it back to HMAC before rollback. Existing `CREDIT_MEMO` aliases and
+storage locations remain compatible.
 
 ### Existing function: add Mooyah operations
 
@@ -330,6 +377,13 @@ administrator disabling the affected operations routes.
 
 ## Validation
 
+The vendor compatibility update passes 46 offline tests, including exact UTF-8
+static-key comparison, case-insensitive header names, rejection of mixed methods,
+secret failures with no storage or credential logging, documented credit payloads
+for all three brands, raw/gzip preservation, and retries across both auth methods.
+The earlier results below are HMAC baseline evidence only; the latest full
+run linked above additionally validates partner-key delivery and `CREDIT`.
+
 ### Historical Lambda-to-S3 smoke test — 2026-09-28
 
 This test preceded the Secrets Manager and quarantine-prefix migration and does
@@ -362,8 +416,7 @@ python3 -m unittest discover -s tests -v
 python3 -m py_compile src/lambda_function.py create_function.py deploy_code.py
 ```
 
-After the Mooyah code deployment and route integrations are configured (live
-validation pending), verify secret loading without logging its values, all
+For future deployments, verify secret loading without logging its values, all
 three brands' landing destinations, and the operations quarantine prefix. Also verify:
 missing auth headers return 400; wrong key IDs,
 signatures, and out-of-window timestamps return 401 and store nothing. Test
@@ -393,10 +446,14 @@ so mark test packets clearly.
   with `secretsmanager:GetSecretValue` can read the signing credentials; control
   that access separately. The existing standalone Dunn/Rusty checks credentials
   are unchanged.
-- **Unconfirmed with AnyConnector:** adoption of the checks HMAC contract for operations, the operational
-  `packetType` values, Mooyah's actual `schemaInfo.clientName`, maximum size (Lambda rejects requests over about 6 MB),
-  and gzip use. Unknown types are quarantined, not lost; a different header
-  name means missing-auth rejections and nothing stored.
+- **Static-key authentication.** HTTPS carries the shared secret in the request
+  header. Unlike HMAC, this method has no timestamp freshness check or per-request
+  signature; content deduplication is scoped to the UTC receipt date. Keep headers
+  out of logs and coordinate rotation if the key is disclosed.
+- **Unconfirmed with AnyConnector:** actual `schemaInfo.clientName` values,
+  maximum size (Lambda rejects requests over about 6 MB), and gzip use.
+  Unknown types are quarantined, not lost. The selected static header name is
+  `X-Partner-Key`; a different name must be agreed before delivery.
 - **Logs** never include headers or bodies.
 - **Cost:** per-request Lambda and API Gateway charges, S3 PUTs and storage,
   us-east-1 → us-west-1 transfer, and shared Secrets Manager storage/API charges.

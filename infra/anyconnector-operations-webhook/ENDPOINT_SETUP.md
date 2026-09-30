@@ -3,11 +3,11 @@
 Please create or verify these three POST routes. Dunn/Rusty stay on their
 existing HTTP APIs; Mooyah uses the new/shared `anyconnector-multi-brand-api` HTTP API.
 Follow the [unified endpoint guide](../anyconnector-api-endpoints/README.md) for
-that API's setup. On 2026-09-30 all three operations endpoints passed signed
+that API's setup. On 2026-09-30 all three operations endpoints passed partner-key and HMAC
 HTTP-to-S3 E2E validation. Ali cannot inspect API Gateway settings directly;
 retain the working route integrations and invoke permissions. The final full run
 passed for all four endpoints together after the integration correction
-(68 cases, 112 requests). See the
+(98 cases, 160 requests, including the vendor compatibility update). See the
 [validation report](../anyconnector-api-endpoints/E2E_VALIDATION.md).
 
 **AWS account:** `377790490017`
@@ -16,11 +16,17 @@ passed for all four endpoints together after the integration correction
 
 ## Shared authentication prerequisite
 
+The vendor compatibility update accepts `X-Partner-Key: <sharedSecret>` over
+HTTPS, using the existing secret below; it also preserves HMAC support. Choose
+one method per request. `X-Partner-Key` together with any HMAC authentication
+header returns 400. No API authorization, route, IAM, or secret changes are
+needed. This update is deployed and verified by the live suite above.
+
 The deployed Lambda reads **one shared Secrets Manager secret**,
 `anyconnector/webhook/secret` in `us-east-1`, containing nonblank string fields
 `keyId` and `sharedSecret`. It is shared with the new multibrand checks Lambda;
 no separate operations or per-brand secret is needed. The credential pair was
-verified through signed deliveries on all three routes on 2026-09-30. The
+verified through partner-key and HMAC deliveries on all three routes on 2026-09-30. The
 code/configuration migration was deployed and verified Active on 2026-09-29.
 
 **Mooyah code support is deployed and verified Active (2026-09-29).** All 38
@@ -35,7 +41,7 @@ its credentials with the sender through a secure channel.
 The Lambda uses `ANYCONNECTOR_SECRET_ID` and `ANYCONNECTOR_SECRET_REGION` as
 references; actual credentials no longer go into environment variables. See
 [ADMIN_SETUP.md](ADMIN_SETUP.md) for setup and [README.md](README.md) for migration
-and signed-request validation. The historical September 28 Lambda smoke test
+and authentication validation. The historical September 28 Lambda smoke test
 does not validate this update or the HTTP routes.
 
 ## 1. Create or verify the routes
@@ -74,7 +80,7 @@ does not create its API integration or resource-based invoke permission.
 
 Deploy Dunn/Rusty routes to their existing **`prod`** stages. Use the `$default`
 stage with automatic deployment on `anyconnector-multi-brand-api` for Mooyah. Confirm
-each integration and route is deployed, then validate signed delivery before
+each integration and route is deployed, then validate authenticated delivery before
 enabling its sender.
 
 ## 3. Send the URLs to Ali

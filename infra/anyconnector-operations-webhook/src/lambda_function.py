@@ -29,7 +29,7 @@ CLIENT_NAMES = {
 FOLDERS = {
     "inventory": "inventory", "inventories": "inventory",
     "invoice": "invoices", "invoices": "invoices",
-    "creditmemo": "credit_memos", "creditmemos": "credit_memos",
+    "credit": "credit_memos", "creditmemo": "credit_memos", "creditmemos": "credit_memos",
     "transfer": "transfers", "transfers": "transfers",
     "payroll": "payroll",
     "schedule": "schedules", "schedules": "schedules",
@@ -157,12 +157,22 @@ def put_once(s3, bucket, key, body, gzipped, metadata):
 
 
 def authenticate(headers, raw, key_id, shared_secret):
-    """Use the checks HMAC contract: timestamp + LF + exact wire body.
+    """Accept the documented partner key or the existing checks HMAC contract.
 
     API Gateway's base64 transport encoding has already been decoded; gzip must
-    NOT be decompressed before verification. This receiver and the new multi-brand
-    checks receiver load the same configured Secrets Manager credential pair.
+    NOT be decompressed before HMAC verification. A request must choose one
+    authentication method; mixed headers cannot fall back to the weaker method.
+    Both methods use the same configured Secrets Manager shared secret.
     """
+    if "x-partner-key" in headers:
+        if any(name in headers for name in ("x-ac-key", "x-ac-timestamp", "x-ac-signature")):
+            return respond(400, {"error": "ambiguous auth headers"})
+        partner_key = headers["x-partner-key"]
+        if (not isinstance(partner_key, str) or not partner_key
+                or not hmac.compare_digest(partner_key.encode("utf-8"), shared_secret.encode("utf-8"))):
+            return respond(401, {"error": "bad partner key"})
+        return None
+
     supplied_id = headers.get("x-ac-key", "")
     timestamp = headers.get("x-ac-timestamp", "")
     signature = headers.get("x-ac-signature", "")

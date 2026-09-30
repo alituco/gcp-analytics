@@ -90,9 +90,112 @@ def call(event, s3=None, env=ENV, secret_payload=SECRET_JSON, secret_error=None)
     return response, json.loads(response["body"]), s3, output.getvalue()
 
 
+def partner_request(*args, partner_key=SECRET, **kwargs):
+    event = request(*args, **kwargs)
+    for header in ("x-ac-key", "x-ac-timestamp", "x-ac-signature"):
+        event["headers"].pop(header, None)
+    event["headers"]["X-Partner-Key"] = partner_key
+    return event
+
+
+class PartnerKeyTests(unittest.TestCase):
+    def test_documented_credit_shape_lands_for_every_brand_and_preserves_wire_bytes(self):
+        for brand, client in CLIENTS.items():
+            for compressed in (False, True):
+                with self.subTest(brand=brand, compressed=compressed):
+                    body = packet("CREDIT", client)
+                    body["packetData"] = {"packetDataArray": [{"note": SENSITIVE}]}
+                    raw = json.dumps(body, indent=2).encode() + b"\n"
+                    event = partner_request(brand, raw=raw, compress=compressed)
+                    response, result, s3, _ = call(event)
+                    digest = hashlib.sha256(raw).hexdigest()
+                    key = (f"raw/landing/{brand}/operational/credit_memos/"
+                           f"received_date=2026-09-25/{digest}.json" + (".gz" if compressed else ""))
+                    self.assertEqual((response["statusCode"], result),
+                                     (200, {"status": "stored", "receiptId": digest}))
+                    self.assertEqual(list(s3.objects), [key])
+                    stored = s3.objects[key]
+                    expected = base64.b64decode(event["body"]) if compressed else raw
+                    self.assertEqual(stored["Body"], expected)
+                    self.assertEqual(stored.get("ContentEncoding"), "gzip" if compressed else None)
+                    self.assertEqual(stored["Metadata"]["packet-type"], "CREDIT")
+
+    def test_partner_key_header_is_case_insensitive_and_message_id_is_optional(self):
+        for name in ("X-Partner-Key", "x-partner-key", "X-PARTNER-KEY"):
+            event = partner_request()
+            event["headers"][name] = event["headers"].pop("X-Partner-Key")
+            del event["headers"]["x-ac-id"]
+            self.assertEqual(call(event)[1]["status"], "stored")
+
+    def test_wrong_empty_and_nonstring_partner_keys_are_rejected_before_payload_parsing(self):
+        for value in (None, "", "wrong", SECRET + " ", [], {}, 123):
+            with self.subTest(value=value), \
+                    patch.object(webhook, "unpack", side_effect=AssertionError("must authenticate first")):
+                response, result, s3, logs = call(partner_request(partner_key=value))
+                self.assertEqual((response["statusCode"], result), (401, {"error": "bad partner key"}))
+                self.assertEqual(s3.attempts, [])
+                self.assertNotIn(SECRET, logs + response["body"])
+
+    def test_partner_key_uses_exact_utf8_bytes_without_trimming(self):
+        secret = " test-only-caf\u00e9-secret "
+        secret_payload = json.dumps({"keyId": KEY, "sharedSecret": secret})
+        for supplied, expected in ((secret, 200), (secret.strip(), 401),
+                                   (" test-only-cafe\u0301-secret ", 401)):
+            response, _, s3, _ = call(partner_request(partner_key=supplied), secret_payload=secret_payload)
+            self.assertEqual(response["statusCode"], expected)
+            self.assertEqual(len(s3.attempts), 1 if expected == 200 else 0)
+
+    def test_any_hmac_header_with_partner_key_is_ambiguous_even_when_empty(self):
+        for name in ("x-ac-key", "x-ac-timestamp", "x-ac-signature"):
+            for value in ("", "invalid"):
+                for partner_key in (SECRET, ""):
+                    with self.subTest(header=name, value=value, partner_key_present=bool(partner_key)):
+                        event = partner_request(partner_key=partner_key)
+                        event["headers"][name] = value
+                        response, result, s3, _ = call(event)
+                        self.assertEqual((response["statusCode"], result),
+                                         (400, {"error": "ambiguous auth headers"}))
+                        self.assertEqual(s3.attempts, [])
+        event = request()
+        event["headers"]["x-partner-key"] = SECRET
+        self.assertEqual(call(event)[1], {"error": "ambiguous auth headers"})
+
+    def test_static_and_hmac_retries_share_content_deduplication(self):
+        s3 = FakeS3()
+        body = packet("CREDIT")
+        first = call(partner_request(body=body), s3)
+        original = dict(s3.objects)
+        duplicate_static = call(partner_request(body=body), s3)
+        duplicate_hmac = call(request(body=body), s3)
+        self.assertEqual(first[1]["status"], "stored")
+        self.assertEqual(duplicate_static[1]["status"], "duplicate")
+        self.assertEqual(duplicate_hmac[1]["status"], "duplicate")
+        self.assertEqual(s3.objects, original)
+
+    def test_partner_key_secret_failures_refuse_storage_and_do_not_log_credentials(self):
+        cases = (({"secret_payload": "{}"}, "not_configured"),
+                 ({"secret_error": RuntimeError(SECRET + SENSITIVE)}, "secret_unavailable"))
+        for arguments, error in cases:
+            response, result, s3, logs = call(partner_request(), **arguments)
+            self.assertEqual((response["statusCode"], result), (500, {"error": error}))
+            self.assertEqual(s3.attempts, [])
+            for sensitive in (SECRET, KEY, SENSITIVE):
+                self.assertNotIn(sensitive, logs + response["body"])
+
+    def test_partner_key_quarantine_and_success_logs_do_not_include_credentials_or_body(self):
+        events = (partner_request(), partner_request(partner_key="invalid-partner-secret"),
+                  partner_request(body=packet("POSTRANS")),
+                  partner_request("rusty_taco", packet("CREDIT", "DBC")))
+        for event in events:
+            response, _, _, logs = call(event)
+            for sensitive in (SECRET, KEY, SENSITIVE, "invalid-partner-secret", "X-Partner-Key"):
+                self.assertNotIn(sensitive, logs + response["body"])
+
+
 class RoutingTests(unittest.TestCase):
     def test_each_packet_type_lands_in_its_brand_folder(self):
-        cases = (("INVENTORY", "inventory"), ("Invoices", "invoices"), ("CREDIT_MEMO", "credit_memos"),
+        cases = (("INVENTORY", "inventory"), ("Invoices", "invoices"), ("CREDIT", "credit_memos"),
+                 ("CREDIT_MEMO", "credit_memos"),
                  ("transfer", "transfers"), ("PAYROLL", "payroll"), ("Schedules", "schedules"))
         for brand, client in CLIENTS.items():
             for packet_type, folder in cases:
@@ -239,11 +342,10 @@ class RejectionTests(unittest.TestCase):
                     self.assertEqual(s3.attempts, [])
                     self.assertNotIn(SENSITIVE, output)
 
-    def test_missing_auth_headers_and_legacy_key_are_rejected(self):
+    def test_missing_hmac_auth_headers_are_rejected(self):
         for header in ("x-ac-key", "x-ac-timestamp", "x-ac-signature"):
             event = request()
             del event["headers"][header]
-            event["headers"]["x-partner-key"] = SECRET
             response, result, s3, _ = call(event)
             self.assertEqual((response["statusCode"], result["error"]), (400, "missing auth headers"))
             self.assertEqual(s3.objects, {})

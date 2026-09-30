@@ -1,5 +1,12 @@
 # AnyConnector operations webhook — AWS setup reference
 
+**Vendor compatibility update deployed (2026-09-30):** the code adds
+`X-Partner-Key` authentication using the existing `sharedSecret` and accepts
+`CREDIT` packets. HMAC remains supported; mixed static-key and HMAC headers are
+rejected. This is a code-only update with no role, secret, environment, or API
+route changes. All 46 package tests and the full 98-case endpoint suite passed.
+See [README.md](README.md) for deployment and validation.
+
 **Status (2026-09-29): Mooyah operations support deployed and verified Active.**
 All 38 offline tests passed and the live update is Successful.
 The code update adds Mooyah alongside Dunn/Rusty without changing the shared
@@ -15,9 +22,10 @@ IAM changes were made during that previous deployment. Its 36 offline tests pass
 Do not repeat resource creation or replace policies without checking the
 current resources.
 
-The shared secret's existence and values have not been verified. API Gateway
-inspection remains denied to Ali; an administrator needs to verify the routes,
-integrations, and stages in [ENDPOINT_SETUP.md](ENDPOINT_SETUP.md). Historical
+The shared secret and routes were verified through synthetic partner-key and
+HMAC HTTP-to-S3 delivery on 2026-09-30. API Gateway inspection remains denied
+to Ali. See
+[ENDPOINT_SETUP.md](ENDPOINT_SETUP.md) for the existing route configuration. Historical
 2026-09-28 direct Lambda-to-S3 tests predate this credential and quarantine
 migration. See [README.md](README.md) for the deployment order and validation.
 
@@ -32,7 +40,7 @@ migration. See [README.md](README.md) for the deployment order and validation.
 | Shared secret | `anyconnector/webhook/secret` | us-east-1 |
 | Dunn route | `POST /anyconnector/dunn_brothers/operations` on HTTP API `ibfimmdkz3` | us-east-1 |
 | Rusty route | `POST /anyconnector/rusty_taco/operations` on HTTP API `08hr3yvkm0` | us-east-1 |
-| Mooyah route | `POST /anyconnector/mooyah/operations` on `anyconnector-api` (API ID/setup pending) | us-east-1 |
+| Mooyah route | `POST /anyconnector/mooyah/operations` on `anyconnector-multi-brand-api` (`asj9xj079d`) | us-east-1 |
 | Landing bucket | `gcp-lake-dev` (existing) | us-west-1 |
 
 ## 1. Execution role reference
@@ -181,9 +189,9 @@ existing integrations:
 | --- | --- | --- |
 | Dunn `ibfimmdkz3` | `POST /anyconnector/dunn_brothers/operations` | Lambda `anyconnector-operations-webhook`, payload format 2.0 |
 | Rusty `08hr3yvkm0` | `POST /anyconnector/rusty_taco/operations` | same Lambda, payload format 2.0 |
-| `anyconnector-api` (ID pending) | `POST /anyconnector/mooyah/operations` | same operations Lambda, payload format 2.0 |
+| `anyconnector-multi-brand-api` (`asj9xj079d`) | `POST /anyconnector/mooyah/operations` | same operations Lambda, payload format 2.0 |
 
-- No authorizer; the function verifies HMAC itself.
+- No authorizer; the function verifies the partner key or HMAC itself.
 - Preserve the body bytes and authentication headers.
 - Deploy the intended stage if auto-deploy is disabled.
 - Use Rusty API `08hr3yvkm0`, not the obsolete `vww5oi5si3` identifier.
@@ -230,7 +238,7 @@ and store these exact key names as nonblank strings:
 | Key | Value |
 | --- | --- |
 | `keyId` | Agreed AnyConnector signing key identifier; not an AWS access key |
-| `sharedSecret` | Agreed cryptographically random signing secret |
+| `sharedSecret` | Agreed cryptographically random secret for the static key and HMAC |
 
 These two fields live in one JSON `SecretString`, not in two separate secrets.
 Coordinate the values with AnyConnector over a secure channel. Never put actual
@@ -257,7 +265,11 @@ or invalid fields, or a failed secret read after cache expiry, refuse intake
 without storing the body. Rotations affect both functions and all senders using
 the shared pair; warm environments may retain the previous pair for five minutes.
 
-AnyConnector sends `X-AC-Key`, `X-AC-Timestamp` (Unix seconds), and
+After the compatibility update is deployed, AnyConnector can send just
+`X-Partner-Key: <sharedSecret>` over HTTPS. No key ID or timestamp header is
+required for this method. Do not combine it with HMAC authentication headers.
+
+Existing HMAC clients send `X-AC-Key`, `X-AC-Timestamp` (Unix seconds), and
 `X-AC-Signature` (`sha256=` plus lowercase HMAC-SHA256 hex). Sign timestamp +
 newline + exact body bytes, including compression when used. Timestamps must be
 within ±1 hour. `X-AC-ID` is accepted but optional; operations deduplicates by
