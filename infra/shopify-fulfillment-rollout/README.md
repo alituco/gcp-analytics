@@ -224,6 +224,17 @@ on October 1 took 0.589 seconds with query cost 29; a full sweep's duration depe
 on actual latency/throttling and is not guaranteed. Only claim boundary coverage
 once the selected full captures and their serving readback are verified.
 
+Selection criteria version 3 keeps cancelled physical orders eligible when a
+nonterminal fulfillment has explicit transit/open/active-shipment evidence.
+Cancellation only suppresses the unfinished-order fallback. An old successful
+fulfillment with no delivery confirmation and no explicit shipment evidence
+remains excluded unless a reporting-period date qualifies it. This historical
+selector is deliberately narrower than the ongoing shipment watchlist; it does
+not claim complete event coverage for all unknown-delivery histories.
+Existing version 2 audit directories are preserved and refused for in-place
+criteria upgrades. Use a separate directory for version 3 evidence, and keep any
+reviewed supplemental captures separate from the original candidate set.
+
 Capture the reviewed candidate set with the operator helper, initially limiting
 the run to one batch:
 
@@ -236,8 +247,8 @@ python3 infra/shopify-fulfillment-rollout/capture_older_candidates.py \
   --batch-size 50 --max-chunks 1
 ```
 
-The helper requires the complete, reconciled boundary summary with selection
-criteria version 2. Keep that source summary unchanged during capture: its exact
+New captures require the complete, reconciled boundary summary with selection
+criteria version 3. Keep that source summary unchanged during capture: its exact
 checksum, selected IDs, batch size, boundary and reviewed deployed/local code
 hash are bound to the local run identity. Requests are sequential and include
 only selected numeric order IDs. Every expected ID must be observed before the
@@ -254,6 +265,14 @@ silently recaptured. If review confirms its completion manifest exists, use the
 same command with `--reconcile-chunk <number>` to verify that existing manifest
 and finalize local state without creating another batch. Missing or invalid
 completion evidence leaves the claim unresolved.
+
+For a completed version 2 capture, add `--verify-existing-v2` and use its original
+summary, capture directory, batch size and recorded code hash. This only verifies
+the retained completed manifests and artifacts; it makes no Shopify requests,
+raw writes or audit changes, even after the deployed fetch package has changed.
+It refuses new runs, missing chunks and running claims. Successful verification
+covers only that original version 2 selection, not additional version 3
+candidates or a separate supplement. The original audit files remain unchanged.
 
 Use the resulting `summary.json` completion keys to publish candidate batches
 through Bronze `process_manifest` and then the ordinary serving sync. Seed any

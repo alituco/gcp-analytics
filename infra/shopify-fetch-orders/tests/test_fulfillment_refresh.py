@@ -202,6 +202,34 @@ class RefreshTests(unittest.TestCase):
         value['displayFulfillmentStatus'] = 'PARTIALLY_FULFILLED'
         self.assertTrue(refresh.needs_watch(value))
 
+    def test_order_cancellation_keeps_active_shipments_until_their_own_terminal_state(self):
+        value = snapshot(cancelled=True)
+        value['displayFulfillmentStatus'] = 'UNFULFILLED'
+        watch = {}
+        refresh.merge_watch(watch, [value], NOW)
+        self.assertIn(value['id'], watch)
+        # Even a cancelled order with one delivered shipment still needs its
+        # second active physical shipment refreshed.
+        value['fulfillments'][0]['displayStatus'] = 'DELIVERED'
+        value['fulfillments'].append(detail(2))
+        refresh.merge_watch(watch, [value], NOW + timedelta(hours=6))
+        self.assertIn(value['id'], watch)
+        value['fulfillments'][1]['status'] = 'CANCELLED'
+        value['fulfillments'][1]['displayStatus'] = 'LABEL_VOIDED'
+        refresh.merge_watch(watch, [value], NOW + timedelta(hours=12))
+        self.assertNotIn(value['id'], watch)
+        self.assertIsNone(value['fulfillments'][0]['deliveredAt'])
+
+    def test_cancelled_empty_order_skips_fallback_and_nonshipping_skips_active_shipments(self):
+        value = snapshot(cancelled=True)
+        value['fulfillments'] = []
+        value['displayFulfillmentStatus'] = 'UNFULFILLED'
+        self.assertFalse(refresh.needs_watch(value))
+        value['cancelledAt'] = None
+        self.assertTrue(refresh.needs_watch(value))
+        for cancelled in (False, True):
+            self.assertFalse(refresh.needs_watch(snapshot(digital=True, cancelled=cancelled)))
+
     def test_initial_seed_cas_conflict_remerges_concurrent_operator_state(self):
         scan = {'lower':'2000-01-01T00:00:00Z', 'upper':'2026-09-23T00:00:00Z', 'after':'next'}
         pending = {'ids':[gid('Order', 99)], 'upper':scan['upper'], 'nextRecent':scan, 'nextHistory':scan}
@@ -237,7 +265,9 @@ class RefreshTests(unittest.TestCase):
     def test_watchlist_uses_oldest_checks_and_terminal_or_digital_orders_leave_it(self):
         watch = {}
         refresh.merge_watch(watch, [snapshot(n) for n in range(1, 26)], NOW - timedelta(days=1))
-        refresh.merge_watch(watch, [snapshot(1, delivered=True), snapshot(2, digital=True), snapshot(3, cancelled=True)], NOW)
+        cancelled = snapshot(3, cancelled=True)
+        cancelled['fulfillments'][0]['status'] = 'CANCELLED'
+        refresh.merge_watch(watch, [snapshot(1, delivered=True), snapshot(2, digital=True), cancelled], NOW)
         self.assertEqual(len(watch), 22)
         s3 = CASStorage()
         state = {'version': 1, 'shop': CONFIG['shop'], 'watch': watch, 'recent': None, 'history': None, 'pending': None}

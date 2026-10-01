@@ -72,6 +72,61 @@ class SeedTests(unittest.TestCase):
         self.assertEqual(result['status'], 'seeded')
         self.assertEqual(set(self.state(s3)['watch']), {gid('Order'), gid('Order',99)})
 
+    def test_legacy_seed_criteria_upgrade_preserves_audit_pending_and_watch_then_replays(self):
+        s3 = CASStorage(); store = Storage(s3, CONFIG)
+        original = dict(sha256='hash', candidateOrders=1, addedOrders=1, seededAt='2026-09-22T00:00:00Z')
+        scan = dict(lower='2000-01-01T00:00:00Z', upper='2026-09-23T00:00:00Z', after='cursor')
+        pending = dict(ids=[gid('Order',9)], upper=scan['upper'], nextRecent=scan, nextHistory=scan)
+        initial = dict(version=1, shop=CONFIG['shop'], watch={gid('Order'):'2026-09-23T11:00:00Z'},
+                       recent=scan, history=scan, pending=pending, seededBackfills={ROOT_KEY:original})
+        s3.put_object(Key=KEY, Body=json.dumps(initial).encode())
+        candidates = {gid('Order'):'2026-09-22T00:00:00Z', gid('Order',2):'2026-09-22T01:00:00Z'}
+        before = len(s3.writes)
+        preview = job.seed(store, ROOT_KEY, 'hash', candidates, now=NOW, criteria_version=2)
+        self.assertTrue(preview['criteriaUpgraded'])
+        self.assertEqual(preview['addedOrders'], 1)
+        self.assertEqual(len(s3.writes), before)
+        with self.assertRaisesRegex(ValueError, 'root changed'):
+            job.seed(store, ROOT_KEY, 'changed', candidates, apply=True, now=NOW)
+        result = job.seed(store, ROOT_KEY, 'hash', candidates, apply=True, now=NOW, criteria_version=2)
+        saved = self.state(s3)
+        marker = saved['seededBackfills'][ROOT_KEY]
+        self.assertTrue(result['criteriaUpgraded'])
+        self.assertEqual(marker['criteriaVersion'], 2)
+        self.assertEqual(marker['priorCriteria'], [original])
+        for field in ('recent', 'history', 'pending'):
+            self.assertEqual(saved[field], initial[field])
+        self.assertEqual(saved['watch'][gid('Order')], initial['watch'][gid('Order')])
+        self.assertIn(gid('Order',2), saved['watch'])
+        saved['watch'].pop(gid('Order',2))  # Shipment completed after the upgrade.
+        s3.put_object(Key=KEY, Body=json.dumps(saved).encode())
+        before = len(s3.writes)
+        replay = job.seed(store, ROOT_KEY, 'hash', candidates, apply=True, now=NOW)
+        self.assertEqual(replay['status'], 'already_seeded')
+        self.assertEqual(len(s3.writes), before)
+        self.assertNotIn(gid('Order',2), self.state(s3)['watch'])
+
+    def test_criteria_upgrade_cas_conflict_preserves_concurrent_runtime_watch(self):
+        original = dict(sha256='hash', candidateOrders=0, addedOrders=0, seededAt='2026-09-22T00:00:00Z')
+        class ConcurrentS3(CASStorage):
+            conflict = False
+            def put_object(self, **args):
+                if self.conflict:
+                    self.conflict = False
+                    state = json.loads(self.objects[KEY])
+                    state['watch'][gid('Order',99)] = '2026-09-23T11:00:00Z'
+                    super().put_object(Key=KEY, Body=json.dumps(state).encode())
+                    raise FakeAWSFailure('PreconditionFailed')
+                return super().put_object(**args)
+        s3 = ConcurrentS3()
+        state = dict(version=1, shop=CONFIG['shop'], watch={}, recent=None, history=None,
+                     pending=None, seededBackfills={ROOT_KEY:original})
+        s3.put_object(Key=KEY, Body=json.dumps(state).encode()); s3.conflict = True
+        job.seed(Storage(s3, CONFIG), ROOT_KEY, 'hash', {gid('Order'):'2026-09-22T00:00:00Z'},
+                 apply=True, now=NOW, sleep=lambda _:None)
+        self.assertEqual(set(self.state(s3)['watch']), {gid('Order'), gid('Order',99)})
+        self.assertEqual(self.state(s3)['seededBackfills'][ROOT_KEY]['priorCriteria'], [original])
+
     def test_full_root_verification_seeds_only_outstanding_and_rejects_corrupt_artifacts(self):
         class S3(CASStorage):
             def get_object(self, **args):

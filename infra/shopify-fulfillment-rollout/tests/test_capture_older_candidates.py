@@ -15,7 +15,7 @@ CONFIG={'shop':capture.SHOP,'apiVersion':capture.API_VERSION,'prefix':capture.PR
 
 
 def summary():
-    return dict(version=1,selectionCriteriaVersion=2,status='complete',cohortCountsMatch=True,
+    return dict(version=1,selectionCriteriaVersion=3,status='complete',cohortCountsMatch=True,
                 shop=capture.SHOP,apiVersion=capture.API_VERSION,orderCount=2,initialOrderCount=2,
                 finalOrderCount=2,candidateCount=2,reportStart=BOUNDARY,candidates=[dict(
                     orderId=oid,orderCreatedAt='2023-01-01T00:00:00Z',orderUpdatedAt='2024-01-01T06:00:00Z',
@@ -28,17 +28,26 @@ class Delegate:
 
 
 class CaptureTests(unittest.TestCase):
-    def test_only_verified_v2_summary_and_exact_unique_candidates_accepted(self):
+    def test_new_runs_require_verified_v3_summary_and_exact_unique_candidates(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'summary.json';path.write_text(json.dumps(summary()))
             ids,boundary,checksum=capture.load_candidates(path)
             self.assertEqual(ids,IDS);self.assertEqual(boundary,BOUNDARY);self.assertEqual(len(checksum),64)
-            for name,value in [('selectionCriteriaVersion',1),('status','partial'),('cohortCountsMatch',False),
+            for name,value in [('selectionCriteriaVersion',1),('selectionCriteriaVersion',2),('status','partial'),('cohortCountsMatch',False),
                                ('candidateCount',1),('shop','other.myshopify.com')]:
                 data=summary();data[name]=value;path.write_text(json.dumps(data))
                 with self.assertRaises(ValueError):capture.load_candidates(path)
             data=summary();data['candidates'][1]['orderId']=IDS[0];path.write_text(json.dumps(data))
             with self.assertRaisesRegex(ValueError,'Duplicate'):capture.load_candidates(path)
+
+    def test_v2_summary_is_only_accepted_for_explicit_existing_verification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'summary.json'; data = summary(); data['selectionCriteriaVersion'] = 2
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, 'v3 required'): capture.load_candidates(path)
+            self.assertEqual(capture.load_candidates(path, verify_existing_v2=True)[0], IDS)
+            path.write_text(json.dumps(summary()))
+            with self.assertRaises(ValueError): capture.load_candidates(path, verify_existing_v2=True)
 
     def test_missing_ids_cannot_publish_and_checkpoint_writes_are_refused(self):
         delegate=Delegate();seen={IDS[0]};guard=capture.SelectedStorage(delegate,'a'*32,IDS,seen)
@@ -79,6 +88,47 @@ class CaptureTests(unittest.TestCase):
                 replay=self.run_capture(directory,api)
                 self.assertEqual(replay['newRawBatches'],0)
                 api.assert_not_called();collect.assert_not_called();verify.assert_called_once()
+
+    def legacy_run(self, directory, status='complete'):
+        original = dict(version=1, shop=capture.SHOP, apiVersion=capture.API_VERSION,
+                        sourceSummarySha256='summary-hash', candidateIdsSha256=capture.digest(IDS),
+                        candidateCount=2, reportStart=BOUNDARY, batchSize=50, deployedFetchCodeSha256='code-hash')
+        claim = dict(chunk=1, identityHash=capture.digest(original), selectedIdsSha256=capture.digest(IDS),
+                     reportStart=BOUNDARY, status=status, attemptId='a'*32,
+                     completionKey=capture.PREFIX+'_control/completed/'+'a'*32+'.json')
+        if status == 'complete': claim['result'] = self.verified(None, claim, IDS)
+        (directory / 'capture_identity.json').write_text(json.dumps(original))
+        (directory / 'chunk-000001.json').write_text(json.dumps(claim))
+        (directory / 'summary.json').write_text('{"status":"complete","originalV2Audit":true}')
+
+    def test_v2_completed_replay_preserves_original_files_and_never_collects(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp); self.legacy_run(directory)
+            before={p.name:p.read_bytes() for p in directory.iterdir()}; api=Mock()
+            with patch.object(capture,'collect_batch') as collect, patch.object(capture,'verify_capture',side_effect=self.verified):
+                result=self.run_capture(directory,api,verify_existing_v2=True)
+            self.assertEqual(result['newRawBatches'],0)
+            self.assertEqual(result['selectionCriteriaVersion'],2)
+            self.assertIn('additional v3 candidates are not covered',result['coverage'])
+            self.assertEqual(before,{p.name:p.read_bytes() for p in directory.iterdir()})
+            collect.assert_not_called(); api.assert_not_called()
+
+    def test_v2_cannot_start_new_capture_or_fill_missing_or_running_chunks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); missing=root/'new'; api=Mock()
+            with patch.object(capture,'collect_batch') as collect, patch.object(capture,'verify_capture') as verify:
+                with self.assertRaisesRegex(ValueError,'existing capture run'):
+                    self.run_capture(missing,api,verify_existing_v2=True)
+                self.assertFalse(missing.exists())
+                self.legacy_run(root,status='running')
+                with self.assertRaisesRegex(ValueError,'cannot capture missing'):
+                    self.run_capture(root,api,verify_existing_v2=True)
+                (root/'chunk-000001.json').unlink()
+                with self.assertRaisesRegex(ValueError,'cannot capture missing'):
+                    self.run_capture(root,api,verify_existing_v2=True)
+                with self.assertRaisesRegex(ValueError,'only completed claims'):
+                    self.run_capture(root,api,verify_existing_v2=True,reconcile_chunk=1)
+                collect.assert_not_called(); verify.assert_not_called(); api.assert_not_called()
 
     def test_missing_order_leaves_running_claim_and_no_blind_retry(self):
         with tempfile.TemporaryDirectory() as tmp:

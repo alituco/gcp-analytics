@@ -16,6 +16,7 @@ from shopify_api import SafeTestError
 
 FLOOR = "2000-01-01T00:00:00Z"
 STATE_VERSION = 1
+WATCH_CRITERIA_VERSION = 2
 RECENT_LIMIT, HISTORY_LIMIT, WATCH_LIMIT = 15, 15, 20
 MAX_WATCH = 10_000
 MAX_STATE_BYTES = 3_000_000
@@ -34,13 +35,16 @@ def fail(code):
 
 
 def needs_watch(order):
-    if order.get("cancelledAt") or order.get("requiresShipping") is False:
+    if order.get("requiresShipping") is False:
         return False
-    if order.get("displayFulfillmentStatus") not in {"FULFILLED", "RESTOCKED"}:
+    # Cancelling an order does not necessarily cancel a shipment already in
+    # transit. Keep physical shipments until their own terminal state is known.
+    if any(f.get("status") not in {"CANCELLED", "ERROR", "FAILURE"}
+           and f.get("displayStatus") != "DELIVERED"
+           and not f.get("deliveredAt") for f in order["fulfillments"]):
         return True
-    return any(f.get("status") not in {"CANCELLED", "ERROR", "FAILURE"}
-               and f.get("displayStatus") != "DELIVERED"
-               and not f.get("deliveredAt") for f in order["fulfillments"])
+    return (not order.get("cancelledAt")
+            and order.get("displayFulfillmentStatus") not in {"FULFILLED", "RESTOCKED"})
 
 
 def merge_watch(watch, snapshots, now):

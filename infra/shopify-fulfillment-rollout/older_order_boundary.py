@@ -22,7 +22,7 @@ from shopify_api import SafeTestError
 
 SHOP = 'dunn-brothers-coffee.myshopify.com'
 API_VERSION = '2026-07'
-SELECTION_CRITERIA_VERSION = 2
+SELECTION_CRITERIA_VERSION = 3
 QUERY = '''query OlderOrderBoundary($first: Int!, $after: String, $query: String!) {
   orders(first:$first, after:$after, sortKey:CREATED_AT, query:$query) {
     nodes { id createdAt updatedAt displayFulfillmentStatus cancelledAt requiresShipping
@@ -105,7 +105,10 @@ def inspect_order(order, boundary):
                              'updatedAt': 'fulfillment_updated_in_reporting_period',
                              'inTransitAt': 'shipment_in_transit_in_reporting_period',
                              'deliveredAt': 'shipment_delivered_in_reporting_period'}[field])
-        if (order['cancelledAt'] is None and order['requiresShipping']
+        # Cancelling an order does not prove an existing physical shipment has
+        # stopped. Require the same explicit shipment evidence for both cases;
+        # a historical SUCCESS with no delivery confirmation alone is not enough.
+        if (order['requiresShipping']
                 and f['status'] not in {'CANCELLED', 'ERROR', 'FAILURE'} and dates['deliveredAt'] is None
                 and f['displayStatus'] != 'DELIVERED'
                 and (dates['inTransitAt'] is not None or f['status'] in {'OPEN', 'PENDING'}
@@ -134,6 +137,10 @@ def write_new(path, value):
 
 
 def audit(api, directory, boundary, max_pages=500, page_size=100):
+    existing_summary = directory / 'summary.json'
+    if (existing_summary.exists() and
+            json.loads(existing_summary.read_text()).get('selectionCriteriaVersion') != SELECTION_CRITERIA_VERSION):
+        fail('SELECTION_CRITERIA_CHANGED_USE_SEPARATE_AUDIT_DIRECTORY')
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     query = "created_at:<'" + stamp(boundary) + "'"
     identity_record = dict(version=1, shop=SHOP, apiVersion=API_VERSION,

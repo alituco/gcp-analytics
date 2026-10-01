@@ -169,6 +169,29 @@ class FulfillmentTests(unittest.TestCase):
         self.assertNotIn(CONFIG['checkpointKey'], s3.objects)
         self.assertFalse(any('/completed/' in k for k in s3.objects))
 
+    def test_raw_capture_milliseconds_order_same_second_snapshots_without_changing_checkpoint_stamps(self):
+        timestamps = []
+        for micros in (123456, 789999):
+            s3 = FakeS3(); config = {**CONFIG, 'fulfillmentHistoryEnabled': True}
+            api = FakeAPI([{'orders': page([order()])}, {'order': summary([])}, {'order': summary([])}])
+            with patch.object(ingestion, 'datetime', wraps=ingestion.datetime) as clock:
+                clock.now.return_value = NOW.replace(microsecond=micros)
+                result = ingestion.ingest(config, ingestion.Storage(s3, config), api, now=NOW)
+            checkpoint = json.loads(s3.objects[CONFIG['checkpointKey']])
+            manifest = json.loads(s3.objects[checkpoint['completionKey']])
+            envelopes = [json.loads(gzip.decompress(s3.objects[obj['key']]))
+                         for obj in manifest['objects'] + manifest['fulfillmentObjects']]
+            wanted = '2026-09-23T12:00:00.' + f'{micros // 1000:03}' + 'Z'
+            self.assertTrue(all(env['capturedAt'] == wanted for env in envelopes))
+            timestamps.append(ingestion.parse_time(envelopes[-1]['capturedAt']))
+            self.assertEqual(checkpoint['windowEnd'], '2026-09-23T11:58:00Z')
+            self.assertEqual(checkpoint['windowStart'], CONFIG['initialStart'])
+            self.assertEqual(checkpoint['completedAt'], '2026-09-23T12:00:00Z')
+            self.assertEqual(result['windowEnd'], checkpoint['windowEnd'])
+            self.assertEqual(history.verify_envelopes(manifest, envelopes[1:],
+                {order()['id']: order()['updatedAt']})['fulfillmentOrderCount'], 1)
+        self.assertGreater(timestamps[1], timestamps[0])
+
     def test_created_filter_and_observer_support_independent_child_refresh(self):
         s3, seen = FakeS3(), []
         api = FakeAPI([{'orders': page([order()])}, {'order': summary([])}, {'order': summary([])}])

@@ -54,7 +54,10 @@ assembled snapshots, explicitly marked `responseFormat:
 assembled_fulfillment_snapshot`, with `query: null` and `queryProvenance` recording
 the summary, detail and continuation queries. They are not presented as one
 literal GraphQL response. Capture time, shop, run/batch identity, API version and
-order version accompany every artifact. No credentials or access tokens are saved.
+order version accompany every artifact. New raw `capturedAt` values use UTC
+millisecond precision to distinguish captures within the same second. Existing
+whole-second captures remain valid; window, completion and checkpoint timestamps
+keep their existing precision. No credentials or access tokens are saved.
 
 ### Recurring child refresh on the existing schedule
 
@@ -71,8 +74,10 @@ A refresh selects up to 15 orders from an independent rolling scan of the last
 30 created days, 15 from the entire available created-order history (floor
 2000-01-01), and 20 from the oldest checked unfinished-shipment watchlist.
 Overlaps are deduplicated, yielding at most **50 orders per invocation**. The
-watchlist includes newly captured unfinished shipments, and drops cancelled,
-digital/nonshipping and fully delivered orders. `displayStatus: DELIVERED` is
+watchlist includes newly captured unfinished shipments, and drops digital/nonshipping
+and fully delivered orders. Cancelling an order suppresses only the fallback for
+unfulfilled work: its existing physical shipments remain watched until those
+fulfillments are delivered, cancelled or otherwise terminal. `displayStatus: DELIVERED` is
 terminal even when Shopify supplies no `deliveredAt` timestamp; the stored date
 stays null, and split orders remain watched if another shipment is unfinished. There is no age cutoff that
 silently discards an open shipment. The refresh API instance has its own
@@ -151,6 +156,14 @@ Seeding preserves pending selections, scan cursors and existing watch timestamps
 It conditionally adds missing candidates, retries ETag conflicts against freshly
 read state, and records the source manifest hash. Replaying an already seeded
 source makes no writes and cannot re-add a shipment that completed afterward.
+Seed markers now carry `criteriaVersion: 2`, which keeps active physical
+fulfillments even after their order is cancelled. Rerun the same verified source
+with `--criteria-version 2 --apply` to upgrade a legacy marker: the source hash
+must match, prior marker details remain in `priorCriteria`, and candidates are
+added with the same CAS protection without replacing existing watch timestamps
+or scan progress. Subsequent version-2 replays make no writes. An upgrade may
+re-add an old candidate whose shipment completed since that capture; the next
+refresh checks its current Shopify state before removing it again.
 Capacity guards fail before writing instead of dropping candidates. Review the
 preview if historical data lacks delivery confirmation for many completed orders;
 a null delivery date with an unknown/in-transit display status can produce a

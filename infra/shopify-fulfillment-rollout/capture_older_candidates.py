@@ -19,7 +19,7 @@ sys.path[:0] = [str(ROOT / 'infra/shopify-fetch-orders'), str(ROOT / 'infra/shop
 from ingestion import Shopify, Storage, collect_batch, settings, parse_time, stamp
 from run_lambda_backfill import verify_manifest, package
 from shopify_api import SafeTestError
-from older_order_boundary import credentials, identity as shopify_id, SHOP, API_VERSION
+from older_order_boundary import credentials, identity as shopify_id, SHOP, API_VERSION, SELECTION_CRITERIA_VERSION
 
 ACCOUNT, REGION, BUCKET = '377790490017', 'us-west-1', 'gcp-lake-dev'
 FUNCTION = 'gcp-shopify-fetch-orders'
@@ -31,10 +31,11 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def load_candidates(path):
+def load_candidates(path, verify_existing_v2=False):
     raw = path.read_bytes()
     summary = json.loads(raw)
-    if (summary.get('version') != 1 or summary.get('selectionCriteriaVersion') != 2
+    criteria_version = 2 if verify_existing_v2 else SELECTION_CRITERIA_VERSION
+    if (summary.get('version') != 1 or summary.get('selectionCriteriaVersion') != criteria_version
             or summary.get('status') != 'complete' or summary.get('cohortCountsMatch') is not True
             or summary.get('shop') != SHOP or summary.get('apiVersion') != API_VERSION
             or type(summary.get('orderCount')) is not int
@@ -43,7 +44,8 @@ def load_candidates(path):
             or not isinstance(summary.get('candidates'), list)
             or type(summary.get('candidateCount')) is not int
             or summary['candidateCount'] != len(summary['candidates'])):
-        raise ValueError('Complete verified boundary summary using selection criteria v2 required')
+        raise ValueError('Complete verified boundary summary using selection criteria v3 required; '
+                         'v2 is accepted only with --verify-existing-v2 for retained completed captures')
     boundary = parse_time(summary.get('reportStart'))
     if not parse_time(FLOOR) < boundary <= datetime.now(timezone.utc):
         raise ValueError('Invalid boundary date')
@@ -143,18 +145,22 @@ class SelectedStorage:
 
 def run_chunks(config, storage, s3, api_factory, ids, report_start, summary_hash,
                expected_code_hash, directory, batch_size=50, max_chunks=None,
-               reconcile_chunk=None):
+               reconcile_chunk=None, verify_existing_v2=False):
     if not 1 <= batch_size <= 50:
         raise ValueError('Batch size must be 1..50')
     if config['shop'] != SHOP or config['apiVersion'] != API_VERSION or config['prefix'] != PREFIX:
         raise ValueError('Unexpected source/storage scope')
-    if config.get('fulfillmentHistoryEnabled') is not True:
+    if config.get('fulfillmentHistoryEnabled') is not True and not verify_existing_v2:
         raise ValueError('Enable ongoing fulfillment capture first')
+    identity_path = directory / 'capture_identity.json'
+    if verify_existing_v2 and (not identity_path.is_file() or reconcile_chunk is not None):
+        raise ValueError('v2 verification requires an existing capture run and only completed claims')
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     expected = dict(version=1, shop=SHOP, apiVersion=API_VERSION, sourceSummarySha256=summary_hash,
                     candidateIdsSha256=digest(ids), candidateCount=len(ids), reportStart=report_start,
                     batchSize=batch_size, deployedFetchCodeSha256=expected_code_hash)
-    identity_path = directory / 'capture_identity.json'
+    if not verify_existing_v2:
+        expected['selectionCriteriaVersion'] = SELECTION_CRITERIA_VERSION
     if identity_path.exists():
         if json.loads(identity_path.read_text()) != expected:
             raise ValueError('Capture run identity changed; use original source and parameters')
@@ -176,6 +182,9 @@ def run_chunks(config, storage, s3, api_factory, ids, report_start, summary_hash
                 raise ValueError('Previously completed S3 capture changed')
             results.append(verified)
             continue
+        if verify_existing_v2:
+            raise ValueError('v2 verification cannot capture missing chunks or reconcile running claims; '
+                             'review separately and use a new v3 run for new captures')
         if reconcile_chunk is not None:
             if number != reconcile_chunk:
                 continue
@@ -213,10 +222,14 @@ def run_chunks(config, storage, s3, api_factory, ids, report_start, summary_hash
         print(json.dumps({'stage': 'candidate_chunk_verified', 'chunk': number,
                           'orders': len(selected), 'completionKey': claim['completionKey']}), flush=True)
     result = dict(status='complete' if len(results) == len(chunks) else 'partial',
+                  selectionCriteriaVersion=2 if verify_existing_v2 else SELECTION_CRITERIA_VERSION,
                   candidateCount=len(ids), capturedOrders=sum(v['orderCount'] for v in results),
                   totalChunks=len(chunks), verifiedChunks=len(results), newRawBatches=new_chunks,
                   sourceSummarySha256=summary_hash, batches=results,
                   newTables=0, iamChanges=0, checkpointWrites=0)
+    if verify_existing_v2:
+        result['coverage'] = 'Existing v2 captures verified only; additional v3 candidates are not covered'
+        return result  # Preserve the original v2 audit and its completed claims.
     temporary = directory / 'summary.pending.json'
     temporary.write_text(json.dumps(result, sort_keys=True, indent=2))
     temporary.replace(directory / 'summary.json')
@@ -234,24 +247,31 @@ def main():
     parser.add_argument('--batch-size', type=int, default=50)
     parser.add_argument('--max-chunks', type=int)
     parser.add_argument('--reconcile-chunk', type=int, help='Read/verify one retained completed S3 manifest for a running local claim; no new raw writes')
+    parser.add_argument('--verify-existing-v2', action='store_true',
+                        help='Read-only verification of completed claims from the original v2 capture run; no new capture or audit writes')
     args = parser.parse_args()
     if not 1 <= args.batch_size <= 50 or (args.max_chunks is not None and args.max_chunks < 1):
         parser.error('Invalid batch/chunk bound')
-    ids, boundary, summary_hash = load_candidates(args.boundary_summary)
+    ids, boundary, summary_hash = load_candidates(args.boundary_summary, args.verify_existing_v2)
+    if args.verify_existing_v2 and (not (args.audit_dir / 'capture_identity.json').is_file()
+                                    or args.reconcile_chunk is not None):
+        raise ValueError('v2 verification requires the original capture directory and completed claims')
     if not args.apply:
         print(json.dumps({'status': 'preview', 'candidateCount': len(ids), 'reportStart': boundary,
-                          'batchSize': args.batch_size, 'newTables': 0, 'iamChanges': 0, 'checkpointWrites': 0}))
+                          'batchSize': args.batch_size, 'verificationOnly': args.verify_existing_v2,
+                          'selectionCriteriaVersion': 2 if args.verify_existing_v2 else SELECTION_CRITERIA_VERSION,
+                          'newTables': 0, 'iamChanges': 0, 'checkpointWrites': 0}))
         return
     import boto3
     session = boto3.Session(profile_name=args.profile, region_name=REGION)
     if session.client('sts').get_caller_identity()['Account'] != ACCOUNT:
         raise ValueError('Unexpected AWS account')
     deployed = session.client('lambda').get_function_configuration(FunctionName=FUNCTION)
-    if (deployed['CodeSha256'] != args.expected_code_sha256 or deployed['State'] != 'Active'
+    if ((not args.verify_existing_v2 and deployed['CodeSha256'] != args.expected_code_sha256) or deployed['State'] != 'Active'
             or deployed['LastUpdateStatus'] != 'Successful'
             or deployed['Role'] != f'arn:aws:iam::{ACCOUNT}:role/{FUNCTION}-role'):
         raise ValueError('Unexpected deployed fetch identity/code')
-    if package()[1] != args.expected_code_sha256:
+    if not args.verify_existing_v2 and package()[1] != args.expected_code_sha256:
         raise ValueError('Local collection code differs from reviewed deployed fetch package')
     for name, value in deployed.get('Environment', {}).get('Variables', {}).items():
         if name.startswith('SHOPIFY_') or name in {'LANDING_BUCKET', 'LANDING_PREFIX', 'CHECKPOINT_KEY', 'COMPLETION_PREFIX', 'FULFILLMENT_HISTORY_ENABLED'}:
@@ -268,7 +288,7 @@ def main():
         return api
     result = run_chunks(config, storage, s3, api_factory, ids, boundary, summary_hash,
                         args.expected_code_sha256, args.audit_dir, args.batch_size,
-                        args.max_chunks, args.reconcile_chunk)
+                        args.max_chunks, args.reconcile_chunk, args.verify_existing_v2)
     after = storage.call('get_object', Key=config['checkpointKey'])['Body'].read()
     # Scheduled ingestion may advance this concurrently; this helper never writes it.
     result['regularCheckpointUnchangedDuringRun'] = before == after

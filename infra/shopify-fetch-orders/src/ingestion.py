@@ -66,6 +66,12 @@ def stamp(value):
     return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def capture_stamp(value):
+    # Preserve ordering between captures in the same second. Window, manifest
+    # completion and checkpoint timestamps keep their existing second precision.
+    return value.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def parse_time(value):
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -308,7 +314,7 @@ def collect_batch(config, storage, api, lower, upper, now, run_id, context=None,
         suffix = "-fulfillment" if fulfillment_page else "-financial" if financial_page else ""
         key = (f'{config["prefix"]}received_date={now.date().isoformat()}/'
                f'{run_id}{suffix}-page-{len(target) + 1:04d}.json.gz')
-        payload = {**metadata, "kind": kind, "capturedAt": stamp(datetime.now(timezone.utc)),
+        payload = {**metadata, "kind": kind, "capturedAt": capture_stamp(datetime.now(timezone.utc)),
                    "query": query, "variables": variables, "response": response}
         if fulfillment_page:
             from fulfillment_history import SUMMARY_QUERY, DETAIL_QUERY, LINE_QUERY as F_LINE_QUERY, EVENT_QUERY

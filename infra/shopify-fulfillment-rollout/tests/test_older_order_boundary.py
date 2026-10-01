@@ -54,7 +54,24 @@ class BoundaryTests(unittest.TestCase):
         o = order(); o['fulfillments'][0]['displayStatus'] = 'IN_TRANSIT'
         self.assertIn('outstanding_shipment', inspect_order(o, BOUNDARY))
         o['cancelledAt'] = '2023-06-01T00:00:00Z'
+        self.assertIn('outstanding_shipment', inspect_order(o, BOUNDARY))
+        self.assertNotIn('outstanding_order', inspect_order(o, BOUNDARY))
+
+    def test_cancelled_order_needs_explicit_shipment_evidence_or_reporting_dates(self):
+        o = order(); o['cancelledAt'] = '2023-06-01T00:00:00Z'
         self.assertEqual(inspect_order(o, BOUNDARY), [])
+        o['fulfillments'][0]['inTransitAt'] = '2023-06-02T00:00:00Z'
+        self.assertIn('outstanding_shipment', inspect_order(o, BOUNDARY))
+        for field, value in (('status', 'CANCELLED'), ('displayStatus', 'DELIVERED'),
+                             ('deliveredAt', '2023-06-03T00:00:00Z')):
+            closed = deepcopy(o); closed['fulfillments'][0][field] = value
+            self.assertEqual(inspect_order(closed, BOUNDARY), [])
+        o = order(); o['cancelledAt'] = '2023-06-01T00:00:00Z'
+        o['requiresShipping'] = False
+        o['fulfillments'][0]['displayStatus'] = 'IN_TRANSIT'
+        self.assertEqual(inspect_order(o, BOUNDARY), [])
+        o['fulfillments'][0]['updatedAt'] = '2024-02-01T00:00:00Z'
+        self.assertIn('fulfillment_updated_in_reporting_period', inspect_order(o, BOUNDARY))
 
     def test_exact_count_required_and_truncation_fails(self):
         for change in ({'count': 251}, {'precision': 'AT_LEAST'}):
@@ -94,7 +111,7 @@ class BoundaryTests(unittest.TestCase):
             self.assertTrue(second['cohortCountsMatch'])
             self.assertEqual(second['candidateCount'],1)
             self.assertEqual(second['orderCount'],2)
-            self.assertEqual(second['selectionCriteriaVersion'],2)
+            self.assertEqual(second['selectionCriteriaVersion'],3)
             self.assertIn('excluded-order shipment events were not read',second['coverage'])
 
     def test_modified_page_or_duplicate_across_pages_is_rejected(self):
@@ -105,6 +122,17 @@ class BoundaryTests(unittest.TestCase):
                 audit(API([page([order()])]),root,BOUNDARY,max_pages=1,page_size=25)
             p=root/'page-000001.json'; data=json.loads(p.read_text());data['responseHash']='wrong';p.write_text(json.dumps(data))
             with self.assertRaises(SafeTestError):audit(API([]),root,BOUNDARY,max_pages=1,page_size=25)
+
+    def test_existing_v2_audit_is_not_overwritten_or_relabelled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); path = root / 'summary.json'
+            original = json.dumps({'selectionCriteriaVersion': 2, 'status': 'complete'}).encode()
+            path.write_bytes(original); api = API([])
+            with self.assertRaisesRegex(SafeTestError, 'SEPARATE_AUDIT_DIRECTORY'):
+                audit(api, root, BOUNDARY, max_pages=1, page_size=25)
+            self.assertEqual(api.calls, [])
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(root.iterdir()), [path])
 
     def test_changed_cohort_counts_are_explicit(self):
         with tempfile.TemporaryDirectory() as directory:

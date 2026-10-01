@@ -16,7 +16,7 @@ import time
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'src'))
 from ingestion import Storage, settings, stamp
-from fulfillment_refresh import read_state, needs_watch, MAX_WATCH, MAX_STATE_BYTES
+from fulfillment_refresh import read_state, needs_watch, MAX_WATCH, MAX_STATE_BYTES, WATCH_CRITERIA_VERSION
 from run_lambda_backfill import ACCOUNT, REGION, FUNCTION, BUCKET, PREFIX, verify_manifest
 from shopify_api import SafeTestError
 
@@ -79,7 +79,10 @@ def candidates_from_verified_manifest(s3, key):
     return candidates, hashlib.sha256(raw).hexdigest(), manifest
 
 
-def seed(storage, root_key, root_hash, candidates, *, apply=False, now=None, sleep=time.sleep):
+def seed(storage, root_key, root_hash, candidates, *, apply=False, now=None, sleep=time.sleep,
+         criteria_version=WATCH_CRITERIA_VERSION):
+    if type(criteria_version) is not int or criteria_version != WATCH_CRITERIA_VERSION:
+        raise ValueError('Unsupported watchlist criteria version')
     now = now or datetime.now(timezone.utc)
     key = storage.config['prefix'] + '_control/fulfillment-refresh-state.json'
     for attempt in range(5):
@@ -88,24 +91,40 @@ def seed(storage, root_key, root_hash, candidates, *, apply=False, now=None, sle
         if not isinstance(markers, dict):
             raise ValueError('Invalid watchlist seed audit')
         existing = markers.get(root_key)
+        previous_version = None
         if existing is not None:
+            if not isinstance(existing, dict):
+                raise ValueError('Invalid watchlist seed marker')
             if existing.get('sha256') != root_hash:
                 raise ValueError('Previously seeded root changed')
-            return dict(status='already_seeded', candidateOrders=len(candidates), addedOrders=0,
-                        watchOrders=len(state['watch']), stateWrites=0)
+            previous_version = existing.get('criteriaVersion', 1)
+            if type(previous_version) is not int or not 1 <= previous_version <= criteria_version:
+                raise ValueError('Invalid or newer watchlist seed criteria')
+            if previous_version == criteria_version:
+                return dict(status='already_seeded', candidateOrders=len(candidates), addedOrders=0,
+                            watchOrders=len(state['watch']), stateWrites=0, criteriaVersion=criteria_version)
         before = len(state['watch'])
         # Add only: recent runtime captures may already have fresher state.
         for oid, captured_at in candidates.items():
             state['watch'].setdefault(oid, captured_at)
-        if len(state['watch']) > MAX_WATCH or len(markers) >= 1000:
+        if len(state['watch']) > MAX_WATCH or (existing is None and len(markers) >= 1000):
             raise ValueError('Watchlist or seed audit limit requires review')
         added = len(state['watch']) - before
         markers[root_key] = dict(sha256=root_hash, candidateOrders=len(candidates),
-                                 addedOrders=added, seededAt=stamp(now))
+                                 addedOrders=added, seededAt=stamp(now), criteriaVersion=criteria_version)
+        if existing is not None:
+            previous = existing.get('priorCriteria', [])
+            if not isinstance(previous, list):
+                raise ValueError('Invalid watchlist criteria audit')
+            # Preserve the original marker and any earlier revisions instead of
+            # deleting audit history to bypass an already-seeded source.
+            markers[root_key]['priorCriteria'] = previous + [
+                {k: v for k, v in existing.items() if k != 'priorCriteria'}]
         body = json.dumps(state, separators=(',', ':'), allow_nan=False).encode()
         if len(body) > MAX_STATE_BYTES:
             raise ValueError('Watchlist state size limit requires review')
-        report = dict(candidateOrders=len(candidates), addedOrders=added, watchOrders=len(state['watch']))
+        report = dict(candidateOrders=len(candidates), addedOrders=added, watchOrders=len(state['watch']),
+                      criteriaVersion=criteria_version, criteriaUpgraded=existing is not None)
         if not apply:
             return dict(status='preview', stateWrites=0, **report)
         try:
@@ -127,6 +146,9 @@ def main():
     source.add_argument('--run-id', help='Completed historical backfill ID')
     source.add_argument('--manifest-key', help='Ordinary or selected-order completed fulfillment manifest')
     parser.add_argument('--profile', default='dev')
+    parser.add_argument('--criteria-version', type=int, choices=(WATCH_CRITERIA_VERSION,),
+                        default=WATCH_CRITERIA_VERSION,
+                        help='Current watch criteria; permits audited upgrades of legacy seed markers')
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     import boto3
@@ -147,7 +169,8 @@ def main():
     source_key = args.manifest_key or args.root_manifest_key or PREFIX + '_backfills/' + args.run_id + '/manifest.json'
     verify = candidates_from_verified_manifest if args.manifest_key else candidates_from_verified_root
     candidates, digest, _ = verify(s3, source_key)
-    result = seed(Storage(s3, config), source_key, digest, candidates, apply=args.apply)
+    result = seed(Storage(s3, config), source_key, digest, candidates, apply=args.apply,
+                  criteria_version=args.criteria_version)
     print(json.dumps(result))
 
 
