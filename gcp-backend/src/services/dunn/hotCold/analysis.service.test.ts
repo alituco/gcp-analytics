@@ -7,6 +7,8 @@ import {
   buildDunnHotColdNavigationWeeks,
   currentMonday,
   dunnHotColdSnapshotDirectory,
+  dunnHotColdWeekDataThrough,
+  dunnHotColdCompleteThrough,
   dunnHotColdAnalysisWindow,
   mondayForYmd,
   validateDunnHotColdPublicationReadiness,
@@ -299,5 +301,90 @@ test("confirmed historical backfill bypasses baselines but not source integrity"
         },
       }),
     /conflicting rows/,
+  );
+});
+
+test("WTD caps at yesterday in Central time and refuses empty Monday and future weeks", () => {
+  assert.equal(
+    dunnHotColdWeekDataThrough("2026-09-21", new Date("2026-09-24T11:00:00Z")),
+    "2026-09-23",
+  );
+  assert.equal(
+    dunnHotColdWeekDataThrough("2026-09-14", new Date("2026-09-24T11:00:00Z")),
+    "2026-09-20",
+  );
+  assert.throws(
+    () =>
+      dunnHotColdWeekDataThrough(
+        "2026-09-28",
+        new Date("2026-09-28T11:00:00Z"),
+      ),
+    /no completed business days/,
+  );
+  assert.throws(
+    () =>
+      dunnHotColdWeekDataThrough(
+        "2026-10-05",
+        new Date("2026-09-24T11:00:00Z"),
+      ),
+    /no completed business days/,
+  );
+});
+
+test("WTD completeness ends before the first missing day instead of skipping a gap", () => {
+  const readiness = {
+    startDate: "2026-09-21",
+    endDate: "2026-09-24",
+    evaluatedAt: "2026-09-25T11:00:00Z",
+    isComplete: false,
+    incompleteDates: ["2026-09-23"],
+  };
+  assert.equal(
+    dunnHotColdCompleteThrough("2026-09-21", "2026-09-24", readiness),
+    "2026-09-22",
+  );
+  assert.throws(
+    () =>
+      dunnHotColdCompleteThrough("2026-09-21", "2026-09-24", {
+        ...readiness,
+        incompleteDates: ["2026-09-21"],
+      }),
+    /No complete business days/,
+  );
+});
+
+test("WTD source validation requires every covered day and still blocks conflicts", () => {
+  validateDunnHotColdSourceReadiness(
+    { ...completeSourceReadiness, sourceDayCount: 3 },
+    3,
+  );
+  assert.throws(
+    () =>
+      validateDunnHotColdSourceReadiness(
+        { ...completeSourceReadiness, sourceDayCount: 2 },
+        3,
+      ),
+    /2\/3 days/,
+  );
+  assert.throws(
+    () =>
+      validateDunnHotColdSourceReadiness(
+        {
+          ...completeSourceReadiness,
+          sourceDayCount: 3,
+          sourceConflictingPhysicalKeyCount: 1,
+        },
+        3,
+      ),
+    /conflicting rows/,
+  );
+  assert.throws(
+    () =>
+      validateDunnHotColdOutput(
+        [row({ businessDate: "2026-08-13" })],
+        "2026-08-10",
+        "2026-08-12",
+      ),
+    /outside/,
   );
 });

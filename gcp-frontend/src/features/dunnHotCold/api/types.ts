@@ -17,6 +17,8 @@ export type HotColdAggregate = {
 export type HotColdWeek = HotColdAggregate & {
   weekStart: string;
   weekEnd: string;
+  dataThrough: string;
+  isPartial: boolean;
   periodLabel?: string | null;
   weekNumber?: number | null;
 };
@@ -73,6 +75,8 @@ export type HotColdDataStatus = {
     weekStart: string;
     weekEnd: string;
     publishedAt: string;
+    dataThrough: string;
+    isPartial: boolean;
   } | null;
   refreshableWeeks: Array<{
     weekStart: string;
@@ -109,6 +113,7 @@ export type HotColdAnalysisResponse = {
   selectedWeek: HotColdWeek | null;
   priorWeek: HotColdWeek | null;
   availableWeeks: HotColdWeek[];
+  weeklyTrend: HotColdWeek[];
   selectedPeriod: HotColdPeriod | null;
   priorPeriod: HotColdPeriod | null;
   availablePeriods: HotColdPeriod[];

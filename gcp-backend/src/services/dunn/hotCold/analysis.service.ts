@@ -1,4 +1,6 @@
 import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
 
 import {
   clearStaleDunnHotColdRuns,
@@ -83,8 +85,12 @@ export function validateDunnHotColdPublicationReadiness(input: {
   triggerType: DunnHotColdTriggerType;
   sourceReadiness: DunnHotColdSourceReadiness;
   dailyReadiness?: DunnLtoRangeReadiness | null;
+  expectedDayCount?: number;
 }): DunnHotColdCompletenessGate {
-  validateDunnHotColdSourceReadiness(input.sourceReadiness);
+  validateDunnHotColdSourceReadiness(
+    input.sourceReadiness,
+    input.expectedDayCount,
+  );
 
   if (input.triggerType === "backfill") {
     return { policy: "confirmed_historical_backfill" };
@@ -157,17 +163,55 @@ export function dunnHotColdAnalysisWindow(
   };
 }
 
-function validateCompletedMonday(weekStart: string, now = new Date()): void {
+export function dunnHotColdYesterday(now = new Date()): string {
+  const localDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: DUNN_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  return addDays(localDate, -1);
+}
+
+export function dunnHotColdWeekDataThrough(
+  weekStart: string,
+  now = new Date(),
+): string {
   assertYmd(weekStart, "weekStart");
   if (mondayForYmd(weekStart) !== weekStart) {
     throw new DunnHotColdError("invalid_week", "weekStart must be a Monday");
   }
-  if (weekStart >= currentMonday(now)) {
+  const yesterday = dunnHotColdYesterday(now);
+  if (weekStart > yesterday) {
     throw new DunnHotColdError(
       "current_week",
-      "The current or a future week cannot be published",
+      "This week has no completed business days yet",
     );
   }
+  return [addDays(weekStart, 6), yesterday].sort()[0];
+}
+
+/** Only a contiguous prefix of complete business days can be published as WTD. */
+export function dunnHotColdCompleteThrough(
+  weekStart: string,
+  rangeEnd: string,
+  readiness: DunnLtoRangeReadiness,
+): string {
+  const firstIncomplete = readiness.incompleteDates
+    .filter((date) => date >= weekStart && date <= rangeEnd)
+    .sort()[0];
+  const cutoff = firstIncomplete ? addDays(firstIncomplete, -1) : rangeEnd;
+  if (cutoff < weekStart) {
+    throw new DunnHotColdError(
+      "source_incomplete",
+      `No complete business days for week ${weekStart}`,
+    );
+  }
+  return cutoff;
+}
+
+function inclusiveDays(start: string, end: string): number {
+  return Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1;
 }
 
 const CLASSIFICATIONS = new Set(["hot", "cold", "unclassified"]);
@@ -183,8 +227,8 @@ const CLASSIFICATION_METHODS = new Set([
 export function validateDunnHotColdOutput(
   rows: readonly DunnHotColdSourceRow[],
   weekStart: string,
+  weekEnd = addDays(weekStart, 6),
 ): Record<string, unknown> {
-  const weekEnd = addDays(weekStart, 6);
   if (rows.length === 0) {
     throw new Error(
       "Classifier returned zero output rows; publication refused",
@@ -247,11 +291,17 @@ export function validateDunnHotColdOutput(
 
 export function validateDunnHotColdSourceReadiness(
   readiness: DunnHotColdSourceReadiness,
+  expectedDayCount = 7,
 ): void {
-  if (readiness.sourceDayCount !== 7 || readiness.sourceRowCount === 0) {
+  if (
+    expectedDayCount < 1 ||
+    expectedDayCount > 7 ||
+    readiness.sourceDayCount !== expectedDayCount ||
+    readiness.sourceRowCount === 0
+  ) {
     throw new DunnHotColdError(
       "source_incomplete",
-      `Source has ${readiness.sourceDayCount}/7 days and ${readiness.sourceRowCount} rows`,
+      `Source has ${readiness.sourceDayCount}/${expectedDayCount} days and ${readiness.sourceRowCount} rows`,
     );
   }
   if (readiness.sourceConflictingPhysicalKeyCount > 0) {
@@ -348,11 +398,13 @@ export type DunnHotColdDataStatus = Readonly<{
     weekStart: string;
     weekEnd: string;
     publishedAt: string;
+    dataThrough: string;
+    isPartial: boolean;
   } | null;
   refreshableWeeks: DunnHotColdFiscalWeekOption[];
   recentRuns: DunnHotColdRefreshRunSummary[];
   schedule: {
-    weekday: "Tuesday";
+    weekday: "Daily";
     time: "06:00";
     timezone: typeof DUNN_TIMEZONE;
   };
@@ -361,7 +413,7 @@ export type DunnHotColdDataStatus = Readonly<{
 export async function getDunnHotColdDataStatus(
   now = new Date(),
 ): Promise<DunnHotColdDataStatus> {
-  const latestCompletedWeek = addDays(currentMonday(now), -7);
+  const latestCompletedWeek = mondayForYmd(dunnHotColdYesterday(now));
   const recentCompletedWeeks = Array.from({ length: 12 }, (_, index) =>
     addDays(latestCompletedWeek, index * -7),
   );
@@ -377,12 +429,14 @@ export async function getDunnHotColdDataStatus(
           weekStart: latest.weekStart,
           weekEnd: addDays(latest.weekStart, 6),
           publishedAt: latest.generatedAt,
+          dataThrough: latest.dataThrough,
+          isPartial: latest.isPartial,
         }
       : null,
     refreshableWeeks,
     recentRuns,
     schedule: {
-      weekday: "Tuesday",
+      weekday: "Daily",
       time: "06:00",
       timezone: DUNN_TIMEZONE,
     },
@@ -457,6 +511,25 @@ function assertRuleSetCoversWeek(
   }
 }
 
+function refreshRangeEnd(
+  weekStarts: readonly string[],
+  dataThrough?: string,
+  now?: Date,
+): string {
+  const latest = weekStarts.at(-1)!;
+  const maximum = dunnHotColdWeekDataThrough(latest, now);
+  if (dataThrough != null) {
+    assertYmd(dataThrough, "dataThrough");
+    if (dataThrough < latest || dataThrough > dunnHotColdYesterday(now)) {
+      throw new DunnHotColdError(
+        "invalid_week",
+        "dataThrough must include the selected weeks and exclude today",
+      );
+    }
+  }
+  return dataThrough && dataThrough < maximum ? dataThrough : maximum;
+}
+
 /**
  * Publishes many weeks from one rules-independent, file-backed source extract.
  * No Athena calls occur in this function; reruns and mapping changes replay the
@@ -469,6 +542,7 @@ export async function refreshDunnHotColdWeeksFromSnapshot(input: {
   triggerType?: DunnHotColdTriggerType;
   requestedByUserId?: number | null;
   confirmedHistoricalBackfill?: boolean;
+  dataThrough?: string;
   now?: Date;
 }): Promise<DunnHotColdRefreshResult[]> {
   const triggerType = input.triggerType ?? "manual";
@@ -479,10 +553,10 @@ export async function refreshDunnHotColdWeeksFromSnapshot(input: {
   const weekStarts = [...new Set(input.weekStarts)].sort();
   if (weekStarts.length === 0) return [];
   for (const weekStart of weekStarts) {
-    validateCompletedMonday(weekStart, input.now);
+    dunnHotColdWeekDataThrough(weekStart, input.now);
   }
   const rangeStart = weekStarts[0];
-  const rangeEnd = addDays(weekStarts.at(-1) ?? rangeStart, 6);
+  const rangeEnd = refreshRangeEnd(weekStarts, input.dataThrough, input.now);
   const manifest = await validateDunnHotColdSnapshot({
     directory: input.snapshotDirectory,
     startDate: rangeStart,
@@ -496,7 +570,11 @@ export async function refreshDunnHotColdWeeksFromSnapshot(input: {
     );
   }
   for (const weekStart of weekStarts) {
-    assertRuleSetCoversWeek(ruleSet, weekStart, addDays(weekStart, 6));
+    assertRuleSetCoversWeek(
+      ruleSet,
+      weekStart,
+      [addDays(weekStart, 6), rangeEnd].sort()[0],
+    );
   }
   await clearStaleDunnHotColdRuns();
   const dailyReadiness =
@@ -508,6 +586,7 @@ export async function refreshDunnHotColdWeeksFromSnapshot(input: {
 
   for (const weekStart of weekStarts) {
     const weekEnd = addDays(weekStart, 6);
+    const targetThrough = [weekEnd, rangeEnd].sort()[0];
     const snapshotWeek = manifest.weeks.find(
       (week) => week.weekStart === weekStart,
     );
@@ -519,19 +598,31 @@ export async function refreshDunnHotColdWeeksFromSnapshot(input: {
           `Snapshot contains no source rows for ${weekStart}`,
         );
       }
+      const dataThrough =
+        dailyReadiness && targetThrough < weekEnd
+          ? dunnHotColdCompleteThrough(weekStart, targetThrough, dailyReadiness)
+          : targetThrough;
       const rawRows = await readDunnHotColdSnapshotWeek({
         directory: input.snapshotDirectory,
         week: snapshotWeek,
       });
-      const processed = classifyDunnHotColdRawWeek(rawRows, ruleSet.rules);
+      const processed = classifyDunnHotColdRawWeek(
+        rawRows.filter((row) => row.businessDate <= dataThrough),
+        ruleSet.rules,
+      );
       const completenessGate = validateDunnHotColdPublicationReadiness({
         triggerType,
         sourceReadiness: processed.readiness,
+        expectedDayCount: inclusiveDays(weekStart, dataThrough),
         dailyReadiness: dailyReadiness
-          ? dailyReadinessForWeek(dailyReadiness, weekStart, weekEnd)
+          ? dailyReadinessForWeek(dailyReadiness, weekStart, dataThrough)
           : null,
       });
-      const metadata = validateDunnHotColdOutput(processed.rows, weekStart);
+      const metadata = validateDunnHotColdOutput(
+        processed.rows,
+        weekStart,
+        dataThrough,
+      );
       const weeklyRows = aggregateDunnHotColdWeeklyRows(processed.rows);
       runId = await createDunnHotColdRefreshRun({
         ruleSetId: ruleSet.id,
@@ -550,6 +641,8 @@ export async function refreshDunnHotColdWeeksFromSnapshot(input: {
         rows: weeklyRows,
         metadata: {
           ...metadata,
+          dataThrough,
+          isPartial: dataThrough < weekEnd,
           completenessGate,
           weeklyAggregateRowCount: weeklyRows.length,
           sourceSnapshot: {
@@ -558,6 +651,8 @@ export async function refreshDunnHotColdWeeksFromSnapshot(input: {
             queryExecutionId: manifest.queryExecutionId,
             dataScannedBytes: manifest.dataScannedBytes,
             extractedAt: manifest.extractedAt,
+            extractionStartedAt:
+              manifest.extractionStartedAt ?? manifest.extractedAt,
             weekFileSha256: snapshotWeek.sha256,
             weekRawRowCount: snapshotWeek.rowCount,
           },
@@ -590,6 +685,7 @@ export async function refreshDunnHotColdWeeks(input: {
   triggerType?: DunnHotColdTriggerType;
   requestedByUserId?: number | null;
   confirmedHistoricalBackfill?: boolean;
+  dataThrough?: string;
   now?: Date;
   snapshotDirectory?: string;
 }): Promise<DunnHotColdRefreshResult[]> {
@@ -601,7 +697,7 @@ export async function refreshDunnHotColdWeeks(input: {
   const weekStarts = [...new Set(input.weekStarts)].sort();
   if (weekStarts.length === 0) return [];
   for (const weekStart of weekStarts) {
-    validateCompletedMonday(weekStart, input.now);
+    dunnHotColdWeekDataThrough(weekStart, input.now);
   }
   if (input.snapshotDirectory) {
     return refreshDunnHotColdWeeksFromSnapshot({
@@ -611,7 +707,7 @@ export async function refreshDunnHotColdWeeks(input: {
     });
   }
   const startDate = weekStarts[0];
-  const endDate = addDays(weekStarts.at(-1) ?? startDate, 6);
+  const endDate = refreshRangeEnd(weekStarts, input.dataThrough, input.now);
   const sourceThroughDate = dunnHotColdSourceThroughDate(endDate, input.now);
   // Fail cheap Postgres/configuration checks before starting a paid Athena
   // extraction.
@@ -623,24 +719,41 @@ export async function refreshDunnHotColdWeeks(input: {
     );
   }
   for (const weekStart of weekStarts) {
-    assertRuleSetCoversWeek(ruleSet, weekStart, addDays(weekStart, 6));
+    assertRuleSetCoversWeek(
+      ruleSet,
+      weekStart,
+      [addDays(weekStart, 6), endDate].sort()[0],
+    );
   }
-  const directory = dunnHotColdSnapshotDirectory(
+  const baseDirectory = dunnHotColdSnapshotDirectory(
     startDate,
     endDate,
     sourceThroughDate,
   );
-  await extractDunnHotColdSnapshot({
-    startDate,
-    endDate,
-    directory,
-    sourceThroughDate,
-  });
-  return refreshDunnHotColdWeeksFromSnapshot({
-    ...input,
-    weekStarts,
-    snapshotDirectory: directory,
-  });
+  // Daily retries must see new source arrivals even when date bounds are equal.
+  // Explicit historical snapshots still remain reusable for mapping replays.
+  const directory =
+    triggerType === "backfill"
+      ? baseDirectory
+      : `${baseDirectory}_refresh_${randomUUID()}`;
+  try {
+    await extractDunnHotColdSnapshot({
+      startDate,
+      endDate,
+      directory,
+      sourceThroughDate,
+    });
+    return await refreshDunnHotColdWeeksFromSnapshot({
+      ...input,
+      weekStarts,
+      snapshotDirectory: directory,
+    });
+  } finally {
+    // Only this attempt's unique runtime directory is disposable. Never remove
+    // explicit or historical snapshots used to replay mapping revisions.
+    if (triggerType !== "backfill")
+      await rm(directory, { recursive: true, force: true });
+  }
 }
 
 export async function refreshDunnHotColdWeek(input: {
@@ -648,9 +761,10 @@ export async function refreshDunnHotColdWeek(input: {
   triggerType?: DunnHotColdTriggerType;
   requestedByUserId?: number | null;
   confirmedHistoricalBackfill?: boolean;
+  dataThrough?: string;
   now?: Date;
 }): Promise<DunnHotColdRefreshResult> {
-  validateCompletedMonday(input.weekStart, input.now);
+  dunnHotColdWeekDataThrough(input.weekStart, input.now);
   const triggerType = input.triggerType ?? "manual";
   assertDunnHotColdBackfillConfirmation(
     triggerType,
@@ -661,6 +775,7 @@ export async function refreshDunnHotColdWeek(input: {
     triggerType,
     requestedByUserId: input.requestedByUserId,
     confirmedHistoricalBackfill: input.confirmedHistoricalBackfill,
+    dataThrough: input.dataThrough,
     now: input.now,
   });
   return result;
@@ -683,12 +798,18 @@ function blankAggregate(key: string, label: string): DunnHotColdAggregateRow {
 }
 
 export function buildDunnHotColdNavigationWeeks(
-  available: ReadonlyArray<{ weekStart: string }>,
-): Array<DunnHotColdAggregateRow & { weekStart: string; weekEnd: string }> {
+  available: ReadonlyArray<{
+    weekStart: string;
+    dataThrough?: string;
+    isPartial?: boolean;
+  }>,
+): DunnHotColdWeek[] {
   return available.map((entry) => ({
     ...blankAggregate(entry.weekStart, entry.weekStart),
     weekStart: entry.weekStart,
     weekEnd: addDays(entry.weekStart, 6),
+    dataThrough: entry.dataThrough ?? addDays(entry.weekStart, 6),
+    isPartial: entry.isPartial ?? false,
   }));
 }
 
@@ -744,28 +865,26 @@ function periodSelection(
   };
 }
 
+export type DunnHotColdWeek = DunnHotColdAggregateRow & {
+  weekStart: string;
+  weekEnd: string;
+  dataThrough: string;
+  isPartial: boolean;
+  periodLabel?: string;
+  weekNumber?: number;
+};
+
 export type DunnHotColdAnalysisResponse = Readonly<{
   brandKey: typeof BRAND_KEY;
   generatedAt: string;
   sourceThrough: string;
   latestCompletedWeek: string;
-  selectedWeek: DunnHotColdAggregateRow & {
-    weekStart: string;
-    weekEnd: string;
-    periodLabel?: string;
-    weekNumber?: number;
-  };
-  priorWeek:
-    | (DunnHotColdAggregateRow & {
-        weekStart: string;
-        weekEnd: string;
-      })
-    | null;
+  selectedWeek: DunnHotColdWeek;
+  priorWeek: DunnHotColdWeek | null;
+  weeklyTrend: DunnHotColdWeek[];
   selectedPeriod: DunnHotColdPeriodSelection | null;
   priorPeriod: DunnHotColdPeriodSelection | null;
-  availableWeeks: Array<
-    DunnHotColdAggregateRow & { weekStart: string; weekEnd: string }
-  >;
+  availableWeeks: DunnHotColdWeek[];
   availablePeriods: DunnHotColdPeriodSelection[];
   stores: Array<{ storeId: string; storeName: string }>;
   totals: DunnHotColdAggregateRow;
@@ -790,9 +909,11 @@ export async function getDunnHotColdAnalysis(input: {
   periodStart?: string;
   view?: "week" | "period";
 }): Promise<DunnHotColdAnalysisResponse> {
-  const [available, fiscalPeriods, stores] = await Promise.all([
-    listDunnHotColdAvailableWeeks(),
-    listDunnHotColdFiscalPeriods(),
+  // Pin immutable refresh-run IDs before reading aggregates or period coverage.
+  // A concurrent publication then cannot mix new totals with older WTD labels.
+  const available = await listDunnHotColdAvailableWeeks();
+  const [fiscalPeriods, stores] = await Promise.all([
+    listDunnHotColdFiscalPeriods(available),
     listDunnHotColdStores(input.availableStoreIds),
   ]);
   const latest = available[0];
@@ -807,9 +928,12 @@ export async function getDunnHotColdAnalysis(input: {
         ...blankAggregate(fallback, fallback),
         weekStart: fallback,
         weekEnd: addDays(fallback, 6),
+        dataThrough: addDays(fallback, 6),
+        isPartial: false,
         ...weekPeriod(fallback, fiscalPeriods),
       },
       priorWeek: null,
+      weeklyTrend: [],
       selectedPeriod: null,
       priorPeriod: null,
       availableWeeks: [],
@@ -843,8 +967,11 @@ export async function getDunnHotColdAnalysis(input: {
       `Period starting ${input.periodStart} has no published data`,
     );
   }
-  const selectedWeek = input.weekStart ?? latest.weekStart;
-  if (!selectedFiscalPeriod) validateCompletedMonday(selectedWeek);
+  const selectedWeek =
+    selectedFiscalPeriod?.lastPublishedWeek ??
+    input.weekStart ??
+    latest.weekStart;
+  if (!selectedFiscalPeriod) dunnHotColdWeekDataThrough(selectedWeek);
   if (
     !selectedFiscalPeriod &&
     !available.some((entry) => entry.weekStart === selectedWeek)
@@ -864,6 +991,7 @@ export async function getDunnHotColdAnalysis(input: {
     input.weeks,
   );
   const data = await getDunnHotColdAnalysisData({
+    publications: available,
     storeIds: input.storeIds,
     selectionStartWeek,
     selectionEndWeek,
@@ -875,6 +1003,12 @@ export async function getDunnHotColdAnalysis(input: {
     ...week,
     weekStart: week.key,
     weekEnd: addDays(week.key, 6),
+    dataThrough:
+      available.find((entry) => entry.weekStart === week.key)?.dataThrough ??
+      addDays(week.key, 6),
+    isPartial:
+      available.find((entry) => entry.weekStart === week.key)?.isPartial ??
+      false,
     ...weekPeriod(week.key, fiscalPeriods),
   }));
   const selectedWeekAggregate = selectedFiscalPeriod
@@ -887,12 +1021,26 @@ export async function getDunnHotColdAnalysis(input: {
         : blankAggregate(selectedWeek, selectedWeek)),
       weekStart: selectedWeek,
       weekEnd: addDays(selectedWeek, 6),
+      dataThrough:
+        available.find((entry) => entry.weekStart === selectedWeek)
+          ?.dataThrough ?? addDays(selectedWeek, 6),
+      isPartial:
+        available.find((entry) => entry.weekStart === selectedWeek)
+          ?.isPartial ?? false,
       ...weekPeriod(selectedWeek, fiscalPeriods),
     };
   const selectedIndex = weeks.findIndex(
     (week) => week.weekStart === selectedWeek,
   );
-  const priorWeek = selectedIndex > 0 ? weeks[selectedIndex - 1] : null;
+  const previous = selectedIndex > 0 ? weeks[selectedIndex - 1] : null;
+  // Weekly storage cannot compare matching weekdays: omit misleading WTD/full-week deltas.
+  const priorWeek =
+    !selected.isPartial &&
+    previous &&
+    !previous.isPartial &&
+    previous.weekStart === addDays(selected.weekStart, -7)
+      ? previous
+      : null;
   const periodAggregates = new Map(
     data.periods.map((period) => [period.key, period] as const),
   );
@@ -946,11 +1094,13 @@ export async function getDunnHotColdAnalysis(input: {
       available.find((entry) => entry.weekStart === selectedWeek)
         ?.generatedAt ??
       latest.generatedAt,
-    sourceThrough:
-      selectedFiscalPeriod?.dataThrough ?? addDays(selectedWeek, 6),
-    latestCompletedWeek: latest.weekStart,
+    sourceThrough: selectedFiscalPeriod?.dataThrough ?? selected.dataThrough,
+    latestCompletedWeek:
+      available.find((entry) => !entry.isPartial)?.weekStart ??
+      addDays(currentMonday(), -7),
     selectedWeek: selected,
     priorWeek,
+    weeklyTrend: weeks,
     selectedPeriod,
     priorPeriod,
     // Navigation is intentionally independent from the 4/8/12-week chart

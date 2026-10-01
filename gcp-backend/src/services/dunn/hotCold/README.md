@@ -9,8 +9,46 @@ temperature analysis.
 - `classifier.service.ts` applies exact item rules and temperature modifiers locally.
 - `modifiers.ts` contains recognized hot/cold modifier names and known non-beverages.
 - `reviewedRules.ts` contains the explicitly reviewed rule overrides.
-- `scheduler.service.ts` runs the weekly six-week correction window.
+- `scheduler.service.ts` runs daily at 06:00 America/Chicago, refreshing the current
+  week through yesterday and the latest completed week. Tuesday additionally
+  retains the existing six-completed-week late-correction sweep.
 
 Database reads and atomic publication stay in
 `src/repositories/dunnHotCold.repo.ts`. One-time imports and historical
 backfills stay in `src/scripts/` so they are not part of request handling.
+
+Current-week publications contain week-to-date quantities and sales through the
+latest contiguous complete business day. They never include today. The existing
+Dunn daily source completeness checks still apply to each covered day; a missing
+day blocks all later days, and a Monday refresh does not invent a zero current
+week. Failed refreshes retain the previous publication. Atomic publication also
+rejects decreasing coverage or an older extraction for the same dates and rules.
+API reads pin publication run IDs so a concurrent daily refresh cannot mix totals
+with another publication's coverage labels. The scheduler retries
+until its target business date has been published and skips completed work after
+process restarts using the database publication time and coverage cutoff.
+
+Publication metadata stores `dataThrough` and `isPartial` in the existing run
+JSON column, so no migration is required. Legacy publications default to their
+Sunday cutoff. API week options, selected weeks, and `weeklyTrend` expose these
+fields; `sourceThrough` and period completeness use the actual covered date.
+`weeklyTrend` contains real selected-store aggregates for the requested 4/8/12
+calendar weeks; `availableWeeks` remains the full historical navigation list.
+A WTD selection omits the prior-week comparison because weekly storage cannot
+provide matching weekdays. Period view remains fiscal-period based.
+
+Scheduled and manual refresh attempts extract a fresh source snapshot, including
+same-day retries, to pick up late arrivals. Explicit historical backfill snapshots
+remain reusable for mapping replays. Daily queries normally cover WTD plus one
+completed week; Tuesday keeps the six-completed-week correction window. Any
+unfinished Tuesday correction work remains due on later days after an outage. This
+raises query frequency to daily while keeping most source ranges small. Each
+unique runtime snapshot is removed after the attempt finishes, including failed
+attempts; explicit and historical backfill snapshots remain on disk.
+
+After the first partial publication, an older backend cannot safely read that
+publication: it either rejects a current week or treats an ended partial week as
+full. Disabling the scheduler alone does not make a code-only rollback safe.
+Prefer a forward fix retaining partial-aware readers. Restoring older readers
+requires a separately authorized recovery that restores known complete publication
+pointers; do not silently discard WTD data or change production pointers.
