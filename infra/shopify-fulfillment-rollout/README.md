@@ -295,6 +295,48 @@ created, in transit and delivered. A period metric still needs explicit store
 timezone and partial/cancelled fulfillment rules before comparison with Shopify
 Analytics; current `FULFILLED` order status is not that period metric.
 
+Once the main historical root is complete and serving has caught up, run the
+read-only final verifier. It creates only a local audit directory:
+
+```bash
+python3 infra/shopify-fulfillment-rollout/verify_fulfillment_rollout.py \
+  --profile dev --run-id '<completed-historical-run-id>' \
+  --expected-serving-code-sha256 '<reviewed-serving-code-hash>' \
+  --older-summary '/tmp/<older-candidate-capture-audit>/summary.json' \
+  --ordinary-manifest-key '<cutover-day-completion-key>' \
+  --reference-report '/tmp/<actual-shopifyql-report>/report.json' \
+  --audit-dir '/tmp/<fresh-final-verification-audit>'
+```
+
+The verifier requires the full January 2024–September 2026 historical root,
+checks contiguous batch windows, every retained artifact's hash/count, and the
+exact older-order candidate identity from its capture audit. Each expected
+order must have a complete Neon capture at least as recent as its verified raw
+capture. Equal timestamps require exact complete JSON equality; newer validated
+captures are reported separately because ongoing refresh may have superseded
+the backfill. For those newer rows, this check establishes structural completeness
+and freshness, without matching the newer payload to its own raw artifact.
+`captureCoverageVerified` therefore differs from
+`allCapturesExactlyMatchedToProvidedRaw`; both are recorded explicitly.
+Missing, unknown, older, invalid, or equal-time changed captures
+fail the check. Complete empty JSON remains distinct from legacy null.
+
+Neon queries run in one repeatable-read, read-only transaction, rolled back
+after reading. The helper never invokes a Lambda, runs Athena, writes to S3,
+creates database objects, or changes any processing state. Only aggregate counts,
+manifest checksums/keys, and report comparisons are retained locally, without
+tracking values, order IDs, credentials, or raw payloads. It rechecks the expected
+serving code/gates and database destination. Running it before catchup completes
+will report expected missing/older captures; that is not evidence of lost data.
+
+The actual ShopifyQL report is available through existing app access. See
+[report reconciliation](../shopify-serving-sync/FULFILLMENT_RECONCILIATION.md)
+for the query and baseline. The verifier compares its period totals with
+explicitly named event-date candidates from the existing order table, without
+asserting analytics parity. Reconcile any delta by month and investigate
+split/cancelled/boundary orders. Period distinct counts must be recomputed across
+the whole interval, not summed from monthly distinct counts.
+
 ## Rollback
 
 Disable the enriched fetch gate first. Finish or explicitly reconcile already

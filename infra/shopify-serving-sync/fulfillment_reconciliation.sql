@@ -26,21 +26,32 @@ WITH parameters AS (
     AND shop_domain = 'dunn-brothers-coffee.myshopify.com'
     AND is_test IS FALSE
     AND fulfillment_history_version = 1
-), successful AS (
+), retained_fulfillments AS (
   SELECT o.order_id, o.cancelled_at, o.fulfillment_status,
+         f->>'status' AS shipment_status, (f->>'totalQuantity')::bigint AS quantity,
          (f->>'createdAt')::timestamptz AS fulfilled_at,
          (f->>'inTransitAt')::timestamptz AS in_transit_at,
          (f->>'deliveredAt')::timestamptz AS delivered_at
   FROM orders o
   CROSS JOIN LATERAL jsonb_array_elements(o.fulfillment_history->'fulfillments') f
+), successful AS (
   -- Partial orders qualify when at least one positive-quantity fulfillment
   -- succeeded. Cancelled/error/failure/pending fulfillment records do not.
   -- Later order cancellation does not undo the recorded shipment; report that
   -- subset separately, rather than silently erasing it from history.
-  WHERE f->>'status' = 'SUCCESS' AND (f->>'totalQuantity')::bigint > 0
+  SELECT * FROM retained_fulfillments WHERE shipment_status = 'SUCCESS' AND quantity > 0
 ), events AS (
   SELECT order_id, 'orders_with_successful_fulfillment_created' AS metric,
          fulfilled_at AS happened_at FROM successful
+  UNION ALL
+  -- Actual Shopify report evidence includes four cancelled orders whose only
+  -- retained fulfillment is CANCELLED/LABEL_VOIDED. Excluding all cancelled
+  -- fulfillments therefore cannot reproduce this store's historical report.
+  SELECT order_id, 'orders_with_successful_or_cancelled_fulfillment_created', fulfilled_at
+  FROM retained_fulfillments WHERE shipment_status IN ('SUCCESS', 'CANCELLED') AND quantity > 0
+  UNION ALL
+  SELECT order_id, 'orders_with_any_positive_fulfillment_created', fulfilled_at
+  FROM retained_fulfillments WHERE quantity > 0
   UNION ALL
   SELECT order_id, 'orders_with_successful_fulfillment_created_order_cancelled',
          fulfilled_at FROM successful WHERE cancelled_at IS NOT NULL
@@ -72,6 +83,8 @@ WITH parameters AS (
     AND e.happened_at < p.end_day::timestamp AT TIME ZONE p.shop_timezone
 ), metrics(metric) AS (
   VALUES ('orders_with_successful_fulfillment_created'),
+         ('orders_with_successful_or_cancelled_fulfillment_created'),
+         ('orders_with_any_positive_fulfillment_created'),
          ('orders_with_successful_fulfillment_created_order_cancelled'),
          ('orders_with_successful_fulfillment_created_status_now_fulfilled'),
          ('orders_first_successful_fulfillment_created'),

@@ -53,6 +53,15 @@ is 18,566. Shipped and delivered monthly sums also exceed their period totals.
 This observed distinction requires deduplicating an order across the selected
 period rather than summing monthly distinct counts.
 
+A second live report read grouped the 18,566 fulfilled orders by current report
+status: **18,552 fulfilled, 10 partial, 3 unfulfilled/cancelled, and 1
+restocked/cancelled**. Read-only order summaries confirmed that each of those
+four cancelled orders retains one `CANCELLED` / `LABEL_VOIDED` fulfillment with
+a positive quantity and creation date inside the period. Consequently, excluding
+all cancelled fulfillments or requiring current `FULFILLED` status would miss
+real entries in this store's historical Shopify report. This is observed source
+behavior, not a general claim about every status combination.
+
 ## Compare the retained details after the backfill
 
 Run [fulfillment_reconciliation.sql](fulfillment_reconciliation.sql) as a
@@ -63,8 +72,11 @@ Do not sum monthly distinct counts to obtain a full-period count.
 
 The candidate metrics intentionally state their rules:
 
-- Only captured, non-test orders and successful positive-quantity fulfillments
-  qualify. Cancelled, failed, pending, and errored fulfillment records are excluded.
+- Only captured, non-test orders qualify. The successful-fulfillment candidate
+  requires positive quantity and `SUCCESS`; a separate success-or-cancelled
+  candidate also includes `CANCELLED`, reflecting the observed report evidence
+  above. An all-status positive-quantity candidate helps investigate remaining
+  differences without silently treating pending/errored records as fulfilled.
 - A successful partial fulfillment qualifies for the any-success metric.
   Separate first-success, latest-success, and currently-fulfilled variants help
   investigate split shipments and completion timing.
