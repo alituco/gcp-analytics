@@ -62,6 +62,16 @@ all cancelled fulfillments or requiring current `FULFILLED` status would miss
 real entries in this store's historical Shopify report. This is observed source
 behavior, not a general claim about every status combination.
 
+An August comparison also found a delivery-attribution difference: Shopify's
+report counted one order as delivered on both August 27 and September 2, while
+the retained data and a fresh API read agreed on September 2 as `deliveredAt`
+and the sole `DELIVERED` event. The August 27 event was `ATTEMPTED_DELIVERY`.
+The relevant dates and event contents matched; this was not a byte-for-byte
+whole-JSON comparison. Shopify's historical analytics attribution therefore
+cannot be assumed to equal today's API dates or event set. Preserve the source
+statuses and investigate/report such differences; do not relabel attempted
+delivery as completed delivery to force a match.
+
 ## Compare the retained details after the backfill
 
 Run [fulfillment_reconciliation.sql](fulfillment_reconciliation.sql) as a
