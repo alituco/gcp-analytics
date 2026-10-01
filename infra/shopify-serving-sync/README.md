@@ -261,6 +261,20 @@ Source controls reconcile enriched publication order counts with complete
 fulfillment capture rows. Detailed validation rejects truncated pages, duplicate
 IDs, quantity/count mismatches, invalid timestamps and cross-order data.
 
+Item extraction joins the base business-order winners directly. Independent
+fulfillment enrichment is attached only to the order output, so the item branch
+does not repeat the fulfillment-ranking/join dependency. Publication filters,
+source count controls, winner ordering, and the 2,000-order bound remain the
+same. This removes unnecessary logical query work; actual Athena scan savings
+have not been benchmarked, and optimizer behavior can affect the result.
+Unchanged publication snapshots already skip Athena even when unpublished
+order/item appends create newer data snapshots. Keep this zero-query path and
+batch historical publication before final serving catchup to avoid repeated
+interim reads. Final raw-to-Neon validation uses S3 and Neon, without Athena.
+The existing managed-results workgroup does not support Athena result reuse;
+no caching, workgroup, IAM, table, or schedule changes are introduced.
+[Athena managed-results limitations](https://docs.aws.amazon.com/athena/latest/ug/managed-results.html).
+
 ### Rollout, backfill and rollback
 
 1. Apply additive migration `0051_shopify_fulfillment_history.sql` after 0050.

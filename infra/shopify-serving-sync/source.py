@@ -173,12 +173,13 @@ def extract_sql(versions, brand, shop, batches, fulfillment_enabled=False):
         FROM source_orders o JOIN publications p ON o.source_batch_id=p.source_batch_id
           AND o.source_manifest_key=p.source_manifest_key
         JOIN affected a ON a.order_id=o.order_id
-      ), {extra_ctes}orders AS (
+      ), {extra_ctes}base_orders AS (
         SELECT {base_projection}, CAST(at_timezone(with_timezone(o.created_at,'UTC'),'America/Chicago') AS date) AS order_date
-          {extra_projection}
-        FROM ranked o {extra_join} WHERE o.snapshot_rank=1
+        FROM ranked o WHERE o.snapshot_rank=1
+      ), orders AS (
+        SELECT o.* {extra_projection} FROM base_orders o {extra_join}
       ), items AS (
-        SELECT i.*, o.order_date FROM {table('items', versions)} i JOIN orders o
+        SELECT i.*, o.order_date FROM {table('items', versions)} i JOIN base_orders o
           ON i.brand_id=o.brand_id AND i.shop_domain=o.shop_domain AND i.order_id=o.order_id
           AND i.order_snapshot_id=o.order_snapshot_id AND i.source_batch_id=o.source_batch_id
           AND i.source_manifest_key=o.source_manifest_key

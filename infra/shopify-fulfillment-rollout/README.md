@@ -356,6 +356,28 @@ asserting analytics parity. Reconcile any delta by month and investigate
 split/cancelled/boundary orders. Period distinct counts must be recomputed across
 the whole interval, not summed from monthly distinct counts.
 
+## Cost and scan guidance
+
+Use **$4 as the conservative planning target for this rollout**, within the
+agreed $4–5 tolerance. This is not a final bill or an enforced spending cap;
+include Athena, Lambda, S3 and Glue when reviewing actual charges.
+
+Defer optional interim serving catchups until historical publication finishes,
+then run the required bounded catchups. Repeated serving extractions can reread
+history. Final verification compares S3 artifacts with Neon and runs **zero
+Athena queries**. Already-published Bronze batches and unchanged serving sources
+also issue no Athena queries. Bronze uses batch and partition filters; preserve
+its full-field reconciliation and immutable retry SQL during the rollout.
+
+The existing Bronze guard allows **100 MB per query**; serving allows **100 MB
+cumulatively per invocation**. Both are best-effort scan guards: polling can
+observe an overrun after work has occurred. They are not billing caps. Athena's
+on-demand scan rate in **us-west-1 is $6.75/TB**, verified for this rollout against
+the [official regional price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonAthena/current/us-west-1/index.json)
+(`USW1-DataScannedInTB`, SKU `BE4MTCX7QUSVD6PE`). Scanned bytes are rounded up to a
+megabyte with a **10 MB minimum per query**, so small-query counts matter even
+when actual scanned bytes are tiny. [AWS Athena cost model](https://docs.aws.amazon.com/whitepapers/latest/big-data-analytics-options/amazon-athena.html).
+
 ## Rollback
 
 Disable the enriched fetch gate first. Finish or explicitly reconcile already
