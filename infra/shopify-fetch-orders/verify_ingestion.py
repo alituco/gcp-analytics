@@ -2,6 +2,7 @@
 
 import argparse
 from decimal import Decimal
+import sys
 import gzip
 import hashlib
 import json
@@ -10,6 +11,9 @@ import re
 import subprocess
 import tempfile
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+from fulfillment_history import verify_envelopes
 
 PREFIX = "raw/landing/shopify/dbac/"
 BUCKET = "gcp-lake-dev"
@@ -42,9 +46,10 @@ def main():
             raise SystemExit("Invalid completion record")
         orders, lines, raw_bytes, headers = {}, {}, 0, 0
         continuations = []
-        for object in manifest["objects"]:
+        fulfillment_envelopes = []
+        for object in manifest["objects"] + manifest.get("fulfillmentObjects", []):
             key = object["key"]
-            expected = re.escape(PREFIX) + r"received_date=\d{4}-\d{2}-\d{2}/" + re.escape(manifest["runId"]) + r"-page-\d+\.json\.gz"
+            expected = re.escape(PREFIX) + r"received_date=\d{4}-\d{2}-\d{2}/" + re.escape(manifest["runId"]) + r"(?:-fulfillment)?-page-\d+\.json\.gz"
             if not re.fullmatch(expected, key):
                 raise SystemExit("Unexpected raw key")
             body, metadata = download(key)
@@ -68,6 +73,8 @@ def main():
                     lines[order["id"]] = {line["id"] for line in order["lineItems"]["nodes"]}
             elif envelope["kind"] == "line_items":
                 continuations.append(data["order"])
+            elif envelope["kind"] == "fulfillment_history":
+                fulfillment_envelopes.append(envelope)
             else:
                 raise SystemExit("Unexpected raw response type")
         for order in continuations:
@@ -82,6 +89,8 @@ def main():
                 or headers != manifest["orderPages"]
                 or len(continuations) != manifest["extraLineItemPages"]):
             raise SystemExit("Manifest count mismatch")
+        fulfillment_counts = verify_envelopes(manifest, fulfillment_envelopes,
+                                              {oid: order["updatedAt"] for oid, order in orders.items()})
         checkpoint_raw, _ = download(PREFIX + "_control/fetch-state.json")
         checkpoint = json.loads(checkpoint_raw)
         if checkpoint["completionKey"] != args.completion_key or checkpoint["windowEnd"] != manifest["windowEnd"]:
@@ -94,7 +103,8 @@ def main():
         print(json.dumps({"verified": True, "completionKey": args.completion_key,
                           "windowStart": manifest["windowStart"], "windowEnd": manifest["windowEnd"],
                           "orderCount": len(orders), "lineItemCount": count,
-                          "rawFiles": len(manifest["objects"]), "compressedBytes": raw_bytes,
+                          "rawFiles": len(manifest["objects"]) + len(manifest.get("fulfillmentObjects", [])),
+                          **fulfillment_counts, "compressedBytes": raw_bytes,
                           "currentOrderTotals": {currency: str(total) for currency, total in totals.items()},
                           "checkpointMatches": True}, indent=2))
 

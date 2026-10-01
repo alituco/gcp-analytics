@@ -81,6 +81,17 @@ def manual_test():
 
 
 def lambda_handler(event, context):
+    if (isinstance(event, dict) and event.get("mode") == "backfill_orders"
+            and os.environ.get("DEPLOYMENT_STAGE") == "manual_ingestion"):
+        from historical_backfill import run_backfill
+        try:
+            result = run_backfill(event, context)
+            print(json.dumps(result))
+            return result
+        except SafeTestError as error:
+            raise RuntimeError(f"SHOPIFY_BACKFILL_FAILED: {error.stage}: {error.code}") from None
+        except Exception:
+            raise RuntimeError("SHOPIFY_BACKFILL_FAILED: UNEXPECTED_ERROR") from None
     if (isinstance(event, dict) and event.get("mode") == "ingest_orders"
             and os.environ.get("DEPLOYMENT_STAGE") == "manual_ingestion"):
         from ingestion import run_ingestion

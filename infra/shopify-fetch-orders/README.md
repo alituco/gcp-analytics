@@ -4,7 +4,398 @@ For a standalone document to send to an administrator, use
 [ADMIN_SETUP.md](ADMIN_SETUP.md). It includes both roles' complete trust and
 permissions policies, the existing secret ARN, and the requested confirmation checklist.
 
+## Fulfillment history — October 1, 2026 implementation
+
+`FULFILLMENT_HISTORY_ENABLED=true` opts the existing fetcher into detailed
+fulfillment capture. An absent/false flag preserves the deployed order/item
+contract and makes no additional fulfillment API requests. Deploy compatible
+Bronze and serving consumers first, deploy fetcher code with capture disabled,
+then enable the flag after a small verified pilot. The existing orders tables
+receive the complete fulfillment snapshot; no fulfillment-specific Glue tables,
+S3 table prefixes, IAM grants, or secrets are required for this extraction.
+This section describes the implementation, not evidence of a completed live
+rollout or historical backfill; retain the operator's deployment/run audit.
+
+The collector reads the order's entire available fulfillment set, including
+cancelled and split shipments; each fulfillment's status, status display,
+creation/update/transit/delivery/estimated dates, quantity, and tracking list;
+all fulfillment items with quantities and existing order-item IDs; and all
+shipment events with status and occurrence/creation/estimated dates. It never
+requests location details or fulfillment work assignments. Existing `read_orders`
+and `read_all_orders` scopes cover this history. Both daily/incremental capture
+and historical batches use the same collector.
+
+`Order.fulfillments` is an array with a truncating `first` argument, not a cursor
+connection. The collector reads up to 250 summaries and requires
+`fulfillmentsCount.precision=EXACT` and an identical count. More than 250
+fulfillments, a missing count, repeated IDs/cursors, changed order or fulfillment
+versions, a failed request, or item quantities that disagree with the fulfillment
+total stop publication. No truncated batch is marked complete. Fulfillment items
+and shipment events are fully cursor-paginated; events use ID ordering. Summary
+IDs/versions are re-read after collecting children. Shopify is not a transactional
+snapshot API: later independent event changes are captured by the recurring
+refresh, even when the parent order's timestamp stays unchanged. Missing dates
+remain JSON null.
+
+The existing `contractVersion: 1` and `objects` order/item artifacts stay intact.
+An enriched completion manifest adds:
+
+- `fulfillmentHistoryVersion: 1` and `fulfillmentObjects`.
+- `fulfillmentOrderCount` (including orders with zero fulfillments),
+  `fulfillmentCount`, `fulfillmentLineItemCount`, and `fulfillmentEventCount`.
+- Each artifact descriptor contains the compressed byte length and SHA-256.
+
+One extra gzip object per order is saved beside the existing pages as
+`<run-id>-fulfillment-page-NNNN.json.gz`. Its `kind` is `fulfillment_history`,
+`fulfillmentCaptureComplete` is true, and `response.data.order` contains the
+complete fulfillment list, including explicitly empty lists. Child collections
+use `{nodes: [...], pageInfo: {hasNextPage: false, endCursor: null}}`. These are
+assembled snapshots, explicitly marked `responseFormat:
+assembled_fulfillment_snapshot`, with `query: null` and `queryProvenance` recording
+the summary, detail and continuation queries. They are not presented as one
+literal GraphQL response. Capture time, shop, run/batch identity, API version and
+order version accompany every artifact. No credentials or access tokens are saved.
+
+### Recurring child refresh on the existing schedule
+
+When fulfillment capture is enabled, each successful existing `ingest_orders`
+invocation also attempts **one** bounded fulfillment refresh batch. This uses the
+same Lambda and existing four daily invocations; it creates no additional AWS
+schedule. Normal steady state produces at most four ordinary completion
+manifests plus four refresh manifests per day, below the existing Bronze
+worker's ten-manifest daily batch limit. Retries, manual invocations and catch-up
+can add manifests; monitor the Bronze backlog instead of treating eight as a
+hard daily ceiling.
+
+A refresh selects up to 15 orders from an independent rolling scan of the last
+30 created days, 15 from the entire available created-order history (floor
+2000-01-01), and 20 from the oldest checked unfinished-shipment watchlist.
+Overlaps are deduplicated, yielding at most **50 orders per invocation**. The
+watchlist includes newly captured unfinished shipments, and drops cancelled,
+digital/nonshipping and fully delivered orders. `displayStatus: DELIVERED` is
+terminal even when Shopify supplies no `deliveredAt` timestamp; the stored date
+stays null, and split orders remain watched if another shipment is unfinished. There is no age cutoff that
+silently discards an open shipment. The refresh API instance has its own
+300-attempt limit and always obeys the Lambda deadline. If fewer than 120 seconds
+remain, newly observed watchlist seeds are saved, the refresh returns `deferred`,
+and scan cursors do not advance.
+
+These are rolling scans, **not a daily re-read of every historical order**.
+At four invocations per day the historical lane advances at most 60 orders per
+day; its sweep duration depends on the available order count, retries and
+remaining execution time. Recently completed orders receive the additional
+30-day scan, and selected unfinished shipments are refreshed first by oldest
+check time. Historical backfill must establish initial coverage; monitor
+`recentCycleComplete`, `historicalCycleComplete`, and each scan's
+`cycleCompletedAt` rather than claiming an arbitrary daily/weekly full-history
+refresh guarantee.
+
+Progress lives only in the existing authorized control prefix at
+`_control/fulfillment-refresh-state.json`. A pending order-ID selection and its
+next cursors are retained before raw writes. A failed capture retries the same
+selection; current cursors advance only after a complete raw manifest. Every
+control write uses conditional creation or ETag compare-and-swap. The initial
+watch-seed merge retries at most three times against freshly read state to
+preserve concurrent operator seeds, pending selections and cursors. Later
+selection/completion conflicts still fail without advancing progress, preventing a
+stale invocation from overwriting another writer's progress. An overlapping
+invocation or a failure after raw completion can retain another valid snapshot
+before its final control update loses a race; downstream latest-capture
+selection must make such replay harmless. The ordinary fetch watermark is not
+read or changed by the refresh module.
+
+If an order disappears or is inaccessible after discovery, the refresh records
+`lastUnavailableOrderIds`, returns `complete_with_unavailable_orders`, and sets
+`selectedCoverageComplete: false`. Missing selected IDs remain on the watchlist
+with their attempt time rotated; a search omission never proves deletion or
+silently discards a previously watched order. A completed discovery sweep alone therefore
+does not prove every selected order was recovered. Unrequested or duplicate
+orders abort before the batch can publish. A watchlist over 10,000 entries or
+control state over 3 MB fails for operator review, rather than silently dropping
+entries. Monitor `fulfillmentRefresh.status`, `watchOrders`, unavailable-order
+counts, API/time failures, and ordinary/refresh manifest consumption together.
+
+For a new fulfillment historical run, use a new backfill ID and
+`run_lambda_backfill.py --fulfillment-history --skip-financial-history`.
+Fulfillment runs default to **one local day per chunk**; `--chunk-days 1|7` can be
+set explicitly. The event equivalents are `fulfillment_history: true`,
+`financial_history: false`, and `chunk_days: 1`. These options are pinned in the
+immutable run identity, so replaying an old financial run cannot be mistaken for
+new fulfillment coverage. The legacy defaults still collect financial history
+in seven-day chunks. The legacy request cap is 300; enabling the fulfillment gate defaults to a
+1,200-attempt ceiling, configurable downward with `SHOPIFY_MAX_API_REQUESTS`.
+The remaining-time guard always applies; large days fail closed for review. Dates as early as 2000 are accepted for a
+separate pre-2024 boundary run, subject to the existing maximum ten-year range.
+
+Use a fixed cutoff, begin ongoing capture, pilot recent completed/partial/split
+and cancelled fulfillments, then backfill January 2024 through the cutoff and
+inspect older orders that may have fulfillments inside the reporting period.
+For the in-progress current store-local date use incremental/refresh capture;
+manual historical chunks require fully elapsed local dates. Root and per-chunk
+verifiers download fulfillment artifacts and recheck checksums, encryption,
+counts, parent IDs/versions and explicit complete/zero captures. Completed chunks
+are replayable; an ambiguous running claim requires explicit reconciliation.
+The separate `backfill_orders.py` recent 60-day tool also accepts
+`--fulfillment-history` and verifies these artifacts.
+
+After a completed historical run, explicitly seed unfinished historical
+shipments into the existing watchlist; otherwise they enter via the slower
+historical scan. `seed_fulfillment_watchlist.py --profile dev --run-id <id>`
+re-verifies the immutable root, every chunk and every raw artifact, then previews
+candidate watchlist additions. Add `--apply` to perform the authorized control
+update. `--root-manifest-key <key>` is equivalent; `--manifest-key <key>` accepts
+a verified ordinary or selected/current-day completion manifest for cutover
+seeding. No Shopify credentials or new AWS permissions are needed.
+
+Seeding preserves pending selections, scan cursors and existing watch timestamps.
+It conditionally adds missing candidates, retries ETag conflicts against freshly
+read state, and records the source manifest hash. Replaying an already seeded
+source makes no writes and cannot re-add a shipment that completed afterward.
+Capacity guards fail before writing instead of dropping candidates. Review the
+preview if historical data lacks delivery confirmation for many completed orders;
+a null delivery date with an unknown/in-transit display status can produce a
+large candidate set, while explicit `DELIVERED` display statuses are excluded.
+A fully completed `run_lambda_backfill.py` replay also re-verifies every artifact
+and reuses its authoritative root manifest if identity, versions, batch references
+and counts agree. Its new replay audit keeps current verification/checkpoint/code
+observations separate from the original completion audit; conflicting roots are
+never overwritten.
+
+This adds roughly two summary calls per order, one detail call per fulfillment,
+and any child continuation calls; budget additional Lambda runtime, S3 objects,
+and Shopify query cost. API retry policy remains bounded exponential backoff on
+409/429/transient 5xx/throttling for read-only GraphQL requests. Existing scheduling/timezones remain as configured;
+no webhook installation is necessary. Historical API data reflects what Shopify
+still exposes, rather than recovering deleted records or past snapshots that were
+never captured. Order-count metrics must deduplicate split shipments and define
+cancelled/partial status rules using the store timezone.
+
+Rollback: first disable the fulfillment gate, then restore the verified prior
+Lambda ZIP if needed. Leave completed immutable raw artifacts and additive
+consumer columns in place. Do not restore old ingestion checkpoints or reuse a
+backfill ID with different feature options. Validate with:
+
+```bash
+python3 -m unittest discover -s infra/shopify-fetch-orders/tests -v
+python3 -m py_compile infra/shopify-fetch-orders/src/*.py infra/shopify-fetch-orders/*.py
+```
+
 ## Current status — September 23, 2026
+
+### Manual historical Lambda backfill (September 24 update)
+
+`handler.lambda_handler` now accepts the explicitly confirmed `backfill_orders`
+mode in addition to the unchanged scheduled `ingest_orders` and `manual_api_test`
+modes. Shopify's installed app has granted `read_orders` and `read_all_orders`;
+the 60-day interval of the earlier script was not this app's access limit.
+
+The historical request is **January 1, 2024 through July 22, 2026 inclusive** in
+`America/Chicago`, matching the export's store-local dates. Its UTC interval is
+`[2024-01-01T06:00:00Z, 2026-07-23T05:00:00Z)`. Canonical seven-local-day chunks
+respect daylight saving time. One chunk runs per invocation, with the existing
+300-second timeout and 300-request safety limit; very large chunks fail closed
+for operator review rather than silently dropping rows.
+
+`run_lambda_backfill.py` deploys **code only**, preserving the function's role,
+environment, timeout, memory, incremental anchor, checkpoint and enabled schedule.
+It saves a verified rollback ZIP outside the repo, publishes a numbered Lambda
+version, and pins manual calls to it. It invokes the existing manual API smoke
+test, drives chunks serially by default (or at most three concurrently with
+`--workers 3`) and downloads every completed chunk to verify
+checksums, AES256 encryption, range, unique order/line/sale IDs and counts. No
+Athena queries, new AWS resources, IAM changes, scheduler writes, SQS or ECR.
+
+Raw files and completion manifests are under the existing authorized
+`raw/landing/shopify/dbac/_backfills/<backfill-id>/` prefix. Isolated run/chunk
+state is under `_control/backfills/<backfill-id>/`, where the role already has
+read/write/list access. Neither the regular `_control/fetch-state.json` nor the
+regular `_control/completed/` prefix is written by backfill code. Bronze's daily
+discovery ignores this manual backfill; loading it into bronze is a separate step.
+
+Each chunk claims its state with `IfNoneMatch`, then marks success using `IfMatch`.
+Replaying a completed chunk issues **no Shopify queries or raw writes**. An
+incomplete or ambiguous claim is never stolen or automatically retried. Inspect
+its raw manifest and Lambda logs before any explicit recovery. The run identity
+prevents reusing a run ID with different dates; canonical chunk boundaries prevent
+overlap within a run. A root `manifest.json` is published only after all chunks
+are verified. On interruption resume the same ID; already completed chunks are
+read back, not extracted again. A completed root manifest must not be overwritten.
+
+Historical order pages additionally include dated sales agreements and their
+product/shipping/adjustment amounts, tax/discount allocations and refund IDs,
+creation/processing dates and totals. All agreements, sales and line-item
+connections are paginated with duplicate/cursor and parent-version checks.
+Financial continuation pages are referenced separately in `financialObjects`;
+the existing `objects` list remains order/item-only for bronze compatibility.
+The current bronze transformer ignores these extra financial fields: an event
+table/view is still needed before claiming Shopify Analytics reconciliation.
+Scheduled ingestion deliberately retains its existing query and contract; these
+new financial details are currently **backfill-only**, not an incremental upgrade.
+These are current snapshots and the API's available event history, not a guarantee
+of an exact analytics match or visibility into deleted historical orders.
+
+Example (generated audit directory must stay untracked):
+
+```bash
+python infra/shopify-fetch-orders/run_lambda_backfill.py --apply --deploy \
+  --expected-code-sha256 CURRENT_LAMBDA_HASH \
+  --start-date 2024-01-01 --end-date 2026-07-22 \
+  --backfill-id A_NEW_32_CHARACTER_HEX_ID --audit-dir /tmp/shopify-history-audit \
+  --max-chunks 1
+# Resume after the verified pilot: omit --deploy/--max-chunks, supply the new
+# code hash and same backfill ID, and use a fresh audit directory.
+python3 -m unittest discover -s infra/shopify-fetch-orders/tests -q
+python3 -m unittest discover -s infra/shopify-raw-to-bronze/tests -q
+```
+
+Costs are Lambda runtime and S3 reads/writes/storage, plus Shopify API rate-limit
+usage. No Athena scanning. A schedule that naturally runs during a long backfill
+may advance the incremental checkpoint independently; the operator records this
+instead of overwriting or restoring the checkpoint. Rollback is a code-only
+deployment of the saved ZIP under the usual revision checks; incomplete backfill
+data can remain isolated. Any deletion or manual claim reset requires approval.
+
+#### Verified historical run — September 24, 2026
+
+The authorized deployment and all 134 chunks completed successfully. Every raw
+object was read back and verified; every chunk's order and item counts also match
+the corresponding dates in `orders_export_1.csv` plus `orders_export_2.csv`.
+
+| Field | Result |
+| --- | --- |
+| Backfill ID | `f9a5185052e34f57a14a6c5ebe542dfe` |
+| Local dates, inclusive | January 1, 2024–July 22, 2026 (`America/Chicago`) |
+| Orders / line items | 17,405 / 24,590 |
+| Dated agreements / sales records | 17,716 / 39,706 |
+| Verified chunks / compressed raw files | 134 / 4,347 |
+| Compressed raw bytes | 11,531,771 |
+| Shopify GraphQL requests / query cost units | 4,481 / 141,227 (not dollar costs) |
+| Published Lambda version | `1` |
+| Deployed code SHA-256 (base64) | `EiK1DMNXori/7S4DKUpO4T0HxJ75YclFE4HpAmqDczU=` |
+| Root manifest | `s3://gcp-lake-dev/raw/landing/shopify/dbac/_backfills/f9a5185052e34f57a14a6c5ebe542dfe/manifest.json` |
+| Completed at UTC | September 24, 2026, 22:44:40 |
+
+The incremental checkpoint was byte-for-byte unchanged. Its enabled schedule,
+environment, role, timeout and memory were preserved. Comparing the rollback ZIP
+to this package confirmed identical scheduled order/line queries, date-window
+logic, storage implementation and incremental entry point. The existing shared
+`collect_batch` refactor is covered by incremental regression tests. All **49 raw
+ingestion/backfill tests and 31 bronze tests** pass. The live manual API smoke
+test succeeded, and an actual historical chunk passed the existing bronze parser
+locally with 112 orders / 163 items. Replaying the first completed chunk made no
+Shopify extraction calls and wrote no duplicate raw objects.
+
+No Athena queries or bronze database writes were performed. This history is
+verified **raw S3 data**, not yet published into bronze or silver.
+
+#### Verified July remainder — September 24, 2026
+
+An additional authorized run covers **July 23–31, 2026 inclusive**, in
+`America/Chicago`: `[2026-07-23T05:00:00Z, 2026-08-01T05:00:00Z)`.
+Run `235498ae102b416185a2ffa09652bd5d` used the same deployed Lambda version `1`
+without redeployment. Both chunks were read back and verified:
+
+- **162 orders / 261 line items**, matching the CSV counts for both chunks.
+- **164 dated agreements / 452 sales records**.
+- **44 compressed raw files / 113,797 compressed bytes**.
+- **46 Shopify GraphQL requests / 1,378 query cost units** (not dollar costs).
+- Completed at **2026-09-24 23:01:53 UTC**.
+- Root manifest:
+  `s3://gcp-lake-dev/raw/landing/shopify/dbac/_backfills/235498ae102b416185a2ffa09652bd5d/manifest.json`.
+
+This extends the historical extraction continuously through July 31 and closes
+the gap before the earlier 60-day pull, which begins July 26 UTC (July 25 evening
+Central). Overlapping orders between manual runs are intentional snapshots;
+downstream consumers must deduplicate rather than sum both runs indiscriminately.
+The regular checkpoint remained byte-for-byte unchanged; the schedule and
+Lambda environment were unchanged. All 49 ingestion/backfill and 31 bronze tests
+passed again. No Athena queries or bronze writes were performed.
+
+### Separate manual 60-day backfill
+
+`backfill_orders.py --apply` runs locally with boto3 and the operator's configured
+AWS profile. It reads the deployed Lambda configuration and existing Secrets
+Manager credential; it does not deploy code, change IAM, modify schedules, or
+write the regular ingestion checkpoint. Account, shop, bucket and region are
+validated before extraction. No Athena queries are used.
+
+With explicit user authorization, `--credentials-env scratch/shopify/.env`
+uses only the local Shopify client ID and secret instead of Secrets Manager.
+This option requires `python-dotenv`, disables variable interpolation, and does
+not load AWS credentials or configuration from that file. Both the standard
+`SHOPIFY_CLIENT_SECRET` and the existing local `SHOPIDY_SECRET` spelling are
+supported. Secret values never appear in logs or S3 artifacts.
+
+The fixed interval is `[start time minus 60 days, start time)` in UTC, selected by
+Shopify `createdAt`, not `updatedAt`. It retains the same order/line fields as
+incremental ingestion, including cancelled/test orders with their flags and
+aggregate refund amounts, not separate refund or payout transactions. Order
+values are current snapshots, not historic values as of the order date.
+
+Data is isolated under:
+
+```text
+s3://gcp-lake-dev/raw/landing/shopify/dbac/_backfills/<run-id>/
+  received_date=YYYY-MM-DD/<batch-id>-page-NNNN.json.gz
+  completed/<batch-id>.json
+  manifest.json
+```
+
+Each of 60 contiguous daily chunks uses created-at sorting with full order and
+line-item pagination, existing bounded API retries and a 300-attempt daily cap.
+Every saved page is downloaded and checked for its hash, encryption, identity,
+created-at bounds, duplicate IDs and counts. The root manifest is written only
+after all chunks verify, and is itself read back. A failure leaves partial files
+without a root manifest: consumers must ignore those runs. Reruns use new UUIDs;
+there is no automatic resume. Deduplicate against regular ingestion by shop,
+order ID and update timestamp before downstream use. Do not recursively ingest
+backfill files as regular incremental batches.
+
+Use a Python environment with `boto3` (and `botocore[crt]` for AWS login-session
+profiles), then run:
+
+```bash
+python infra/shopify-fetch-orders/backfill_orders.py --apply --profile default
+# Only when explicitly authorized to use the local Shopify credentials:
+python infra/shopify-fetch-orders/backfill_orders.py --apply --credentials-env scratch/shopify/.env
+python3 -m unittest discover -s infra/shopify-fetch-orders/tests -q
+```
+
+Existing operator access must permit Lambda configuration reads, the configured
+secret read, S3 bucket-location/control reads and isolated backfill Put/GetObject.
+Permission denial stops execution; this script never grants permissions. Costs
+are Shopify API usage and S3 storage/PUT/GET, not Athena scanning or Lambda compute.
+Rollback is to exclude the run's root manifest from downstream processing;
+deletion of its exact prefix requires separate approval. Existing progress and
+other ingestion runs are unaffected. The 60-day interval is this script's chosen
+range, not the installed app's access limit: `read_all_orders` is now confirmed.
+Oldest chunks run first, with both endpoints fixed when the script starts.
+
+The initial attempted run stopped at Secrets Manager with `AccessDeniedException`
+for the operator's configured identity, before any Shopify request or backfill
+S3 write. No checkpoint or schedule was changed. The Lambda runtime's secret
+access does not grant secret access to the local operator. Completing this path
+requires an administrator to grant the operator scoped access to the existing
+secret, or a separately approved authentication/execution path. The user then
+explicitly authorized using the existing local Shopify credentials file; this
+does not change AWS permissions or the deployed Lambda.
+
+The authorized local-credential run completed and verified successfully:
+
+| Field | Verified result |
+| --- | --- |
+| Run | `9dfc7047954d43aeb3066af8e6c849ca` |
+| Created-at UTC interval | `2026-07-26T00:07:56Z` inclusive through `2026-09-24T00:07:56Z` exclusive |
+| Orders / line items | 1,166 / 1,842 |
+| Daily chunks / raw files | 60 / 146 |
+| Compressed raw bytes | 404,203 |
+| GraphQL requests / query cost units | 146 / 2,675 (not dollar costs) |
+| Regular checkpoint | Read back unchanged; no backfill checkpoint writes |
+| Manifest | `s3://gcp-lake-dev/raw/landing/shopify/dbac/_backfills/9dfc7047954d43aeb3066af8e6c849ca/manifest.json` |
+
+Every raw file and completion manifest was read back and verified. No Lambda
+deployment, schedule mutation, IAM change, database import, or Athena query was
+performed. The backfill's code and tests are local source changes only.
 
 ### Scheduling setup — waiting on operator PassRole permission
 
@@ -154,8 +545,17 @@ the overlap captures late updates, but unusually late indexing or permissions
 that hide old orders require operational review/replay. Order history visibility
 remains subject to the installed app's Shopify scopes.
 
-HTTP throttling/server/network errors and retryable GraphQL errors get up to
-three bounded retries. Access failures, other GraphQL errors, partial data,
+Read-only GraphQL HTTP 409 conflicts, throttling/server/network errors and
+retryable GraphQL errors get up to three bounded retries, waiting 2, 4, then 8
+seconds. Every attempt still consumes the request budget and checks remaining
+Lambda time. This conflict retry applies only to the ingestion query client;
+authentication and S3 conditional writes are unchanged. A persistent conflict
+fails without publishing a completed batch or advancing its checkpoint.
+Shopify documents 409 as a request/resource conflict, not a guarantee of a
+temporary failure; bounded retry here is appropriate because these queries
+only read data. The precise cause of a particular 409 still requires investigation.
+[Shopify response codes](https://shopify.dev/docs/api/usage/response-codes).
+Access failures, other GraphQL errors, partial data,
 invalid cursors, search warnings, API-version drift, and duplicate nodes fail.
 The job stops before the Lambda deadline or after 300 GraphQL attempts, leaving
 progress unchanged. Exhausting those limits repeatedly means the window/page
@@ -588,3 +988,16 @@ requests/storage, logs, and Scheduler. Monitor page counts/runtime and storage
 growth before expanding to more shops or historical data.
 
 AWS reference: [Lambda execution roles](https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html).
+# Channel enrichment rollout (September 25, 2026)
+
+The order query now requests `sourceName` and
+`channelInformation.channelDefinition.channelName`. Both daily ingestion and
+historical backfills use this query. No customer fields, extra Shopify scopes,
+IAM changes, checkpoint changes, or schedule changes are needed for fetching.
+Historical raw must be fetched again; use fresh backfill IDs, not completed old
+IDs. `run_lambda_backfill.py --newest-first --workers 1` processes the same
+resumable seven-day windows in reverse order. September 2026 is the initial
+pilot, followed by older history through January 2024. Only completed local
+days are included. Historical captures reflect current API state, not the state
+as of the historical order date. Never overwrite previous raw/completion files.
+See `../shopify-raw-to-bronze/CHANNEL_ROLLOUT.md` for migration and validation.

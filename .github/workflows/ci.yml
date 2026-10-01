@@ -7,6 +7,22 @@ on:
   workflow_dispatch:
 
 jobs:
+  shopify-infrastructure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Shopify collector and historical capture tests
+        run: python -m unittest discover -s infra/shopify-fetch-orders/tests
+      - name: Shopify Bronze publication tests
+        run: python -m unittest discover -s infra/shopify-raw-to-bronze/tests
+      - name: Shopify serving sync tests
+        run: python -m unittest discover -s infra/shopify-serving-sync/tests
+      - name: Shopify existing-table rollout tests
+        run: python -m unittest discover -s infra/shopify-fulfillment-rollout/tests
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

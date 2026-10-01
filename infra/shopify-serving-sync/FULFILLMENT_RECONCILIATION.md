@@ -1,0 +1,89 @@
+# Fulfillment report reconciliation
+
+The existing Shopify app can read the actual fulfillment analytics report.
+A read-only request on October 1, 2026 confirmed `read_reports`, the shop's
+`America/Chicago` timezone, and successful `shopifyqlQuery` access through
+Admin GraphQL API `2026-07`. No app reinstall, scope change, IAM change, or new
+table is required for this report read.
+
+The API documents `read_reports` and Level 2 protected customer data access as
+prerequisites. Only aggregate counts were requested in this check.
+[Shopify API reference](https://shopify.dev/docs/api/admin-graphql/2026-07/queries/shopifyqlQuery).
+
+Use this ShopifyQL query for the reconciliation baseline:
+
+```sql
+FROM fulfillments
+SHOW orders_fulfilled, orders_shipped, orders_delivered
+TIMESERIES month WITH TOTALS, TIMEZONE 'America/Chicago'
+SINCE 2024-01-01 UNTIL 2026-09-30
+ORDER BY month ASC
+```
+
+Send it as the `query` variable in this GraphQL read:
+
+```graphql
+query FulfillmentReport($query: String!) {
+  shopifyqlQuery(query: $query) {
+    tableData {
+      columns { name dataType displayName }
+      rows
+    }
+    parseErrors
+  }
+}
+```
+
+The `fulfillments` dataset groups by fulfillment event dates, and its fulfilled
+order count deduplicates an order with multiple fulfillment events.
+[Dataset and metric definitions](https://shopify.dev/docs/api/shopifyql/latest/schemas/orders/fulfillments).
+Both date endpoints above are inclusive, and the explicit timezone determines
+date boundaries. The matching PostgreSQL interval ends exclusively at Chicago
+midnight on October 1.
+[Date syntax](https://shopify.dev/docs/api/shopifyql/latest/syntax/since-until-during),
+[timezone modifier](https://shopify.dev/docs/api/shopifyql/latest/syntax/with).
+
+The live response had no parse errors and returned all 33 months. Its totals
+were **18,566 orders fulfilled, 17,317 shipped, and 16,412 delivered**. September
+2026 alone returned **589, 569, and 533**, respectively. These are Shopify's
+reported values observed on October 1; later source corrections can change them.
+They are a baseline, not a claim that the ongoing historical load has reconciled.
+The returned monthly fulfilled counts sum to 18,576 while the full-period total
+is 18,566. Shipped and delivered monthly sums also exceed their period totals.
+This observed distinction requires deduplicating an order across the selected
+period rather than summing monthly distinct counts.
+
+## Compare the retained details after the backfill
+
+Run [fulfillment_reconciliation.sql](fulfillment_reconciliation.sql) as a
+read-only diagnostic against the existing `serving.shopify_orders`. It first
+reports complete, empty, and unknown capture counts. Its remaining SELECT
+returns monthly counts and independently deduplicated full-period totals.
+Do not sum monthly distinct counts to obtain a full-period count.
+
+The candidate metrics intentionally state their rules:
+
+- Only captured, non-test orders and successful positive-quantity fulfillments
+  qualify. Cancelled, failed, pending, and errored fulfillment records are excluded.
+- A successful partial fulfillment qualifies for the any-success metric.
+  Separate first-success, latest-success, and currently-fulfilled variants help
+  investigate split shipments and completion timing.
+- An order cancelled later remains in the event metric if its retained
+  fulfillment is still successful. A separate cancellation subset makes this
+  choice visible.
+- Shipment and delivery candidates use `inTransitAt` and `deliveredAt`; they do
+  not assume that fulfillment creation implies shipment or delivery.
+- The created-order/current-fulfilled-status cohort is shown separately. It
+  answers a different question from orders fulfilled during a date interval.
+
+These are diagnostic definitions. Shopify's public report definition alone
+does not establish that `Fulfillment.createdAt`, first/last successful creation,
+or present-day cancellation/status exactly reproduces its analytics event
+attribution. Retained current snapshots also cannot reconstruct deleted
+fulfillments or every earlier state transition. Resolve mismatches by month,
+then inspect split/cancelled/boundary orders before adopting a reporting metric.
+
+Wait for the historical and older-order boundary captures to publish and reach
+Neon before treating a difference as a defect. Compare the same timezone, date
+range, test-order policy, and channels. Keep the actual ShopifyQL response as
+the baseline evidence; no table or view is created by this procedure.

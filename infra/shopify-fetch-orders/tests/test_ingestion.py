@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import ingestion as job
@@ -78,6 +78,57 @@ class FakeAPI:
 
 
 class IngestionTests(unittest.TestCase):
+    def test_order_query_requests_channels_without_customer_scope(self):
+        self.assertIn('sourceName', job.ORDER_QUERY)
+        self.assertIn('channelInformation { channelDefinition { channelName } }', job.ORDER_QUERY)
+        self.assertNotIn('customer {', job.ORDER_QUERY)
+        # Historical collection uses the same query with a different sort key.
+        self.assertIn('sourceName', job.ORDER_QUERY.replace('sortKey: UPDATED_AT', 'sortKey: CREATED_AT'))
+
+    def test_explicit_credentials_do_not_access_secrets_manager(self):
+        api = job.Shopify(CONFIG, None)
+        with patch.object(job, "read_credentials") as reader, patch.object(
+                job, "post_json", return_value=({"access_token": "test-token"}, None)):
+            api.authenticate(("test-id", "test-secret"))
+        reader.assert_not_called()
+        self.assertEqual(api.token, "test-token")
+
+    def test_created_backfill_never_reads_or_writes_checkpoint(self):
+        config = {**CONFIG, "prefix": CONFIG["prefix"] + "_backfills/test/",
+                  "completionPrefix": CONFIG["prefix"] + "_backfills/test/completed/"}
+        s3 = FakeS3(fail="list")
+        s3.objects[CONFIG["checkpointKey"]] = b"untouched"
+        node = {**order(cursor="more"), "createdAt": "2026-09-22T14:00:00Z"}
+        api = FakeAPI([{"orders": page([node])}, {"order": {
+            "id": node["id"], "updatedAt": node["updatedAt"], "lineItems": page([{"id": "line-2"}])}}])
+        result, _, manifest = job.collect_batch(config, job.Storage(s3, config), api,
+            NOW - timedelta(days=1), NOW, NOW, "test", created=True)
+        self.assertFalse(result["checkpointAdvanced"])
+        self.assertEqual(s3.objects[CONFIG["checkpointKey"]], b"untouched")
+        self.assertTrue(all(write["Key"].startswith(config["prefix"]) for write in s3.writes))
+        self.assertIn("sortKey: CREATED_AT", api.requests[0][0])
+        self.assertIn("created_at:", api.requests[0][1]["query"])
+        self.assertEqual(manifest["dateBasis"], "createdAt")
+        self.assertEqual(manifest["lineItemCount"], 2)
+
+    def test_created_backfill_rejects_outside_creation_window(self):
+        s3 = FakeS3()
+        api = FakeAPI([{"orders": page([{**order(), "createdAt": "2026-01-01T00:00:00Z"}])}])
+        with self.assertRaisesRegex(SafeTestError, "OUTSIDE_WINDOW"):
+            job.collect_batch(CONFIG, job.Storage(s3, CONFIG), api,
+                              NOW - timedelta(days=1), NOW, NOW, "test", created=True)
+        self.assertFalse(s3.writes)
+
+    def test_created_backfill_partial_failure_has_no_manifest_or_checkpoint(self):
+        s3 = FakeS3()
+        node = {**order(), "createdAt": "2026-09-23T10:00:00Z"}
+        api = FakeAPI([{"orders": page([node], "next")}, SafeTestError("shopify", "ACCESS_DENIED")])
+        with self.assertRaisesRegex(SafeTestError, "ACCESS_DENIED"):
+            job.collect_batch(CONFIG, job.Storage(s3, CONFIG), api,
+                              NOW - timedelta(days=1), NOW, NOW, "test", created=True)
+        self.assertEqual(len(s3.writes), 1)
+        self.assertTrue(s3.writes[0]["Key"].endswith(".gz"))
+
     def run_job(self, responses, s3=None, now=NOW):
         s3 = s3 or FakeS3()
         api = FakeAPI(responses)
@@ -189,6 +240,81 @@ class IngestionTests(unittest.TestCase):
             with self.assertRaises(SafeTestError):
                 self.run_job(responses, s3)
             self.assertNotIn(CONFIG["checkpointKey"], s3.objects)
+
+    def test_read_query_http_conflict_retries_identical_request_with_bounded_backoff(self):
+        api = job.Shopify(CONFIG, None)
+        api.token = "private-token"
+        success = {"data": {"orders": page([])}}
+        failures = [SafeTestError("shopify", "HTTP_409") for _ in range(3)]
+        with patch.object(job, "post_json", side_effect=failures + [(success, "2026-07")]) as post:
+            with patch.object(job.time, "sleep") as sleep:
+                self.assertEqual(api.query(job.ORDER_QUERY, {"query": "updated_at:>=2026-09-23"}), success)
+        self.assertEqual(post.call_count, 4)
+        self.assertEqual(api.calls, 4)
+        self.assertEqual(sleep.call_args_list, [call(2), call(4), call(8)])
+        self.assertTrue(all(request == post.call_args_list[0] for request in post.call_args_list))
+
+    def test_exhausted_http_conflict_keeps_only_uncommitted_raw(self):
+        api = job.Shopify(CONFIG, None)
+        api.token = "private-token"
+        first = ({"data": {"orders": page([order()], "next")}}, "2026-07")
+        s3 = FakeS3()
+        with patch.object(job, "post_json", side_effect=[first] + [SafeTestError("shopify", "HTTP_409") for _ in range(4)]) as post:
+            with patch.object(job.time, "sleep") as sleep:
+                with self.assertRaisesRegex(SafeTestError, "shopify: HTTP_409"):
+                    job.ingest(CONFIG, job.Storage(s3, CONFIG), api, now=NOW)
+        self.assertEqual(post.call_count, 5)
+        self.assertEqual(sleep.call_args_list, [call(2), call(4), call(8)])
+        self.assertEqual(len(s3.objects), 1)
+        self.assertTrue(next(iter(s3.objects)).endswith(".gz"))
+        self.assertNotIn(CONFIG["checkpointKey"], s3.objects)
+
+    def test_http_conflict_retry_retains_request_and_time_budget_guards(self):
+        class Context:
+            def __init__(self):
+                self.remaining = iter((60000, 44000))
+
+            def get_remaining_time_in_millis(self):
+                return next(self.remaining)
+
+        for config, context, expected in (
+                ({**CONFIG, "maxApiRequests": 1}, None, "REQUEST_LIMIT_RETRY_WINDOW"),
+                (CONFIG, Context(), "TIME_BUDGET_EXHAUSTED_RETRY_WINDOW")):
+            with self.subTest(expected=expected):
+                api = job.Shopify(config, context)
+                api.token = "private-token"
+                with patch.object(job, "post_json", side_effect=SafeTestError("shopify", "HTTP_409")) as post:
+                    with patch.object(job.time, "sleep"):
+                        with self.assertRaisesRegex(SafeTestError, expected):
+                            api.query(job.ORDER_QUERY, {})
+                self.assertEqual(post.call_count, 1)
+                self.assertEqual(api.calls, 1)
+
+    def test_http_conflict_retry_does_not_accept_invalid_response_or_auth_failure(self):
+        for response, expected in (
+                (({"data": {"orders": None}, "errors": [{"extensions": {"code": "ACCESS_DENIED"}}]}, "2026-07"), "ACCESS_DENIED"),
+                (({"data": {"orders": None}, "errors": [{"extensions": {"code": "BAD_USER_INPUT"}}]}, "2026-07"), "GRAPHQL_ERROR"),
+                (({"data": None}, "2026-07"), "INCOMPLETE_RESPONSE"),
+                (({"data": {"orders": page([])}}, "2026-10"), "UNEXPECTED_API_VERSION"),
+                (({"data": {"orders": page([])}, "extensions": {"search": [{"warnings": ["invalid"]}]}}, "2026-07"), "INVALID_SEARCH_FILTER")):
+            with self.subTest(expected=expected):
+                api = job.Shopify(CONFIG, None)
+                api.token = "private-token"
+                with patch.object(job, "post_json", side_effect=[SafeTestError("shopify", "HTTP_409"), response]) as post:
+                    with patch.object(job.time, "sleep") as sleep:
+                        with self.assertRaisesRegex(SafeTestError, expected):
+                            api.query(job.ORDER_QUERY, {})
+                self.assertEqual(post.call_count, 2)
+                self.assertEqual(sleep.call_args_list, [call(2)])
+
+    def test_authentication_http_conflict_is_not_retried(self):
+        api = job.Shopify(CONFIG, None)
+        with patch.object(job, "post_json", side_effect=SafeTestError("authentication", "HTTP_409")) as post:
+            with patch.object(job.time, "sleep") as sleep:
+                with self.assertRaisesRegex(SafeTestError, "authentication: HTTP_409"):
+                    api.authenticate(("test-id", "test-secret"))
+        self.assertEqual(post.call_count, 1)
+        sleep.assert_not_called()
 
 
 if __name__ == "__main__":

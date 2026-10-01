@@ -28,6 +28,8 @@ query IngestOrders($query: String!, $after: String) {
       id name createdAt updatedAt processedAt cancelledAt cancelReason test
       currencyCode presentmentCurrencyCode taxesIncluded
       displayFinancialStatus displayFulfillmentStatus
+      sourceName
+      channelInformation { channelDefinition { channelName } }
       totalPriceSet { shopMoney { amount currencyCode } }
       currentTotalPriceSet { shopMoney { amount currencyCode } }
       subtotalPriceSet { shopMoney { amount currencyCode } }
@@ -85,6 +87,7 @@ def settings():
         "checkpointKey": os.environ.get("CHECKPOINT_KEY", ""),
         "completionPrefix": os.environ.get("COMPLETION_PREFIX", ""),
         "initialStart": os.environ.get("SHOPIFY_INITIAL_START_UTC", ""),
+        "fulfillmentHistoryEnabled": os.environ.get("FULFILLMENT_HISTORY_ENABLED", "false") == "true",
     }
     if (config["bucket"] != "gcp-lake-dev"
             or config["prefix"] != "raw/landing/shopify/dbac/"
@@ -95,6 +98,15 @@ def settings():
             or config["secretArn"] != "arn:aws:secretsmanager:us-east-1:377790490017:secret:shopify/dunn-brothers/client-credentials-bYCsQ7"
             or not re.fullmatch(r"\d{4}-(01|04|07|10)", config["apiVersion"])):
         raise SafeTestError("configuration", "UNEXPECTED_SHOP_OR_STORAGE_SCOPE")
+    if os.environ.get("FULFILLMENT_HISTORY_ENABLED", "false") not in {"true", "false"}:
+        raise SafeTestError("configuration", "INVALID_FULFILLMENT_CAPTURE_FLAG")
+    default_requests = "1200" if config["fulfillmentHistoryEnabled"] else "300"
+    try:
+        config["maxApiRequests"] = int(os.environ.get("SHOPIFY_MAX_API_REQUESTS", default_requests))
+    except (TypeError, ValueError):
+        raise SafeTestError("configuration", "INVALID_API_REQUEST_LIMIT") from None
+    if not 1 <= config["maxApiRequests"] <= 1200:
+        raise SafeTestError("configuration", "INVALID_API_REQUEST_LIMIT")
     parse_time(config["initialStart"])
     return config
 
@@ -171,9 +183,10 @@ class Shopify:
         self.config, self.context = config, context
         self.calls, self.cost, self.token = 0, 0, None
 
-    def authenticate(self):
+    def authenticate(self, credentials=None):
         require_time(self.context)
-        client_id, secret = read_credentials(self.config["secretArn"], self.config["secretRegion"])
+        client_id, secret = credentials if credentials is not None else read_credentials(
+            self.config["secretArn"], self.config["secretRegion"])
         payload, _ = post_json(
             f'https://{self.config["shop"]}/admin/oauth/access_token',
             urlencode({"grant_type": "client_credentials", "client_id": client_id,
@@ -186,11 +199,17 @@ class Shopify:
     def query(self, query, variables):
         if self.token is None:
             self.authenticate()
-        transient = {"HTTP_429", "HTTP_500", "HTTP_502", "HTTP_503", "HTTP_504",
+        # Ingestion issues read-only GraphQL queries. A bounded retry can recover
+        # a temporary HTTP conflict without treating a persistent 409 as success.
+        # Keep this policy here, not in authentication or the shared transport.
+        transient = {"HTTP_409", "HTTP_429", "HTTP_500", "HTTP_502", "HTTP_503", "HTTP_504",
                      "NETWORK_ERROR", "THROTTLED", "INTERNAL_SERVER_ERROR"}
         for attempt in range(4):
             require_time(self.context)
-            if self.calls >= 300:
+            limit = self.config.get("maxApiRequests", 1200 if self.config.get("fulfillmentHistoryEnabled") else 300)
+            if type(limit) is not int or not 1 <= limit <= 1200:
+                raise SafeTestError("configuration", "INVALID_API_REQUEST_LIMIT")
+            if self.calls >= limit:
                 raise SafeTestError("shopify", "REQUEST_LIMIT_RETRY_WINDOW")
             self.calls += 1
             try:
@@ -237,7 +256,7 @@ def connection(value, seen):
     return value["nodes"], cursor
 
 
-def ingest(config, storage, api, context=None, now=None):
+def ingest(config, storage, api, context=None, now=None, fulfillment_observer=None):
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     run_id = uuid4().hex
     checkpoint, etag = storage.checkpoint()
@@ -245,30 +264,73 @@ def ingest(config, storage, api, context=None, now=None):
     if selected is None:
         return {"ok": True, "status": "caught_up", "checkpointAdvanced": False}
     lower, upper = selected
+    result, metadata, manifest = collect_batch(config, storage, api, lower, upper, now, run_id, context,
+                                              fulfillment_observer=fulfillment_observer)
+    storage.put(config["checkpointKey"], {
+        **metadata, "completionKey": config["completionPrefix"] + run_id + ".json",
+        "completedAt": manifest["completedAt"],
+    }, etag=etag)
+    return {**result, "checkpointAdvanced": True,
+            "moreCatchUpNeeded": upper < now - timedelta(minutes=2)}
+
+
+def collect_batch(config, storage, api, lower, upper, now, run_id, context=None, *, created=False, financial=False, fulfillment=None,
+                  extra_filter=None, fulfillment_observer=None):
+    """Write a completed batch without reading or modifying any checkpoint."""
+    if not lower < upper <= now:
+        raise SafeTestError("configuration", "INVALID_BATCH_WINDOW")
+    fulfillment = config.get("fulfillmentHistoryEnabled", False) if fulfillment is None else fulfillment
+    if type(fulfillment) is not bool:
+        raise SafeTestError("configuration", "INVALID_FULFILLMENT_CAPTURE_FLAG")
+    query = ORDER_QUERY.replace("sortKey: UPDATED_AT", "sortKey: CREATED_AT") if created else ORDER_QUERY
+    if financial:
+        from financial_history import enrich_query, collect_history
+        query = enrich_query(query)
+    date_filter, date_field = ("created_at", "createdAt") if created else ("updated_at", "updatedAt")
     metadata = {"schemaVersion": 1, "contractVersion": 1, "runId": run_id,
                 "shop": config["shop"], "apiVersion": config["apiVersion"],
                 "windowStart": stamp(lower), "windowEnd": stamp(upper),
                 "coverageStart": config["initialStart"], "prefix": config["prefix"]}
+    if extra_filter:
+        metadata.update(selectionFilter=extra_filter, coverageScope="selected_orders")
+    if created:
+        metadata.update({"mode": "created_at_backfill", "dateBasis": "createdAt"})
     objects, seen_orders, cursor, order_cursors = [], set(), None, set()
+    financial_objects, financial_counts = [], {"agreementCount": 0, "saleCount": 0}
+    fulfillment_objects = []
+    fulfillment_counts = {key: 0 for key in ("fulfillmentOrderCount", "fulfillmentCount",
+                                            "fulfillmentLineItemCount", "fulfillmentEventCount")}
     lines, order_pages, extra_line_pages = 0, 0, 0
 
-    def save(kind, query, variables, response):
+    def save(kind, query, variables, response, financial_page=False, fulfillment_page=False):
         require_time(context)
+        target = fulfillment_objects if fulfillment_page else financial_objects if financial_page else objects
+        suffix = "-fulfillment" if fulfillment_page else "-financial" if financial_page else ""
         key = (f'{config["prefix"]}received_date={now.date().isoformat()}/'
-               f'{run_id}-page-{len(objects) + 1:04d}.json.gz')
+               f'{run_id}{suffix}-page-{len(target) + 1:04d}.json.gz')
         payload = {**metadata, "kind": kind, "capturedAt": stamp(datetime.now(timezone.utc)),
                    "query": query, "variables": variables, "response": response}
-        objects.append({**storage.put(key, payload, compressed=True), "kind": kind})
+        if fulfillment_page:
+            from fulfillment_history import SUMMARY_QUERY, DETAIL_QUERY, LINE_QUERY as F_LINE_QUERY, EVENT_QUERY
+            # This is a validated assembly of several Shopify responses, not
+            # the literal response to the summary query saved in variables.
+            payload.update(fulfillmentHistoryVersion=1, fulfillmentCaptureComplete=True,
+                           responseFormat="assembled_fulfillment_snapshot", query=None,
+                           queryProvenance={"orderSummary": SUMMARY_QUERY, "fulfillmentDetails": DETAIL_QUERY,
+                                            "lineItemsContinuation": F_LINE_QUERY, "eventsContinuation": EVENT_QUERY})
+        target.append({**storage.put(key, payload, compressed=True), "kind": kind})
 
     while True:
-        variables = {"query": f"updated_at:>='{stamp(lower)}' updated_at:<'{stamp(upper)}'",
+        variables = {"query": f"{date_filter}:>='{stamp(lower)}' {date_filter}:<'{stamp(upper)}'",
                      "after": cursor}
-        payload = api.query(ORDER_QUERY, variables)
+        if extra_filter:
+            variables["query"] += " (" + extra_filter + ")"
+        payload = api.query(query, variables)
         orders, next_cursor = connection(payload["data"].get("orders"), seen_orders)
         for order in orders:
-            if not lower <= parse_time(order.get("updatedAt")) < upper:
+            if not lower <= parse_time(order.get(date_field)) < upper:
                 raise SafeTestError("shopify", "ORDER_CHANGED_OUTSIDE_WINDOW")
-        save("orders", ORDER_QUERY, variables, payload)
+        save("orders", query, variables, payload)
         order_pages += 1
         for order in orders:
             seen_lines, line_cursors = set(), set()
@@ -287,6 +349,16 @@ def ingest(config, storage, api, context=None, now=None):
                 lines += len(items)
                 save("line_items", LINE_QUERY, variables, extra)
                 extra_line_pages += 1
+            if financial:
+                counts = collect_history(order, api, lambda kind, q, v, p: save(kind, q, v, p, True))
+                for name, count in counts.items():
+                    financial_counts[name] += count
+            if fulfillment:
+                from fulfillment_history import collect_history as collect_fulfillments
+                counts = collect_fulfillments(order, api, lambda kind, q, v, p: save(kind, q, v, p, fulfillment_page=True),
+                                              observer=fulfillment_observer)
+                for name, count in counts.items():
+                    fulfillment_counts[name] += count
         if not next_cursor:
             break
         if next_cursor in order_cursors:
@@ -299,21 +371,26 @@ def ingest(config, storage, api, context=None, now=None):
                 "orderCount": len(seen_orders), "lineItemCount": lines,
                 "orderPages": order_pages, "extraLineItemPages": extra_line_pages,
                 "apiRequests": api.calls, "queryCost": api.cost, "objects": objects}
+    if financial:
+        manifest.update(financialHistoryVersion=1, financialObjects=financial_objects, **financial_counts)
+    if fulfillment:
+        manifest.update(fulfillmentHistoryVersion=1, fulfillmentObjects=fulfillment_objects, **fulfillment_counts)
     storage.put(manifest_key, manifest)
-    # Completion first. Conditional writes prevent a competing run from moving
-    # progress backwards or replacing a checkpoint it never read.
-    storage.put(config["checkpointKey"], {
-        **metadata, "completionKey": manifest_key, "completedAt": manifest["completedAt"],
-    }, etag=etag)
-    return {"ok": True, "status": "complete", "runId": run_id,
+    result = {"ok": True, "status": "complete", "runId": run_id,
             "windowStart": stamp(lower), "windowEnd": stamp(upper),
             "orderCount": len(seen_orders), "lineItemCount": lines,
             "rawFiles": len(objects), "rawBytes": sum(obj["bytes"] for obj in objects),
             "orderPages": order_pages, "extraLineItemPages": extra_line_pages,
             "apiRequests": api.calls, "queryCost": api.cost,
             "completionUri": f's3://{config["bucket"]}/{manifest_key}',
-            "checkpointAdvanced": True,
-            "moreCatchUpNeeded": upper < now - timedelta(minutes=2)}
+            "checkpointAdvanced": False}
+    if financial:
+        result.update(financialHistoryVersion=1, financialFiles=len(financial_objects),
+                      financialBytes=sum(o["bytes"] for o in financial_objects), **financial_counts)
+    if fulfillment:
+        result.update(fulfillmentHistoryVersion=1, fulfillmentFiles=len(fulfillment_objects),
+                      fulfillmentBytes=sum(o["bytes"] for o in fulfillment_objects), **fulfillment_counts)
+    return result, metadata, manifest
 
 
 def run_ingestion(context):
@@ -324,4 +401,13 @@ def run_ingestion(context):
     s3 = boto3.client("s3", region_name="us-west-1", config=Config(
         connect_timeout=3, read_timeout=10,
         retries={"mode": "standard", "total_max_attempts": 3}))
-    return ingest(config, Storage(s3, config), Shopify(config, context), context)
+    storage, api, snapshots = Storage(s3, config), Shopify(config, context), []
+    enabled = config.get("fulfillmentHistoryEnabled", False)
+    result = ingest(config, storage, api, context,
+                    fulfillment_observer=snapshots.append if enabled else None)
+    if enabled:
+        from fulfillment_refresh import refresh
+        refresh_api = Shopify({**config, "maxApiRequests": 300}, context)
+        refresh_api.token = api.token
+        result["fulfillmentRefresh"] = refresh(config, storage, refresh_api, context, seeds=snapshots)
+    return result
