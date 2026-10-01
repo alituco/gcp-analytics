@@ -1,20 +1,44 @@
 # Shopify fulfillment history rollout
 
-**Live status, October 1, 2026: existing-table rollout deployed; historical
-backfill in progress.** All three existing Lambdas have fulfillment collection
-enabled. The pilot retained 23 orders, 22 fulfillments and 84 shipment events;
-all 23 Neon JSON histories exactly matched the raw captures, including one
-complete empty history. Seven real PostgreSQL replacement/rollback scenarios
-passed without retaining synthetic data. Ordinary ingestion and independent
-child refresh also passed, and the elapsed cutover day was captured separately.
+**Live status, October 1, 2026: deployed, backfilled and verified end to end.**
+All three existing Lambdas have fulfillment processing enabled. The January
+2024–September 2026 run completed all 144 weekly batches: **18,757 orders,
+18,567 fulfillments, 26,044 fulfillment items and 298,277 shipment events**.
+Its order count matches a fresh independent exact Shopify count.
+
+Final verification checked 165 retained batches and **19,558 distinct order
+histories** across the main history, older candidates, supplemental captures,
+cutover day and ordinary refreshes. Every complete JSON history exactly matched
+Neon: zero missing, invalid, older, changed-at-equal-time or unmatched-newer
+captures. This includes 366 explicitly empty histories. All 198 publication
+manifests were accounted for (162 newly published, 36 already published), and
+serving finished with zero pending batches. An ordinary Bronze replay wrote no
+batches and scanned zero bytes; the final serving no-op issued zero Athena
+queries. Final verification itself used only S3 and Neon, not Athena.
+
+One other legacy order from 2017 remains outside the verified cohort with null
+history. Its cached boundary summary has only a fulfillment created in 2017,
+updated in 2018, and no transit/delivery dates, so the historical selector did
+not select it. Null history is not treated as a verified empty collection.
+
+The latest ordinary fetch captured 34 updated orders through
+`2026-10-01T19:44:11Z` and independently refreshed 50 orders, with none
+unavailable. Seven real PostgreSQL replacement/rollback scenarios passed without
+retaining synthetic data, and all **280 offline tests** pass.
 
 No IAM policies, database grants, secrets, tables or schedules were created or
 changed by this rollout, apart from adding three columns to each existing order
 table and updating existing views. The earlier proposed additional-table IAM
 requests were denied and were abandoned. The historical run covers January
 2024 through September 2026; the separate older-order audit inspected 24,984
-orders and selected 749 for full capture. Do not interpret partial historical
-counts as a completed reconciliation.
+orders and selected 749 for full capture, plus three conservative cancelled-order
+supplements. The historical run ID is `994ef8e01b8349a7b4f2818820242026`.
+
+The successful-or-cancelled positive-quantity fulfillment-date candidate matches
+Shopify's **18,566 fulfilled orders**, both for the whole period and all 33
+individual months. Shipment and delivery date candidates still differ from
+Shopify's reports; they are diagnostics, not adopted equivalent metrics. See
+[the reconciliation results](../shopify-serving-sync/FULFILLMENT_RECONCILIATION.md).
 
 ## Scope
 
@@ -306,6 +330,14 @@ historical scan is not promised daily. Monitor refresh results and Bronze/servin
 backlogs until caught up. Serving uses bounded batches, so a large publication
 backlog can require multiple normal sync invocations.
 
+The October 1 rollout seeded **1,709 watched orders**. At 20 watched orders per
+fetch and four fetches per day, the watch lane alone takes roughly **22 days**
+to revisit that population. Ordinary updated-order capture and the recent-order
+lane can refresh records sooner; retries, deferrals and additions can lengthen
+the rotation. This is not a guarantee that every shipment's child events are
+refreshed daily. The historical lane similarly advances at most 60 orders per
+day, independently of the ordinary update watermark.
+
 All paths retain existing request, row, SQL-size and scan guards. Oversized
 captures or ambiguous jobs stop for review without truncating history. Added
 JSON increases API work and existing snapshot/storage/query sizes; it creates
@@ -323,6 +355,8 @@ python3 infra/shopify-fulfillment-rollout/verify_fulfillment_rollout.py \
   --expected-serving-code-sha256 '<reviewed-serving-code-hash>' \
   --older-summary '/tmp/<older-candidate-capture-audit>/summary.json' \
   --ordinary-manifest-key '<cutover-day-completion-key>' \
+  --ordinary-manifest-key '<cancelled-order-supplement-completion-key>' \
+  --ordinary-manifest-key '<latest-normal-or-refresh-completion-key>' \
   --reference-report '/tmp/<actual-shopifyql-report>/report.json' \
   --audit-dir '/tmp/<fresh-final-verification-audit>'
 ```
@@ -339,6 +373,14 @@ and freshness, without matching the newer payload to its own raw artifact.
 `allCapturesExactlyMatchedToProvidedRaw`; both are recorded explicitly.
 Missing, unknown, older, invalid, or equal-time changed captures
 fail the check. Complete empty JSON remains distinct from legacy null.
+
+Include every relevant enriched ordinary completion, repeating the argument as
+needed. Those arguments are optional in the generic verifier, so omitting the
+cutover, supplemental or latest captures narrows the verified cohort. Separately
+compare the historical `distinctOrders`, `orderCount` and
+`fulfillmentOrderCount` with an independent exact Shopify `ordersCount` for the
+same created-date interval before claiming source coverage; internal manifest
+agreement alone does not establish that independent count.
 
 Neon queries run in one repeatable-read, read-only transaction, rolled back
 after reading. The helper never invokes a Lambda, runs Athena, writes to S3,
@@ -362,9 +404,16 @@ Use **$4 as the conservative planning target for this rollout**, within the
 agreed $4–5 tolerance. This is not a final bill or an enforced spending cap;
 include Athena, Lambda, S3 and Glue when reviewing actual charges.
 
-Defer optional interim serving catchups until historical publication finishes,
-then run the required bounded catchups. Repeated serving extractions can reread
-history. Final verification compares S3 artifacts with Neon and runs **zero
+The October 1 cost audit's deliberately padded full-rollout estimate was
+**$3.37**, including the first month of added S3 storage and allowances for all
+remaining operations. This is an incremental AWS estimate, not the account's
+bill, external database billing or a forecast of ongoing monthly ingestion.
+
+During long backfills, process published serving backlogs in batches near the
+existing 2,000-source-order limit while extraction and publication continue.
+Defer small remaining tails until publication finishes, avoiding repeated
+small extractions that reread history. Final verification compares S3 artifacts
+with Neon and runs **zero
 Athena queries**. Already-published Bronze batches and unchanged serving sources
 also issue no Athena queries. Bronze uses batch and partition filters; preserve
 its full-field reconciliation and immutable retry SQL during the rollout.

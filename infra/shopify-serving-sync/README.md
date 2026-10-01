@@ -268,9 +268,11 @@ source count controls, winner ordering, and the 2,000-order bound remain the
 same. This removes unnecessary logical query work; actual Athena scan savings
 have not been benchmarked, and optimizer behavior can affect the result.
 Unchanged publication snapshots already skip Athena even when unpublished
-order/item appends create newer data snapshots. Keep this zero-query path and
-batch historical publication before final serving catchup to avoid repeated
-interim reads. Final raw-to-Neon validation uses S3 and Neon, without Athena.
+order/item appends create newer data snapshots. Keep this zero-query path.
+During long backfills, process published backlogs near the 2,000-source-order
+limit while publication continues; defer small tails until publication finishes
+to avoid repeated small extractions. Final raw-to-Neon validation uses S3 and
+Neon, without Athena.
 The existing managed-results workgroup does not support Athena result reuse;
 no caching, workgroup, IAM, table, or schedule changes are introduced.
 [Athena managed-results limitations](https://docs.aws.amazon.com/athena/latest/ug/managed-results.html).

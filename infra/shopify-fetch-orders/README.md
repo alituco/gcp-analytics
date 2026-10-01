@@ -13,8 +13,9 @@ Bronze and serving consumers first, deploy fetcher code with capture disabled,
 then enable the flag after a small verified pilot. The existing orders tables
 receive the complete fulfillment snapshot; no fulfillment-specific Glue tables,
 S3 table prefixes, IAM grants, or secrets are required for this extraction.
-This section describes the implementation, not evidence of a completed live
-rollout or historical backfill; retain the operator's deployment/run audit.
+For completed live deployment, backfill and exact raw-to-Neon validation results,
+see the [October 1 rollout record](../shopify-fulfillment-rollout/README.md).
+Retain the operator's detailed deployment/run audit outside the repository.
 
 The collector reads the order's entire available fulfillment set, including
 cancelled and split shipments; each fulfillment's status, status display,

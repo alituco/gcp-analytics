@@ -47,7 +47,7 @@ The live response had no parse errors and returned all 33 months. Its totals
 were **18,566 orders fulfilled, 17,317 shipped, and 16,412 delivered**. September
 2026 alone returned **589, 569, and 533**, respectively. These are Shopify's
 reported values observed on October 1; later source corrections can change them.
-They are a baseline, not a claim that the ongoing historical load has reconciled.
+The final report read after historical extraction returned the same values.
 The returned monthly fulfilled counts sum to 18,576 while the full-period total
 is 18,566. Shipped and delivered monthly sums also exceed their period totals.
 This observed distinction requires deduplicating an order across the selected
@@ -71,6 +71,33 @@ whole-JSON comparison. Shopify's historical analytics attribution therefore
 cannot be assumed to equal today's API dates or event set. Preserve the source
 statuses and investigate/report such differences; do not relabel attempted
 delivery as completed delivery to force a match.
+
+## Completed October 1 comparison
+
+The full backfill and publication are complete. All **19,558 expected order
+histories exactly match their retained raw JSON in Neon**; none rely on the
+verifier's weaker newer-capture allowance. The 18,757-order created-date cohort
+also matches an independent exact Shopify source count. Those capture checks
+establish retention accuracy, separately from report-metric equivalence.
+
+| Retained-data rule | Candidate | Shopify report | Difference |
+| --- | ---: | ---: | ---: |
+| Positive quantity, `SUCCESS`, fulfillment creation date | 18,562 | 18,566 fulfilled | -4 |
+| Positive quantity, `SUCCESS` or `CANCELLED`, fulfillment creation date | 18,566 | 18,566 fulfilled | 0 |
+| Positive quantity, `SUCCESS`, `inTransitAt` | 17,298 | 17,317 shipped | -19 |
+| Positive quantity, `SUCCESS`, `deliveredAt` | 17,464 | 16,412 delivered | +1,052 |
+
+The successful-or-cancelled fulfillment-creation rule matches **every one of
+the 33 monthly fulfilled-order counts**, as well as the independently computed
+whole-period total. This confirms the observed four-cancelled-order explanation
+for the successful-only candidate's difference in this store and interval.
+
+The shipment and delivery candidates remain unreconciled with Shopify's
+analytics. The earlier August example proves one attribution difference; it
+does not explain every row of the aggregate deltas above. Do not use these two
+date candidates as Shopify-equivalent report metrics without further
+reconciliation. No existing dashboard metric was replaced by these diagnostics,
+and the source dates/statuses/events are retained unchanged.
 
 ## Compare the retained details after the backfill
 
