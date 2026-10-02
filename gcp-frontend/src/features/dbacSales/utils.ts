@@ -88,12 +88,13 @@ export function formatMoney(
   value: number | null | undefined,
   currency: string | null = "USD",
   compact = false,
+  fractionDigits = 2,
 ): string {
   if (value == null || !Number.isFinite(value) || !currency) return "—";
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,
-    maximumFractionDigits: compact ? 0 : 2,
+    maximumFractionDigits: compact ? 0 : fractionDigits,
     notation: compact ? "compact" : "standard",
   }).format(value);
 }

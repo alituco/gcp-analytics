@@ -1,17 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 import { getDbacSales } from "./api";
 import { RankedItemBars, TrendChart } from "./Charts";
 import { OrdersDrawer } from "./OrdersDrawer";
+import { Overview } from "./Overview";
+import { Delta } from "./MetricChange";
 import type {
   DbacFilters,
   DbacPayment,
   DbacSalesResponse,
   DbacSource,
-  DbacTotals,
 } from "./types";
 import {
-  changeText,
   DATE_PRESETS,
   filterAndSortItems,
   formatDate,
@@ -19,7 +19,6 @@ import {
   formatQuantity,
   itemLabel,
   PAYMENT_OPTIONS,
-  percentChange,
   presetRange,
   salesQuery,
   todayInTimezone,
@@ -29,31 +28,6 @@ import {
   type ItemSort,
 } from "./utils";
 import styles from "./DbacSalesDashboard.module.css";
-
-function Delta({
-  value,
-  previous,
-  inverse = false,
-}: {
-  value: number | null | undefined;
-  previous: number | null | undefined;
-  inverse?: boolean;
-}) {
-  const delta = percentChange(value, previous);
-  return (
-    <span
-      className={
-        delta == null || delta === 0
-          ? styles.muted
-          : delta > 0 !== inverse
-            ? styles.positive
-            : styles.negative
-      }
-    >
-      {changeText(value, previous)}
-    </span>
-  );
-}
 
 function DateControls({
   preset,
@@ -125,346 +99,16 @@ function DateControls({
   );
 }
 
-function TotalsCards({
-  data,
-  openOrders,
-}: {
-  data: DbacSalesResponse;
-  openOrders: () => void;
-}) {
-  const metrics: {
-    key: keyof DbacTotals;
-    label: string;
-    money?: boolean;
-    inverse?: boolean;
-    description: string;
-  }[] = [
-    {
-      key: "orders",
-      label: "Orders",
-      description:
-        "Orders created within the selected dates and payment scope.",
-    },
-    {
-      key: "aov",
-      label: "AOV",
-      money: true,
-      description:
-        "Average order value: captured net merchandise sales divided by selected orders; excludes shipping and tax.",
-    },
-    {
-      key: "quantity",
-      label: "Quantity",
-      description:
-        "Captured merchandise quantity, using current line quantities where available.",
-    },
-    {
-      key: "grossSales",
-      label: "Gross sales",
-      money: true,
-      description:
-        "Original captured merchandise subtotal plus original discounts, before subsequent adjustments.",
-    },
-    {
-      key: "discounts",
-      label: "Discounts",
-      money: true,
-      inverse: true,
-      description: "Captured discounts for the selected order cohort.",
-    },
-    {
-      key: "refunds",
-      label: "Refunds",
-      money: true,
-      inverse: true,
-      description:
-        "Cumulative refunded amount on orders created in this period. This is not refunds issued during the period and may include shipping and tax.",
-    },
-    {
-      key: "shipping",
-      label: "Shipping",
-      money: true,
-      description: "Captured shipping amount on the selected orders.",
-    },
-    {
-      key: "tax",
-      label: "Tax",
-      money: true,
-      description: "Captured tax on the selected orders.",
-    },
-  ];
-  return (
-    <div className={styles.metrics}>
-      {metrics.map(({ key, label, money, inverse, description }) => (
-        <button
-          key={key}
-          className={styles.metric}
-          title={description}
-          onClick={openOrders}
-        >
-          <span>{label}</span>
-          <strong>
-            {money
-              ? formatMoney(data.current[key], data.currency)
-              : formatQuantity(data.current[key])}
-          </strong>
-          <small>
-            <Delta
-              value={data.current[key]}
-              previous={data.comparison?.[key]}
-              inverse={inverse}
-            />
-          </small>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Overview({
-  data,
-  filters,
-  onSource,
-  openOrders,
-}: {
-  data: DbacSalesResponse;
-  filters: DbacFilters;
-  onSource: (value: DbacSource) => void;
-  openOrders: () => void;
-}) {
-  const [tableOpen, setTableOpen] = useState(false);
-  const comparisonLabel =
-    filters.comparison === "yoy" ? "Same period last year" : "Prior period";
-  const points = data.series.map((p) => ({
-    date: p.date,
-    comparisonDate: p.comparisonDate,
-    value: p.netSales,
-    comparison: p.comparisonNetSales,
-  }));
-  return (
-    <div className={styles.overviewGrid}>
-      <section
-        className={`${styles.panel} ${styles.hero}`}
-        aria-labelledby="dbac-net-sales"
-      >
-        <div className={styles.heroHeader}>
-          <div>
-            <h2 id="dbac-net-sales" className={styles.eyebrow}>
-              Net sales
-            </h2>
-            <div className={styles.heroValue}>
-              {formatMoney(data.current.netSales, data.currency)}
-            </div>
-            <div className={styles.heroChange}>
-              <Delta
-                value={data.current.netSales}
-                previous={data.comparison?.netSales}
-              />
-              <span className={styles.muted}>
-                vs {comparisonLabel.toLowerCase()}
-              </span>
-            </div>
-          </div>
-          <button className={styles.button} onClick={openOrders}>
-            View orders
-          </button>
-        </div>
-        <p className={styles.dateLabel}>
-          {formatDate(filters.start)} – {formatDate(filters.end)}
-        </p>
-        <TrendChart
-          key={salesQuery(filters).toString()}
-          points={points}
-          currency={data.currency}
-          comparisonLabel={comparisonLabel}
-          label={`Net sales compared with ${comparisonLabel.toLowerCase()}`}
-        />
-        <div className={styles.chartTableToggle}>
-          <button
-            className={styles.textButton}
-            onClick={() => setTableOpen((open) => !open)}
-            aria-expanded={tableOpen}
-            aria-controls="dbac-trend-table"
-          >
-            {tableOpen ? "Hide table" : "Show table"}
-          </button>
-          <span className={styles.muted}>Times in {data.timezone}</span>
-        </div>
-        {tableOpen && (
-          <div
-            className={styles.tableScroll}
-            id="dbac-trend-table"
-            tabIndex={0}
-            role="region"
-            aria-label="Sales trend values"
-          >
-            <table>
-              <thead>
-                <tr>
-                  <th>Period</th>
-                  <th className={styles.numeric}>Net sales</th>
-                  <th>{comparisonLabel} date</th>
-                  <th className={styles.numeric}>{comparisonLabel}</th>
-                  <th className={styles.numeric}>Change</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.series.map((point) => (
-                  <tr key={point.date}>
-                    <th scope="row">{formatDate(point.date)}</th>
-                    <td className={styles.numeric}>
-                      {formatMoney(point.netSales, data.currency)}
-                    </td>
-                    <td>
-                      {point.comparisonDate
-                        ? formatDate(point.comparisonDate)
-                        : "—"}
-                    </td>
-                    <td className={styles.numeric}>
-                      {formatMoney(point.comparisonNetSales, data.currency)}
-                    </td>
-                    <td className={styles.numeric}>
-                      <Delta
-                        value={point.netSales}
-                        previous={point.comparisonNetSales}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <TotalsCards data={data} openOrders={openOrders} />
-        <p className={styles.note}>
-          Net sales reflects the captured current merchandise subtotal. Refunds
-          are the lifetime refunded amounts for these orders.
-        </p>
-      </section>
-      <aside className={styles.panel} aria-labelledby="dbac-order-types">
-        <h2 id="dbac-order-types">Order types</h2>
-        <p className={styles.note}>
-          Shop = one-time purchases · Subscriptions = recurring orders.
-        </p>
-        {!data.capabilities.sourceFiltering && (
-          <p className={styles.sourceUnavailable}>
-            Order type is unavailable in the captured data. Totals include all
-            captured sources.
-          </p>
-        )}
-        {data.sources.map((source) => (
-          <button
-            key={source.source}
-            className={styles.sourceRow}
-            disabled={
-              !data.capabilities.sourceFiltering ||
-              (source.source !== "shop" && source.source !== "subscriptions")
-            }
-            aria-pressed={filters.source === source.source}
-            onClick={() => {
-              if (source.source === "shop" || source.source === "subscriptions")
-                onSource(source.source);
-            }}
-          >
-            <span>
-              <i
-                className={
-                  source.source === "subscriptions"
-                    ? styles.subscriptionDot
-                    : styles.shopDot
-                }
-              />
-              {source.label}
-              <small>{formatQuantity(source.orders)} orders</small>
-            </span>
-            <span>
-              {formatMoney(source.netSales, data.currency)}
-              <small>
-                {source.share == null
-                  ? "Share unavailable"
-                  : `${(source.share * 100).toFixed(1)}% of net sales`}
-              </small>
-            </span>
-          </button>
-        ))}
-        {filters.source !== "all" && (
-          <button className={styles.textButton} onClick={() => onSource("all")}>
-            Show all order types
-          </button>
-        )}
-      </aside>
-      <section
-        className={`${styles.panel} ${styles.sourceBreakdown}`}
-        aria-labelledby="dbac-source-mix"
-      >
-        <div className={styles.sectionHeader}>
-          <h2 id="dbac-source-mix">Order type breakdown</h2>
-          <button className={styles.textButton} onClick={openOrders}>
-            View orders ↗
-          </button>
-        </div>
-        <div
-          className={styles.tableScroll}
-          tabIndex={0}
-          role="region"
-          aria-label="Order type breakdown"
-        >
-          <table>
-            <thead>
-              <tr>
-                <th>Order type</th>
-                <th className={styles.numeric}>Orders</th>
-                <th className={styles.numeric}>Net sales</th>
-                <th className={styles.numeric}>Share</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.sources.map((source) => (
-                <tr key={source.source}>
-                  <th scope="row">{source.label}</th>
-                  <td className={styles.numeric}>
-                    {formatQuantity(source.orders)}
-                  </td>
-                  <td className={styles.numeric}>
-                    {formatMoney(source.netSales, data.currency)}
-                  </td>
-                  <td className={styles.numeric}>
-                    {source.share == null
-                      ? "—"
-                      : `${(source.share * 100).toFixed(1)}%`}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row">Total</th>
-                <td className={styles.numeric}>
-                  {formatQuantity(data.current.orders)}
-                </td>
-                <td className={styles.numeric}>
-                  {formatMoney(data.current.netSales, data.currency)}
-                </td>
-                <td className={styles.numeric}>
-                  {data.current.netSales != null && data.current.netSales > 0
-                    ? "100%"
-                    : "—"}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </section>
-    </div>
-  );
-}
-
 function Items({
   data,
   filterKey,
+  dateControls,
+  notice,
 }: {
   data: DbacSalesResponse;
   filterKey: string;
+  dateControls: ReactNode;
+  notice: ReactNode;
 }) {
   const [metric, setMetric] = useState<ItemMetric>("netSales");
   const [selected, setSelected] = useState("all");
@@ -561,9 +205,7 @@ function Items({
             </small>
           </div>
           <div>
-            <span>
-              {selectedItem ? "Share of item net sales" : "Item variants"}
-            </span>
+            <span>{selectedItem ? "Share of net sales" : "Items sold"}</span>
             <strong>
               {selectedItem
                 ? allItemNet != null && allItemNet > 0 && itemNet != null
@@ -573,11 +215,20 @@ function Items({
             </strong>
             <small className={styles.muted}>
               {selectedItem
-                ? "Across all variants in this selection"
-                : "All captured variants in this selection"}
+                ? [
+                    selectedItem.variantTitle === "Default Title"
+                      ? null
+                      : selectedItem.variantTitle,
+                    selectedItem.sku,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "Product variants"}
             </small>
           </div>
         </div>
+        {notice}
+        <div className={styles.itemDateControls}>{dateControls}</div>
         {!hasYear && (
           <p className={styles.sourceUnavailable}>
             Same-period-last-year item data is unavailable. Current values
@@ -589,12 +240,16 @@ function Items({
         <div className={styles.chartToolbar}>
           <div>
             <h2 id="dbac-item-chart">
-              {selectedItem ? itemLabel(selectedItem) : "All items"}
+              {selectedItem
+                ? selectedItem.title
+                : metric === "quantity"
+                  ? "Quantity by item"
+                  : "Net sales by item"}
             </h2>
             <p className={styles.note}>
               {selectedItem
-                ? "Trend against the same period last year"
-                : "Ranked by the selected metric · select an item to see its trend"}
+                ? `${selectedItem.variantTitle === "Default Title" ? "" : (selectedItem.variantTitle ?? "")}${selectedItem.variantTitle && selectedItem.variantTitle !== "Default Title" ? " · " : ""}Compared with the same period last year`
+                : `All ${data.items.length} items, ranked by ${metric === "quantity" ? "quantity" : "net sales"}. Select a product to see its trend.`}
             </p>
           </div>
           <div className={styles.itemControls}>
@@ -606,7 +261,7 @@ function Items({
               value={effectiveSelection}
               onChange={(event) => setSelected(event.target.value)}
             >
-              <option value="all">All items</option>
+              <option value="all">All items ({data.items.length})</option>
               {[...data.items]
                 .sort((a, b) => itemLabel(a).localeCompare(itemLabel(b)))
                 .map((item) => (
@@ -655,9 +310,9 @@ function Items({
           />
         )}
         <p className={styles.note}>
-          Items always compare with last year, independently of the Overview
-          comparison. Variants stay separate; monetary values are not inferred
-          when missing.
+          {selectedItem
+            ? "Current dates on the x-axis; last year follows the matching dates."
+            : "Both bars use the same scale. Click an item or use the selector to compare its trend with last year."}
         </p>
         <div className={styles.tableToggle}>
           <button
@@ -666,10 +321,10 @@ function Items({
             aria-controls="dbac-items-table"
             onClick={() => setTableOpen((open) => !open)}
           >
-            {tableOpen ? "Hide items table ▴" : "Show items table ▾"}
+            {tableOpen ? "Hide item table" : "Show item table"}
           </button>
           <span className={styles.muted}>
-            {formatQuantity(data.items.length)} variants
+            {data.currency ?? "Currency unavailable"} · CT
           </span>
         </div>
         {tableOpen && (
@@ -788,13 +443,14 @@ export function DbacSalesDashboard() {
     ...presetRange("1M", todayInTimezone()),
     comparison: "prior",
     source: "all",
-    payments: [...PAYMENT_OPTIONS],
+    payments: ["paid", "partially_refunded", "refunded"],
   }));
   const [data, setData] = useState<DbacSalesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [ordersOpen, setOrdersOpen] = useState(false);
+  const [ordersSource, setOrdersSource] = useState<DbacSource | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const paymentRef = useRef<HTMLDivElement>(null);
   const filterKey = salesQuery(filters).toString();
@@ -851,13 +507,50 @@ export function DbacSalesDashboard() {
 
   const selectSource = (source: DbacSource) =>
     setFilters({ ...filters, source });
+  const dateControls = (
+    <DateControls
+      preset={preset}
+      setPreset={setPreset}
+      filters={filters}
+      setFilters={setFilters}
+      firstOrderDate={data?.coverage.firstOrderDate}
+    />
+  );
+  const notice =
+    visibleWarnings.length > 0 ? (
+      <details className={styles.inlineNotice}>
+        <summary>
+          {current?.capabilities.sourceFiltering
+            ? `${visibleWarnings.length} data ${visibleWarnings.length === 1 ? "note" : "notes"}`
+            : "Source labels unavailable; draft sources cannot be excluded yet."}
+        </summary>
+        {visibleWarnings.map((warning) => (
+          <p key={warning}>{warning}</p>
+        ))}
+      </details>
+    ) : null;
+  const openOrders = (source?: DbacSource) => {
+    setOrdersSource(source ?? null);
+    setOrdersOpen(true);
+  };
+  const paymentLabel =
+    filters.payments.length === PAYMENT_OPTIONS.length
+      ? "All"
+      : filters.payments.length === 0
+        ? "None"
+        : filters.payments.length === 3 &&
+            ["paid", "partially_refunded", "refunded"].every((status) =>
+              filters.payments.includes(status as DbacPayment),
+            )
+          ? "Excl. pending"
+          : `${filters.payments.length} statuses`;
   return (
     <div className={styles.dashboard}>
       <header className={styles.header}>
         <div className={styles.brand}>
           <span aria-hidden="true">D</span>
           <div>
-            DUNN BROTHERS<h1>DBAC sales</h1>
+            <h1>DUNN BROTHERS</h1>
           </div>
         </div>
         <nav className={styles.tabs} role="tablist" aria-label="DBAC dashboard">
@@ -899,6 +592,14 @@ export function DbacSalesDashboard() {
             Order type
             <select
               aria-label="Order type"
+              style={{
+                width:
+                  filters.source === "subscriptions"
+                    ? 106
+                    : filters.source === "shop"
+                      ? 48
+                      : 42,
+              }}
               value={filters.source}
               onChange={(event) =>
                 selectSource(event.target.value as DbacSource)
@@ -940,15 +641,7 @@ export function DbacSalesDashboard() {
               aria-controls="dbac-payment-options"
               onClick={() => setPaymentOpen((open) => !open)}
             >
-              Payment{" "}
-              <strong>
-                {filters.payments.length === PAYMENT_OPTIONS.length
-                  ? "All"
-                  : filters.payments.length === 0
-                    ? "None"
-                    : `${filters.payments.length} statuses`}
-              </strong>{" "}
-              ▾
+              Payment <strong>{paymentLabel}</strong> ▾
             </button>
             {paymentOpen && (
               <div id="dbac-payment-options" className={styles.paymentMenu}>
@@ -1010,63 +703,33 @@ export function DbacSalesDashboard() {
             </div>
           )}
         </div>
-      </header>
-      <div className={styles.toolbar}>
-        <DateControls
-          preset={preset}
-          setPreset={setPreset}
-          filters={filters}
-          setFilters={setFilters}
-          firstOrderDate={data?.coverage.firstOrderDate}
-        />
         <button
-          className={styles.textButton}
+          className={styles.syncStatus}
           disabled={loading}
           onClick={() => setRefresh((n) => n + 1)}
+          aria-label="Refresh sales"
+          title={
+            current?.updatedAt
+              ? `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: current.timezone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(current.updatedAt))}`
+              : "Refresh sales"
+          }
         >
-          Refresh ↻
+          <i />
+          {loading
+            ? "Loading…"
+            : current?.updatedAt
+              ? `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: current.timezone, hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(current.updatedAt))}`
+              : "Refresh"}
         </button>
-      </div>
+      </header>
+      {(!validRange || error) && (
+        <div className={styles.recoveryDates}>{dateControls}</div>
+      )}
       {!validRange && (
         <p className={styles.error} role="alert">
           Choose valid start and end dates; the start must be on or before the
           end.
         </p>
-      )}
-      {current && (
-        <div className={styles.coverage}>
-          <span>
-            {current.updatedAt
-              ? `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: current.timezone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(current.updatedAt))}`
-              : "Update time unavailable"}
-          </span>
-          <span>
-            {current.currency ?? "Currency unavailable"} · {current.timezone}
-          </span>
-          {current.coverage.firstOrderDate &&
-            current.coverage.lastOrderDate && (
-              <span>
-                Captured order dates:{" "}
-                {formatDate(current.coverage.firstOrderDate)} –{" "}
-                {formatDate(current.coverage.lastOrderDate)}
-              </span>
-            )}
-        </div>
-      )}
-      {visibleWarnings.length ? (
-        <div className={styles.warnings} role="status">
-          {visibleWarnings.map((warning) => (
-            <p key={warning}>{warning}</p>
-          ))}
-        </div>
-      ) : null}
-      {metricNotes.length > 0 && (
-        <details className={styles.metricNotes}>
-          <summary>About these figures</summary>
-          {metricNotes.map((note) => (
-            <p key={note}>{note}</p>
-          ))}
-        </details>
       )}
       <div
         id="dbac-panel"
@@ -1107,17 +770,40 @@ export function DbacSalesDashboard() {
                 data={current}
                 filters={filters}
                 onSource={selectSource}
-                openOrders={() => setOrdersOpen(true)}
+                openOrders={openOrders}
+                dateControls={dateControls}
+                notice={notice}
               />
             ) : (
-              <Items data={current} filterKey={filterKey} />
+              <Items
+                data={current}
+                filterKey={filterKey}
+                dateControls={dateControls}
+                notice={notice}
+              />
             )}
           </>
         )}
       </div>
+      {current && (
+        <details className={styles.metricNotes}>
+          <summary>About these figures</summary>
+          {metricNotes.map((note) => (
+            <p key={note}>{note}</p>
+          ))}
+          <p>
+            Captured order dates:{" "}
+            {formatDate(current.coverage.firstOrderDate ?? "2024-01-01")} –{" "}
+            {formatDate(current.coverage.lastOrderDate ?? current.filters.end)}.
+            Reporting comparisons begin January 2024.
+          </p>
+        </details>
+      )}
       {ordersOpen && current && (
         <OrdersDrawer
-          filters={filters}
+          filters={
+            ordersSource ? { ...filters, source: ordersSource } : filters
+          }
           shopDomain={current.shopDomain}
           onClose={() => setOrdersOpen(false)}
         />

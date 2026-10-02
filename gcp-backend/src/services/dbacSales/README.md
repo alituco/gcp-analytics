@@ -12,6 +12,9 @@ Both routes accept inclusive `start`/`end` dates, `comparison=prior|yoy`,
 filters include every status; an empty value selects none. Orders also accept
 `page`, `pageSize` (maximum 100) and `q` (order ID/name, maximum 100 characters).
 Dates use captured `order_date` in the shop's America/Chicago timezone.
+Order rows include the captured subtotal, discounts, shipping, tax, total and
+refunded amount for the detailed drawer and CSV export. No timestamp is
+inferred from the stored order date. Unknown amounts remain null.
 
 Net sales use `current_subtotal` directly: this already reflects discounts and
 returned/removed quantities. Refunds are **not** subtracted again. AOV divides
@@ -47,6 +50,17 @@ Source comparisons return null when their comparison period has unclassified
 orders, even if the selected current period's source metadata is complete.
 Populate these fields using the [source enrichment guide](../dbacMetadata/README.md)
 before enabling source-specific reporting.
+
+Each source breakdown row includes order count, gross sales, discounts,
+refunds, net sales, AOV, net-sales share and the comparison's net sales/share.
+Its `series` uses the same dates, bins and comparison offsets as the Overview
+chart, supporting current/comparison net-sales sparklines. Share values are
+fractions of the eligible period's net sales, not percentages. Source
+comparisons stay null when source filtering is unavailable, history is outside
+coverage, or any eligible comparison-period order has unclassified metadata;
+the all-orders comparison can still be available. The unclassified bucket
+never receives a source comparison. A zero/missing net-sales denominator
+returns null share rather than inventing a percentage.
 
 The comparison uses an equal-length immediately preceding period or the
 calendar period last year, clamping February 29 to February 28. Items always

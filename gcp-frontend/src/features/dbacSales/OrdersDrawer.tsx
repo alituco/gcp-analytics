@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getDbacOrders } from "./api";
+import { downloadCsv } from "./exports";
 import type { DbacFilters, DbacOrdersResponse } from "./types";
 import { formatDate, formatMoney, formatQuantity, salesQuery } from "./utils";
 import styles from "./DbacSalesDashboard.module.css";
@@ -117,6 +118,15 @@ export function OrdersDrawer({
                 : filters.source === "shop"
                   ? "Shop"
                   : "Subscriptions"}
+              {" · "}
+              {filters.payments.length === 3 &&
+              ["paid", "partially_refunded", "refunded"].every((status) =>
+                filters.payments.includes(
+                  status as (typeof filters.payments)[number],
+                ),
+              )
+                ? "Excl. pending"
+                : `${filters.payments.length} payment statuses`}
             </p>
           </div>
           <button
@@ -141,8 +151,51 @@ export function OrdersDrawer({
             onChange={(event) => setQuery(event.target.value)}
           />
           <span aria-live="polite">
-            {visibleData ? `${formatQuantity(visibleData.total)} orders` : ""}
+            {visibleData
+              ? `${formatQuantity(visibleData.total)} ${visibleData.total === 1 ? "order" : "orders"}`
+              : ""}
           </span>
+          <button
+            className={styles.button}
+            disabled={!visibleData?.orders.length}
+            title="Export the currently displayed page of orders"
+            onClick={() => {
+              if (!visibleData) return;
+              downloadCsv(
+                `dbac-orders-${filters.start}-${filters.end}-page-${page}.csv`,
+                [
+                  [
+                    "Order",
+                    "Date (CT)",
+                    "Order type",
+                    "Payment",
+                    "Fulfillment",
+                    "Subtotal",
+                    "Discounts",
+                    "Shipping",
+                    "Tax",
+                    "Total",
+                    "Refunded",
+                  ],
+                  ...visibleData.orders.map((order) => [
+                    order.name,
+                    order.date,
+                    order.source,
+                    order.paymentStatus,
+                    order.fulfillmentStatus,
+                    order.subtotal,
+                    order.discounts,
+                    order.shipping,
+                    order.tax,
+                    order.totalSales,
+                    order.refunds,
+                  ]),
+                ],
+              );
+            }}
+          >
+            Export CSV
+          </button>
         </div>
         <div className={styles.drawerBody} aria-busy={waiting}>
           {waiting && (
@@ -175,13 +228,19 @@ export function OrdersDrawer({
                 <thead>
                   <tr>
                     <th>Order</th>
-                    <th>Date</th>
+                    <th>Date (CT)</th>
                     <th>Order type</th>
                     <th>Payment</th>
                     <th>Fulfillment</th>
-                    <th className={styles.numeric}>Quantity</th>
-                    <th className={styles.numeric}>Net sales</th>
+                    <th className={styles.numeric}>Subtotal</th>
+                    <th className={styles.numeric}>Discounts</th>
+                    <th className={styles.numeric}>Shipping</th>
+                    <th className={styles.numeric}>Tax</th>
                     <th className={styles.numeric}>Total</th>
+                    <th className={styles.numeric}>Refunded</th>
+                    <th>
+                      <span className={styles.srOnly}>Shopify order</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -194,19 +253,7 @@ export function OrdersDrawer({
                         : null;
                     return (
                       <tr key={order.id}>
-                        <th scope="row">
-                          {url ? (
-                            <a href={url} target="_blank" rel="noreferrer">
-                              {order.name} ↗
-                              <span className={styles.srOnly}>
-                                {" "}
-                                Open in Shopify
-                              </span>
-                            </a>
-                          ) : (
-                            order.name
-                          )}
-                        </th>
+                        <th scope="row">{order.name}</th>
                         <td>{formatDate(order.date)}</td>
                         <td title={order.sourceName ?? undefined}>
                           {order.source === "unavailable"
@@ -221,14 +268,25 @@ export function OrdersDrawer({
                         <td>
                           {order.fulfillmentStatus?.replaceAll("_", " ") ?? "—"}
                         </td>
-                        <td className={styles.numeric}>
-                          {formatQuantity(order.quantity)}
-                        </td>
-                        <td className={styles.numeric}>
-                          {formatMoney(order.netSales, order.currency)}
-                        </td>
+                        {(
+                          ["subtotal", "discounts", "shipping", "tax"] as const
+                        ).map((key) => (
+                          <td key={key} className={styles.numeric}>
+                            {formatMoney(order[key], order.currency)}
+                          </td>
+                        ))}
                         <td className={styles.numeric}>
                           {formatMoney(order.totalSales, order.currency)}
+                        </td>
+                        <td className={styles.numeric}>
+                          {formatMoney(order.refunds, order.currency)}
+                        </td>
+                        <td>
+                          {url && (
+                            <a href={url} target="_blank" rel="noreferrer">
+                              Open in Shopify ↗
+                            </a>
+                          )}
                         </td>
                       </tr>
                     );
@@ -243,6 +301,9 @@ export function OrdersDrawer({
             {visibleData
               ? `${formatQuantity(visibleData.orders.length ? (visibleData.page - 1) * visibleData.pageSize + 1 : 0)}–${formatQuantity(visibleData.orders.length ? (visibleData.page - 1) * visibleData.pageSize + visibleData.orders.length : 0)} of ${formatQuantity(visibleData.total)}`
               : "Orders from the captured Shopify feed"}
+            <small className={styles.exportScope}>
+              CSV exports this page · dates in CT
+            </small>
           </span>
           <div>
             <button

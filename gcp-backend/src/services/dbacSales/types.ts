@@ -59,12 +59,25 @@ export type DbacItem = {
   comparisonNetSales: number | null;
   series: DbacItemPoint[];
 };
+export type DbacSourcePoint = {
+  date: string;
+  comparisonDate: string | null;
+  netSales: number | null;
+  comparisonNetSales: number | null;
+};
 export type DbacSourceSummary = {
   source: "shop" | "subscriptions" | "other" | "unavailable";
   label: string;
   orders: number;
+  grossSales: number | null;
+  discounts: number | null;
+  refunds: number | null;
   netSales: number | null;
+  aov: number | null;
   share: number | null;
+  comparisonNetSales: number | null;
+  comparisonShare: number | null;
+  series: DbacSourcePoint[];
 };
 export type DbacSalesResponse = {
   brand: "dunn_brothers";
@@ -102,6 +115,11 @@ export type DbacOrder = {
   sourceName: string | null;
   paymentStatus: DbacPayment;
   fulfillmentStatus: string | null;
+  subtotal: number | null;
+  discounts: number | null;
+  shipping: number | null;
+  tax: number | null;
+  refunds: number | null;
   netSales: number | null;
   totalSales: number | null;
   currency: string | null;

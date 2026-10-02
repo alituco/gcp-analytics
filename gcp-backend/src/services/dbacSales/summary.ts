@@ -12,6 +12,7 @@ import type {
   DbacOrder,
   DbacPayment,
   DbacSalesResponse,
+  DbacSourceSummary,
   DbacTotals,
 } from "./types";
 
@@ -535,13 +536,32 @@ export function summarize(
     warnings.push(
       "Net sales are unavailable for orders without confirmed tax-exclusive subtotals.",
     );
-  const sources = (["shop", "subscriptions", "other", "unavailable"] as const)
-    .map((key) => {
-      const rows = currentOrders.filter(
-          (order) => source(order, snapshot) === key,
-        ),
-        summary = totals(rows, itemMap, moneyAvailable);
-      return {
+  // A valid all-orders comparison does not establish valid source groups: any
+  // unclassified previous order could belong to a classified source.
+  const sourceComparisonAvailable =
+    comparisonAvailable && snapshot.sourceFiltering && unknownPrior === 0;
+  const sources: DbacSourceSummary[] = (
+    ["shop", "subscriptions", "other", "unavailable"] as const
+  ).flatMap((key): DbacSourceSummary[] => {
+    const rows = currentOrders.filter(
+        (order) => source(order, snapshot) === key,
+      ),
+      earlierRows = previousOrders.filter(
+        (order) => source(order, snapshot) === key,
+      ),
+      summary = totals(rows, itemMap, moneyAvailable),
+      earlier =
+        sourceComparisonAvailable && key !== "unavailable"
+          ? totals(earlierRows, itemMap, moneyAvailable)
+          : null;
+    if (
+      rows.length === 0 &&
+      earlierRows.length === 0 &&
+      !(snapshot.sourceFiltering && ["shop", "subscriptions"].includes(key))
+    )
+      return [];
+    return [
+      {
         source: key,
         label: {
           shop: "Shop",
@@ -550,19 +570,36 @@ export function summarize(
           unavailable: "Source unavailable",
         }[key],
         orders: rows.length,
+        grossSales: summary.grossSales,
+        discounts: summary.discounts,
+        refunds: summary.refunds,
         netSales: summary.netSales,
+        aov: summary.aov,
         share:
           current.netSales && summary.netSales !== null
             ? summary.netSales / current.netSales
             : null,
-      };
-    })
-    .filter(
-      (entry) =>
-        entry.orders > 0 ||
-        (snapshot.sourceFiltering &&
-          ["shop", "subscriptions"].includes(entry.source)),
-    );
+        comparisonNetSales: earlier?.netSales ?? null,
+        comparisonShare:
+          comparison?.netSales && earlier && earlier.netSales !== null
+            ? earlier.netSales / comparison.netSales
+            : null,
+        series: binList.map((bin) => {
+          const point = aggregateBin(rows, currentDates, bin),
+            beforePoint =
+              earlier && previousDates[bin.from]
+                ? aggregateBin(earlierRows, previousDates, bin)
+                : null;
+          return {
+            date: bin.date,
+            comparisonDate: previousDates[bin.from] ?? null,
+            netSales: point.netSales,
+            comparisonNetSales: beforePoint?.netSales ?? null,
+          };
+        }),
+      },
+    ];
+  });
   return {
     brand: BRAND,
     shopDomain: SHOP_DOMAIN,
@@ -628,6 +665,11 @@ export function summarizeOrders(
         source(order, snapshot) === "unavailable" ? null : order.source_name,
       paymentStatus: payment(order),
       fulfillmentStatus: order.fulfillment_status,
+      subtotal: dollars(cents(order.subtotal)),
+      discounts: dollars(cents(order.discounts)),
+      shipping: dollars(cents(order.shipping)),
+      tax: dollars(cents(order.tax)),
+      refunds: dollars(cents(order.refunds)),
       netSales: dollars(net(order)),
       totalSales: dollars(cents(order.total)),
       currency: order.currency,
