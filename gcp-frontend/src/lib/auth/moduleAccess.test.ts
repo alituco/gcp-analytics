@@ -5,25 +5,57 @@ import { getAnalyticsModuleAccess } from "./moduleAccess";
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
 
-test("DBAC development page requires a Dunn administrator", () => {
+test("DBAC beta is available to Dunn analytics administrators in every environment", () => {
   const base = {
     role: "admin",
     accessibleBrands: ["dunn_brothers"],
     capabilities: ["analytics.read"],
-    releaseChannel: "development" as const,
+    brandOverride: "dunn_brothers" as const,
   };
-  assert.equal(getAnalyticsModuleAccess("dbac-sales", base).allowed, true);
-  for (const overrides of [
-    { role: "viewer" },
-    { capabilities: [] },
-    { accessibleBrands: ["rusty_taco"] },
-    { releaseChannel: "production" as const },
-  ]) {
-    assert.equal(
-      getAnalyticsModuleAccess("dbac-sales", { ...base, ...overrides }).allowed,
-      false,
-    );
+  for (const releaseChannel of [
+    "development",
+    "staging",
+    "production",
+  ] as const) {
+    const access = getAnalyticsModuleAccess("dbac-sales", {
+      ...base,
+      releaseChannel,
+    });
+    assert.equal(access.allowed, true);
+    assert.equal(access.activeBrand, "dunn_brothers");
+    assert.equal(access.href, "/app/analytics/dbac-sales");
+
+    for (const overrides of [
+      { role: "viewer", capabilities: ["analytics.read", "features.preview"] },
+      { role: undefined },
+      { capabilities: [] },
+      { accessibleBrands: ["rusty_taco"] },
+      { accessibleBrands: [] },
+      { brandOverride: "rusty_taco" as const },
+    ]) {
+      assert.equal(
+        getAnalyticsModuleAccess("dbac-sales", {
+          ...base,
+          releaseChannel,
+          ...overrides,
+        }).allowed,
+        false,
+      );
+    }
   }
+});
+
+test("DBAC navigation selects authorized Dunn access when Rusty is selected", () => {
+  const access = getAnalyticsModuleAccess("dbac-sales", {
+    role: "admin",
+    accessibleBrands: ["rusty_taco", "dunn_brothers"],
+    capabilities: ["analytics.read"],
+    selectedBrand: "rusty_taco",
+    releaseChannel: "production",
+  });
+  assert.equal(access.allowed, true);
+  assert.equal(access.activeBrand, "dunn_brothers");
+  assert.deepEqual(access.availableBrands, ["dunn_brothers"]);
 });
 
 test("ezCater beta overview and connection are admin-only in every environment", () => {

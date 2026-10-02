@@ -1,6 +1,6 @@
 # DBAC sales
 
-The Dunn Brothers **DBAC sales** module implements the approved local sales prototype with authenticated, captured Shopify data. It is restricted through `useRequireAnalyticsModule("dbac-sales")`; the registry and backend determine authorized users and brands.
+The Dunn Brothers **DBAC sales** module implements the approved local sales prototype with authenticated, captured Shopify data. It appears under **Analytics → Beta Features** in development, staging and production for administrators with Dunn Brothers access and `analytics.read`. It follows the existing admin beta registry pattern (`beta: true`, `adminOnly: true`, Dunn stage `ready`), without requiring the separate `features.preview` capability. The authenticated page and `useRequireAnalyticsModule("dbac-sales")` share the module gate, and both backend endpoints independently enforce the same administrator, brand and capability restrictions.
 
 Overview adapts `scratch/dbac_frontend/drive-download-20261001T204445Z-1-001/modified.html` to the application page: a sales hero above Sales mix and By order type on the left, with a sticky Order types rail on the right. The dashboard fills the available app content width. Its visible header starts with Overview/Items tabs, without a duplicate brand label or badge; a screen-reader heading identifies DBAC sales. Its header, chart, summaries and tables share the page background and alignment, with whitespace and dividers separating sections instead of rounded card frames. The desktop rail has a vertical divider; on smaller screens it becomes a full-width section. Items uses the same continuous page layout. The four hero summaries are Orders, AOV, Discounts and Refunds; the refund label reflects what the stored field actually measures. The current chart line turns green/red/neutral with the aggregate comparison and shows a dotted comparison average. Hover or keyboard inspection updates the hero's amount/date and reveals the comparison line. Timeframe controls sit below the chart. The nine-column source table sorts and exports CSV, and source rail rows include real sparklines and comparison pills. Missing financial or comparison evidence remains unavailable instead of becoming zero.
 
@@ -16,12 +16,13 @@ Loading states mirror the active tab: Overview has placeholders for the sales am
 
 The module calls `/api/dbac/sales` and `/api/dbac/orders` through the existing application proxy. It has no sample-data fallback, new chart dependency or direct database access. It uses the application CSS color tokens and inherited Poppins font, with responsive SVG charts and tables.
 
-For a new environment, before enabling source-specific reporting, apply migration `0052_dbac_shopify_source_metadata.sql` and complete the [source metadata enrichment](../../../../gcp-backend/src/services/dbacMetadata/README.md). This adds fields to the existing order table and reads retained raw packets without Athena or IAM changes. Run enrichment after serving syncs so labels match the latest order snapshots. Until then, source filters stay unavailable, and the page explains that draft creation sources cannot yet be excluded. The initial production serving-data backfill is complete for 19,559 orders, and the local preview now shows Shop/Subscriptions with functioning filters. Automatic source refresh after future serving syncs remains a separate serving-worker change. The UI remains restricted to development/staging administrators.
+For a new environment, before enabling source-specific reporting, apply migration `0052_dbac_shopify_source_metadata.sql` and complete the [source metadata enrichment](../../../../gcp-backend/src/services/dbacMetadata/README.md). This adds fields to the existing order table and reads retained raw packets without Athena or IAM changes. Run enrichment after serving syncs so labels match the latest order snapshots. Until then, source filters stay unavailable, and the page explains that draft creation sources cannot yet be excluded. The initial production serving-data backfill is complete for 19,559 orders, and the local preview now shows Shop/Subscriptions with functioning filters. Automatic source refresh after future serving syncs remains a separate serving-worker change; beta access does not enable it.
 
 Validation:
 
 ```sh
 node --import tsx --test src/features/dbacSales/*.test.ts
+node --import tsx --test src/lib/auth/moduleAccess.test.ts
 npm run typecheck
 ```
 

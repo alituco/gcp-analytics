@@ -27,15 +27,18 @@ Staging deployments should set:
 NEXT_PUBLIC_RELEASE_CHANNEL=staging
 ```
 
-Production only exposes modules marked `ready`. A module marked `beta` can be
+Production only exposes modules with brand stage `ready`. A module with stage `beta` can be
 previewed in production by users granted the backend `features.preview`
 capability through `AUTH_FEATURE_PREVIEW_EMAILS`. Admin status alone does not
-grant preview access.
+grant access to that stage. The separate `beta: true` registry flag places an
+admin-only module under **Beta Features**; those with stage `ready` are available
+to authorized administrators in production, without a preview capability.
 
 ### DBAC Shopify sales
 
-The DBAC overview and item comparisons are available to Dunn administrators at
-`/app/analytics/dbac-sales` in development and staging. They read the existing
+The DBAC overview and item comparisons appear under **Analytics → Beta Features**
+for administrators with Dunn access and `analytics.read`, at
+`/app/analytics/dbac-sales` in development, staging and production. They read the existing
 Shopify serving tables in Neon. See [the feature guide](src/features/dbacSales/README.md)
 for metric definitions, source metadata setup and validation.
 
