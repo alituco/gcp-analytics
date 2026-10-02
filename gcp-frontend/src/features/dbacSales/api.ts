@@ -12,10 +12,10 @@ async function get<T>(path: string, signal: AbortSignal): Promise<T> {
     throw new Error(
       typeof body?.error === "string"
         ? body.error
-        : `Unable to load DBAC data (${response.status}).`,
+        : `Unable to load Shopify sales data (${response.status}).`,
     );
   if (!body || typeof body !== "object")
-    throw new Error("The DBAC API returned an invalid response.");
+    throw new Error("The Shopify sales API returned an invalid response.");
   return body as T;
 }
 

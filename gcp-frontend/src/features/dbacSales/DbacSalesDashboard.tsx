@@ -482,7 +482,7 @@ export function DbacSalesDashboard() {
       .catch((e: unknown) => {
         if (!controller.signal.aborted)
           setError(
-            e instanceof Error ? e.message : "Unable to load DBAC sales.",
+            e instanceof Error ? e.message : "Unable to load Shopify sales.",
           );
       })
       .finally(() => {
@@ -547,9 +547,21 @@ export function DbacSalesDashboard() {
           : `${filters.payments.length} statuses`;
   return (
     <div className={styles.dashboard}>
+      <div className={styles.pageHeading}>
+        <h1>Shopify Sales</h1>
+        <label className={styles.brandSelector}>
+          <span>Brand</span>
+          <select aria-label="Brand" defaultValue="dunn_brothers">
+            <option value="dunn_brothers">Dunn Brothers</option>
+          </select>
+        </label>
+      </div>
       <header className={styles.header}>
-        <h1 className={styles.srOnly}>DBAC sales</h1>
-        <nav className={styles.tabs} role="tablist" aria-label="DBAC dashboard">
+        <nav
+          className={styles.tabs}
+          role="tablist"
+          aria-label="Shopify sales views"
+        >
           <button
             id="dbac-overview-tab"
             role="tab"

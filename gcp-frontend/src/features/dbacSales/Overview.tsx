@@ -43,7 +43,7 @@ function sourceDescription(source: string) {
     : source === "subscriptions"
       ? "Recurring purchases"
       : source === "unavailable"
-        ? "Source not captured"
+        ? "Order type not yet identified"
         : "Other captured sources";
 }
 function Sparkline({ source }: { source: DbacSourceSummary }) {
@@ -428,6 +428,16 @@ export function Overview({
             );
           })}
         </div>
+        {data.sources.some(
+          (source) => source.source === "unavailable" && source.orders > 0,
+        ) && (
+          <p className={styles.sourceExplanation}>
+            <strong>Source unavailable:</strong> These orders have recorded
+            sales, but we can’t yet identify their order type. They count toward
+            All, but are excluded from Shop and Subscriptions filters. Draft
+            orders in this group cannot yet be excluded.
+          </p>
+        )}
         <div className={`${styles.sectionHeader} ${styles.breakdownHeading}`}>
           <h2>By order type</h2>
           <div className={styles.tableActions}>
@@ -438,7 +448,7 @@ export function Overview({
               className={styles.textButton}
               onClick={() =>
                 downloadCsv(
-                  `dbac-order-types-${filters.start}-${filters.end}.csv`,
+                  `shopify-order-types-${filters.start}-${filters.end}.csv`,
                   [
                     columns.map((column) => column.label),
                     ...sources.map((source) =>

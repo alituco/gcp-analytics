@@ -25,7 +25,7 @@ function failure(res: Response, error: unknown) {
   console.error("[dbac-sales] read failed", {
     code: (error as { code?: string }).code,
   });
-  return res.status(500).json({ error: "Unable to load DBAC Shopify sales." });
+  return res.status(500).json({ error: "Unable to load Shopify sales." });
 }
 dbacSalesRoutes.get("/dbac/sales", requireAuth, async (req, res) => {
   if (!(await authorize(req, res))) return;

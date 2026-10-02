@@ -151,8 +151,8 @@ export const MENUITEMS: any = [
       },
       {
         moduleId: "dbac-sales",
-        path: "/app/analytics/dbac-sales",
-        title: "DBAC Sales",
+        path: "/app/analytics/shopify-sales",
+        title: "Shopify Sales",
         type: "link",
         active: false,
         selected: false,

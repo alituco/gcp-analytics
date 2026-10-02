@@ -1,4 +1,7 @@
-# DBAC Shopify sales
+# Shopify Sales API
+
+The frontend is named **Shopify Sales** at `/app/analytics/shopify-sales`. Existing
+DBAC endpoint names remain unchanged for compatibility.
 
 Authenticated, administrator-only `GET /dbac/sales` and `GET /dbac/orders` read
 existing Neon `serving.shopify_orders` and `serving.shopify_order_items`. Access

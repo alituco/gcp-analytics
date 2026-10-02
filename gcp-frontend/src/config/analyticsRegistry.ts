@@ -75,9 +75,9 @@ const DUNN_DEVELOPMENT = {
 export const ANALYTICS_REGISTRY = [
   {
     id: "dbac-sales",
-    title: "DBAC Sales",
+    title: "Shopify Sales",
     description: "Shopify sales, order sources and product comparisons",
-    href: "/app/analytics/dbac-sales",
+    href: "/app/analytics/shopify-sales",
     status: "ready",
     category: "admin",
     adminOnly: true,

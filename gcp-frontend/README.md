@@ -34,12 +34,14 @@ grant access to that stage. The separate `beta: true` registry flag places an
 admin-only module under **Beta Features**; those with stage `ready` are available
 to authorized administrators in production, without a preview capability.
 
-### DBAC Shopify sales
+### Shopify Sales
 
-The DBAC overview and item comparisons appear under **Analytics → Beta Features**
+The Shopify Sales overview and item comparisons appear under **Analytics → Beta Features**
 for administrators with Dunn access and `analytics.read`, at
-`/app/analytics/dbac-sales` in development, staging and production. They read the existing
-Shopify serving tables in Neon. See [the feature guide](src/features/dbacSales/README.md)
+`/app/analytics/shopify-sales` in development, staging and production; existing
+`/app/analytics/dbac-sales` links still work. Dunn Brothers is currently the only
+available brand. The page reads the existing Shopify serving tables in Neon.
+See [the feature guide](src/features/dbacSales/README.md)
 for metric definitions, source metadata setup and validation.
 
 You can start editing the page by modifying `pages/index.tsx`. The page auto-updates as you edit the file.

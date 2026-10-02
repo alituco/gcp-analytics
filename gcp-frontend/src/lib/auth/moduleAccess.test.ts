@@ -5,7 +5,7 @@ import { getAnalyticsModuleAccess } from "./moduleAccess";
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
 
-test("DBAC beta is available to Dunn analytics administrators in every environment", () => {
+test("Shopify Sales beta is available to Dunn analytics administrators in every environment", () => {
   const base = {
     role: "admin",
     accessibleBrands: ["dunn_brothers"],
@@ -23,7 +23,7 @@ test("DBAC beta is available to Dunn analytics administrators in every environme
     });
     assert.equal(access.allowed, true);
     assert.equal(access.activeBrand, "dunn_brothers");
-    assert.equal(access.href, "/app/analytics/dbac-sales");
+    assert.equal(access.href, "/app/analytics/shopify-sales");
 
     for (const overrides of [
       { role: "viewer", capabilities: ["analytics.read", "features.preview"] },
@@ -45,7 +45,7 @@ test("DBAC beta is available to Dunn analytics administrators in every environme
   }
 });
 
-test("DBAC navigation selects authorized Dunn access when Rusty is selected", () => {
+test("Shopify Sales navigation selects authorized Dunn access when Rusty is selected", () => {
   const access = getAnalyticsModuleAccess("dbac-sales", {
     role: "admin",
     accessibleBrands: ["rusty_taco", "dunn_brothers"],

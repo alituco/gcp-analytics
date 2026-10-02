@@ -167,7 +167,7 @@ export function OrdersDrawer({
             onClick={() => {
               if (!visibleData) return;
               downloadCsv(
-                `dbac-orders-${filters.start}-${filters.end}-page-${page}.csv`,
+                `shopify-orders-${filters.start}-${filters.end}-page-${page}.csv`,
                 [
                   [
                     "Order",
