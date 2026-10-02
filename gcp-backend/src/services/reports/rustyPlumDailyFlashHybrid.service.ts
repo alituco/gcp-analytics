@@ -354,22 +354,26 @@ ORDER BY d.business_date
 export async function buildRustyPlumHybridDailyFlashData(
   asOf: string,
   rawStoreIds?: unknown,
+  systemStoreIds?: number[],
 ): Promise<DailyFlashReportData> {
   return buildRustyPlumHybridDailyFlashDataForMetric(
     "net_sales",
     asOf,
     rawStoreIds,
+    systemStoreIds,
   );
 }
 
 export async function buildRustyPlumHybridDailyTrafficFlashData(
   asOf: string,
   rawStoreIds?: unknown,
+  systemStoreIds?: number[],
 ): Promise<DailyFlashReportData> {
   return buildRustyPlumHybridDailyFlashDataForMetric(
     "traffic",
     asOf,
     rawStoreIds,
+    systemStoreIds,
   );
 }
 
@@ -377,8 +381,13 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
   metric: DailyFlashMetric,
   asOf: string,
   rawStoreIds?: unknown,
+  systemStoreIds?: number[],
 ): Promise<DailyFlashReportData> {
   const requestedStoreIds = parseStoreIds(rawStoreIds);
+  const systemScope = systemStoreIds ? new Set(systemStoreIds) : null;
+  const fetchStoreIds = systemStoreIds
+    ? [...new Set([...(requestedStoreIds ?? []), ...systemStoreIds])]
+    : undefined;
   const fiscalBounds = await getDailyFlashFiscalBounds(
     RUSTY_TACO_BRAND_KEY,
     asOf,
@@ -398,7 +407,13 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
 
   const [brandStores, dailyRows] = await Promise.all([
     getBrandStoreMetadata(RUSTY_TACO_BRAND_KEY),
-    getRustyAuthoritativeDailySalesTrafficForDates(fetchStart, asOf),
+    fetchStoreIds?.length === 0
+      ? Promise.resolve([])
+      : getRustyAuthoritativeDailySalesTrafficForDates(
+          fetchStart,
+          asOf,
+          fetchStoreIds,
+        ),
   ]);
 
   const storeMetaByKey = new Map<
@@ -480,14 +495,6 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
     }
   }
 
-  if (metric === "traffic") {
-    const scopedRows = dailyRows.filter((row) => {
-      const sid = normalizeStoreIdNum(row.store_key);
-      return sid !== null && scopedStoreIds.has(sid);
-    });
-    assertRustySalesRowsHaveTraffic(scopedRows);
-  }
-
   let currentWeekDataPoints = 0;
   for (const sid of scopedStoreIds) {
     if (hasAnyDataInRange(salesByStoreByDate, sid, monday, asOf)) {
@@ -503,23 +510,50 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
     );
   }
 
-  // Current System Summary values are the active/checklist stores only.
-  // LY baselines compare against stores that had data in the LY YTD window,
-  // even if those stores are closed or omitted from today's checklist.
+  // System totals retain valid sales in each period even when a store has
+  // since left the checklist. Caller-provided System scope enforces user
+  // access and explicit filters; the checklist only controls detail and comp.
+  const currentSystemSummaryStoreIds = storeIdsWithDataInRange(
+    salesByStoreByDate,
+    fiscalBounds.ytd.startDate,
+    asOf,
+  );
   const lySystemSummaryStoreIds = storeIdsWithDataInRange(
     salesByStoreByDate,
     fiscalBounds.lyYtd.startDate,
     fiscalBounds.lyYtd.endDate,
   );
-  if (lySystemSummaryStoreIds.size === 0) {
-    for (const sid of scopedStoreIds) {
-      lySystemSummaryStoreIds.add(sid);
+  if (systemScope) {
+    for (const ids of [currentSystemSummaryStoreIds, lySystemSummaryStoreIds]) {
+      for (const sid of ids) {
+        if (!systemScope.has(sid)) ids.delete(sid);
+      }
     }
+  }
+
+  if (metric === "traffic") {
+    const includedIds = new Set([
+      ...scopedStoreIds,
+      ...currentSystemSummaryStoreIds,
+      ...lySystemSummaryStoreIds,
+    ]);
+    assertRustySalesRowsHaveTraffic(
+      dailyRows.filter((row) => {
+        const sid = normalizeStoreIdNum(row.store_key);
+        const inReportPeriod =
+          (row.business_date >= fiscalBounds.ytd.startDate &&
+            row.business_date <= asOf) ||
+          (row.business_date >= fiscalBounds.lyYtd.startDate &&
+            row.business_date <= fiscalBounds.lyYtd.endDate);
+        return sid !== null && includedIds.has(sid) && inReportPeriod;
+      }),
+    );
   }
 
   const storeIdLookup = new Map<number, string>();
   const allReferencedStoreIds = new Set<number>([
     ...scopedStoreIds,
+    ...currentSystemSummaryStoreIds,
     ...lySystemSummaryStoreIds,
   ]);
   for (const sid of allReferencedStoreIds) {
@@ -573,6 +607,9 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
     });
 
   const sortedScopedStoreIds = sortStoreIds(scopedStoreIds);
+  const sortedSystemSummaryStoreIds = sortStoreIds(
+    currentSystemSummaryStoreIds,
+  );
   const sortedLySystemSummaryStoreIds = sortStoreIds(lySystemSummaryStoreIds);
   const obligationRows =
     metric === "traffic"
@@ -797,17 +834,17 @@ async function buildRustyPlumHybridDailyFlashDataForMetric(
   };
 
   const corpAgg = aggregateSummaryRows(
-    sortedScopedStoreIds,
+    sortedSystemSummaryStoreIds,
     sortedLySystemSummaryStoreIds,
     (sid) => sid === CORPORATE_STORE_ID,
   );
   const franAgg = aggregateSummaryRows(
-    sortedScopedStoreIds,
+    sortedSystemSummaryStoreIds,
     sortedLySystemSummaryStoreIds,
     (sid) => sid !== CORPORATE_STORE_ID,
   );
   const totalAgg = aggregateSummaryRows(
-    sortedScopedStoreIds,
+    sortedSystemSummaryStoreIds,
     sortedLySystemSummaryStoreIds,
     () => true,
   );

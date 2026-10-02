@@ -46,7 +46,11 @@ function dailyRow(input: {
   };
 }
 
-function mockTrafficReportQueries(t: TestContext, queries: string[]) {
+function mockTrafficReportQueries(
+  t: TestContext,
+  queries: string[],
+  customRows?: ReturnType<typeof dailyRow>[],
+) {
   t.mock.method(pool, "query", async (query: string | QueryConfig) => {
     const sql = queryText(query);
     queries.push(sql);
@@ -112,7 +116,7 @@ function mockTrafficReportQueries(t: TestContext, queries: string[]) {
 
     if (/FROM public\.pos_daily_store_sales_canonical p/.test(sql)) {
       return {
-        rows: [
+        rows: customRows ?? [
           dailyRow({
             businessDate: "2025-09-01",
             netSales: "100.00",
@@ -154,12 +158,13 @@ function mockTrafficReportQueries(t: TestContext, queries: string[]) {
   });
 }
 
-test("Rusty traffic PDF uses the shared fallback without failing on an unselected anomaly", async (t) => {
+test("Rusty traffic PDF ignores an anomaly outside the authorized System scope", async (t) => {
   const queries: string[] = [];
   mockTrafficReportQueries(t, queries);
 
   const report = await buildRustyPlumHybridDailyTrafficFlashData(
     "2026-08-31",
+    [3848],
     [3848],
   );
 
@@ -346,4 +351,163 @@ test("Rusty sales report and CSV export agree on an effective override", async (
 
   assert.equal(reportSales, 2705.17);
   assert.equal(exportSales, reportSales);
+});
+
+function closedStoreRows() {
+  return [
+    dailyRow({
+      businessDate: "2026-08-31",
+      netSales: "123.45",
+      canonicalTraffic: 17,
+      servingTraffic: 17,
+    }),
+    dailyRow({
+      businessDate: "2025-09-01",
+      netSales: "100.00",
+      canonicalTraffic: 10,
+      servingTraffic: 10,
+    }),
+    // Beavercreek has earlier YTD sales but no current-week sales and no
+    // active roster metadata. Unchecking it must preserve that revenue.
+    dailyRow({
+      storeKey: "3856",
+      businessDate: "2026-01-05",
+      netSales: "500.00",
+      canonicalTraffic: 50,
+      servingTraffic: 50,
+    }),
+    dailyRow({
+      storeKey: "3856",
+      businessDate: "2025-01-06",
+      netSales: "400.00",
+      canonicalTraffic: 40,
+      servingTraffic: 40,
+    }),
+    // Rockford still has valid sales during the selected week.
+    dailyRow({
+      storeKey: "3972",
+      businessDate: "2026-08-31",
+      netSales: "50.00",
+      canonicalTraffic: 5,
+      servingTraffic: 5,
+    }),
+    dailyRow({
+      storeKey: "3972",
+      businessDate: "2025-09-01",
+      netSales: "25.00",
+      canonicalTraffic: 5,
+      servingTraffic: 5,
+    }),
+    {
+      ...dailyRow({
+        storeKey: "9999",
+        businessDate: "2026-08-31",
+        netSales: "99999.00",
+        canonicalTraffic: 100,
+        servingTraffic: 100,
+      }),
+      no_data: true,
+    },
+  ];
+}
+
+test("System retains unchecked stores' valid sales and traffic without adding comp or detail rows", async (t) => {
+  mockTrafficReportQueries(t, [], closedStoreRows());
+  const sales = await buildRustyPlumHybridDailyFlashData("2026-08-31", [3848]);
+  const traffic = await buildRustyPlumHybridDailyTrafficFlashData(
+    "2026-08-31",
+    [3848],
+  );
+  const total = sales.summary.find((row) => row.label === "Total")!;
+  assert.equal(total.days[0]?.sales, 173.45);
+  assert.equal(total.days[0]?.vsLY, 38.76);
+  for (const period of ["wtd", "ptd", "qtd"] as const)
+    assert.equal(total[period].sales, 173.45);
+  assert.equal(total.ytd.sales, 673.45);
+  assert.equal(total.ytd.vsLY, 28.2762);
+  const trafficTotal = traffic.summary.find((row) => row.label === "Total")!;
+  assert.equal(trafficTotal.days[0]?.sales, 22);
+  assert.equal(trafficTotal.ytd.sales, 72);
+  assert.deepEqual(
+    sales.stores.map((row) => row.storeIdNum),
+    [3848],
+  );
+  assert.deepEqual(
+    traffic.stores.map((row) => row.storeIdNum),
+    [3848],
+  );
+  assert.equal(
+    sales.compSummary.find((row) => row.label === "Total")?.ytd.sales,
+    123.45,
+  );
+  assert.equal(
+    traffic.compSummary.find((row) => row.label === "Total")?.ytd.sales,
+    17,
+  );
+});
+
+test("explicit System scope constrains both years and an empty scope does not expand", async (t) => {
+  mockTrafficReportQueries(t, [], closedStoreRows());
+  const filtered = await buildRustyPlumHybridDailyFlashData(
+    "2026-08-31",
+    [3848],
+    [3848],
+  );
+  const total = filtered.summary.find((row) => row.label === "Total")!;
+  assert.equal(total.ytd.sales, 123.45);
+  assert.equal(total.ytd.vsLY, 23.45);
+  const empty = await buildRustyPlumHybridDailyFlashData(
+    "2026-08-31",
+    [3848],
+    [],
+  );
+  assert.equal(
+    empty.summary.find((row) => row.label === "Total")?.ytd.sales,
+    0,
+  );
+  assert.equal(
+    empty.summary.find((row) => row.label === "Total")?.ytd.vsLY,
+    null,
+  );
+});
+
+test("System data cannot bypass the selected checklist's current-week readiness guard", async (t) => {
+  mockTrafficReportQueries(t, [], closedStoreRows());
+  await assert.rejects(
+    buildRustyPlumHybridDailyFlashData("2026-08-31", [3856]),
+    /current week in the selected store checklist/,
+  );
+});
+
+test("traffic report validates unchecked stores when they contribute to System totals", async (t) => {
+  mockTrafficReportQueries(t, []);
+  await assert.rejects(
+    buildRustyPlumHybridDailyTrafficFlashData("2026-08-31", [3848]),
+    /traffic/i,
+  );
+});
+
+test("traffic outside displayed current and LY periods cannot block System reporting", async (t) => {
+  mockTrafficReportQueries(
+    t,
+    [],
+    [
+      ...closedStoreRows(),
+      dailyRow({
+        storeKey: "3856",
+        businessDate: "2025-12-01",
+        netSales: "50.00",
+        canonicalTraffic: 0,
+        servingTraffic: null,
+      }),
+    ],
+  );
+  const report = await buildRustyPlumHybridDailyTrafficFlashData(
+    "2026-08-31",
+    [3848],
+  );
+  assert.equal(
+    report.summary.find((row) => row.label === "Total")?.ytd.sales,
+    72,
+  );
 });

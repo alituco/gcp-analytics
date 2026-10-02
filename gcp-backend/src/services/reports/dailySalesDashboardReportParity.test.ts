@@ -602,6 +602,16 @@ function rustyFixtureRows(): RustyFixtureRow[] {
         servingTraffic: null,
         source: "toast_pos",
       },
+      {
+        storeId: 3999,
+        storeKey: "3999",
+        businessDate,
+        netSalesCents: 8_000 + index * 71,
+        traffic: 8 + index,
+        canonicalTraffic: 8 + index,
+        servingTraffic: 8 + index,
+        source: "plum_pos",
+      },
     );
   });
   PRIOR_WEEK.forEach((businessDate, index) => {
@@ -809,7 +819,7 @@ test("Rusty Daily Sales page metrics exactly reconcile to the sent daily reports
   ]);
   const [kpis, trend, horizons, leaderboard] = await Promise.all([
     getRustyKpis(AS_OF, "1D", storeIds, systemStoreIds, false),
-    getRustyDailyTrend(AS_OF, "1W", storeIds),
+    getRustyDailyTrend(AS_OF, "1W", systemStoreIds),
     getRustyTimeHorizons(AS_OF, storeIds, systemStoreIds),
     getRustyLeaderboard(AS_OF, "1W", storeIds),
   ]);
@@ -839,7 +849,9 @@ test("Rusty Daily Sales page metrics exactly reconcile to the sent daily reports
     priorDate,
     systemStoreIds,
   );
-  const currentTotals = sumRows(currentRows);
+  const currentTotals = sumRows(
+    scopedRows(fixtureRows, AS_OF, AS_OF, systemStoreIds),
+  );
   const systemPriorTotals = sumRows(systemPriorRows);
   const currentComp = sumRows(
     currentRows.filter((row) => compStoreIds.has(row.storeId)),

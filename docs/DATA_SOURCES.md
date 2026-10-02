@@ -36,10 +36,16 @@ between the lake and direct Plum scraper data, see
 come from `public.stores.store_key`, usually normalized by stripping leading
 zeroes.
 
-Rusty Total System Sales follows the emailed report convention: current sales
-use today's active report checklist, while the LY baseline includes every store
-with a valid, non-`no_data` authoritative sales row in the applicable historical
-period. Page queries remain bounded by the user's authorized store universe.
+Rusty Total System Sales includes all valid, non-`no_data` authoritative sales
+in each period, for both current year and LY. Removing a store from the report
+checklist or closing it does not remove sales it previously generated. The
+checklist controls detail rows and comp eligibility; it does not control System
+totals. This applies to daily, WTD, PTD, QTD, and YTD sales and traffic summaries.
+Page and on-demand report queries remain bounded by the user's authorized
+store universe, and explicit store/franchisee/tag filters narrow both years.
+Scheduled reports use the full Rusty brand population for System totals.
+The store-day CSV export already includes authorized historical stores unless
+the user narrows its export selection.
 
 Example:
 

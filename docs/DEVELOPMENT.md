@@ -45,12 +45,19 @@ No frontend tests currently run in the pipeline.
 6. `npm run build`
 
 The parity suite has exactly two brand contracts, Rusty and Dunn. With the
-same report checklist and historical System populations, it reconciles the
+same report checklist and System populations, it reconciles the
 Daily Sales page's KPI cards, Purchase Activity, Time Horizon Comparison, and
 every Store Performance row to the pre-render data used by the emailed sales
 and traffic PDFs. Daypart, revenue-center, and Momos metrics are intentionally
 outside the contract because those values do not exist in the emailed daily
 reports.
+
+Rusty's System contract includes valid sales and traffic from all authorized
+historical stores in both current and LY periods, independent of the report
+checklist. The checklist still controls detail and comp rows. Regression cases
+retain current-year revenue from removed stores such as Rockford and
+Beavercreek, preserve explicitly filtered and authorization-limited scopes, and
+verify that scheduled and manual PDF delivery keep these populations separate.
 
 The production deploy workflow runs the same parity suite before building or
 deploying images, so a direct push to `prod` cannot bypass this gate.
