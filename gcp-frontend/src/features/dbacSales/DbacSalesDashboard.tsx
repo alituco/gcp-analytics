@@ -5,6 +5,7 @@ import { RankedItemBars, TrendChart } from "./Charts";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { Overview } from "./Overview";
 import { Delta } from "./MetricChange";
+import { SalesSkeleton, Skeleton } from "./LoadingSkeleton";
 import type {
   DbacFilters,
   DbacPayment,
@@ -709,12 +710,14 @@ export function DbacSalesDashboard() {
               : "Refresh sales"
           }
         >
-          <i />
-          {loading
-            ? "Loading…"
-            : current?.updatedAt
-              ? `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: current.timezone, hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(current.updatedAt))}`
-              : "Refresh"}
+          {!loading && <i />}
+          {loading ? (
+            <Skeleton width={115} height={12} />
+          ) : current?.updatedAt ? (
+            `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: current.timezone, hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(current.updatedAt))}`
+          ) : (
+            "Refresh"
+          )}
         </button>
       </header>
       {(!validRange || error) && (
@@ -735,11 +738,7 @@ export function DbacSalesDashboard() {
         aria-busy={loading}
       >
         {validRange && (checking || loading || (!current && !error)) && (
-          <div className={`${styles.section} ${styles.loading}`} role="status">
-            <div className={styles.skeleton} />
-            <div className={styles.skeleton} />
-            <p>Loading DBAC sales…</p>
-          </div>
+          <SalesSkeleton tab={tab} dateControls={dateControls} />
         )}
         {validRange && error && (
           <div className={`${styles.section} ${styles.error}`} role="alert">

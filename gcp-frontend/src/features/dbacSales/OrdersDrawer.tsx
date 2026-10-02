@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getDbacOrders } from "./api";
 import { downloadCsv } from "./exports";
+import { Skeleton, SkeletonRows } from "./LoadingSkeleton";
 import type { DbacFilters, DbacOrdersResponse } from "./types";
 import { formatDate, formatMoney, formatQuantity, salesQuery } from "./utils";
 import styles from "./DbacSalesDashboard.module.css";
@@ -151,9 +152,13 @@ export function OrdersDrawer({
             onChange={(event) => setQuery(event.target.value)}
           />
           <span aria-live="polite">
-            {visibleData
-              ? `${formatQuantity(visibleData.total)} ${visibleData.total === 1 ? "order" : "orders"}`
-              : ""}
+            {visibleData ? (
+              `${formatQuantity(visibleData.total)} ${visibleData.total === 1 ? "order" : "orders"}`
+            ) : waiting ? (
+              <Skeleton width={80} height={12} />
+            ) : (
+              ""
+            )}
           </span>
           <button
             className={styles.button}
@@ -199,9 +204,9 @@ export function OrdersDrawer({
         </div>
         <div className={styles.drawerBody} aria-busy={waiting}>
           {waiting && (
-            <div className={styles.empty} role="status">
+            <span className={styles.srOnly} role="status">
               Loading orders…
-            </div>
+            </span>
           )}
           {!waiting && error && (
             <div className={styles.error} role="alert">
@@ -217,7 +222,7 @@ export function OrdersDrawer({
           {visibleData && visibleData.orders.length === 0 && (
             <p className={styles.empty}>No orders match this selection.</p>
           )}
-          {visibleData && visibleData.orders.length > 0 && (
+          {(waiting || (visibleData && visibleData.orders.length > 0)) && (
             <div
               className={styles.tableScroll}
               tabIndex={0}
@@ -244,53 +249,63 @@ export function OrdersDrawer({
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleData.orders.map((order) => {
-                    const numericId = order.id.match(/(?:^|\/)(\d+)$/)?.[1];
-                    const url =
-                      numericId &&
-                      /^[a-z0-9-]+\.myshopify\.com$/i.test(shopDomain)
-                        ? `https://${shopDomain}/admin/orders/${numericId}`
-                        : null;
-                    return (
-                      <tr key={order.id}>
-                        <th scope="row">{order.name}</th>
-                        <td>{formatDate(order.date)}</td>
-                        <td title={order.sourceName ?? undefined}>
-                          {order.source === "unavailable"
-                            ? "Unavailable"
-                            : order.source === "subscriptions"
-                              ? "Subscriptions"
-                              : order.source === "shop"
-                                ? "Shop"
-                                : "Other"}
-                        </td>
-                        <td>{order.paymentStatus.replaceAll("_", " ")}</td>
-                        <td>
-                          {order.fulfillmentStatus?.replaceAll("_", " ") ?? "—"}
-                        </td>
-                        {(
-                          ["subtotal", "discounts", "shipping", "tax"] as const
-                        ).map((key) => (
-                          <td key={key} className={styles.numeric}>
-                            {formatMoney(order[key], order.currency)}
+                  {waiting ? (
+                    <SkeletonRows />
+                  ) : (
+                    visibleData?.orders.map((order) => {
+                      const numericId = order.id.match(/(?:^|\/)(\d+)$/)?.[1];
+                      const url =
+                        numericId &&
+                        /^[a-z0-9-]+\.myshopify\.com$/i.test(shopDomain)
+                          ? `https://${shopDomain}/admin/orders/${numericId}`
+                          : null;
+                      return (
+                        <tr key={order.id}>
+                          <th scope="row">{order.name}</th>
+                          <td>{formatDate(order.date)}</td>
+                          <td title={order.sourceName ?? undefined}>
+                            {order.source === "unavailable"
+                              ? "Unavailable"
+                              : order.source === "subscriptions"
+                                ? "Subscriptions"
+                                : order.source === "shop"
+                                  ? "Shop"
+                                  : "Other"}
                           </td>
-                        ))}
-                        <td className={styles.numeric}>
-                          {formatMoney(order.totalSales, order.currency)}
-                        </td>
-                        <td className={styles.numeric}>
-                          {formatMoney(order.refunds, order.currency)}
-                        </td>
-                        <td>
-                          {url && (
-                            <a href={url} target="_blank" rel="noreferrer">
-                              Open in Shopify ↗
-                            </a>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          <td>{order.paymentStatus.replaceAll("_", " ")}</td>
+                          <td>
+                            {order.fulfillmentStatus?.replaceAll("_", " ") ??
+                              "—"}
+                          </td>
+                          {(
+                            [
+                              "subtotal",
+                              "discounts",
+                              "shipping",
+                              "tax",
+                            ] as const
+                          ).map((key) => (
+                            <td key={key} className={styles.numeric}>
+                              {formatMoney(order[key], order.currency)}
+                            </td>
+                          ))}
+                          <td className={styles.numeric}>
+                            {formatMoney(order.totalSales, order.currency)}
+                          </td>
+                          <td className={styles.numeric}>
+                            {formatMoney(order.refunds, order.currency)}
+                          </td>
+                          <td>
+                            {url && (
+                              <a href={url} target="_blank" rel="noreferrer">
+                                Open in Shopify ↗
+                              </a>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -298,9 +313,13 @@ export function OrdersDrawer({
         </div>
         <div className={styles.drawerFooter}>
           <span>
-            {visibleData
-              ? `${formatQuantity(visibleData.orders.length ? (visibleData.page - 1) * visibleData.pageSize + 1 : 0)}–${formatQuantity(visibleData.orders.length ? (visibleData.page - 1) * visibleData.pageSize + visibleData.orders.length : 0)} of ${formatQuantity(visibleData.total)}`
-              : "Orders from the captured Shopify feed"}
+            {visibleData ? (
+              `${formatQuantity(visibleData.orders.length ? (visibleData.page - 1) * visibleData.pageSize + 1 : 0)}–${formatQuantity(visibleData.orders.length ? (visibleData.page - 1) * visibleData.pageSize + visibleData.orders.length : 0)} of ${formatQuantity(visibleData.total)}`
+            ) : waiting ? (
+              <Skeleton width={140} height={12} />
+            ) : (
+              "Orders from the captured Shopify feed"
+            )}
             <small className={styles.exportScope}>
               CSV exports this page · dates in CT
             </small>

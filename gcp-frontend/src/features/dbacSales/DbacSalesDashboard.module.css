@@ -482,7 +482,7 @@
   color: var(--dbac-muted);
   font-size: 13px;
 }
-.metric > span {
+.metric > span:not(.skeleton) {
   min-height: 36px;
 }
 .metric strong {
@@ -850,21 +850,35 @@
 .error p {
   margin: 12px 0;
 }
-.loading {
-  min-height: 350px;
-  color: var(--dbac-muted);
-}
 .skeleton {
-  height: 40px;
-  max-width: 320px;
+  display: block;
+  max-width: 100%;
+  flex-shrink: 0;
   background: var(--input, #1a2230);
-  border-radius: 8px;
-  margin-bottom: 16px;
+  border-radius: 4px;
   animation: pulse 1.5s ease-in-out infinite;
 }
-.skeleton:nth-child(2) {
-  max-width: 210px;
-  height: 14px;
+.skeletonStack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.skeletonControls {
+  margin-bottom: 20px;
+}
+.chartSkeleton {
+  height: 280px;
+  margin-top: 24px;
+}
+@media (max-width: 599px) {
+  .chartSkeleton {
+    height: 200px;
+  }
+  .skeletonControls {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 .srOnly {
   position: absolute;
