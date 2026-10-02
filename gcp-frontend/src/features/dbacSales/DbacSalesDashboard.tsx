@@ -547,12 +547,7 @@ export function DbacSalesDashboard() {
   return (
     <div className={styles.dashboard}>
       <header className={styles.header}>
-        <div className={styles.brand}>
-          <span aria-hidden="true">D</span>
-          <div>
-            <h1>DUNN BROTHERS</h1>
-          </div>
-        </div>
+        <h1 className={styles.srOnly}>DBAC sales</h1>
         <nav className={styles.tabs} role="tablist" aria-label="DBAC dashboard">
           <button
             id="dbac-overview-tab"
