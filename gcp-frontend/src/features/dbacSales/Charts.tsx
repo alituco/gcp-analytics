@@ -319,7 +319,7 @@ export function TrendChart({
         <path
           d={path(points, "value", x, y)}
           className={styles.currentLine}
-          pathLength={isOverview ? 1 : undefined}
+          pathLength={1}
           strokeWidth={isOverview ? undefined : 2.5}
           style={isOverview ? { stroke: overviewColor } : undefined}
         />
