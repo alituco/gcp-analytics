@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from model import decode, validate, ORDERS, ITEMS
+from model import decode, validate, ORDERS, ITEMS, order_schema, SOURCE_METADATA_COLUMNS
 from source import extract_sql, pending_batches, inventory, pin, verify_views
 from queries import Queries
 from worker import extract
@@ -15,10 +15,14 @@ from deploy import schedule_config
 
 
 def order(**kwargs):
-    row={n:None for n,_ in ORDERS}
+    row={n:None for n,_ in order_schema()}
     row.update(brand_id='dunn_brothers',shop_domain='shop',order_id='1',order_snapshot_id='s',
-               source_batch_id='b',source_manifest_key='m')
+               source_batch_id='b',source_manifest_key='m',captured_at='2026-10-02T00:00:00Z')
     row.update(kwargs)
+    if 'source_metadata_snapshot_id' not in kwargs:
+        row['source_metadata_snapshot_id'] = row['order_snapshot_id']
+    if 'source_metadata_captured_at' not in kwargs:
+        row['source_metadata_captured_at'] = row['captured_at']
     return row
 
 
@@ -32,19 +36,19 @@ def item(**kwargs):
 
 class ModelTests(unittest.TestCase):
     def test_decimal_is_exact(self):
-        self.assertEqual(decode(order(current_total='1234567890123.4567'),ORDERS)['current_total'],Decimal('1234567890123.4567'))
+        self.assertEqual(decode(order(current_total='1234567890123.4567'),order_schema())['current_total'],Decimal('1234567890123.4567'))
 
     def test_null_stays_null(self):
-        self.assertIsNone(decode(order(),ORDERS)['current_total'])
+        self.assertIsNone(decode(order(),order_schema())['current_total'])
 
     def test_reject_nonfinite(self):
-        with self.assertRaises(ValueError): decode(order(current_total='NaN'),ORDERS)
+        with self.assertRaises(ValueError): decode(order(current_total='NaN'),order_schema())
 
     def test_reject_unknown_columns(self):
-        with self.assertRaises(ValueError): decode(order(extra='x'),ORDERS)
+        with self.assertRaises(ValueError): decode(order(extra='x'),order_schema())
 
     def test_boolean_and_timestamp(self):
-        row=decode(order(is_test='false',created_at='2024-01-01 12:00:00.123'),ORDERS)
+        row=decode(order(is_test='false',created_at='2024-01-01 12:00:00.123'),order_schema())
         self.assertFalse(row['is_test'])
         self.assertEqual(row['created_at'].isoformat(),'2024-01-01T12:00:00.123000+00:00')
 
@@ -63,9 +67,26 @@ class ModelTests(unittest.TestCase):
     def test_zero_item_order(self):
         validate([order()],[],'dunn_brothers','shop')
 
+    def test_source_metadata_must_match_business_snapshot_and_capture(self):
+        for change in ({'source_metadata_snapshot_id':'old'}, {'source_metadata_snapshot_id':None},
+                       {'source_metadata_captured_at':'2026-10-01T00:00:00Z'},
+                       {'source_metadata_captured_at':None}, {'captured_at':None},
+                       {'order_tags':[]}, {'order_tags':['Subscription']}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'Source metadata'):
+                validate([order(**change)], [], 'dunn_brothers', 'shop')
+
+    def test_null_source_and_channel_are_valid_unknown_metadata(self):
+        row = decode(order(), order_schema())
+        validate([row], [], 'dunn_brothers', 'shop')
+        self.assertIsNone(row['source_name'])
+        self.assertIsNone(row['sales_channel'])
+        self.assertIsNone(row['order_tags'])
+        self.assertEqual(row['source_metadata_snapshot_id'], row['order_snapshot_id'])
+        self.assertEqual(row['source_metadata_captured_at'], row['captured_at'])
+
 
 class SourceTests(unittest.TestCase):
-    def test_legacy_and_channel_views_keep_neon_projection_unchanged(self):
+    def test_reviewed_views_keep_selection_contract_with_channel_projection(self):
         import base64
         import hashlib
         from unittest.mock import patch
@@ -83,10 +104,13 @@ class SourceTests(unittest.TestCase):
                 verify_views(glue)
             glue=Mock();glue.get_table.side_effect=[table(new.replace('o.updated_at DESC','o.updated_at ASC'))]
             with self.assertRaises(ValueError): verify_views(glue)
-        self.assertNotIn('source_name',{n for n,_ in ORDERS})
-        self.assertNotIn('sales_channel',{n for n,_ in ORDERS})
+        self.assertIn('source_name',{n for n,_ in ORDERS})
+        self.assertIn('sales_channel',{n for n,_ in ORDERS})
         sql=extract_sql({'orders':11,'items':22,'batches':33},'brand','shop',['batch'])
-        self.assertNotIn('sales_channel',sql)
+        self.assertIn('o.source_name,o.sales_channel',sql)
+        self.assertIn('o.order_snapshot_id AS source_metadata_snapshot_id',sql)
+        self.assertIn('o.captured_at AS source_metadata_captured_at',sql)
+        self.assertIn('CAST(NULL AS varchar) AS order_tags',sql)
 
     def test_view_changes_fail_closed(self):
         import base64
@@ -125,13 +149,45 @@ class SourceTests(unittest.TestCase):
         glue=Mock(); s3=Mock()
         glue.get_table.side_effect=lambda **kw:{'Table':{'Parameters':{'table_type':'ICEBERG','metadata_location':
             's3://gcp-lake-dev/bronze/shopify/api/'+kw['Name'].removeprefix('shopify_api_')+'/metadata/m.json'}}}
-        s3.get_object.return_value={'ContentLength':26,'Body':Mock(read=lambda:b'{"current-snapshot-id":123}')}
+        metadata = {'current-snapshot-id':123, 'snapshots':[{'snapshot-id':123,'schema-id':1}],
+                    'schemas':[{'schema-id':1,'fields':[
+                        {'name':'source_name','type':'string'}, {'name':'sales_channel','type':'string'}]}]}
+        body=json.dumps(metadata).encode()
+        s3.get_object.return_value={'ContentLength':len(body),'Body':Mock(read=lambda:body)}
         self.assertEqual(pin(glue,s3),{'batches':123,'orders':123,'items':123})
         self.assertEqual(glue.get_table.call_args_list[0].kwargs['Name'],'shopify_api_published_batches_v1')
 
     def test_count_controls_required(self):
         q=Mock();q.run.return_value=[]
         with self.assertRaises(ValueError): extract(q,{'orders':1,'items':2,'batches':3},'brand','shop',['b'])
+
+    def test_channel_schema_must_belong_to_pinned_data_snapshot(self):
+        metadata = {'current-schema-id':2,'current-snapshot-id':123,
+                    'snapshots':[{'snapshot-id':123,'schema-id':1}],
+                    'schemas':[{'schema-id':1,'fields':[]}, {'schema-id':2,'fields':[
+                        {'name':'source_name','type':'string'}, {'name':'sales_channel','type':'string'}]}]}
+        glue=Mock(); s3=Mock()
+        glue.get_table.side_effect=lambda **kw:{'Table':{'Parameters':{'table_type':'ICEBERG','metadata_location':
+            's3://gcp-lake-dev/bronze/shopify/api/'+kw['Name'].removeprefix('shopify_api_')+'/metadata/m.json'}}}
+        def response(**kwargs):
+            body=json.dumps(metadata).encode()
+            return {'ContentLength':len(body),'Body':Mock(read=lambda:body)}
+        s3.get_object.side_effect=response
+        with self.assertRaisesRegex(ValueError,'SourceMetadataSnapshotSchemaNotReady'):
+            pin(glue,s3)
+        metadata['snapshots'][0]['schema-id']=2
+        self.assertEqual(pin(glue,s3)['orders'],123)
+        metadata['schemas'][1]['fields'][0]['type']='int'
+        with self.assertRaisesRegex(ValueError,'SourceMetadataSnapshotSchemaNotReady'):
+            pin(glue,s3)
+
+    def test_extract_rejects_stale_metadata_before_publication(self):
+        q=Mock(); q.run.return_value=[
+            {'kind':'order','payload':json.dumps(order(source_metadata_snapshot_id='old'))},
+            {'kind':'control','payload':'{"entity":"orders","expected":"1","actual":"1"}'},
+            {'kind':'control','payload':'{"entity":"items","expected":"0","actual":"0"}'}]
+        with self.assertRaisesRegex(ValueError, 'Source metadata'):
+            extract(q,{'orders':1,'items':2,'batches':3},'dunn_brothers','shop',['b'])
 
     def test_count_mismatch_fails(self):
         q=Mock();q.run.return_value=[{'kind':'control','payload':'{"entity":"items","expected":"2","actual":"1"}'}]
@@ -163,6 +219,23 @@ class QueryTests(unittest.TestCase):
 
 
 class PublishTests(unittest.TestCase):
+    def test_source_values_markers_and_null_tags_are_upserted_and_read_back_together(self):
+        conn=Mock(); cur=conn.cursor.return_value; cur.fetchone.side_effect=[[0],[0]]
+        row=order(source_name='web',sales_channel='Online Store',order_snapshot_id='new')
+        publish(conn,'dunn_brothers','shop',[row],[],{}, {}, None)
+        statements=[call.args[0] for call in cur.execute.call_args_list]
+        upsert=next(sql for sql in statements if sql.startswith('INSERT INTO serving.shopify_orders'))
+        readback=next(sql for sql in statements if 'EXCEPT ALL' in sql)
+        for field in ['source_name','sales_channel'] + [name for name,_ in SOURCE_METADATA_COLUMNS]:
+            self.assertIn(field+'=EXCLUDED.'+field,upsert)
+            self.assertIn('t.'+field,readback)
+        staged=next(call for call in cur.execute.call_args_list
+                    if call.args[0].startswith('INSERT INTO shopify_order_stage'))
+        self.assertEqual(json.loads(staged.args[1][0]),[row])
+        self.assertLess(statements.index(readback),len(statements)-1)
+        self.assertNotIn('COALESCE',upsert.upper())
+        conn.commit.assert_not_called()
+
     def test_replace_items_and_checkpoint_without_internal_commit(self):
         conn=Mock();cur=conn.cursor.return_value;cur.fetchone.side_effect=[[0],[0]]
         publish(conn,'b','s',[order()],[item()],{}, {}, None)

@@ -12,7 +12,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from model import ORDERS, ITEMS, validate_fulfillment_history
+from model import ORDERS, ITEMS, order_schema, validate_fulfillment_history
 from source import extract_sql, TABLES
 
 BRAND, SHOP = 'dunn_brothers', 'dunn-brothers-coffee.myshopify.com'
@@ -55,9 +55,11 @@ class SelectionSqlTests(unittest.TestCase):
         # Order 1: newest parent is legacy, but an older-parent capture explicitly
         # replaces fulfillment history with a newer complete empty collection.
         self.add('original', '1', '2026-09-20', '2026-09-20', '2026-09-20', history('1', 'original'))
-        self.add('latest_parent', '1', '2026-09-29', '2026-09-29')
-        self.add('pending_zero', '1', '2026-09-15', '2026-09-30', '2026-09-30', history('1', 'zero', False))
-        self.add('unpublished', '1', '2026-10-02', '2026-10-02', '2026-10-02', history('1', 'unpublished'), published=False)
+        self.add('latest_parent', '1', '2026-09-29', '2026-09-29', source_name='web', sales_channel='Online Store')
+        self.add('pending_zero', '1', '2026-09-15', '2026-09-30', '2026-09-30', history('1', 'zero', False),
+                 source_name='subscription_contract')
+        self.add('unpublished', '1', '2026-10-02', '2026-10-02', '2026-10-02', history('1', 'unpublished'),
+                 published=False, source_name='unpublished')
         self.add('pending_zero', '1', '2026-10-03', '2026-10-03', '2026-10-03', history('1', 'wrong-brand'), brand='other')
         # Order 2: child-only update keeps the same parent updated_at. A later
         # legacy capture wins the business row/items, without erasing that child.
@@ -66,19 +68,19 @@ class SelectionSqlTests(unittest.TestCase):
         changed['fulfillments'][0]['events']['nodes'].append(dict(
             id='gid://shopify/FulfillmentEvent/41', status='IN_TRANSIT',
             happenedAt='2026-09-19T00:00:00Z', createdAt='2026-09-30T00:00:00Z', estimatedDeliveryAt=None))
-        self.add('child_only', '2', '2026-09-28', '2026-09-30', '2026-09-30', changed)
-        self.add('pending_legacy', '2', '2026-09-28', '2026-10-01')
+        self.add('child_only', '2', '2026-09-28', '2026-09-30', '2026-09-30', changed, source_name='web')
+        self.add('pending_legacy', '2', '2026-09-28', '2026-10-01', source_name='294517')
         # Order 3: an older pending parent cannot displace an already published
         # newer parent. No complete history exists, so LEFT JOIN must retain it.
         self.add('original', '3', '2026-09-20', '2026-09-20')
-        self.add('pending_old', '3', '2026-09-10', '2026-10-01')
+        self.add('pending_old', '3', '2026-09-10', '2026-10-01', source_name='web', sales_channel='Online Store')
         self.add('not_affected', '4', '2026-09-20', '2026-09-20')
 
     def tearDown(self):
         self.db.close()
 
     def add(self, batch, oid, updated, captured, history_captured=None, value=None,
-            published=True, brand=BRAND):
+            published=True, brand=BRAND, source_name=None, sales_channel=None):
         manifest = 'manifest/' + batch
         if published and (brand, batch) not in self.published:
             self.db.execute(f'INSERT INTO gcp_bronze.{TABLES["batches"]} VALUES (?,?,?,?,?,?,?,?)',
@@ -90,7 +92,8 @@ class SelectionSqlTests(unittest.TestCase):
                    order_id=oid, order_snapshot_id=batch + '-' + oid,
                    order_name=batch, created_at='2026-09-01T12:00:00Z',
                    updated_at=updated + 'T00:00:00Z', captured_at=captured + 'T00:00:00Z',
-                   ingested_at=captured + 'T00:00:00Z', current_total='12.3400')
+                   ingested_at=captured + 'T00:00:00Z', current_total='12.3400',
+                   source_name=source_name, sales_channel=sales_channel)
         if value is not None:
             validate_fulfillment_history(dict(order_id=oid, fulfillment_history_version=1,
                 fulfillment_captured_at=history_captured, fulfillment_history=value))
@@ -121,7 +124,7 @@ class SelectionSqlTests(unittest.TestCase):
         enriched = self.selection(True, 'orders')
         legacy_items = self.selection(False, 'items')
         enabled_items = self.selection(True, 'items')
-        self.assertEqual([{n: row[n] for n, _ in ORDERS} for row in enriched], legacy_orders)
+        self.assertEqual([{n: row[n] for n, _ in order_schema()} for row in enriched], legacy_orders)
         self.assertEqual(enabled_items, legacy_items)
         self.assertEqual([r['order_snapshot_id'] for r in enriched],
                          ['latest_parent-1', 'pending_legacy-2', 'original-3'])
@@ -142,6 +145,31 @@ class SelectionSqlTests(unittest.TestCase):
         self.assertIsNone(legacy['fulfillment_captured_at'])
         self.assertIsNone(legacy['fulfillment_history'])
         self.assertEqual([r['order_id'] for r in rows], ['1', '2', '3'])
+
+    def test_source_metadata_follows_business_winner_even_when_fulfillment_differs(self):
+        for enabled in (False, True):
+            with self.subTest(fulfillment_enabled=enabled):
+                rows=self.selection(enabled, 'orders')
+                self.assertEqual([row['source_name'] for row in rows], ['web', '294517', None])
+                self.assertEqual([row['sales_channel'] for row in rows], ['Online Store', None, None])
+                self.assertEqual([row['source_metadata_snapshot_id'] for row in rows],
+                                 ['latest_parent-1', 'pending_legacy-2', 'original-3'])
+                self.assertEqual([row['source_metadata_captured_at'] for row in rows],
+                                 ['2026-09-29T00:00:00Z', '2026-10-01T00:00:00Z', '2026-09-20T00:00:00Z'])
+                for row in rows:
+                    self.assertEqual(row['source_metadata_snapshot_id'], row['order_snapshot_id'])
+                    self.assertEqual(row['source_metadata_captured_at'], row['captured_at'])
+                    self.assertIsNone(row['order_tags'])
+
+    def test_new_business_snapshot_replaces_labels_and_freshness_together(self):
+        self.add('newest_business', '2', '2026-10-02', '2026-10-02', source_name='shop', sales_channel='Shop')
+        row=self.selection(True, 'orders')[1]
+        self.assertEqual((row['source_name'], row['sales_channel']), ('shop', 'Shop'))
+        self.assertEqual(row['order_snapshot_id'], 'newest_business-2')
+        self.assertEqual(row['source_metadata_snapshot_id'], row['order_snapshot_id'])
+        self.assertEqual(row['source_metadata_captured_at'], '2026-10-02T00:00:00Z')
+        self.assertIsNone(row['order_tags'])
+        self.assertEqual(json.loads(row['fulfillment_history'])['captureMarker'], 'new-child')
 
     def test_item_dependency_uses_base_winners_without_fulfillment_join(self):
         sql = extract_sql(VERSIONS, BRAND, SHOP, SELECTED, fulfillment_enabled=True)

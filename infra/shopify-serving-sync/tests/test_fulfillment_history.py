@@ -132,9 +132,11 @@ class SourceCompatibilityTests(unittest.TestCase):
         current_fields = [{'name':n,'type':t} for n,t in (
             ('fulfillment_history_version','int'), ('fulfillment_captured_at','timestamp'),
             ('fulfillment_history_json','string'))]
+        channel_fields = [{'name':'source_name','type':'string'}, {'name':'sales_channel','type':'string'}]
         metadata = {'current-schema-id':2,'current-snapshot-id':123,
                     'snapshots':[{'snapshot-id':123,'schema-id':1}],
-                    'schemas':[{'schema-id':1,'fields':[]}, {'schema-id':2,'fields':current_fields}]}
+                    'schemas':[{'schema-id':1,'fields':channel_fields},
+                               {'schema-id':2,'fields':channel_fields + current_fields}]}
         glue, s3 = Mock(), Mock()
         glue.get_table.side_effect=lambda **kw:{'Table':{'Parameters':{'table_type':'ICEBERG',
             'metadata_location':'s3://gcp-lake-dev/bronze/shopify/api/'+kw['Name'].removeprefix('shopify_api_')+'/metadata/m.json'}}}

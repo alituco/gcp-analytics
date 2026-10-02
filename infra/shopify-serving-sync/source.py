@@ -20,7 +20,7 @@ VIEW_HASHES = {
     'shopify_api_order_items_current_v1': 'af124acf9b0e9276ffc829b7f81ac15ad9564c68f463a74300fbf9b882ddcc47',
 }
 # Additive channel projection only: ranking, publication and item joins are
-# unchanged. Accept both during rollout/rollback; Neon projection stays fixed.
+# unchanged. View compatibility is separate from the pinned source schema check.
 CHANNEL_ORDER_VIEW_HASH = '4ad221c3ba42d073571802a700f906b12f579ec236a93dd85ab77af7caf22186'
 # Reviewed additive independent fulfillment projection. Athena may canonicalize
 # CREATE VIEW SQL; verify live Glue originalSql before enabling after migration.
@@ -72,14 +72,17 @@ def pin(glue, s3, fulfillment_enabled=False):
         version = int(metadata['current-snapshot-id'])
         if version <= 0:
             raise ValueError('Source has no committed snapshot')
-        if fulfillment_enabled and kind == 'orders':
+        if kind == 'orders':
             snapshots = {snapshot['snapshot-id']: snapshot for snapshot in metadata.get('snapshots', [])}
             schema_id = snapshots.get(version, {}).get('schema-id')
             schemas = {schema['schema-id']: schema for schema in metadata.get('schemas', [])}
             fields = {field['name']:field['type'] for field in schemas.get(schema_id, {}).get('fields', [])}
+            channels = {'source_name':'string', 'sales_channel':'string'}
+            if schema_id is None or any(fields.get(name) != datatype for name, datatype in channels.items()):
+                raise ValueError('SourceMetadataSnapshotSchemaNotReady: publish channel-enriched Bronze before serving')
             required = {'fulfillment_history_version':'int', 'fulfillment_captured_at':'timestamp',
                         'fulfillment_history_json':'string'}
-            if schema_id is None or any(fields.get(name) != kind for name, kind in required.items()):
+            if fulfillment_enabled and any(fields.get(name) != datatype for name, datatype in required.items()):
                 # ALTER TABLE evolves the current schema without necessarily
                 # creating a data snapshot. Time travel still uses that snapshot's
                 # older schema until the first enriched Bronze write commits.
@@ -174,7 +177,10 @@ def extract_sql(versions, brand, shop, batches, fulfillment_enabled=False):
           AND o.source_manifest_key=p.source_manifest_key
         JOIN affected a ON a.order_id=o.order_id
       ), {extra_ctes}base_orders AS (
-        SELECT {base_projection}, CAST(at_timezone(with_timezone(o.created_at,'UTC'),'America/Chicago') AS date) AS order_date
+        SELECT {base_projection}, CAST(at_timezone(with_timezone(o.created_at,'UTC'),'America/Chicago') AS date) AS order_date,
+          CAST(NULL AS varchar) AS order_tags,
+          o.order_snapshot_id AS source_metadata_snapshot_id,
+          o.captured_at AS source_metadata_captured_at
         FROM ranked o WHERE o.snapshot_rank=1
       ), orders AS (
         SELECT o.* {extra_projection} FROM base_orders o {extra_join}

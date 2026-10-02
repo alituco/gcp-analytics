@@ -183,6 +183,21 @@ a different existing function/schedule. Updates require a separately reviewed,
 revision-guarded operation. Deployment creates no roles, executes no SQL, and
 never enables schedules.
 
+For an authorized code update to the existing Lambda, save its current ZIP for
+rollback and use the current reviewed code SHA256 with the guarded updater:
+
+```bash
+python3 infra/shopify-serving-sync/update_runtime.py \
+  --zip /tmp/UNIQUE-shopify-serving.zip \
+  --expected-sha256 <reviewed-current-CodeSha256> --apply
+```
+
+The updater verifies the AWS account, function identity, execution role,
+runtime and architecture, rejects an unexpected deployed code hash, and passes
+the current revision ID to the code update. Its readback verifies the new ZIP
+hash and unchanged function configuration. It does not alter IAM, database
+schema, schedules, environment variables or retry settings.
+
 `configure_database.py --env-file <migration-env-file> --expected-host <approved-host>
 --apply --allow-production` bootstraps an unconfigured environment. It refuses
 existing tables, a pre-existing writer role, or a configured Lambda; do not rerun
@@ -207,15 +222,114 @@ Run `python3 -m unittest discover -s infra/shopify-serving-sync/tests -v`.
 These cover policies, model validation, source selection, query pagination/limits,
 and mocked database publication. The separate live test script covers real
 PostgreSQL permissions, constraints, replacement, rollback and concurrency.
-# Channel projection compatibility update
+# Channel projection compatibility update (September 25, 2026)
 
 The serving verifier now accepts both the original Silver order-view hash and
 the reviewed additive `source_name`/`sales_channel` projection. All other view
 changes still fail closed. Deploy this compatible ZIP **before** changing
-Silver. The Neon schema and explicit serving columns are unchanged: channel
-fields are not synced in this phase. Existing scheduled sync still processes
-newly published order/item snapshots normally. No IAM changes are required.
+Silver. That compatibility deployment left the Neon schema and serving column
+projection unchanged; channel fields were not synced in that phase. Source
+metadata now follows the extension below. No IAM changes are required.
 See `../shopify-raw-to-bronze/CHANNEL_ROLLOUT.md` for rollout status.
+
+## Source metadata synchronization
+
+The serving order contract now includes `source_name`, `sales_channel`,
+`order_tags`, `source_metadata_snapshot_id` and `source_metadata_captured_at`.
+Migration `0052_dbac_shopify_source_metadata.sql` from the Shopify Sales
+application must already be applied to the existing `serving.shopify_orders`
+table before deploying this worker. The runtime does not migrate, and the older
+fresh-environment bootstrap does not yet install that application migration.
+This extension updates the existing Lambda ZIP only; existing table-level DML
+grants cover these columns. It creates no tables, IAM permissions or schedules.
+The daily 04:00 America/Phoenix schedule and both retry configurations remain
+unchanged.
+
+The existing combined Athena extraction reads `source_name` and `sales_channel`
+from the winning business-order snapshot in the same pinned Bronze orders
+table. It derives the metadata snapshot ID and capture time from that exact
+row. Source metadata does not follow the independently selected fulfillment
+capture. Validation rejects mismatched snapshot/capture markers. A null source
+or channel stays null, so missing evidence is never inferred from another
+snapshot. The pinned data snapshot must contain both channel columns as strings;
+the metadata-only preflight checks that schema before querying Athena.
+
+The upstream order capture currently omits tags, so extraction emits
+`order_tags=NULL`, never a verified-empty array. Each affected order upsert
+replaces all source metadata together, clearing any older tags rather than
+making them appear current under a new snapshot marker. The existing transaction
+and full-field readback cover these values along with orders, items, fulfillment
+history and checkpoint. The dashboard continues requiring a metadata snapshot
+ID equal to the current business-order snapshot ID.
+
+Deploy after verifying the five existing destination column types and source
+schema. Use a revision/code-hash guarded ZIP update that preserves Lambda
+configuration. Run the package unit suite and compile checks, the authorized
+rolled-back database tests, and a bounded source test. Then validate an actual
+new publication sync: compare the source fields and both markers to the exact
+winning raw snapshot and verify uncaptured tags are null. Confirm order/item
+integrity and independent fulfillment selection, then replay the unchanged
+publication and verify zero Athena queries. Offline tests execute the generated
+selection SQL against competing published, unpublished and legacy snapshots;
+local validation alone is not production verification.
+
+The focused live writer check is `python3
+infra/shopify-serving-sync/test_database_live.py --allow-production
+--source-metadata-only`. It uses the configured restricted login and rolls back
+all synthetic rows; as with the existing live tests, ANALYZE may refresh planner
+statistics. It issues no Athena queries.
+
+Previously processed snapshots are not replayed just because the ZIP changes.
+The unchanged-publication fast path stays intact. Repair any existing metadata
+marker mismatches once with the Shopify Sales application's bounded
+`sync_dbac_source_metadata.ts` task after deploying the worker. That tool reads
+the exact raw objects and updates only source metadata, with zero Athena calls;
+run it with the operator's existing access, because the Lambda role deliberately
+has no raw-payload read permission. Do not reset publication checkpoints or
+replay financial/fulfillment history for this metadata repair.
+
+No extra runtime queries are introduced. The two projected source strings can
+increase scanned bytes, so retain the existing limits and inspect actual query
+usage from the bounded validation. The polling scan guard remains a best-effort
+limit, not a guaranteed billing cap. Rollback restores the saved compatible ZIP
+while retaining all additive destination columns and source data. An old worker
+will again leave source metadata stale when it advances an order snapshot; the
+dashboard then treats those labels as unavailable. Repair only mismatched
+metadata after re-deploying the corrected worker.
+
+### October 2 production rollout
+
+Updated only `shopify_serving_sync_neondb` code after verifying the existing five
+destination columns and permissions. Deployment used the reviewed previous
+code hash and Lambda revision; runtime, environment, role, memory, timeout and
+04:00 America/Phoenix schedule were preserved. Deployed ZIP SHA256/base64:
+`KFaZpRCPNOAIGVyTcaRosNp34B7xwQbnrIgSnjhPfL4=`.
+
+- 76 unit tests, Python compilation and diff checks passed.
+- Real PostgreSQL tests passed with the existing restricted writer: metadata
+  replacement, uncaptured tag clearing, null sources, retained fulfillment,
+  disabled fulfillment gate, transaction visibility and failures both before
+  and after checkpoint writes. All synthetic data was rolled back.
+- Live preflight passed without Athena. The bounded one-batch source test
+  validated 50 orders, 96 items and 50 fulfillment histories, using two queries
+  and **18,477,962 actual scanned bytes**. Query IDs:
+  `3b73dd36-515b-4060-9640-1275a1585571` and
+  `c972a9d1-f0d3-4da1-885d-01875d17f1f4`.
+- The raw repair updated 250 affected orders from 30 objects / 103,058 bytes in
+  2 seconds, with zero Athena queries. The dry run read the same amount. All
+  19,634 orders then had current markers and non-null source names. Exact
+  checksums confirmed all non-metadata order fields (including fulfillment)
+  and all 27,896 item rows were unchanged; 545 processed batches were retained.
+- Manual production sync `4fd44da9-7df3-40d2-9b11-c9e0aecb714f` returned `noop`
+  with zero Athena queries/scan bytes. Existing publications had already been
+  served, so this verifies replay, not a new-publication production write.
+
+The next automatic run with new publications is scheduled for **October 3 at
+04:00 America/Phoenix** and has not yet been observed. The bounded source test
+and rolled-back writer test validate those components separately. No IAM,
+schema, shared workgroup, scheduler, fetcher or Bronze changes were made for
+this rollout. Preserve the saved pre-update ZIP for rollback; restoring it can
+make source labels stale again after subsequent syncs.
 
 ## Fulfillment history extension (October 1, 2026)
 
@@ -243,9 +357,9 @@ unchanged. Orders, order items, embedded history and checkpoint commit together.
 The database additionally preserves retained history when an older/null capture
 arrives. Full-field readback includes the new JSON and timestamps.
 
-`FULFILLMENT_HISTORY_ENABLED` defaults to false. Disabled runs use the old
-projection and do not need the new database columns; any retained history is
-left intact. On enable/re-enable, previously processed batches are rechecked in
+`FULFILLMENT_HISTORY_ENABLED` defaults to false. Disabled runs omit fulfillment
+columns and leave retained history intact; source metadata columns remain
+required regardless of this gate. On enable/re-enable, previously processed batches are rechecked in
 chunks of up to 1,000 batches / 2,000 published source orders so gate-off
 ingestion cannot permanently skip enrichment. Whole batches are retained; a
 single batch above 2,000 orders fails for operator review instead of looping.

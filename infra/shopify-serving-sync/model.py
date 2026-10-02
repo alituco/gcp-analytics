@@ -10,7 +10,8 @@ COMMON = [(n, 'text') for n in (
     ('ingested_at', 'timestamptz'), ('order_id', 'text'), ('order_snapshot_id', 'text')]
 ORDERS = COMMON + [('order_name', 'text')] + [
     (n, 'timestamptz') for n in ('created_at', 'updated_at', 'processed_at', 'cancelled_at')
-] + [(n, 'text') for n in ('cancel_reason', 'financial_status', 'fulfillment_status')] + [
+] + [(n, 'text') for n in ('cancel_reason', 'financial_status', 'fulfillment_status',
+                           'source_name', 'sales_channel')] + [
     ('is_test', 'boolean'), ('taxes_included', 'boolean'), ('currency', 'text'),
     ('presentment_currency', 'text')] + [(n, 'numeric(20,4)') for n in (
     'original_total', 'current_total', 'original_subtotal', 'current_subtotal',
@@ -27,10 +28,13 @@ ITEMS = COMMON + [(n, 'text') for n in (
 FULFILLMENT_COLUMNS = [('fulfillment_history_version', 'integer'),
                        ('fulfillment_captured_at', 'timestamptz'),
                        ('fulfillment_history', 'jsonb')]
+SOURCE_METADATA_COLUMNS = [('order_tags', 'text[]'),
+                           ('source_metadata_snapshot_id', 'text'),
+                           ('source_metadata_captured_at', 'timestamptz')]
 
 
 def order_schema(fulfillment_enabled=False):
-    return ORDERS + FULFILLMENT_COLUMNS if fulfillment_enabled else ORDERS
+    return ORDERS + SOURCE_METADATA_COLUMNS + (FULFILLMENT_COLUMNS if fulfillment_enabled else [])
 
 
 def decode(row, schema):
@@ -70,6 +74,13 @@ def validate(orders, items, brand, shop):
         key = row['order_id']
         if not key or not row['order_snapshot_id'] or key in keys:
             raise ValueError('Missing or duplicate order key')
+        # Source labels describe this business snapshot, independently of the
+        # latest complete fulfillment capture. Tags are not captured upstream.
+        if (row['source_metadata_snapshot_id'] != row['order_snapshot_id']
+                or row['captured_at'] is None
+                or row['source_metadata_captured_at'] != row['captured_at']
+                or row['order_tags'] is not None):
+            raise ValueError('Source metadata does not match selected order snapshot')
         keys[key] = row
     item_keys = set()
     for row in items:
