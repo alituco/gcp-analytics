@@ -489,25 +489,66 @@ function sameStoreIdSet(first: number[], second: number[]): boolean {
   return first.every((storeId) => secondSet.has(storeId));
 }
 
+type RustySystemScope = "authorized" | "selected";
+
+function parseRustySystemScope(
+  raw: unknown,
+  res: Response,
+  requestedStoreIds?: number[],
+): RustySystemScope | undefined | null {
+  if (raw === undefined) return undefined;
+  if (raw === "selected" && !requestedStoreIds?.length) {
+    res.status(400).json({
+      error: "bad_request",
+      detail: "selected systemScope requires at least one storeId",
+    });
+    return null;
+  }
+  if (raw === "authorized" || raw === "selected") return raw;
+  res.status(400).json({
+    error: "bad_request",
+    detail: "systemScope must be authorized or selected",
+  });
+  return null;
+}
+
 type RustyDailySalesScope = {
   authz: RequestAuthContext;
   detailStoreIds: number[];
-  systemLyStoreIds: number[];
+  systemStoreIds: number[];
 };
 
 /**
- * Match the Rusty daily report's current checklist and historical System LY
- * populations. Explicit store/franchisee/tag filters compare only that
- * selection; the unfiltered checklist view retains authorized historical LY.
+ * Keep checklist detail/comp separate from System Sales in both years.
+ * Explicit store/franchisee/tag filters narrow the System population; the
+ * unfiltered checklist view includes every authorized historical store.
  */
 async function resolveRustyDailySalesScope(
   req: Request,
   res: Response,
   requestedStoreIds?: number[],
 ): Promise<RustyDailySalesScope | null> {
+  const systemScope = parseRustySystemScope(
+    req.query.systemScope,
+    res,
+    requestedStoreIds,
+  );
+  if (systemScope === null) return null;
   const scoped = await resolveRustyScopedStoreIds(req, res, requestedStoreIds);
   if (!scoped) return null;
 
+  return resolveRustyDailySalesPopulations(
+    scoped,
+    requestedStoreIds,
+    systemScope,
+  );
+}
+
+async function resolveRustyDailySalesPopulations(
+  scoped: { authz: RequestAuthContext; storeIds: number[] },
+  requestedStoreIds?: number[],
+  systemScope?: RustySystemScope,
+): Promise<RustyDailySalesScope> {
   const accessibleStoreIds =
     scoped.authz.accessibleStoreIdNumsByBrand[RUSTY_BRAND_KEY] ??
     scoped.storeIds;
@@ -527,9 +568,11 @@ async function resolveRustyDailySalesScope(
     detailStoreIds: isUnfilteredChecklist
       ? defaultDetailStoreIds
       : scoped.storeIds,
-    systemLyStoreIds: isUnfilteredChecklist
-      ? accessibleStoreIds
-      : scoped.storeIds,
+    systemStoreIds:
+      systemScope === "authorized" ||
+      (systemScope !== "selected" && isUnfilteredChecklist)
+        ? accessibleStoreIds
+        : scoped.storeIds,
   };
 }
 
@@ -616,7 +659,7 @@ export async function getDashboard(req: Request, res: Response) {
     const data = await getRustyDashboard({
       asOf,
       storeIds: scoped.detailStoreIds,
-      systemLyStoreIds: scoped.systemLyStoreIds,
+      systemStoreIds: scoped.systemStoreIds,
       showMomosRating,
       kpiRange: String(req.query.kpiRange ?? "1D"),
       chartRange: String(req.query.chartRange ?? "1M"),
@@ -655,7 +698,7 @@ export async function getKpis(req: Request, res: Response) {
       asOf,
       range,
       scoped.detailStoreIds,
-      scoped.systemLyStoreIds,
+      scoped.systemStoreIds,
       showMomosRating,
     );
     return res.json({ brand: "rusty_taco", asOf, range, kpis });
@@ -685,7 +728,7 @@ export async function getDailyTrend(req: Request, res: Response) {
     const dailyTrend = await getRustyDailyTrend(
       asOf,
       range,
-      scoped.detailStoreIds,
+      scoped.systemStoreIds,
     );
     return res.json({ brand: "rusty_taco", asOf, range, dailyTrend });
   } catch (err) {
@@ -713,7 +756,7 @@ export async function getTimeHorizons(req: Request, res: Response) {
     const timeHorizons = await getRustyTimeHorizons(
       asOf,
       scoped.detailStoreIds,
-      scoped.systemLyStoreIds,
+      scoped.systemStoreIds,
     );
     return res.json({ brand: "rusty_taco", asOf, timeHorizons });
   } catch (err) {
@@ -2121,6 +2164,7 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
     asOf?: unknown;
     busi_date?: unknown;
     storeIds?: unknown;
+    systemScope?: unknown;
   };
   const rawDate =
     typeof body.asOf === "string" && body.asOf.trim()
@@ -2160,14 +2204,25 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
       detail: "storeIds resolved to empty selection",
     });
   }
+  const systemScope = parseRustySystemScope(
+    body.systemScope,
+    res,
+    storeIds ?? undefined,
+  );
+  if (systemScope === null) return;
   const scoped = await resolveRustyPlumAdminScope(
     req,
     res,
     storeIds ?? undefined,
   );
   if (!scoped) return;
+  const populations = await resolveRustyDailySalesPopulations(
+    scoped,
+    storeIds ?? undefined,
+    systemScope ?? "authorized",
+  );
   const reportStoreIds = await restrictToActiveRustyPlumReportStores(
-    scoped.storeIds,
+    populations.detailStoreIds,
   );
   if (reportStoreIds.length === 0) {
     return res.status(400).json({
@@ -2178,7 +2233,11 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
   }
 
   try {
-    const data = await buildRustyPlumHybridDailyFlashData(asOf, reportStoreIds);
+    const data = await buildRustyPlumHybridDailyFlashData(
+      asOf,
+      reportStoreIds,
+      populations.systemStoreIds,
+    );
     const pdfBuffer = await generateDailyFlashPdf(data);
     const filename = `Rusty_Taco_Daily_Sales_Report_${asOf}.pdf`;
     res.setHeader("Content-Type", "application/pdf");
@@ -2202,6 +2261,7 @@ export async function runPlumDailyTrafficPdf(req: Request, res: Response) {
     asOf?: unknown;
     busi_date?: unknown;
     storeIds?: unknown;
+    systemScope?: unknown;
   };
   const rawDate =
     typeof body.asOf === "string" && body.asOf.trim()
@@ -2241,14 +2301,25 @@ export async function runPlumDailyTrafficPdf(req: Request, res: Response) {
       detail: "storeIds resolved to empty selection",
     });
   }
+  const systemScope = parseRustySystemScope(
+    body.systemScope,
+    res,
+    storeIds ?? undefined,
+  );
+  if (systemScope === null) return;
   const scoped = await resolveRustyPlumAdminScope(
     req,
     res,
     storeIds ?? undefined,
   );
   if (!scoped) return;
+  const populations = await resolveRustyDailySalesPopulations(
+    scoped,
+    storeIds ?? undefined,
+    systemScope ?? "authorized",
+  );
   const reportStoreIds = await restrictToActiveRustyPlumReportStores(
-    scoped.storeIds,
+    populations.detailStoreIds,
   );
   if (reportStoreIds.length === 0) {
     return res.status(400).json({
@@ -2262,6 +2333,7 @@ export async function runPlumDailyTrafficPdf(req: Request, res: Response) {
     const data = await buildRustyPlumHybridDailyTrafficFlashData(
       asOf,
       reportStoreIds,
+      populations.systemStoreIds,
     );
     const pdfBuffer = await generateDailyFlashPdf(data, {
       title: "Rusty Taco Daily Traffic Report",
@@ -2431,6 +2503,7 @@ export async function sendPlumManualReport(req: Request, res: Response) {
   const body = (req.body || {}) as {
     asOf?: unknown;
     storeIds?: unknown;
+    systemScope?: unknown;
     recipient?: unknown;
   };
   const rawAsOf = typeof body.asOf === "string" ? body.asOf.trim() : "";
@@ -2460,6 +2533,12 @@ export async function sendPlumManualReport(req: Request, res: Response) {
       detail: "storeIds must be an array of positive integers",
     });
   }
+  const systemScope = parseRustySystemScope(
+    body.systemScope,
+    res,
+    storeIds ?? undefined,
+  );
+  if (systemScope === null) return;
   const scoped = await resolveRustyPlumAdminScope(
     req,
     res,
@@ -2469,10 +2548,16 @@ export async function sendPlumManualReport(req: Request, res: Response) {
   const requestedByUserId = scoped.authz.user.id;
 
   try {
+    const populations = await resolveRustyDailySalesPopulations(
+      scoped,
+      storeIds ?? undefined,
+      systemScope ?? "authorized",
+    );
     const payload = await sendRustyPlumManualReportEmail({
       asOf,
       requestedByUserId,
-      storeIds: scoped.storeIds,
+      storeIds: populations.detailStoreIds,
+      systemStoreIds: populations.systemStoreIds,
       recipient:
         typeof body.recipient === "string" ? body.recipient.trim() : undefined,
     });

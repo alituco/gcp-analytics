@@ -146,12 +146,15 @@ async function get<T>(url: string): Promise<T> {
 
 // ── public API ──────────────────────────────────────────────────────────────
 
+export type RustySystemScope = "authorized" | "selected";
+
 /**
  * Fetch the full Rusty Taco dashboard in one shot.
  */
 export async function fetchRustyDashboard(opts: {
   asOf: string;
   storeIds?: number[];
+  systemScope?: RustySystemScope;
   kpiRange?: string;
   chartRange?: string;
   leaderboardRange?: string;
@@ -160,6 +163,7 @@ export async function fetchRustyDashboard(opts: {
   const params: Record<string, string | undefined> = {
     asOf: opts.asOf,
     storeIds: opts.storeIds?.join(","),
+    systemScope: opts.systemScope,
     kpiRange: opts.kpiRange,
     chartRange: opts.chartRange,
     leaderboardRange: opts.leaderboardRange,
@@ -175,10 +179,11 @@ export async function fetchRustyKpis(opts: {
   asOf: string;
   range?: string;
   storeIds?: number[];
+  systemScope?: RustySystemScope;
   showMomosRating?: boolean;
 }): Promise<RustyKpisResponse> {
   return get<RustyKpisResponse>(
-    `/api/rusty/kpis${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(","), showMomosRating: opts.showMomosRating ? "true" : undefined })}`,
+    `/api/rusty/kpis${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(","), systemScope: opts.systemScope, showMomosRating: opts.showMomosRating ? "true" : undefined })}`,
   );
 }
 
@@ -189,9 +194,10 @@ export async function fetchRustyDailyTrend(opts: {
   asOf: string;
   range?: string;
   storeIds?: number[];
+  systemScope?: RustySystemScope;
 }): Promise<RustyDailyTrendResponse> {
   return get<RustyDailyTrendResponse>(
-    `/api/rusty/daily-trend${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+    `/api/rusty/daily-trend${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(","), systemScope: opts.systemScope })}`,
   );
 }
 
@@ -201,9 +207,10 @@ export async function fetchRustyDailyTrend(opts: {
 export async function fetchRustyTimeHorizons(opts: {
   asOf: string;
   storeIds?: number[];
+  systemScope?: RustySystemScope;
 }): Promise<RustyTimeHorizonsResponse> {
   return get<RustyTimeHorizonsResponse>(
-    `/api/rusty/time-horizons${qs({ asOf: opts.asOf, storeIds: opts.storeIds?.join(",") })}`,
+    `/api/rusty/time-horizons${qs({ asOf: opts.asOf, storeIds: opts.storeIds?.join(","), systemScope: opts.systemScope })}`,
   );
 }
 
@@ -369,6 +376,7 @@ export async function runRustyPlumDailyFlashReport(
 export async function downloadRustyPlumDailyFlashPdf(opts: {
   asOf: string;
   storeIds?: number[];
+  systemScope?: RustySystemScope;
 }): Promise<void> {
   const url = withBase("/api/rusty/plum/daily-flash-pdf");
   const res = await fetch(url, {
@@ -380,6 +388,7 @@ export async function downloadRustyPlumDailyFlashPdf(opts: {
     body: JSON.stringify({
       asOf: opts.asOf,
       storeIds: opts.storeIds,
+      systemScope: opts.systemScope,
     }),
   });
   if (!res.ok) {

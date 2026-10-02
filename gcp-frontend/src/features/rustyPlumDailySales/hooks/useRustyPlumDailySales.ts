@@ -55,7 +55,11 @@ export function useRustyPlumDailySales() {
         if (!busiDate) {
           throw new Error("Please select a busi_date");
         }
-        await downloadRustyPlumDailyFlashPdf({ asOf: busiDate, storeIds });
+        await downloadRustyPlumDailyFlashPdf({
+          asOf: busiDate,
+          storeIds,
+          systemScope: "authorized",
+        });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Unknown error";
         setError(message);
@@ -74,7 +78,11 @@ export function useRustyPlumDailySales() {
         if (!busiDate) {
           throw new Error("Please select a busi_date");
         }
-        await downloadRustyPlumDailyTrafficPdf({ asOf: busiDate, storeIds });
+        await downloadRustyPlumDailyTrafficPdf({
+          asOf: busiDate,
+          storeIds,
+          systemScope: "authorized",
+        });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Unknown error";
         setError(message);
@@ -99,6 +107,7 @@ export function useRustyPlumDailySales() {
         return await sendRustyPlumManualReport({
           asOf: busiDate,
           storeIds,
+          systemScope: "authorized",
           recipient,
         });
       } catch (err) {
