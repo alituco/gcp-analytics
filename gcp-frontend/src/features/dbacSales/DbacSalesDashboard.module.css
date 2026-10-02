@@ -6,9 +6,9 @@
   --dbac-muted: var(--secondary-text, #8da0b5);
   --dbac-accent: var(--accent, #00dc5a);
   --dbac-border: var(--border, rgba(255, 255, 255, 0.08));
-  max-width: 1184px;
+  width: 100%;
   container-type: inline-size;
-  margin: 0 auto;
+  padding-bottom: 64px;
   color: var(--dbac-text);
   font-family: inherit;
   font-variant-numeric: tabular-nums;
@@ -302,20 +302,17 @@
   margin: 8px 0;
   max-width: 940px;
 }
-.panel {
-  background: var(--dbac-panel);
-  border: 1px solid var(--dbac-border);
-  border-radius: 16px;
-  padding: 24px;
+.section {
+  padding: 32px 0 0;
   min-width: 0;
 }
 .overviewGrid {
   display: grid;
-  grid-template-columns: minmax(0, 760px) minmax(300px, 360px);
+  grid-template-columns: minmax(0, 1fr) 360px;
   grid-template-areas: "hero rail" "rest rail";
   grid-template-rows: auto 1fr;
-  column-gap: 64px;
-  row-gap: 24px;
+  column-gap: 48px;
+  row-gap: 40px;
   align-items: flex-start;
 }
 .heroHeader {
@@ -529,8 +526,8 @@
   font-size: 12px;
 }
 .sourceRow {
-  width: calc(100% + 24px);
-  margin: 0 -12px;
+  width: 100%;
+  margin: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px 76px 72px;
   align-items: center;
@@ -539,7 +536,7 @@
   border: 0;
   border-bottom: 1px solid var(--dbac-border);
   color: var(--dbac-text);
-  padding: 14px 12px;
+  padding: 14px 0;
   text-align: left;
   font-size: 13px;
 }
@@ -611,6 +608,7 @@
 }
 .sourceBreakdown {
   grid-area: rest;
+  border-top: 1px solid var(--dbac-border);
 }
 .sectionHeader {
   display: flex;
@@ -1036,6 +1034,10 @@
   grid-area: rail;
   position: sticky;
   top: 24px;
+  padding-left: 32px;
+  border-left: 1px solid var(--dbac-border);
+  margin-top: 32px;
+  padding-top: 0;
 }
 .railHeading {
   display: flex;
@@ -1165,7 +1167,7 @@
   color: var(--dbac-muted);
   font-size: 11px;
   pointer-events: none;
-  background: var(--dbac-panel);
+  background: var(--dbac-bg);
 }
 .itemTrendChart .axisText {
   font-size: 10px;
@@ -1232,6 +1234,9 @@
 .itemsGrid {
   padding-top: 0;
 }
+.itemsGrid > .section + .section {
+  border-top: 1px solid var(--dbac-border);
+}
 .itemsGrid > section:first-child h2 {
   font-size: 24px;
 }
@@ -1248,7 +1253,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--dbac-panel);
+  background: var(--dbac-bg);
 }
 .drawer {
   border-radius: 12px 0 0 12px;
@@ -1297,6 +1302,10 @@
   }
   .sourceRail {
     position: static;
+    padding: 32px 0 0;
+    margin-top: 0;
+    border-left: 0;
+    border-top: 1px solid var(--dbac-border);
   }
 }
 @media (max-width: 599px) {
@@ -1321,9 +1330,11 @@
   .button {
     font-size: 12px;
   }
-  .panel {
-    padding: 18px;
-    border-radius: 16px;
+  .section {
+    padding-top: 24px;
+  }
+  .overviewGrid {
+    row-gap: 32px;
   }
   .dashboard h2 {
     font-size: 20px;

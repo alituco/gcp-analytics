@@ -165,7 +165,7 @@ export function Overview({
   return (
     <div className={styles.overviewGrid}>
       <section
-        className={`${styles.panel} ${styles.hero}`}
+        className={`${styles.section} ${styles.hero}`}
         aria-labelledby="dbac-net-sales"
       >
         <h2 id="dbac-net-sales" className={styles.eyebrow}>
@@ -301,7 +301,7 @@ export function Overview({
         </div>
       </section>
       <aside
-        className={`${styles.panel} ${styles.sourceRail}`}
+        className={`${styles.section} ${styles.sourceRail}`}
         aria-labelledby="dbac-order-types"
       >
         <div className={styles.railHeading}>
@@ -365,7 +365,7 @@ export function Overview({
         )}
       </aside>
       <section
-        className={`${styles.panel} ${styles.sourceBreakdown}`}
+        className={`${styles.section} ${styles.sourceBreakdown}`}
         aria-labelledby="dbac-source-mix"
       >
         <div className={styles.sectionHeader}>

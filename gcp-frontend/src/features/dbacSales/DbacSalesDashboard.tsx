@@ -182,7 +182,7 @@ function Items({
   ];
   return (
     <div className={styles.itemsGrid}>
-      <section className={styles.panel}>
+      <section className={styles.section}>
         <h2>Item performance</h2>
         <p className={styles.note}>
           {formatDate(data.filters.start)} – {formatDate(data.filters.end)} ·
@@ -236,7 +236,7 @@ function Items({
           </p>
         )}
       </section>
-      <section className={styles.panel} aria-labelledby="dbac-item-chart">
+      <section className={styles.section} aria-labelledby="dbac-item-chart">
         <div className={styles.chartToolbar}>
           <div>
             <h2 id="dbac-item-chart">
@@ -740,14 +740,14 @@ export function DbacSalesDashboard() {
         aria-busy={loading}
       >
         {validRange && (checking || loading || (!current && !error)) && (
-          <div className={`${styles.panel} ${styles.loading}`} role="status">
+          <div className={`${styles.section} ${styles.loading}`} role="status">
             <div className={styles.skeleton} />
             <div className={styles.skeleton} />
             <p>Loading DBAC sales…</p>
           </div>
         )}
         {validRange && error && (
-          <div className={`${styles.panel} ${styles.error}`} role="alert">
+          <div className={`${styles.section} ${styles.error}`} role="alert">
             <h2>Couldn’t load sales</h2>
             <p>{error}</p>
             <button
