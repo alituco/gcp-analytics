@@ -338,8 +338,8 @@ export interface DashboardOpts {
   asOf: string;
   /** Store numeric IDs to filter; empty = all stores */
   storeIds?: number[];
-  /** Full authorized historical universe for Total System Sales LY. */
-  systemLyStoreIds?: number[];
+  /** Authorized store population for Total System Sales in both years. */
+  systemStoreIds?: number[];
   /** Replace Total System Sales with the selected scope's Momos rating. */
   showMomosRating?: boolean;
   /** Time range code for KPIs (1D, 1W, 1M, 3M) */
@@ -356,7 +356,7 @@ export async function getRustyDashboard(
   const {
     asOf,
     storeIds,
-    systemLyStoreIds,
+    systemStoreIds,
     showMomosRating = false,
     kpiRange = "1D",
     chartRange = "1M",
@@ -381,11 +381,11 @@ export async function getRustyDashboard(
       kpiRange,
       storeIds,
       compStoreIds,
-      systemLyStoreIds,
+      systemStoreIds,
       showMomosRating,
     ),
-    fetchDailyTrend(asOf, chartRange, storeIds),
-    fetchTimeHorizons(asOf, storeIds, systemLyStoreIds),
+    fetchDailyTrend(asOf, chartRange, systemStoreIds ?? storeIds),
+    fetchTimeHorizons(asOf, storeIds, systemStoreIds),
     fetchLeaderboard(asOf, leaderboardRange, storeIds, compOnlyStoreIds),
     fetchSalesChannels(asOf, storeIds),
     fetchQuartiles(asOf, storeIds),
@@ -410,7 +410,7 @@ export async function getRustyKpis(
   asOf: string,
   range: string,
   storeIds?: number[],
-  systemLyStoreIds?: number[],
+  systemStoreIds?: number[],
   showMomosRating = false,
 ): Promise<KpiResponse[]> {
   return fetchKpis(
@@ -418,7 +418,7 @@ export async function getRustyKpis(
     range,
     storeIds,
     undefined,
-    systemLyStoreIds,
+    systemStoreIds,
     showMomosRating,
   );
 }
@@ -434,9 +434,9 @@ export async function getRustyDailyTrend(
 export async function getRustyTimeHorizons(
   asOf: string,
   storeIds?: number[],
-  systemLyStoreIds?: number[],
+  systemStoreIds?: number[],
 ): Promise<TimeHorizonResponse[]> {
-  return fetchTimeHorizons(asOf, storeIds, systemLyStoreIds);
+  return fetchTimeHorizons(asOf, storeIds, systemStoreIds);
 }
 
 export async function getRustyLeaderboard(
@@ -2570,7 +2570,7 @@ async function fetchKpis(
   range: string,
   storeIds?: number[],
   resolvedCompStoreIds?: number[],
-  systemLyStoreIds?: number[],
+  systemStoreIds?: number[],
   showMomosRating = false,
 ): Promise<KpiResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
@@ -2581,11 +2581,11 @@ async function fetchKpis(
   const compStoreIds =
     resolvedCompStoreIds ?? (await resolveCompScopedStoreIds(storeIds));
 
-  const systemLyScope = systemLyStoreIds ?? storeIds;
-  const lyFetchScope = unionStoreScopes(storeIds, systemLyScope);
+  const systemScope = systemStoreIds ?? storeIds;
+  const fetchScope = unionStoreScopes(storeIds, systemScope);
   const [currentRows, lastYearRows, momosRatings] = await Promise.all([
-    fetchAuthoritativeDailyRows(startDate, endDate, storeIds),
-    fetchAuthoritativeDailyRows(lyStart, lyEnd, lyFetchScope),
+    fetchAuthoritativeDailyRows(startDate, endDate, fetchScope),
+    fetchAuthoritativeDailyRows(lyStart, lyEnd, fetchScope),
     showMomosRating ? getMomosRatingsMap() : Promise.resolve(null),
   ]);
 
@@ -2595,8 +2595,11 @@ async function fetchKpis(
   const selectedLyTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
     storeIds,
   });
+  const systemCurrentTotals = aggregateRustyAuthoritativeRows(currentRows, {
+    storeIds: systemScope,
+  });
   const systemLyTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
-    storeIds: systemLyScope,
+    storeIds: systemScope,
   });
   // Match the daily report's stable comp population across both periods. A
   // missing current row contributes zero instead of dropping that store's LY
@@ -2615,16 +2618,27 @@ async function fetchKpis(
   });
 
   const netSales = c2d(currentTotals.netSalesCents);
+  const systemNetSales = c2d(systemCurrentTotals.netSalesCents);
   const lyNetSales = c2d(systemLyTotals.netSalesCents);
   const selectedLyNetSales = c2d(selectedLyTotals.netSalesCents);
   const checkCount = currentTotals.checkCount;
-  const lyCheckCount = systemLyTotals.checkCount;
   const traffic = showMomosRating ? checkCount : compCurrentTotals.checkCount;
   const lyTraffic = showMomosRating
-    ? lyCheckCount
+    ? selectedLyTotals.checkCount
     : compLyTrafficTotals.checkCount;
-  const avgCheck = checkCount > 0 ? netSales / checkCount : 0;
-  const lyAvgCheck = lyCheckCount > 0 ? lyNetSales / lyCheckCount : 0;
+  const averageCurrentTotals = showMomosRating
+    ? currentTotals
+    : systemCurrentTotals;
+  const averageLyTotals = showMomosRating ? selectedLyTotals : systemLyTotals;
+  const avgCheck =
+    averageCurrentTotals.checkCount > 0
+      ? c2d(averageCurrentTotals.netSalesCents) /
+        averageCurrentTotals.checkCount
+      : 0;
+  const lyAvgCheck =
+    averageLyTotals.checkCount > 0
+      ? c2d(averageLyTotals.netSalesCents) / averageLyTotals.checkCount
+      : 0;
 
   const compNetSales = c2d(compCurrentTotals.netSalesCents);
   const compLyNetSales = c2d(compLyTotals.netSalesCents);
@@ -2638,9 +2652,9 @@ async function fetchKpis(
   );
   const systemSalesKpi: KpiResponse = {
     label: "Total System Sales",
-    value: netSales,
+    value: systemNetSales,
     previousValue: lyNetSales,
-    changePercent: reportComparablePctChange(netSales, lyNetSales),
+    changePercent: reportComparablePctChange(systemNetSales, lyNetSales),
     format: "currency",
   };
 
@@ -2749,7 +2763,7 @@ async function fetchDailyTrend(
 async function fetchTimeHorizons(
   asOf: string,
   storeIds?: number[],
-  systemLyStoreIds?: number[],
+  systemStoreIds?: number[],
 ): Promise<TimeHorizonResponse[]> {
   const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
   const horizons = [
@@ -2800,8 +2814,12 @@ async function fetchTimeHorizons(
   );
 
   const [currentRows, lastYearRows] = await Promise.all([
-    fetchAuthoritativeDailyRows(currentStart, currentEnd, storeIds),
-    fetchAuthoritativeDailyRows(lyStart, lyEnd, systemLyStoreIds ?? storeIds),
+    fetchAuthoritativeDailyRows(
+      currentStart,
+      currentEnd,
+      systemStoreIds ?? storeIds,
+    ),
+    fetchAuthoritativeDailyRows(lyStart, lyEnd, systemStoreIds ?? storeIds),
   ]);
 
   return horizons.map((horizon) => {

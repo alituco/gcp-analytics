@@ -39,10 +39,22 @@
   Performance and Comp Sales use the configured daily-report checklist. An
   explicit store, franchisee, or tag filter narrows both populations to the
   selected stores.
-- Rusty Total System Sales follows the emailed report: current sales use the
-  active report checklist, while LY variance includes every authorized store
-  with valid authoritative data in the corresponding historical period. Comp
-  Sales remains scoped to comp-eligible checklist stores.
+- Rusty Total System Sales and Purchase Activity include every authorized store
+  with valid authoritative data in the selected period, for both current year
+  and LY. Closed or unchecked stores retain their earlier sales in System
+  totals across daily, WTD, PTD, QTD, and YTD. Store Performance and Comp Sales
+  retain the report checklist; comp rules are unchanged. Explicit store,
+  franchisee, and tag filters narrow both years to the selected population.
+  The same System rule applies to the emailed and downloaded sales/traffic
+  reports. Store-day CSV exports already retain historical stores within the
+  user's export selection.
+- Rusty summary requests send `systemScope=authorized` for the unfiltered
+  view and `systemScope=selected` for an explicit store/franchisee/tag filter.
+  This distinguishes actual filters from the default checklist even when the
+  store IDs are identical. The report setup page sends `authorized` for PDF
+  downloads and manual email: unsaved checklist edits change detail/comp
+  rows while preserving System history. The server always enforces the
+  caller's store permissions.
 - Access-limited franchisee users see Average Momos Rating in place of Total
   System Sales. Admin users see that replacement after selecting a franchisee
   or store. The rating is weighted by review count for the selected scope.

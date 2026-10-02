@@ -361,3 +361,94 @@ test("Rusty key metrics use the report/export authoritative daily resolver", asy
     ],
   );
 });
+
+test("System KPIs include removed stores in both years while comp stays on the checklist", async (t) => {
+  const scopes: unknown[] = [];
+  const currentSales = new Map([
+    [536, [100, 10]],
+    [3848, [200, 10]],
+    [3856, [60, 2]],
+    [3972, [30, 3]],
+  ]);
+  const priorSales = new Map([
+    [536, [80, 10]],
+    [3848, [160, 8]],
+    [3856, [50, 2]],
+    [3972, [30, 3]],
+  ]);
+  t.mock.method(
+    pool,
+    "query",
+    async (query: string | QueryConfig, values?: unknown[]) => {
+      const sql = typeof query === "string" ? query : query.text;
+      if (sql.includes("LEFT JOIN franchisees")) {
+        return {
+          rows: [...currentSales.keys()].map((storeId) => ({
+            store_key: String(storeId),
+            display_name: `Store ${storeId}`,
+            owner_franchisee_id: 1,
+            franchisee_name: "Owner",
+            comp: true,
+          })),
+        };
+      }
+      if (sql.includes("FROM public.pos_daily_store_sales_canonical p")) {
+        const storeIds = (values?.[3] as string[]).map(Number);
+        scopes.push(storeIds);
+        const businessDate = String(values?.[1]);
+        const sales = businessDate === "2026-09-01" ? currentSales : priorSales;
+        return {
+          rows: storeIds.map((storeId) => {
+            const [netSales, checks] = sales.get(storeId)!;
+            return {
+              store_id: storeId,
+              store_key: String(storeId),
+              business_date: businessDate,
+              net_sales: String(netSales),
+              gross_sales: String(netSales),
+              tax: "0",
+              canonical_trans_count: checks,
+              override_trans_count: null,
+              net_sales_overridden: false,
+              serving_check_count: checks,
+              no_data: false,
+              source: "plum_pos",
+              scraped_at: new Date("2026-09-02T00:00:00Z"),
+            };
+          }),
+        };
+      }
+      assert.fail(`Unexpected query: ${sql}`);
+    },
+  );
+
+  const kpis = await getRustyKpis(
+    "2026-09-01",
+    "1D",
+    [536, 3848],
+    [536, 3848, 3856, 3972],
+  );
+  assert.deepEqual(scopes, [
+    [536, 3848, 3856, 3972],
+    [536, 3848, 3856, 3972],
+  ]);
+  const values = new Map(
+    kpis.map((kpi) => [kpi.label, [kpi.value, kpi.previousValue]]),
+  );
+  assert.deepEqual(values.get("Total System Sales"), [390, 320]);
+  // All four stores are marked comp in metadata. Removing a store from the
+  // checklist must still exclude it from comp without deleting its System sales.
+  assert.deepEqual(values.get("Comp Sales"), [300, 240]);
+  assert.deepEqual(values.get("Total Checks (Comp)"), [20, 18]);
+  assert.deepEqual(values.get("Average Check"), [15.6, 13.91]);
+
+  scopes.length = 0;
+  const filtered = await getRustyKpis("2026-09-01", "1D", [3848], [3848]);
+  assert.deepEqual(scopes, [[3848], [3848]]);
+  assert.deepEqual([filtered[0].value, filtered[0].previousValue], [200, 160]);
+
+  scopes.length = 0;
+  const empty = await getRustyKpis("2026-09-01", "1D", [], []);
+  assert.deepEqual(scopes, []);
+  assert.ok(empty.every((kpi) => kpi.value === 0 && kpi.previousValue === 0));
+});
