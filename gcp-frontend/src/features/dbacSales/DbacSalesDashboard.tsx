@@ -523,7 +523,7 @@ export function DbacSalesDashboard() {
         <summary>
           {current?.capabilities.sourceFiltering
             ? `${visibleWarnings.length} data ${visibleWarnings.length === 1 ? "note" : "notes"}`
-            : "Source labels unavailable; draft sources cannot be excluded yet."}
+            : "Source labels unavailable; orders remain included in All."}
         </summary>
         {visibleWarnings.map((warning) => (
           <p key={warning}>{warning}</p>

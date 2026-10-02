@@ -46,8 +46,10 @@ disabled. Web and Shop creation sources or a captured Shop / Online Store sales
 channel map to Shop; Recharge source `294517`, `subscription_checkout`,
 `subscription_contract`, `subscription_contract_checkout_one` or an exact
 Subscription tag map to Subscriptions. Other app IDs without channel evidence
-remain Other. Known `shopify_draft_order`
-creation sources are excluded. Missing/stale evidence remains unclassified,
+remain Other. Orders created through `shopify_draft_order` or `draft_order`
+are real Shopify orders and remain eligible under the selected payment statuses.
+Their creation source does not exclude them. Without separate Shop/Subscriptions
+evidence they appear under Other in All. Missing/stale evidence remains unclassified,
 and partial filtered results carry a count and warning.
 Source comparisons return null when their comparison period has unclassified
 orders, even if the selected current period's source metadata is complete.

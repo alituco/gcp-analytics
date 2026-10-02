@@ -376,8 +376,8 @@ export function Overview({
         </div>
         <p className={styles.note}>
           {data.capabilities.sourceFiltering
-            ? "One-time and subscription purchases · identified draft orders excluded"
-            : "Source labels unavailable · draft sources cannot be excluded yet"}
+            ? "Orders by source · includes orders created from drafts"
+            : "Source labels unavailable · orders remain included in All"}
         </p>
         <div
           className={styles.mixBar}
@@ -434,8 +434,7 @@ export function Overview({
           <p className={styles.sourceExplanation}>
             <strong>Source unavailable:</strong> These orders have recorded
             sales, but we can’t yet identify their order type. They count toward
-            All, but are excluded from Shop and Subscriptions filters. Draft
-            orders in this group cannot yet be excluded.
+            All, but are excluded from Shop and Subscriptions filters.
           </p>
         )}
         <div className={`${styles.sectionHeader} ${styles.breakdownHeading}`}>

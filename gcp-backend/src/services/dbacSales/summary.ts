@@ -140,14 +140,7 @@ export function eligible(
   snapshot: Snapshot,
 ): boolean {
   if (order.is_test || order.cancelled_at) return false;
-  // Drafts are a creation source, not a financial status. Exclude only with current source evidence.
-  if (
-    source(order, snapshot) !== "unavailable" &&
-    ["shopify_draft_order", "draft_order"].includes(
-      order.source_name?.toLowerCase() ?? "",
-    )
-  )
-    return false;
+  // Draft-origin orders are completed Shopify Order records; filter by payment status.
   return (
     filters.payments.includes(payment(order)) &&
     (filters.source === "all" || source(order, snapshot) === filters.source)
@@ -499,7 +492,7 @@ export function summarize(
   ];
   if (!snapshot.sourceFiltering)
     warnings.push(
-      "Order source metadata has not been captured; Shop and Subscriptions filters are unavailable. Draft creation sources cannot be identified yet.",
+      "Order source metadata has not been captured; Shop and Subscriptions filters are unavailable.",
     );
   const unknownSources = between(unclassifiedOrders, filters).length;
   const unknownComparisons = new Set(

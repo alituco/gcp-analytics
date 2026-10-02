@@ -141,7 +141,7 @@ test("big-integer weighted allocation handles fractional prices, negative totals
   );
   assert.throws(() => allocateCents(1, [-1]));
 });
-test("drafts, tests, cancellations excluded; only current metadata permits source grouping", () => {
+test("draft-origin orders included, tests and cancellations excluded; only current metadata permits source grouping", () => {
   const rows = [
     order("web", "2026-09-01"),
     order("recharge", "2026-09-01", { source_name: "294517" }),
@@ -190,7 +190,7 @@ test("drafts, tests, cancellations excluded; only current metadata permits sourc
     data,
     parseFilters({ start: "2026-09-01", end: "2026-09-01" }),
   );
-  assert.equal(all.current.orders, 5);
+  assert.equal(all.current.orders, 6);
   const subscriptions = summarize(
     data,
     parseFilters({
@@ -199,7 +199,7 @@ test("drafts, tests, cancellations excluded; only current metadata permits sourc
       source: "subscriptions",
     }),
   );
-  assert.equal(subscriptions.current.orders, 2);
+  assert.equal(subscriptions.current.orders, 3);
   assert.ok(
     subscriptions.warnings.some((warning) => warning.includes("partial")),
   );
@@ -370,6 +370,7 @@ test("source financial rows and comparison sparklines reconcile to the same elig
     order("draft", "2026-07-01", {
       subtotal: "900.00",
       source_name: "shopify_draft_order",
+      sales_channel: null,
     }),
     order("cancel", "2025-07-01", {
       subtotal: "900.00",
@@ -384,7 +385,7 @@ test("source financial rows and comparison sparklines reconcile to the same elig
       comparison: "yoy",
     }),
   );
-  assert.equal(result.current.netSales, 100.04);
+  assert.equal(result.current.netSales, 1000.04);
   assert.equal(result.comparison?.netSales, 99.06);
   assert.equal(result.series.length, 14);
   assert.equal(result.sources.length, 3);
@@ -409,7 +410,7 @@ test("source financial rows and comparison sparklines reconcile to the same elig
       comparisonNetSales: 50.01,
     },
   );
-  assert.equal(shop.share, 30.02 / 100.04);
+  assert.equal(shop.share, 30.02 / 1000.04);
   assert.equal(shop.comparisonShare, 50.01 / 99.06);
   for (const field of [
     "orders",
@@ -580,4 +581,65 @@ test("order drawer financial amounts preserve captured values and missing eviden
     "netSales",
   ] as const)
     assert.equal(missing[field], null);
+});
+
+test("pending draft-origin orders appear consistently in totals, items, comparison and drawer", () => {
+  const rows = [
+    order("pending", "2026-09-01", {
+      payment_status: "PENDING",
+      source_name: "shopify_draft_order",
+      sales_channel: null,
+    }),
+    order("prior", "2025-09-01", {
+      payment_status: "PENDING",
+      source_name: "draft_order",
+      sales_channel: null,
+    }),
+    order("paid", "2026-09-01", {
+      source_name: "shopify_draft_order",
+      sales_channel: null,
+    }),
+    order("cancelled", "2026-09-01", {
+      payment_status: "PENDING",
+      source_name: "shopify_draft_order",
+      cancelled_at: "2026-09-02",
+    }),
+    order("test", "2026-09-01", {
+      payment_status: "PENDING",
+      source_name: "shopify_draft_order",
+      is_test: true,
+    }),
+  ];
+  const data = snapshot(
+    rows,
+    rows.map((row) => item(row.id, row.id, "coffee")),
+  );
+  const filters = parseFilters({
+    start: "2026-09-01",
+    end: "2026-09-01",
+    payments: "pending",
+    comparison: "yoy",
+  });
+  const result = summarize(data, filters);
+  assert.equal(result.current.orders, 1);
+  assert.equal(result.current.netSales, 9.99);
+  assert.equal(result.comparison?.orders, 1);
+  assert.equal(result.items[0].quantity, 1);
+  assert.equal(result.items[0].netSales, 9.99);
+  assert.equal(result.sources.find((row) => row.source === "other")?.orders, 1);
+  const drawer = summarizeOrders(data, filters, 1, 50);
+  assert.equal(drawer.total, 1);
+  assert.equal(drawer.orders[0].id, "pending");
+  for (const source of ["shop", "subscriptions"] as const) {
+    assert.equal(summarize(data, { ...filters, source }).current.orders, 0);
+  }
+  assert.equal(
+    summarize(data, { ...filters, payments: ["paid"] }).current.orders,
+    1,
+  );
+  assert.equal(
+    summarize(data, { ...filters, payments: ["paid", "pending"] }).current
+      .orders,
+    2,
+  );
 });
