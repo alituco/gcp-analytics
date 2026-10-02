@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 import { getDbacSales } from "./api";
 import { RankedItemBars, TrendChart } from "./Charts";
+import { DateRangePicker } from "./DateRangePicker";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { Overview } from "./Overview";
 import { Delta } from "./MetricChange";
@@ -36,12 +37,14 @@ function DateControls({
   filters,
   setFilters,
   firstOrderDate,
+  onCustom,
 }: {
   preset: DatePreset;
   setPreset: (value: DatePreset) => void;
   filters: DbacFilters;
   setFilters: (value: DbacFilters) => void;
   firstOrderDate?: string | null;
+  onCustom: () => void;
 }) {
   return (
     <div className={styles.dateControls}>
@@ -52,50 +55,27 @@ function DateControls({
             aria-pressed={preset === value}
             className={preset === value ? styles.activePill : styles.pill}
             onClick={() => {
+              if (value === "Custom") {
+                onCustom();
+                return;
+              }
               setPreset(value);
-              if (value !== "Custom")
-                setFilters({
-                  ...filters,
-                  ...presetRange(
-                    value,
-                    todayInTimezone(),
-                    firstOrderDate && firstOrderDate > "2024-01-01"
-                      ? firstOrderDate
-                      : "2024-01-01",
-                  ),
-                });
+              setFilters({
+                ...filters,
+                ...presetRange(
+                  value,
+                  todayInTimezone(),
+                  firstOrderDate && firstOrderDate > "2024-01-01"
+                    ? firstOrderDate
+                    : "2024-01-01",
+                ),
+              });
             }}
           >
             {value}
           </button>
         ))}
       </div>
-      {preset === "Custom" && (
-        <div className={styles.customDates}>
-          <label>
-            From
-            <input
-              type="date"
-              value={filters.start}
-              max={filters.end || undefined}
-              onChange={(event) =>
-                setFilters({ ...filters, start: event.target.value })
-              }
-            />
-          </label>
-          <label>
-            To
-            <input
-              type="date"
-              value={filters.end}
-              min={filters.start || undefined}
-              onChange={(event) =>
-                setFilters({ ...filters, end: event.target.value })
-              }
-            />
-          </label>
-        </div>
-      )}
     </div>
   );
 }
@@ -453,6 +433,7 @@ export function DbacSalesDashboard() {
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [ordersSource, setOrdersSource] = useState<DbacSource | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [dateOpen, setDateOpen] = useState(false);
   const paymentRef = useRef<HTMLDivElement>(null);
   const filterKey = salesQuery(filters).toString();
   const validRange = validDateRange(filters.start, filters.end);
@@ -515,6 +496,10 @@ export function DbacSalesDashboard() {
       filters={filters}
       setFilters={setFilters}
       firstOrderDate={data?.coverage.firstOrderDate}
+      onCustom={() => {
+        setPaymentOpen(false);
+        setDateOpen(true);
+      }}
     />
   );
   const notice =
@@ -549,12 +534,23 @@ export function DbacSalesDashboard() {
     <div className={styles.dashboard}>
       <div className={styles.pageHeading}>
         <h1>Shopify Sales</h1>
-        <label className={styles.brandSelector}>
-          <span>Brand</span>
-          <select aria-label="Brand" defaultValue="dunn_brothers">
-            <option value="dunn_brothers">Dunn Brothers</option>
-          </select>
-        </label>
+        <div className={styles.headingControls}>
+          <DateRangePicker
+            range={filters}
+            open={dateOpen}
+            setOpen={setDateOpen}
+            onApply={(range) => {
+              setPreset("Custom");
+              setFilters((currentFilters) => ({ ...currentFilters, ...range }));
+            }}
+          />
+          <label className={styles.brandSelector}>
+            <span>Brand</span>
+            <select aria-label="Brand" defaultValue="dunn_brothers">
+              <option value="dunn_brothers">Dunn Brothers</option>
+            </select>
+          </label>
+        </div>
       </div>
       <header className={styles.header}>
         <nav
