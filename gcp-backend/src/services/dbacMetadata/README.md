@@ -1,10 +1,10 @@
 # DBAC source metadata
 
-The Shopify serving table contains financial/order snapshots, but the existing
-serving worker does not copy source names or sales channels. This small task
-reads the exact stored raw page for each current order and enriches the same
-`serving.shopify_orders` table. It does not call Shopify or Athena, change IAM,
-create tables, or change the existing ingestion jobs.
+The Shopify serving worker now copies source names, sales channels and matching
+snapshot markers together with each updated order. This repair task reads the
+exact stored raw page for current orders whose metadata markers are missing or
+outdated and enriches the same `serving.shopify_orders` table. It does not call
+Shopify or Athena, change IAM, create tables, or change ingestion jobs.
 
 Apply `0052_dbac_shopify_source_metadata.sql` using the normal migration process
 before running the task. The migration skips databases without Shopify serving
@@ -56,15 +56,15 @@ The CLI supports `aws login --profile dev` sessions through the AWS credential
 provider or CLI credential export held only in memory.
 
 Metadata is usable only when `source_metadata_snapshot_id` matches the current
-`order_snapshot_id`. A later serving sync leaves the old metadata in place but
-changes its eligibility; rerunning this task refreshes it safely. Run after the
-existing Shopify serving sync, and after historical catchup. This PR provides a
-manual task; it does not add or enable a schedule. For durable automated capture,
-extend the existing serving extraction to project `source_name`/`sales_channel`
-already present in Bronze/Silver, along with matching snapshot markers. Clear
-uncaptured tags when advancing a snapshot. This can use the existing query,
-tables and grants; extra projected columns may add scan bytes to future syncs.
-The raw backfill itself makes no Athena calls.
+`order_snapshot_id`. The October 2 serving-worker update projects
+`source_name`/`sales_channel` from the same winning business-order snapshot and
+updates both markers atomically, clearing uncaptured tags. It uses the existing
+query, tables, grants and daily schedule; extra projected columns may add scan
+bytes to future syncs. This manual repair task is for pre-update gaps or recovery
+after an older worker is restored; it does not need its own recurring schedule.
+Its raw backfill makes no Athena calls. An older worker can advance an order
+without updating metadata, in which case the dashboard still rejects stale
+labels and this task can safely refresh them.
 
 The currently captured raw pages include `sourceName` and channel information.
 They do not include order tags. `order_tags=NULL` means uncollected; an empty
@@ -84,4 +84,22 @@ seconds. Dry-run, pilot and main execution downloaded 6,312,971 bytes in total
 financial totals were unchanged. A final dry run selected zero orders and read
 zero objects. Browser verification confirmed Shop/Subscriptions shares,
 comparisons and filtering. This records the completed historical backfill;
-automatic source refresh still requires the serving extraction change above.
+automatic source refresh was subsequently deployed as recorded below.
+
+October 2 follow-up: deployed the existing serving Lambda's source projection
+and repaired 250 newly missing/stale snapshots. The dry run and repair each read
+30 raw objects / 103,058 bytes; the repair took 2 seconds and used zero Athena
+queries. All 19,634 orders now have matching source markers and non-null source
+names. Exact checksums of all non-metadata order fields and all 27,896 items
+were unchanged, including retained fulfillment history. The existing 545-batch
+checkpoint was preserved. A manual unchanged-source sync returned `noop` with
+zero Athena queries. The bounded live source test validated 50 orders / 96 items
+using two queries and 18,477,962 scanned bytes. Real restricted-writer rollback
+tests passed without retaining synthetic rows. The next automatic run with new
+publications, at 04:00 America/Phoenix on October 3, has not yet been observed.
+
+For September 3–October 2 with the dashboard's default payment filters, the
+175 unavailable orders became 51 Shop, 120 Subscriptions and 4 excluded draft
+orders. All now has 548 orders / $19,039.95, including 163 Shop / $7,952.28 and
+385 Subscriptions / $11,087.67. Source comparisons are available again. This is
+an eligibility correction; stored financial values did not change.
