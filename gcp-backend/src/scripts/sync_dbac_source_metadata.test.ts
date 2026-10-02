@@ -77,3 +77,32 @@ test("applying to known production requires both apply and production flag", () 
     ),
   );
 });
+
+test("multi-batch execution is bounded, apply-only, and keeps the download cap", () => {
+  const args = [
+    `--expected-host=${host}`,
+    "--apply",
+    "--max-orders=500",
+    "--max-objects=100",
+    "--max-batches=100",
+  ];
+  const options = parseMetadataArgs(args);
+  assert.equal(options.maxBatches, 100);
+  assert.equal(options.maxTotalBytes, 1024 * 1024 * 1024);
+  for (const invalid of [
+    "--max-batches=0",
+    "--max-batches=1001",
+    "--max-batches=1.5",
+    "--max-total-bytes=0",
+    "--max-total-bytes=1073741825",
+  ]) {
+    assert.throws(
+      () => parseMetadataArgs([...args, invalid]),
+      /InvalidArguments/,
+    );
+  }
+  assert.throws(
+    () => parseMetadataArgs([`--expected-host=${host}`, "--max-batches=2"]),
+    /InvalidArguments/,
+  );
+});

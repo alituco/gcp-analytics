@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { parse as parseDotenv } from "dotenv";
 import { Client, type ClientConfig } from "pg";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
@@ -19,6 +21,8 @@ export type MetadataCliOptions = {
   profile?: string;
   maxOrders: number;
   maxObjects: number;
+  maxBatches: number;
+  maxTotalBytes: number;
 };
 
 export function parseMetadataArgs(argv: readonly string[]): MetadataCliOptions {
@@ -29,6 +33,8 @@ export function parseMetadataArgs(argv: readonly string[]): MetadataCliOptions {
     envFile: ".env",
     maxOrders: 100,
     maxObjects: 50,
+    maxBatches: 1,
+    maxTotalBytes: 1024 * 1024 * 1024,
   };
   for (const argument of argv) {
     if (argument === "--apply") options.apply = true;
@@ -39,6 +45,12 @@ export function parseMetadataArgs(argv: readonly string[]): MetadataCliOptions {
       options.envFile = argument.slice("--env-file=".length);
     } else if (argument.startsWith("--profile=")) {
       options.profile = argument.slice("--profile=".length);
+    } else if (argument.startsWith("--max-batches=")) {
+      options.maxBatches = Number(argument.slice("--max-batches=".length));
+    } else if (argument.startsWith("--max-total-bytes=")) {
+      options.maxTotalBytes = Number(
+        argument.slice("--max-total-bytes=".length),
+      );
     } else if (argument.startsWith("--max-orders=")) {
       options.maxOrders = Number(argument.slice("--max-orders=".length));
     } else if (argument.startsWith("--max-objects=")) {
@@ -55,7 +67,14 @@ export function parseMetadataArgs(argv: readonly string[]): MetadataCliOptions {
     options.maxOrders > 500 ||
     !Number.isInteger(options.maxObjects) ||
     options.maxObjects < 1 ||
-    options.maxObjects > 100
+    options.maxObjects > 100 ||
+    !Number.isInteger(options.maxBatches) ||
+    options.maxBatches < 1 ||
+    options.maxBatches > 1000 ||
+    (!options.apply && options.maxBatches !== 1) ||
+    !Number.isSafeInteger(options.maxTotalBytes) ||
+    options.maxTotalBytes < 1 ||
+    options.maxTotalBytes > 1024 * 1024 * 1024
   ) {
     throw new MetadataSyncError("InvalidArguments");
   }
@@ -130,6 +149,44 @@ export function metadataDatabaseConfig(
   };
 }
 
+/** Supports CLI login sessions while keeping exported credentials in memory. */
+export function metadataCredentials(profile: string) {
+  const provider = defaultProvider({ profile });
+  return async () => {
+    try {
+      return await provider();
+    } catch {
+      try {
+        const { stdout } = await promisify(execFile)(
+          "aws",
+          [
+            "configure",
+            "export-credentials",
+            "--profile",
+            profile,
+            "--format",
+            "process",
+          ],
+          { timeout: 10_000, maxBuffer: 64 * 1024 },
+        );
+        const credentials = JSON.parse(stdout);
+        if (!credentials.AccessKeyId || !credentials.SecretAccessKey)
+          throw new Error();
+        return {
+          accessKeyId: credentials.AccessKeyId as string,
+          secretAccessKey: credentials.SecretAccessKey as string,
+          sessionToken: credentials.SessionToken as string | undefined,
+          expiration: credentials.Expiration
+            ? new Date(credentials.Expiration)
+            : undefined,
+        };
+      } catch {
+        throw new MetadataSyncError("AwsLoginRequired");
+      }
+    }
+  };
+}
+
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const options = parseMetadataArgs(argv);
   const environment = parseDotenv(readFileSync(options.envFile));
@@ -138,40 +195,85 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const s3 = new S3Client({
     region: "us-west-1",
     credentials: options.profile
-      ? defaultProvider({ profile: options.profile })
+      ? metadataCredentials(options.profile)
       : undefined,
     maxAttempts: 2,
   });
+  let downloadedBytes = 0;
+  let downloadedObjects = 0;
+  let cacheBytes = 0;
+  const cache = new Map<string, Uint8Array>();
+  const started = Date.now();
+  const readObject = async (key: string) => {
+    validateRawKey(key);
+    const cached = cache.get(key);
+    if (cached) {
+      cache.delete(key);
+      cache.set(key, cached);
+      return cached;
+    }
+    if (downloadedBytes >= options.maxTotalBytes)
+      throw new MetadataSyncError("DownloadBudgetExceeded");
+    const object = await s3.send(
+      new GetObjectCommand({ Bucket: DBAC_BUCKET, Key: key }),
+    );
+    if (
+      !object.Body ||
+      (object.ContentLength || 0) > MAX_COMPRESSED_OBJECT_BYTES
+    ) {
+      if (object.Body && "destroy" in object.Body) object.Body.destroy();
+      throw new MetadataSyncError("SourceObjectTooLargeOrMissing");
+    }
+    const chunks: Buffer[] = [];
+    let length = 0;
+    for await (const chunk of object.Body as AsyncIterable<Uint8Array>) {
+      length += chunk.byteLength;
+      if (length > MAX_COMPRESSED_OBJECT_BYTES) {
+        throw new MetadataSyncError("SourceObjectTooLarge");
+      }
+      downloadedBytes += chunk.byteLength;
+      if (downloadedBytes > options.maxTotalBytes) {
+        throw new MetadataSyncError("DownloadBudgetExceeded");
+      }
+      chunks.push(Buffer.from(chunk));
+    }
+    const bytes = Buffer.concat(chunks, length);
+    downloadedObjects += 1;
+    const cacheLimit = 32 * 1024 * 1024;
+    while (cacheBytes + length > cacheLimit && cache.size) {
+      const oldest = cache.keys().next().value!;
+      cacheBytes -= cache.get(oldest)!.byteLength;
+      cache.delete(oldest);
+    }
+    cache.set(key, bytes);
+    cacheBytes += length;
+    return bytes;
+  };
   try {
+    // Resolve credentials before starting any work so expired logins fail early.
+    await s3.config.credentials();
     await database.connect();
-    const counts = await syncSourceMetadata(options, {
-      database,
-      readObject: async (key) => {
-        validateRawKey(key);
-        const object = await s3.send(
-          new GetObjectCommand({ Bucket: DBAC_BUCKET, Key: key }),
-        );
-        if (
-          !object.Body ||
-          (object.ContentLength || 0) > MAX_COMPRESSED_OBJECT_BYTES
-        ) {
-          if (object.Body && "destroy" in object.Body) object.Body.destroy();
-          throw new MetadataSyncError("SourceObjectTooLargeOrMissing");
-        }
-        const chunks: Buffer[] = [];
-        let length = 0;
-        for await (const chunk of object.Body as AsyncIterable<Uint8Array>) {
-          length += chunk.byteLength;
-          if (length > MAX_COMPRESSED_OBJECT_BYTES) {
-            throw new MetadataSyncError("SourceObjectTooLarge");
-          }
-          chunks.push(Buffer.from(chunk));
-        }
-        return Buffer.concat(chunks, length);
-      },
-    });
-    // Only aggregate controls; never output URLs, source payloads, keys or tags.
-    console.log(JSON.stringify(counts));
+    for (let batch = 1; batch <= options.maxBatches; batch += 1) {
+      const counts = await syncSourceMetadata(options, {
+        database,
+        readObject,
+      });
+      const complete = counts.selectedOrders === 0;
+      // Aggregate controls only; never output credentials, payloads, keys or tags.
+      console.log(
+        JSON.stringify({
+          ...counts,
+          batch,
+          complete,
+          downloadedObjects,
+          downloadedBytes,
+          elapsedSeconds: Math.round((Date.now() - started) / 1000),
+        }),
+      );
+      if (complete || !options.apply) break;
+      if (counts.updatedOrders === 0)
+        throw new MetadataSyncError("NoBackfillProgress");
+    }
   } finally {
     s3.destroy();
     await database.end();

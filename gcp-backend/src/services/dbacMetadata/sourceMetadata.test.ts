@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import {
+  DBAC_BRAND,
   DBAC_SHOP,
   MAX_COMPRESSED_OBJECT_BYTES,
   MetadataSyncError,
@@ -15,6 +16,15 @@ import {
   type MetadataCandidate,
   type MetadataDatabase,
 } from "./sourceMetadata";
+
+type MetadataWrite = {
+  order_id: string;
+  order_snapshot_id: string;
+  source_name: string | null;
+  sales_channel: string | null;
+  order_tags: string[] | null;
+  captured_at: string;
+};
 
 const captured = "2026-10-01T12:00:00.000Z";
 const updated = "2026-09-30T11:00:00.000Z";
@@ -62,11 +72,12 @@ function envelope(
 
 function database(
   rows: MetadataCandidate[],
-  { failAt = 0, replacedId = "" } = {},
+  { failAt = 0, replacedId = "", failCommit = false } = {},
 ) {
   const commands: string[] = [];
-  const pending: unknown[][] = [];
-  const persisted: unknown[][] = [];
+  const batches: MetadataWrite[][] = [];
+  const pending: MetadataWrite[] = [];
+  const persisted: MetadataWrite[] = [];
   let writes = 0;
   const db: MetadataDatabase = {
     async query(sql, values) {
@@ -76,17 +87,27 @@ function database(
       }
       if (sql === UPDATE_SOURCE_METADATA) {
         writes += 1;
+        assert.equal(values?.length, 3);
+        assert.equal(values[1], DBAC_BRAND);
+        assert.equal(values[2], DBAC_SHOP);
+        assert.equal(typeof values[0], "string");
+        const batch = JSON.parse(values[0] as string) as MetadataWrite[];
+        assert.ok(batch.length > 0 && batch.length <= 500);
+        batches.push(batch);
+        const matching = batch.filter((row) => row.order_id !== replacedId);
+        pending.push(...matching);
         if (writes === failAt) throw new Error("simulated SQL failure");
-        if (values?.[7] === replacedId) return { rows: [], rowCount: 0 };
-        pending.push(values || []);
-        return { rows: [], rowCount: 1 };
+        return { rows: [], rowCount: matching.length };
       }
       if (sql === "ROLLBACK") pending.splice(0);
+      if (sql === "COMMIT" && failCommit && pending.length) {
+        throw new Error("simulated commit failure");
+      }
       if (sql === "COMMIT") persisted.push(...pending.splice(0));
       return { rows: [], rowCount: 0 };
     },
   };
-  return { db, commands, persisted };
+  return { db, commands, batches, persisted };
 }
 const options = { apply: false, maxOrders: 100, maxObjects: 50 };
 
@@ -166,20 +187,102 @@ test("reads each page once and dry run never enters a write transaction", async 
   const rows = [candidate(), candidate("202")];
   const fake = database(rows);
   const keys: string[] = [];
+  const bytes = gzipSync(JSON.stringify(envelope(rows)));
   const result = await syncSourceMetadata(options, {
     database: fake.db,
     readObject: async (key) => {
       keys.push(key);
-      return gzipSync(JSON.stringify(envelope(rows)));
+      return bytes;
     },
   });
   assert.deepEqual(keys, [rows[0].source_object_key]);
   assert.equal(result.inspectedOrders, 2);
+  assert.equal(result.sourceBytesRead, bytes.byteLength);
   assert.equal(result.updatedOrders, 0);
   assert.equal(result.athenaQueries, 0);
   assert.ok(fake.commands.includes("BEGIN READ ONLY"));
   assert.ok(!fake.commands.includes("BEGIN"));
   assert.ok(!fake.commands.includes(UPDATE_SOURCE_METADATA));
+});
+
+test("reads at most six raw objects concurrently and sums their source bytes", async () => {
+  const rows = Array.from({ length: 14 }, (_, index) =>
+    candidate(String(index + 1), `batch-${index}`),
+  );
+  const objects = new Map(
+    rows.map((row) => [
+      row.source_object_key,
+      gzipSync(JSON.stringify(envelope([row]))),
+    ]),
+  );
+  const fake = database(rows);
+  const keys: string[] = [];
+  let activeReads = 0;
+  let peakReads = 0;
+  const result = await syncSourceMetadata(
+    { ...options, apply: true },
+    {
+      database: fake.db,
+      readObject: async (key) => {
+        keys.push(key);
+        activeReads += 1;
+        peakReads = Math.max(peakReads, activeReads);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.ok(!fake.commands.includes("BEGIN"));
+        activeReads -= 1;
+        return objects.get(key)!;
+      },
+    },
+  );
+  assert.equal(peakReads, 6);
+  assert.equal(activeReads, 0);
+  assert.equal(new Set(keys).size, rows.length);
+  assert.equal(keys.length, rows.length);
+  assert.equal(result.objectsRead, rows.length);
+  assert.equal(result.inspectedOrders, rows.length);
+  assert.equal(result.updatedOrders, rows.length);
+  assert.equal(
+    result.sourceBytesRead,
+    [...objects.values()].reduce((total, bytes) => total + bytes.byteLength, 0),
+  );
+  assert.equal(fake.batches.length, 1);
+});
+
+test("a failed object read settles active reads, stops new reads, and writes nothing", async () => {
+  const rows = Array.from({ length: 14 }, (_, index) =>
+    candidate(String(index + 1), `batch-${index}`),
+  );
+  const fake = database(rows);
+  const keys: string[] = [];
+  let activeReads = 0;
+  await assert.rejects(
+    syncSourceMetadata(
+      { ...options, apply: true },
+      {
+        database: fake.db,
+        readObject: async (key) => {
+          keys.push(key);
+          if (key === rows[0].source_object_key) {
+            throw new Error("simulated S3 failure");
+          }
+          activeReads += 1;
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          activeReads -= 1;
+          return gzipSync(
+            JSON.stringify(
+              envelope(rows.filter((row) => row.source_object_key === key)),
+            ),
+          );
+        },
+      },
+    ),
+    /simulated S3 failure/,
+  );
+  assert.equal(keys.length, 6);
+  assert.equal(activeReads, 0);
+  assert.ok(!fake.commands.includes("BEGIN"));
+  assert.equal(fake.batches.length, 0);
+  assert.equal(fake.persisted.length, 0);
 });
 
 test("bounds unique pages and retains deferred orders for a later run", async () => {
@@ -217,9 +320,9 @@ test("all pages validate before any update, including an invalid later page", as
   assert.equal(fake.persisted.length, 0);
 });
 
-test("a write failure rolls back all earlier metadata updates", async () => {
+test("a batch write failure rolls back every metadata update", async () => {
   const rows = [candidate(), candidate("202")];
-  const fake = database(rows, { failAt: 2 });
+  const fake = database(rows, { failAt: 1 });
   await assert.rejects(
     syncSourceMetadata(
       { ...options, apply: true },
@@ -231,7 +334,109 @@ test("a write failure rolls back all earlier metadata updates", async () => {
     /simulated SQL failure/,
   );
   assert.equal(fake.commands.at(-1), "ROLLBACK");
+  assert.equal(fake.batches.length, 1);
   assert.equal(fake.persisted.length, 0);
+});
+
+test("a failed commit rolls back the complete batch", async () => {
+  const rows = [candidate(), candidate("202")];
+  const fake = database(rows, { failCommit: true });
+  await assert.rejects(
+    syncSourceMetadata(
+      { ...options, apply: true },
+      {
+        database: fake.db,
+        readObject: async () => gzipSync(JSON.stringify(envelope(rows))),
+      },
+    ),
+    /simulated commit failure/,
+  );
+  assert.equal(fake.commands.at(-1), "ROLLBACK");
+  assert.equal(fake.persisted.length, 0);
+});
+
+test("a single parameterized batch preserves null, empty, and populated metadata", async () => {
+  const rows = [candidate(), candidate("202"), candidate("303")];
+  const document = envelope(rows);
+  Object.assign(document.response.data.orders.nodes[0], {
+    sourceName: null,
+    channelInformation: null,
+    tags: null,
+  });
+  Object.assign(document.response.data.orders.nodes[1], { tags: [] });
+  const tags = [
+    "Subscription",
+    'VIP\'s "special" order',
+    "Arabic: قهوة",
+    "a,b\\c",
+  ];
+  Object.assign(document.response.data.orders.nodes[2], {
+    sourceName: "custom'app",
+    tags,
+  });
+  const fake = database(rows);
+  const result = await syncSourceMetadata(
+    { ...options, apply: true },
+    {
+      database: fake.db,
+      readObject: async () => gzipSync(JSON.stringify(document)),
+    },
+  );
+  assert.equal(fake.batches.length, 1);
+  assert.deepEqual(
+    fake.persisted,
+    rows.map((row, index) => ({
+      order_id: row.order_id,
+      order_snapshot_id: row.order_snapshot_id,
+      source_name: [null, "web", "custom'app"][index],
+      sales_channel: index === 0 ? null : "Online Store",
+      order_tags: [null, [], tags][index],
+      captured_at: captured,
+    })),
+  );
+  assert.equal(result.updatedOrders, 3);
+  assert.equal(result.sourceNamesCaptured, 2);
+  assert.equal(result.salesChannelsCaptured, 2);
+  assert.equal(result.tagsCaptured, 2);
+  assert.match(UPDATE_SOURCE_METADATA, /FROM jsonb_to_recordset\(\$1::jsonb\)/);
+  assert.match(UPDATE_SOURCE_METADATA, /order_tags text\[\]/);
+  assert.doesNotMatch(UPDATE_SOURCE_METADATA, /custom'app|Subscription/);
+});
+
+test("the maximum 500 selected orders use one update statement", async () => {
+  const rows = Array.from({ length: 500 }, (_, index) =>
+    candidate(String(index + 1)),
+  );
+  const fake = database(rows);
+  const result = await syncSourceMetadata(
+    { ...options, apply: true, maxOrders: 500 },
+    {
+      database: fake.db,
+      readObject: async () => gzipSync(JSON.stringify(envelope(rows))),
+    },
+  );
+  assert.equal(result.updatedOrders, 500);
+  assert.equal(fake.batches.length, 1);
+  assert.equal(fake.batches[0].length, 500);
+  assert.equal(
+    fake.commands.filter((sql) => sql === UPDATE_SOURCE_METADATA).length,
+    1,
+  );
+});
+
+test("orders above the batch bound fail before database or source access", async () => {
+  const fake = database([]);
+  await assert.rejects(
+    syncSourceMetadata(
+      { ...options, apply: true, maxOrders: 501 },
+      {
+        database: fake.db,
+        readObject: async () => assert.fail("unexpected S3 read"),
+      },
+    ),
+    /InvalidReadLimits/,
+  );
+  assert.deepEqual(fake.commands, []);
 });
 
 test("optimistic snapshot update skips concurrently replaced orders", async () => {
@@ -247,8 +452,20 @@ test("optimistic snapshot update skips concurrently replaced orders", async () =
   assert.equal(result.updatedOrders, 1);
   assert.equal(result.changedSnapshotsSkipped, 1);
   assert.equal(fake.persisted.length, 1);
-  assert.equal(fake.persisted[0][3], rows[0].order_snapshot_id);
-  assert.match(UPDATE_SOURCE_METADATA, /AND order_snapshot_id=\$4/);
+  assert.equal(fake.persisted[0].order_snapshot_id, rows[0].order_snapshot_id);
+  assert.match(
+    UPDATE_SOURCE_METADATA,
+    /target.brand_id=\$2 AND target.shop_domain=\$3/,
+  );
+  assert.match(UPDATE_SOURCE_METADATA, /AND target.order_id=metadata.order_id/);
+  assert.match(
+    UPDATE_SOURCE_METADATA,
+    /AND target.order_snapshot_id=metadata.order_snapshot_id/,
+  );
+  assert.match(
+    UPDATE_SOURCE_METADATA,
+    /target.source_metadata_snapshot_id IS DISTINCT FROM target.order_snapshot_id/,
+  );
 });
 
 test("zero pending orders reads no raw pages and writes nothing", async () => {
@@ -264,6 +481,7 @@ test("zero pending orders reads no raw pages and writes nothing", async () => {
   );
   assert.equal(result.updatedOrders, 0);
   assert.equal(result.objectsRead, 0);
+  assert.equal(result.sourceBytesRead, 0);
   assert.ok(!fake.commands.includes("BEGIN"));
 });
 

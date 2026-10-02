@@ -7,6 +7,7 @@ export const DBAC_BUCKET = "gcp-lake-dev";
 export const DBAC_RAW_PREFIX = "raw/landing/shopify/dbac/";
 export const MAX_COMPRESSED_OBJECT_BYTES = 5 * 1024 * 1024;
 export const MAX_DECODED_OBJECT_BYTES = 20 * 1024 * 1024;
+const SOURCE_OBJECT_READ_CONCURRENCY = 6;
 
 export class MetadataSyncError extends Error {
   constructor(readonly code: string) {
@@ -50,6 +51,7 @@ export type MetadataSyncCounts = {
   selectedOrders: number;
   inspectedOrders: number;
   objectsRead: number;
+  sourceBytesRead: number;
   updatedOrders: number;
   changedSnapshotsSkipped: number;
   deferredOrders: number;
@@ -227,12 +229,19 @@ export const SELECT_METADATA_CANDIDATES = `
   LIMIT $3`;
 
 export const UPDATE_SOURCE_METADATA = `
-  UPDATE serving.shopify_orders SET source_name=$1, sales_channel=$2,
-    order_tags=$3, source_metadata_snapshot_id=$4,
-    source_metadata_captured_at=$5
-  WHERE brand_id=$6 AND shop_domain=$7 AND order_id=$8
-    AND order_snapshot_id=$4
-    AND source_metadata_snapshot_id IS DISTINCT FROM order_snapshot_id`;
+  UPDATE serving.shopify_orders AS target
+  SET source_name=metadata.source_name, sales_channel=metadata.sales_channel,
+    order_tags=metadata.order_tags,
+    source_metadata_snapshot_id=metadata.order_snapshot_id,
+    source_metadata_captured_at=metadata.captured_at
+  FROM jsonb_to_recordset($1::jsonb) AS metadata (
+    order_id text, order_snapshot_id text, source_name text,
+    sales_channel text, order_tags text[], captured_at timestamptz
+  )
+  WHERE target.brand_id=$2 AND target.shop_domain=$3
+    AND target.order_id=metadata.order_id
+    AND target.order_snapshot_id=metadata.order_snapshot_id
+    AND target.source_metadata_snapshot_id IS DISTINCT FROM target.order_snapshot_id`;
 
 /** No writes until every selected page validates; a failed write rolls back all. */
 export async function syncSourceMetadata(
@@ -282,20 +291,44 @@ export async function syncSourceMetadata(
       groups.set(row.source_object_key, [row]);
     } else deferredOrders += 1;
   }
-  const metadata: SourceMetadata[] = [];
-  for (const [key, candidates] of groups) {
-    metadata.push(
-      ...extractSourceMetadata(
-        decodeSourceObject(await readObject(key), key),
-        candidates,
-      ),
-    );
+  const pages = [...groups];
+  const pageMetadata: SourceMetadata[][] = new Array(pages.length);
+  let nextPage = 0;
+  let readFailed = false;
+  let sourceBytesRead = 0;
+  const readers = await Promise.allSettled(
+    Array.from(
+      { length: Math.min(SOURCE_OBJECT_READ_CONCURRENCY, pages.length) },
+      async () => {
+        while (!readFailed && nextPage < pages.length) {
+          const index = nextPage++;
+          const [key, candidates] = pages[index];
+          try {
+            const bytes = await readObject(key);
+            sourceBytesRead += bytes.byteLength;
+            pageMetadata[index] = extractSourceMetadata(
+              decodeSourceObject(bytes, key),
+              candidates,
+            );
+          } catch (error) {
+            readFailed = true;
+            throw error;
+          }
+        }
+      },
+    ),
+  );
+  // Settle in-flight reads before returning; a failed page prevents all writes.
+  for (const reader of readers) {
+    if (reader.status === "rejected") throw reader.reason;
   }
+  const metadata = pageMetadata.flat();
   const counts: MetadataSyncCounts = {
     dryRun: !options.apply,
     selectedOrders: rows.length,
     inspectedOrders: metadata.length,
     objectsRead: groups.size,
+    sourceBytesRead,
     updatedOrders: 0,
     changedSnapshotsSkipped: 0,
     deferredOrders,
@@ -313,21 +346,30 @@ export async function syncSourceMetadata(
     writing = true;
     await database.query("SET LOCAL statement_timeout='15s'");
     await database.query("SET LOCAL lock_timeout='5s'");
-    for (const row of metadata) {
-      const result = await database.query(UPDATE_SOURCE_METADATA, [
-        row.sourceName,
-        row.salesChannel,
-        row.orderTags,
-        row.candidate.order_snapshot_id,
-        row.capturedAt,
-        DBAC_BRAND,
-        DBAC_SHOP,
-        row.candidate.order_id,
-      ]);
-      if (result.rowCount === 1) counts.updatedOrders += 1;
-      else if (result.rowCount === 0) counts.changedSnapshotsSkipped += 1;
-      else throw new MetadataSyncError("UnexpectedMetadataWriteCount");
+    const result = await database.query(UPDATE_SOURCE_METADATA, [
+      JSON.stringify(
+        metadata.map((row) => ({
+          order_id: row.candidate.order_id,
+          order_snapshot_id: row.candidate.order_snapshot_id,
+          source_name: row.sourceName,
+          sales_channel: row.salesChannel,
+          order_tags: row.orderTags,
+          captured_at: row.capturedAt,
+        })),
+      ),
+      DBAC_BRAND,
+      DBAC_SHOP,
+    ]);
+    if (
+      result.rowCount == null ||
+      !Number.isInteger(result.rowCount) ||
+      result.rowCount < 0 ||
+      result.rowCount > metadata.length
+    ) {
+      throw new MetadataSyncError("UnexpectedMetadataWriteCount");
     }
+    counts.updatedOrders = result.rowCount;
+    counts.changedSnapshotsSkipped = metadata.length - result.rowCount;
     await database.query("COMMIT");
     writing = false;
     return counts;
