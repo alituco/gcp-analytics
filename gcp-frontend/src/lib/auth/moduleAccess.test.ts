@@ -5,6 +5,27 @@ import { getAnalyticsModuleAccess } from "./moduleAccess";
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
 
+test("DBAC development page requires a Dunn administrator", () => {
+  const base = {
+    role: "admin",
+    accessibleBrands: ["dunn_brothers"],
+    capabilities: ["analytics.read"],
+    releaseChannel: "development" as const,
+  };
+  assert.equal(getAnalyticsModuleAccess("dbac-sales", base).allowed, true);
+  for (const overrides of [
+    { role: "viewer" },
+    { capabilities: [] },
+    { accessibleBrands: ["rusty_taco"] },
+    { releaseChannel: "production" as const },
+  ]) {
+    assert.equal(
+      getAnalyticsModuleAccess("dbac-sales", { ...base, ...overrides }).allowed,
+      false,
+    );
+  }
+});
+
 test("ezCater beta overview and connection are admin-only in every environment", () => {
   for (const id of ["ezcater-overview", "ezcater-connection"] as const) {
     for (const releaseChannel of [

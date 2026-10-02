@@ -1,0 +1,117 @@
+export type DbacSource = "all" | "shop" | "subscriptions";
+export type DbacComparison = "prior" | "yoy";
+export type DbacPayment =
+  | "paid"
+  | "pending"
+  | "authorized"
+  | "partially_paid"
+  | "partially_refunded"
+  | "refunded"
+  | "voided"
+  | "unknown";
+export type DbacFilters = {
+  start: string;
+  end: string;
+  comparison: DbacComparison;
+  source: DbacSource;
+  payments: DbacPayment[];
+};
+export type DbacTotals = {
+  orders: number;
+  quantity: number;
+  netSales: number | null;
+  grossSales: number | null;
+  discounts: number | null;
+  refunds: number | null;
+  shipping: number | null;
+  tax: number | null;
+  totalSales: number | null;
+  aov: number | null;
+};
+export type DbacPoint = {
+  date: string;
+  comparisonDate: string | null;
+  netSales: number | null;
+  quantity: number;
+  orders: number;
+  comparisonNetSales: number | null;
+  comparisonQuantity: number | null;
+  comparisonOrders: number | null;
+};
+export type DbacItemPoint = {
+  date: string;
+  comparisonDate: string | null;
+  netSales: number | null;
+  quantity: number;
+  comparisonNetSales: number | null;
+  comparisonQuantity: number | null;
+};
+export type DbacItem = {
+  id: string;
+  productId: string | null;
+  variantId: string | null;
+  sku: string | null;
+  title: string;
+  variantTitle: string | null;
+  quantity: number;
+  netSales: number | null;
+  comparisonQuantity: number | null;
+  comparisonNetSales: number | null;
+  series: DbacItemPoint[];
+};
+export type DbacSourceSummary = {
+  source: "shop" | "subscriptions" | "other" | "unavailable";
+  label: string;
+  orders: number;
+  netSales: number | null;
+  share: number | null;
+};
+export type DbacSalesResponse = {
+  brand: "dunn_brothers";
+  shopDomain: string;
+  timezone: string;
+  currency: string | null;
+  filters: DbacFilters;
+  current: DbacTotals;
+  comparison: DbacTotals | null;
+  comparisonPeriod: { start: string; end: string };
+  itemComparisonPeriod: { start: string; end: string };
+  series: DbacPoint[];
+  sources: DbacSourceSummary[];
+  items: DbacItem[];
+  updatedAt: string | null;
+  coverage: {
+    firstOrderDate: string | null;
+    lastOrderDate: string | null;
+    comparisonAvailable: boolean;
+    itemComparisonAvailable: boolean;
+  };
+  capabilities: {
+    sourceFiltering: boolean;
+    paymentFiltering: boolean;
+    refunds: boolean;
+    itemNetSales: boolean;
+  };
+  warnings: string[];
+};
+export type DbacOrder = {
+  id: string;
+  name: string;
+  date: string;
+  source: "shop" | "subscriptions" | "other" | "unavailable";
+  sourceName: string | null;
+  paymentStatus: DbacPayment;
+  fulfillmentStatus: string | null;
+  netSales: number | null;
+  totalSales: number | null;
+  currency: string | null;
+  quantity: number;
+};
+export type DbacOrdersResponse = {
+  orders: DbacOrder[];
+  page: number;
+  pageSize: number;
+  total: number;
+  hasMore: boolean;
+  filters: DbacFilters;
+};

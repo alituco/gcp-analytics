@@ -72,6 +72,17 @@ const DUNN_DEVELOPMENT = {
 
 export const ANALYTICS_REGISTRY = [
   {
+    id: "dbac-sales",
+    title: "DBAC Sales",
+    description: "Shopify sales, order sources and product comparisons",
+    href: "/app/analytics/dbac-sales",
+    status: "wip",
+    category: "admin",
+    adminOnly: true,
+    brandAvailability: DUNN_DEVELOPMENT,
+    requiredCapability: "analytics.read",
+  },
+  {
     id: "ezcater-connection",
     title: "ezCater Connection",
     description: "Manage connections, scrape schedules and payment imports",

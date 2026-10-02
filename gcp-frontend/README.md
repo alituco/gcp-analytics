@@ -32,6 +32,13 @@ previewed in production by users granted the backend `features.preview`
 capability through `AUTH_FEATURE_PREVIEW_EMAILS`. Admin status alone does not
 grant preview access.
 
+### DBAC Shopify sales
+
+The DBAC overview and item comparisons are available to Dunn administrators at
+`/app/analytics/dbac-sales` in development and staging. They read the existing
+Shopify serving tables in Neon. See [the feature guide](src/features/dbacSales/README.md)
+for metric definitions, source metadata setup and validation.
+
 You can start editing the page by modifying `pages/index.tsx`. The page auto-updates as you edit the file.
 
 [API routes](https://nextjs.org/docs/pages/building-your-application/routing/api-routes) can be accessed on [http://localhost:3000/api/hello](http://localhost:3000/api/hello). This endpoint can be edited in `pages/api/hello.ts`.

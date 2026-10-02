@@ -1,0 +1,268 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { getDbacOrders } from "./api";
+import type { DbacFilters, DbacOrdersResponse } from "./types";
+import { formatDate, formatMoney, formatQuantity, salesQuery } from "./utils";
+import styles from "./DbacSalesDashboard.module.css";
+
+export function OrdersDrawer({
+  filters,
+  shopDomain,
+  onClose,
+}: {
+  filters: DbacFilters;
+  shopDomain: string;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [data, setData] = useState<DbacOrdersResponse | null>(null);
+  const [dataKey, setDataKey] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const filterKey = salesQuery(filters).toString();
+  const requestKey = `${filterKey}:${page}:${search}`;
+  const waiting = loading || query.trim() !== search;
+  const visibleData =
+    !waiting && dataKey === requestKey && data?.page === page ? data : null;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearch(query.trim());
+      setPage(1);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    setData(null);
+    void getDbacOrders(filters, page, controller.signal, search)
+      .then((body) => {
+        if (!controller.signal.aborted) {
+          setData(body);
+          setDataKey(requestKey);
+        }
+      })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted)
+          setError(e instanceof Error ? e.message : "Unable to load orders.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+    // filterKey includes the complete request, including sorted payment statuses.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterKey, page, search, retry]);
+
+  useEffect(() => {
+    const trigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    close.current?.focus();
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      trigger?.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return createPortal(
+    <div className={styles.drawerLayer}>
+      <div className={styles.backdrop} onClick={onClose} aria-hidden="true" />
+      <div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dbac-orders-title"
+        aria-describedby="dbac-orders-scope"
+        className={styles.drawer}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onClose();
+          }
+          if (event.key !== "Tab") return;
+          const focusable = dialog.current?.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]',
+          );
+          if (!focusable?.length) return;
+          const first = focusable[0],
+            last = focusable[focusable.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }}
+      >
+        <div className={styles.drawerHeader}>
+          <div>
+            <h2 id="dbac-orders-title">Orders</h2>
+            <p id="dbac-orders-scope">
+              {formatDate(filters.start)} – {formatDate(filters.end)} ·{" "}
+              {filters.source === "all"
+                ? "All captured order types"
+                : filters.source === "shop"
+                  ? "Shop"
+                  : "Subscriptions"}
+            </p>
+          </div>
+          <button
+            ref={close}
+            className={styles.closeButton}
+            onClick={onClose}
+            aria-label="Close orders"
+          >
+            ✕
+          </button>
+        </div>
+        <div className={styles.drawerSearch}>
+          <label className={styles.srOnly} htmlFor="dbac-order-search">
+            Search order number
+          </label>
+          <input
+            id="dbac-order-search"
+            type="search"
+            placeholder="Search order number"
+            maxLength={100}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <span aria-live="polite">
+            {visibleData ? `${formatQuantity(visibleData.total)} orders` : ""}
+          </span>
+        </div>
+        <div className={styles.drawerBody} aria-busy={waiting}>
+          {waiting && (
+            <div className={styles.empty} role="status">
+              Loading orders…
+            </div>
+          )}
+          {!waiting && error && (
+            <div className={styles.error} role="alert">
+              <p>{error}</p>
+              <button
+                className={styles.button}
+                onClick={() => setRetry((n) => n + 1)}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {visibleData && visibleData.orders.length === 0 && (
+            <p className={styles.empty}>No orders match this selection.</p>
+          )}
+          {visibleData && visibleData.orders.length > 0 && (
+            <div
+              className={styles.tableScroll}
+              tabIndex={0}
+              role="region"
+              aria-label="Scrollable orders"
+            >
+              <table className={styles.ordersTable}>
+                <thead>
+                  <tr>
+                    <th>Order</th>
+                    <th>Date</th>
+                    <th>Order type</th>
+                    <th>Payment</th>
+                    <th>Fulfillment</th>
+                    <th className={styles.numeric}>Quantity</th>
+                    <th className={styles.numeric}>Net sales</th>
+                    <th className={styles.numeric}>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleData.orders.map((order) => {
+                    const numericId = order.id.match(/(?:^|\/)(\d+)$/)?.[1];
+                    const url =
+                      numericId &&
+                      /^[a-z0-9-]+\.myshopify\.com$/i.test(shopDomain)
+                        ? `https://${shopDomain}/admin/orders/${numericId}`
+                        : null;
+                    return (
+                      <tr key={order.id}>
+                        <th scope="row">
+                          {url ? (
+                            <a href={url} target="_blank" rel="noreferrer">
+                              {order.name} ↗
+                              <span className={styles.srOnly}>
+                                {" "}
+                                Open in Shopify
+                              </span>
+                            </a>
+                          ) : (
+                            order.name
+                          )}
+                        </th>
+                        <td>{formatDate(order.date)}</td>
+                        <td title={order.sourceName ?? undefined}>
+                          {order.source === "unavailable"
+                            ? "Unavailable"
+                            : order.source === "subscriptions"
+                              ? "Subscriptions"
+                              : order.source === "shop"
+                                ? "Shop"
+                                : "Other"}
+                        </td>
+                        <td>{order.paymentStatus.replaceAll("_", " ")}</td>
+                        <td>
+                          {order.fulfillmentStatus?.replaceAll("_", " ") ?? "—"}
+                        </td>
+                        <td className={styles.numeric}>
+                          {formatQuantity(order.quantity)}
+                        </td>
+                        <td className={styles.numeric}>
+                          {formatMoney(order.netSales, order.currency)}
+                        </td>
+                        <td className={styles.numeric}>
+                          {formatMoney(order.totalSales, order.currency)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+        <div className={styles.drawerFooter}>
+          <span>
+            {visibleData
+              ? `${formatQuantity(visibleData.orders.length ? (visibleData.page - 1) * visibleData.pageSize + 1 : 0)}–${formatQuantity(visibleData.orders.length ? (visibleData.page - 1) * visibleData.pageSize + visibleData.orders.length : 0)} of ${formatQuantity(visibleData.total)}`
+              : "Orders from the captured Shopify feed"}
+          </span>
+          <div>
+            <button
+              className={styles.button}
+              disabled={waiting || page <= 1}
+              onClick={() => setPage((n) => n - 1)}
+            >
+              Previous
+            </button>
+            <button
+              className={styles.button}
+              disabled={waiting || !visibleData?.hasMore}
+              onClick={() => setPage((n) => n + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

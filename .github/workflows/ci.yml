@@ -29,6 +29,8 @@ jobs:
       - run: npm run test:ezcater-portal
       - name: Dunn hot/cold analysis tests
         run: npm run test:dunn-hot-cold
+      - name: DBAC sales tests
+        run: npm run test:dbac-sales
       - run: npm run build
 
   backend:
@@ -58,6 +60,8 @@ jobs:
         run: npm run test:daily-sales-report-parity
       - name: Dunn hot/cold analysis tests
         run: npm run test:dunn-hot-cold
+      - name: DBAC sales and source metadata tests
+        run: npm run test:dbac-sales
       - name: ezCater financials tests (TypeScript)
         run: npm run test:ezcater-portal
       - name: ezCater financials tests (Python)
