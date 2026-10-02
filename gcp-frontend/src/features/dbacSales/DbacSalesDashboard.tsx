@@ -444,7 +444,7 @@ export function DbacSalesDashboard() {
     ...presetRange("1M", todayInTimezone()),
     comparison: "prior",
     source: "all",
-    payments: ["paid", "partially_refunded", "refunded"],
+    payments: [...PAYMENT_OPTIONS],
   }));
   const [data, setData] = useState<DbacSalesResponse | null>(null);
   const [loading, setLoading] = useState(true);
