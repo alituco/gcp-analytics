@@ -322,13 +322,18 @@ function itemDaily(
   }
   return result;
 }
-function buckets(start: string, end: string) {
+function buckets(start: string, end: string, comparisonDays: number) {
   const days = dates(start, end);
   const size = days.length <= 60 ? 1 : days.length <= 366 ? 7 : 30;
   return Array.from({ length: Math.ceil(days.length / size) }, (_, i) => ({
     date: days[i * size],
     from: i * size,
-    through: Math.min((i + 1) * size, days.length),
+    // A last-year range can contain an extra leap day. Fold its trailing
+    // dates into the final bucket so charts retain the full comparison total.
+    through:
+      (i + 1) * size >= days.length
+        ? Math.max(days.length, comparisonDays)
+        : (i + 1) * size,
   }));
 }
 function between(orders: OrderRow[], period: { start: string; end: string }) {
@@ -396,10 +401,14 @@ export function summarize(
   const comparison = comparisonAvailable
     ? totals(previousOrders, itemMap, moneyAvailable)
     : null;
-  const binList = buckets(filters.start, filters.end),
-    currentDates = dates(filters.start, filters.end),
+  const currentDates = dates(filters.start, filters.end),
     previousDates = dates(prior.start, prior.end),
     itemPreviousDates = dates(yoy.start, yoy.end);
+  const binList = buckets(
+    filters.start,
+    filters.end,
+    Math.max(previousDates.length, itemPreviousDates.length),
+  );
   const aggregateBin = (
     orders: OrderRow[],
     dayList: string[],

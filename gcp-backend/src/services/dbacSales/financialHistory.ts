@@ -371,13 +371,18 @@ function historyAvailable(snapshot: Snapshot, period: Period): boolean {
     snapshot.lastOrderDate >= period.end
   );
 }
-function bins(period: Period) {
+function bins(period: Period, comparisonDays: number) {
   const days = dates(period.start, period.end),
     size = days.length <= 60 ? 1 : days.length <= 366 ? 7 : 30;
   return Array.from({ length: Math.ceil(days.length / size) }, (_, i) => ({
     date: days[i * size],
     from: i * size,
-    through: Math.min((i + 1) * size, days.length),
+    // A last-year range can contain an extra leap day. Fold its trailing
+    // dates into the final bucket so charts retain the full comparison total.
+    through:
+      (i + 1) * size >= days.length
+        ? Math.max(days.length, comparisonDays)
+        : (i + 1) * size,
   }));
 }
 function subperiod(
@@ -501,7 +506,10 @@ export function summarizeFinancialHistory(
   const currentDates = dates(filters.start, filters.end),
     previousDates = dates(prior.start, prior.end),
     itemPreviousDates = dates(yoy.start, yoy.end);
-  const binList = bins(filters);
+  const binList = bins(
+    filters,
+    Math.max(previousDates.length, itemPreviousDates.length),
+  );
   const aggregate = (period: Period | null, rows = context.orders) =>
     period ? periodData(context, period, rows).totals : null;
   const series = binList.map((bin) => {

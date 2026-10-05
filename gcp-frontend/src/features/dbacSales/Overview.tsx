@@ -181,8 +181,9 @@ export function Overview({
   });
   const share = (value: number | null) =>
     value == null ? "—" : `${(value * 100).toFixed(1)}%`;
-  const sourceOrders = (source: DbacSourceSummary) =>
-    openOrders(isFilterableSource(source.source) ? source.source : undefined);
+  const sourceOrders = (source: DbacSourceSummary) => {
+    if (isFilterableSource(source.source)) openOrders(source.source);
+  };
   return (
     <div className={styles.overviewGrid}>
       <section
@@ -557,6 +558,7 @@ export function Overview({
                 <tr key={source.source}>
                   <th scope="row">
                     <button
+                      disabled={!isFilterableSource(source.source)}
                       className={styles.sourceLink}
                       onClick={() => sourceOrders(source)}
                     >
@@ -581,6 +583,7 @@ export function Overview({
                   ).map((key) => (
                     <td key={key} className={styles.numeric}>
                       <button
+                        disabled={!isFilterableSource(source.source)}
                         className={styles.valueLink}
                         onClick={() => sourceOrders(source)}
                       >

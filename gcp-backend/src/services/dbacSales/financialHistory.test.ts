@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseFilters } from "./filters";
+import { lastYear, parseFilters } from "./filters";
 import { financialHistory } from "./financialHistory";
 import {
   summarize,
@@ -523,4 +523,60 @@ test("unknown product quantities stay unknown without discarding known monetary 
   assert.equal(result.current.quantity, null);
   assert.equal(result.items[0].quantity, null);
   assert.equal(result.items[0].netSales, 10);
+});
+
+test("leap-year comparison dates survive daily, weekly and monthly financial chart buckets", () => {
+  for (const [start, end] of [
+    ["2025-02-28", "2025-03-01"],
+    ["2025-01-01", "2025-12-31"],
+    ["2025-01-01", "2026-03-01"],
+  ]) {
+    for (const comparison of ["yoy", "prior"]) {
+      const previousEnd = lastYear(end);
+      const data = snapshot([
+        order("1", previousEnd, [event("1", previousEnd, "100.00")]),
+        order("2", end, [event("2", end, "20.00")]),
+      ]);
+      const result = summarize(data, parseFilters({ start, end, comparison }));
+      const sum = (values: (number | null)[]) =>
+        values.reduce<number>((n, v) => n + (v ?? 0), 0);
+      assert.equal(
+        sum(result.series.map((p) => p.netSales)),
+        result.current.netSales,
+      );
+      if (result.comparison) {
+        assert.equal(
+          sum(result.series.map((p) => p.comparisonNetSales)),
+          result.comparison.netSales,
+        );
+      } else {
+        assert.ok(result.series.every((p) => p.comparisonNetSales === null));
+      }
+      for (const product of result.items) {
+        assert.equal(
+          sum(product.series.map((p) => p.comparisonNetSales)),
+          product.comparisonNetSales,
+        );
+        assert.equal(
+          sum(product.series.map((p) => p.comparisonQuantity)),
+          product.comparisonQuantity,
+        );
+      }
+      for (const group of result.sources) {
+        if (group.comparisonNetSales !== null) {
+          assert.equal(
+            sum(group.series.map((p) => p.comparisonNetSales)),
+            group.comparisonNetSales,
+          );
+        } else {
+          assert.ok(group.series.every((p) => p.comparisonNetSales === null));
+        }
+      }
+      if (comparison === "yoy") {
+        assert.equal(result.comparison!.netSales, 100);
+        assert.equal(result.series.at(-1)!.comparisonNetSales, 100);
+      }
+      assert.equal(result.items[0].series.at(-1)!.comparisonNetSales, 100);
+    }
+  }
 });

@@ -1803,3 +1803,10 @@
   line-height: 1.6;
   margin-top: 10px;
 }
+
+/* Unfilterable sources remain readable without suggesting an All-orders link. */
+.sourceTable .sourceLink:disabled,
+.sourceTable .valueLink:disabled {
+  opacity: 1;
+  cursor: default;
+}

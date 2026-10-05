@@ -41,3 +41,8 @@ Animation verification compares Overview and selected-item current paths against
 Date-picker browser checks cover Apply issuing one refresh, draft edits and Cancel/Escape/outside dismissal issuing none, calendar keyboard navigation, same-day leap dates, invalid ranges, preserved source/payment/comparison filters, preset synchronization, both tabs, and desktop/mobile layouts down to 320px.
 
 Info-popover browser checks cover mouse/Enter opening, Escape/Close focus restoration, Tab/outside dismissal and mobile containment down to 320px. Complete, current/comparison-history gaps, unavailable source labels, legacy snapshots, missing currency and partial source filters retain their appropriate values and concise availability notices without showing repeated calculation paragraphs.
+
+Source-table links open orders only for supported filters (Shop, Subscriptions
+and Draft-created orders). Other and Source unavailable remain readable but
+noninteractive; they do not fall back to an All-orders drawer. The general
+View orders action continues to open the currently selected scope.

@@ -146,3 +146,11 @@ must not be removed to force an earlier screenshot's totals.
 Desktop/mobile checks verified complete coverage, the signed breakdown, period
 CSV, item net conservation, chart draw animation and no horizontal overflow.
 Final reporting verification read Neon directly and submitted no Athena SQL.
+
+## Comparison chart date coverage
+
+Overview, source and item charts retain every date in their comparison period.
+If the previous year includes an extra leap day, the final chart interval absorbs
+the remaining comparison date instead of dropping its sales or quantity. This
+applies to daily, seven-day and thirty-day intervals in both event and legacy
+snapshot reporting; unavailable comparisons still remain unavailable.

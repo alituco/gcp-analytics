@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseFilters } from "./filters";
+import { lastYear, parseFilters } from "./filters";
 import {
   allocateCents,
   cents,
@@ -682,4 +682,36 @@ test("pending draft-origin orders appear consistently in totals, items, comparis
       .orders,
     2,
   );
+});
+
+test("snapshot comparison graphs retain the trailing day of a longer leap-year period", () => {
+  for (const [start, end] of [
+    ["2025-02-28", "2025-03-01"],
+    ["2025-01-01", "2025-12-31"],
+    ["2025-01-01", "2026-03-01"],
+  ]) {
+    const rows = [order("old", lastYear(end)), order("now", end)];
+    const result = summarize(
+      snapshot(
+        rows,
+        rows.map((row) => item(row.id, "1", "same")),
+      ),
+      parseFilters({ start, end, comparison: "yoy" }),
+    );
+    const sumCents = (values: (number | null)[]) =>
+      values.reduce<number>((n, v) => n + Math.round((v ?? 0) * 100), 0);
+    assert.equal(sumCents(result.series.map((p) => p.comparisonNetSales)), 999);
+    assert.equal(
+      sumCents(result.sources[0].series.map((p) => p.comparisonNetSales)),
+      999,
+    );
+    assert.equal(
+      sumCents(result.items[0].series.map((p) => p.comparisonNetSales)),
+      999,
+    );
+    assert.equal(
+      result.series.at(-1)!.comparisonNetSales,
+      result.comparison!.netSales,
+    );
+  }
 });
