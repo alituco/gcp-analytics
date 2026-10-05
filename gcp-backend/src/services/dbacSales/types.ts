@@ -1,0 +1,150 @@
+export type DbacSource = "all" | "shop" | "subscriptions" | "draft_orders";
+export type DbacComparison = "prior" | "yoy";
+export type DbacPayment =
+  | "paid"
+  | "pending"
+  | "authorized"
+  | "partially_paid"
+  | "partially_refunded"
+  | "refunded"
+  | "voided"
+  | "unknown";
+export type DbacFilters = {
+  start: string;
+  end: string;
+  comparison: DbacComparison;
+  source: DbacSource;
+  payments: DbacPayment[];
+};
+export type DbacTotals = {
+  orders: number;
+  activityOrders?: number;
+  quantity: number | null;
+  netSales: number | null;
+  grossSales: number | null;
+  discounts: number | null;
+  refunds: number | null;
+  shipping: number | null;
+  tax: number | null;
+  totalSales: number | null;
+  aov: number | null;
+  duties?: number | null;
+  fees?: number | null;
+};
+export type DbacPoint = {
+  date: string;
+  comparisonDate: string | null;
+  netSales: number | null;
+  quantity: number | null;
+  orders: number;
+  comparisonNetSales: number | null;
+  comparisonQuantity: number | null;
+  comparisonOrders: number | null;
+};
+export type DbacItemPoint = {
+  date: string;
+  comparisonDate: string | null;
+  netSales: number | null;
+  quantity: number | null;
+  comparisonNetSales: number | null;
+  comparisonQuantity: number | null;
+};
+export type DbacItem = {
+  id: string;
+  productId: string | null;
+  variantId: string | null;
+  sku: string | null;
+  title: string;
+  variantTitle: string | null;
+  quantity: number | null;
+  netSales: number | null;
+  comparisonQuantity: number | null;
+  comparisonNetSales: number | null;
+  series: DbacItemPoint[];
+};
+export type DbacSourcePoint = {
+  date: string;
+  comparisonDate: string | null;
+  netSales: number | null;
+  comparisonNetSales: number | null;
+};
+export type DbacSourceSummary = {
+  source: "shop" | "subscriptions" | "draft_orders" | "other" | "unavailable";
+  label: string;
+  orders: number;
+  grossSales: number | null;
+  discounts: number | null;
+  refunds: number | null;
+  netSales: number | null;
+  aov: number | null;
+  share: number | null;
+  comparisonNetSales: number | null;
+  comparisonShare: number | null;
+  series: DbacSourcePoint[];
+};
+export type DbacSalesResponse = {
+  financialBasis?: "sales_events" | "order_snapshots";
+  brand: "dunn_brothers";
+  shopDomain: string;
+  timezone: string;
+  currency: string | null;
+  filters: DbacFilters;
+  current: DbacTotals;
+  comparison: DbacTotals | null;
+  comparisonPeriod: { start: string; end: string };
+  itemComparisonPeriod: { start: string; end: string };
+  series: DbacPoint[];
+  sources: DbacSourceSummary[];
+  items: DbacItem[];
+  updatedAt: string | null;
+  coverage: {
+    firstOrderDate: string | null;
+    lastOrderDate: string | null;
+    comparisonAvailable: boolean;
+    itemComparisonAvailable: boolean;
+    financialComplete?: boolean;
+    comparisonFinancialComplete?: boolean;
+    itemComparisonFinancialComplete?: boolean;
+    missingFinancialOrders?: number;
+    missingComparisonFinancialOrders?: number;
+    missingItemComparisonFinancialOrders?: number;
+  };
+  capabilities: {
+    sourceFiltering: boolean;
+    paymentFiltering: boolean;
+    refunds: boolean;
+    itemNetSales: boolean;
+  };
+  warnings: string[];
+};
+export type DbacOrder = {
+  id: string;
+  name: string;
+  date: string;
+  source: "shop" | "subscriptions" | "draft_orders" | "other" | "unavailable";
+  sourceName: string | null;
+  paymentStatus: DbacPayment;
+  fulfillmentStatus: string | null;
+  subtotal: number | null;
+  discounts: number | null;
+  shipping: number | null;
+  tax: number | null;
+  refunds: number | null;
+  netSales: number | null;
+  totalSales: number | null;
+  currency: string | null;
+  quantity: number | null;
+  grossSales?: number | null;
+  financialComplete?: boolean;
+  placedInPeriod?: boolean;
+};
+export type DbacOrdersResponse = {
+  financialBasis?: "sales_events" | "order_snapshots";
+  placedOrders?: number;
+  orders: DbacOrder[];
+  page: number;
+  pageSize: number;
+  total: number;
+  hasMore: boolean;
+  filters: DbacFilters;
+};

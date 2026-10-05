@@ -5,8 +5,10 @@ import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 // 1) creating a page under `pages/app/analytics/<slug>.tsx`
 // 2) adding an entry here with an explicit stage for every supported brand
 // 3) guarding the route with the same module id
-// Production exposes `ready`; staging/development also expose `development`
-// and `beta`. Production beta access additionally requires `features.preview`.
+// Production exposes stage `ready`; staging/development also expose stages
+// `development` and `beta`. Stage `beta` requires `features.preview` in production.
+// The separate `beta: true` flag groups admin-only modules under Beta Features;
+// pair it with stage `ready` for an admin beta available in every environment.
 
 export type AnalyticsModuleStage =
   | "ready"
@@ -71,6 +73,18 @@ const DUNN_DEVELOPMENT = {
 } as const satisfies AnalyticsBrandAvailability;
 
 export const ANALYTICS_REGISTRY = [
+  {
+    id: "dbac-sales",
+    title: "Shopify Sales",
+    description: "Shopify sales, order sources and product comparisons",
+    href: "/app/analytics/shopify-sales",
+    status: "ready",
+    category: "admin",
+    adminOnly: true,
+    beta: true,
+    brandAvailability: DUNN_READY,
+    requiredCapability: "analytics.read",
+  },
   {
     id: "ezcater-connection",
     title: "ezCater Connection",

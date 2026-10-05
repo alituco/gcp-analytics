@@ -27,10 +27,25 @@ Staging deployments should set:
 NEXT_PUBLIC_RELEASE_CHANNEL=staging
 ```
 
-Production only exposes modules marked `ready`. A module marked `beta` can be
+Production only exposes modules with brand stage `ready`. A module with stage `beta` can be
 previewed in production by users granted the backend `features.preview`
 capability through `AUTH_FEATURE_PREVIEW_EMAILS`. Admin status alone does not
-grant preview access.
+grant access to that stage. The separate `beta: true` registry flag places an
+admin-only module under **Beta Features**; those with stage `ready` are available
+to authorized administrators in production, without a preview capability.
+
+### Shopify Sales
+
+The Shopify Sales overview and item comparisons appear under **Analytics → Beta Features**
+for administrators with Dunn access and `analytics.read`, at
+`/app/analytics/shopify-sales` in development, staging and production; existing
+`/app/analytics/dbac-sales` links still work. Dunn Brothers is currently the only
+available brand. The page reads the existing Shopify serving tables in Neon.
+Financial totals use dated sales activity, with sales reversals already included
+in net sales. Missing or stale financial history remains visibly unavailable;
+order counts still describe orders placed in the selected dates.
+See [the feature guide](src/features/dbacSales/README.md)
+for metric definitions, source metadata setup and validation.
 
 You can start editing the page by modifying `pages/index.tsx`. The page auto-updates as you edit the file.
 
