@@ -431,6 +431,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   color: var(--dbac-muted);
   padding: 3px 10px;
 }
@@ -440,7 +442,8 @@
   border: 0;
   padding: 4px 2px;
   width: auto;
-  max-width: 125px;
+  min-width: 0;
+  max-width: 100%;
 }
 .dashboard select option {
   background: var(--dbac-panel);

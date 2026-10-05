@@ -156,7 +156,7 @@ export function SalesInfo({
                 (data && !data.capabilities.sourceFiltering)) && (
                 <p>
                   Orders without source labels count in All, but cannot be
-                  assigned to Shop or Subscriptions.
+                  assigned to an order type.
                 </p>
               )}
               {data && data.filters.start < "2024-01-01" && (

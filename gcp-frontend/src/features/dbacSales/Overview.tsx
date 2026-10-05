@@ -17,7 +17,9 @@ import {
   formatDate,
   formatMoney,
   formatQuantity,
+  isFilterableSource,
   percentChange,
+  SOURCE_LABELS,
 } from "./utils";
 import styles from "./DbacSalesDashboard.module.css";
 
@@ -39,16 +41,20 @@ function sourceColor(source: string) {
     ? "var(--dbac-accent)"
     : source === "subscriptions"
       ? "#5ac8fa"
-      : "#71849a";
+      : source === "draft_orders"
+        ? "#b099ef"
+        : "#71849a";
 }
 function sourceDescription(source: string) {
   return source === "shop"
     ? "One-time purchases"
     : source === "subscriptions"
       ? "Recurring purchases"
-      : source === "unavailable"
-        ? "Order type not yet identified"
-        : "Other captured sources";
+      : source === "draft_orders"
+        ? "Orders created through Shopify drafts"
+        : source === "unavailable"
+          ? "Order type not yet identified"
+          : "Other captured sources";
 }
 function Sparkline({ source }: { source: DbacSourceSummary }) {
   const values = source.series.map((point) => point.netSales);
@@ -72,7 +78,12 @@ function Sparkline({ source }: { source: DbacSourceSummary }) {
     .join(" ");
   return (
     <svg className={styles.sourceSpark} viewBox="0 0 44 28" aria-hidden="true">
-      <path d={d} fill="none" stroke="var(--dbac-accent)" strokeWidth="1.2" />
+      <path
+        d={d}
+        fill="none"
+        stroke={sourceColor(source.source)}
+        strokeWidth="1.2"
+      />
     </svg>
   );
 }
@@ -171,11 +182,7 @@ export function Overview({
   const share = (value: number | null) =>
     value == null ? "—" : `${(value * 100).toFixed(1)}%`;
   const sourceOrders = (source: DbacSourceSummary) =>
-    openOrders(
-      source.source === "shop" || source.source === "subscriptions"
-        ? source.source
-        : undefined,
-    );
+    openOrders(isFilterableSource(source.source) ? source.source : undefined);
   return (
     <div className={styles.overviewGrid}>
       <section
@@ -185,7 +192,7 @@ export function Overview({
         <h2 id="dbac-net-sales" className={styles.eyebrow}>
           {filters.source === "all"
             ? "Net sales"
-            : `${filters.source === "shop" ? "Shop" : "Subscriptions"} · Net sales`}
+            : `${SOURCE_LABELS[filters.source]} · Net sales`}
         </h2>
         <HeroAmount
           value={inspection ? inspection.value : data.current.netSales}
@@ -357,12 +364,11 @@ export function Overview({
             className={styles.sourceRow}
             disabled={
               !data.capabilities.sourceFiltering ||
-              (source.source !== "shop" && source.source !== "subscriptions")
+              !isFilterableSource(source.source)
             }
             aria-pressed={filters.source === source.source}
             onClick={() => {
-              if (source.source === "shop" || source.source === "subscriptions")
-                onSource(source.source);
+              if (isFilterableSource(source.source)) onSource(source.source);
             }}
           >
             <span className={styles.sourceName}>

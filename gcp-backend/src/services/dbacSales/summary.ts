@@ -144,6 +144,8 @@ export function source(
     )
   )
     return "shop";
+  if (["shopify_draft_order", "draft_order"].includes(name))
+    return "draft_orders";
   return name || order.sales_channel ? "other" : "unavailable";
 }
 export function eligible(
@@ -506,7 +508,7 @@ export function summarize(
   ];
   if (!snapshot.sourceFiltering)
     warnings.push(
-      "Order source metadata has not been captured; Shop and Subscriptions filters are unavailable.",
+      "Order source metadata has not been captured; order source filters are unavailable.",
     );
   const unknownSources = between(unclassifiedOrders, filters).length;
   const unknownComparisons = new Set(
@@ -548,7 +550,7 @@ export function summarize(
   const sourceComparisonAvailable =
     comparisonAvailable && snapshot.sourceFiltering && unknownPrior === 0;
   const sources: DbacSourceSummary[] = (
-    ["shop", "subscriptions", "other", "unavailable"] as const
+    ["shop", "subscriptions", "draft_orders", "other", "unavailable"] as const
   ).flatMap((key): DbacSourceSummary[] => {
     const rows = currentOrders.filter(
         (order) => source(order, snapshot) === key,
@@ -573,6 +575,7 @@ export function summarize(
         label: {
           shop: "Shop",
           subscriptions: "Subscriptions",
+          draft_orders: "Draft-created orders",
           other: "Other",
           unavailable: "Source unavailable",
         }[key],

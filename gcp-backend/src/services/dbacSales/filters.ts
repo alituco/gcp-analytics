@@ -66,7 +66,12 @@ export function parseFilters(query: Record<string, unknown>): DbacFilters {
   if (comparison !== "prior" && comparison !== "yoy")
     throw new Error("Comparison must be prior or yoy.");
   const source = query.source ?? "all";
-  if (source !== "all" && source !== "shop" && source !== "subscriptions")
+  if (
+    source !== "all" &&
+    source !== "shop" &&
+    source !== "subscriptions" &&
+    source !== "draft_orders"
+  )
     throw new Error("Choose a valid order source.");
   if (query.payments !== undefined && typeof query.payments !== "string")
     throw new Error("Choose valid payment statuses.");

@@ -11,7 +11,7 @@ access is not a Shopify authorization mapping. Reporting performs no Athena
 queries, database writes or additional runtime permission requests.
 
 Both routes accept inclusive `start`/`end` dates, `comparison=prior|yoy`,
-`source=all|shop|subscriptions`, and comma-separated `payments`. Omitted payment
+`source=all|shop|subscriptions|draft_orders`, and comma-separated `payments`. Omitted payment
 filters include every status; an empty value selects none. Orders also accept
 `page`, `pageSize` (maximum 100) and `q` (order ID/name, maximum 100 characters).
 
@@ -87,7 +87,11 @@ channel map to Shop; Recharge source `294517`, `subscription_checkout`,
 `subscription_contract`, `subscription_contract_checkout_one` or an exact
 Subscription tag map to Subscriptions. Other app IDs without channel evidence
 remain Other. Completed `shopify_draft_order` / `draft_order` orders are real
-orders; without separate Shop/Subscriptions evidence they appear under Other.
+orders; without separate Shop/Subscriptions evidence they appear under
+**Draft-created orders** (`draft_orders`), which is also available as an order
+source filter. This category describes how the order was created, not whether
+it is wholesale or paid. Their existing eligibility, financial events and
+contribution to All remain unchanged.
 Missing/stale source evidence stays unclassified. Filtered results carry a count
 and warning when unclassified orders are omitted. Source comparisons are null
 if the comparison has unclassified activity, even when the all-orders comparison

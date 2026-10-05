@@ -596,9 +596,11 @@ export function DbacSalesDashboard() {
                 width:
                   filters.source === "subscriptions"
                     ? 106
-                    : filters.source === "shop"
-                      ? 48
-                      : 42,
+                    : filters.source === "draft_orders"
+                      ? 164
+                      : filters.source === "shop"
+                        ? 48
+                        : 42,
               }}
               value={filters.source}
               onChange={(event) =>
@@ -622,6 +624,12 @@ export function DbacSalesDashboard() {
                 disabled={!current?.capabilities.sourceFiltering}
               >
                 Subscriptions
+              </option>
+              <option
+                value="draft_orders"
+                disabled={!current?.capabilities.sourceFiltering}
+              >
+                Draft-created orders
               </option>
             </select>
           </label>

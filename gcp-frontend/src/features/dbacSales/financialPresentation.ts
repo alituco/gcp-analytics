@@ -1,4 +1,5 @@
 import type { DbacOrder, DbacSalesResponse, DbacTotals } from "./types";
+import { SOURCE_LABELS } from "./utils";
 
 /** Unknown activity is not a verified zero. Preserve missing evidence in totals. */
 export function sumKnownValues(
@@ -113,7 +114,7 @@ export function orderCsvRows(orders: DbacOrder[], events: boolean) {
     ...orders.map((order) => [
       order.name,
       order.date,
-      order.source,
+      SOURCE_LABELS[order.source],
       order.paymentStatus,
       order.fulfillmentStatus,
       ...columns.map((column) => order[column.key]),

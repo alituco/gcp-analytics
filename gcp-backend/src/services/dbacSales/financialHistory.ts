@@ -585,7 +585,7 @@ export function summarizeFinancialHistory(
   const sourceComparison =
     comparisonAvailable && snapshot.sourceFiltering && unknown(allPrior) === 0;
   const sources: DbacSourceSummary[] = (
-    ["shop", "subscriptions", "other", "unavailable"] as const
+    ["shop", "subscriptions", "draft_orders", "other", "unavailable"] as const
   ).flatMap((key) => {
     const selected = context.orders.filter(
       (order) => source(order, snapshot) === key,
@@ -605,6 +605,7 @@ export function summarizeFinancialHistory(
         label: {
           shop: "Shop",
           subscriptions: "Subscriptions",
+          draft_orders: "Draft-created orders",
           other: "Other",
           unavailable: "Source unavailable",
         }[key],
@@ -656,7 +657,7 @@ export function summarizeFinancialHistory(
     );
   if (!snapshot.sourceFiltering)
     warnings.push(
-      "Order source metadata has not been captured; Shop and Subscriptions filters are unavailable.",
+      "Order source metadata has not been captured; order source filters are unavailable.",
     );
   if (unknown(allCurrent) || unknown(allPrior) || unknown(allYoy))
     warnings.push(

@@ -144,8 +144,20 @@ const olderOrder: DbacOrder = {
 };
 
 test("period CSV preserves an older order reversal without subtracting it twice", () => {
-  const rows = orderCsvRows([olderOrder], true);
+  const rows = orderCsvRows(
+    [
+      olderOrder,
+      {
+        ...olderOrder,
+        source: "draft_orders",
+        sourceName: "shopify_draft_order",
+      },
+    ],
+    true,
+  );
   const headers = rows[0];
+  assert.equal(rows[1][headers.indexOf("Order type")], "Subscriptions");
+  assert.equal(rows[2][headers.indexOf("Order type")], "Draft-created orders");
   assert.equal(rows[1][headers.indexOf("Placed date (CT)")], "2025-12-06");
   assert.equal(rows[1][headers.indexOf("Period reversals")], 44);
   assert.equal(rows[1][headers.indexOf("Period net")], -44);

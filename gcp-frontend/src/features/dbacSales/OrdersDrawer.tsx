@@ -5,7 +5,13 @@ import { downloadCsv } from "./exports";
 import { orderCsvRows, orderMoneyColumns } from "./financialPresentation";
 import { Skeleton, SkeletonRows } from "./LoadingSkeleton";
 import type { DbacFilters, DbacOrdersResponse } from "./types";
-import { formatDate, formatMoney, formatQuantity, salesQuery } from "./utils";
+import {
+  formatDate,
+  formatMoney,
+  formatQuantity,
+  salesQuery,
+  SOURCE_LABELS,
+} from "./utils";
 import styles from "./DbacSalesDashboard.module.css";
 
 export function OrdersDrawer({
@@ -122,9 +128,7 @@ export function OrdersDrawer({
               {formatDate(filters.start)} – {formatDate(filters.end)} ·{" "}
               {filters.source === "all"
                 ? "All captured order types"
-                : filters.source === "shop"
-                  ? "Shop"
-                  : "Subscriptions"}
+                : SOURCE_LABELS[filters.source]}
               {" · "}
               {filters.payments.length === 3 &&
               ["paid", "partially_refunded", "refunded"].every((status) =>
@@ -263,13 +267,7 @@ export function OrdersDrawer({
                             )}
                           </td>
                           <td title={order.sourceName ?? undefined}>
-                            {order.source === "unavailable"
-                              ? "Unavailable"
-                              : order.source === "subscriptions"
-                                ? "Subscriptions"
-                                : order.source === "shop"
-                                  ? "Shop"
-                                  : "Other"}
+                            {SOURCE_LABELS[order.source]}
                           </td>
                           <td>{order.paymentStatus.replaceAll("_", " ")}</td>
                           <td>

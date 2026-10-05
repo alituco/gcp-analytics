@@ -167,6 +167,27 @@ test("draft-origin orders included, tests and cancellations excluded; only curre
   );
   assert.equal(source(rows[3], data), "other");
   assert.equal(source(rows[4], data), "unavailable");
+  assert.equal(source(rows[5], data), "subscriptions");
+  assert.equal(
+    source(
+      order("draft", "2026-09-01", {
+        source_name: " SHOPIFY_DRAFT_ORDER ",
+        sales_channel: null,
+      }),
+      data,
+    ),
+    "draft_orders",
+  );
+  assert.equal(
+    source(
+      order("draftShop", "2026-09-01", {
+        source_name: "draft_order",
+        sales_channel: "Shop",
+      }),
+      data,
+    ),
+    "shop",
+  );
   assert.equal(
     source(
       order("shopapp", "2026-09-01", {
@@ -388,7 +409,7 @@ test("source financial rows and comparison sparklines reconcile to the same elig
   assert.equal(result.current.netSales, 1000.04);
   assert.equal(result.comparison?.netSales, 99.06);
   assert.equal(result.series.length, 14);
-  assert.equal(result.sources.length, 3);
+  assert.equal(result.sources.length, 4);
   const shop = result.sources.find((row) => row.source === "shop")!;
   assert.deepEqual(
     {
@@ -626,10 +647,29 @@ test("pending draft-origin orders appear consistently in totals, items, comparis
   assert.equal(result.comparison?.orders, 1);
   assert.equal(result.items[0].quantity, 1);
   assert.equal(result.items[0].netSales, 9.99);
-  assert.equal(result.sources.find((row) => row.source === "other")?.orders, 1);
+  assert.equal(
+    result.sources.find((row) => row.source === "draft_orders")?.orders,
+    1,
+  );
+  const drafts = summarize(data, { ...filters, source: "draft_orders" });
+  assert.deepEqual(drafts.current, result.current);
+  assert.deepEqual(drafts.comparison, result.comparison);
+  assert.deepEqual(drafts.items, result.items);
+  const draftSource = drafts.sources.find(
+    (row) => row.source === "draft_orders",
+  )!;
+  assert.equal(draftSource.label, "Draft-created orders");
+  assert.equal(draftSource.netSales, 9.99);
+  assert.equal(draftSource.comparisonNetSales, 9.99);
+  assert.equal(draftSource.share, 1);
   const drawer = summarizeOrders(data, filters, 1, 50);
   assert.equal(drawer.total, 1);
   assert.equal(drawer.orders[0].id, "pending");
+  assert.equal(drawer.orders[0].source, "draft_orders");
+  assert.deepEqual(
+    summarizeOrders(data, { ...filters, source: "draft_orders" }, 1, 50),
+    { ...drawer, filters: { ...filters, source: "draft_orders" } },
+  );
   for (const source of ["shop", "subscriptions"] as const) {
     assert.equal(summarize(data, { ...filters, source }).current.orders, 0);
   }

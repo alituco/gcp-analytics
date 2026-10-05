@@ -1,4 +1,8 @@
-export type DbacSource = "all" | "shop" | "subscriptions";
+export type DbacSource = "all" | "shop" | "subscriptions" | "draft_orders";
+export type DbacOrderSource =
+  | Exclude<DbacSource, "all">
+  | "other"
+  | "unavailable";
 export type DbacComparison = "prior" | "yoy";
 export type DbacPayment =
   | "paid"
@@ -69,7 +73,7 @@ export type DbacSourcePoint = {
   comparisonNetSales: number | null;
 };
 export type DbacSourceSummary = {
-  source: "shop" | "subscriptions" | "other" | "unavailable";
+  source: DbacOrderSource;
   label: string;
   orders: number;
   grossSales: number | null;
@@ -121,7 +125,7 @@ export type DbacOrder = {
   id: string;
   name: string;
   date: string;
-  source: "shop" | "subscriptions" | "other" | "unavailable";
+  source: DbacOrderSource;
   sourceName: string | null;
   paymentStatus: DbacPayment;
   fulfillmentStatus: string | null;

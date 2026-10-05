@@ -31,6 +31,14 @@ test("date filters reject rolled dates, arrays, reversed and unbounded ranges", 
     }).payments,
     ["paid"],
   );
+  assert.equal(
+    parseFilters({
+      start: "2026-01-01",
+      end: "2026-02-01",
+      source: "draft_orders",
+    }).source,
+    "draft_orders",
+  );
 });
 test("prior dates use the immediately preceding equal-length inclusive period; leap-year clamps", () => {
   const filters = parseFilters({

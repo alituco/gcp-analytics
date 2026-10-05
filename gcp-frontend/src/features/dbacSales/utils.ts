@@ -1,4 +1,26 @@
-import type { DbacFilters, DbacItem } from "./types";
+import type {
+  DbacFilters,
+  DbacItem,
+  DbacOrderSource,
+  DbacSource,
+} from "./types";
+
+export const SOURCE_LABELS: Record<DbacSource | DbacOrderSource, string> = {
+  all: "All",
+  shop: "Shop",
+  subscriptions: "Subscriptions",
+  draft_orders: "Draft-created orders",
+  other: "Other",
+  unavailable: "Unavailable",
+};
+
+export function isFilterableSource(
+  source: DbacOrderSource,
+): source is Exclude<DbacSource, "all"> {
+  return (
+    source === "shop" || source === "subscriptions" || source === "draft_orders"
+  );
+}
 
 export type DatePreset =
   | "1D"

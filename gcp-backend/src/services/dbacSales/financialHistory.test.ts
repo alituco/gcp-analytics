@@ -387,6 +387,31 @@ test("source and current payment filters include completed drafts and cancellati
   const data = snapshot(rows),
     pending = { ...filters(), payments: ["pending" as const] };
   assert.equal(summarize(data, pending).current.orders, 2);
+  const all = summarize(data, pending);
+  const drafts = summarize(data, { ...pending, source: "draft_orders" });
+  assert.equal(drafts.current.orders, 1);
+  assert.equal(drafts.current.netSales, 10);
+  assert.equal(drafts.items[0].netSales, 10);
+  assert.equal(drafts.series[0].netSales, 10);
+  const draftSource = all.sources.find((row) => row.source === "draft_orders")!;
+  assert.equal(draftSource.label, "Draft-created orders");
+  assert.equal(draftSource.orders, 1);
+  assert.equal(draftSource.netSales, 10);
+  assert.equal(draftSource.share, 1 / 3);
+  assert.equal(
+    all.sources.reduce((sum, row) => sum + row.netSales!, 0),
+    all.current.netSales,
+  );
+  const draftDrawer = summarizeOrders(
+    data,
+    { ...pending, source: "draft_orders" },
+    1,
+    50,
+  );
+  assert.equal(draftDrawer.total, 1);
+  assert.equal(draftDrawer.orders[0].id, "1");
+  assert.equal(draftDrawer.orders[0].source, "draft_orders");
+  assert.equal(draftDrawer.orders[0].netSales, drafts.current.netSales);
   assert.equal(
     summarize(data, { ...pending, source: "subscriptions" }).current.netSales,
     20,

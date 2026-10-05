@@ -33,6 +33,16 @@ test("requests forward authentication, cancellation, filters and server-side ord
   assert.equal(params.get("pageSize"), "50");
   assert.equal(params.get("payments"), "");
   assert.equal(params.get("q"), "#1000");
+
+  const draftFilters: DbacFilters = { ...filters, source: "draft_orders" };
+  await getDbacSales(draftFilters, controller.signal);
+  await getDbacOrders(draftFilters, 1, controller.signal);
+  for (const call of calls.slice(2)) {
+    assert.equal(
+      new URL(call.path, "http://local.invalid").searchParams.get("source"),
+      "draft_orders",
+    );
+  }
 });
 
 test("API failures preserve a readable error without silently replacing totals", async (context) => {
