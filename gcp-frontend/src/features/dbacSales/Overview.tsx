@@ -83,14 +83,12 @@ export function Overview({
   onSource,
   openOrders,
   dateControls,
-  notice,
 }: {
   data: DbacSalesResponse;
   filters: DbacFilters;
   onSource: (value: DbacSource) => void;
   openOrders: (source?: DbacSource) => void;
   dateControls: ReactNode;
-  notice: ReactNode;
 }) {
   const [tableOpen, setTableOpen] = useState(false);
   const [sort, setSort] = useState<SortKey>("netSales");
@@ -214,17 +212,11 @@ export function Overview({
             : `${formatDate(filters.start)} – ${formatDate(filters.end)}`}{" "}
           · CT
         </p>
-        {events && (
-          <p className={styles.note}>
-            Sales recorded in these dates · orders placed in these dates
-          </p>
-        )}
         {coverageNotice && (
           <p className={styles.financialCoverage} role="status">
             {coverageNotice}
           </p>
         )}
-        {notice}
         <TrendChart
           key={`${filters.start}:${filters.end}:${filters.comparison}:${filters.source}:${filters.payments.join(",")}`}
           variant="overview"
@@ -341,11 +333,6 @@ export function Overview({
                 </div>
               ))}
             </dl>
-            <p className={styles.note}>
-              Discounts and sales reversals are deductions. Net sales already
-              includes both; total sales adds shipping, taxes and any other
-              captured charges.
-            </p>
           </details>
         )}
       </section>
@@ -407,11 +394,6 @@ export function Overview({
             </span>
           </button>
         ))}
-        {!data.capabilities.sourceFiltering && (
-          <p className={styles.note}>
-            Shop and Subscriptions will appear when source labels are available.
-          </p>
-        )}
       </aside>
       <section
         className={`${styles.section} ${styles.sourceBreakdown}`}
@@ -423,13 +405,6 @@ export function Overview({
             Share of net sales · change in points
           </span>
         </div>
-        <p className={styles.note}>
-          {data.capabilities.sourceFiltering
-            ? events
-              ? "Net sales by source · includes orders created from drafts"
-              : "Orders by source · includes orders created from drafts"
-            : "Source labels unavailable · orders remain included in All"}
-        </p>
         <div
           className={styles.mixBar}
           role="img"
@@ -483,9 +458,7 @@ export function Overview({
           (source) => source.source === "unavailable" && source.orders > 0,
         ) && (
           <p className={styles.sourceExplanation}>
-            <strong>Source unavailable:</strong> These orders have missing or
-            outdated source labels. They count toward All, but cannot be
-            assigned confidently to Shop or Subscriptions.
+            Orders without source labels remain included in All.
           </p>
         )}
         <div className={`${styles.sectionHeader} ${styles.breakdownHeading}`}>
@@ -663,11 +636,6 @@ export function Overview({
             </tfoot>
           </table>
         </div>
-        <p className={styles.note}>
-          {events
-            ? "Net sales includes merchandise discounts, returns and adjustments recorded in the selected period. Sales reversals are shown separately and are already included in net sales."
-            : "Net sales already includes captured merchandise adjustments. Lifetime refunds are shown separately."}
-        </p>
         <p className={styles.note}>
           {data.currency ?? "Currency unavailable"} · times in Central Time (CT)
         </p>

@@ -67,6 +67,86 @@
   font-size: 26px;
   line-height: 1.3;
 }
+.pageTitle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.salesInfo {
+  display: flex;
+}
+.infoTrigger,
+.infoClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dbac-muted);
+}
+.infoTrigger:hover,
+.infoTrigger[aria-expanded="true"],
+.infoClose:hover {
+  color: var(--dbac-text);
+  background: var(--dbac-panel);
+}
+.infoPopover {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 10px);
+  left: 0;
+  width: 320px;
+  max-width: calc(100vw - 64px);
+  max-height: 70dvh;
+  overflow-y: auto;
+  padding: 16px;
+  border: 1px solid var(--dbac-border);
+  border-radius: 10px;
+  background: var(--dbac-panel);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.24);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.infoHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.dashboard .infoHeading h2 {
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.infoDefinitions {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.infoDefinitions dt {
+  font-weight: 500;
+}
+.infoDefinitions dd {
+  margin: 2px 0 0;
+  color: var(--dbac-muted);
+}
+.infoNotes {
+  margin-top: 14px;
+  border-top: 1px solid var(--dbac-border);
+  padding-top: 12px;
+  color: var(--dbac-muted);
+}
+.infoNotes p {
+  margin: 0;
+}
+.infoNotes p + p {
+  margin-top: 8px;
+}
 .brandSelector {
   display: flex;
   align-items: center;
@@ -487,20 +567,6 @@
 }
 .warnings p {
   margin: 2px 0;
-}
-.metricNotes {
-  color: var(--dbac-muted);
-  font-size: 11px;
-  margin-bottom: 18px;
-  padding: 0 2px;
-}
-.metricNotes summary {
-  cursor: pointer;
-  display: list-item;
-}
-.metricNotes p {
-  margin: 8px 0;
-  max-width: 940px;
 }
 .section {
   padding: 32px 0 0;
@@ -1436,22 +1502,6 @@
   width: 6px;
   border-radius: 999px;
   background: var(--dbac-accent);
-}
-.inlineNotice {
-  color: #ffb020;
-  font-size: 11px;
-  line-height: 1.7;
-  margin-top: 8px;
-}
-.inlineNotice summary {
-  cursor: pointer;
-}
-.inlineNotice p {
-  margin: 6px 0;
-  color: var(--dbac-muted);
-}
-.metricNotes {
-  margin-top: 24px;
 }
 .recoveryDates {
   margin: 20px 0;

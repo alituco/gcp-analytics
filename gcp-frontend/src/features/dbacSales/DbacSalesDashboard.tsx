@@ -5,6 +5,7 @@ import { RankedItemBars, TrendChart } from "./Charts";
 import { DateRangePicker } from "./DateRangePicker";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { Overview } from "./Overview";
+import { SalesInfo } from "./SalesInfo";
 import { Delta } from "./MetricChange";
 import { SalesSkeleton, Skeleton } from "./LoadingSkeleton";
 import {
@@ -88,12 +89,10 @@ function Items({
   data,
   filterKey,
   dateControls,
-  notice,
 }: {
   data: DbacSalesResponse;
   filterKey: string;
   dateControls: ReactNode;
-  notice: ReactNode;
 }) {
   const [metric, setMetric] = useState<ItemMetric>("netSales");
   const [selected, setSelected] = useState("all");
@@ -222,18 +221,10 @@ function Items({
             {coverageNotice}
           </p>
         )}
-        {events && (
-          <p className={styles.note}>
-            Item sales and quantities follow their recorded activity dates,
-            including returns.
-          </p>
-        )}
-        {notice}
         <div className={styles.itemDateControls}>{dateControls}</div>
-        {!hasYear && (
+        {!hasYear && !coverageNotice && (
           <p className={styles.sourceUnavailable}>
-            Same-period-last-year item data is unavailable.
-            {currentComplete && " Current values remain visible."}
+            Last-year comparison unavailable.
           </p>
         )}
       </section>
@@ -464,16 +455,6 @@ export function DbacSalesDashboard() {
   const validRange = validDateRange(filters.start, filters.end);
   const current =
     data && salesQuery(data.filters).toString() === filterKey ? data : null;
-  const isMetricNote = (warning: string) =>
-    [
-      "Financials are",
-      "Item net sales",
-      "Gross sales reconstruct",
-      "Capture coverage is",
-    ].some((prefix) => warning.startsWith(prefix));
-  const visibleWarnings =
-    current?.warnings.filter((warning) => !isMetricNote(warning)) ?? [];
-  const metricNotes = current?.warnings.filter(isMetricNote) ?? [];
 
   useEffect(() => {
     if (checking || !validRange) return;
@@ -527,19 +508,6 @@ export function DbacSalesDashboard() {
       }}
     />
   );
-  const notice =
-    visibleWarnings.length > 0 ? (
-      <details className={styles.inlineNotice}>
-        <summary>
-          {current?.capabilities.sourceFiltering
-            ? `${visibleWarnings.length} data ${visibleWarnings.length === 1 ? "note" : "notes"}`
-            : "Source labels unavailable; orders remain included in All."}
-        </summary>
-        {visibleWarnings.map((warning) => (
-          <p key={warning}>{warning}</p>
-        ))}
-      </details>
-    ) : null;
   const openOrders = (source?: DbacSource) => {
     setOrdersSource(source ?? null);
     setOrdersOpen(true);
@@ -558,7 +526,10 @@ export function DbacSalesDashboard() {
   return (
     <div className={styles.dashboard}>
       <div className={styles.pageHeading}>
-        <h1>Shopify Sales</h1>
+        <div className={styles.pageTitle}>
+          <h1>Shopify Sales</h1>
+          <SalesInfo data={current} itemsView={tab === "items"} />
+        </div>
         <div className={styles.headingControls}>
           <DateRangePicker
             range={filters}
@@ -787,6 +758,36 @@ export function DbacSalesDashboard() {
         )}
         {validRange && current && !loading && (
           <>
+            {current.warnings.some((warning) =>
+              warning.startsWith(
+                "Financial totals are unavailable because currency",
+              ),
+            ) && (
+              <p className={styles.financialCoverage} role="status">
+                Sales amounts unavailable: currency could not be confirmed.
+              </p>
+            )}
+            {current.warnings.some((warning) =>
+              warning.startsWith(
+                "Net sales are unavailable for orders without confirmed tax-exclusive",
+              ),
+            ) && (
+              <p className={styles.financialCoverage} role="status">
+                Some net sales are unavailable: tax amounts could not be
+                confirmed.
+              </p>
+            )}
+            {filters.source !== "all" &&
+              current.warnings.some((warning) =>
+                warning.includes(
+                  "Source-filtered results omit unclassified orders",
+                ),
+              ) && (
+                <p className={styles.financialCoverage} role="status">
+                  Some orders have unknown sources and are excluded from this
+                  filter.
+                </p>
+              )}
             {current.current.orders === 0 &&
               current.financialBasis !== "sales_events" && (
                 <p className={styles.empty} role="status">
@@ -800,55 +801,17 @@ export function DbacSalesDashboard() {
                 onSource={selectSource}
                 openOrders={openOrders}
                 dateControls={dateControls}
-                notice={notice}
               />
             ) : (
               <Items
                 data={current}
                 filterKey={filterKey}
                 dateControls={dateControls}
-                notice={notice}
               />
             )}
           </>
         )}
       </div>
-      {current && (
-        <details className={styles.metricNotes}>
-          <summary>About these figures</summary>
-          {current.financialBasis === "sales_events" && (
-            <>
-              <p>
-                Sales follow the date of each sale, edit or reversal in Central
-                Time. Orders count non-test orders when placed, including
-                cancelled orders. An earlier order can contribute a reversal in
-                the selected dates without increasing that period’s order count.
-              </p>
-              <p>
-                Sales reversals reduce net merchandise sales and are already
-                included in net sales. They are not a second deduction.
-                Shipping, taxes and other captured charges are included in total
-                sales.
-              </p>
-              <p>
-                AOV is the initial merchandise value after discounts of orders
-                placed in the selected dates, before later changes or reversals,
-                divided by those orders. Payment filters use the current payment
-                status; All includes both paid and unpaid orders.
-              </p>
-            </>
-          )}
-          {metricNotes.map((note) => (
-            <p key={note}>{note}</p>
-          ))}
-          <p>
-            Captured order dates:{" "}
-            {formatDate(current.coverage.firstOrderDate ?? "2024-01-01")} –{" "}
-            {formatDate(current.coverage.lastOrderDate ?? current.filters.end)}.
-            Reporting comparisons begin January 2024.
-          </p>
-        </details>
-      )}
       {ordersOpen && current && (
         <OrdersDrawer
           filters={
