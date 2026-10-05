@@ -118,3 +118,28 @@ identifiers are internal allowlisted schema capabilities. Missing serving tables
 return 503. The API exposes no customer addresses or other PII.
 
 Run `node --import tsx --test src/services/dbacSales/*.test.ts` from the backend.
+
+
+## Live reconciliation — October 5, 2026
+
+The completed historical repair retained 19,843 current financial histories,
+45,486 distinct sale events and 28,158 order lines. Every normalized financial
+history matched its retained source, and all 19,836 existing fulfillment
+histories remained intact. No new permanent tables or IAM grants were required.
+
+Live source, item, chart, paginated drawer/export and monthly sums reconcile
+across the YTD, prior and one-year periods. January 1–October 1, 2026 matches all
+eight Shopify screenshot figures: gross $548,712.36, discounts $95,209.28, sales
+reversals $16,658.53, net $436,844.55, shipping $15,383.76, taxes $448.51, total
+$452,676.82 and 5,603 placed orders. There are 5,606 orders with period activity;
+three earlier orders contribute reversals without adding placed orders.
+
+The newer capture for October 3, 2025–October 2, 2026 contains five October 2
+evening orders absent from the original screenshot. Their exact contributions
+explain every monetary/count difference: +$250 net, +5 orders, +$260 gross,
++$10 discounts, +$16 shipping, +$6.49 tax and +$272.49 total. Existing records
+must not be removed to force an earlier screenshot's totals.
+
+Desktop/mobile checks verified complete coverage, the signed breakdown, period
+CSV, item net conservation, chart draw animation and no horizontal overflow.
+Final reporting verification read Neon directly and submitted no Athena SQL.
