@@ -111,7 +111,7 @@ class RunnerTests(unittest.TestCase):
         a, ah = runner.package(); b, bh = runner.package()
         self.assertEqual((a, ah), (b, bh))
         with zipfile.ZipFile(io.BytesIO(a)) as z:
-            self.assertEqual(set(z.namelist()), {'handler.py', 'ingestion.py', 'shopify_api.py',
+            self.assertEqual(set(z.namelist()), {'handler.py', 'ingestion.py', 'shopify_api.py', 'batch_writer.py',
                                                'historical_backfill.py', 'financial_history.py', 'fulfillment_history.py', 'fulfillment_refresh.py'})
 
 

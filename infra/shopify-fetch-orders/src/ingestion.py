@@ -274,9 +274,9 @@ def ingest(config, storage, api, context=None, now=None, fulfillment_observer=No
         return {"ok": True, "status": "caught_up", "checkpointAdvanced": False}
     lower, upper = selected
     result, metadata, manifest = collect_batch(config, storage, api, lower, upper, now, run_id, context,
-                                              fulfillment_observer=fulfillment_observer)
+                                              fulfillment_observer=fulfillment_observer, split_batches=True)
     storage.put(config["checkpointKey"], {
-        **metadata, "completionKey": config["completionPrefix"] + run_id + ".json",
+        **metadata, "completionKey": config["completionPrefix"] + manifest["runId"] + ".json",
         "completedAt": manifest["completedAt"],
     }, etag=etag)
     return {**result, "checkpointAdvanced": True,
@@ -284,7 +284,7 @@ def ingest(config, storage, api, context=None, now=None, fulfillment_observer=No
 
 
 def collect_batch(config, storage, api, lower, upper, now, run_id, context=None, *, created=False, financial=None, fulfillment=None,
-                  extra_filter=None, fulfillment_observer=None):
+                  extra_filter=None, fulfillment_observer=None, split_batches=False):
     """Write a completed batch without reading or modifying any checkpoint."""
     if not lower < upper <= now:
         raise SafeTestError("configuration", "INVALID_BATCH_WINDOW")
@@ -307,19 +307,14 @@ def collect_batch(config, storage, api, lower, upper, now, run_id, context=None,
         metadata.update(selectionFilter=extra_filter, coverageScope="selected_orders")
     if created:
         metadata.update({"mode": "created_at_backfill", "dateBasis": "createdAt"})
-    objects, seen_orders, cursor, order_cursors = [], set(), None, set()
-    financial_objects, financial_counts = [], {"agreementCount": 0, "saleCount": 0}
-    fulfillment_objects = []
-    fulfillment_counts = {key: 0 for key in ("fulfillmentOrderCount", "fulfillmentCount",
-                                            "fulfillmentLineItemCount", "fulfillmentEventCount")}
-    lines, order_pages, extra_line_pages = 0, 0, 0
+    from batch_writer import BatchWriter
+    writer = BatchWriter(config, storage, api, metadata, now, context, financial, fulfillment, split_batches,
+                         lambda: stamp(datetime.now(timezone.utc)))
+    seen_orders, cursor, order_cursors = set(), None, set()
 
     def save(kind, query, variables, response, financial_page=False, fulfillment_page=False):
         require_time(context)
-        target = fulfillment_objects if fulfillment_page else financial_objects if financial_page else objects
-        suffix = "-fulfillment" if fulfillment_page else "-financial" if financial_page else ""
-        key = (f'{config["prefix"]}received_date={now.date().isoformat()}/'
-               f'{run_id}{suffix}-page-{len(target) + 1:04d}.json.gz')
+        collection = "fulfillmentObjects" if fulfillment_page else "financialObjects" if financial_page else "objects"
         payload = {**metadata, "kind": kind, "capturedAt": capture_stamp(datetime.now(timezone.utc)),
                    "query": query, "variables": variables, "response": response}
         if fulfillment_page:
@@ -330,7 +325,7 @@ def collect_batch(config, storage, api, lower, upper, now, run_id, context=None,
                            responseFormat="assembled_fulfillment_snapshot", query=None,
                            queryProvenance={"orderSummary": SUMMARY_QUERY, "fulfillmentDetails": DETAIL_QUERY,
                                             "lineItemsContinuation": F_LINE_QUERY, "eventsContinuation": EVENT_QUERY})
-        target.append({**storage.put(key, payload, compressed=True), "kind": kind})
+        writer.buffer(collection, payload)
 
     while True:
         variables = {"query": f"{date_filter}:>='{stamp(lower)}' {date_filter}:<'{stamp(upper)}'",
@@ -343,7 +338,10 @@ def collect_batch(config, storage, api, lower, upper, now, run_id, context=None,
             if not lower <= parse_time(order.get(date_field)) < upper:
                 raise SafeTestError("shopify", "ORDER_CHANGED_OUTSIDE_WINDOW")
         save("orders", query, variables, payload)
-        order_pages += 1
+        lines, extra_line_pages = 0, 0
+        financial_counts = {"agreementCount": 0, "saleCount": 0}
+        fulfillment_counts = {key: 0 for key in ("fulfillmentOrderCount", "fulfillmentCount",
+                                                "fulfillmentLineItemCount", "fulfillmentEventCount")}
         for order in orders:
             seen_lines, line_cursors = set(), set()
             items, line_cursor = connection(order.get("lineItems"), seen_lines)
@@ -371,38 +369,20 @@ def collect_batch(config, storage, api, lower, upper, now, run_id, context=None,
                                               observer=fulfillment_observer)
                 for name, count in counts.items():
                     fulfillment_counts[name] += count
+        counts = dict(orderCount=len(orders), lineItemCount=lines, orderPages=1,
+                      extraLineItemPages=extra_line_pages)
+        if financial:
+            counts.update(financial_counts)
+        if fulfillment:
+            counts.update(fulfillment_counts)
+        writer.write_page(counts)
         if not next_cursor:
             break
         if next_cursor in order_cursors:
             raise SafeTestError("shopify", "REPEATED_ORDER_CURSOR")
         order_cursors.add(next_cursor)
         cursor = next_cursor
-    require_time(context)
-    manifest_key = config["completionPrefix"] + run_id + ".json"
-    manifest = {**metadata, "status": "complete", "completedAt": stamp(datetime.now(timezone.utc)),
-                "orderCount": len(seen_orders), "lineItemCount": lines,
-                "orderPages": order_pages, "extraLineItemPages": extra_line_pages,
-                "apiRequests": api.calls, "queryCost": api.cost, "objects": objects}
-    if financial:
-        manifest.update(financialHistoryVersion=1, financialObjects=financial_objects, **financial_counts)
-    if fulfillment:
-        manifest.update(fulfillmentHistoryVersion=1, fulfillmentObjects=fulfillment_objects, **fulfillment_counts)
-    storage.put(manifest_key, manifest)
-    result = {"ok": True, "status": "complete", "runId": run_id,
-            "windowStart": stamp(lower), "windowEnd": stamp(upper),
-            "orderCount": len(seen_orders), "lineItemCount": lines,
-            "rawFiles": len(objects), "rawBytes": sum(obj["bytes"] for obj in objects),
-            "orderPages": order_pages, "extraLineItemPages": extra_line_pages,
-            "apiRequests": api.calls, "queryCost": api.cost,
-            "completionUri": f's3://{config["bucket"]}/{manifest_key}',
-            "checkpointAdvanced": False}
-    if financial:
-        result.update(financialHistoryVersion=1, financialFiles=len(financial_objects),
-                      financialBytes=sum(o["bytes"] for o in financial_objects), **financial_counts)
-    if fulfillment:
-        result.update(fulfillmentHistoryVersion=1, fulfillmentFiles=len(fulfillment_objects),
-                      fulfillmentBytes=sum(o["bytes"] for o in fulfillment_objects), **fulfillment_counts)
-    return result, metadata, manifest
+    return writer.finish()
 
 
 def run_ingestion(context):

@@ -1,5 +1,42 @@
 # Shopify raw orders — AWS setup handoff
 
+## Scheduled capture batch splitting
+
+Scheduled ingestion groups complete order pages into separate completion manifests
+before reaching Bronze's existing bounds: 100 order/item raw files, 1,000 orders,
+5,000 items, 1,000 financial continuation files, and 50 MB decompressed per batch.
+Each order's line-item, financial and fulfillment continuations stay with its
+parent page. A 501-order financial capture therefore produces two loadable
+manifests, rather than publishing a rejected 101-file manifest.
+
+All manifests use the existing completed prefix and existing schema. The result
+includes aggregate counts plus `completionUris` and `batchCount` when split;
+`completionUri` points to the last batch. The fetch checkpoint references that
+last batch and advances only after **all** batches are saved. If a later batch
+fails, earlier complete batches can be loaded, and retry replays the unchanged
+window. Existing latest-snapshot selection deduplicates replayed orders. Manual
+backfill/refresh callers retain their single-manifest contract; oversized chunks
+now fail before publication and must be retried using smaller selected groups or
+an operator-reviewed smaller date chunk. A single order-page group exceeding
+these bounds fails closed without publishing or advancing progress.
+
+Deploy the updated fetcher package (including `batch_writer.py`) using the
+existing guarded deployment process. The deployed Bronze reader is already
+compatible; no new AWS resources, table schemas, IAM grants, or schedule changes
+are needed. The six-hourly UTC schedule and its retry policy stay unchanged.
+Splitting adds S3 completion writes and, for large windows, additional normal
+Bronze reconciliation queries; existing query scan guards still apply. Keep the
+Bronze ten-manifest processing limit in mind when clearing a large backlog.
+Rollback to the prior fetcher remains compatible with saved manifests but loses
+the oversized-window protection. This change itself performs no deployment,
+backfill, AWS query, or permission update.
+
+Validation: `python3 -m unittest discover -s infra/shopify-fetch-orders/tests -q`.
+The regression tests pass generated captures through the actual Bronze reader,
+check 501-order splitting and nested line pagination, and verify that a later
+completion failure leaves the checkpoint unchanged for retry.
+
+
 ## Scheduled financial history — October 4, 2026
 
 `FINANCIAL_HISTORY_ENABLED=true` makes the existing scheduled fetcher collect
