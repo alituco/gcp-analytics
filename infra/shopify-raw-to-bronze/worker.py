@@ -12,6 +12,8 @@ from athena_runtime import AthenaQueries, WORKGROUP
 from schema import DATABASE, SCHEMAS, TABLE_SCHEMAS, schema_for, LOCATIONS, ORDERS, ITEMS, BATCHES, batch_filter, merge_sql, quoted
 from transform import SHOP, convert, normalized, timestamp
 from fulfillments import enabled as fulfillment_enabled, has_history, attach_fulfillments, VERSION as FULFILLMENT_VERSION
+from financial_snapshots import (enabled as financial_enabled, has_history as has_financials,
+    attach_financials, convert_histories, VERSION as FINANCIAL_VERSION, COMBINED_VERSION)
 
 ACCOUNT = '377790490017'
 REGION = 'us-west-1'
@@ -75,11 +77,15 @@ class WriterLock:
         self.etag = self.storage.put(LOCK, self.value, self.etag)
 
 
-def validate_tables(glue, include_fulfillments=None):
+def validate_tables(glue, include_fulfillments=None, include_financials=None):
     if include_fulfillments is None:
         include_fulfillments = fulfillment_enabled()
+    if include_financials is None:
+        include_financials = financial_enabled()
     for name, schema in SCHEMAS.items():
-        allowed_schemas = [TABLE_SCHEMAS[name]] if include_fulfillments else [schema, TABLE_SCHEMAS[name]]
+        allowed_schemas = [schema_for(name, f, a)
+            for f in ([True] if include_fulfillments else [False, True])
+            for a in ([True] if include_financials else [False, True])]
         table = glue.get_table(DatabaseName=DATABASE, Name=name)['Table']
         if (table.get('Parameters', {}).get('table_type') != 'ICEBERG'
                 or table['StorageDescriptor']['Location'].rstrip('/') != LOCATIONS[name].rstrip('/')
@@ -100,18 +106,23 @@ def source(storage, key):
             or not 1 <= len(manifest['objects']) <= 100):
         raise ValueError('Manifest identity or batch limits invalid')
     basis = manifest.get('dateBasis', 'updatedAt')
-    enriched = has_history(manifest)
-    selected_refresh = (prefix == RAW and enriched and manifest.get('coverageScope') == 'selected_orders'
+    enriched, financial = has_history(manifest), has_financials(manifest)
+    selected_refresh = (prefix == RAW and (enriched or financial) and manifest.get('coverageScope') == 'selected_orders'
                         and isinstance(manifest.get('selectionFilter'), str) and bool(manifest['selectionFilter']))
     if basis != ('updatedAt' if prefix == RAW else 'createdAt') and not (selected_refresh and basis == 'createdAt'):
         raise ValueError('Unexpected source date basis')
     if enriched and not fulfillment_enabled():
         raise ValueError('Fulfillment manifest requires FULFILLMENT_HISTORY_ENABLED=true')
+    if financial and not financial_enabled():
+        raise ValueError('Financial manifest requires FINANCIAL_HISTORY_ENABLED=true')
     envelopes, seen, size = [], set(), 0
-    objects = [(obj, False) for obj in manifest['objects']]
-    objects += [(obj, True) for obj in manifest.get('fulfillmentObjects', [])]
-    for obj, fulfillment in objects:
-        suffix = r'-fulfillment-page-\d+\.json\.gz' if fulfillment else r'-page-\d+\.json\.gz'
+    objects = [(obj, 'orders') for obj in manifest['objects']]
+    objects += [(obj, 'fulfillments') for obj in manifest.get('fulfillmentObjects', [])]
+    objects += [(obj, 'financials') for obj in manifest.get('financialObjects', [])]
+    for obj, collection in objects:
+        suffix = {'orders': r'-page-\d+\.json\.gz',
+                  'fulfillments': r'-fulfillment-page-\d+\.json\.gz',
+                  'financials': r'-financial-page-\d+\.json\.gz'}[collection]
         pattern = re.escape(prefix) + r'received_date=\d{4}-\d{2}-\d{2}/' + manifest['runId'] + suffix
         if not re.fullmatch(pattern, obj['key']) or obj['key'] in seen:
             raise ValueError('Duplicate or out-of-scope raw object')
@@ -125,28 +136,36 @@ def source(storage, key):
         if len(unpacked) > 20_000_000 or size > 50_000_000:
             raise ValueError('Decompressed batch exceeds limit')
         env = json.loads(unpacked)
-        kinds = {'fulfillment_history'} if fulfillment else {'orders', 'line_items'}
+        kinds = {'orders': {'orders', 'line_items'}, 'fulfillments': {'fulfillment_history'},
+                 'financials': {'financial_agreements', 'financial_sales'}}[collection]
         if env['kind'] not in kinds or env.get('prefix') != prefix or env.get('dateBasis', 'updatedAt') != basis:
             raise ValueError('Invalid envelope contract')
         envelopes.append((obj['key'], env))
+    # Financial capture is validated before processing state or paid SQL. This
+    # also checks explicit empty histories and rejects dangling continuations.
+    orders, _ = convert(manifest, key, envelopes, '2000-01-01 00:00:00.000')
+    convert_histories(manifest, key, envelopes, orders)
     return manifest, hashlib.sha256(raw).hexdigest(), envelopes, basis
 
 
 
 def source_mode(manifest, basis):
+    if manifest.get('coverageScope') == 'selected_orders' and has_financials(manifest):
+        return 'financial_refresh'
     if manifest.get('coverageScope') == 'selected_orders' and has_history(manifest):
         return 'fulfillment_refresh'
     return 'incremental' if basis == 'updatedAt' else 'created_at_backfill'
 
 
-def chunks(table, rows, include_fulfillments=None):
+def chunks(table, rows, include_fulfillments=None, include_financials=None):
     """Keep SQL below Athena's request size limit without one query per order."""
     offset = 0
     while offset < len(rows):
         count = min(100, len(rows) - offset)
         while True:
             try:
-                sql = merge_sql(table, rows[offset:offset + count], partition_scoped=True, include_fulfillments=include_fulfillments)
+                sql = merge_sql(table, rows[offset:offset + count], partition_scoped=True,
+                    include_fulfillments=include_fulfillments, include_financials=include_financials)
                 break
             except ValueError as error:
                 if 'SQL size limit' not in str(error) or count == 1:
@@ -156,13 +175,14 @@ def chunks(table, rows, include_fulfillments=None):
         offset += count
 
 
-def verify(queries, table, rows, predicate, include_fulfillments=None):
-    columns = ', '.join(name for name, _ in schema_for(table, include_fulfillments))
+def verify(queries, table, rows, predicate, include_fulfillments=None, include_financials=None):
+    schema = schema_for(table, include_fulfillments, include_financials)
+    columns = ', '.join(name for name, _ in schema)
     actual = queries.run('verify_' + table, f'SELECT {columns} FROM {DATABASE}.{table} WHERE {predicate}', True)
     def signature(values):
-        return json.dumps([normalized(value, kind) for value, (_, kind) in zip(values, schema_for(table, include_fulfillments))])
-    expected = [signature([row[name] for name, _ in schema_for(table, include_fulfillments)]) for row in rows]
-    if any(len(row) != len(schema_for(table, include_fulfillments)) for row in actual) or sorted(map(signature, actual)) != sorted(expected):
+        return json.dumps([normalized(value, kind) for value, (_, kind) in zip(values, schema)])
+    expected = [signature([row[name] for name, _ in schema]) for row in rows]
+    if any(len(row) != len(schema) for row in actual) or sorted(map(signature, actual)) != sorted(expected):
         raise ValueError('Full-field reconciliation failed: ' + table)
 
 
@@ -183,7 +203,9 @@ def process_batch(storage, glue, queries, key):
     if state and state.get('status') == 'published':
         return 'already_published'  # Immutable source manifest; no Athena query on repeat polls.
     manifest, digest, envelopes, basis = source(storage, key)
-    version = FULFILLMENT_VERSION if has_history(manifest) else VERSION
+    fulfillment, financial = has_history(manifest), has_financials(manifest)
+    version = (COMBINED_VERSION if fulfillment and financial else FINANCIAL_VERSION if financial
+               else FULFILLMENT_VERSION if fulfillment else VERSION)
     if state is None:
         state = dict(manifestHash=digest, manifestKey=key, status='processing', steps={},
                      ingestedAt=timestamp(datetime.now(timezone.utc).replace(microsecond=0).isoformat()), version=version)
@@ -208,8 +230,9 @@ def process_batch(storage, glue, queries, key):
         save()
     orders, items = convert(manifest, key, envelopes, now)
     attach_fulfillments(manifest, key, envelopes, orders, items)
+    attach_financials(manifest, key, envelopes, orders)
     def write(table, rows):
-        for index, sql in enumerate(chunks(table, rows, include_fulfillments=has_history(manifest))):
+        for index, sql in enumerate(chunks(table, rows, include_fulfillments=fulfillment, include_financials=financial)):
             label = f'{table}_{index}'
             fingerprint = hashlib.sha256(sql.encode()).hexdigest()
             previous = state['steps'].get(label)
@@ -222,7 +245,8 @@ def process_batch(storage, glue, queries, key):
             save()
     for table, rows in ((ORDERS, orders), (ITEMS, items)):
         write(table, rows)
-        verify(queries, table, rows, batch_filter(table, manifest['runId'], SHOP, now), include_fulfillments=has_history(manifest))
+        verify(queries, table, rows, batch_filter(table, manifest['runId'], SHOP, now),
+            include_fulfillments=fulfillment, include_financials=financial)
     if 'publication' not in state:
         state['publication'] = dict(brand_id='dunn_brothers', shop_domain=SHOP, source_system='shopify_api',
             source_batch_id=manifest['runId'], source_manifest_key=key, source_manifest_hash=digest,
@@ -280,8 +304,10 @@ def handler(event, context):
             orders, items = convert(manifest, event['manifest_key'], envelopes,
                                     timestamp(datetime.now(timezone.utc).replace(microsecond=0).isoformat()))
             attach_fulfillments(manifest, event['manifest_key'], envelopes, orders, items)
+            attach_financials(manifest, event['manifest_key'], envelopes, orders)
             details = dict(verifiedOrders=len(orders), verifiedItems=len(items),
-                           verifiedFulfillmentHistories=sum(row.get('fulfillment_history_version') == 1 for row in orders))
+                           verifiedFulfillmentHistories=sum(row.get('fulfillment_history_version') == 1 for row in orders),
+                           verifiedFinancialHistories=sum(row.get('financial_history_version') == 1 for row in orders))
         return dict(ok=True, mode='preflight', pendingManifestInventory=len(keys),
                     athenaQueriesExecuted=0, **details)
     keys = [event.get('manifest_key', '')] if event['mode'] == 'process_manifest' else pending_keys(s3)

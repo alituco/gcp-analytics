@@ -9,6 +9,101 @@ and the remaining financial/fulfillment/customer-history limitations. The status
 entries below document earlier milestones; their original “sample only” counts
 are no longer the total contents of bronze.
 
+## Financial history in existing order tables
+
+The financial extension appends four nullable columns to the existing
+`gcp_bronze.shopify_api_order_snapshots_v1` Iceberg table and exposes them through
+the existing `gcp_silver.shopify_api_orders_current_v1` view:
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `financial_history_version` | `int` | `1` means the entire captured agreement/sale history passed validation. Null means unknown. |
+| `financial_order_updated_at` | `timestamp` | UTC parent order version against which the history was captured. Compare with business `updated_at` to detect stale history. |
+| `financial_captured_at` | `timestamp` | Latest UTC capture time across the complete financial page set. |
+| `financial_history_json` | `string` | JSON v1 with `complete`, order/version/capture metadata, exact agreement/event counts and normalized signed dated events. |
+
+Each JSON event retains agreement ID, sale ID, happened-at time, agreement reason,
+action/line types, optional Shopify line-item ID and quantity, currency, signed
+total, discounts before/after tax and tax. Monetary values are decimal strings;
+the transform does not invert signs, subtract refunds again or calculate report
+metrics. A completely fetched order with no agreements has explicit empty
+`events`; an uncollected history stays null. No additional tables, runtime roles,
+IAM policies, schedules or customer contact fields are introduced.
+
+Completed raw manifests use the existing `financialHistoryVersion: 1`,
+`financialObjects`, `agreementCount` and `saleCount` contract. Initial agreements
+remain embedded in order pages; continuations use
+`<batch-id>-financial-page-<number>.json.gz` under the existing raw prefix. The
+worker verifies checksums, original cursor chains, all parent versions, final
+agreement/sale pagination, signed amount precision/currency, duplicate IDs and
+manifest counts **before creating batch processing state or submitting SQL**.
+The ordinary order/item converter skips financial continuations. The existing
+publication row remains the visibility gate after full-field readback.
+
+`FINANCIAL_HISTORY_ENABLED` defaults to `false` independently of fulfillment.
+Gate-off compatible code accepts both deployed order schemas and rejects
+financial manifests. Gate-on code requires financial columns, supports financial
+only or combined captures, and keeps original v2/v3 SQL for legacy retries.
+Financial-only publications use `shopify-api-bronze-athena-v4-financial`; captures
+with both complete histories use
+`shopify-api-bronze-athena-v4-financial-fulfillments`. This lets serving reconcile
+each capture family without assuming financial-only batches contain fulfillment
+history. Published batch replay still issues zero Athena queries.
+
+Silver independently selects the latest **whole complete financial history** by
+parent order version first, capture time second, then ingestion/snapshot ID.
+It joins only published batches and retains the existing business/fulfillment
+selection. A newer order-only capture does not erase financial history; its
+different `updated_at` makes the older financial capture visibly stale to the
+consumer. The order-item and published-batch schemas remain unchanged.
+
+Deployment order:
+
+1. Deploy compatible Bronze and serving packages with financial gates off.
+   Preserve existing enabled fulfillment flags. This must precede schema DDL.
+2. Review `python3 financial_migration.py` locally. Apply the additive migration
+   under the existing Bronze writer lock with `--apply --allow-athena
+   --compatible-bronze-sha256 <reviewed-code-hash> --audit-dir /tmp/<fresh-dir>`.
+   It alters only the existing orders table and refreshes existing order/item
+   views. The tool checks the account, region, exact existing schema/location,
+   compatible deployed code checksum and reviewed view definitions. An Athena
+   canonical view hash may be supplied with `--reviewed-orders-view-sha256`
+   **only after independently reviewing that exact stored SQL**.
+3. Enable the Bronze gate, preflight a bounded financial capture, and publish
+   that pilot. This commits a new data snapshot with the financial schema;
+   ALTER alone does not make the older snapshot ready for serving time travel.
+   Enable financial fetching and serving after their compatible schema checks.
+4. Verify a small complete capture through raw → Bronze/Silver → Neon, including
+   retry/replay and complete-empty behavior. Reuse saved history in a separate
+   authorized repair; do not replay immutable already-published batches or
+   change their original manifests. Full historical repair and changes to
+   dashboard accounting are separate rollout steps.
+
+The existing Bronze daily run remains **3:30 AM America/Phoenix**, with the same
+retry and exclusive writer-lock behavior. Existing SQL chunk, compressed-file,
+decompression and query-scan bounds still apply. Financial JSON increases storage
+and SQL request size; oversized individual histories fail without truncation.
+Normal processing uses existing partition-scoped VALUES MERGEs, with no Athena
+scan of raw history. Record actual scanned bytes and billable per-query minima;
+S3 requests/storage and Lambda execution also incur incremental charges. The
+operator must maintain the user's total spending limit before further work.
+Already-published replays run zero SQL. The legacy bulk/bootstrap tools reject
+financial manifests because they cannot publish this contract safely.
+
+Rollback: stop financial production first, finish pending financial manifests
+using the compatible consumers, then turn financial gates off if needed. Leave
+additive columns and complete histories intact and retain the compatible runtime.
+Do not redeploy the older exact-schema runtime, remove history or reset raw
+checkpoints/publication state. Resolve any uncertain query before releasing the
+writer lock.
+
+Validation:
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 -m py_compile financial_snapshots.py financial_migration.py schema.py transform.py worker.py silver.py
+```
+
 ## Fulfillment history in existing order tables
 
 The fulfillment extension adds three nullable columns to the existing

@@ -1,6 +1,6 @@
 """Dated Shopify sales agreements; all nested pagination is explicit and checked.
 
-Only the manual backfill opts in. Initial histories are embedded in order pages;
+Scheduled capture opts in with FINANCIAL_HISTORY_ENABLED. Initial histories are embedded in order pages;
 continuations live in manifest.financialObjects, not bronze's order/item objects.
 """
 

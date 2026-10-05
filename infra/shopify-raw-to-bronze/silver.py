@@ -3,7 +3,7 @@
 Current views follow new bronze publications automatically. The materialized
 Iceberg table is an as-of snapshot, not a Shopify Analytics event ledger.
 """
-from schema import DATABASE, ORDERS, ITEMS, BATCHES, SCHEMAS
+from schema import DATABASE, ORDERS, ITEMS, BATCHES, SCHEMAS, FULFILLMENT_ORDER_COLUMNS, FINANCIAL_ORDER_COLUMNS
 
 SILVER = 'gcp_silver'
 CURRENT_ORDERS = 'shopify_api_orders_current_v1'
@@ -13,7 +13,9 @@ CURRENT_EVENTS = 'shopify_api_sales_events_current_v1'
 RECONCILIATION = 'shopify_api_sales_reconciliation_v1'
 
 
-def orders_select(include_fulfillments=False):
+def orders_select(include_fulfillments=False, include_financials=False):
+    if include_financials:
+        return financial_orders_select(include_fulfillments)
     if include_fulfillments:
         return fulfillment_orders_select()
     columns = ', '.join(name for name, _ in SCHEMAS[ORDERS])
@@ -51,6 +53,27 @@ def fulfillment_orders_select():
         h.fulfillment_history_json,b.order_date
       FROM business b LEFT JOIN histories h ON b.brand_id=h.brand_id
         AND b.shop_domain=h.shop_domain AND b.order_id=h.order_id AND h.history_rank=1"""
+
+
+def financial_orders_select(include_fulfillments=True):
+    """Retain whole complete histories, with order-version precedence over capture time."""
+    columns = list(SCHEMAS[ORDERS]) + (FULFILLMENT_ORDER_COLUMNS if include_fulfillments else [])
+    business_columns = ', '.join('b.' + name for name, _ in columns)
+    financial_columns = ', '.join('f.' + name for name, _ in FINANCIAL_ORDER_COLUMNS)
+    return f"""WITH business AS ({orders_select(include_fulfillments)}), financial_histories AS (
+      SELECT o.brand_id,o.shop_domain,o.order_id,{', '.join('o.' + name for name, _ in FINANCIAL_ORDER_COLUMNS)},
+        row_number() OVER (PARTITION BY o.brand_id,o.shop_domain,o.order_id
+          ORDER BY o.financial_order_updated_at DESC NULLS LAST,o.financial_captured_at DESC NULLS LAST,
+            o.ingested_at DESC NULLS LAST,o.order_snapshot_id DESC) AS financial_history_rank
+      FROM {DATABASE}.{ORDERS} o JOIN {DATABASE}.{BATCHES} p
+        ON o.brand_id=p.brand_id AND o.shop_domain=p.shop_domain
+        AND o.source_batch_id=p.source_batch_id AND o.source_manifest_key=p.source_manifest_key
+      WHERE o.source_system='shopify_api' AND o.financial_history_version=1
+        AND o.financial_order_updated_at IS NOT NULL AND o.financial_captured_at IS NOT NULL
+        AND o.financial_history_json IS NOT NULL
+    ) SELECT {business_columns}, {financial_columns},b.order_date
+      FROM business b LEFT JOIN financial_histories f ON b.brand_id=f.brand_id
+        AND b.shop_domain=f.shop_domain AND b.order_id=f.order_id AND f.financial_history_rank=1"""
 
 
 def items_select():

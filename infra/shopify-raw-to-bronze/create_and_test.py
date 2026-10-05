@@ -54,7 +54,8 @@ def main():
     raw = download(args.manifest_key)
     manifest = json.loads(raw)
     from fulfillments import has_history
-    if has_history(manifest):
+    from financial_snapshots import has_history as has_financials
+    if has_history(manifest) or has_financials(manifest):
         raise ValueError('Use worker.process_batch for enriched manifests; legacy bootstrap cannot publish histories')
     if (manifest["shop"] != SHOP or manifest["status"] != "complete" or manifest["prefix"] != RAW
             or not 0 < manifest["orderCount"] <= 50 or not 0 < manifest["lineItemCount"] <= 100

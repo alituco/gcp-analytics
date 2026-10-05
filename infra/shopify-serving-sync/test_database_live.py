@@ -11,7 +11,7 @@ import json
 from uuid import uuid4
 from database import connect, lock_and_state, publish
 from deploy import ACCOUNT, REGION, NAME
-from model import ITEMS, order_schema, validate, validate_fulfillment_history
+from model import ITEMS, FINANCIAL_COLUMNS, order_schema, validate, validate_fulfillment_history, validate_financial_history
 
 BRAND, SHOP, ORDER = '__shopify_sync_validation__','diagnostic.invalid','__test_order__'
 SYNTHETIC_TABLES = ('serving.shopify_orders', 'serving.shopify_order_items',
@@ -255,10 +255,105 @@ def fulfillment_tests(conn):
     return passed
 
 
+def financial_tests(conn, other):
+    """Restricted existing-table writer, whole-ledger retention and SQL rollback."""
+    passed = []
+    brand, order_id = BRAND + '_' + uuid4().hex, '0'
+    old_capture = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    new_capture = old_capture + timedelta(days=1)
+
+    def capture(updated, captured, zero=False):
+        event = dict(agreement_id='gid://shopify/OrderAgreement/1', sale_id='gid://shopify/ProductSale/1',
+            happened_at='2026-01-01T01:30:00Z', agreement_reason='ORDER', action_type='ORDER',
+            line_type='PRODUCT', line_item_id='1', quantity=1, currency='USD',
+            total_amount='10.2500', discount_before_tax='1.0000', discount_after_tax='1.0000', tax_amount='0.2500')
+        return dict(version=1,complete=True,order_id=order_id,order_updated_at=updated.isoformat(),
+            captured_at=captured.isoformat(),agreement_count=int(not zero),event_count=int(not zero),
+            events=[] if zero else [event])
+
+    original = capture(old_capture,old_capture)
+    for name, _ in FINANCIAL_COLUMNS:
+        for privilege in ('SELECT','INSERT','UPDATE'):
+            cur = conn.cursor()
+            cur.execute("SELECT has_column_privilege(current_user,'serving.shopify_orders',%s,%s)",
+                (name,privilege))
+            if cur.fetchone()[0] is not True:
+                raise ValueError('Restricted writer lacks existing financial column permission')
+    conn.rollback()
+    passed.append('financial_existing_restricted_column_permissions')
+
+    for scenario in ('legacy_null_stale_parent','older_parent_captured_later','older_capture',
+                     'new_event_same_parent','complete_zero','replay','gate_off'):
+        lock_and_state(conn,brand,SHOP)
+        cur=conn.cursor()
+        if any(synthetic_state(cur,brand).values()):
+            raise ValueError('Synthetic financial tenant is not empty')
+        cur.execute('''INSERT INTO serving.shopify_orders
+          (brand_id,shop_domain,order_id,source_batch_id,source_manifest_key,order_snapshot_id,
+           updated_at,currency,financial_history_version,financial_order_updated_at,
+           financial_captured_at,financial_history,financial_first_event_date,financial_last_event_date)
+          VALUES (%s,%s,%s,'old','old','old',%s,'USD',1,%s,%s,%s::jsonb,'2025-12-31','2025-12-31')''',
+          (brand,SHOP,order_id,old_capture,old_capture,old_capture,json.dumps(original)))
+        baseline=synthetic_state(cur,brand)
+        cur.execute('SAVEPOINT before_financial_refresh')
+        row=order_fixture('new',new_capture,brand)
+        row.update(order_id=order_id,updated_at=old_capture,currency='USD')
+        incoming, parent, when = deepcopy(original), old_capture, old_capture
+        expected = original
+        expected_parent, expected_capture = old_capture, old_capture
+        expected_dates = [datetime(2025,12,31).date()]*2
+        enabled = scenario != 'gate_off'
+        if scenario == 'legacy_null_stale_parent':
+            incoming,parent,when=None,None,None
+            row['updated_at']=new_capture
+        elif scenario == 'older_parent_captured_later':
+            parent=old_capture-timedelta(days=1); when=new_capture
+            incoming=capture(parent,when,zero=True)
+        elif scenario == 'older_capture':
+            when=old_capture-timedelta(days=1); incoming=capture(parent,when,zero=True)
+        elif scenario == 'new_event_same_parent':
+            when=new_capture; incoming=capture(parent,when)
+            event=deepcopy(incoming['events'][0])
+            event.update(sale_id='gid://shopify/ProductSale/2',agreement_id='gid://shopify/RefundAgreement/2',
+                happened_at='2026-10-02T12:00:00Z',agreement_reason='REFUND',action_type='RETURN',
+                quantity=-1,total_amount='-3.2500',discount_before_tax='0.0000',discount_after_tax='0.0000',tax_amount='-0.2500')
+            incoming['events'].append(event); incoming['event_count']=2; incoming['agreement_count']=2
+            expected=incoming; expected_capture=when
+            expected_dates[1]=datetime(2026,10,2).date()
+        elif scenario == 'complete_zero':
+            when=new_capture; incoming=capture(parent,when,zero=True)
+            expected=incoming; expected_capture=when; expected_dates=[None,None]
+        if enabled:
+            row.update(financial_history_version=1 if incoming is not None else None,
+                financial_order_updated_at=parent,financial_captured_at=when,financial_history=incoming,
+                financial_first_event_date=None,financial_last_event_date=None)
+            validate_financial_history(row)
+        publish(conn,brand,SHOP,[row],[],{'new':{'test':True}},{'batches':1},new_capture,financial_enabled=enabled)
+        names=','.join(n for n,_ in FINANCIAL_COLUMNS)
+        cur.execute('SELECT '+names+' FROM serving.shopify_orders WHERE brand_id=%s AND shop_domain=%s AND order_id=%s',
+            (brand,SHOP,order_id))
+        if list(cur.fetchone()) != [1,expected_parent,expected_capture,expected,*expected_dates]:
+            raise ValueError('Financial history/provenance/date preservation readback failed')
+        if any(synthetic_state(other.cursor(),brand).values()):
+            raise ValueError('Financial publication committed unexpectedly')
+        other.rollback()
+        expect_division_error(lambda:cur.execute('SELECT 1/0'))
+        cur.execute('ROLLBACK TO SAVEPOINT before_financial_refresh')
+        if synthetic_state(cur,brand) != baseline:
+            raise ValueError('Financial SQL failure did not restore prior state')
+        conn.rollback()
+        if any(synthetic_state(cur,brand).values()):
+            raise ValueError('Synthetic financial rows/checkpoint survived rollback')
+        conn.rollback()
+        passed.append('financial_'+scenario+'_and_atomic_rollback')
+    return passed
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--allow-production',action='store_true')
     scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--financial-only',action='store_true',help='Test existing financial columns, ledger preservation and rollback only')
     scope.add_argument('--fulfillment-only',action='store_true',help='Test embedded history replacements only')
     scope.add_argument('--source-metadata-only',action='store_true',help='Require source metadata migration; test source replacement and rollback only')
     args=parser.parse_args()
@@ -277,6 +372,10 @@ def main():
         assert cur.fetchone()==[False,False]
         passed.append('restricted_login_no_owner_or_unrelated_table_access')
         conn.rollback()
+        if args.financial_only:
+            passed.extend(financial_tests(conn,other))
+            print(json.dumps({'passed':passed,'persisted_synthetic_rows':0,'athena_queries':0}))
+            return
         if args.source_metadata_only:
             passed.extend(source_metadata_tests(conn, other))
             print(json.dumps({'passed':passed,'persisted_synthetic_rows':0,'athena_queries':0}))

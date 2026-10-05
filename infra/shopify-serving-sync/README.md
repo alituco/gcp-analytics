@@ -466,3 +466,104 @@ replay and the disabled gate. Each case forces a SQL failure after publication
 and verifies data/checkpoint rollback. It does not query Athena or persist test
 rows; ANALYZE can update existing order-table statistics. All seven scenarios
 passed in the October 1 live validation without retaining synthetic data.
+
+## Complete financial history in the existing orders table
+
+`FINANCIAL_HISTORY_ENABLED=true` independently enables signed, dated Shopify
+sales-agreement history. Keep the existing `FULFILLMENT_HISTORY_ENABLED` value;
+financial history neither replaces nor depends on fulfillment history. The
+existing order/item/publication tables, restricted database login, AWS execution
+role, and daily 04:00 America/Phoenix schedule remain the same. No IAM policies,
+PostgreSQL grants, secrets, or schedule changes are required.
+
+Migration [0053](../../gcp-backend/src/migrations/0053_shopify_financial_history.sql)
+adds nullable columns to `serving.shopify_orders`:
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `financial_history_version` | integer | `1` means a validated complete capture; null means uncaptured. |
+| `financial_order_updated_at` | timestamptz | Parent order version associated with the capture. |
+| `financial_captured_at` | timestamptz | When the whole ledger was captured. |
+| `financial_history` | jsonb | Complete normalized agreement/sale events with stable IDs, dates, signed decimal amounts, discounts and taxes. |
+| `financial_first_event_date` | date | Earliest financial event date in America/Chicago. |
+| `financial_last_event_date` | date | Latest financial event date in America/Chicago. |
+
+The migration also adds an index on brand, shop and event-date bounds within the
+existing order table. The date bounds support later activity lookups for orders
+created before a reporting period. They are derived from validated event dates
+in Python, without an additional Athena scan or timezone-dependent PostgreSQL
+session calculation. No dashboard calculations are changed by this extension.
+
+Each enabled extraction independently selects the complete financial capture
+with the newest parent version, then the newest capture time. Business row
+ranking, source labels, and item-set selection retain their existing rules.
+Only published source snapshots can contribute history. A late capture of an
+older parent cannot displace a newer ledger. A complete earlier capture is
+retained when a newer legacy order has no financial history; its original
+`financial_order_updated_at` exposes staleness. Readers must compare that
+instant with the current order's `updated_at` before treating history as fresh.
+A verified zero-event ledger replaces prior history; missing data stays null.
+
+The source contract validates completeness, counts, identities, timestamps,
+unique sale IDs, currencies and signed decimal strings. The database transaction
+preserves each complete ledger and its provenance/date bounds together, verifies
+all selected fields through bidirectional readback, and only then advances the
+publication checkpoint. Failures roll back orders, items and checkpoint together.
+
+Deployment order for an explicitly authorized rollout:
+
+1. Deploy compatible serving code with the financial gate disabled. Preserve
+   the existing fulfillment and sync gates and all other Lambda settings.
+2. Apply the additive Neon migration using
+   `upgrade_financial_schema.py --env-file <migration-env> --expected-host
+   <approved-host> --profile dev --apply --allow-production`. Without `--apply`,
+   the helper previews existing columns. It verifies the AWS account, exact
+   database host, existing table and types, uses short DDL lock/statement timeouts,
+   and commits only after schema verification. It does not change permissions.
+3. Add the four financial columns to the existing Bronze orders table and
+   update the reviewed existing Silver view through the Bronze rollout helper.
+   Keep the financial capture gate disabled until those schemas are ready.
+4. Enable capture/publishing, then publish a bounded enriched pilot. An Iceberg
+   schema ALTER alone may leave the current data snapshot on its old schema.
+   Enabled serving fails with `FinancialSnapshotSchemaNotReady` before running
+   an Athena query until a committed data snapshot includes the new columns.
+5. Review the generated/live Silver definition and its pinned hash, enable the
+   independent serving gate, then run preflight, `source_test`, sync, readback and
+   a replay. Gate enablement reads a small publication-only financial scope and
+   replays only financial-enriched publications. Already served legacy batches
+   with null financial history are not replayed. Original publication audit
+   fingerprints are unchanged. New pending publications retain priority.
+6. If authorized later, historical captures can be published through the same
+   paths. Full historical recovery and financial dashboard changes are separate
+   work; this release does not claim complete financial coverage or Shopify
+   report parity.
+
+Initial gate catchup uses one extra SELECT over publication metadata per catchup
+invocation; Athena's per-query minimum still applies. Extraction retains the
+existing cumulative 100 MB scanned-byte guard, 100 MB result guard, and bounded
+2,000 source-order limit. These guards are operational limits, not a strict
+billing cap: cancellation can arrive after bytes have been scanned. Record every
+query's final statistics, minimum/rounding and Lambda/S3 costs in the rollout's
+budget journal before invoking additional work. The current approved rollout
+budget is at most $2 incremental AWS spend; broad historical backfill is paused.
+Normal financial JSON increases stored bytes and response sizes, so validate the
+bounded pilot before estimating long-term storage or runtime costs.
+
+Rollback disables only `FINANCIAL_HISTORY_ENABLED` and restores compatible code.
+Retain the additive columns and saved history. Disabled workers use explicit
+projections, leaving these columns intact. Re-enabling the gate independently
+rechecks relevant financial-enriched publications without forcing a fulfillment
+replay. Do not drop recovered history or silently reset it to zero.
+
+Offline validation: `python3 -m unittest discover -s
+infra/shopify-serving-sync/tests -v`, `python3 -m py_compile
+infra/shopify-serving-sync/*.py`, and a fresh ZIP outside the repository.
+For an explicitly authorized migrated database, `test_database_live.py
+--allow-production --financial-only` verifies the restricted writer's existing
+column permissions and seven real transaction cases: null/stale parent retention,
+older-parent capture arriving later, older capture, new financial event with an
+unchanged parent timestamp, complete zero, replay, and the disabled gate. Each
+case forces a real PostgreSQL error and checks prior-state rollback and isolation.
+It persists no synthetic orders/checkpoints and runs no Athena queries; ANALYZE
+may update existing order-table statistics. Live deployment and validation status
+must be recorded separately from these offline tests.

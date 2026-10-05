@@ -1,6 +1,8 @@
 """Explicit serving contract; monetary values never pass through floats."""
 from datetime import datetime, date, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
+import re
 import json
 
 COMMON = [(n, 'text') for n in (
@@ -28,13 +30,21 @@ ITEMS = COMMON + [(n, 'text') for n in (
 FULFILLMENT_COLUMNS = [('fulfillment_history_version', 'integer'),
                        ('fulfillment_captured_at', 'timestamptz'),
                        ('fulfillment_history', 'jsonb')]
+FINANCIAL_COLUMNS = [('financial_history_version', 'integer'),
+                     ('financial_order_updated_at', 'timestamptz'),
+                     ('financial_captured_at', 'timestamptz'),
+                     ('financial_history', 'jsonb'),
+                     ('financial_first_event_date', 'date'),
+                     ('financial_last_event_date', 'date')]
 SOURCE_METADATA_COLUMNS = [('order_tags', 'text[]'),
                            ('source_metadata_snapshot_id', 'text'),
                            ('source_metadata_captured_at', 'timestamptz')]
 
 
-def order_schema(fulfillment_enabled=False):
-    return ORDERS + SOURCE_METADATA_COLUMNS + (FULFILLMENT_COLUMNS if fulfillment_enabled else [])
+def order_schema(fulfillment_enabled=False, financial_enabled=False):
+    return (ORDERS + SOURCE_METADATA_COLUMNS
+            + (FULFILLMENT_COLUMNS if fulfillment_enabled else [])
+            + (FINANCIAL_COLUMNS if financial_enabled else []))
 
 
 def decode(row, schema):
@@ -173,3 +183,88 @@ def validate_fulfillment_history(row):
                 if field not in event:
                     raise ValueError('Missing fulfillment event date')
                 timestamp(event[field], field == 'estimatedDeliveryAt')
+
+
+def validate_financial_history(row):
+    """Validate one whole capture, then derive indexed event dates in store time.
+
+    A complete older-parent capture is retained but remains visibly stale through
+    financial_order_updated_at. Never turn missing history into an empty ledger.
+    """
+    values = [row[n] for n, _ in FINANCIAL_COLUMNS[:4]]
+    if all(value is None for value in values):
+        if any(row.get(n) is not None for n, _ in FINANCIAL_COLUMNS[4:]):
+            raise ValueError('Financial dates without a complete capture')
+        return
+    history = row['financial_history']
+    if (type(row['financial_history_version']) is not int or row['financial_history_version'] != 1
+            or not isinstance(history, dict) or type(history.get('version')) is not int
+            or history['version'] != 1
+            or history.get('complete') is not True
+            or not isinstance(history.get('order_id'), str) or not history['order_id'].isdigit()
+            or history['order_id'] != row['order_id']):
+        raise ValueError('Invalid financial capture identity or version')
+
+    def timestamp(value):
+        if not isinstance(value, str):
+            raise ValueError('Invalid financial timestamp')
+        result = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        if result.tzinfo is None:
+            raise ValueError('Invalid financial timestamp')
+        return result.astimezone(timezone.utc)
+
+    if (timestamp(history.get('order_updated_at')) != row['financial_order_updated_at']
+            or timestamp(history.get('captured_at')) != row['financial_captured_at']):
+        raise ValueError('Financial capture timestamps do not match provenance')
+    if (not isinstance(row['updated_at'], datetime)
+            or row['financial_order_updated_at'] > row['updated_at']):
+        raise ValueError('Financial capture is ahead of the selected parent')
+    events = history.get('events')
+    if (not isinstance(events, list) or type(history.get('event_count')) is not int
+            or history['event_count'] != len(events)
+            or type(history.get('agreement_count')) is not int
+            or history['agreement_count'] < 0):
+        raise ValueError('Incomplete financial event count')
+    seen, agreements, dates = set(), {}, []
+    decimal_pattern = re.compile(r'^-?\d+(?:\.\d{1,4})?$')
+    for event in events:
+        if not isinstance(event, dict):
+            raise ValueError('Invalid financial event')
+        sale_id, agreement_id = event.get('sale_id'), event.get('agreement_id')
+        for value in (sale_id, agreement_id):
+            if (not isinstance(value, str) or not value.startswith('gid://shopify/')
+                    or not value.rsplit('/', 1)[-1].isdigit()):
+                raise ValueError('Invalid financial event identity')
+        if sale_id in seen:
+            raise ValueError('Duplicate financial sale')
+        seen.add(sale_id)
+        happened = timestamp(event.get('happened_at'))
+        reason = event.get('agreement_reason')
+        if not isinstance(reason, str) or not reason:
+            raise ValueError('Invalid financial agreement reason')
+        metadata = (happened, reason)
+        if agreements.setdefault(agreement_id, metadata) != metadata:
+            raise ValueError('Financial agreement metadata changed within capture')
+        for field in ('action_type', 'line_type'):
+            if not isinstance(event.get(field), str) or not event[field]:
+                raise ValueError('Invalid financial event type')
+        line_id = event.get('line_item_id')
+        if line_id is not None and (not isinstance(line_id, str) or not line_id.isdigit()):
+            raise ValueError('Invalid financial line item identity')
+        quantity = event.get('quantity')
+        if quantity is not None and type(quantity) is not int:
+            raise ValueError('Invalid financial event quantity')
+        if event.get('currency') != row['currency']:
+            raise ValueError('Financial event currency does not match order')
+        for field in ('total_amount', 'discount_before_tax', 'discount_after_tax', 'tax_amount'):
+            value = event.get(field)
+            if not isinstance(value, str) or not decimal_pattern.fullmatch(value):
+                raise ValueError('Invalid signed financial amount')
+            amount = Decimal(value)
+            if not amount.is_finite() or abs(amount) >= Decimal('10000000000000000'):
+                raise ValueError('Financial amount exceeds decimal(20,4)')
+        dates.append(happened.astimezone(ZoneInfo('America/Chicago')).date())
+    if len(agreements) > history['agreement_count']:
+        raise ValueError('Incomplete financial agreement count')
+    row['financial_first_event_date'] = min(dates) if dates else None
+    row['financial_last_event_date'] = max(dates) if dates else None

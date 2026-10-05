@@ -94,6 +94,7 @@ def settings():
         "completionPrefix": os.environ.get("COMPLETION_PREFIX", ""),
         "initialStart": os.environ.get("SHOPIFY_INITIAL_START_UTC", ""),
         "fulfillmentHistoryEnabled": os.environ.get("FULFILLMENT_HISTORY_ENABLED", "false") == "true",
+        "financialHistoryEnabled": os.environ.get("FINANCIAL_HISTORY_ENABLED", "false") == "true",
     }
     if (config["bucket"] != "gcp-lake-dev"
             or config["prefix"] != "raw/landing/shopify/dbac/"
@@ -106,6 +107,8 @@ def settings():
         raise SafeTestError("configuration", "UNEXPECTED_SHOP_OR_STORAGE_SCOPE")
     if os.environ.get("FULFILLMENT_HISTORY_ENABLED", "false") not in {"true", "false"}:
         raise SafeTestError("configuration", "INVALID_FULFILLMENT_CAPTURE_FLAG")
+    if os.environ.get("FINANCIAL_HISTORY_ENABLED", "false") not in {"true", "false"}:
+        raise SafeTestError("configuration", "INVALID_FINANCIAL_CAPTURE_FLAG")
     default_requests = "1200" if config["fulfillmentHistoryEnabled"] else "300"
     try:
         config["maxApiRequests"] = int(os.environ.get("SHOPIFY_MAX_API_REQUESTS", default_requests))
@@ -280,12 +283,15 @@ def ingest(config, storage, api, context=None, now=None, fulfillment_observer=No
             "moreCatchUpNeeded": upper < now - timedelta(minutes=2)}
 
 
-def collect_batch(config, storage, api, lower, upper, now, run_id, context=None, *, created=False, financial=False, fulfillment=None,
+def collect_batch(config, storage, api, lower, upper, now, run_id, context=None, *, created=False, financial=None, fulfillment=None,
                   extra_filter=None, fulfillment_observer=None):
     """Write a completed batch without reading or modifying any checkpoint."""
     if not lower < upper <= now:
         raise SafeTestError("configuration", "INVALID_BATCH_WINDOW")
     fulfillment = config.get("fulfillmentHistoryEnabled", False) if fulfillment is None else fulfillment
+    financial = config.get("financialHistoryEnabled", False) if financial is None else financial
+    if type(financial) is not bool:
+        raise SafeTestError("configuration", "INVALID_FINANCIAL_CAPTURE_FLAG")
     if type(fulfillment) is not bool:
         raise SafeTestError("configuration", "INVALID_FULFILLMENT_CAPTURE_FLAG")
     query = ORDER_QUERY.replace("sortKey: UPDATED_AT", "sortKey: CREATED_AT") if created else ORDER_QUERY

@@ -51,8 +51,9 @@ def reconcile_sql(table, stage):
 def require_legacy_manifest(manifest):
     # The fulfillment rollout is restricted to existing tables. This older
     # loader creates external staging tables, so enriched batches use worker.py.
-    if has_history(manifest):
-        raise ValueError('Fulfillment batches require the existing-table worker path; bulk staging tables are not allowed')
+    from financial_snapshots import has_history as has_financials
+    if has_history(manifest) or has_financials(manifest):
+        raise ValueError('History batches require the existing-table worker path; bulk staging tables are not allowed')
 
 
 def main():

@@ -53,13 +53,27 @@ FULFILLMENT_ORDER_COLUMNS = [("fulfillment_history_version", "int"),
                              ("fulfillment_captured_at", "timestamp"),
                              ("fulfillment_history_json", "string")]
 TABLE_SCHEMAS = {**SCHEMAS, ORDERS: SCHEMAS[ORDERS] + FULFILLMENT_ORDER_COLUMNS}
+FINANCIAL_ORDER_COLUMNS = [("financial_history_version", "int"),
+                           ("financial_order_updated_at", "timestamp"),
+                           ("financial_captured_at", "timestamp"),
+                           ("financial_history_json", "string")]
+FINANCIAL_TABLE_SCHEMAS = {**TABLE_SCHEMAS, ORDERS: TABLE_SCHEMAS[ORDERS] + FINANCIAL_ORDER_COLUMNS}
 
 
-def schema_for(table, include_fulfillments=None):
+def schema_for(table, include_fulfillments=None, include_financials=None):
     if include_fulfillments is None:
         from fulfillments import enabled
         include_fulfillments = enabled()
-    return TABLE_SCHEMAS[table] if include_fulfillments else SCHEMAS[table]
+    if include_financials is None:
+        from financial_snapshots import enabled
+        include_financials = enabled()
+    columns = list(SCHEMAS[table])
+    if table == ORDERS:
+        if include_fulfillments:
+            columns += FULFILLMENT_ORDER_COLUMNS
+        if include_financials:
+            columns += FINANCIAL_ORDER_COLUMNS
+    return columns
 
 
 KEYS = {ORDERS: ["shop_domain", "order_snapshot_id"],
@@ -100,10 +114,10 @@ def batch_filter(table, batch_id, shop, ingested_at, alias=''):
     return predicate
 
 
-def merge_sql(table, rows, partition_scoped=False, include_fulfillments=None):
+def merge_sql(table, rows, partition_scoped=False, include_fulfillments=None, include_financials=None):
     if not rows or len(rows) > 100:
         raise ValueError("Only bounded 1–100 row statements are supported")
-    schema = schema_for(table, include_fulfillments)
+    schema = schema_for(table, include_fulfillments, include_financials)
     columns = ", ".join(name for name, _ in schema)
     values = ",\n".join("(" + ", ".join(literal(row[name], kind) for name, kind in schema) + ")" for row in rows)
     on = " AND ".join(f"t.{key} = s.{key}" for key in KEYS[table])

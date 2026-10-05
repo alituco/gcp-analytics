@@ -176,6 +176,16 @@ Changes are local and uncommitted; no PR was opened by this operation.
 
 ## Optional fulfillment columns on the existing orders view
 
+The additive financial extension is also available through
+`silver.orders_select(include_fulfillments=True, include_financials=True)`.
+It exposes four nullable financial-history fields from the existing orders table,
+selecting the latest complete whole history independently by parent order version
+then capture time. Histories from unpublished batches remain invisible. Compare
+`financial_order_updated_at` with the selected business `updated_at` to distinguish
+current from stale captures; absent history is unknown. This projection preserves
+the original business and fulfillment winner selections and does not redefine any
+sales metric. See [the financial rollout](README.md#financial-history-in-existing-order-tables).
+
 `silver.orders_select(include_fulfillments=True)` adds the three nullable history
 columns to **the existing** `shopify_api_orders_current_v1` view. It preserves the
 original business-order ranking while independently selecting the latest fully

@@ -123,7 +123,7 @@ class SourceCompatibilityTests(unittest.TestCase):
         self.assertIn('LEFT JOIN fulfillment_ranked', sql)
         self.assertNotIn('f.order_snapshot_id=o.order_snapshot_id', sql)
         self.assertIn('i.order_snapshot_id=o.order_snapshot_id', sql)
-        self.assertIn("transform_version='shopify-api-bronze-athena-v3-fulfillments'", sql)
+        self.assertIn("transform_version IN ('shopify-api-bronze-athena-v3-fulfillments'", sql)
         self.assertIn('fulfillment_captures', sql)
         self.assertNotIn('gcp_bronze.shopify_api_fulfillment_', sql)
         for version in VERSIONS.values(): self.assertIn('FOR VERSION AS OF ' + str(version), sql)

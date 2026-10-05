@@ -45,10 +45,10 @@ def stage(cur, name, target, schema, rows):
 
 
 def publish(conn, brand, shop, orders, items, processed, versions, publication_at, progress=None,
-            fulfillment_enabled=False):
+            fulfillment_enabled=False, financial_enabled=False):
     progress = progress or (lambda stage: None)
     cur = conn.cursor()
-    schema = order_schema(fulfillment_enabled)
+    schema = order_schema(fulfillment_enabled, financial_enabled)
     progress('stage_orders')
     stage(cur, 'shopify_order_stage', 'serving.shopify_orders', schema, orders)
     progress('stage_items')
@@ -68,6 +68,22 @@ def publish(conn, brand, shop, orders, items, processed, versions, publication_a
           FROM serving.shopify_orders t WHERE s.brand_id=t.brand_id AND s.shop_domain=t.shop_domain
             AND s.order_id=t.order_id AND t.fulfillment_history_version=1
             AND (s.fulfillment_history_version IS NULL OR s.fulfillment_captured_at < t.fulfillment_captured_at)''')
+    if financial_enabled:
+        # Finance is a whole parent-version ledger. A delayed older-parent
+        # capture must not displace a newer complete ledger, even if fetched
+        # later. Legacy updates leave provenance intact so readers see staleness.
+        cur.execute('''UPDATE shopify_order_stage s SET
+          financial_history_version=t.financial_history_version,
+          financial_order_updated_at=t.financial_order_updated_at,
+          financial_captured_at=t.financial_captured_at,financial_history=t.financial_history,
+          financial_first_event_date=t.financial_first_event_date,
+          financial_last_event_date=t.financial_last_event_date
+          FROM serving.shopify_orders t WHERE s.brand_id=t.brand_id AND s.shop_domain=t.shop_domain
+            AND s.order_id=t.order_id AND t.financial_history_version=1
+            AND (s.financial_history_version IS NULL
+                 OR s.financial_order_updated_at < t.financial_order_updated_at
+                 OR (s.financial_order_updated_at = t.financial_order_updated_at
+                     AND s.financial_captured_at < t.financial_captured_at))''')
     progress('replace_items_and_upsert_orders')
     # A single transaction replaces all affected item sets, including zero-item orders.
     cur.execute('''DELETE FROM serving.shopify_order_items i USING shopify_order_stage o

@@ -66,7 +66,7 @@ def money(node, fields, currency):
 def convert(manifest, key, envelopes, now):
     orders, items, seen = {}, [], set()
     for obj_key, env in envelopes:
-        if env.get('kind') == 'fulfillment_history':
+        if env.get('kind') in {'fulfillment_history', 'financial_agreements', 'financial_sales'}:
             continue
         for field in ("runId", "shop", "apiVersion", "windowStart", "windowEnd", "contractVersion"):
             if env[field] != manifest[field]:

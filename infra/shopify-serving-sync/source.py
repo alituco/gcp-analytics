@@ -28,6 +28,11 @@ FULFILLMENT_ORDER_VIEW_HASH = '8012a4e8eb6bad6360c19ec39f21fd0a414bffb363b579703
 # Live Athena-normalized definition reviewed October 1: identical published-only
 # business winner and independent latest-complete history join (fixture tested).
 FULFILLMENT_CANONICAL_ORDER_VIEW_HASH = '4d320632830cb4878eb7068bab589f536b2921cd21b0d5fea98f569499a0bf3a'
+FINANCIAL_ORDER_VIEW_HASH = '7fd69d86a8e3442e59076644e629629abd17c1dd6c669e5af9cbec1d52c5f9d5'
+FINANCIAL_ONLY_ORDER_VIEW_HASH = '037c32b041dca56c08a45c6dc539f060ccc623d0deeffab9bd2318393d44b0d7'
+# Independently reviewed live Athena rewrite, October 4, 2026. Only formatting,
+# parentheses, explicit INNER JOIN and implicit AS differ from generated SQL.
+FINANCIAL_CANONICAL_ORDER_VIEW_HASH = '7c03688f619dae79c9b20326a431cd69395ced18fba9d2d54fb18e25876a5e92'
 GENERATED_ITEM_VIEW_HASH = '722401e926fd842f28387622bd35b21809cf7ed03025784b53b5704ba5064619'
 
 
@@ -42,7 +47,8 @@ def verify_views(glue):
         accepted = {expected}
         if name == 'shopify_api_orders_current_v1':
             accepted.update((CHANNEL_ORDER_VIEW_HASH,FULFILLMENT_ORDER_VIEW_HASH,
-                             FULFILLMENT_CANONICAL_ORDER_VIEW_HASH))
+                             FULFILLMENT_CANONICAL_ORDER_VIEW_HASH,FINANCIAL_ORDER_VIEW_HASH,
+                             FINANCIAL_ONLY_ORDER_VIEW_HASH,FINANCIAL_CANONICAL_ORDER_VIEW_HASH))
         else:
             accepted.add(GENERATED_ITEM_VIEW_HASH)
         if actual not in accepted:
@@ -53,7 +59,7 @@ def literal(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def pin(glue, s3, fulfillment_enabled=False):
+def pin(glue, s3, fulfillment_enabled=False, financial_enabled=False):
     result = {}
     for kind, name in TABLES.items():
         table = glue.get_table(DatabaseName='gcp_bronze', Name=name)['Table']
@@ -87,6 +93,10 @@ def pin(glue, s3, fulfillment_enabled=False):
                 # creating a data snapshot. Time travel still uses that snapshot's
                 # older schema until the first enriched Bronze write commits.
                 raise ValueError('FulfillmentSnapshotSchemaNotReady: publish the Bronze pilot before enabling serving')
+            financial = {'financial_history_version':'int', 'financial_order_updated_at':'timestamp',
+                         'financial_captured_at':'timestamp', 'financial_history_json':'string'}
+            if financial_enabled and any(fields.get(name) != datatype for name, datatype in financial.items()):
+                raise ValueError('FinancialSnapshotSchemaNotReady: publish the Bronze pilot before enabling serving')
         result[kind] = version
     return result
 
@@ -102,6 +112,26 @@ def inventory_sql(versions, brand, shop):
       FROM {table('batches', versions)}
       WHERE brand_id={literal(brand)} AND shop_domain={literal(shop)}
         AND source_system='shopify_api' ORDER BY source_batch_id"""
+
+
+def financial_publications_sql(versions, brand, shop):
+    """Only enriched publications need replay when the independent gate turns on."""
+    return f"""SELECT source_batch_id FROM {table('batches', versions)}
+      WHERE brand_id={literal(brand)} AND shop_domain={literal(shop)}
+        AND source_system='shopify_api'
+        AND transform_version IN ('shopify-api-bronze-athena-v4-financial',
+          'shopify-api-bronze-athena-v4-financial-fulfillments')
+      ORDER BY source_batch_id"""
+
+
+def financial_publications(rows, current):
+    result = set()
+    for row in rows:
+        key = row.get('source_batch_id')
+        if not key or key not in current or key in result:
+            raise ValueError('Invalid financial publication scope')
+        result.add(key)
+    return result
 
 
 def inventory(rows):
@@ -131,7 +161,7 @@ def payload(alias, schema):
     return f'json_format(CAST(map(ARRAY[{names}], ARRAY[{values}]) AS JSON))'
 
 
-def extract_sql(versions, brand, shop, batches, fulfillment_enabled=False):
+def extract_sql(versions, brand, shop, batches, fulfillment_enabled=False, financial_enabled=False):
     if not batches or len(batches) > 1000:
         raise ValueError('Expected 1–1000 pending batches')
     batch_list = ','.join(literal(x) for x in batches)
@@ -155,9 +185,41 @@ def extract_sql(versions, brand, shop, batches, fulfillment_enabled=False):
         extra_control = """UNION ALL
           SELECT 'fulfillment_captures' AS entity,
             (SELECT coalesce(sum(order_count),0) FROM pending_publications
-             WHERE transform_version='shopify-api-bronze-athena-v3-fulfillments') AS expected,
-            count_if(o.fulfillment_history_version=1 AND o.fulfillment_captured_at IS NOT NULL
+             WHERE transform_version IN ('shopify-api-bronze-athena-v3-fulfillments',
+               'shopify-api-bronze-athena-v4-financial-fulfillments')) AS expected,
+            count_if(p.transform_version IN ('shopify-api-bronze-athena-v3-fulfillments',
+                      'shopify-api-bronze-athena-v4-financial-fulfillments')
+                     AND o.fulfillment_history_version=1 AND o.fulfillment_captured_at IS NOT NULL
                      AND o.fulfillment_history_json IS NOT NULL) AS actual
+          FROM source_orders o JOIN pending_publications p
+            ON o.source_batch_id=p.source_batch_id AND o.source_manifest_key=p.source_manifest_key"""
+    if financial_enabled:
+        extra_ctes += """financial_ranked AS (
+          SELECT g.*, row_number() OVER (PARTITION BY g.brand_id,g.shop_domain,g.order_id
+            ORDER BY g.financial_order_updated_at DESC NULLS LAST,
+                     g.financial_captured_at DESC NULLS LAST,g.ingested_at DESC NULLS LAST,
+                     g.order_snapshot_id DESC) AS financial_rank
+          FROM source_orders g JOIN publications p ON g.source_batch_id=p.source_batch_id
+            AND g.source_manifest_key=p.source_manifest_key
+          JOIN affected a ON a.order_id=g.order_id
+          WHERE g.financial_history_version=1 AND g.financial_order_updated_at IS NOT NULL
+            AND g.financial_captured_at IS NOT NULL AND g.financial_history_json IS NOT NULL
+        ), """
+        extra_projection += """, g.financial_history_version,g.financial_order_updated_at,
+          g.financial_captured_at,g.financial_history_json AS financial_history,
+          CAST(NULL AS date) AS financial_first_event_date,
+          CAST(NULL AS date) AS financial_last_event_date"""
+        extra_join += """ LEFT JOIN financial_ranked g ON o.brand_id=g.brand_id
+          AND o.shop_domain=g.shop_domain AND o.order_id=g.order_id AND g.financial_rank=1"""
+        extra_control += """ UNION ALL
+          SELECT 'financial_captures' AS entity,
+            (SELECT coalesce(sum(order_count),0) FROM pending_publications
+             WHERE transform_version IN ('shopify-api-bronze-athena-v4-financial',
+               'shopify-api-bronze-athena-v4-financial-fulfillments')) AS expected,
+            count_if(p.transform_version IN ('shopify-api-bronze-athena-v4-financial',
+                      'shopify-api-bronze-athena-v4-financial-fulfillments')
+                     AND o.financial_history_version=1 AND o.financial_order_updated_at IS NOT NULL
+                     AND o.financial_captured_at IS NOT NULL AND o.financial_history_json IS NOT NULL) AS actual
           FROM source_orders o JOIN pending_publications p
             ON o.source_batch_id=p.source_batch_id AND o.source_manifest_key=p.source_manifest_key"""
     base_projection = ','.join('o.' + n for n, _ in ORDERS if n != 'order_date')
@@ -202,7 +264,7 @@ def extract_sql(versions, brand, shop, batches, fulfillment_enabled=False):
           AND i.source_batch_id=p.source_batch_id AND i.source_manifest_key=p.source_manifest_key
         {extra_control}
       )
-      SELECT 'order' AS kind, {payload('o', order_schema(fulfillment_enabled))} AS payload FROM orders o
+      SELECT 'order' AS kind, {payload('o', order_schema(fulfillment_enabled, financial_enabled))} AS payload FROM orders o
       UNION ALL SELECT 'item' AS kind, {payload('i', ITEMS)} AS payload FROM items i
       UNION ALL SELECT 'control' AS kind,
         json_format(CAST(map(ARRAY['entity','expected','actual'],

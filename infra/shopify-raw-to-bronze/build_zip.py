@@ -4,7 +4,8 @@ import argparse
 from pathlib import Path
 import zipfile
 
-FILES = ('worker.py', 'athena_runtime.py', 'schema.py', 'transform.py', 'fulfillments.py')
+FILES = ('worker.py', 'athena_runtime.py', 'schema.py', 'transform.py', 'fulfillments.py',
+         'financial_snapshots.py')
 
 
 def main():

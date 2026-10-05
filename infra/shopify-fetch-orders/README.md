@@ -1,5 +1,36 @@
 # Shopify raw orders — AWS setup handoff
 
+## Scheduled financial history — October 4, 2026
+
+`FINANCIAL_HISTORY_ENABLED=true` makes the existing scheduled fetcher collect
+complete sales-agreement history alongside order/item snapshots. It reuses the
+historical collector: the first agreement/sales page is embedded in the order
+response and every continuation is listed in `financialObjects`. The completion
+manifest records `financialHistoryVersion: 1`, `agreementCount`, and `saleCount`.
+Orders with no agreements have explicit complete-empty history. Missing pages,
+repeated IDs/cursors, changed parent versions, failed requests or exhausted
+request/time budgets prevent completion publication and checkpoint advancement.
+
+The flag defaults to false and is independent of `FULFILLMENT_HISTORY_ENABLED`.
+When enabled it also enriches the existing rotating fulfillment-refresh captures
+with financial history; this gradually checks older orders using the existing
+schedule. It does not imply that historical coverage has been backfilled.
+No new secret, table, IAM permission, Shopify scope or schedule is required.
+Artifacts remain in the existing authorized landing/control prefixes. The order
+batch size becomes five when financial capture is enabled to bound Shopify query
+cost; existing request limits, retries and Lambda deadlines still apply.
+
+Deploy compatible consumers and add existing-table columns before enabling
+capture. See [financial rollout and rollback](../shopify-financial-rollout/README.md).
+Disable only the financial gate to roll back capture; retain stored history and
+the existing fulfillment feature. Extra API requests increase invocation time
+and raw-object requests/storage; monitor the bounded rollout ledger and regular
+CloudWatch execution durations. Local validation:
+
+```bash
+python3 -m unittest discover -s tests -q
+```
+
 For a standalone document to send to an administrator, use
 [ADMIN_SETUP.md](ADMIN_SETUP.md). It includes both roles' complete trust and
 permissions policies, the existing secret ARN, and the requested confirmation checklist.
@@ -241,10 +272,13 @@ creation/processing dates and totals. All agreements, sales and line-item
 connections are paginated with duplicate/cursor and parent-version checks.
 Financial continuation pages are referenced separately in `financialObjects`;
 the existing `objects` list remains order/item-only for bronze compatibility.
-The current bronze transformer ignores these extra financial fields: an event
-table/view is still needed before claiming Shopify Analytics reconciliation.
-Scheduled ingestion deliberately retains its existing query and contract; these
-new financial details are currently **backfill-only**, not an incremental upgrade.
+As of October 4, the financial-enabled Bronze consumer validates these fields
+and stores the whole history on existing order rows. Scheduled ingestion opts
+into the same extraction with `FINANCIAL_HISTORY_ENABLED=true`; financial
+capture is no longer restricted to manual backfills. Existing published legacy
+batches are immutable and need a newly identified enrichment capture for reuse.
+No separate financial-event table is required for this inline path. Capturing
+events does not itself change dashboard accounting or establish report parity.
 These are current snapshots and the API's available event history, not a guarantee
 of an exact analytics match or visibility into deleted historical orders.
 
