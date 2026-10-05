@@ -8,7 +8,7 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   const id = req.resolve("../../config/db");
   const old = req.cache[id];
   const calls: { sql: string; values?: unknown[] }[] = [];
-  let mode: "available" | "missing" | "unfilled" = "available";
+  let mode: "available" | "missing" | "unfilled" | "financial" = "available";
   let released = 0;
   const orderCols = [
     "brand_id",
@@ -59,7 +59,20 @@ test("repository bounds parameterized serving reads in a read-only transaction a
             mode === "missing"
               ? []
               : [
-                  ...orderCols.map((column_name) => ({
+                  ...[
+                    ...orderCols,
+                    ...(mode === "financial"
+                      ? [
+                          "updated_at",
+                          "financial_history_version",
+                          "financial_order_updated_at",
+                          "financial_captured_at",
+                          "financial_history",
+                          "financial_first_event_date",
+                          "financial_last_event_date",
+                        ]
+                      : []),
+                  ].map((column_name) => ({
                     table_name: "shopify_orders",
                     column_name,
                   })),
@@ -76,7 +89,7 @@ test("repository bounds parameterized serving reads in a read-only transaction a
               first_date: "2024-01-01",
               last_date: "2026-10-01",
               updated: "2026-10-01 00:00:00+00",
-              has_sources: mode === "available",
+              has_sources: mode === "available" || mode === "financial",
             },
           ],
         };
@@ -130,6 +143,39 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   ]);
   assert.equal(calls.at(-1)?.sql, "COMMIT");
   assert.equal(released, 1);
+
+  calls.length = 0;
+  mode = "financial";
+  const financial = await repo.readSnapshot(filters);
+  assert.equal(financial.financialAccounting, true);
+  const financialRead = calls.find((call) =>
+    call.sql.includes("LIMIT 100001"),
+  )!;
+  assert.ok(financialRead.sql.includes("financial_first_event_date<=$4::date"));
+  assert.ok(financialRead.sql.includes("financial_last_event_date>=$3::date"));
+  assert.ok(
+    financialRead.sql.includes(
+      "financial_order_updated_at IS DISTINCT FROM updated_at",
+    ),
+  );
+  assert.ok(financialRead.sql.includes("AT TIME ZONE 'America/Chicago'"));
+  assert.ok(financialRead.sql.includes("financial_history IS NULL"));
+  assert.ok(financialRead.sql.includes("financial_captured_at IS NULL"));
+  assert.ok(financialRead.sql.includes("updated_at IS NULL"));
+  assert.ok(
+    financialRead.sql.includes("jsonb_typeof(financial_history->'events')"),
+  );
+  assert.ok(
+    financialRead.sql.includes(
+      '"financial_history"::jsonb AS "financial_history"',
+    ),
+  );
+  assert.deepEqual(financialRead.values, orderRead.values);
+  calls.length = 0;
+  await repo.readSnapshot(filters, true);
+  const drawerRead = calls.find((call) => call.sql.includes("LIMIT 100001"))!;
+  assert.equal(drawerRead.values!.length, 4);
+  assert.ok(drawerRead.sql.includes("financial_first_event_date"));
 
   calls.length = 0;
   mode = "unfilled";

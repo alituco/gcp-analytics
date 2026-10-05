@@ -15,6 +15,10 @@ import type {
   DbacSourceSummary,
   DbacTotals,
 } from "./types";
+import {
+  summarizeFinancialHistory,
+  summarizeFinancialOrders,
+} from "./financialHistory";
 
 export type OrderRow = {
   id: string;
@@ -39,6 +43,13 @@ export type OrderRow = {
   tags: string[] | string | null;
   snapshot_id: string | null;
   source_snapshot_id: string | null;
+  updated_at?: string | null;
+  financial_history_version?: number | null;
+  financial_order_updated_at?: string | null;
+  financial_captured_at?: string | null;
+  financial_history?: unknown;
+  financial_first_event_date?: string | null;
+  financial_last_event_date?: string | null;
 };
 export type ItemRow = {
   order_id: string;
@@ -61,6 +72,7 @@ export type Snapshot = {
   updatedAt: string | null;
   sourceFiltering: boolean;
   metadataVersioned: boolean;
+  financialAccounting?: boolean;
 };
 
 export function cents(value: string | number | null): number | null {
@@ -336,6 +348,8 @@ export function summarize(
   snapshot: Snapshot,
   filters: DbacFilters,
 ): DbacSalesResponse {
+  if (snapshot.financialAccounting)
+    return summarizeFinancialHistory(snapshot, filters);
   const eligibleOrders = snapshot.orders.filter((order) =>
     eligible(order, filters, snapshot),
   );
@@ -594,6 +608,7 @@ export function summarize(
     ];
   });
   return {
+    financialBasis: "order_snapshots",
     brand: BRAND,
     shopDomain: SHOP_DOMAIN,
     timezone: TIMEZONE,
@@ -629,6 +644,8 @@ export function summarizeOrders(
   pageSize: number,
   query = "",
 ) {
+  if (snapshot.financialAccounting)
+    return summarizeFinancialOrders(snapshot, filters, page, pageSize, query);
   const itemMap = new Map<string, ItemRow[]>();
   for (const item of snapshot.items) {
     const list = itemMap.get(item.order_id) ?? [];

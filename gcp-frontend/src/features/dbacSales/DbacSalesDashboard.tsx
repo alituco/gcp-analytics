@@ -7,6 +7,10 @@ import { OrdersDrawer } from "./OrdersDrawer";
 import { Overview } from "./Overview";
 import { Delta } from "./MetricChange";
 import { SalesSkeleton, Skeleton } from "./LoadingSkeleton";
+import {
+  financialCoverageNotice,
+  sumKnownValues,
+} from "./financialPresentation";
 import type {
   DbacFilters,
   DbacPayment,
@@ -110,33 +114,36 @@ function Items({
     [data.items, selectedItem, query, sort, descending],
   );
   const hasYear = data.coverage.itemComparisonAvailable;
-  const itemQuantity = selectedItem
-    ? selectedItem.quantity
-    : data.items.reduce((total, item) => total + item.quantity, 0);
-  const itemComparisonQuantity = hasYear
-    ? selectedItem
-      ? selectedItem.comparisonQuantity
-      : data.items.reduce(
-          (total, item) => total + (item.comparisonQuantity ?? 0),
-          0,
-        )
-    : null;
-  const allItemNet =
-    data.capabilities.itemNetSales &&
-    data.items.every((item) => item.netSales != null)
-      ? data.items.reduce((total, item) => total + (item.netSales ?? 0), 0)
+  const events = data.financialBasis === "sales_events";
+  const coverageNotice = financialCoverageNotice(data, true);
+  const currentComplete = !events || data.coverage.financialComplete === true;
+  const comparisonComplete =
+    !events || data.coverage.itemComparisonFinancialComplete === true;
+  const itemQuantity = !currentComplete
+    ? null
+    : selectedItem
+      ? selectedItem.quantity
+      : sumKnownValues(data.items.map((item) => item.quantity));
+  const itemComparisonQuantity =
+    hasYear && comparisonComplete
+      ? selectedItem
+        ? selectedItem.comparisonQuantity
+        : sumKnownValues(data.items.map((item) => item.comparisonQuantity))
       : null;
-  const itemNet = selectedItem ? selectedItem.netSales : allItemNet;
+  const allItemNet =
+    data.capabilities.itemNetSales && currentComplete
+      ? sumKnownValues(data.items.map((item) => item.netSales))
+      : null;
+  const itemNet = !currentComplete
+    ? null
+    : selectedItem
+      ? selectedItem.netSales
+      : allItemNet;
   const itemComparisonNet =
-    data.capabilities.itemNetSales && hasYear
+    data.capabilities.itemNetSales && hasYear && comparisonComplete
       ? selectedItem
         ? selectedItem.comparisonNetSales
-        : data.items.every((item) => item.comparisonNetSales != null)
-          ? data.items.reduce(
-              (total, item) => total + (item.comparisonNetSales ?? 0),
-              0,
-            )
-          : null
+        : sumKnownValues(data.items.map((item) => item.comparisonNetSales))
       : null;
   const chartPoints =
     selectedItem?.series.map((point) => ({
@@ -186,7 +193,7 @@ function Items({
             </small>
           </div>
           <div>
-            <span>{selectedItem ? "Share of net sales" : "Items sold"}</span>
+            <span>{selectedItem ? "Share of net sales" : "Items"}</span>
             <strong>
               {selectedItem
                 ? allItemNet != null && allItemNet > 0 && itemNet != null
@@ -204,16 +211,29 @@ function Items({
                   ]
                     .filter(Boolean)
                     .join(" · ")
-                : "Product variants"}
+                : events
+                  ? "Product variants and adjustments"
+                  : "Product variants"}
             </small>
           </div>
         </div>
+        {coverageNotice && (
+          <p className={styles.financialCoverage} role="status">
+            {coverageNotice}
+          </p>
+        )}
+        {events && (
+          <p className={styles.note}>
+            Item sales and quantities follow their recorded activity dates,
+            including returns.
+          </p>
+        )}
         {notice}
         <div className={styles.itemDateControls}>{dateControls}</div>
         {!hasYear && (
           <p className={styles.sourceUnavailable}>
-            Same-period-last-year item data is unavailable. Current values
-            remain visible.
+            Same-period-last-year item data is unavailable.
+            {currentComplete && " Current values remain visible."}
           </p>
         )}
       </section>
@@ -278,6 +298,11 @@ function Items({
             points={chartPoints}
             metric={metric}
             currency={data.currency}
+            emptyMessage={
+              coverageNotice && data.coverage.financialComplete !== true
+                ? "Financial history is incomplete for these dates."
+                : undefined
+            }
             comparisonLabel="Same period last year"
             label={`${itemLabel(selectedItem)} ${metric === "quantity" ? "quantity" : "net sales"} trend against last year`}
           />
@@ -762,11 +787,12 @@ export function DbacSalesDashboard() {
         )}
         {validRange && current && !loading && (
           <>
-            {current.current.orders === 0 && (
-              <p className={styles.empty} role="status">
-                No orders match this date range and payment selection.
-              </p>
-            )}
+            {current.current.orders === 0 &&
+              current.financialBasis !== "sales_events" && (
+                <p className={styles.empty} role="status">
+                  No orders match this date range and payment selection.
+                </p>
+              )}
             {tab === "overview" ? (
               <Overview
                 data={current}
@@ -790,6 +816,28 @@ export function DbacSalesDashboard() {
       {current && (
         <details className={styles.metricNotes}>
           <summary>About these figures</summary>
+          {current.financialBasis === "sales_events" && (
+            <>
+              <p>
+                Sales follow the date of each sale, edit or reversal in Central
+                Time. Orders count non-test orders when placed, including
+                cancelled orders. An earlier order can contribute a reversal in
+                the selected dates without increasing that period’s order count.
+              </p>
+              <p>
+                Sales reversals reduce net merchandise sales and are already
+                included in net sales. They are not a second deduction.
+                Shipping, taxes and other captured charges are included in total
+                sales.
+              </p>
+              <p>
+                AOV is the initial merchandise value after discounts of orders
+                placed in the selected dates, before later changes or reversals,
+                divided by those orders. Payment filters use the current payment
+                status; All includes both paid and unpaid orders.
+              </p>
+            </>
+          )}
           {metricNotes.map((note) => (
             <p key={note}>{note}</p>
           ))}
@@ -807,6 +855,7 @@ export function DbacSalesDashboard() {
             ordersSource ? { ...filters, source: ordersSource } : filters
           }
           shopDomain={current.shopDomain}
+          financialBasis={current.financialBasis}
           onClose={() => setOrdersOpen(false)}
         />
       )}

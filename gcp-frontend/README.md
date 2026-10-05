@@ -41,6 +41,9 @@ for administrators with Dunn access and `analytics.read`, at
 `/app/analytics/shopify-sales` in development, staging and production; existing
 `/app/analytics/dbac-sales` links still work. Dunn Brothers is currently the only
 available brand. The page reads the existing Shopify serving tables in Neon.
+Financial totals use dated sales activity, with sales reversals already included
+in net sales. Missing or stale financial history remains visibly unavailable;
+order counts still describe orders placed in the selected dates.
 See [the feature guide](src/features/dbacSales/README.md)
 for metric definitions, source metadata setup and validation.
 

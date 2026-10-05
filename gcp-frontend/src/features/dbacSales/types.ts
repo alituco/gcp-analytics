@@ -18,7 +18,7 @@ export type DbacFilters = {
 };
 export type DbacTotals = {
   orders: number;
-  quantity: number;
+  quantity: number | null;
   netSales: number | null;
   grossSales: number | null;
   discounts: number | null;
@@ -27,12 +27,15 @@ export type DbacTotals = {
   tax: number | null;
   totalSales: number | null;
   aov: number | null;
+  duties?: number | null;
+  fees?: number | null;
+  activityOrders?: number;
 };
 export type DbacPoint = {
   date: string;
   comparisonDate: string | null;
   netSales: number | null;
-  quantity: number;
+  quantity: number | null;
   orders: number;
   comparisonNetSales: number | null;
   comparisonQuantity: number | null;
@@ -42,7 +45,7 @@ export type DbacItemPoint = {
   date: string;
   comparisonDate: string | null;
   netSales: number | null;
-  quantity: number;
+  quantity: number | null;
   comparisonNetSales: number | null;
   comparisonQuantity: number | null;
 };
@@ -53,7 +56,7 @@ export type DbacItem = {
   sku: string | null;
   title: string;
   variantTitle: string | null;
-  quantity: number;
+  quantity: number | null;
   netSales: number | null;
   comparisonQuantity: number | null;
   comparisonNetSales: number | null;
@@ -80,6 +83,7 @@ export type DbacSourceSummary = {
   series: DbacSourcePoint[];
 };
 export type DbacSalesResponse = {
+  financialBasis?: "sales_events" | "order_snapshots";
   brand: "dunn_brothers";
   shopDomain: string;
   timezone: string;
@@ -98,6 +102,12 @@ export type DbacSalesResponse = {
     lastOrderDate: string | null;
     comparisonAvailable: boolean;
     itemComparisonAvailable: boolean;
+    financialComplete?: boolean;
+    comparisonFinancialComplete?: boolean;
+    itemComparisonFinancialComplete?: boolean;
+    missingFinancialOrders?: number;
+    missingComparisonFinancialOrders?: number;
+    missingItemComparisonFinancialOrders?: number;
   };
   capabilities: {
     sourceFiltering: boolean;
@@ -116,6 +126,9 @@ export type DbacOrder = {
   paymentStatus: DbacPayment;
   fulfillmentStatus: string | null;
   subtotal: number | null;
+  grossSales?: number | null;
+  financialComplete?: boolean;
+  placedInPeriod?: boolean;
   discounts: number | null;
   shipping: number | null;
   tax: number | null;
@@ -123,9 +136,11 @@ export type DbacOrder = {
   netSales: number | null;
   totalSales: number | null;
   currency: string | null;
-  quantity: number;
+  quantity: number | null;
 };
 export type DbacOrdersResponse = {
+  financialBasis?: "sales_events" | "order_snapshots";
+  placedOrders?: number;
   orders: DbacOrder[];
   page: number;
   pageSize: number;

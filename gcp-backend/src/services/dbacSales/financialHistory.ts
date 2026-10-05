@@ -1,0 +1,773 @@
+import {
+  BRAND,
+  SHOP_DOMAIN,
+  TIMEZONE,
+  REPORTING_HISTORY_START,
+  comparisonPeriod,
+  dates,
+} from "./filters";
+import {
+  cents,
+  payment,
+  source,
+  type OrderRow,
+  type ItemRow,
+  type Snapshot,
+} from "./summary";
+import type {
+  DbacFilters,
+  DbacItem,
+  DbacOrder,
+  DbacOrdersResponse,
+  DbacSalesResponse,
+  DbacSourceSummary,
+  DbacTotals,
+} from "./types";
+
+type Period = { start: string; end: string };
+type Event = {
+  id: string;
+  agreementId: string;
+  date: string;
+  reason: string;
+  action: string;
+  lineType: string;
+  lineId: string | null;
+  quantity: number | null;
+  currency: string;
+  total: number;
+  discount: number;
+  tax: number;
+};
+type History = { complete: boolean; events: Event[] };
+type Context = {
+  snapshot: Snapshot;
+  orders: OrderRow[];
+  histories: Map<string, History>;
+  lines: Map<string, ItemRow>;
+  currency: string | null;
+  moneyAvailable: boolean;
+};
+type Contribution = {
+  order: OrderRow;
+  event: Event;
+};
+type PeriodData = {
+  placed: OrderRow[];
+  activity: OrderRow[];
+  missing: OrderRow[];
+  events: Contribution[];
+  totals: DbacTotals;
+};
+const dateFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+function instant(value: unknown): number | null {
+  if (typeof value !== "string" || !/(?:Z|[+-]\d\d(?::?\d\d)?)$/i.test(value))
+    return null;
+  const result = Date.parse(value);
+  return Number.isFinite(result) ? result : null;
+}
+function eventDate(value: unknown): string {
+  const time = instant(value);
+  if (time === null) throw new Error("Financial event has no valid timestamp.");
+  const parts = dateFormat.formatToParts(new Date(time));
+  const part = (type: string) =>
+    parts.find((value) => value.type === type)!.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid financial history.");
+  return value as Record<string, unknown>;
+}
+function text(value: unknown): string {
+  if (typeof value !== "string" || !value)
+    throw new Error("Missing financial evidence.");
+  return value;
+}
+function amount(value: unknown): number {
+  if (typeof value !== "string")
+    throw new Error("Financial money must be a decimal string.");
+  const result = cents(value);
+  if (result === null) throw new Error("Missing financial amount.");
+  return result;
+}
+/** A malformed, partial or older-parent capture is unknown, never an empty ledger. */
+export function financialHistory(order: OrderRow): History {
+  try {
+    const h = record(order.financial_history);
+    const parent = instant(order.updated_at),
+      captured = instant(order.financial_captured_at);
+    if (
+      order.financial_history_version !== 1 ||
+      h.version !== 1 ||
+      h.complete !== true ||
+      h.order_id !== order.id ||
+      parent === null ||
+      captured === null ||
+      instant(order.financial_order_updated_at) !== parent ||
+      instant(h.order_updated_at) !== parent ||
+      instant(h.captured_at) !== captured ||
+      !Array.isArray(h.events) ||
+      !Number.isSafeInteger(h.event_count) ||
+      h.event_count !== h.events.length ||
+      !Number.isSafeInteger(h.agreement_count) ||
+      Number(h.agreement_count) < 0
+    )
+      return { complete: false, events: [] };
+    const seen = new Set<string>(),
+      agreements = new Map<string, string>();
+    const events = h.events.map((value): Event => {
+      const e = record(value),
+        id = text(e.sale_id),
+        agreementId = text(e.agreement_id);
+      if (
+        !/^gid:\/\/shopify\/[^/]+\/\d+$/.test(id) ||
+        !/^gid:\/\/shopify\/[^/]+\/\d+$/.test(agreementId) ||
+        seen.has(id)
+      )
+        throw new Error("Invalid or duplicate financial identity.");
+      seen.add(id);
+      const date = eventDate(e.happened_at),
+        reason = text(e.agreement_reason);
+      const metadata = `${text(e.happened_at)}:${reason}`;
+      if (
+        agreements.has(agreementId) &&
+        agreements.get(agreementId) !== metadata
+      )
+        throw new Error("Inconsistent agreement.");
+      agreements.set(agreementId, metadata);
+      const action = text(e.action_type),
+        lineType = text(e.line_type);
+      if (
+        !["ORDER", "RETURN", "UPDATE"].includes(action) ||
+        ![
+          "PRODUCT",
+          "ADJUSTMENT",
+          "SHIPPING",
+          "DUTY",
+          "FEE",
+          "ADDITIONAL_FEE",
+          "TIP",
+          "GIFT_CARD",
+        ].includes(lineType)
+      )
+        throw new Error("Unsupported financial event type.");
+      const lineId = e.line_item_id === null ? null : text(e.line_item_id);
+      if (lineId !== null && !/^\d+$/.test(lineId))
+        throw new Error("Invalid financial item.");
+      const quantity = e.quantity === null ? null : Number(e.quantity);
+      if (
+        e.quantity !== null &&
+        (typeof e.quantity !== "number" || !Number.isSafeInteger(quantity))
+      )
+        throw new Error("Invalid signed quantity.");
+      const currency = text(e.currency);
+      if (currency !== order.currency)
+        throw new Error("Financial currency mismatch.");
+      amount(e.discount_after_tax); // Required source evidence, even though reports use before-tax discounts.
+      return {
+        id,
+        agreementId,
+        date,
+        reason,
+        action,
+        lineType,
+        lineId,
+        quantity,
+        currency,
+        total: amount(e.total_amount),
+        discount: amount(e.discount_before_tax),
+        tax: amount(e.tax_amount),
+      };
+    });
+    if (agreements.size > Number(h.agreement_count))
+      return { complete: false, events: [] };
+    return { complete: true, events };
+  } catch {
+    return { complete: false, events: [] };
+  }
+}
+function within(date: string, period: Period): boolean {
+  return date >= period.start && date <= period.end;
+}
+function signedQuantity(event: Event): number {
+  if (event.lineType !== "PRODUCT" || event.quantity === null) return 0;
+  return event.action === "RETURN" ? -Math.abs(event.quantity) : event.quantity;
+}
+function eligible(
+  order: OrderRow,
+  snapshot: Snapshot,
+  filters: DbacFilters,
+): boolean {
+  return (
+    !order.is_test &&
+    filters.payments.includes(payment(order)) &&
+    (filters.source === "all" || source(order, snapshot) === filters.source)
+  );
+}
+function historyExtent(order: OrderRow, period: Period): boolean {
+  return (
+    !!order.financial_first_event_date &&
+    !!order.financial_last_event_date &&
+    order.financial_first_event_date <= period.end &&
+    order.financial_last_event_date >= period.start
+  );
+}
+function couldAffect(order: OrderRow, period: Period): boolean {
+  if (within(order.date, period) || historyExtent(order, period)) return true;
+  // A stale old order may have new financial activity not present in its saved ledger.
+  // Date extents alone cannot prove that the missing update has no contribution.
+  return (
+    order.date <= period.end &&
+    (instant(order.updated_at) === null ||
+      eventDate(order.updated_at) >= period.start)
+  );
+}
+function buildContext(snapshot: Snapshot, filters: DbacFilters): Context {
+  const orders = snapshot.orders.filter((order) =>
+    eligible(order, snapshot, filters),
+  );
+  const histories = new Map(
+    orders.map((order) => [order.id, financialHistory(order)]),
+  );
+  const currencies = [
+    ...new Set(
+      orders
+        .map((order) => order.currency)
+        .filter((value): value is string => !!value),
+    ),
+  ];
+  return {
+    snapshot,
+    orders,
+    histories,
+    lines: new Map(
+      snapshot.items.map((item) => [`${item.order_id}:${item.line_id}`, item]),
+    ),
+    currency: currencies.length === 1 ? currencies[0] : null,
+    moneyAvailable:
+      currencies.length <= 1 && orders.every((order) => !!order.currency),
+  };
+}
+function safe(value: number): number {
+  if (!Number.isSafeInteger(value))
+    throw new Error("Financial total exceeds safe integer cents.");
+  return value;
+}
+function periodData(
+  context: Context,
+  period: Period,
+  selected = context.orders,
+): PeriodData {
+  const placed = selected.filter((order) => within(order.date, period));
+  const activity: OrderRow[] = [],
+    missing: OrderRow[] = [],
+    events: Contribution[] = [];
+  for (const order of selected) {
+    const history = context.histories.get(order.id)!;
+    if (!history.complete) {
+      if (couldAffect(order, period)) {
+        missing.push(order);
+        activity.push(order);
+      }
+      continue;
+    }
+    const entries = history.events.filter((event) =>
+      within(event.date, period),
+    );
+    if (entries.length || within(order.date, period)) activity.push(order);
+    for (const event of entries) events.push({ order, event });
+  }
+  let gross = 0,
+    discounts = 0,
+    reversals = 0,
+    net = 0,
+    shipping = 0,
+    tax = 0,
+    total = 0,
+    quantity = 0,
+    duties = 0,
+    fees = 0;
+  for (const { event: e } of events) {
+    if (e.lineType === "GIFT_CARD") continue; // Gift-card sales are liabilities, excluded by Shopify sales reports.
+    const beforeTax = e.total - e.tax;
+    total += e.total;
+    tax += e.tax;
+    if (e.lineType === "PRODUCT") {
+      quantity += signedQuantity(e);
+      net += beforeTax;
+      // UPDATE reverses/replaces a prior price or discount contribution. Shopify
+      // records those signed deltas in gross/discounts, not as a RETURN.
+      if (e.action === "RETURN") reversals -= beforeTax;
+      else {
+        gross += beforeTax + e.discount;
+        discounts += e.discount;
+      }
+    } else if (e.lineType === "ADJUSTMENT") {
+      net += beforeTax;
+      reversals -= beforeTax;
+    } else if (e.lineType === "SHIPPING") shipping += beforeTax;
+    else if (e.lineType === "DUTY") duties += beforeTax;
+    else fees += beforeTax;
+  }
+  const complete = missing.length === 0;
+  const money = (value: number) =>
+    complete && context.moneyAvailable ? safe(value) / 100 : null;
+  // Shopify AOV excludes all changes made after an order's initial agreement.
+  const originalNet = placed.reduce(
+    (sum, order) =>
+      sum +
+      context.histories
+        .get(order.id)!
+        .events.filter(
+          (event) => event.reason === "ORDER" && event.lineType === "PRODUCT",
+        )
+        .reduce((value, event) => value + event.total - event.tax, 0),
+    0,
+  );
+  return {
+    placed,
+    activity,
+    missing,
+    events,
+    totals: {
+      orders: placed.length,
+      activityOrders: activity.length,
+      quantity:
+        complete &&
+        events.every(
+          ({ event }) =>
+            event.lineType !== "PRODUCT" || event.quantity !== null,
+        )
+          ? safe(quantity)
+          : null,
+      grossSales: money(gross),
+      discounts: money(discounts),
+      refunds: money(reversals),
+      netSales: money(net),
+      shipping: money(shipping),
+      tax: money(tax),
+      totalSales: money(total),
+      duties: money(duties),
+      fees: money(fees),
+      aov:
+        complete && context.moneyAvailable && placed.length
+          ? safe(originalNet) / 100 / placed.length
+          : null,
+    },
+  };
+}
+function historyAvailable(snapshot: Snapshot, period: Period): boolean {
+  return (
+    period.start >= REPORTING_HISTORY_START &&
+    !!snapshot.firstOrderDate &&
+    !!snapshot.lastOrderDate &&
+    snapshot.firstOrderDate <= period.start &&
+    snapshot.lastOrderDate >= period.end
+  );
+}
+function bins(period: Period) {
+  const days = dates(period.start, period.end),
+    size = days.length <= 60 ? 1 : days.length <= 366 ? 7 : 30;
+  return Array.from({ length: Math.ceil(days.length / size) }, (_, i) => ({
+    date: days[i * size],
+    from: i * size,
+    through: Math.min((i + 1) * size, days.length),
+  }));
+}
+function subperiod(
+  days: string[],
+  bin: ReturnType<typeof bins>[number],
+): Period | null {
+  const list = days.slice(bin.from, bin.through);
+  return list.length ? { start: list[0], end: list[list.length - 1] } : null;
+}
+type ItemDay = { net: number; quantity: number | null };
+type ItemEntry = { item: ItemRow; days: Map<string, ItemDay> };
+function itemIdentity(
+  context: Context,
+  contribution: Contribution,
+): { key: string; item: ItemRow } {
+  const { order, event } = contribution;
+  const found = event.lineId
+    ? context.lines.get(`${order.id}:${event.lineId}`)
+    : undefined;
+  if (found)
+    return {
+      key: found.variant_id
+        ? `variant:${found.variant_id}`
+        : `item:${JSON.stringify([found.product_id, found.sku, found.title, found.variant_title])}`,
+      item: found,
+    };
+  const adjustment = event.lineType === "ADJUSTMENT";
+  return {
+    key: adjustment
+      ? "financial:adjustments"
+      : `financial:unidentified:${order.id}:${event.lineId ?? event.id}`,
+    item: {
+      order_id: order.id,
+      line_id: event.lineId ?? event.id,
+      product_id: null,
+      variant_id: null,
+      sku: null,
+      title: adjustment ? "Order adjustments" : "Unidentified item",
+      variant_title: null,
+      quantity: null,
+      current_quantity: null,
+      unit_price: null,
+      discounted_unit_price: null,
+    },
+  };
+}
+function itemDays(
+  context: Context,
+  period: PeriodData,
+): Map<string, ItemEntry> {
+  const result = new Map<string, ItemEntry>();
+  for (const contribution of period.events) {
+    if (!["PRODUCT", "ADJUSTMENT"].includes(contribution.event.lineType))
+      continue;
+    const { key, item } = itemIdentity(context, contribution),
+      event = contribution.event;
+    const entry = result.get(key) ?? { item, days: new Map<string, ItemDay>() };
+    const day = entry.days.get(event.date) ?? { net: 0, quantity: 0 };
+    day.net = safe(day.net + event.total - event.tax);
+    day.quantity =
+      day.quantity === null ||
+      (event.lineType === "PRODUCT" && event.quantity === null)
+        ? null
+        : safe(day.quantity + signedQuantity(event));
+    entry.days.set(event.date, day);
+    result.set(key, entry);
+  }
+  return result;
+}
+function itemTotal(
+  entry: ItemEntry | undefined,
+  days: string[],
+  complete: boolean,
+  moneyAvailable: boolean,
+) {
+  const values = days.map(
+    (date) => entry?.days.get(date) ?? { net: 0, quantity: 0 },
+  );
+  return {
+    netSales:
+      complete && moneyAvailable
+        ? safe(values.reduce((sum, value) => sum + value.net, 0)) / 100
+        : null,
+    quantity:
+      complete && values.every((value) => value.quantity !== null)
+        ? safe(values.reduce((sum, value) => sum + (value.quantity ?? 0), 0))
+        : null,
+  };
+}
+
+export function summarizeFinancialHistory(
+  snapshot: Snapshot,
+  filters: DbacFilters,
+): DbacSalesResponse {
+  const context = buildContext(snapshot, filters),
+    prior = comparisonPeriod(filters),
+    yoy = comparisonPeriod(filters, "yoy");
+  const current = periodData(context, filters),
+    before = periodData(context, prior),
+    itemBefore = periodData(context, yoy);
+  const allContext =
+    filters.source === "all"
+      ? context
+      : buildContext(snapshot, { ...filters, source: "all" });
+  const allCurrent = periodData(allContext, filters),
+    allPrior = periodData(allContext, prior),
+    allYoy = periodData(allContext, yoy);
+  const unknown = (period: PeriodData) =>
+    period.activity.filter((order) => source(order, snapshot) === "unavailable")
+      .length;
+  const comparisonHistory = historyAvailable(snapshot, prior),
+    itemComparisonHistory = historyAvailable(snapshot, yoy);
+  const comparisonAvailable =
+    comparisonHistory &&
+    before.missing.length === 0 &&
+    (filters.source === "all" || unknown(allPrior) === 0);
+  const itemComparisonAvailable =
+    itemComparisonHistory &&
+    itemBefore.missing.length === 0 &&
+    (filters.source === "all" || unknown(allYoy) === 0);
+  const currentDates = dates(filters.start, filters.end),
+    previousDates = dates(prior.start, prior.end),
+    itemPreviousDates = dates(yoy.start, yoy.end);
+  const binList = bins(filters);
+  const aggregate = (period: Period | null, rows = context.orders) =>
+    period ? periodData(context, period, rows).totals : null;
+  const series = binList.map((bin) => {
+    const now = aggregate(subperiod(currentDates, bin))!,
+      earlier = comparisonAvailable
+        ? aggregate(subperiod(previousDates, bin))
+        : null;
+    return {
+      date: bin.date,
+      comparisonDate: previousDates[bin.from] ?? null,
+      netSales: current.missing.length ? null : now.netSales,
+      quantity: current.missing.length ? null : now.quantity,
+      orders: now.orders,
+      comparisonNetSales: earlier?.netSales ?? null,
+      comparisonQuantity: earlier?.quantity ?? null,
+      comparisonOrders: earlier?.orders ?? null,
+    };
+  });
+  const nowItems = itemDays(context, current),
+    beforeItems = itemDays(context, itemBefore);
+  const items: DbacItem[] = [
+    ...new Set([
+      ...nowItems.keys(),
+      ...(itemComparisonAvailable ? beforeItems.keys() : []),
+    ]),
+  ]
+    .map((id) => {
+      const now = nowItems.get(id),
+        previous = beforeItems.get(id),
+        definition = (now ?? previous)!.item;
+      const currentValue = itemTotal(
+        now,
+        currentDates,
+        current.missing.length === 0,
+        context.moneyAvailable,
+      );
+      const previousValue = itemComparisonAvailable
+        ? itemTotal(previous, itemPreviousDates, true, context.moneyAvailable)
+        : null;
+      return {
+        id,
+        productId: definition.product_id,
+        variantId: definition.variant_id,
+        sku: definition.sku,
+        title: definition.title ?? "Untitled item",
+        variantTitle: definition.variant_title,
+        ...currentValue,
+        comparisonQuantity: previousValue?.quantity ?? null,
+        comparisonNetSales: previousValue?.netSales ?? null,
+        series: binList.map((bin) => {
+          const point = itemTotal(
+            now,
+            currentDates.slice(bin.from, bin.through),
+            current.missing.length === 0,
+            context.moneyAvailable,
+          );
+          const earlier =
+            itemComparisonAvailable && itemPreviousDates[bin.from]
+              ? itemTotal(
+                  previous,
+                  itemPreviousDates.slice(bin.from, bin.through),
+                  true,
+                  context.moneyAvailable,
+                )
+              : null;
+          return {
+            date: bin.date,
+            comparisonDate: itemPreviousDates[bin.from] ?? null,
+            ...point,
+            comparisonNetSales: earlier?.netSales ?? null,
+            comparisonQuantity: earlier?.quantity ?? null,
+          };
+        }),
+      };
+    })
+    .sort(
+      (a, b) =>
+        (b.netSales ?? -Infinity) - (a.netSales ?? -Infinity) ||
+        a.id.localeCompare(b.id),
+    );
+  const sourceComparison =
+    comparisonAvailable && snapshot.sourceFiltering && unknown(allPrior) === 0;
+  const sources: DbacSourceSummary[] = (
+    ["shop", "subscriptions", "other", "unavailable"] as const
+  ).flatMap((key) => {
+    const selected = context.orders.filter(
+      (order) => source(order, snapshot) === key,
+    );
+    const now = periodData(context, filters, selected),
+      earlier = periodData(context, prior, selected);
+    if (
+      !now.activity.length &&
+      !earlier.activity.length &&
+      !(snapshot.sourceFiltering && ["shop", "subscriptions"].includes(key))
+    )
+      return [];
+    const comparable = sourceComparison && key !== "unavailable";
+    return [
+      {
+        source: key,
+        label: {
+          shop: "Shop",
+          subscriptions: "Subscriptions",
+          other: "Other",
+          unavailable: "Source unavailable",
+        }[key],
+        orders: now.totals.orders,
+        grossSales: current.missing.length ? null : now.totals.grossSales,
+        discounts: current.missing.length ? null : now.totals.discounts,
+        refunds: current.missing.length ? null : now.totals.refunds,
+        netSales: current.missing.length ? null : now.totals.netSales,
+        aov: current.missing.length ? null : now.totals.aov,
+        share:
+          current.totals.netSales && now.totals.netSales !== null
+            ? now.totals.netSales / current.totals.netSales
+            : null,
+        comparisonNetSales: comparable ? earlier.totals.netSales : null,
+        comparisonShare:
+          comparable &&
+          before.totals.netSales &&
+          earlier.totals.netSales !== null
+            ? earlier.totals.netSales / before.totals.netSales
+            : null,
+        series: binList.map((bin) => {
+          const point = aggregate(subperiod(currentDates, bin), selected)!,
+            previous = comparable
+              ? aggregate(subperiod(previousDates, bin), selected)
+              : null;
+          return {
+            date: bin.date,
+            comparisonDate: previousDates[bin.from] ?? null,
+            netSales: current.missing.length ? null : point.netSales,
+            comparisonNetSales: previous?.netSales ?? null,
+          };
+        }),
+      },
+    ];
+  });
+  const warnings = [
+    "Sales and reversals use each financial event's date in Central Time. Orders count real orders placed in the selected dates, including cancelled and unpaid orders; test orders are excluded.",
+    "AOV uses initial merchandise sales after discounts, before later edits and reversals, divided by orders placed. Item quantities are signed net quantities; order adjustments without an item remain a separate row.",
+    "Payment filters use the order's current captured payment status, not its status at the time of each sale or reversal.",
+    "Capture coverage indicates the saved date extent, not proof that every historical or deleted Shopify order is available. Longer charts group seven-day or thirty-day intervals.",
+  ];
+  if (
+    current.missing.length ||
+    before.missing.length ||
+    itemBefore.missing.length
+  )
+    warnings.push(
+      `${current.missing.length} selected-period, ${before.missing.length} comparison-period and ${itemBefore.missing.length} last-year orders have missing, stale or unsupported financial histories. Affected financial totals and quantities are unavailable until complete histories arrive.`,
+    );
+  if (!snapshot.sourceFiltering)
+    warnings.push(
+      "Order source metadata has not been captured; Shop and Subscriptions filters are unavailable.",
+    );
+  if (unknown(allCurrent) || unknown(allPrior) || unknown(allYoy))
+    warnings.push(
+      `${unknown(allCurrent)} selected-period orders and ${new Set([...allPrior.activity, ...allYoy.activity].filter((order) => source(order, snapshot) === "unavailable").map((order) => order.id)).size} comparison-period orders have unavailable or stale source metadata. Source-filtered results omit unclassified orders and are partial.`,
+    );
+  if (!comparisonHistory)
+    warnings.push(
+      "The comparison period extends beyond captured order history.",
+    );
+  if (!itemComparisonHistory)
+    warnings.push(
+      "Last-year item comparisons extend beyond captured order history.",
+    );
+  if (filters.start < REPORTING_HISTORY_START)
+    warnings.push(
+      "Sales history before January 2024 contains selectively captured older orders and is incomplete.",
+    );
+  if (!context.moneyAvailable)
+    warnings.push(
+      "Financial totals are unavailable because currency evidence is missing or multiple currencies are present.",
+    );
+  return {
+    financialBasis: "sales_events",
+    brand: BRAND,
+    shopDomain: SHOP_DOMAIN,
+    timezone: TIMEZONE,
+    currency: context.currency,
+    filters,
+    current: current.totals,
+    comparison: comparisonAvailable ? before.totals : null,
+    comparisonPeriod: prior,
+    itemComparisonPeriod: yoy,
+    series,
+    sources,
+    items,
+    updatedAt: snapshot.updatedAt,
+    coverage: {
+      firstOrderDate: snapshot.firstOrderDate,
+      lastOrderDate: snapshot.lastOrderDate,
+      comparisonAvailable,
+      itemComparisonAvailable,
+      financialComplete: current.missing.length === 0,
+      comparisonFinancialComplete: before.missing.length === 0,
+      itemComparisonFinancialComplete: itemBefore.missing.length === 0,
+      missingFinancialOrders: current.missing.length,
+      missingComparisonFinancialOrders: before.missing.length,
+      missingItemComparisonFinancialOrders: itemBefore.missing.length,
+    },
+    capabilities: {
+      sourceFiltering: snapshot.sourceFiltering,
+      paymentFiltering: true,
+      refunds: current.missing.length === 0,
+      itemNetSales: current.missing.length === 0 && context.moneyAvailable,
+    },
+    warnings,
+  };
+}
+
+export function summarizeFinancialOrders(
+  snapshot: Snapshot,
+  filters: DbacFilters,
+  page: number,
+  pageSize: number,
+  query = "",
+): DbacOrdersResponse {
+  const context = buildContext(snapshot, filters),
+    period = periodData(context, filters),
+    q = query.toLowerCase();
+  const rows = period.activity
+    .filter(
+      (order) =>
+        !q ||
+        order.id.toLowerCase().includes(q) ||
+        order.name?.toLowerCase().includes(q),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  const orders: DbacOrder[] = rows
+    .slice((page - 1) * pageSize, page * pageSize)
+    .map((order) => {
+      const contribution = periodData(context, filters, [order]).totals;
+      return {
+        id: order.id,
+        name: order.name ?? order.id,
+        date: order.date,
+        source: source(order, snapshot),
+        sourceName:
+          source(order, snapshot) === "unavailable" ? null : order.source_name,
+        paymentStatus: payment(order),
+        fulfillmentStatus: order.fulfillment_status,
+        currency: order.currency,
+        subtotal: contribution.netSales,
+        netSales: contribution.netSales,
+        grossSales: contribution.grossSales,
+        discounts: contribution.discounts,
+        refunds: contribution.refunds,
+        shipping: contribution.shipping,
+        tax: contribution.tax,
+        totalSales: contribution.totalSales,
+        quantity: contribution.quantity,
+        financialComplete: context.histories.get(order.id)!.complete,
+        placedInPeriod: within(order.date, filters),
+      };
+    });
+  return {
+    financialBasis: "sales_events",
+    placedOrders: period.placed.length,
+    orders,
+    page,
+    pageSize,
+    total: rows.length,
+    hasMore: page * pageSize < rows.length,
+    filters,
+  };
+}

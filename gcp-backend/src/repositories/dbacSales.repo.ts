@@ -120,9 +120,32 @@ export async function readSnapshot(
       ? [filters]
       : [filters, comparisonPeriod(filters), comparisonPeriod(filters, "yoy")];
     const values: unknown[] = [BRAND, SHOP_DOMAIN];
+    const financialAccounting = required(orderColumns, [
+      "financial_history_version",
+      "financial_order_updated_at",
+      "financial_captured_at",
+      "financial_history",
+      "financial_first_event_date",
+      "financial_last_event_date",
+      "updated_at",
+    ]);
     const ranges = periods.map((period) => {
       values.push(period.start, period.end);
-      return `order_date BETWEEN $${values.length - 1}::date AND $${values.length}::date`;
+      const start = `$${values.length - 1}::date`,
+        end = `$${values.length}::date`;
+      const placed = `order_date BETWEEN ${start} AND ${end}`;
+      if (!financialAccounting) return placed;
+      // Select old orders with dated activity as well as placed orders. Stale
+      // old parents may have uncollected new events, so keep those candidates
+      // rather than treating their current missing history as zero activity.
+      return `(${placed} OR (financial_first_event_date<=${end} AND financial_last_event_date>=${start})
+        OR (order_date<=${end} AND (financial_history_version IS DISTINCT FROM 1
+          OR financial_order_updated_at IS DISTINCT FROM updated_at
+          OR financial_order_updated_at IS NULL OR financial_captured_at IS NULL
+          OR financial_history IS NULL OR financial_history->>'complete' IS DISTINCT FROM 'true'
+          OR financial_history->>'version' IS DISTINCT FROM '1'
+          OR jsonb_typeof(financial_history->'events') IS DISTINCT FROM 'array')
+          AND (updated_at IS NULL OR (updated_at AT TIME ZONE 'America/Chicago')::date>=${start})))`;
     });
     const orderFields = [
       pick(orderColumns, ["order_id"], "id"),
@@ -147,6 +170,30 @@ export async function readSnapshot(
       pick(orderColumns, ["order_tags"], "tags", "text[]"),
       pick(orderColumns, ["order_snapshot_id"], "snapshot_id"),
       pick(orderColumns, ["source_metadata_snapshot_id"], "source_snapshot_id"),
+      pick(orderColumns, ["updated_at"], "updated_at"),
+      pick(
+        orderColumns,
+        ["financial_history_version"],
+        "financial_history_version",
+        "integer",
+      ),
+      pick(
+        orderColumns,
+        ["financial_order_updated_at"],
+        "financial_order_updated_at",
+      ),
+      pick(orderColumns, ["financial_captured_at"], "financial_captured_at"),
+      pick(orderColumns, ["financial_history"], "financial_history", "jsonb"),
+      pick(
+        orderColumns,
+        ["financial_first_event_date"],
+        "financial_first_event_date",
+      ),
+      pick(
+        orderColumns,
+        ["financial_last_event_date"],
+        "financial_last_event_date",
+      ),
     ];
     const orders = (
       await client.query<OrderRow>(
@@ -196,6 +243,7 @@ export async function readSnapshot(
           : null,
       sourceFiltering,
       metadataVersioned,
+      financialAccounting,
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);

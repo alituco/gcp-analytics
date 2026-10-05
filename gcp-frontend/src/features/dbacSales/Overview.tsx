@@ -2,6 +2,10 @@ import { useMemo, useState, type ReactNode } from "react";
 import { TrendChart, type ChartPoint } from "./Charts";
 import { Delta, HeroAmount, SalesChange } from "./MetricChange";
 import { downloadCsv } from "./exports";
+import {
+  financialBreakdownRows,
+  financialCoverageNotice,
+} from "./financialPresentation";
 import type {
   DbacFilters,
   DbacSalesResponse,
@@ -22,7 +26,7 @@ const columns = [
   { key: "orders", label: "Orders" },
   { key: "grossSales", label: "Gross" },
   { key: "discounts", label: "Discounts" },
-  { key: "refunds", label: "Refunds" },
+  { key: "refunds", label: "Sales reversals" },
   { key: "netSales", label: "Net" },
   { key: "aov", label: "AOV" },
   { key: "share", label: "% of net" },
@@ -92,6 +96,12 @@ export function Overview({
   const [sort, setSort] = useState<SortKey>("netSales");
   const [descending, setDescending] = useState(true);
   const [inspection, setInspection] = useState<ChartPoint | null>(null);
+  const events = data.financialBasis === "sales_events";
+  const coverageNotice = financialCoverageNotice(data);
+  const sourceColumns = columns.map((column) => ({
+    ...column,
+    label: column.key === "refunds" && !events ? "Refunds" : column.label,
+  }));
   const comparisonLabel =
     filters.comparison === "yoy" ? "Same period last year" : "Prior period";
   const points = useMemo(
@@ -114,29 +124,35 @@ export function Overview({
     {
       key: "orders",
       label: "Orders",
-      description: "Orders placed in the selected period.",
+      description: events
+        ? "Orders placed in the selected period, including cancelled orders; earlier orders with period activity do not increase this count."
+        : "Orders placed in the selected period.",
     },
     {
       key: "aov",
       label: "AOV",
       money: true,
-      description:
-        "Average order value: net merchandise sales divided by orders.",
+      description: events
+        ? "Initial order merchandise value after discounts, before later changes or reversals, divided by orders placed."
+        : "Average order value: net merchandise sales divided by orders.",
     },
     {
       key: "discounts",
       label: "Discounts",
       money: true,
       inverse: true,
-      description: "Captured discounts on these orders.",
+      description: events
+        ? "Merchandise discounts recorded during the selected dates."
+        : "Captured discounts on these orders.",
     },
     {
       key: "refunds",
-      label: "Refunds",
+      label: events ? "Sales reversals" : "Refunds",
       money: true,
       inverse: true,
-      description:
-        "Lifetime captured refunds on orders placed in this period; may include shipping and tax.",
+      description: events
+        ? "Merchandise returns and adjustments recorded in this period. Already included in net sales; shipping and tax reversals are separate."
+        : "Lifetime captured refunds on orders placed in this period; may include shipping and tax.",
     },
   ];
   const sortValue = (row: DbacSourceSummary, key: SortKey) =>
@@ -198,6 +214,16 @@ export function Overview({
             : `${formatDate(filters.start)} – ${formatDate(filters.end)}`}{" "}
           · CT
         </p>
+        {events && (
+          <p className={styles.note}>
+            Sales recorded in these dates · orders placed in these dates
+          </p>
+        )}
+        {coverageNotice && (
+          <p className={styles.financialCoverage} role="status">
+            {coverageNotice}
+          </p>
+        )}
         {notice}
         <TrendChart
           key={`${filters.start}:${filters.end}:${filters.comparison}:${filters.source}:${filters.payments.join(",")}`}
@@ -216,6 +242,11 @@ export function Overview({
           currency={data.currency}
           comparisonLabel={comparisonLabel}
           label={`Net sales compared with ${comparisonLabel.toLowerCase()}`}
+          emptyMessage={
+            coverageNotice && data.current.netSales == null
+              ? "Financial history is incomplete for these dates."
+              : undefined
+          }
         />
         <div className={styles.chartTableToggle}>
           {dateControls}
@@ -299,6 +330,24 @@ export function Overview({
             </button>
           ))}
         </div>
+        {events && (
+          <details className={styles.financialBreakdown}>
+            <summary>Sales breakdown</summary>
+            <dl>
+              {financialBreakdownRows(data.current).map(({ label, value }) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{formatMoney(value, data.currency)}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className={styles.note}>
+              Discounts and sales reversals are deductions. Net sales already
+              includes both; total sales adds shipping, taxes and any other
+              captured charges.
+            </p>
+          </details>
+        )}
       </section>
       <aside
         className={`${styles.section} ${styles.sourceRail}`}
@@ -376,7 +425,9 @@ export function Overview({
         </div>
         <p className={styles.note}>
           {data.capabilities.sourceFiltering
-            ? "Orders by source · includes orders created from drafts"
+            ? events
+              ? "Net sales by source · includes orders created from drafts"
+              : "Orders by source · includes orders created from drafts"
             : "Source labels unavailable · orders remain included in All"}
         </p>
         <div
@@ -432,9 +483,9 @@ export function Overview({
           (source) => source.source === "unavailable" && source.orders > 0,
         ) && (
           <p className={styles.sourceExplanation}>
-            <strong>Source unavailable:</strong> These orders have recorded
-            sales, but we can’t yet identify their order type. They count toward
-            All, but are excluded from Shop and Subscriptions filters.
+            <strong>Source unavailable:</strong> These orders have missing or
+            outdated source labels. They count toward All, but cannot be
+            assigned confidently to Shop or Subscriptions.
           </p>
         )}
         <div className={`${styles.sectionHeader} ${styles.breakdownHeading}`}>
@@ -449,9 +500,9 @@ export function Overview({
                 downloadCsv(
                   `shopify-order-types-${filters.start}-${filters.end}.csv`,
                   [
-                    columns.map((column) => column.label),
+                    sourceColumns.map((column) => column.label),
                     ...sources.map((source) =>
-                      columns.map((column) =>
+                      sourceColumns.map((column) =>
                         column.key === "share"
                           ? share(source.share)
                           : sortValue(source, column.key),
@@ -490,7 +541,7 @@ export function Overview({
           <table className={styles.sourceTable}>
             <thead>
               <tr>
-                {columns.map((column) => (
+                {sourceColumns.map((column) => (
                   <th
                     key={column.key}
                     className={
@@ -613,8 +664,9 @@ export function Overview({
           </table>
         </div>
         <p className={styles.note}>
-          Net sales already includes captured merchandise adjustments. Refunds
-          are shown separately.
+          {events
+            ? "Net sales includes merchandise discounts, returns and adjustments recorded in the selected period. Sales reversals are shown separately and are already included in net sales."
+            : "Net sales already includes captured merchandise adjustments. Lifetime refunds are shown separately."}
         </p>
         <p className={styles.note}>
           {data.currency ?? "Currency unavailable"} · times in Central Time (CT)

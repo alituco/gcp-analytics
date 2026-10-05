@@ -7,38 +7,78 @@ Authenticated, administrator-only `GET /dbac/sales` and `GET /dbac/orders` read
 existing Neon `serving.shopify_orders` and `serving.shopify_order_items`. Access
 also requires Dunn Brothers brand access and `analytics.read`. Shopify orders
 are scoped to `dunn_brothers` / `dunn-brothers-coffee.myshopify.com`; cafe store
-access is not a Shopify authorization mapping. There are no Athena queries,
-new runtime permissions, database writes, refresh schedulers or sample records.
+access is not a Shopify authorization mapping. Reporting performs no Athena
+queries, database writes or additional runtime permission requests.
 
 Both routes accept inclusive `start`/`end` dates, `comparison=prior|yoy`,
 `source=all|shop|subscriptions`, and comma-separated `payments`. Omitted payment
 filters include every status; an empty value selects none. Orders also accept
 `page`, `pageSize` (maximum 100) and `q` (order ID/name, maximum 100 characters).
-Dates use captured `order_date` in the shop's America/Chicago timezone.
-Order rows include the captured subtotal, discounts, shipping, tax, total and
-refunded amount for the detailed drawer and CSV export. No timestamp is
-inferred from the stored order date. Unknown amounts remain null.
 
-Net sales use `current_subtotal` directly: this already reflects discounts and
-returned/removed quantities. Refunds are **not** subtracted again. AOV divides
-this subtotal by the same eligible order count. Gross sales use
-`original_subtotal + original_discount`; refunds are cumulative captured
-`refunded_amount`, including tax/shipping where Shopify includes them. These
-are latest snapshots of orders placed within the selected dates, not an
-event-date Shopify accounting report. Tax-inclusive orders lack enough item
-tax evidence for net sales and return `null`. Mixed/missing currency money is
-also `null`. Tests and cancelled orders are excluded.
+## Financial events
 
-The monetary field definitions follow the [Shopify Order API](https://shopify.dev/docs/api/admin-graphql/latest/objects/Order).
+When the existing order table has the financial-history columns from migration
+0053, the response uses `financialBasis: "sales_events"`. Reporting reads each
+immutable sale's agreement date in **America/Chicago**, including financial
+activity on orders placed before the selected dates. Tests are excluded;
+cancelled, unpaid and completed draft-origin orders remain eligible.
+
+Amounts are signed decimal strings from Shopify's [Sale API](https://shopify.dev/docs/api/admin-graphql/latest/interfaces/Sale).
+They are converted to integer cents before summing. `totalAmount` already
+includes discounts and taxes, so merchandise net is `totalAmount - taxAmount`.
+Product `ORDER` and `UPDATE` events contribute that net plus signed before-tax
+discounts to gross, and signed before-tax discounts to discounts. `RETURN`
+events contribute the negative merchandise net to sales reversals. Negative
+`UPDATE` quantities can reverse a price contribution; they remain gross/discount
+changes rather than returns. Adjustment sales contribute to merchandise net
+and signed reversals. Shipping, tax, duties and other charges remain separate;
+total sales sums their signed amounts with merchandise. Gift-card purchases
+are excluded from sales, following [Shopify's sales report definitions](https://help.shopify.com/en/manual/reports-and-analytics/shopify-reports/report-types/default-reports/sales-report).
+
+`refunds` is retained as an API field name for compatibility and means **sales
+reversals** in event mode, rather than cumulative payment refunds. Net sales
+already includes these dated reversals; callers must not subtract them again.
+`orders` counts distinct real orders **placed** within the dates, regardless of
+payment or cancellation. `activityOrders` counts placed orders plus earlier
+orders with financial activity (or an uncollected possible update). AOV uses
+initial merchandise sales after discounts, excluding subsequent changes and
+reversals, divided by orders placed. Quantity is the signed net product quantity.
+
+A history is usable only when its version, complete flag, parent updated
+instant, capture instant, IDs, event counts, currencies and signed values are
+consistent. Duplicate sale IDs, unsupported future sale types, partial captures
+and histories older than the current order return unavailable financial values.
+Missing histories remain visibly unknown, never empty zero ledgers or silent
+snapshot replacements. A stale older order updated during/after the period is
+included conservatively even if its saved event extent has no overlap.
+Coverage supplies current, comparison and item last-year completeness and
+missing-order counts. If any applicable history is incomplete, aggregate money,
+quantity, source rows and chart values stay null. Individual complete drawer
+rows can still show their verified contributions. A product with unknown
+quantity can retain known money while its quantity stays null.
 
 Item identity uses variant ID, with product/SKU/title fallback for deleted or
-custom variants. SKU alone is insufficient. Quantity uses `current_quantity`,
-including zero, falling back only when null. Item **net sales are allocated**:
-each order subtotal is split by current quantity times discounted unit price
-(original unit price fallback), with exact integer remainder allocation.
-This conserves cents but estimates item revenue rather than reproducing
-item-level refund/discount events. Missing positive-quantity item prices make
-the whole order's allocation unavailable.
+custom variants. SKU alone is insufficient. Item net and quantities come from
+actual dated product events, with **no snapshot revenue allocation**. Events
+without a matching captured item remain explicitly identified as Unidentified
+item. Non-item adjustments form an Order adjustments row. This preserves the
+same net-sales basis across Overview, sources, products, charts and the drawer.
+
+The orders drawer includes orders with period activity, so its row count can
+exceed orders placed. `date` remains the captured creation date;
+`placedInPeriod` distinguishes earlier placements. Money columns represent
+**period contributions**, not lifetime order balances. `subtotal` remains a
+compatibility alias for period net. `placedOrders` matches the Overview count;
+`financialComplete` marks each row's evidence.
+
+If financial columns are not installed, `financialBasis: "order_snapshots"`
+explicitly identifies the legacy mode: latest `current_subtotal` for eligible
+orders placed in the dates, allocated item net, cumulative captured refunds and
+exclusion of cancellations. Tax-inclusive or mixed-currency snapshots lack
+sufficient evidence and return null. This environment fallback is never used
+to mask an incomplete financial ledger once the event schema is available.
+
+## Sources, comparisons and bounded reads
 
 Source metadata is usable only when `source_metadata_snapshot_id` equals the
 current `order_snapshot_id`. Without any valid metadata, source filtering is
@@ -46,41 +86,35 @@ disabled. Web and Shop creation sources or a captured Shop / Online Store sales
 channel map to Shop; Recharge source `294517`, `subscription_checkout`,
 `subscription_contract`, `subscription_contract_checkout_one` or an exact
 Subscription tag map to Subscriptions. Other app IDs without channel evidence
-remain Other. Orders created through `shopify_draft_order` or `draft_order`
-are real Shopify orders and remain eligible under the selected payment statuses.
-Their creation source does not exclude them. Without separate Shop/Subscriptions
-evidence they appear under Other in All. Missing/stale evidence remains unclassified,
-and partial filtered results carry a count and warning.
-Source comparisons return null when their comparison period has unclassified
-orders, even if the selected current period's source metadata is complete.
-Populate these fields using the [source enrichment guide](../dbacMetadata/README.md)
-before enabling source-specific reporting.
+remain Other. Completed `shopify_draft_order` / `draft_order` orders are real
+orders; without separate Shop/Subscriptions evidence they appear under Other.
+Missing/stale source evidence stays unclassified. Filtered results carry a count
+and warning when unclassified orders are omitted. Source comparisons are null
+if the comparison has unclassified activity, even when the all-orders comparison
+is available. Populate source fields using the [source enrichment guide](../dbacMetadata/README.md).
 
-Each source breakdown row includes order count, gross sales, discounts,
-refunds, net sales, AOV, net-sales share and the comparison's net sales/share.
-Its `series` uses the same dates, bins and comparison offsets as the Overview
-chart, supporting current/comparison net-sales sparklines. Share values are
-fractions of the eligible period's net sales, not percentages. Source
-comparisons stay null when source filtering is unavailable, history is outside
-coverage, or any eligible comparison-period order has unclassified metadata;
-the all-orders comparison can still be available. The unclassified bucket
-never receives a source comparison. A zero/missing net-sales denominator
-returns null share rather than inventing a percentage.
+Each source row supplies placed count, gross, discounts, reversals, net, AOV,
+net-sales share and comparison net/share with a sparkline on the same event-date
+basis. Share values are fractions, not percentages. A zero/missing net-sales
+denominator returns null share rather than inventing a percentage.
 
-The comparison uses an equal-length immediately preceding period or the
-calendar period last year, clamping February 29 to February 28. Items always
-compare against last year. Chart bins contain 1 day (up to 60 days), 7 days
-(up to 366 days), or 30 days. Current and comparison ranges align by sequential
-day offsets, so leap days never duplicate comparison revenue; the actual
-comparison date is returned for tooltips. History bounds indicate captured
-extent, not proven completeness; unavailable comparison periods return null.
-The sales backfill starts January 2024. Selectively captured older orders were
-included for fulfillment history and cannot establish pre-2024 comparisons.
+The comparison is an equal-length immediately preceding period or the calendar
+period last year, clamping February 29 to February 28. Items always compare
+against last year. Chart bins contain 1 day (up to 60 days), 7 days (up to 366
+days), or 30 days. Periods align by sequential day offsets, preventing repeated
+comparison revenue on leap days. Actual comparison dates are returned for
+tooltips. History bounds indicate captured extent, not proven completeness;
+unavailable periods return null. Reporting history starts January 2024.
+Selectively captured older orders can contribute later events but cannot
+establish pre-2024 comparison completeness.
 
-All reads use one read-only repeatable-read transaction and a 15-second SQL
-timeout. Requests are bounded to ten years, 100,000 orders and 300,000 lines,
-with explicit shorter-range errors instead of truncation. Values are SQL
-parameters; identifiers are internal allowlisted schema capabilities. Missing
-serving tables return 503. The API exposes no customer addresses or other PII.
+Payment filters use each order's **current captured status**, not its status
+when a historical sale happened. All payment statuses remain the default.
+
+Reads use one read-only repeatable-read transaction and a 15-second SQL timeout.
+Requests are bounded to ten years, 100,000 orders and 300,000 lines, with explicit
+shorter-range errors instead of truncation. Values are SQL parameters;
+identifiers are internal allowlisted schema capabilities. Missing serving tables
+return 503. The API exposes no customer addresses or other PII.
 
 Run `node --import tsx --test src/services/dbacSales/*.test.ts` from the backend.

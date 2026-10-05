@@ -45,6 +45,7 @@ export function TrendChart({
   variant = "items",
   direction = "up",
   onInspect,
+  emptyMessage,
 }: {
   points: ChartPoint[];
   metric?: ItemMetric;
@@ -54,6 +55,7 @@ export function TrendChart({
   variant?: "overview" | "items";
   direction?: "up" | "down" | "flat";
   onInspect?: (point: ChartPoint | null) => void;
+  emptyMessage?: string;
 }) {
   const [active, setActive] = useState<number | null>(null);
   const [width, setWidth] = useState(800);
@@ -193,8 +195,8 @@ export function TrendChart({
   if (!points.length || !values.length)
     return (
       <div className={styles.emptyChart}>
-        No {metric === "quantity" ? "quantity" : "sales"} data for this
-        selection.
+        {emptyMessage ??
+          `No ${metric === "quantity" ? "quantity" : "sales"} data for this selection.`}
       </div>
     );
   return (

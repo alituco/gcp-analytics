@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getDbacOrders } from "./api";
 import { downloadCsv } from "./exports";
+import { orderCsvRows, orderMoneyColumns } from "./financialPresentation";
 import { Skeleton, SkeletonRows } from "./LoadingSkeleton";
 import type { DbacFilters, DbacOrdersResponse } from "./types";
 import { formatDate, formatMoney, formatQuantity, salesQuery } from "./utils";
@@ -10,10 +11,12 @@ import styles from "./DbacSalesDashboard.module.css";
 export function OrdersDrawer({
   filters,
   shopDomain,
+  financialBasis,
   onClose,
 }: {
   filters: DbacFilters;
   shopDomain: string;
+  financialBasis?: "sales_events" | "order_snapshots";
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
@@ -31,6 +34,9 @@ export function OrdersDrawer({
   const waiting = loading || query.trim() !== search;
   const visibleData =
     !waiting && dataKey === requestKey && data?.page === page ? data : null;
+  const events =
+    (visibleData?.financialBasis ?? financialBasis) === "sales_events";
+  const moneyColumns = orderMoneyColumns(events);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -129,6 +135,13 @@ export function OrdersDrawer({
                 ? "Excl. pending"
                 : `${filters.payments.length} payment statuses`}
             </p>
+            {events && (
+              <p className={styles.drawerAccounting}>
+                Amounts reflect activity in the selected dates. Earlier orders
+                can appear when they have sales or reversals in this period; the
+                Overview’s Orders metric counts orders placed in the period.
+              </p>
+            )}
           </div>
           <button
             ref={close}
@@ -168,34 +181,7 @@ export function OrdersDrawer({
               if (!visibleData) return;
               downloadCsv(
                 `shopify-orders-${filters.start}-${filters.end}-page-${page}.csv`,
-                [
-                  [
-                    "Order",
-                    "Date (CT)",
-                    "Order type",
-                    "Payment",
-                    "Fulfillment",
-                    "Subtotal",
-                    "Discounts",
-                    "Shipping",
-                    "Tax",
-                    "Total",
-                    "Refunded",
-                  ],
-                  ...visibleData.orders.map((order) => [
-                    order.name,
-                    order.date,
-                    order.source,
-                    order.paymentStatus,
-                    order.fulfillmentStatus,
-                    order.subtotal,
-                    order.discounts,
-                    order.shipping,
-                    order.tax,
-                    order.totalSales,
-                    order.refunds,
-                  ]),
-                ],
+                orderCsvRows(visibleData.orders, events),
               );
             }}
           >
@@ -233,16 +219,15 @@ export function OrdersDrawer({
                 <thead>
                   <tr>
                     <th>Order</th>
-                    <th>Date (CT)</th>
+                    <th>Placed date (CT)</th>
                     <th>Order type</th>
                     <th>Payment</th>
                     <th>Fulfillment</th>
-                    <th className={styles.numeric}>Subtotal</th>
-                    <th className={styles.numeric}>Discounts</th>
-                    <th className={styles.numeric}>Shipping</th>
-                    <th className={styles.numeric}>Tax</th>
-                    <th className={styles.numeric}>Total</th>
-                    <th className={styles.numeric}>Refunded</th>
+                    {moneyColumns.map((column) => (
+                      <th key={column.key} className={styles.numeric}>
+                        {column.label}
+                      </th>
+                    ))}
                     <th>
                       <span className={styles.srOnly}>Shopify order</span>
                     </th>
@@ -250,7 +235,7 @@ export function OrdersDrawer({
                 </thead>
                 <tbody>
                   {waiting ? (
-                    <SkeletonRows />
+                    <SkeletonRows columns={6 + moneyColumns.length} />
                   ) : (
                     visibleData?.orders.map((order) => {
                       const numericId = order.id.match(/(?:^|\/)(\d+)$/)?.[1];
@@ -261,8 +246,22 @@ export function OrdersDrawer({
                           : null;
                       return (
                         <tr key={order.id}>
-                          <th scope="row">{order.name}</th>
-                          <td>{formatDate(order.date)}</td>
+                          <th scope="row">
+                            {order.name}
+                            {events && order.financialComplete !== true && (
+                              <small className={styles.orderActivityNote}>
+                                History incomplete
+                              </small>
+                            )}
+                          </th>
+                          <td>
+                            {formatDate(order.date)}
+                            {events && order.placedInPeriod === false && (
+                              <small className={styles.orderActivityNote}>
+                                Earlier order · period activity
+                              </small>
+                            )}
+                          </td>
                           <td title={order.sourceName ?? undefined}>
                             {order.source === "unavailable"
                               ? "Unavailable"
@@ -277,24 +276,11 @@ export function OrdersDrawer({
                             {order.fulfillmentStatus?.replaceAll("_", " ") ??
                               "—"}
                           </td>
-                          {(
-                            [
-                              "subtotal",
-                              "discounts",
-                              "shipping",
-                              "tax",
-                            ] as const
-                          ).map((key) => (
-                            <td key={key} className={styles.numeric}>
-                              {formatMoney(order[key], order.currency)}
+                          {moneyColumns.map((column) => (
+                            <td key={column.key} className={styles.numeric}>
+                              {formatMoney(order[column.key], order.currency)}
                             </td>
                           ))}
-                          <td className={styles.numeric}>
-                            {formatMoney(order.totalSales, order.currency)}
-                          </td>
-                          <td className={styles.numeric}>
-                            {formatMoney(order.refunds, order.currency)}
-                          </td>
                           <td>
                             {url && (
                               <a href={url} target="_blank" rel="noreferrer">
@@ -321,7 +307,10 @@ export function OrdersDrawer({
               "Orders from the captured Shopify feed"
             )}
             <small className={styles.exportScope}>
-              CSV exports this page · dates in CT
+              CSV exports this page ·{" "}
+              {events
+                ? "amounts by activity date, placed dates in CT"
+                : "dates in CT"}
             </small>
           </span>
           <div>
