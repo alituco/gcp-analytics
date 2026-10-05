@@ -119,7 +119,6 @@ return 503. The API exposes no customer addresses or other PII.
 
 Run `node --import tsx --test src/services/dbacSales/*.test.ts` from the backend.
 
-
 ## Live reconciliation — October 5, 2026
 
 The completed historical repair retained 19,843 current financial histories,
