@@ -268,3 +268,35 @@ for historical Athena/Lambda operations. Including the earlier rollout and
 conservative indirect-service allowances, the cumulative padded estimate is
 **$0.91257**, below the approved **$2 limit**. These are tracked estimates, not an
 AWS invoice. Read-only final reconciliation submitted no Athena SQL.
+
+
+## Older-order history follow-up — October 5, 2026
+
+A later reporting read found 41 older serving orders with no persisted financial
+history. The earlier API boundary audit had verified that those exact parent
+versions had no financial activity since January 2024, but that audit was not
+stored as whole-history evidence on their order rows. One December 2017 order
+updated in July 2026 therefore blocked current-period totals; the other missing
+histories also blocked prior-year comparisons.
+
+The approved targeted repair captured all 41 orders and 68 financial events
+through the existing collector, with fulfillment recapture disabled. All events
+were before January 2024. The existing Bronze and serving Lambdas published the
+histories; the July 5–22, 2026 net is $51,966.30 for 357 placed orders, the prior
+June 17–July 4 net is $33,109.33 for 370 orders, and last-year July 5–22 net is
+$57,458.72 for 309 orders. Selected, prior and prior-year history coverage is
+complete. Fulfillment and fresh source metadata were preserved on all targets;
+closed YTD and one-year screenshot reconciliation remains unchanged.
+
+The API activity-date boundary audit does not replace persisted history for an
+older order that exists in Neon. Coverage verification must include all serving
+rows that the reader can conservatively select, including older rows introduced
+by legacy captures. Capture their complete histories even when the audit proves
+zero recent activity; do not bypass the reporting guard or fabricate an empty
+history from the absence of recent events.
+
+The repair submitted 9 Athena queries and scanned 16,008,521 bytes (16.01 MB).
+Bronze and serving replays submitted no queries and added no records. Tracked
+Athena/Lambda estimate is $0.00131; with the new indirect allowance, cumulative
+padded rollout cost is $0.96387 against the $2 cap. No new permanent tables, IAM
+policies, schedules or application code changes were needed.
