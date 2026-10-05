@@ -1,9 +1,11 @@
 # Shopify financial capture on existing tables
 
-The three existing Shopify Lambdas now carry complete dated sales-agreement
-history from the API through raw S3, Bronze/Silver and Neon. This rollout covers
-capture and transport. Financial dashboard accounting and full historical
-backfill remain separate, paused work.
+The three existing Shopify Lambdas carry complete dated sales-agreement history
+from the API through raw S3, Bronze/Silver and Neon. Historical repair reuses
+verified saved captures and fetches only identified gaps. The Shopify Sales
+dashboard uses those dated events for money and order creation dates for counts;
+its accounting is documented in the
+[reporting README](../../gcp-backend/src/services/dbacSales/README.md).
 
 ## Existing resources and schema
 
@@ -83,7 +85,7 @@ Do not reset fetch watermarks or serving checkpoints, drop tables/columns,
 overwrite immutable manifests, clear an unresolved writer lock, or modify IAM.
 Any further historical capture requires its own reviewed scope and budget.
 
-## October 4, 2026 live validation
+## Initial October 4, 2026 schema and pilot validation
 
 - All three existing Lambdas were deployed and both financial/fulfillment flags
   read back true; unrelated configuration matched the saved baseline.
@@ -122,14 +124,14 @@ query journals and cost evidence stay outside Git under
 
 ## Budget tracking
 
-Approved one-time incremental AWS limit: **$2**. The local ledger reserves funds
+Approved cumulative one-time incremental AWS limit: **$2**. The local ledger reserves funds
 before cloud work and refuses reservations beyond the limit. This bounded
-rollout reserved $1 for schema/pilot work and $0.50 for other services; it did
-not launch a full historical backfill. Scan cancellation is an operational
+initial rollout reserved $1 for schema/pilot work and $0.50 for other services.
+The historical repair shares the same cumulative $2 limit. Scan cancellation is an operational
 safeguard rather than a strict billing cap, so the scope and input sizes were
 reviewed before submitting queries.
 
-Final Athena evidence: **30 statements**, **29,774,798 actual bytes scanned**
+Initial rollout Athena evidence: **30 statements**, **29,774,798 actual bytes scanned**
 (29.77 MB), conservatively **293,601,280 billable bytes** including per-query
 minimums/rounding. Regional `us-west-1` pricing was verified against the
 [official Athena offer](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonAthena/current/us-west-1/index.json):
@@ -227,3 +229,42 @@ cannot turn a stale capture into a fresh one by changing its receipt timestamp.
 Raw receipt/completion times describe the new transport only. Restart from
 saved plans and normal control state after a terminal failure; do not clear an
 uncertain writer lock or create new identities to bypass partial progress.
+
+
+## Historical repair validation — October 5, 2026
+
+The approved repair is complete in the existing AWS and Neon resources. The
+application changes remain on review branches; no application PR was merged.
+
+- Inventoried 18,870 orders from January 2024 through the capture cutoff. Checked
+  every agreement page on all 24,984 older available orders; none had activity
+  in the reporting period. Missing/unavailable API records cannot be recreated.
+- Reused complete current saved histories for 18,566 orders and fetched 1,200
+  identified missing/stale histories, including older existing serving orders.
+  Five original pilot groups and 24 compact groups transported the reused data;
+  six bounded groups transported newly captured histories.
+- Compared every final history with its normalized retained source: **19,843
+  current financial histories and 45,486 distinct sale events**, with **19,836
+  existing fulfillment histories preserved**. No duplicate sale IDs remained.
+- Live reporting reads reconciled sources, items, chart bins, all paginated order
+  exports and monthly totals over three periods. January 1–October 1, 2026 matches
+  all eight Shopify screenshot figures: net **$436,844.55**, total **$452,676.82**,
+  and **5,603 placed orders**. The original one-year screenshot is fully explained
+  by five later October 2 evening orders in the newer capture: +$250 net and +5
+  placed orders, with corresponding gross/discount/shipping/tax differences.
+- Published-manifest and unchanged-serving replays created no additional records,
+  submitted no Athena queries and scanned zero bytes. Desktop and mobile checks
+  passed for the breakdown, order export, item totals and chart animation.
+
+One serving transaction failed with a terminal database protocol error and was
+rolled back. Its explicit retry succeeded; both attempts are included in the
+cost evidence. Final serving backlog was zero. Private raw captures, database
+snapshots, logs, credentials and query journals remain outside Git.
+
+Historical publication used **833 Athena executions**, scanned **327,451,206
+bytes (327.45 MB)** and had **8,885,633,024 minimum/rounded billable bytes**.
+Completed Lambda REPORT records and Athena query metadata estimate **$0.15874**
+for historical Athena/Lambda operations. Including the earlier rollout and
+conservative indirect-service allowances, the cumulative padded estimate is
+**$0.91257**, below the approved **$2 limit**. These are tracked estimates, not an
+AWS invoice. Read-only final reconciliation submitted no Athena SQL.
