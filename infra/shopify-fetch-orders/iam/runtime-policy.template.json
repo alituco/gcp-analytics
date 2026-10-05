@@ -1,0 +1,36 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WriteOwnLogs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:us-west-1:377790490017:log-group:/aws/lambda/gcp-shopify-fetch-orders:*"
+    },
+    {
+      "Sid": "ReadShopifyAppSecret",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "arn:aws:secretsmanager:us-east-1:377790490017:secret:shopify/dunn-brothers/client-credentials-bYCsQ7"
+    },
+    {
+      "Sid": "WriteDBACRawOrders",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::gcp-lake-dev/raw/landing/shopify/dbac/*"
+    },
+    {
+      "Sid": "ReadWriteDBACCheckpoint",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": "arn:aws:s3:::gcp-lake-dev/raw/landing/shopify/dbac/_control/*"
+    },
+    {
+      "Sid": "ListCheckpointPrefix",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::gcp-lake-dev",
+      "Condition": {"StringLike": {"s3:prefix": "raw/landing/shopify/dbac/_control/*"}}
+    }
+  ]
+}
