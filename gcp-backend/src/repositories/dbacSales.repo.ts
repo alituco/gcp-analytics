@@ -1,0 +1,278 @@
+import { pool } from "../config/db";
+import {
+  BRAND,
+  SHOP_DOMAIN,
+  comparisonPeriod,
+} from "../services/dbacSales/filters";
+import {
+  summarize,
+  summarizeOrders,
+  type Snapshot,
+  type OrderRow,
+  type ItemRow,
+} from "../services/dbacSales/summary";
+import type { DbacFilters } from "../services/dbacSales/types";
+
+export class DbacDataUnavailable extends Error {
+  readonly status = 503;
+}
+export class DbacFilterError extends Error {
+  readonly status = 400;
+}
+export class DbacRangeTooLarge extends Error {
+  readonly status = 422;
+}
+const MAX_ORDERS = 100_000;
+const MAX_ITEMS = 300_000;
+// Only hardcoded identifiers from this map are used in SQL; values are parameters.
+function pick(
+  columns: Set<string>,
+  choices: string[],
+  alias: string,
+  sqlType = "text",
+) {
+  const column = choices.find((choice) => columns.has(choice));
+  return column
+    ? `"${column}"::${sqlType} AS "${alias}"`
+    : `NULL::${sqlType} AS "${alias}"`;
+}
+export async function readSnapshot(
+  filters: DbacFilters,
+  ordersOnly = false,
+): Promise<Snapshot> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await client.query("SET LOCAL statement_timeout = '15s'");
+    const schema = (
+      await client.query<{ table_name: string; column_name: string }>(
+        "SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='serving' AND table_name=ANY($1::text[])",
+        [["shopify_orders", "shopify_order_items"]],
+      )
+    ).rows;
+    const orderColumns = new Set(
+      schema
+        .filter((row) => row.table_name === "shopify_orders")
+        .map((row) => row.column_name),
+    );
+    const itemColumns = new Set(
+      schema
+        .filter((row) => row.table_name === "shopify_order_items")
+        .map((row) => row.column_name),
+    );
+    const required = (columns: Set<string>, names: string[]) =>
+      names.every((name) => columns.has(name));
+    if (
+      !required(orderColumns, [
+        "brand_id",
+        "shop_domain",
+        "order_id",
+        "order_date",
+        "is_test",
+        "cancelled_at",
+        "financial_status",
+      ]) ||
+      !required(itemColumns, [
+        "brand_id",
+        "shop_domain",
+        "order_id",
+        "line_item_id",
+        "quantity",
+      ])
+    )
+      throw new DbacDataUnavailable(
+        "Shopify serving tables are not available in this environment.",
+      );
+    const metadataVersioned =
+      orderColumns.has("source_metadata_snapshot_id") &&
+      orderColumns.has("order_snapshot_id");
+    const sourceColumns = orderColumns.has("source_name") && metadataVersioned;
+    const sourceEvidence = [
+      "NULLIF(trim(source_name),'') IS NOT NULL",
+      ...(orderColumns.has("sales_channel")
+        ? ["NULLIF(trim(sales_channel),'') IS NOT NULL"]
+        : []),
+    ].join(" OR ");
+    const updateColumn = [
+      "neon_synced_at",
+      "synced_at",
+      "ingested_at",
+      "captured_at",
+      "updated_at_utc",
+    ].find((column) => orderColumns.has(column));
+    const coverage = (
+      await client.query<{
+        first_date: string | null;
+        last_date: string | null;
+        updated: string | null;
+        has_sources: boolean | null;
+      }>(
+        `SELECT min(order_date)::text AS first_date,max(order_date)::text AS last_date,${updateColumn ? `max("${updateColumn}")::text` : "NULL::text"} AS updated,${sourceColumns ? `bool_or(source_metadata_snapshot_id=order_snapshot_id AND (${sourceEvidence}))` : "false"} AS has_sources FROM serving.shopify_orders WHERE brand_id=$1 AND shop_domain=$2`,
+        [BRAND, SHOP_DOMAIN],
+      )
+    ).rows[0];
+    const sourceFiltering = Boolean(sourceColumns && coverage.has_sources);
+    if (filters.source !== "all" && !sourceFiltering)
+      throw new DbacFilterError(
+        "Order source metadata is unavailable; choose All sources.",
+      );
+    const periods = ordersOnly
+      ? [filters]
+      : [filters, comparisonPeriod(filters), comparisonPeriod(filters, "yoy")];
+    const values: unknown[] = [BRAND, SHOP_DOMAIN];
+    const financialAccounting = required(orderColumns, [
+      "financial_history_version",
+      "financial_order_updated_at",
+      "financial_captured_at",
+      "financial_history",
+      "financial_first_event_date",
+      "financial_last_event_date",
+      "updated_at",
+    ]);
+    const ranges = periods.map((period) => {
+      values.push(period.start, period.end);
+      const start = `$${values.length - 1}::date`,
+        end = `$${values.length}::date`;
+      const placed = `order_date BETWEEN ${start} AND ${end}`;
+      if (!financialAccounting) return placed;
+      // Select old orders with dated activity as well as placed orders. Stale
+      // old parents may have uncollected new events, so keep those candidates
+      // rather than treating their current missing history as zero activity.
+      return `(${placed} OR (financial_first_event_date<=${end} AND financial_last_event_date>=${start})
+        OR (order_date<=${end} AND (financial_history_version IS DISTINCT FROM 1
+          OR financial_order_updated_at IS DISTINCT FROM updated_at
+          OR financial_order_updated_at IS NULL OR financial_captured_at IS NULL
+          OR financial_history IS NULL OR financial_history->>'complete' IS DISTINCT FROM 'true'
+          OR financial_history->>'version' IS DISTINCT FROM '1'
+          OR jsonb_typeof(financial_history->'events') IS DISTINCT FROM 'array')
+          AND (updated_at IS NULL OR (updated_at AT TIME ZONE 'America/Chicago')::date>=${start})))`;
+    });
+    const orderFields = [
+      pick(orderColumns, ["order_id"], "id"),
+      pick(orderColumns, ["order_name"], "name"),
+      pick(orderColumns, ["order_date"], "date"),
+      pick(orderColumns, ["currency"], "currency"),
+      pick(orderColumns, ["financial_status"], "payment_status"),
+      pick(orderColumns, ["fulfillment_status"], "fulfillment_status"),
+      pick(orderColumns, ["is_test"], "is_test", "boolean"),
+      pick(orderColumns, ["cancelled_at"], "cancelled_at"),
+      pick(orderColumns, ["taxes_included"], "taxes_included", "boolean"),
+      pick(orderColumns, ["current_subtotal"], "subtotal"),
+      pick(orderColumns, ["original_subtotal"], "original_subtotal"),
+      pick(orderColumns, ["original_discount"], "original_discounts"),
+      pick(orderColumns, ["current_total"], "total"),
+      pick(orderColumns, ["current_discount"], "discounts"),
+      pick(orderColumns, ["refunded_amount"], "refunds"),
+      pick(orderColumns, ["shipping_amount"], "shipping"),
+      pick(orderColumns, ["current_tax"], "tax"),
+      pick(orderColumns, ["source_name"], "source_name"),
+      pick(orderColumns, ["sales_channel"], "sales_channel"),
+      pick(orderColumns, ["order_tags"], "tags", "text[]"),
+      pick(orderColumns, ["order_snapshot_id"], "snapshot_id"),
+      pick(orderColumns, ["source_metadata_snapshot_id"], "source_snapshot_id"),
+      pick(orderColumns, ["updated_at"], "updated_at"),
+      pick(
+        orderColumns,
+        ["financial_history_version"],
+        "financial_history_version",
+        "integer",
+      ),
+      pick(
+        orderColumns,
+        ["financial_order_updated_at"],
+        "financial_order_updated_at",
+      ),
+      pick(orderColumns, ["financial_captured_at"], "financial_captured_at"),
+      pick(orderColumns, ["financial_history"], "financial_history", "jsonb"),
+      pick(
+        orderColumns,
+        ["financial_first_event_date"],
+        "financial_first_event_date",
+      ),
+      pick(
+        orderColumns,
+        ["financial_last_event_date"],
+        "financial_last_event_date",
+      ),
+    ];
+    const orders = (
+      await client.query<OrderRow>(
+        `SELECT ${orderFields.join(",")} FROM serving.shopify_orders WHERE brand_id=$1 AND shop_domain=$2 AND (${ranges.join(" OR ")}) ORDER BY order_date,order_id LIMIT ${MAX_ORDERS + 1}`,
+        values,
+      )
+    ).rows;
+    if (orders.length > MAX_ORDERS)
+      throw new DbacRangeTooLarge(
+        "Too many captured orders for this range; choose a shorter period.",
+      );
+    let items: ItemRow[] = [];
+    if (orders.length) {
+      const fields = [
+        pick(itemColumns, ["order_id"], "order_id"),
+        pick(itemColumns, ["line_item_id"], "line_id"),
+        pick(itemColumns, ["product_id"], "product_id"),
+        pick(itemColumns, ["variant_id"], "variant_id"),
+        pick(itemColumns, ["sku", "variant_sku"], "sku"),
+        pick(itemColumns, ["title", "product_title"], "title"),
+        pick(itemColumns, ["variant_title"], "variant_title"),
+        pick(itemColumns, ["quantity"], "quantity"),
+        pick(itemColumns, ["current_quantity"], "current_quantity"),
+        pick(itemColumns, ["original_unit_price"], "unit_price"),
+        pick(itemColumns, ["discounted_unit_price"], "discounted_unit_price"),
+      ];
+      items = (
+        await client.query<ItemRow>(
+          `SELECT ${fields.join(",")} FROM serving.shopify_order_items WHERE brand_id=$1 AND shop_domain=$2 AND order_id=ANY($3::text[]) ORDER BY order_id,line_item_id LIMIT ${MAX_ITEMS + 1}`,
+          [BRAND, SHOP_DOMAIN, orders.map((order) => order.id)],
+        )
+      ).rows;
+      if (items.length > MAX_ITEMS)
+        throw new DbacRangeTooLarge(
+          "Too many captured items for this range; choose a shorter period.",
+        );
+    }
+    await client.query("COMMIT");
+    return {
+      orders,
+      items,
+      firstOrderDate: coverage.first_date,
+      lastOrderDate: coverage.last_date,
+      updatedAt:
+        coverage.updated && Number.isFinite(Date.parse(coverage.updated))
+          ? new Date(coverage.updated).toISOString()
+          : null,
+      sourceFiltering,
+      metadataVersioned,
+      financialAccounting,
+    };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    if (
+      (error as { code?: string }).code === "42P01" ||
+      (error as { code?: string }).code === "42703"
+    )
+      throw new DbacDataUnavailable(
+        "Shopify serving tables are not available in this environment.",
+      );
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+export async function getDbacSales(filters: DbacFilters) {
+  return summarize(await readSnapshot(filters), filters);
+}
+export async function getDbacOrders(
+  filters: DbacFilters,
+  page: number,
+  pageSize: number,
+  q = "",
+) {
+  return summarizeOrders(
+    await readSnapshot(filters, true),
+    filters,
+    page,
+    pageSize,
+    q,
+  );
+}

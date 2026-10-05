@@ -1,0 +1,135 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RunShopifyBronzeQueriesInETLWorkgroup",
+      "Effect": "Allow",
+      "Action": [
+        "athena:StartQueryExecution",
+        "athena:StopQueryExecution",
+        "athena:GetQueryExecution",
+        "athena:GetQueryResults",
+        "athena:GetWorkGroup"
+      ],
+      "Resource": "arn:aws:athena:us-west-1:377790490017:workgroup/ETL_Workgroup"
+    },
+    {
+      "Sid": "WriteOwnLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:us-west-1:377790490017:log-group:/aws/lambda/gcp-shopify-raw-to-bronze:*"
+    },
+    {
+      "Sid": "ReadShopifyRawBatches",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::gcp-lake-dev/raw/landing/shopify/dbac/*"
+    },
+    {
+      "Sid": "LocateLakeBucket",
+      "Effect": "Allow",
+      "Action": "s3:GetBucketLocation",
+      "Resource": "arn:aws:s3:::gcp-lake-dev"
+    },
+    {
+      "Sid": "ListOnlySourceManifestsAndBronzePrefixes",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::gcp-lake-dev",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "raw/landing/shopify/dbac/_control/completed/",
+            "raw/landing/shopify/dbac/_control/completed/*",
+            "raw/landing/shopify/dbac/_backfills/",
+            "raw/landing/shopify/dbac/_backfills/*",
+            "bronze/shopify/api/order_snapshots_v1/",
+            "bronze/shopify/api/order_snapshots_v1/*",
+            "bronze/shopify/api/order_item_snapshots_v1/",
+            "bronze/shopify/api/order_item_snapshots_v1/*",
+            "bronze/shopify/api/published_batches_v1/",
+            "bronze/shopify/api/published_batches_v1/*",
+            "bronze/shopify/api/_control/",
+            "bronze/shopify/api/_control/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ReadWriteOnlyShopifyBronzeTables",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Resource": [
+        "arn:aws:s3:::gcp-lake-dev/bronze/shopify/api/order_snapshots_v1/*",
+        "arn:aws:s3:::gcp-lake-dev/bronze/shopify/api/order_item_snapshots_v1/*",
+        "arn:aws:s3:::gcp-lake-dev/bronze/shopify/api/published_batches_v1/*"
+      ]
+    },
+    {
+      "Sid": "ReadWriteBronzeProcessingClaims",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject"
+      ],
+      "Resource": "arn:aws:s3:::gcp-lake-dev/bronze/shopify/api/_control/*"
+    },
+    {
+      "Sid": "ListAthenaResultsPrefix",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::gcp-lake-dev",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "athena_results",
+            "athena_results/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ReadWriteAthenaResults",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Resource": "arn:aws:s3:::gcp-lake-dev/athena_results/*"
+    },
+    {
+      "Sid": "ReadBronzeDatabase",
+      "Effect": "Allow",
+      "Action": "glue:GetDatabase",
+      "Resource": [
+        "arn:aws:glue:us-west-1:377790490017:catalog",
+        "arn:aws:glue:us-west-1:377790490017:database/gcp_bronze"
+      ]
+    },
+    {
+      "Sid": "ReadAndCommitOnlyShopifyIcebergTables",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetTable",
+        "glue:UpdateTable"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-west-1:377790490017:catalog",
+        "arn:aws:glue:us-west-1:377790490017:database/gcp_bronze",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_bronze/shopify_api_order_snapshots_v1",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_bronze/shopify_api_order_item_snapshots_v1",
+        "arn:aws:glue:us-west-1:377790490017:table/gcp_bronze/shopify_api_published_batches_v1"
+      ]
+    }
+  ]
+}

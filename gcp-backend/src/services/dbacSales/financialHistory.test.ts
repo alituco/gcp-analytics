@@ -1,0 +1,582 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { lastYear, parseFilters } from "./filters";
+import { financialHistory } from "./financialHistory";
+import {
+  summarize,
+  summarizeOrders,
+  type OrderRow,
+  type Snapshot,
+  type ItemRow,
+} from "./summary";
+
+const stamp = "2026-10-02T00:00:00Z";
+function event(
+  id: string,
+  date: string,
+  total: string,
+  changes: Record<string, unknown> = {},
+) {
+  return {
+    sale_id: `gid://shopify/ProductSale/${id}`,
+    agreement_id: `gid://shopify/OrderAgreement/${id}`,
+    happened_at: `${date}T12:00:00Z`,
+    agreement_reason: "ORDER",
+    action_type: "ORDER",
+    line_type: "PRODUCT",
+    line_item_id: "10",
+    quantity: 1,
+    currency: "USD",
+    total_amount: total,
+    tax_amount: "0.00",
+    discount_before_tax: "0.00",
+    discount_after_tax: "0.00",
+    ...changes,
+  };
+}
+function order(
+  id: string,
+  date: string,
+  events: Record<string, unknown>[],
+  changes: Partial<OrderRow> = {},
+): OrderRow {
+  return {
+    id,
+    name: `#${id}`,
+    date,
+    currency: "USD",
+    payment_status: "PAID",
+    fulfillment_status: "FULFILLED",
+    is_test: false,
+    cancelled_at: null,
+    taxes_included: false,
+    subtotal: "999.00",
+    total: "999.00",
+    discounts: "999.00",
+    original_subtotal: "999.00",
+    original_discounts: "999.00",
+    refunds: "999.00",
+    shipping: "999.00",
+    tax: "999.00",
+    source_name: "web",
+    sales_channel: "Online Store",
+    tags: null,
+    snapshot_id: id,
+    source_snapshot_id: id,
+    updated_at: stamp,
+    financial_history_version: 1,
+    financial_order_updated_at: stamp,
+    financial_captured_at: stamp,
+    financial_first_event_date: events.length
+      ? String(events[0].happened_at).slice(0, 10)
+      : null,
+    financial_last_event_date: events.length
+      ? String(events.at(-1)!.happened_at).slice(0, 10)
+      : null,
+    financial_history: {
+      version: 1,
+      complete: true,
+      order_id: id,
+      order_updated_at: stamp,
+      captured_at: stamp,
+      event_count: events.length,
+      agreement_count: new Set(events.map((value) => value.agreement_id)).size,
+      events,
+    },
+    ...changes,
+  };
+}
+function item(id: string, changes: Partial<ItemRow> = {}): ItemRow {
+  return {
+    order_id: id,
+    line_id: "10",
+    product_id: "1",
+    variant_id: "2",
+    sku: "COFFEE",
+    title: "Coffee",
+    variant_title: null,
+    quantity: "999",
+    current_quantity: "999",
+    unit_price: "999.00",
+    discounted_unit_price: "999.00",
+    ...changes,
+  };
+}
+function snapshot(
+  orders: OrderRow[],
+  items: ItemRow[] = orders.map((row) => item(row.id)),
+): Snapshot {
+  return {
+    orders,
+    items,
+    firstOrderDate: "2024-01-01",
+    lastOrderDate: "2026-10-02",
+    updatedAt: stamp,
+    sourceFiltering: true,
+    metadataVersioned: true,
+    financialAccounting: true,
+  };
+}
+const filters = (start = "2026-01-01", end = "2026-10-01") =>
+  parseFilters({ start, end, comparison: "prior" });
+
+test("dated financial events replace snapshots, include older order reversals and cancelled placed orders", () => {
+  const rows = [
+    order("1", "2025-12-01", [
+      event("1", "2025-12-01", "100.00"),
+      event("2", "2026-04-01", "-20.00", {
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        quantity: -1,
+      }),
+    ]),
+    order(
+      "2",
+      "2026-02-01",
+      [
+        event("3", "2026-02-01", "108.00", {
+          tax_amount: "8.00",
+          discount_before_tax: "10.00",
+          quantity: 2,
+        }),
+        event("4", "2026-02-01", "5.50", {
+          line_type: "SHIPPING",
+          line_item_id: null,
+          tax_amount: "0.50",
+          quantity: null,
+        }),
+        event("5", "2026-03-01", "-108.00", {
+          tax_amount: "-8.00",
+          discount_before_tax: "-10.00",
+          action_type: "RETURN",
+          agreement_reason: "REFUND",
+          quantity: -2,
+        }),
+      ],
+      { cancelled_at: "2026-03-01T00:00:00Z", taxes_included: true },
+    ),
+    order("3", "2026-01-01", [event("6", "2026-01-01", "999.00")], {
+      is_test: true,
+    }),
+  ];
+  const data = snapshot(rows),
+    result = summarize(data, filters());
+  assert.equal(result.financialBasis, "sales_events");
+  assert.equal(result.current.orders, 1);
+  assert.equal(result.current.activityOrders, 2);
+  assert.equal(result.current.grossSales, 110);
+  assert.equal(result.current.discounts, 10);
+  assert.equal(result.current.refunds, 120);
+  assert.equal(result.current.netSales, -20);
+  assert.equal(result.current.shipping, 5);
+  assert.equal(result.current.tax, 0.5);
+  assert.equal(result.current.totalSales, -14.5);
+  assert.equal(result.current.aov, 100);
+  assert.equal(result.current.quantity, -1);
+  assert.equal(result.items[0].netSales, -20);
+  assert.equal(result.items[0].quantity, -1);
+  assert.equal(
+    result.series.reduce((sum, row) => sum + row.netSales!, 0),
+    -20,
+  );
+  assert.equal(
+    result.sources.reduce((sum, row) => sum + row.netSales!, 0),
+    -20,
+  );
+  const drawer = summarizeOrders(data, filters(), 1, 50);
+  assert.equal(drawer.placedOrders, 1);
+  assert.equal(drawer.total, 2);
+  assert.equal(
+    drawer.orders.find((row) => row.id === "1")!.placedInPeriod,
+    false,
+  );
+  assert.equal(
+    drawer.orders.reduce((sum, row) => sum + row.netSales!, 0),
+    -20,
+  );
+});
+
+test("UPDATE price replacement changes gross and discounts; RETURN and signed adjustments change reversals", () => {
+  const rows = [
+    order("1", "2026-05-01", [
+      event("1", "2026-05-01", "80.00", {
+        discount_before_tax: "20.00",
+        quantity: 2,
+      }),
+      event("2", "2026-05-02", "-80.00", {
+        action_type: "UPDATE",
+        agreement_reason: "ORDER_EDIT",
+        discount_before_tax: "-20.00",
+        quantity: -2,
+      }),
+      event("3", "2026-05-02", "70.00", {
+        agreement_reason: "ORDER_EDIT",
+        discount_before_tax: "30.00",
+        quantity: 2,
+      }),
+      event("4", "2026-05-03", "-70.00", {
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        discount_before_tax: "-30.00",
+        quantity: -2,
+      }),
+      event("5", "2026-05-03", "5.00", {
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        line_type: "ADJUSTMENT",
+        quantity: null,
+        line_item_id: null,
+      }),
+    ]),
+  ];
+  const result = summarize(snapshot(rows), filters("2026-05-01", "2026-05-03"));
+  assert.equal(result.current.grossSales, 100);
+  assert.equal(result.current.discounts, 30);
+  assert.equal(result.current.refunds, 65);
+  assert.equal(result.current.netSales, 5);
+  assert.equal(result.current.aov, 80);
+  assert.equal(result.current.quantity, 0);
+  assert.deepEqual(
+    result.items.map((row) => [row.title, row.netSales]),
+    [
+      ["Order adjustments", 5],
+      ["Coffee", 0],
+    ],
+  );
+  assert.equal(
+    result.items.reduce((sum, row) => sum + row.netSales!, 0),
+    result.current.netSales,
+  );
+});
+
+test("event dates use Central Time, including midnight and daylight-saving changes", () => {
+  const row = order("1", "2025-12-31", [
+    event("1", "2026-01-01", "12.00", { happened_at: "2026-01-01T01:30:00Z" }),
+    event("2", "2026-03-08", "8.00", {
+      happened_at: "2026-03-09T04:30:00Z",
+      agreement_reason: "ORDER_EDIT",
+    }),
+  ]);
+  assert.equal(
+    summarize(snapshot([row]), filters("2026-01-01", "2026-01-01")).current
+      .netSales,
+    0,
+  );
+  assert.equal(
+    summarize(snapshot([row]), filters("2026-03-08", "2026-03-08")).current
+      .netSales,
+    8,
+  );
+  assert.equal(
+    summarize(snapshot([row]), filters("2026-03-09", "2026-03-09")).current
+      .netSales,
+    0,
+  );
+});
+
+test("missing, stale, incomplete, duplicate and unsupported histories never become zero money", () => {
+  const base = order("1", "2026-01-01", [event("1", "2026-01-01", "10.00")]);
+  const history = base.financial_history as Record<string, unknown>;
+  const variations = [
+    { financial_history: null },
+    { financial_history_version: null },
+    { updated_at: "2026-10-03T00:00:00Z" },
+    { financial_history: { ...history, complete: false } },
+    { financial_history: { ...history, event_count: 2 } },
+    {
+      financial_history: {
+        ...history,
+        events: [
+          event("1", "2026-01-01", "10.00"),
+          event("1", "2026-01-01", "10.00"),
+        ],
+        event_count: 2,
+      },
+    },
+    {
+      financial_history: {
+        ...history,
+        events: [event("1", "2026-01-01", "10.00", { line_type: "UNKNOWN" })],
+      },
+    },
+    {
+      financial_history: {
+        ...history,
+        events: [event("1", "2026-01-01", "NaN")],
+      },
+    },
+  ];
+  for (const changes of variations) {
+    const row = { ...base, ...changes },
+      result = summarize(snapshot([row]), filters());
+    assert.equal(result.current.orders, 1);
+    assert.equal(result.current.netSales, null);
+    assert.equal(result.current.quantity, null);
+    assert.equal(result.coverage.financialComplete, false);
+    assert.equal(result.coverage.missingFinancialOrders, 1);
+    assert.equal(
+      summarizeOrders(snapshot([row]), filters(), 1, 50).orders[0].netSales,
+      null,
+    );
+  }
+  const empty = summarize(snapshot([order("2", "2026-01-01", [])]), filters());
+  assert.equal(empty.current.netSales, 0);
+  assert.equal(empty.current.quantity, 0);
+  assert.equal(empty.coverage.financialComplete, true);
+});
+
+test("stale older-parent candidates block an uncollected possible reversal, even without old event extents", () => {
+  const old = order("1", "2023-01-01", [], {
+    financial_history: null,
+    financial_history_version: null,
+  });
+  const result = summarize(snapshot([old]), filters());
+  assert.equal(result.current.orders, 0);
+  assert.equal(result.current.netSales, null);
+  assert.equal(result.current.activityOrders, 1);
+});
+
+test("gift-card purchases are excluded, other charges reconcile total sales, and tax-inclusive events stay usable", () => {
+  const row = order(
+    "1",
+    "2026-01-01",
+    [
+      event("1", "2026-01-01", "11.00", { tax_amount: "1.00" }),
+      event("2", "2026-01-01", "50.00", {
+        line_type: "GIFT_CARD",
+        line_item_id: null,
+      }),
+      event("3", "2026-01-01", "2.00", {
+        line_type: "DUTY",
+        quantity: null,
+        line_item_id: null,
+      }),
+      event("4", "2026-01-01", "3.00", {
+        line_type: "FEE",
+        quantity: null,
+        line_item_id: null,
+      }),
+    ],
+    { taxes_included: true },
+  );
+  const result = summarize(snapshot([row]), filters());
+  assert.equal(result.current.netSales, 10);
+  assert.equal(result.current.tax, 1);
+  assert.equal(result.current.duties, 2);
+  assert.equal(result.current.fees, 3);
+  assert.equal(result.current.totalSales, 16);
+  assert.equal(
+    result.items.reduce((sum, item) => sum + item.netSales!, 0),
+    10,
+  );
+});
+
+test("source and current payment filters include completed drafts and cancellations consistently", () => {
+  const rows = [
+    order("1", "2026-01-01", [event("1", "2026-01-01", "10.00")], {
+      source_name: "shopify_draft_order",
+      sales_channel: null,
+      payment_status: "PENDING",
+      cancelled_at: stamp,
+    }),
+    order("2", "2026-01-01", [event("2", "2026-01-01", "20.00")], {
+      source_name: "294517",
+      payment_status: "PENDING",
+    }),
+  ];
+  const data = snapshot(rows),
+    pending = { ...filters(), payments: ["pending" as const] };
+  assert.equal(summarize(data, pending).current.orders, 2);
+  const all = summarize(data, pending);
+  const drafts = summarize(data, { ...pending, source: "draft_orders" });
+  assert.equal(drafts.current.orders, 1);
+  assert.equal(drafts.current.netSales, 10);
+  assert.equal(drafts.items[0].netSales, 10);
+  assert.equal(drafts.series[0].netSales, 10);
+  const draftSource = all.sources.find((row) => row.source === "draft_orders")!;
+  assert.equal(draftSource.label, "Draft-created orders");
+  assert.equal(draftSource.orders, 1);
+  assert.equal(draftSource.netSales, 10);
+  assert.equal(draftSource.share, 1 / 3);
+  assert.equal(
+    all.sources.reduce((sum, row) => sum + row.netSales!, 0),
+    all.current.netSales,
+  );
+  const draftDrawer = summarizeOrders(
+    data,
+    { ...pending, source: "draft_orders" },
+    1,
+    50,
+  );
+  assert.equal(draftDrawer.total, 1);
+  assert.equal(draftDrawer.orders[0].id, "1");
+  assert.equal(draftDrawer.orders[0].source, "draft_orders");
+  assert.equal(draftDrawer.orders[0].netSales, drafts.current.netSales);
+  assert.equal(
+    summarize(data, { ...pending, source: "subscriptions" }).current.netSales,
+    20,
+  );
+  assert.equal(
+    summarize(data, { ...pending, source: "shop" }).current.netSales,
+    0,
+  );
+  assert.equal(summarizeOrders(data, pending, 1, 50).total, 2);
+});
+
+test("money rounds once per source component to integer cents and stays consistent across items and series", () => {
+  const row = order("1", "2026-01-01", [
+    event("1", "2026-01-01", "9.9950"),
+    event("2", "2026-01-02", "-0.9950", {
+      action_type: "RETURN",
+      agreement_reason: "REFUND",
+      quantity: 0,
+    }),
+  ]);
+  const result = summarize(
+    snapshot([row]),
+    filters("2026-01-01", "2026-01-02"),
+  );
+  assert.equal(result.current.grossSales, 10);
+  assert.equal(result.current.refunds, 1);
+  assert.equal(result.current.netSales, 9);
+  assert.equal(
+    result.series.reduce((sum, row) => sum + row.netSales!, 0),
+    9,
+  );
+  assert.equal(result.items[0].netSales, 9);
+  assert.equal(financialHistory(row).complete, true);
+});
+
+test("missing comparison history and unclassified source metadata cannot manufacture growth", () => {
+  const now = order("1", "2026-09-01", [event("1", "2026-09-01", "10.00")]);
+  const previous = order(
+    "2",
+    "2025-09-01",
+    [event("2", "2025-09-01", "20.00")],
+    {
+      financial_history: null,
+      updated_at: "2025-09-01T18:00:00Z",
+    },
+  );
+  const f = parseFilters({
+    start: "2026-09-01",
+    end: "2026-09-01",
+    comparison: "yoy",
+  });
+  const missing = summarize(snapshot([now, previous]), f);
+  assert.equal(missing.current.netSales, 10);
+  assert.equal(missing.comparison, null);
+  assert.equal(missing.coverage.comparisonFinancialComplete, false);
+  assert.ok(missing.sources.every((row) => row.comparisonNetSales === null));
+  const staleSource = order(
+    "2",
+    "2025-09-01",
+    [event("2", "2025-09-01", "20.00")],
+    { source_snapshot_id: "old" },
+  );
+  const all = summarize(snapshot([now, staleSource]), f);
+  assert.equal(all.comparison?.netSales, 20);
+  assert.ok(all.sources.every((row) => row.comparisonNetSales === null));
+  const shop = summarize(snapshot([now, staleSource]), {
+    ...f,
+    source: "shop",
+  });
+  assert.equal(shop.comparison, null);
+});
+
+test("one incomplete ledger suppresses every aggregate source and chart monetary value", () => {
+  const rows = [
+    order("1", "2026-09-01", [event("1", "2026-09-01", "10.00")]),
+    order("2", "2026-09-02", [], {
+      source_name: "294517",
+      financial_history: null,
+    }),
+  ];
+  const result = summarize(snapshot(rows), filters("2026-09-01", "2026-09-03"));
+  assert.equal(result.current.netSales, null);
+  assert.ok(
+    result.sources.every(
+      (row) =>
+        row.netSales === null && row.grossSales === null && row.share === null,
+    ),
+  );
+  assert.ok(
+    result.series.every(
+      (row) => row.netSales === null && row.quantity === null,
+    ),
+  );
+  assert.ok(
+    result.items.every((row) => row.netSales === null && row.quantity === null),
+  );
+});
+
+test("unknown product quantities stay unknown without discarding known monetary events", () => {
+  const result = summarize(
+    snapshot([
+      order("1", "2026-01-01", [
+        event("1", "2026-01-01", "10.00", { quantity: null }),
+      ]),
+    ]),
+    filters(),
+  );
+  assert.equal(result.current.netSales, 10);
+  assert.equal(result.current.quantity, null);
+  assert.equal(result.items[0].quantity, null);
+  assert.equal(result.items[0].netSales, 10);
+});
+
+test("leap-year comparison dates survive daily, weekly and monthly financial chart buckets", () => {
+  for (const [start, end] of [
+    ["2025-02-28", "2025-03-01"],
+    ["2025-01-01", "2025-12-31"],
+    ["2025-01-01", "2026-03-01"],
+  ]) {
+    for (const comparison of ["yoy", "prior"]) {
+      const previousEnd = lastYear(end);
+      const data = snapshot([
+        order("1", previousEnd, [event("1", previousEnd, "100.00")]),
+        order("2", end, [event("2", end, "20.00")]),
+      ]);
+      const result = summarize(data, parseFilters({ start, end, comparison }));
+      const sum = (values: (number | null)[]) =>
+        values.reduce<number>((n, v) => n + (v ?? 0), 0);
+      assert.equal(
+        sum(result.series.map((p) => p.netSales)),
+        result.current.netSales,
+      );
+      if (result.comparison) {
+        assert.equal(
+          sum(result.series.map((p) => p.comparisonNetSales)),
+          result.comparison.netSales,
+        );
+      } else {
+        assert.ok(result.series.every((p) => p.comparisonNetSales === null));
+      }
+      for (const product of result.items) {
+        assert.equal(
+          sum(product.series.map((p) => p.comparisonNetSales)),
+          product.comparisonNetSales,
+        );
+        assert.equal(
+          sum(product.series.map((p) => p.comparisonQuantity)),
+          product.comparisonQuantity,
+        );
+      }
+      for (const group of result.sources) {
+        if (group.comparisonNetSales !== null) {
+          assert.equal(
+            sum(group.series.map((p) => p.comparisonNetSales)),
+            group.comparisonNetSales,
+          );
+        } else {
+          assert.ok(group.series.every((p) => p.comparisonNetSales === null));
+        }
+      }
+      if (comparison === "yoy") {
+        assert.equal(result.comparison!.netSales, 100);
+        assert.equal(result.series.at(-1)!.comparisonNetSales, 100);
+      }
+      assert.equal(result.items[0].series.at(-1)!.comparisonNetSales, 100);
+    }
+  }
+});

@@ -150,6 +150,14 @@ export const MENUITEMS: any = [
         selected: false,
       },
       {
+        moduleId: "dbac-sales",
+        path: "/app/analytics/shopify-sales",
+        title: "Shopify Sales",
+        type: "link",
+        active: false,
+        selected: false,
+      },
+      {
         moduleId: "cogs-items",
         path: "/app/analytics/cogs-items",
         title: "COGS Item Pricing · Beta",

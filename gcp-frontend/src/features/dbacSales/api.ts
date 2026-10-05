@@ -1,0 +1,40 @@
+import type {
+  DbacFilters,
+  DbacOrdersResponse,
+  DbacSalesResponse,
+} from "./types";
+import { salesQuery } from "./utils";
+
+async function get<T>(path: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(path, { credentials: "include", signal });
+  const body = await response.json().catch(() => null);
+  if (!response.ok)
+    throw new Error(
+      typeof body?.error === "string"
+        ? body.error
+        : `Unable to load Shopify sales data (${response.status}).`,
+    );
+  if (!body || typeof body !== "object")
+    throw new Error("The Shopify sales API returned an invalid response.");
+  return body as T;
+}
+
+export function getDbacSales(
+  filters: DbacFilters,
+  signal: AbortSignal,
+): Promise<DbacSalesResponse> {
+  return get(`/api/dbac/sales?${salesQuery(filters)}`, signal);
+}
+
+export function getDbacOrders(
+  filters: DbacFilters,
+  page: number,
+  signal: AbortSignal,
+  query = "",
+): Promise<DbacOrdersResponse> {
+  const params = salesQuery(filters);
+  params.set("page", String(page));
+  params.set("pageSize", "50");
+  if (query.trim()) params.set("q", query.trim());
+  return get(`/api/dbac/orders?${params}`, signal);
+}
