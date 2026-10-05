@@ -1,4 +1,5 @@
 import { withBase } from "@/src/lib/api/client";
+import type { RustySystemScope } from "@/src/lib/api/rusty";
 
 import type {
   RustyPlumCompStoresPutBody,
@@ -54,6 +55,7 @@ export async function runRustyPlumDailySalesReport(
 export async function downloadRustyPlumDailyFlashPdf(opts: {
   asOf: string;
   storeIds?: number[];
+  systemScope?: RustySystemScope;
 }): Promise<void> {
   const path = "/api/rusty/plum/daily-flash-pdf";
   const res = await fetch(withBase(path), {
@@ -65,6 +67,7 @@ export async function downloadRustyPlumDailyFlashPdf(opts: {
     body: JSON.stringify({
       asOf: opts.asOf,
       storeIds: opts.storeIds,
+      systemScope: opts.systemScope,
     }),
   });
 
@@ -90,6 +93,7 @@ export async function downloadRustyPlumDailyFlashPdf(opts: {
 export async function downloadRustyPlumDailyTrafficPdf(opts: {
   asOf: string;
   storeIds?: number[];
+  systemScope?: RustySystemScope;
 }): Promise<void> {
   const path = "/api/rusty/plum/daily-traffic-pdf";
   const res = await fetch(withBase(path), {
@@ -101,6 +105,7 @@ export async function downloadRustyPlumDailyTrafficPdf(opts: {
     body: JSON.stringify({
       asOf: opts.asOf,
       storeIds: opts.storeIds,
+      systemScope: opts.systemScope,
     }),
   });
 
@@ -158,11 +163,13 @@ export async function putRustyPlumSettings(
 export async function sendRustyPlumManualReport(opts: {
   asOf: string;
   storeIds?: number[];
+  systemScope?: RustySystemScope;
   recipient?: string;
 }): Promise<RustyPlumManualSendResponse> {
   return postJson<RustyPlumManualSendResponse>("/api/rusty/plum/manual-send", {
     asOf: opts.asOf,
     storeIds: opts.storeIds,
+    systemScope: opts.systemScope,
     recipient: opts.recipient,
   });
 }

@@ -2,6 +2,21 @@ import {
   isAnalyticsBrand,
   type AnalyticsBrand,
 } from "@/src/lib/api/analyticsBrands";
+import type { RustySystemScope } from "@/src/lib/api/rusty";
+
+/** Filter intent must remain explicit even when it selects the whole checklist. */
+export function resolveRustyDailySalesSystemScope(input: {
+  selectedStores: readonly string[];
+  selectedFranchiseeId: string;
+  selectedTag: string;
+  isMobileFilterView: boolean;
+}): RustySystemScope {
+  return input.selectedStores.length > 0 ||
+    input.selectedTag ||
+    (!input.isMobileFilterView && input.selectedFranchiseeId)
+    ? "selected"
+    : "authorized";
+}
 
 export function resolveDailySalesBrand(
   accessibleBrands: readonly unknown[],

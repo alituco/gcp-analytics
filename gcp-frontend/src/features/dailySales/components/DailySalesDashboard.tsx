@@ -48,6 +48,7 @@ import type { AnalyticsBrand } from "../../../lib/api/analyticsBrands";
 import {
   isDailySalesRequestReady,
   resolveDailySalesBrand,
+  resolveRustyDailySalesSystemScope,
 } from "../dailySalesStartup";
 import {
   fetchDunnKpis,
@@ -353,6 +354,12 @@ export default function DailySalesDashboard() {
 
   const isRusty = selectedBrandFilter === "rusty_taco";
   const isDunn = selectedBrandFilter === "dunn_brothers";
+  const rustySystemScope = resolveRustyDailySalesSystemScope({
+    selectedStores,
+    selectedFranchiseeId,
+    selectedTag,
+    isMobileFilterView,
+  });
 
   const selectedStoreLabel = useMemo(() => {
     if (selectedStores.length !== 1) return "All Stores";
@@ -366,7 +373,8 @@ export default function DailySalesDashboard() {
 
   // Derive storeIds for the API queries.
   // Specific store wins; otherwise franchisee filters scope to that franchisee.
-  // Rusty "All Stores" is the active Plum report checklist loaded above.
+  // Rusty detail rows use the active Plum report checklist loaded above;
+  // the separate System scope retains historical sales in the unfiltered view.
   const selectedStoreIds: number[] | undefined = useMemo(() => {
     const idsFromStores = (storeList: Store[]) => {
       const ids = storeList
@@ -605,6 +613,7 @@ export default function DailySalesDashboard() {
               asOf,
               range: kpiTimeRange,
               storeIds: selectedStoreIds,
+              systemScope: rustySystemScope,
               showMomosRating:
                 Boolean(selectedFranchiseeId) ||
                 Boolean(selectedTag) ||
@@ -625,6 +634,7 @@ export default function DailySalesDashboard() {
     asOf,
     kpiTimeRange,
     selectedStoreIds,
+    rustySystemScope,
     selectedFranchiseeId,
     selectedTag,
     selectedStores.length,
@@ -651,6 +661,7 @@ export default function DailySalesDashboard() {
               asOf,
               range: chartTimeRange,
               storeIds: selectedStoreIds,
+              systemScope: rustySystemScope,
             });
         if (!cancelled) setLiveTrend(resp.dailyTrend);
       } catch (err: any) {
@@ -663,7 +674,14 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, chartTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
+  }, [
+    asOf,
+    chartTimeRange,
+    selectedStoreIds,
+    rustySystemScope,
+    dataRequestsReady,
+    isDunn,
+  ]);
 
   const formattedDate = effectiveSelectedDate.toLocaleDateString("en-US", {
     weekday: "long",
@@ -688,6 +706,7 @@ export default function DailySalesDashboard() {
           : await fetchRustyTimeHorizons({
               asOf,
               storeIds: selectedStoreIds,
+              systemScope: rustySystemScope,
             });
         if (!cancelled) setLiveTimeHorizons(resp.timeHorizons);
       } catch (err: any) {
@@ -701,7 +720,7 @@ export default function DailySalesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [asOf, selectedStoreIds, dataRequestsReady, isDunn]);
+  }, [asOf, selectedStoreIds, rustySystemScope, dataRequestsReady, isDunn]);
 
   // ── Fetch leaderboard from backend ──────────────────────────────────────
   useEffect(() => {

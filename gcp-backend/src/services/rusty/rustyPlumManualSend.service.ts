@@ -135,6 +135,7 @@ export async function sendRustyPlumManualReportEmail(input: {
   asOf: string;
   requestedByUserId: number | null;
   storeIds?: number[];
+  systemStoreIds?: number[];
   recipient?: string;
 }): Promise<{
   ok: true;
@@ -149,6 +150,7 @@ export async function sendRustyPlumManualReportEmail(input: {
     asOf: input.asOf,
     requestedByUserId: input.requestedByUserId,
     storeIds: input.storeIds,
+    systemStoreIds: input.systemStoreIds,
     recipient: input.recipient,
     triggerType: "manual",
     enforceManualEnabled: true,
@@ -178,6 +180,7 @@ async function dispatchRustyPlumReportEmail(input: {
   asOf: string;
   requestedByUserId: number | null;
   storeIds?: number[];
+  systemStoreIds?: number[];
   recipient?: string;
   triggerType: "manual" | "scheduled";
   enforceManualEnabled: boolean;
@@ -242,8 +245,16 @@ async function dispatchRustyPlumReportEmail(input: {
     await updateReportDeliveryRunStatus({ runId, status: "running" });
 
     const [dailyFlashData, trafficFlashData] = await Promise.all([
-      buildRustyPlumHybridDailyFlashData(input.asOf, effectiveStoreIds),
-      buildRustyPlumHybridDailyTrafficFlashData(input.asOf, effectiveStoreIds),
+      buildRustyPlumHybridDailyFlashData(
+        input.asOf,
+        effectiveStoreIds,
+        input.systemStoreIds,
+      ),
+      buildRustyPlumHybridDailyTrafficFlashData(
+        input.asOf,
+        effectiveStoreIds,
+        input.systemStoreIds,
+      ),
     ]);
     const [pdfBuffer, trafficPdfBuffer] = await Promise.all([
       generateDailyFlashPdf(dailyFlashData),

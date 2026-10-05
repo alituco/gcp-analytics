@@ -4,7 +4,51 @@ import test from "node:test";
 import {
   isDailySalesRequestReady,
   resolveDailySalesBrand,
+  resolveRustyDailySalesSystemScope,
 } from "./dailySalesStartup";
+
+test("Rusty All Stores retains authorized history instead of treating the checklist as a filter", () => {
+  assert.equal(
+    resolveRustyDailySalesSystemScope({
+      selectedStores: [],
+      selectedFranchiseeId: "",
+      selectedTag: "",
+      isMobileFilterView: false,
+    }),
+    "authorized",
+  );
+});
+
+test("Rusty explicit filters stay selected even if their stores equal the full checklist", () => {
+  const noFilter = {
+    selectedStores: [] as string[],
+    selectedFranchiseeId: "",
+    selectedTag: "",
+    isMobileFilterView: false,
+  };
+  for (const filters of [
+    { selectedStores: ["536", "3848"] },
+    { selectedFranchiseeId: "42" },
+    { selectedTag: "Drive Through" },
+  ]) {
+    assert.equal(
+      resolveRustyDailySalesSystemScope({ ...noFilter, ...filters }),
+      "selected",
+    );
+  }
+});
+
+test("Rusty mobile scope ignores the hidden desktop franchisee filter", () => {
+  assert.equal(
+    resolveRustyDailySalesSystemScope({
+      selectedStores: [],
+      selectedFranchiseeId: "42",
+      selectedTag: "",
+      isMobileFilterView: true,
+    }),
+    "authorized",
+  );
+});
 
 test("Dunn-only users resolve to Dunn even with a stale Rusty selection", () => {
   assert.equal(

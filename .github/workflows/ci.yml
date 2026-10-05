@@ -26,6 +26,8 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      - name: Daily sales filter scope tests
+        run: npm run test:daily-sales
       - run: npm run test:ezcater-portal
       - name: Dunn hot/cold analysis tests
         run: npm run test:dunn-hot-cold
