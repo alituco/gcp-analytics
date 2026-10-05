@@ -152,3 +152,78 @@ python3 -m unittest discover -s infra/shopify-raw-to-bronze/tests -q
 python3 -m unittest discover -s infra/shopify-serving-sync/tests -q
 python3 -m unittest discover -s infra/shopify-financial-rollout/tests -q
 ```
+
+## Reusing saved financial history for an authorized historical repair
+
+`reuse_financial_history.py` bridges already captured, verified sales histories
+through the existing order tables. It creates newly identified selected-order
+completion manifests under the existing raw prefix; it never changes historical
+completion objects, existing publication rows, raw watermarks or their checksums.
+There is no new table, role, grant, storage prefix, scheduler or Shopify request
+in the reuse path. Historical repair requires an explicitly reviewed cohort and
+the remaining approved AWS budget; capturing events alone does not establish
+financial report parity.
+
+1. Inventory the saved financial roots with direct S3 reads, verifying original
+   compressed bytes and SHA256 values before building a private decoded cache.
+   `read_capture(storage, completion_key)` supplies that validation. An equivalent
+   verified cache record contains `manifest_key`, `manifest`, `manifest_hash` and
+   `pages` as `[object_key, decoded_envelope]` pairs. Keep this cache outside Git.
+2. Choose one complete saved capture per order whose parent update timestamp
+   matches the latest order/API inventory. Skip orders whose Neon capture is
+   already current. Record missing/stale order IDs separately. Also enumerate
+   older orders for financial activity after the reporting-history start; a
+   created-date cohort alone cannot establish refund/edit coverage.
+3. Assemble bounded cohorts using `prepare_bridge(captures, selected_by_source,
+   run_seed=<stable seed>, now=<fixed UTC timestamp>,
+   expected_order_versions={<order ID>: <current UTC update timestamp>})`.
+   Selections map original completion keys to explicitly chosen IDs. The planner
+   revalidates every source count, parent version and financial cursor chain;
+   it combines selected pages from multiple original batches. Complete histories
+   after assembly must equal their original normalized JSON and provenance.
+   By default, `compact_order_pages=True` combines initial order envelopes only
+   when their original capture timestamp is identical. It preserves every
+   order/item value and timestamp, original object/query/variable lineage, and
+   untouched financial continuations. The compaction version participates in
+   the new deterministic identity; `False` retains the earlier layout/identity.
+   Previously saved plans remain valid for ordinary write/replay.
+4. Review `plan.summary`: source/order/item/event counts, artifact bytes,
+   decompressed bytes and the exact expected number of worker SQL statements
+   under current row/SQL-byte chunk bounds. Begin with roughly 400 orders and
+   shrink a cohort if it exceeds the existing 100 ordinary-page, 1,000 financial-
+   page, 1,000 order, 5,000 item or 50 MB decompressed bounds. Reuse performs no
+   fulfillment recapture, no Shopify calls and no Athena scan of raw history.
+   After the pilot, compact pages may support larger cohorts without a Lambda
+   update. Keep the deployed 100-row/250 KB SQL bounds and allow runtime margin;
+   the October 4 operator limited compact cohorts to 28 expected statements for
+   the existing 300-second Bronze Lambda. Exclude already published orders when
+   replanning, and drain serving until `remaining_batches` is zero.
+5. Reserve the bounded S3/publication allowance in the local budget ledger before
+   cloud work. `write_bridge(s3, plan)` revalidates artifact checksums/completeness,
+   conditionally writes gzip objects and writes completion last. It does not
+   invoke Lambda or submit SQL. Deterministic run IDs and a fixed planning time
+   make retry bytes stable; identical objects are reused and conflicts stop
+   without overwrite. The caller must verify the intended AWS account/region.
+6. Publish each new completion through the existing financial-enabled Bronze
+   Lambda's `process_manifest` mode, retaining its exclusive writer lock, SQL
+   progress and publication-last checks. Sync the existing serving consumer in
+   its bounded 2,000 source-order groups. Journal every query and invocation;
+   settle actual/minimum-billed scan and runtime costs before adding work.
+7. Fetch only the remaining explicitly identified missing/stale histories using
+   the existing collector's selected-order support, with financial capture on
+   and fulfillment capture off when only financial history is needed. Current
+   complete fulfillment history is retained independently by the consumers.
+   Deliberately overlap new collection with the repair and deduplicate through
+   existing order/sale IDs and whole-history parent-version precedence.
+8. Reconcile complete financial provenance and event JSON from retained source
+   to Neon, compare order/item monetary aggregates, and test replay with no new
+   records or Athena queries. Account for orders unavailable from today's API;
+   never label missing data as complete or a zero-event history.
+
+The planner retains every original `capturedAt`, financial parent version and
+continuation variable. New envelopes explicitly identify themselves as reused
+verified pages and carry original manifest/hash/object lineage. Reuse therefore
+cannot turn a stale capture into a fresh one by changing its receipt timestamp.
+Raw receipt/completion times describe the new transport only. Restart from
+saved plans and normal control state after a terminal failure; do not clear an
+uncertain writer lock or create new identities to bypass partial progress.
