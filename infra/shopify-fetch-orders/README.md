@@ -1086,3 +1086,12 @@ pilot, followed by older history through January 2024. Only completed local
 days are included. Historical captures reflect current API state, not the state
 as of the historical order date. Never overwrite previous raw/completion files.
 See `../shopify-raw-to-bronze/CHANNEL_ROLLOUT.md` for migration and validation.
+
+## Customer capture deployment companion
+
+The existing function also supports an independently scheduled
+`sync_customer_data` mode. See [customer capture](../shopify-customer-capture/README.md)
+for its storage, schedule, restricted Neon writer, tests, backfill and rollback.
+Deployments must include that package and its pinned Python dependencies; older
+source-only ZIP builders do not include this mode's dependencies. The customer
+rollout builder preserves the deployed order/financial/fulfillment modules.
