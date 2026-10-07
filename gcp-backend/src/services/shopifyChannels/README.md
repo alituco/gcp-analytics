@@ -1,0 +1,39 @@
+# Shopify business categories
+
+Admin-only category mapping for the existing Shopify Sales beta. Ordinary retail falls into **E-commerce**; approved business buyers map to **Wholesale**, **FH Roasted**, or **CPG**. **Unclassified** contains orders requiring a decision. These categories are independent of Shopify creation sources (Shop, Subscriptions, Draft-created). All sales, discounts, reversals, date attribution and payment calculations continue to use the existing financial reporting service.
+
+## Resolution and review
+
+Precedence: an explicit order override, a customer-specific category, then the customer's account default. A customer may have one default account; many customers may belong to the same account. Shared or mixed-channel buyers can require per-order review, with order overrides supplying their exceptions. This phase does not implement address-specific automatic identity links, effective-date rules or invoice accounting.
+
+Unmapped business tags, wholesale/invoiced products, matching known addresses, or original merchandise value **over $150 before discounts** enter review. Missing or stale order identity also enters review. Exact normalized shipping/billing addresses produce suggestions only; ambiguous addresses never confirm a mapping. CPG and Wholesale tag signals can suggest a channel, but conflicting signals stay in review. An administrator's explicit customer approval accepts the currently observed signals; new contradictory signals reopen review. A saved order override takes precedence.
+
+Zero-priced invoiced merchandise retains its category and carries a separate missing-invoice-amount flag. Fully discounted goods with recoverable original prices are not the same issue. Acknowledging a financial flag does not manufacture revenue, and changed evidence reopens it. Unclassified orders cannot be hidden by acknowledging their flags. No guarantee that tags/value rules discover every future business buyer is made.
+
+The review queue groups customers (guest orders separately), across all captured dates, with priority for high-value and financial/conflict issues. It reads current retained evidence each time; no additional classification scheduler or backfill is needed. Existing identity and financial ingestion must remain current. Current mappings apply retrospectively and to upcoming orders; every change is previewed with affected historical counts and preserved overrides. The global order-number lookup resolves a captured order to its actual customer ID outside the current report date selection. Admins can create/edit accounts, assign customers, override individual orders, remove assignments, acknowledge/reopen financial flags and inspect the audit history.
+
+## Schema and rollout
+
+1. Apply `0054_shopify_customer_capture.sql` if not present. It records the prerequisite identity schema from the separate capture workstream; this migration alone does not install or run the identity collector.
+2. Apply `0055_shopify_channel_mapping.sql` with the backend database migration owner. It creates application-owned `accounts`, `customer_links`, `order_overrides`, `review_resolutions`, `revisions` and `audit` tables in `app_shopify_channels`. Public schema access is revoked. The backend database role must own or have the required schema/table/sequence privileges; ingestion roles do not write these tables. No AWS IAM or Athena changes are involved.
+3. Preview the workbook import with the child database settings in `staging.env`:
+
+   ```sh
+   APP_ENV=staging npx tsx src/scripts/import_shopify_channel_mappings.ts --source /path/to/DBAC_Wholesale_CPG_Dashboard.xlsx
+   ```
+
+   Add `--apply` to install the seed on that child. Apply is intentionally restricted to `APP_ENV=staging`; promoting the data to another environment needs a separately reviewed rollout. The workbook is not committed. Imports preserve existing admin/customer mappings, reject malformed/duplicate references and ambiguous missing customer joins, and record a content hash. Order numbers are used once to resolve the workbook's customers, never as a future classification rule. Invoice amounts are not imported. Customers inherit account defaults when they agree; differing customer categories are explicit. Mixed-channel buyers and their accounts require order review.
+
+4. Deploy the backend and frontend together after reviewing the PR. Without the category schema, the existing All-category report remains available, while explicit category requests return 503. The review screen reports the missing setup. Migrations and seed in this branch have been applied to the child database only.
+
+## API and consistency
+
+`/api/dbac/channels/{accounts,review,lookup,audit}` are authenticated reads. `POST /preview` evaluates an assignment; `POST /assignments` requires that exact preview token and mapping revision. Both enforce administrator, Dunn Brothers brand and analytics access. The actor is taken from the authenticated database user. No PII is logged; names, company/address and tag evidence is returned only by admin review endpoints. Financial reporting responses contain category/account labels, not contact profiles.
+
+Writes lock the per-shop revision, revalidate evidence in a repeatable-read transaction, preserve order overrides, and commit the decision and audit record together. Stale/concurrent/replayed saves return 409 and require a fresh preview. Reports read financial facts and classifications in one read-only repeatable-read snapshot. Missing category coverage becomes Unclassified, never discarded money. All five category totals partition the original financial report. Queue reads are bounded to 100,000 orders, return explicit limit errors, and paginate customer groups (at most 100 displayed orders per group; lookup can reach older exceptions).
+
+## Validation
+
+`npm run test:dbac-sales` includes classification precedence, flags, identity freshness, mixed buyers, amount boundaries, address ambiguity, event partitioning, route authorization, and uninstalled-schema fallback. Frontend tests cover authenticated lookup/save, preview revisions, category filters and CSVs. Child-database checks cover create/preview/save/clear, stale-save rejection, acknowledgement/reopen, preserved overrides, all five filters and order pagination. Test overrides were cleared after verification; test audit history remains.
+
+The approved workbook seed resolved 690 reference orders into 40 accounts and 48 customer links. January 1–October 1, 2026 category sums reconcile to the unchanged **$436,844.55 net sales and 5,603 placed orders**. These are Shopify net sales, not reconstructed workbook invoice revenue. Athena queries: **0**.

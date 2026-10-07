@@ -46,3 +46,36 @@ Source-table links open orders only for supported filters (Shop, Subscriptions
 and Draft-created orders). Other and Source unavailable remain readable but
 noninteractive; they do not fall back to an All-orders drawer. The general
 View orders action continues to open the currently selected scope.
+
+## Business categories and admin review
+
+Five business-category selectors (E-commerce, Wholesale, FH Roasted, CPG and
+Unclassified) sit above the existing Overview/Items content, using the page's
+shared theme and dividers. They filter financial totals, comparisons, items and
+View orders independently of creation source and payment. The order drawer and
+CSV include category/account; summary CSV filenames identify the selected
+category. Sales amounts are not changed or reconstructed from workbook invoices.
+
+**Needs review** is an admin tab. It groups flagged customers across all captured
+dates, with order lookup outside the selected reporting dates. Opening an order
+shows its real customer ID, company, shipping/billing evidence, tags and products.
+Admins can assign a customer to an account/default category, choose E-commerce,
+override one order, clear a decision, or acknowledge/reopen a financial flag.
+Mixed-channel accounts default the editor to an individual-order decision.
+Customer/account changes apply to existing and future orders; the required
+preview shows historical impact and preserved overrides. Every save requires a
+reason and the current preview, with stale changes rejected by the server.
+
+Manage accounts supports new accounts, renaming and default-category/review
+settings. Mapping history lists recent recorded decisions. The queue uses
+loading placeholders, an empty state, error messages, pagination and responsive
+layouts; dialogs support keyboard focus trapping and Escape. All endpoints share
+the existing administrator + Dunn Brothers + analytics access gate, including in
+production beta. Contact evidence is available only within this admin workflow.
+
+[Backend setup and rollout](../../../../gcp-backend/src/services/shopifyChannels/README.md)
+describes the separate child database, migrations, workbook customer seed and
+read-time classification. This branch does not deploy the feature to production.
+Browser validation covers desktop/mobile rendering, real authenticated child-data
+reads, order lookup, preview and overflow. `npm run test:dbac-sales` and
+`npm run typecheck` cover the API/filter/CSV contracts.

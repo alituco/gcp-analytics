@@ -10,6 +10,7 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   const calls: { sql: string; values?: unknown[] }[] = [];
   let mode: "available" | "missing" | "unfilled" | "financial" = "available";
   let released = 0;
+  let missingCategories = false;
   const orderCols = [
     "brand_id",
     "shop_domain",
@@ -53,6 +54,8 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   const fakeClient = {
     query: async (sql: string, values?: unknown[]) => {
       calls.push({ sql, values });
+      if (missingCategories && sql.includes("app_shopify_channels"))
+        throw Object.assign(new Error("not installed"), { code: "42P01" });
       if (sql.includes("information_schema.columns"))
         return {
           rows:
@@ -187,6 +190,21 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   );
   assert.equal(calls.at(-1)?.sql, "ROLLBACK");
 
+  missingCategories = true;
+  calls.length = 0;
+  const withoutCategories = await repo.readSnapshot(filters, false, true);
+  assert.equal(withoutCategories.classifications, undefined);
+  assert(calls.some((c) => c.sql === "ROLLBACK TO SAVEPOINT category_read"));
+  assert.equal(calls.at(-1)?.sql, "COMMIT");
+  await assert.rejects(
+    repo.readSnapshot(
+      { ...filters, businessChannel: "wholesale" },
+      false,
+      true,
+    ),
+    (e: unknown) => (e as { status: number }).status === 503,
+  );
+  missingCategories = false;
   calls.length = 0;
   mode = "missing";
   await assert.rejects(

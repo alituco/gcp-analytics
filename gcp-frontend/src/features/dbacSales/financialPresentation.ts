@@ -1,4 +1,5 @@
 import type { DbacOrder, DbacSalesResponse, DbacTotals } from "./types";
+import { channelLabel } from "./channelMapping";
 import { SOURCE_LABELS } from "./utils";
 
 /** Unknown activity is not a verified zero. Preserve missing evidence in totals. */
@@ -110,6 +111,8 @@ export function orderCsvRows(orders: DbacOrder[], events: boolean) {
       ...columns.map((column) => column.label),
       "Quantity",
       ...(events ? ["Placed in selected period", "Financial history"] : []),
+      "Business category",
+      "Account",
     ],
     ...orders.map((order) => [
       order.name,
@@ -129,6 +132,8 @@ export function orderCsvRows(orders: DbacOrder[], events: boolean) {
             order.financialComplete === true ? "Complete" : "Incomplete",
           ]
         : []),
+      order.businessChannel ? channelLabel(order.businessChannel) : "",
+      order.accountName ?? "",
     ]),
   ];
 }

@@ -5,6 +5,7 @@ import { RankedItemBars, TrendChart } from "./Charts";
 import { DateRangePicker } from "./DateRangePicker";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { Overview } from "./Overview";
+import { BusinessCategories, ChannelReview } from "./ChannelReview";
 import { SalesInfo } from "./SalesInfo";
 import { Delta } from "./MetricChange";
 import { SalesSkeleton, Skeleton } from "./LoadingSkeleton";
@@ -434,7 +435,7 @@ function Items({
 
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
-  const [tab, setTab] = useState<"overview" | "items">("overview");
+  const [tab, setTab] = useState<"overview" | "items" | "review">("overview");
   const [preset, setPreset] = useState<DatePreset>("1M");
   const [filters, setFilters] = useState<DbacFilters>(() => ({
     ...presetRange("1M", todayInTimezone()),
@@ -554,40 +555,50 @@ export function DbacSalesDashboard() {
           role="tablist"
           aria-label="Shopify sales views"
         >
-          <button
-            id="dbac-overview-tab"
-            role="tab"
-            aria-selected={tab === "overview"}
-            aria-controls="dbac-panel"
-            tabIndex={tab === "overview" ? 0 : -1}
-            onClick={() => setTab("overview")}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowRight") {
-                setTab("items");
-                document.getElementById("dbac-items-tab")?.focus();
-              }
-            }}
-          >
-            Overview
-          </button>
-          <button
-            id="dbac-items-tab"
-            role="tab"
-            aria-selected={tab === "items"}
-            aria-controls="dbac-panel"
-            tabIndex={tab === "items" ? 0 : -1}
-            onClick={() => setTab("items")}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowLeft") {
-                setTab("overview");
-                document.getElementById("dbac-overview-tab")?.focus();
-              }
-            }}
-          >
-            Items
-          </button>
+          {(
+            [
+              ["overview", "Overview"],
+              ["items", "Items"],
+              ["review", "Needs review"],
+            ] as const
+          ).map(([value, label], index, tabs) => (
+            <button
+              key={value}
+              id={`dbac-${value}-tab`}
+              role="tab"
+              aria-selected={tab === value}
+              aria-controls="dbac-panel"
+              tabIndex={tab === value ? 0 : -1}
+              onClick={() => setTab(value)}
+              onKeyDown={(event) => {
+                if (
+                  !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                    event.key,
+                  )
+                )
+                  return;
+                event.preventDefault();
+                const next =
+                  event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? tabs.length - 1
+                      : (index +
+                          (event.key === "ArrowRight" ? 1 : -1) +
+                          tabs.length) %
+                        tabs.length;
+                setTab(tabs[next][0]);
+                document.getElementById(`dbac-${tabs[next][0]}-tab`)?.focus();
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </nav>
-        <div className={styles.filters}>
+        <div
+          className={styles.filters}
+          style={tab === "review" ? { display: "none" } : undefined}
+        >
           <label className={styles.selectLabel}>
             Order type
             <select
@@ -745,14 +756,23 @@ export function DbacSalesDashboard() {
         id="dbac-panel"
         role="tabpanel"
         aria-labelledby={
-          tab === "overview" ? "dbac-overview-tab" : "dbac-items-tab"
+          tab === "overview"
+            ? "dbac-overview-tab"
+            : tab === "review"
+              ? "dbac-review-tab"
+              : "dbac-items-tab"
         }
         aria-busy={loading}
       >
-        {validRange && (checking || loading || (!current && !error)) && (
-          <SalesSkeleton tab={tab} dateControls={dateControls} />
+        {tab === "review" && !checking && (
+          <ChannelReview onChanged={() => setRefresh((n) => n + 1)} />
         )}
-        {validRange && error && (
+        {tab !== "review" &&
+          validRange &&
+          (checking || loading || (!current && !error)) && (
+            <SalesSkeleton tab={tab} dateControls={dateControls} />
+          )}
+        {tab !== "review" && validRange && error && (
           <div className={`${styles.section} ${styles.error}`} role="alert">
             <h2>Couldn’t load sales</h2>
             <p>{error}</p>
@@ -764,7 +784,7 @@ export function DbacSalesDashboard() {
             </button>
           </div>
         )}
-        {validRange && current && !loading && (
+        {tab !== "review" && validRange && current && !loading && (
           <>
             {current.warnings.some((warning) =>
               warning.startsWith(
@@ -802,6 +822,13 @@ export function DbacSalesDashboard() {
                   No orders match this date range and payment selection.
                 </p>
               )}
+            <BusinessCategories
+              data={current}
+              filters={filters}
+              onChange={(businessChannel) =>
+                setFilters({ ...filters, businessChannel })
+              }
+            />
             {tab === "overview" ? (
               <Overview
                 data={current}

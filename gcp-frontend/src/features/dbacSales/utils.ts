@@ -221,11 +221,14 @@ export function filterAndSortItems(
 }
 
 export function salesQuery(filters: DbacFilters): URLSearchParams {
-  return new URLSearchParams({
+  const params = new URLSearchParams({
     start: filters.start,
     end: filters.end,
     comparison: filters.comparison,
     source: filters.source,
     payments: [...filters.payments].sort().join(","),
   });
+  if (filters.businessChannel && filters.businessChannel !== "all")
+    params.set("businessChannel", filters.businessChannel);
+  return params;
 }

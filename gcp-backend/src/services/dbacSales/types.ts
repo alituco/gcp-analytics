@@ -1,4 +1,10 @@
 export type DbacSource = "all" | "shop" | "subscriptions" | "draft_orders";
+export type DbacBusinessChannel =
+  | "ecomm"
+  | "wholesale"
+  | "fh_roasted"
+  | "cpg"
+  | "unclassified";
 export type DbacComparison = "prior" | "yoy";
 export type DbacPayment =
   | "paid"
@@ -15,6 +21,7 @@ export type DbacFilters = {
   comparison: DbacComparison;
   source: DbacSource;
   payments: DbacPayment[];
+  businessChannel?: "all" | DbacBusinessChannel;
 };
 export type DbacTotals = {
   orders: number;
@@ -95,6 +102,9 @@ export type DbacSalesResponse = {
   itemComparisonPeriod: { start: string; end: string };
   series: DbacPoint[];
   sources: DbacSourceSummary[];
+  channels?: (Omit<DbacSourceSummary, "source"> & {
+    channel: DbacBusinessChannel;
+  })[];
   items: DbacItem[];
   updatedAt: string | null;
   coverage: {
@@ -114,6 +124,7 @@ export type DbacSalesResponse = {
     paymentFiltering: boolean;
     refunds: boolean;
     itemNetSales: boolean;
+    channelMapping?: boolean;
   };
   warnings: string[];
 };
@@ -137,6 +148,8 @@ export type DbacOrder = {
   grossSales?: number | null;
   financialComplete?: boolean;
   placedInPeriod?: boolean;
+  businessChannel?: DbacBusinessChannel;
+  accountName?: string | null;
 };
 export type DbacOrdersResponse = {
   financialBasis?: "sales_events" | "order_snapshots";

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getDbacOrders } from "./api";
+import { channelLabel } from "./channelMapping";
 import { downloadCsv } from "./exports";
 import { orderCsvRows, orderMoneyColumns } from "./financialPresentation";
 import { Skeleton, SkeletonRows } from "./LoadingSkeleton";
@@ -129,6 +130,9 @@ export function OrdersDrawer({
               {filters.source === "all"
                 ? "All captured order types"
                 : SOURCE_LABELS[filters.source]}
+              {filters.businessChannel && filters.businessChannel !== "all"
+                ? ` · ${channelLabel(filters.businessChannel)}`
+                : ""}
               {" · "}
               {filters.payments.length === 3 &&
               ["paid", "partially_refunded", "refunded"].every((status) =>
@@ -184,7 +188,7 @@ export function OrdersDrawer({
             onClick={() => {
               if (!visibleData) return;
               downloadCsv(
-                `shopify-orders-${filters.start}-${filters.end}-page-${page}.csv`,
+                `shopify-orders-${filters.businessChannel ?? "all"}-${filters.start}-${filters.end}-page-${page}.csv`,
                 orderCsvRows(visibleData.orders, events),
               );
             }}
@@ -225,6 +229,7 @@ export function OrdersDrawer({
                     <th>Order</th>
                     <th>Placed date (CT)</th>
                     <th>Order type</th>
+                    <th>Business category / account</th>
                     <th>Payment</th>
                     <th>Fulfillment</th>
                     {moneyColumns.map((column) => (
@@ -239,7 +244,7 @@ export function OrdersDrawer({
                 </thead>
                 <tbody>
                   {waiting ? (
-                    <SkeletonRows columns={6 + moneyColumns.length} />
+                    <SkeletonRows columns={7 + moneyColumns.length} />
                   ) : (
                     visibleData?.orders.map((order) => {
                       const numericId = order.id.match(/(?:^|\/)(\d+)$/)?.[1];
@@ -268,6 +273,16 @@ export function OrdersDrawer({
                           </td>
                           <td title={order.sourceName ?? undefined}>
                             {SOURCE_LABELS[order.source]}
+                          </td>
+                          <td>
+                            {order.businessChannel
+                              ? channelLabel(order.businessChannel)
+                              : "—"}
+                            {order.accountName && (
+                              <small className={styles.orderActivityNote}>
+                                {order.accountName}
+                              </small>
+                            )}
                           </td>
                           <td>{order.paymentStatus.replaceAll("_", " ")}</td>
                           <td>

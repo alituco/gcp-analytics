@@ -12,6 +12,12 @@ import {
   type ItemRow,
 } from "../services/dbacSales/summary";
 import type { DbacFilters } from "../services/dbacSales/types";
+import type { ReportClassification } from "../services/dbacSales/channelReporting";
+import { classifyOrders } from "./shopifyChannels.repo";
+import {
+  summarizeChannels,
+  summarizeChannelOrders,
+} from "../services/dbacSales/channelReporting";
 
 export class DbacDataUnavailable extends Error {
   readonly status = 503;
@@ -39,7 +45,8 @@ function pick(
 export async function readSnapshot(
   filters: DbacFilters,
   ordersOnly = false,
-): Promise<Snapshot> {
+  withCategories = false,
+): Promise<Snapshot & { classifications?: Map<string, ReportClassification> }> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
@@ -231,8 +238,32 @@ export async function readSnapshot(
           "Too many captured items for this range; choose a shorter period.",
         );
     }
+    let classifications: Map<string, ReportClassification> | undefined;
+    if (withCategories) {
+      await client.query("SAVEPOINT category_read");
+      try {
+        classifications = await classifyOrders(
+          orders.map((order) => order.id),
+          client,
+        );
+      } catch (error) {
+        await client.query("ROLLBACK TO SAVEPOINT category_read");
+        if (
+          !["42P01", "3F000", "42501"].includes(
+            (error as { code: string }).code,
+          )
+        )
+          throw error;
+        if (filters.businessChannel && filters.businessChannel !== "all")
+          throw new DbacDataUnavailable(
+            "Category mapping is not installed or accessible in this database.",
+          );
+      }
+      await client.query("RELEASE SAVEPOINT category_read");
+    }
     await client.query("COMMIT");
     return {
+      ...(classifications ? { classifications } : {}),
       orders,
       items,
       firstOrderDate: coverage.first_date,
@@ -260,7 +291,14 @@ export async function readSnapshot(
   }
 }
 export async function getDbacSales(filters: DbacFilters) {
-  return summarize(await readSnapshot(filters), filters);
+  const snapshot = await readSnapshot(filters, false, true);
+  if (snapshot.classifications)
+    return summarizeChannels(snapshot, filters, snapshot.classifications);
+  const result = summarize(snapshot, filters);
+  return {
+    ...result,
+    capabilities: { ...result.capabilities, channelMapping: false },
+  };
 }
 export async function getDbacOrders(
   filters: DbacFilters,
@@ -268,11 +306,15 @@ export async function getDbacOrders(
   pageSize: number,
   q = "",
 ) {
-  return summarizeOrders(
-    await readSnapshot(filters, true),
-    filters,
-    page,
-    pageSize,
-    q,
-  );
+  const snapshot = await readSnapshot(filters, true, true);
+  return snapshot.classifications
+    ? summarizeChannelOrders(
+        snapshot,
+        filters,
+        snapshot.classifications,
+        page,
+        pageSize,
+        q,
+      )
+    : summarizeOrders(snapshot, filters, page, pageSize, q);
 }

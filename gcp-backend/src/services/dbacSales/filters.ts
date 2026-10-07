@@ -1,4 +1,4 @@
-import type { DbacFilters, DbacPayment } from "./types";
+import type { DbacBusinessChannel, DbacFilters, DbacPayment } from "./types";
 
 export const PAYMENTS: DbacPayment[] = [
   "paid",
@@ -16,6 +16,13 @@ export const TIMEZONE = "America/Chicago";
 // Earlier orders were selectively captured for fulfillment history, not a sales backfill.
 export const REPORTING_HISTORY_START = "2024-01-01";
 export const DAY = 86_400_000;
+export const BUSINESS_CHANNELS: DbacBusinessChannel[] = [
+  "ecomm",
+  "wholesale",
+  "fh_roasted",
+  "cpg",
+  "unclassified",
+];
 
 export function validDate(value: unknown): string {
   if (
@@ -81,12 +88,23 @@ export function parseFilters(query: Record<string, unknown>): DbacFilters {
       : String(query.payments).split(",").filter(Boolean);
   if (payments.some((payment) => !PAYMENTS.includes(payment as DbacPayment)))
     throw new Error("Choose valid payment statuses.");
+  if (
+    query.businessChannel !== undefined &&
+    query.businessChannel !== "all" &&
+    !BUSINESS_CHANNELS.includes(query.businessChannel as DbacBusinessChannel)
+  )
+    throw new Error("Choose a valid business category.");
   return {
     start,
     end,
     comparison,
     source,
     payments: [...new Set(payments)] as DbacPayment[],
+    ...(query.businessChannel !== undefined
+      ? {
+          businessChannel: query.businessChannel as "all" | DbacBusinessChannel,
+        }
+      : {}),
   };
 }
 export function parsePagination(query: Record<string, unknown>) {

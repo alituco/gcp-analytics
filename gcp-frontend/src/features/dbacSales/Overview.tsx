@@ -478,7 +478,7 @@ export function Overview({
               className={styles.textButton}
               onClick={() =>
                 downloadCsv(
-                  `shopify-order-types-${filters.start}-${filters.end}.csv`,
+                  `shopify-order-types-${filters.businessChannel ?? "all"}-${filters.start}-${filters.end}.csv`,
                   [
                     sourceColumns.map((column) => column.label),
                     ...sources.map((source) =>

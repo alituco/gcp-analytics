@@ -1,0 +1,130 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire, Module } from "node:module";
+import express from "express";
+import type { AddressInfo } from "node:net";
+test("every category read and write requires an authenticated admin with brand and analytics access", async (t) => {
+  const req = createRequire(__filename);
+  let signedIn = true,
+    role = "admin",
+    brand = true,
+    capability = true,
+    calls = 0;
+  const actors: string[] = [];
+  const replacements: [string, unknown][] = [
+    [
+      "../../middleware/requireAuth",
+      {
+        requireAuth: (
+          _r: unknown,
+          res: express.Response,
+          next: express.NextFunction,
+        ) => (signedIn ? next() : res.sendStatus(401)),
+      },
+    ],
+    [
+      "../auth/authorization.service",
+      {
+        requireRequestAuthContext: async () => ({
+          user: { id: 72 },
+          role,
+          hasBrandAccess: () => brand,
+          hasCapability: () => capability,
+        }),
+      },
+    ],
+    [
+      "../../repositories/shopifyChannels.repo",
+      {
+        ChannelError: class extends Error {},
+        getChannelAccounts: async () => {
+          calls++;
+          return { accounts: [] };
+        },
+        getChannelAudit: async () => [],
+        getChannelReview: async () => ({ groups: [] }),
+        lookupChannelOrder: async () => ({ orders: [] }),
+        previewAssignment: async () => ({ token: "preview" }),
+        validateAssignment: (v: unknown) => v,
+        saveAssignment: async (
+          _v: unknown,
+          _r: unknown,
+          _p: unknown,
+          actor: string,
+        ) => {
+          actors.push(actor);
+          return {};
+        },
+      },
+    ],
+  ];
+  for (const [name, value] of replacements) {
+    const id = req.resolve(name),
+      old = req.cache[id];
+    req.cache[id] = Object.assign(new Module(id), {
+      exports: value,
+      loaded: true,
+    });
+    t.after(() => {
+      if (old) req.cache[id] = old;
+      else delete req.cache[id];
+    });
+  }
+  const id = req.resolve("../../routes/shopifyChannels.routes"),
+    old = req.cache[id];
+  delete req.cache[id];
+  t.after(() => {
+    if (old) req.cache[id] = old;
+    else delete req.cache[id];
+  });
+  const app = express();
+  app.use(express.json(), req(id).shopifyChannelsRoutes);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/dbac/channels`;
+  const paths = [
+    "accounts",
+    "audit",
+    "review",
+    "lookup",
+    "preview",
+    "assignments",
+  ];
+  const call = (p: string) =>
+    fetch(
+      `${base}/${p}`,
+      ["preview", "assignments"].includes(p)
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reason: "test", actor: "forged" }),
+          }
+        : {},
+    );
+  signedIn = false;
+  for (const p of paths) assert.equal((await call(p)).status, 401);
+  signedIn = true;
+  for (const change of [
+    () => (role = "viewer"),
+    () => {
+      role = "admin";
+      brand = false;
+    },
+    () => {
+      brand = true;
+      capability = false;
+    },
+  ]) {
+    change();
+    for (const p of paths) assert.equal((await call(p)).status, 403);
+  }
+  assert.equal(calls, 0);
+  capability = true;
+  for (const p of paths) {
+    const result = await call(p);
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+  }
+  assert.deepEqual(actors, ["72"]);
+});

@@ -154,3 +154,14 @@ If the previous year includes an extra leap day, the final chart interval absorb
 the remaining comparison date instead of dropping its sales or quantity. This
 applies to daily, seven-day and thirty-day intervals in both event and legacy
 snapshot reporting; unavailable comparisons still remain unavailable.
+
+## Business category mapping
+
+`businessChannel=all|ecomm|wholesale|fh_roasted|cpg|unclassified` optionally filters
+sales, item comparisons, sources and the orders drawer. Category summaries always
+show the full five-category partition within the active date/source/payment
+scope. Missing classifications remain Unclassified. Financial facts and mapping
+evidence share the same repeatable-read transaction. The All report retains its
+previous arithmetic and remains available if the mapping schema is not installed.
+See [category setup and review](../shopifyChannels/README.md) for schema,
+authorization, the child-only workbook import and rollout instructions.

@@ -13,7 +13,14 @@ export type DbacPayment =
   | "refunded"
   | "voided"
   | "unknown";
+export type BusinessChannel =
+  | "ecomm"
+  | "wholesale"
+  | "fh_roasted"
+  | "cpg"
+  | "unclassified";
 export type DbacFilters = {
+  businessChannel?: "all" | BusinessChannel;
   start: string;
   end: string;
   comparison: DbacComparison;
@@ -86,7 +93,11 @@ export type DbacSourceSummary = {
   comparisonShare: number | null;
   series: DbacSourcePoint[];
 };
+export type DbacChannelSummary = Omit<DbacSourceSummary, "source"> & {
+  channel: BusinessChannel;
+};
 export type DbacSalesResponse = {
+  channels?: DbacChannelSummary[];
   financialBasis?: "sales_events" | "order_snapshots";
   brand: "dunn_brothers";
   shopDomain: string;
@@ -114,6 +125,7 @@ export type DbacSalesResponse = {
     missingItemComparisonFinancialOrders?: number;
   };
   capabilities: {
+    channelMapping?: boolean;
     sourceFiltering: boolean;
     paymentFiltering: boolean;
     refunds: boolean;
@@ -122,6 +134,8 @@ export type DbacSalesResponse = {
   warnings: string[];
 };
 export type DbacOrder = {
+  accountName?: string | null;
+  businessChannel?: BusinessChannel;
   id: string;
   name: string;
   date: string;
