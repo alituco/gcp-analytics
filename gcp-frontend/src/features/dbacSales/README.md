@@ -89,7 +89,10 @@ shows its real customer ID, company, shipping/billing evidence, tags and product
 Admins can assign a customer to an account/default category, choose E-commerce,
 override one order, clear a decision, or acknowledge/reopen a financial flag.
 Mixed-channel accounts default the editor to an individual-order decision.
-Customer/account changes apply to existing and future orders; the required
+Confirmed customer categories take precedence over Shopify tags, including new
+conflicting tags. Individual order overrides, explicit review settings and stale
+identity checks remain active. Unconfirmed customer links still use tag evidence
+for review. Customer/account changes apply to existing and future orders; the required
 preview shows historical impact and preserved overrides. Every save requires a
 reason and the current preview, with stale changes rejected by the server.
 

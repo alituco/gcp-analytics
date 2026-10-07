@@ -121,6 +121,53 @@ test("new contradictory tags reopen review but explicit approved evidence is res
     "unclassified",
   );
 });
+
+test("confirmed customer mappings retain their category when current or future tags conflict", () => {
+  const s = state();
+  s.accounts.get("a")!.channel = "cpg";
+  bind(s, { source: "admin" });
+  for (const orderTags of [
+    ["CPG", "ERI", "Wholesale"],
+    ["Wholesale Order"],
+    ["New tag", "CPG", "Wholesale"],
+  ]) {
+    const c = classify(evidence({ orderTags }), s);
+    assert.equal(c.channel, "cpg");
+    assert.equal(c.reviewNeeded, false);
+  }
+  bind(s, { source: "admin", channel: "fh_roasted" });
+  assert.equal(
+    classify(evidence({ orderTags: ["CPG"] }), s).channel,
+    "fh_roasted",
+  );
+  s.overrides.set("1", { orderId: "1", accountId: "a", channel: "wholesale" });
+  assert.equal(
+    classify(evidence({ orderTags: ["CPG"] }), s).channel,
+    "wholesale",
+  );
+});
+
+test("confirmation preserves explicit per-order review, stale identity and financial flags", () => {
+  const s = state();
+  bind(s, { source: "admin", requireReview: true });
+  assert.equal(classify(evidence(), s).channel, "unclassified");
+  bind(s, { source: "admin" });
+  const stale = classify(evidence({ financialUpdated: "2026-01-02" }), s);
+  assert.equal(stale.channel, "unclassified");
+  assert(stale.reasons.includes("identity_pending"));
+  const zero = classify(
+    evidence({
+      merchandiseValue: 0,
+      netMerchandise: 0,
+      productTitles: ["Coffee (ACH/Invoiced)"],
+    }),
+    s,
+  );
+  assert.equal(zero.channel, "fh_roasted");
+  assert.deepEqual(zero.reasons, ["missing_invoice_amount"]);
+  s.accounts.get("a")!.requireReview = true;
+  assert.equal(classify(evidence(), s).channel, "unclassified");
+});
 test("zero-priced invoiced goods retain their category with a separate financial flag", () => {
   const s = state();
   bind(s);

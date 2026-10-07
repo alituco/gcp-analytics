@@ -202,6 +202,9 @@ export function classify(e: Evidence, s: State) {
       channel = "unclassified";
     }
     if (
+      // An explicitly confirmed customer mapping is authoritative. Shopify
+      // tags remain hints for unconfirmed mappings, not a second assignment.
+      binding.source !== "admin" &&
       (tagConflict(e) || (fromTags && fromTags !== channel)) &&
       !binding.acceptedSignals.includes(signal(e))
     ) {

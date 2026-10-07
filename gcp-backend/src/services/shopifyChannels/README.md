@@ -6,7 +6,7 @@ Admin-only category mapping for the existing Shopify Sales beta. Ordinary retail
 
 Precedence: an explicit order override, a customer-specific category, then the customer's account default. A customer may have one default account; many customers may belong to the same account. Shared or mixed-channel buyers can require per-order review, with order overrides supplying their exceptions. This phase does not implement address-specific automatic identity links, effective-date rules or full invoice-date accounting. A separate optional FH invoice-value basis is documented in the [sales API guide](../dbacSales/README.md).
 
-Unmapped business tags, wholesale/invoiced products, matching known addresses, or original merchandise value **over $150 before discounts** enter review. Missing or stale order identity also enters review. Exact normalized shipping/billing addresses produce suggestions only; ambiguous addresses never confirm a mapping. CPG and Wholesale tag signals can suggest a channel, but conflicting signals stay in review. An administrator's explicit customer approval accepts the currently observed signals; new contradictory signals reopen review. A saved order override takes precedence.
+Unmapped business tags, wholesale/invoiced products, matching known addresses, or original merchandise value **over $150 before discounts** enter review. Missing or stale order identity also enters review. Exact normalized shipping/billing addresses produce suggestions only; ambiguous addresses never confirm a mapping. CPG and Wholesale tags suggest categories for unmapped/unconfirmed customers. An explicitly confirmed customer mapping (`source: admin`) is authoritative: conflicting or newly added Shopify tags do not move its orders back into Unclassified. Workbook-only links still use the accepted-signal check until confirmed. Explicit account/customer review settings, stale identity and missing-invoice-value flags remain active. A saved order override takes precedence.
 
 Zero-priced invoiced merchandise retains its category and carries a separate missing-invoice-amount flag. Fully discounted goods with recoverable original prices are not the same issue. Acknowledging a financial flag does not manufacture revenue, and changed evidence reopens it. Unclassified orders cannot be hidden by acknowledging their flags. No guarantee that tags/value rules discover every future business buyer is made.
 
@@ -51,16 +51,16 @@ This adjustment is saved in the **child database only**, using the existing
 preview/save workflow. It is not a hardcoded customer rule or schema migration.
 Preserve these account/customer decisions and order overrides when promoting
 mapping data; a fresh workbook seed alone still holds mixed buyers for review.
-New Sysco orders inherit CPG unless overridden or flagged by the existing
-stale-identity/new-conflicting-evidence checks.
+New Sysco orders inherit the confirmed CPG default unless overridden or their
+identity is stale; Shopify tags alone do not undo that confirmation.
 
 Also on October 7, the user approved **Coffee Mill / Canteen → Wholesale**.
 All 25 workbook references for that customer are Wholesale. Order **#43952**
 had entered Unclassified because its captured tags included both CPG and
 Wholesale. It now has an explicit, audited Wholesale override; the customer
 also has an approved mapping inheriting the Wholesale account default and
-accepting currently observed signals. New conflicting signals still enter
-review. All 67 captured customer orders now classify as Wholesale, with none
+accepting its Wholesale classification. The later confirmed-mapping rule keeps
+that classification when future Shopify tags conflict. All 67 captured customer orders now classify as Wholesale, with none
 remaining in review; the 42 outside the workbook inherit the approved default
 and were not independently confirmed against invoice records.
 
@@ -84,3 +84,22 @@ zero changes. Together with recovered fully discounted FH merchandise, the
 optional invoice view gives $11,441.53; default Shopify net remains $3,092.33.
 Future missing invoice freight appears in the sales view/order details, not as
 a manufactured zero or an automatically acknowledged mapping decision.
+
+## Confirmed account categories — October 7, 2026
+
+The user confirmed all 40 workbook-backed accounts and their 48 existing customer
+links. The isolated child now marks all those links as admin-confirmed (46 new
+confirmations; two previously approved). Customer-specific categories, all 11
+individual order overrides, account defaults and financial review decisions were
+preserved. Every one of the 690 workbook reference orders was checked against
+both its account and channel before applying the confirmation. The operation
+used a locked mapping revision and recorded one before/after audit per changed
+customer; it did not change sales or invoice records.
+
+Only Brown's Ice Cream **#43821** changed category, from Unclassified to CPG.
+P8 CPG is **$5,880**, Unclassified net is **$665.13**, and all-channel net remains
+**$44,182.20**. All captured orders linked to these confirmed customers now have
+a category. Unlinked customers still follow review rules; missing financial
+amounts remain separate issues. Confirmation applies to future orders by the
+same customer ID and never uses order numbers as the ongoing classification rule.
+No additional tables, IAM changes, Athena scans or production writes were made.
