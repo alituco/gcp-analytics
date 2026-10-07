@@ -74,12 +74,17 @@ export type OrderMoneyColumn = {
     | "netSales"
     | "shipping"
     | "tax"
-    | "totalSales";
+    | "totalSales"
+    | "invoiceSales"
+    | "invoiceFreight";
   label: string;
 };
 
-export function orderMoneyColumns(events: boolean): OrderMoneyColumn[] {
-  return events
+export function orderMoneyColumns(
+  events: boolean,
+  invoiceMode = false,
+): OrderMoneyColumn[] {
+  const columns: OrderMoneyColumn[] = events
     ? [
         { key: "grossSales", label: "Period gross" },
         { key: "discounts", label: "Period discounts" },
@@ -97,10 +102,29 @@ export function orderMoneyColumns(events: boolean): OrderMoneyColumn[] {
         { key: "totalSales", label: "Total" },
         { key: "refunds", label: "Refunded" },
       ];
+  if (events && invoiceMode)
+    columns.push(
+      { key: "invoiceSales", label: "Invoice merchandise" },
+      { key: "invoiceFreight", label: "Invoice freight" },
+    );
+  return columns;
 }
 
-export function orderCsvRows(orders: DbacOrder[], events: boolean) {
-  const columns = orderMoneyColumns(events);
+export function invoiceOrderNotice(order: DbacOrder): string {
+  return [
+    order.missingInvoiceOrders ? "Invoice amount needs review" : "",
+    order.missingFreightOrders ? "Invoice freight needs review" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function orderCsvRows(
+  orders: DbacOrder[],
+  events: boolean,
+  invoiceMode = false,
+) {
+  const columns = orderMoneyColumns(events, invoiceMode);
   return [
     [
       "Order",
@@ -111,6 +135,7 @@ export function orderCsvRows(orders: DbacOrder[], events: boolean) {
       ...columns.map((column) => column.label),
       "Quantity",
       ...(events ? ["Placed in selected period", "Financial history"] : []),
+      ...(events && invoiceMode ? ["Invoice review"] : []),
       "Business category",
       "Account",
     ],
@@ -132,6 +157,7 @@ export function orderCsvRows(orders: DbacOrder[], events: boolean) {
             order.financialComplete === true ? "Complete" : "Incomplete",
           ]
         : []),
+      ...(events && invoiceMode ? [invoiceOrderNotice(order)] : []),
       order.businessChannel ? channelLabel(order.businessChannel) : "",
       order.accountName ?? "",
     ]),

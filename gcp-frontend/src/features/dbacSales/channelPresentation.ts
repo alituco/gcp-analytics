@@ -1,6 +1,6 @@
 import { CHANNEL_COLORS } from "./channelMapping";
 import { sumKnownValues } from "./financialPresentation";
-import { salesValue } from "./freightPresentation";
+import { displaySales } from "./freightPresentation";
 import type {
   BusinessChannel,
   DbacFilters,
@@ -54,6 +54,7 @@ export function channelPresentation(
   data: DbacSalesResponse,
   filters: DbacFilters,
   includeFreight = false,
+  invoiceMode = false,
 ) {
   const channels = Boolean(
     data.capabilities.channelMapping && data.channels?.length,
@@ -76,27 +77,19 @@ export function channelPresentation(
       }));
   const rail: BreakdownRow[] = rawRail.map((row) => ({
     ...row,
-    sales: salesValue(row.netSales, row.shipping, includeFreight),
-    comparisonSales: salesValue(
-      row.comparisonNetSales,
-      row.comparisonShipping,
-      includeFreight,
-    ),
+    sales: displaySales(row, includeFreight, invoiceMode),
+    comparisonSales: displaySales(row, includeFreight, invoiceMode, true),
     series: row.series.map((point) => ({
       ...point,
-      sales: salesValue(point.netSales, point.shipping, includeFreight),
-      comparisonSales: salesValue(
-        point.comparisonNetSales,
-        point.comparisonShipping,
-        includeFreight,
-      ),
+      sales: displaySales(point, includeFreight, invoiceMode),
+      comparisonSales: displaySales(point, includeFreight, invoiceMode, true),
     })),
   }));
   const allSales = sumKnownValues(rail.map((row) => row.sales));
   const allComparisonSales = sumKnownValues(
     rail.map((row) => row.comparisonSales),
   );
-  if (includeFreight) {
+  if (includeFreight || invoiceMode) {
     for (const row of rail) {
       row.share =
         allSales != null && allSales > 0 && row.sales != null
@@ -143,18 +136,10 @@ export function channelPresentation(
     totals,
     sales: channels
       ? allSales
-      : salesValue(
-          data.current.netSales,
-          data.current.shipping,
-          includeFreight,
-        ),
+      : displaySales(data.current, includeFreight, invoiceMode),
     comparisonSales: channels
       ? allComparisonSales
-      : salesValue(
-          data.comparison?.netSales,
-          data.comparison?.shipping,
-          includeFreight,
-        ),
+      : displaySales(data.comparison, includeFreight, invoiceMode),
     comparisonNetSales: channels
       ? sumKnownValues(rail.map((row) => row.comparisonNetSales))
       : (data.comparison?.netSales ?? null),

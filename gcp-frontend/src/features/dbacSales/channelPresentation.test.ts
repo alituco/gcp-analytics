@@ -95,6 +95,43 @@ const response = (): DbacSalesResponse => ({
   comparison: totals(175, 4),
 });
 
+test("invoice totals, source series and shares use a consistent basis without altering AOV", () => {
+  const data = response();
+  data.channels![2].channel = "fh_roasted";
+  data.channels!.forEach((row, index) => {
+    row.invoiceSales = [100, 200, 350][index];
+    row.invoiceFreight = [0, 10, 25][index];
+    row.comparisonInvoiceSales = [80, 120, 100][index];
+    row.comparisonInvoiceFreight = 0;
+    row.series = [
+      {
+        date: "2026-10-01",
+        comparisonDate: "2026-09-24",
+        netSales: row.netSales,
+        comparisonNetSales: row.comparisonNetSales,
+        invoiceSales: row.invoiceSales,
+        invoiceFreight: row.invoiceFreight,
+        comparisonInvoiceSales: row.comparisonInvoiceSales,
+        comparisonInvoiceFreight: 0,
+      },
+    ];
+  });
+  const original = structuredClone(data);
+  const view = channelPresentation(data, filters, true, true);
+  assert.equal(view.sales, 685);
+  assert.equal(view.comparisonSales, 300);
+  assert.equal(view.breakdown[2].sales, 375);
+  assert.equal(view.breakdown[2].share, 375 / 685);
+  assert.equal(view.breakdown[2].series[0].sales, 375);
+  assert.equal(view.breakdown[2].series[0].comparisonSales, 100);
+  assert.equal(view.totals.aov, data.current.aov);
+  assert.equal(channelPresentation(data, filters).sales, 350);
+  assert.deepEqual(data, original);
+  data.channels![2].invoiceFreight = null;
+  assert.equal(channelPresentation(data, filters, true, true).sales, null);
+  assert.equal(channelPresentation(data, filters, false, true).sales, 650);
+});
+
 test("all-channel mix and table conserve the report's net sales, orders and shares", () => {
   const data = response();
   const view = channelPresentation(data, filters);

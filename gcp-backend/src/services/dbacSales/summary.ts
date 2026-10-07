@@ -48,6 +48,7 @@ export type OrderRow = {
   financial_order_updated_at?: string | null;
   financial_captured_at?: string | null;
   financial_history?: unknown;
+  invoice_reporting?: unknown;
   financial_first_event_date?: string | null;
   financial_last_event_date?: string | null;
 };
@@ -73,6 +74,8 @@ export type Snapshot = {
   sourceFiltering: boolean;
   metadataVersioned: boolean;
   financialAccounting?: boolean;
+  invoiceReportingAvailable?: boolean;
+  invoiceChannels?: ReadonlyMap<string, { channel: string }>;
 };
 
 export function cents(value: string | number | null): number | null {

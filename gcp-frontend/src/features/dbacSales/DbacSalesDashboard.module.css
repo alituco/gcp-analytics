@@ -614,6 +614,11 @@
   font-size: 12px;
   cursor: pointer;
 }
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .freightToggle:hover,
 .freightToggle[aria-pressed="true"] {
   color: var(--dbac-accent);

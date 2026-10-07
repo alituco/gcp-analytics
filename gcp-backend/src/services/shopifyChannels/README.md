@@ -4,7 +4,7 @@ Admin-only category mapping for the existing Shopify Sales beta. Ordinary retail
 
 ## Resolution and review
 
-Precedence: an explicit order override, a customer-specific category, then the customer's account default. A customer may have one default account; many customers may belong to the same account. Shared or mixed-channel buyers can require per-order review, with order overrides supplying their exceptions. This phase does not implement address-specific automatic identity links, effective-date rules or invoice accounting.
+Precedence: an explicit order override, a customer-specific category, then the customer's account default. A customer may have one default account; many customers may belong to the same account. Shared or mixed-channel buyers can require per-order review, with order overrides supplying their exceptions. This phase does not implement address-specific automatic identity links, effective-date rules or full invoice-date accounting. A separate optional FH invoice-value basis is documented in the [sales API guide](../dbacSales/README.md).
 
 Unmapped business tags, wholesale/invoiced products, matching known addresses, or original merchandise value **over $150 before discounts** enter review. Missing or stale order identity also enters review. Exact normalized shipping/billing addresses produce suggestions only; ambiguous addresses never confirm a mapping. CPG and Wholesale tag signals can suggest a channel, but conflicting signals stay in review. An administrator's explicit customer approval accepts the currently observed signals; new contradictory signals reopen review. A saved order override takes precedence.
 
@@ -22,7 +22,7 @@ The review queue groups customers (guest orders separately), across all captured
    APP_ENV=staging npx tsx src/scripts/import_shopify_channel_mappings.ts --source /path/to/DBAC_Wholesale_CPG_Dashboard.xlsx
    ```
 
-   Add `--apply` to install the seed on that child. Apply is intentionally restricted to `APP_ENV=staging`; promoting the data to another environment needs a separately reviewed rollout. The workbook is not committed. Imports preserve existing admin/customer mappings, reject malformed/duplicate references and ambiguous missing customer joins, and record a content hash. Order numbers are used once to resolve the workbook's customers, never as a future classification rule. Invoice amounts are not imported. Customers inherit account defaults when they agree; differing customer categories are explicit. Mixed-channel buyers and their accounts require order review.
+   Add `--apply` to install the seed on that child. Apply is intentionally restricted to `APP_ENV=staging`; promoting the data to another environment needs a separately reviewed rollout. The workbook is not committed. Imports preserve existing admin/customer mappings, reject malformed/duplicate references and ambiguous missing customer joins, and record a content hash. Order numbers are used once to resolve the workbook's customers, never as a future classification rule. This customer seed does not import invoice amounts. The separate audited P8 FH freight import is described in the sales API guide. Customers inherit account defaults when they agree; differing customer categories are explicit. Mixed-channel buyers and their accounts require order review.
 
 4. Deploy the backend and frontend together after reviewing the PR. Without the category schema, the existing All-category report remains available, while explicit category requests return 503. The review screen reports the missing setup. Migrations and seed in this branch have been applied to the child database only.
 
@@ -72,3 +72,15 @@ plus **$340 freight**, totaling **$15,474.94**, exactly matching the workbook's
 total including freight. All-channel P8 net sales remains **$44,182.20**;
 January 1–October 1 net sales remains **$436,844.55**. Other customers' decisions,
 order overrides and financial flags were unchanged. Athena queries: **0**.
+
+## FH invoice evidence — October 7, 2026
+
+Migration 0056 adds `invoice_reporting` to the existing serving order table. The
+separate child-only freight importer records workbook hash/row, dates, confirmed
+zero charges and a financial fingerprint; it reuses the existing audit/revision
+tables. It does not change customer defaults, order overrides or Shopify money.
+The P8 import stored 21 records totaling $173.37 freight; a repeated import made
+zero changes. Together with recovered fully discounted FH merchandise, the
+optional invoice view gives $11,441.53; default Shopify net remains $3,092.33.
+Future missing invoice freight appears in the sales view/order details, not as
+a manufactured zero or an automatically acknowledged mapping decision.

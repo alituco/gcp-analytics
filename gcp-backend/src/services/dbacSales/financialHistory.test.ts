@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { lastYear, parseFilters } from "./filters";
 import { financialHistory } from "./financialHistory";
 import { summarizeChannels } from "./channelReporting";
+import { invoiceFinancialHash, invoiceRecord } from "./invoiceValues";
 import {
   summarize,
   summarizeOrders,
@@ -120,6 +121,170 @@ function snapshot(
 }
 const filters = (start = "2026-01-01", end = "2026-10-01") =>
   parseFilters({ start, end, comparison: "prior" });
+
+function withInvoiceFreight(row: OrderRow, freight: string, date = row.date) {
+  return {
+    ...row,
+    invoice_reporting: {
+      version: 1,
+      orderId: row.id,
+      currency: "USD",
+      freight,
+      freightDate: date,
+      financialHash: invoiceFinancialHash(row),
+      source: "workbook:test",
+      sourceRow: 2,
+    },
+  };
+}
+
+test("invoice values recover only fully discounted FH merchandise and use audited freight without changing Shopify sales", () => {
+  const free = withInvoiceFreight(
+    order("1", "2026-02-01", [
+      event("1", "2026-02-01", "0.00", { discount_before_tax: "500.00" }),
+      event("2", "2026-02-01", "0.00", {
+        line_type: "SHIPPING",
+        line_item_id: null,
+        quantity: null,
+        discount_before_tax: "70.00",
+      }),
+    ]),
+    "15.82",
+  );
+  const paid = withInvoiceFreight(
+    order("2", "2026-02-01", [event("3", "2026-02-01", "300.00")]),
+    "20.00",
+  );
+  const retail = order("3", "2026-02-01", [
+    event("4", "2026-02-01", "0.00", { discount_before_tax: "100.00" }),
+  ]);
+  const partial = withInvoiceFreight(
+    order("4", "2026-02-01", [
+      event("5", "2026-02-01", "80.00", { discount_before_tax: "20.00" }),
+    ]),
+    "0.00",
+  );
+  const classifications = new Map([
+    ["1", { channel: "fh_roasted" as const }],
+    ["2", { channel: "fh_roasted" as const }],
+    ["3", { channel: "ecomm" as const }],
+    ["4", { channel: "fh_roasted" as const }],
+  ]);
+  const data = {
+    ...snapshot([free, paid, retail, partial]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: classifications,
+  };
+  const before = structuredClone(data.orders);
+  const result = summarizeChannels(
+    data,
+    filters("2026-02-01", "2026-02-01"),
+    classifications,
+  );
+  assert.equal(result.current.netSales, 380);
+  assert.equal(result.current.discounts, 620);
+  assert.equal(result.current.shipping, 0);
+  assert.equal(result.current.aov, 95);
+  assert.equal(result.current.invoiceSales, 880);
+  assert.equal(result.current.invoiceAdjustment, 500);
+  assert.equal(result.current.invoiceFreight, 35.82);
+  assert.equal(result.current.missingFreightOrders, 0);
+  assert.equal(result.series[0].invoiceSales, 880);
+  assert.equal(
+    result.sources.find((row) => row.source === "shop")!.invoiceFreight,
+    35.82,
+  );
+  assert.equal(
+    result.channels!.find((row) => row.channel === "ecomm")!.invoiceSales,
+    0,
+  );
+  assert.equal(
+    result.channels!.reduce((sum, row) => sum + row.invoiceSales!, 0),
+    result.current.invoiceSales,
+  );
+  assert.deepEqual(data.orders, before);
+});
+
+test("invoice returns reverse recovered merchandise; external freight uses its own recorded date", () => {
+  const row = withInvoiceFreight(
+    order("1", "2026-02-01", [
+      event("1", "2026-02-01", "0.00", { discount_before_tax: "500.00" }),
+      event("2", "2026-02-03", "0.00", {
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        quantity: -1,
+        discount_before_tax: "-50.00",
+      }),
+    ]),
+    "15.00",
+    "2026-02-02",
+  );
+  const data = {
+    ...snapshot([row]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: new Map([["1", { channel: "fh_roasted" }]]),
+  };
+  const freightOnly = summarize(data, filters("2026-02-02", "2026-02-02"));
+  assert.equal(freightOnly.current.invoiceSales, 0);
+  assert.equal(freightOnly.current.invoiceFreight, 15);
+  assert.equal(freightOnly.current.orders, 0);
+  assert.equal(
+    summarizeOrders(data, filters("2026-02-02", "2026-02-02"), 1, 25).orders[0]
+      .invoiceFreight,
+    15,
+  );
+  const returned = summarize(data, filters("2026-02-03", "2026-02-03"));
+  assert.equal(returned.current.invoiceSales, -50);
+  assert.equal(returned.current.netSales, 0);
+  assert.equal(returned.current.invoiceFreight, 0);
+  assert.equal(returned.comparison?.invoiceFreight, 15);
+  assert.equal(returned.series[0].comparisonInvoiceFreight, 15);
+});
+
+test("unknown freight, missing prices and changed invoice evidence remain explicit rather than zero", () => {
+  const zeroPrice = order("1", "2026-02-01", [
+    event("1", "2026-02-01", "0.00"),
+  ]);
+  const data = {
+    ...snapshot([zeroPrice]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: new Map([["1", { channel: "fh_roasted" }]]),
+  };
+  const missing = summarize(data, filters("2026-02-01", "2026-02-01"));
+  assert.equal(missing.current.netSales, 0);
+  assert.equal(missing.current.invoiceSales, null);
+  assert.equal(missing.current.invoiceFreight, null);
+  assert.equal(missing.current.missingInvoiceOrders, 1);
+  assert.equal(missing.current.missingFreightOrders, 1);
+  const captured = withInvoiceFreight(zeroPrice, "0.00");
+  assert(invoiceRecord(captured));
+  assert(invoiceRecord({ ...captured, updated_at: "2026-10-03T00:00:00Z" }));
+  const changed = {
+    ...captured,
+    financial_history: {
+      ...(captured.financial_history as object),
+      events: [event("1", "2026-02-01", "25.00")],
+    },
+  };
+  assert.equal(invoiceRecord(changed), null);
+  assert.equal(invoiceRecord({ ...captured, id: "2" }), null);
+  assert.equal(invoiceRecord({ ...captured, currency: "CAD" }), null);
+  const malformed = {
+    ...captured,
+    financial_history: {
+      ...(captured.financial_history as object),
+      events: [null],
+    },
+  };
+  assert.equal(invoiceRecord(malformed), null);
+  const unavailable = summarize(
+    { ...data, orders: [malformed] },
+    filters("2026-02-01", "2026-02-01"),
+  );
+  assert.equal(unavailable.current.invoiceSales, null);
+  assert.equal(unavailable.current.invoiceFreight, null);
+  assert.equal(unavailable.coverage.financialComplete, false);
+});
 
 test("freight follows shipping-event dates and channels, net of reversals and excluding shipping tax", () => {
   const shipping = {

@@ -1,6 +1,33 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { salesValue, salesLabel } from "./freightPresentation";
+import { displaySales, salesValue, salesLabel } from "./freightPresentation";
+
+test("invoice mode preserves Shopify values and only includes evidenced freight", () => {
+  const row = {
+    netSales: 3092.33,
+    shipping: 0,
+    invoiceSales: 11268.16,
+    invoiceFreight: 173.37,
+    comparisonNetSales: 500,
+    comparisonShipping: 20,
+    comparisonInvoiceSales: 1500,
+    comparisonInvoiceFreight: null,
+  };
+  assert.equal(displaySales(row, false), 3092.33);
+  assert.equal(displaySales(row, true), 3092.33);
+  assert.equal(displaySales(row, false, true), 11268.16);
+  assert.equal(displaySales(row, true, true), 11441.53);
+  assert.equal(displaySales(row, true, true, true), null);
+  assert.equal(displaySales(row, false, true, true), 1500);
+  assert.equal(displaySales(null, true, true), null);
+  assert.equal(
+    displaySales({ ...row, invoiceFreight: null }, true, true),
+    null,
+  );
+  assert.equal(displaySales({ ...row, invoiceSales: null }, false, true), null);
+  assert.equal(salesLabel(false, true), "Invoice value");
+  assert.equal(salesLabel(true, true), "Invoice value incl. freight");
+});
 
 test("P8 Wholesale includes exactly the recorded freight, with a distinct label", () => {
   assert.equal(salesValue(15134.94, 340, false), 15134.94);

@@ -80,8 +80,8 @@ controls and the previously approved removal of theoretical margin and Needs
 attention. When mapping is unavailable, the source breakdown is retained.
 
 The order drawer and CSV include category/account. Channel CSVs contain the
-full breakdown for the active dates, source and payment filters. Sales amounts
-are not changed or reconstructed from workbook invoices.
+full breakdown for the active dates, source and payment filters. The default view preserves Shopify sales amounts. The separate Invoice values
+basis below recovers eligible FH merchandise and uses recorded freight.
 
 **Needs review** is an admin tab. It groups flagged customers across all captured
 dates, with order lookup outside the selected reporting dates. Opening an order
@@ -106,3 +106,27 @@ read-time classification. This branch does not deploy the feature to production.
 Browser validation covers desktop/mobile rendering, real authenticated child-data
 reads, order lookup, preview and overflow. `npm run test:dbac-sales` and
 `npm run typecheck` cover the API/filter/CSV contracts.
+
+## Invoice values
+
+Overview adds **Invoice values**, off by default, beside Include freight. It
+recovers original merchandise discounts for FH Roasted orders that were fully
+discounted under the approved invoicing convention. Ordinary discounts and other
+channels retain Shopify net sales. Both toggles update the hero, chart, channel
+rail, shares, table, comparisons and CSV together without fetching new data.
+Missing invoice amounts or freight remain unavailable with a concise review
+notice; switching off Include freight keeps known merchandise visible.
+
+The collapsed Invoice breakdown shows Shopify net, recovered FH discounts,
+invoice merchandise and, when selected, recorded freight. AOV, item reporting
+and Shopify discount metrics retain their original basis and are labeled
+accordingly. The orders drawer/export appends separate invoice merchandise and
+freight columns, with missing-evidence review notes. No private contact evidence
+is exposed by the sales endpoints.
+
+P8 **August 10–September 6, 2026**, Channel **FH Roasted**: default net is
+**$3,092.33**; Invoice values is **$11,268.16**; with Include freight it is
+**$11,441.53**. The 21 P8 records reconcile to the workbook. Other invoice freight
+is not assumed to be zero. Financial-event dates still control merchandise;
+external freight uses its recorded revenue date. See the [API guide](../../../../gcp-backend/src/services/dbacSales/README.md)
+for migration 0056, import validation and the deliberately limited invoice scope.

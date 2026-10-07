@@ -145,7 +145,10 @@ export async function readSnapshot(
       // Select old orders with dated activity as well as placed orders. Stale
       // old parents may have uncollected new events, so keep those candidates
       // rather than treating their current missing history as zero activity.
-      return `(${placed} OR (financial_first_event_date<=${end} AND financial_last_event_date>=${start})
+      const invoiceDate = orderColumns.has("invoice_reporting")
+        ? ` OR (invoice_reporting->>'freightDate' BETWEEN $${values.length - 1}::text AND $${values.length}::text)`
+        : "";
+      return `(${placed}${invoiceDate} OR (financial_first_event_date<=${end} AND financial_last_event_date>=${start})
         OR (order_date<=${end} AND (financial_history_version IS DISTINCT FROM 1
           OR financial_order_updated_at IS DISTINCT FROM updated_at
           OR financial_order_updated_at IS NULL OR financial_captured_at IS NULL
@@ -191,6 +194,7 @@ export async function readSnapshot(
       ),
       pick(orderColumns, ["financial_captured_at"], "financial_captured_at"),
       pick(orderColumns, ["financial_history"], "financial_history", "jsonb"),
+      pick(orderColumns, ["invoice_reporting"], "invoice_reporting", "jsonb"),
       pick(
         orderColumns,
         ["financial_first_event_date"],
@@ -263,7 +267,14 @@ export async function readSnapshot(
     }
     await client.query("COMMIT");
     return {
-      ...(classifications ? { classifications } : {}),
+      ...(classifications
+        ? { classifications, invoiceChannels: classifications }
+        : {}),
+      invoiceReportingAvailable: Boolean(
+        financialAccounting &&
+        classifications &&
+        orderColumns.has("invoice_reporting"),
+      ),
       orders,
       items,
       firstOrderDate: coverage.first_date,

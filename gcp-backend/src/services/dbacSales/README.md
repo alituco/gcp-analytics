@@ -90,6 +90,63 @@ exclusion of cancellations. Tax-inclusive or mixed-currency snapshots lack
 sufficient evidence and return null. This environment fallback is never used
 to mask an incomplete financial ledger once the event schema is available.
 
+## Optional FH Roasted invoice values
+
+Migration `0056_shopify_invoice_reporting.sql` adds one application-owned JSONB
+column, `invoice_reporting`, to **existing** `serving.shopify_orders`. No new
+table, ingestion permission or Athena query is required. The serving sync's
+explicit-column upsert preserves this column. This migration and the P8 import
+have been applied to the isolated child database only.
+
+When financial accounting, classifications and this column are available,
+`capabilities.invoiceValues` enables a separate optional reporting basis. Existing
+`netSales`, discounts, shipping, total sales, item values and AOV are unchanged.
+For confirmed FH Roasted orders whose initial merchandise was entirely free
+because of recoverable discounts, `invoiceAdjustment` restores those signed
+before-tax discounts on zero-net product events. Signed returns/updates reduce
+the recovered amount. Partially discounted orders and other channels retain
+Shopify net sales. Truly zero-priced initial merchandise without a recoverable
+price makes `invoiceSales` unavailable and increments `missingInvoiceOrders`.
+This is the approved FH invoicing convention, not proof of payment or a general
+rule to ignore discounts.
+
+`invoiceFreight` uses a validated external record for FH Roasted, or actual
+nonzero Shopify shipping sale/return evidence when no external record exists.
+A discounted list shipping rate does **not** establish an invoiced charge.
+Missing evidence remains null with `missingFreightOrders`; a recorded zero is
+confirmed free freight. Other channels retain net Shopify shipping. Records
+include the order ID, currency, amount, freight date, workbook hash/row and a
+financial-events fingerprint. A changed financial ledger invalidates the record
+for review; refreshing unchanged parent metadata does not. External freight
+replaces the FH freight contribution rather than being added to it twice.
+
+The same fields propagate to current/comparison totals, daily/chart points,
+source/channel summaries and order details. Merchandise still follows Shopify
+financial-event dates in Central Time; external freight follows its recorded
+workbook revenue date. This is **not** a blanket conversion to invoice-date
+accounting. Reads include older orders with a freight record in the period.
+
+Import a bounded, reviewed workbook range using:
+
+```sh
+APP_ENV=staging node --import tsx src/scripts/import_shopify_invoice_freight.ts \
+  --source ../scratch/shopify/mappings/DBAC_Wholesale_CPG_Dashboard.xlsx \
+  --start 2026-08-10 --end 2026-09-06
+```
+
+Add `--apply` after reviewing the dry run. The script requires the isolated child,
+a confirmed FH mapping, complete USD history and exact merchandise reconciliation.
+It imports only freight, including explicit zeros; it does not copy workbook
+product revenue over Shopify. Conflicting existing records or nonzero Shopify
+shipping reject the transaction. Successful imports use the existing mapping
+audit/revision tables; identical reruns are no-ops.
+
+P8 (August 10–September 6, 2026), all 21 orders: **$3,092.33 Shopify net +
+$8,175.83 recovered merchandise = $11,268.16 invoice merchandise**, plus **$173.37
+recorded freight = $11,441.53**. Financial histories, mappings and Shopify totals
+were unchanged. Freight for other periods/future orders still needs captured
+shipping evidence or a reviewed invoice source; it is never guessed.
+
 ## Sources, comparisons and bounded reads
 
 Source metadata is usable only when `source_metadata_snapshot_id` equals the

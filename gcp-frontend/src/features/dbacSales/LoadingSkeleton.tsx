@@ -65,10 +65,12 @@ export function SalesSkeleton({
   tab,
   dateControls,
   includeFreight = false,
+  invoiceMode = false,
 }: {
   tab: "overview" | "items";
   dateControls: ReactNode;
   includeFreight?: boolean;
+  invoiceMode?: boolean;
 }) {
   return (
     <>
@@ -79,11 +81,13 @@ export function SalesSkeleton({
         <div className={styles.overviewGrid}>
           <section
             className={`${styles.section} ${styles.hero}`}
-            aria-label={`Loading ${salesLabel(includeFreight).toLowerCase()}`}
+            aria-label={`Loading ${salesLabel(includeFreight, invoiceMode).toLowerCase()}`}
           >
             <div className={styles.heroHeading}>
-              <h2 className={styles.eyebrow}>{salesLabel(includeFreight)}</h2>
-              <Skeleton width={128} height={32} />
+              <h2 className={styles.eyebrow}>
+                {salesLabel(includeFreight, invoiceMode)}
+              </h2>
+              <Skeleton width={240} height={32} />
             </div>
             <div className={styles.heroValue}>
               <Skeleton width={280} height={64} />

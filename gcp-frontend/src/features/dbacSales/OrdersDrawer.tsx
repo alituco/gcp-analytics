@@ -3,7 +3,11 @@ import { createPortal } from "react-dom";
 import { getDbacOrders } from "./api";
 import { channelLabel } from "./channelMapping";
 import { downloadCsv } from "./exports";
-import { orderCsvRows, orderMoneyColumns } from "./financialPresentation";
+import {
+  invoiceOrderNotice,
+  orderCsvRows,
+  orderMoneyColumns,
+} from "./financialPresentation";
 import { Skeleton, SkeletonRows } from "./LoadingSkeleton";
 import type { DbacFilters, DbacOrdersResponse } from "./types";
 import {
@@ -19,11 +23,13 @@ export function OrdersDrawer({
   filters,
   shopDomain,
   financialBasis,
+  invoiceMode = false,
   onClose,
 }: {
   filters: DbacFilters;
   shopDomain: string;
   financialBasis?: "sales_events" | "order_snapshots";
+  invoiceMode?: boolean;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
@@ -43,7 +49,7 @@ export function OrdersDrawer({
     !waiting && dataKey === requestKey && data?.page === page ? data : null;
   const events =
     (visibleData?.financialBasis ?? financialBasis) === "sales_events";
-  const moneyColumns = orderMoneyColumns(events);
+  const moneyColumns = orderMoneyColumns(events, invoiceMode);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -189,7 +195,7 @@ export function OrdersDrawer({
               if (!visibleData) return;
               downloadCsv(
                 `shopify-orders-${filters.businessChannel ?? "all"}-${filters.start}-${filters.end}-page-${page}.csv`,
-                orderCsvRows(visibleData.orders, events),
+                orderCsvRows(visibleData.orders, events, invoiceMode),
               );
             }}
           >
@@ -257,6 +263,11 @@ export function OrdersDrawer({
                         <tr key={order.id}>
                           <th scope="row">
                             {order.name}
+                            {invoiceMode && invoiceOrderNotice(order) && (
+                              <small className={styles.orderActivityNote}>
+                                {invoiceOrderNotice(order)}
+                              </small>
+                            )}
                             {events && order.financialComplete !== true && (
                               <small className={styles.orderActivityNote}>
                                 History incomplete
@@ -291,7 +302,10 @@ export function OrdersDrawer({
                           </td>
                           {moneyColumns.map((column) => (
                             <td key={column.key} className={styles.numeric}>
-                              {formatMoney(order[column.key], order.currency)}
+                              {formatMoney(
+                                order[column.key] ?? null,
+                                order.currency,
+                              )}
                             </td>
                           ))}
                           <td>

@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { TrendChart, type ChartPoint } from "./Charts";
 import { Delta, HeroAmount, SalesChange } from "./MetricChange";
 import { downloadCsv } from "./exports";
-import { salesValue, salesLabel } from "./freightPresentation";
+import { displaySales, salesLabel } from "./freightPresentation";
 import { channelPresentation, type BreakdownRow } from "./channelPresentation";
 import {
   financialBreakdownRows,
@@ -86,6 +86,8 @@ export function Overview({
   dateControls,
   includeFreight,
   onFreightChange,
+  invoiceMode,
+  onInvoiceChange,
 }: {
   data: DbacSalesResponse;
   filters: DbacFilters;
@@ -96,6 +98,8 @@ export function Overview({
   onReview: () => void;
   dateControls: ReactNode;
   includeFreight: boolean;
+  invoiceMode: boolean;
+  onInvoiceChange: (value: boolean) => void;
   onFreightChange: (value: boolean) => void;
 }) {
   const [tableOpen, setTableOpen] = useState(false);
@@ -104,18 +108,32 @@ export function Overview({
   const [inspection, setInspection] = useState<ChartPoint | null>(null);
   const events = data.financialBasis === "sales_events";
   const coverageNotice = financialCoverageNotice(data);
-  const presentation = channelPresentation(data, filters, includeFreight);
-  const metricLabel = salesLabel(includeFreight);
-  const currentSales = salesValue(
-    data.current.netSales,
-    data.current.shipping,
+  const presentation = channelPresentation(
+    data,
+    filters,
     includeFreight,
+    invoiceMode,
   );
-  const comparisonSales = salesValue(
-    data.comparison?.netSales,
-    data.comparison?.shipping,
+  const metricLabel = salesLabel(includeFreight, invoiceMode);
+  const currentSales = displaySales(data.current, includeFreight, invoiceMode);
+  const comparisonSales = displaySales(
+    data.comparison,
     includeFreight,
+    invoiceMode,
   );
+  const missingInvoices = data.current.missingInvoiceOrders ?? 0;
+  const missingFreight = data.current.missingFreightOrders ?? 0;
+  const invoiceNotice = !invoiceMode
+    ? null
+    : missingInvoices
+      ? `${missingInvoices} FH Roasted order${missingInvoices === 1 ? " needs" : "s need"} an invoice merchandise amount.`
+      : includeFreight && missingFreight
+        ? `Freight needs review for ${missingFreight} FH Roasted order${missingFreight === 1 ? "" : "s"}. Turn off Include freight to see merchandise values.`
+        : data.comparison &&
+            (data.comparison.missingInvoiceOrders ||
+              (includeFreight && data.comparison.missingFreightOrders))
+          ? "Invoice comparison unavailable until missing invoice details are reviewed."
+          : null;
   const sourceColumns = columns.map((column) => ({
     ...column,
     label:
@@ -125,13 +143,19 @@ export function Overview({
           ? "Refunds"
           : column.key === "sales"
             ? includeFreight
-              ? "Sales incl. freight"
-              : "Net"
+              ? metricLabel
+              : invoiceMode
+                ? "Invoice value"
+                : "Net"
             : column.key === "share"
-              ? includeFreight
+              ? includeFreight || invoiceMode
                 ? "% of sales"
                 : "% of net"
-              : column.label,
+              : invoiceMode && column.key === "discounts"
+                ? "Shopify discounts"
+                : invoiceMode && column.key === "aov"
+                  ? "Shopify AOV"
+                  : column.label,
   }));
   const comparisonLabel =
     filters.comparison === "yoy" ? "Same period last year" : "Prior period";
@@ -140,14 +164,10 @@ export function Overview({
       data.series.map((p) => ({
         date: p.date,
         comparisonDate: p.comparisonDate,
-        value: salesValue(p.netSales, p.shipping, includeFreight),
-        comparison: salesValue(
-          p.comparisonNetSales,
-          p.comparisonShipping,
-          includeFreight,
-        ),
+        value: displaySales(p, includeFreight, invoiceMode),
+        comparison: displaySales(p, includeFreight, invoiceMode, true),
       })),
-    [data.series, includeFreight],
+    [data.series, includeFreight, invoiceMode],
   );
   const metrics: {
     key: keyof DbacTotals;
@@ -165,7 +185,7 @@ export function Overview({
     },
     {
       key: "aov",
-      label: "AOV",
+      label: invoiceMode ? "Shopify AOV" : "AOV",
       money: true,
       description: events
         ? "Initial order merchandise value after discounts, before later changes or reversals, divided by orders placed."
@@ -173,7 +193,7 @@ export function Overview({
     },
     {
       key: "discounts",
-      label: "Discounts",
+      label: invoiceMode ? "Shopify discounts" : "Discounts",
       money: true,
       inverse: true,
       description: events
@@ -226,21 +246,43 @@ export function Overview({
                 ? metricLabel
                 : `${SOURCE_LABELS[filters.source]} · ${metricLabel}`}
           </h2>
-          <button
-            type="button"
-            className={styles.freightToggle}
-            aria-pressed={includeFreight}
-            title="Adds shipping charges after shipping reversals. Excludes taxes. Item sales and AOV remain merchandise-only."
-            onClick={() => {
-              setInspection(null);
-              onFreightChange(!includeFreight);
-            }}
-          >
-            <span aria-hidden="true" className={styles.freightCheck}>
-              {includeFreight ? "✓" : ""}
-            </span>
-            Include freight
-          </button>
+          <div className={styles.heroActions}>
+            <button
+              type="button"
+              className={styles.freightToggle}
+              aria-pressed={invoiceMode}
+              disabled={!data.capabilities.invoiceValues}
+              title="FH Roasted fully discounted merchandise uses its recoverable original value. Ordinary discounts and other channels keep Shopify net sales. Item sales and AOV remain Shopify-based."
+              onClick={() => {
+                setInspection(null);
+                onInvoiceChange(!invoiceMode);
+              }}
+            >
+              <span aria-hidden="true" className={styles.freightCheck}>
+                {invoiceMode ? "✓" : ""}
+              </span>
+              Invoice values
+            </button>
+            <button
+              type="button"
+              className={styles.freightToggle}
+              aria-pressed={includeFreight}
+              title={
+                invoiceMode
+                  ? "Uses recorded invoice freight for FH Roasted where available; missing freight requires review. Other channels retain net Shopify shipping. Excludes taxes."
+                  : "Adds shipping charges after shipping reversals. Excludes taxes. Item sales and AOV remain merchandise-only."
+              }
+              onClick={() => {
+                setInspection(null);
+                onFreightChange(!includeFreight);
+              }}
+            >
+              <span aria-hidden="true" className={styles.freightCheck}>
+                {includeFreight ? "✓" : ""}
+              </span>
+              Include freight
+            </button>
+          </div>
         </div>
         <HeroAmount
           value={inspection ? inspection.value : currentSales}
@@ -270,8 +312,19 @@ export function Overview({
             {coverageNotice}
           </p>
         )}
+        {invoiceNotice && (
+          <p className={styles.financialCoverage} role="status">
+            {invoiceNotice}{" "}
+            {(missingInvoices > 0 ||
+              (includeFreight && missingFreight > 0)) && (
+              <button className={styles.textButton} onClick={openScopeOrders}>
+                View orders
+              </button>
+            )}
+          </p>
+        )}
         <TrendChart
-          key={`${filters.start}:${filters.end}:${filters.comparison}:${filters.source}:${filters.businessChannel ?? "all"}:${filters.payments.join(",")}:${includeFreight}`}
+          key={`${filters.start}:${filters.end}:${filters.comparison}:${filters.source}:${filters.businessChannel ?? "all"}:${filters.payments.join(",")}:${includeFreight}:${invoiceMode}`}
           variant="overview"
           onInspect={setInspection}
           direction={
@@ -374,9 +427,36 @@ export function Overview({
         </div>
         {events && (
           <details className={styles.financialBreakdown}>
-            <summary>Sales breakdown</summary>
+            <summary>
+              {invoiceMode ? "Invoice breakdown" : "Sales breakdown"}
+            </summary>
             <dl>
-              {financialBreakdownRows(data.current).map(({ label, value }) => (
+              {(invoiceMode
+                ? [
+                    {
+                      label: "Shopify net sales",
+                      value: data.current.netSales,
+                    },
+                    {
+                      label: "Recovered FH discounts",
+                      value: data.current.invoiceAdjustment ?? null,
+                    },
+                    {
+                      label: "Invoice merchandise",
+                      value: data.current.invoiceSales ?? null,
+                    },
+                    ...(includeFreight
+                      ? [
+                          {
+                            label: "Recorded freight",
+                            value: data.current.invoiceFreight ?? null,
+                          },
+                          { label: metricLabel, value: currentSales },
+                        ]
+                      : []),
+                  ]
+                : financialBreakdownRows(data.current)
+              ).map(({ label, value }) => (
                 <div key={label}>
                   <dt>{label}</dt>
                   <dd>{formatMoney(value, data.currency)}</dd>
@@ -458,8 +538,7 @@ export function Overview({
             {presentation.channels ? "Channel mix" : "Sales mix"}
           </h2>
           <span className={styles.muted}>
-            Share of {includeFreight ? "sales incl. freight" : "net sales"} ·
-            change in points
+            Share of {metricLabel.toLowerCase()} · change in points
           </span>
         </div>
         <div
@@ -552,7 +631,7 @@ export function Overview({
               className={styles.textButton}
               onClick={() =>
                 downloadCsv(
-                  `shopify-${presentation.channels ? "channels-all" : `order-types-${filters.businessChannel ?? "all"}`}-${filters.start}-${filters.end}${includeFreight ? "-including-freight" : ""}.csv`,
+                  `shopify-${presentation.channels ? "channels-all" : `order-types-${filters.businessChannel ?? "all"}`}-${filters.start}-${filters.end}${includeFreight ? "-including-freight" : ""}${invoiceMode ? "-invoice-values" : ""}.csv`,
                   [
                     sourceColumns.map((column) => column.label),
                     ...sources.map((source) =>

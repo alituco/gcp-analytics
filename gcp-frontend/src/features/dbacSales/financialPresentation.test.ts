@@ -143,6 +143,28 @@ const olderOrder: DbacOrder = {
   financialComplete: true,
 };
 
+test("invoice order exports keep Shopify amounts and mark missing external freight", () => {
+  const order = {
+    ...olderOrder,
+    invoiceSales: 120,
+    invoiceFreight: null,
+    missingFreightOrders: 1,
+  };
+  const rows = orderCsvRows([order], true, true);
+  const headers = rows[0];
+  assert.equal(rows[1][headers.indexOf("Period net")], -44);
+  assert.equal(rows[1][headers.indexOf("Invoice merchandise")], 120);
+  assert.equal(rows[1][headers.indexOf("Invoice freight")], null);
+  assert.equal(
+    rows[1][headers.indexOf("Invoice review")],
+    "Invoice freight needs review",
+  );
+  assert.equal(
+    orderMoneyColumns(true).some((c) => c.key === "invoiceSales"),
+    false,
+  );
+});
+
 test("period CSV preserves an older order reversal without subtracting it twice", () => {
   const rows = orderCsvRows(
     [

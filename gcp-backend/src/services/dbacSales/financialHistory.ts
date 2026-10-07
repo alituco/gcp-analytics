@@ -24,6 +24,8 @@ import type {
   DbacTotals,
 } from "./types";
 
+import { invoicePolicy } from "./invoiceValues";
+
 type Period = { start: string; end: string };
 type Event = {
   id: string;
@@ -47,6 +49,7 @@ type Context = {
   lines: Map<string, ItemRow>;
   currency: string | null;
   moneyAvailable: boolean;
+  invoicePolicies: Map<string, ReturnType<typeof invoicePolicy>>;
 };
 type Contribution = {
   order: OrderRow;
@@ -246,6 +249,17 @@ function buildContext(snapshot: Snapshot, filters: DbacFilters): Context {
     snapshot,
     orders,
     histories,
+    invoicePolicies: new Map(
+      orders.map((order) => [
+        order.id,
+        invoicePolicy(
+          order,
+          histories.get(order.id)!.events,
+          snapshot.invoiceReportingAvailable === true &&
+            snapshot.invoiceChannels?.get(order.id)?.channel === "fh_roasted",
+        ),
+      ]),
+    ),
     lines: new Map(
       snapshot.items.map((item) => [`${item.order_id}:${item.line_id}`, item]),
     ),
@@ -280,7 +294,14 @@ function periodData(
     const entries = history.events.filter((event) =>
       within(event.date, period),
     );
-    if (entries.length || within(order.date, period)) activity.push(order);
+    const invoiceDate = context.invoicePolicies.get(order.id)?.record
+      ?.freightDate;
+    if (
+      entries.length ||
+      within(order.date, period) ||
+      (invoiceDate && within(invoiceDate, period))
+    )
+      activity.push(order);
     for (const event of entries) events.push({ order, event });
   }
   let gross = 0,
@@ -292,13 +313,16 @@ function periodData(
     total = 0,
     quantity = 0,
     duties = 0,
-    fees = 0;
-  for (const { event: e } of events) {
+    fees = 0,
+    invoiceAdjustment = 0;
+  for (const { order, event: e } of events) {
     if (e.lineType === "GIFT_CARD") continue; // Gift-card sales are liabilities, excluded by Shopify sales reports.
     const beforeTax = e.total - e.tax;
     total += e.total;
     tax += e.tax;
     if (e.lineType === "PRODUCT") {
+      if (context.invoicePolicies.get(order.id)?.recover && beforeTax === 0)
+        invoiceAdjustment += e.discount;
       quantity += signedQuantity(e);
       net += beforeTax;
       // UPDATE reverses/replaces a prior price or discount contribution. Shopify
@@ -314,6 +338,24 @@ function periodData(
     } else if (e.lineType === "SHIPPING") shipping += beforeTax;
     else if (e.lineType === "DUTY") duties += beforeTax;
     else fees += beforeTax;
+  }
+  let invoiceFreight = 0,
+    missingInvoiceOrders = 0,
+    missingFreightOrders = 0;
+  for (const order of activity) {
+    const policy = context.invoicePolicies.get(order.id)!;
+    if (policy.missingMerchandise) missingInvoiceOrders++;
+    if (policy.record) {
+      if (within(policy.record.freightDate, period))
+        invoiceFreight += cents(policy.record.freight)!;
+    } else if (policy.capturedFreight) {
+      invoiceFreight += context.histories
+        .get(order.id)!
+        .events.filter(
+          (e) => e.lineType === "SHIPPING" && within(e.date, period),
+        )
+        .reduce((sum, e) => sum + e.total - e.tax, 0);
+    } else missingFreightOrders++;
   }
   const complete = missing.length === 0;
   const money = (value: number) =>
@@ -350,6 +392,13 @@ function periodData(
       discounts: money(discounts),
       refunds: money(reversals),
       netSales: money(net),
+      invoiceSales: missingInvoiceOrders
+        ? null
+        : money(net + invoiceAdjustment),
+      invoiceAdjustment: money(invoiceAdjustment),
+      invoiceFreight: missingFreightOrders ? null : money(invoiceFreight),
+      missingInvoiceOrders,
+      missingFreightOrders,
       shipping: money(shipping),
       tax: money(tax),
       totalSales: money(total),
@@ -522,10 +571,24 @@ export function summarizeFinancialHistory(
       comparisonDate: previousDates[bin.from] ?? null,
       netSales: current.missing.length ? null : now.netSales,
       shipping: current.missing.length ? null : now.shipping,
+      invoiceSales:
+        current.missing.length || current.totals.missingInvoiceOrders
+          ? null
+          : now.invoiceSales,
+      invoiceFreight:
+        current.missing.length || current.totals.missingFreightOrders
+          ? null
+          : now.invoiceFreight,
       quantity: current.missing.length ? null : now.quantity,
       orders: now.orders,
       comparisonNetSales: earlier?.netSales ?? null,
       comparisonShipping: earlier?.shipping ?? null,
+      comparisonInvoiceSales: before.totals.missingInvoiceOrders
+        ? null
+        : (earlier?.invoiceSales ?? null),
+      comparisonInvoiceFreight: before.totals.missingFreightOrders
+        ? null
+        : (earlier?.invoiceFreight ?? null),
       comparisonQuantity: earlier?.quantity ?? null,
       comparisonOrders: earlier?.orders ?? null,
     };
@@ -625,6 +688,15 @@ export function summarizeFinancialHistory(
         refunds: current.missing.length ? null : now.totals.refunds,
         netSales: current.missing.length ? null : now.totals.netSales,
         shipping: current.missing.length ? null : now.totals.shipping,
+        invoiceSales: current.missing.length ? null : now.totals.invoiceSales,
+        invoiceFreight: current.missing.length
+          ? null
+          : now.totals.invoiceFreight,
+        invoiceAdjustment: current.missing.length
+          ? null
+          : now.totals.invoiceAdjustment,
+        missingInvoiceOrders: now.totals.missingInvoiceOrders,
+        missingFreightOrders: now.totals.missingFreightOrders,
         aov: current.missing.length ? null : now.totals.aov,
         share:
           current.totals.netSales && now.totals.netSales !== null
@@ -632,6 +704,10 @@ export function summarizeFinancialHistory(
             : null,
         comparisonNetSales: comparable ? earlier.totals.netSales : null,
         comparisonShipping: comparable ? earlier.totals.shipping : null,
+        comparisonInvoiceSales: comparable ? earlier.totals.invoiceSales : null,
+        comparisonInvoiceFreight: comparable
+          ? earlier.totals.invoiceFreight
+          : null,
         comparisonShare:
           comparable &&
           before.totals.netSales &&
@@ -648,8 +724,22 @@ export function summarizeFinancialHistory(
             comparisonDate: previousDates[bin.from] ?? null,
             netSales: current.missing.length ? null : point.netSales,
             shipping: current.missing.length ? null : point.shipping,
+            invoiceSales:
+              current.missing.length || now.totals.missingInvoiceOrders
+                ? null
+                : point.invoiceSales,
+            invoiceFreight:
+              current.missing.length || now.totals.missingFreightOrders
+                ? null
+                : point.invoiceFreight,
             comparisonNetSales: previous?.netSales ?? null,
             comparisonShipping: previous?.shipping ?? null,
+            comparisonInvoiceSales: earlier.totals.missingInvoiceOrders
+              ? null
+              : (previous?.invoiceSales ?? null),
+            comparisonInvoiceFreight: earlier.totals.missingFreightOrders
+              ? null
+              : (previous?.invoiceFreight ?? null),
           };
         }),
       },
@@ -721,6 +811,7 @@ export function summarizeFinancialHistory(
       missingItemComparisonFinancialOrders: itemBefore.missing.length,
     },
     capabilities: {
+      invoiceValues: snapshot.invoiceReportingAvailable === true,
       sourceFiltering: snapshot.sourceFiltering,
       paymentFiltering: true,
       refunds: current.missing.length === 0,
@@ -764,6 +855,11 @@ export function summarizeFinancialOrders(
         currency: order.currency,
         subtotal: contribution.netSales,
         netSales: contribution.netSales,
+        invoiceSales: contribution.invoiceSales,
+        invoiceFreight: contribution.invoiceFreight,
+        invoiceAdjustment: contribution.invoiceAdjustment,
+        missingInvoiceOrders: contribution.missingInvoiceOrders,
+        missingFreightOrders: contribution.missingFreightOrders,
         grossSales: contribution.grossSales,
         discounts: contribution.discounts,
         refunds: contribution.refunds,
