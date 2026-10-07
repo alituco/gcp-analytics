@@ -4,6 +4,7 @@ import { lastYear, parseFilters } from "./filters";
 import { financialHistory } from "./financialHistory";
 import { summarizeChannels } from "./channelReporting";
 import { invoiceFinancialHash, invoiceRecord } from "./invoiceValues";
+import { invoiceDateEvidence } from "./reportingDates";
 import {
   summarize,
   summarizeOrders,
@@ -121,6 +122,130 @@ function snapshot(
 }
 const filters = (start = "2026-01-01", end = "2026-10-01") =>
   parseFilters({ start, end, comparison: "prior" });
+
+test("invoice dates move initial sales across months without moving later reversals or mutating history", () => {
+  const row = order("1", "2026-07-21", [
+    event("1", "2026-07-21", "100.00"),
+    event("2", "2026-09-05", "-20.00", {
+      agreement_reason: "REFUND",
+      action_type: "RETURN",
+      quantity: 1,
+    }),
+  ]);
+  row.invoice_reporting = {
+    dateEvidence: {
+      version: 1,
+      orderId: row.id,
+      date: "2026-08-21",
+      basis: "invoice",
+      source: "workbook:test",
+      sourceRow: 2,
+    },
+  };
+  const snap = snapshot([row]);
+  const before = JSON.stringify(snap);
+  const aug = {
+    ...filters("2026-08-01", "2026-08-31"),
+    dateBasis: "invoice" as const,
+  };
+  const inv = summarize(snap, aug);
+  assert.equal(inv.current.netSales, 100);
+  assert.equal(inv.current.orders, 1);
+  assert.equal(inv.current.quantity, 1);
+  assert.equal(inv.items[0].netSales, 100);
+  assert.equal(
+    inv.series.reduce((sum, point) => sum + point.netSales!, 0),
+    100,
+  );
+  assert.equal(inv.coverage.invoiceDateFallbackOrders, 0);
+  assert.equal(
+    summarize(snap, { ...aug, dateBasis: "sales" }).current.netSales,
+    0,
+  );
+  assert.equal(
+    summarize(snap, { ...aug, start: "2026-07-01", end: "2026-07-31" }).current
+      .netSales,
+    0,
+  );
+  const sept = summarize(snap, {
+    ...aug,
+    start: "2026-09-01",
+    end: "2026-09-30",
+  });
+  assert.equal(sept.current.netSales, -20);
+  assert.equal(sept.current.orders, 0);
+  const drawer = summarizeOrders(snap, aug, 1, 10, "#1");
+  assert.equal(drawer.orders[0].date, "2026-07-21");
+  assert.equal(drawer.orders[0].reportingDate, "2026-08-21");
+  assert.equal(drawer.orders[0].netSales, 100);
+  assert.equal(drawer.orders[0].placedInPeriod, true);
+  assert.equal(JSON.stringify(snap), before);
+});
+
+test("invoice date fallbacks stay visible, validate identity, and comparisons use the same basis", () => {
+  const current = order("1", "2026-07-21", [
+    event("1", "2026-07-21", "100.00"),
+  ]);
+  const prior = order("2", "2025-07-21", [event("2", "2025-07-21", "50.00")]);
+  for (const [row, date] of [
+    [current, "2026-08-21"],
+    [prior, "2025-08-21"],
+  ] as const)
+    row.invoice_reporting = {
+      dateEvidence: {
+        version: 1,
+        orderId: row.id,
+        date,
+        basis: "invoice",
+        source: "workbook:test",
+        sourceRow: 2,
+      },
+    };
+  const fallback = order("3", "2026-08-20", [
+    event("3", "2026-08-20", "25.00"),
+  ]);
+  fallback.invoice_reporting = {
+    dateEvidence: {
+      version: 1,
+      orderId: "another-order",
+      date: "2026-09-10",
+      basis: "invoice",
+      source: "workbook:test",
+      sourceRow: 2,
+    },
+  };
+  assert.equal(invoiceDateEvidence(fallback), null);
+  const snap = snapshot([current, prior, fallback]);
+  const f = {
+    ...filters("2026-08-01", "2026-08-31"),
+    dateBasis: "invoice" as const,
+    comparison: "yoy" as const,
+  };
+  const result = summarizeChannels(
+    snap,
+    f,
+    new Map(
+      snap.orders.map((row) => [row.id, { channel: "wholesale" as const }]),
+    ),
+  );
+  assert.equal(result.current.netSales, 125);
+  assert.equal(result.comparison!.netSales, 50);
+  assert.equal(result.channels![1].comparisonNetSales, 50);
+  assert.equal(result.coverage.invoiceDateFallbackOrders, 1);
+  assert.equal(result.current.orders, 2);
+  const fullInvoice = summarize(snap, {
+    ...f,
+    start: "2025-01-01",
+    end: "2026-09-30",
+  });
+  const fullSales = summarize(snap, {
+    ...f,
+    start: "2025-01-01",
+    end: "2026-09-30",
+    dateBasis: "sales",
+  });
+  assert.equal(fullInvoice.current.netSales, fullSales.current.netSales);
+});
 
 function withInvoiceFreight(row: OrderRow, freight: string, date = row.date) {
   return {

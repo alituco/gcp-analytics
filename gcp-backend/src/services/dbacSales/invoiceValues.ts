@@ -91,6 +91,9 @@ export function invoicePolicy(
   events: EventEvidence[],
   isFh: boolean,
 ) {
+  const hasFreightEvidence =
+    (order.invoice_reporting as { freight?: unknown } | null)?.freight !==
+    undefined;
   const initial = events.filter(
     (e) =>
       e.reason === "ORDER" && e.lineType === "PRODUCT" && e.action === "ORDER",
@@ -110,7 +113,7 @@ export function invoicePolicy(
     // shipping rate is not an external invoice charge or proof of free freight.
     capturedFreight:
       !isFh ||
-      (!order.invoice_reporting &&
+      (!hasFreightEvidence &&
         events.some((e) => e.lineType === "SHIPPING" && e.total - e.tax !== 0)),
   };
 }

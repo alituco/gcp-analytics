@@ -65,6 +65,12 @@ export function comparisonPeriod(
   };
 }
 export function parseFilters(query: Record<string, unknown>): DbacFilters {
+  if (
+    query.dateBasis !== undefined &&
+    query.dateBasis !== "invoice" &&
+    query.dateBasis !== "sales"
+  )
+    throw new Error("Choose invoice or sales dates.");
   const start = validDate(query.start),
     end = validDate(query.end);
   if (start > end || Date.parse(end) - Date.parse(start) > 3660 * DAY)
@@ -97,6 +103,9 @@ export function parseFilters(query: Record<string, unknown>): DbacFilters {
   return {
     start,
     end,
+    ...(query.dateBasis !== undefined
+      ? { dateBasis: query.dateBasis as "invoice" | "sales" }
+      : {}),
     comparison,
     source,
     payments: [...new Set(payments)] as DbacPayment[],

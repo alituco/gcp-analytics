@@ -123,18 +123,27 @@ export function orderCsvRows(
   orders: DbacOrder[],
   events: boolean,
   invoiceMode = false,
+  dateBasis: "invoice" | "sales" = "sales",
 ) {
   const columns = orderMoneyColumns(events, invoiceMode);
   return [
     [
       "Order",
       "Placed date (CT)",
+      ...(dateBasis === "invoice" ? ["Reporting date", "Date evidence"] : []),
       "Order type",
       "Payment",
       "Fulfillment",
       ...columns.map((column) => column.label),
       "Quantity",
-      ...(events ? ["Placed in selected period", "Financial history"] : []),
+      ...(events
+        ? [
+            dateBasis === "invoice"
+              ? "Reported in selected period"
+              : "Placed in selected period",
+            "Financial history",
+          ]
+        : []),
       ...(events && invoiceMode ? ["Invoice review"] : []),
       "Business category",
       "Account",
@@ -142,6 +151,9 @@ export function orderCsvRows(
     ...orders.map((order) => [
       order.name,
       order.date,
+      ...(dateBasis === "invoice"
+        ? [order.reportingDate ?? order.date, order.dateBasis ?? "order"]
+        : []),
       SOURCE_LABELS[order.source],
       order.paymentStatus,
       order.fulfillmentStatus,

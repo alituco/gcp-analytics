@@ -25,6 +25,7 @@ import type {
 } from "./types";
 
 import { invoicePolicy } from "./invoiceValues";
+import { invoiceDateEvidence, reportingDate } from "./reportingDates";
 
 type Period = { start: string; end: string };
 type Event = {
@@ -43,6 +44,7 @@ type Event = {
 };
 type History = { complete: boolean; events: Event[] };
 type Context = {
+  dateBasis?: "invoice" | "sales";
   snapshot: Snapshot;
   orders: OrderRow[];
   histories: Map<string, History>;
@@ -236,7 +238,24 @@ function buildContext(snapshot: Snapshot, filters: DbacFilters): Context {
     eligible(order, snapshot, filters),
   );
   const histories = new Map(
-    orders.map((order) => [order.id, financialHistory(order)]),
+    orders.map((order) => {
+      const history = financialHistory(order);
+      // Project dates for reporting only. Never rewrite Shopify's saved ledger.
+      // Subsequent edits and reversals retain the dates they actually occurred.
+      if (filters.dateBasis === "invoice")
+        return [
+          order.id,
+          {
+            ...history,
+            events: history.events.map((event) =>
+              event.reason === "ORDER"
+                ? { ...event, date: reportingDate(order, "invoice") }
+                : event,
+            ),
+          },
+        ] as const;
+      return [order.id, history] as const;
+    }),
   );
   const currencies = [
     ...new Set(
@@ -246,6 +265,7 @@ function buildContext(snapshot: Snapshot, filters: DbacFilters): Context {
     ),
   ];
   return {
+    dateBasis: filters.dateBasis,
     snapshot,
     orders,
     histories,
@@ -278,14 +298,19 @@ function periodData(
   period: Period,
   selected = context.orders,
 ): PeriodData {
-  const placed = selected.filter((order) => within(order.date, period));
+  const placed = selected.filter((order) =>
+    within(reportingDate(order, context.dateBasis), period),
+  );
   const activity: OrderRow[] = [],
     missing: OrderRow[] = [],
     events: Contribution[] = [];
   for (const order of selected) {
     const history = context.histories.get(order.id)!;
     if (!history.complete) {
-      if (couldAffect(order, period)) {
+      if (
+        couldAffect(order, period) ||
+        within(reportingDate(order, context.dateBasis), period)
+      ) {
         missing.push(order);
         activity.push(order);
       }
@@ -298,7 +323,7 @@ function periodData(
       ?.freightDate;
     if (
       entries.length ||
-      within(order.date, period) ||
+      within(reportingDate(order, context.dateBasis), period) ||
       (invoiceDate && within(invoiceDate, period))
     )
       activity.push(order);
@@ -746,8 +771,10 @@ export function summarizeFinancialHistory(
     ];
   });
   const warnings = [
-    "Sales and reversals use each financial event's date in Central Time. Orders count real orders placed in the selected dates, including cancelled and unpaid orders; test orders are excluded.",
-    "AOV uses initial merchandise sales after discounts, before later edits and reversals, divided by orders placed. Item quantities are signed net quantities; order adjustments without an item remain a separate row.",
+    filters.dateBasis === "invoice"
+      ? "Initial sales and order counts use recorded invoice dates, then planned invoice/ship dates, then entered/order dates. Later edits and reversals keep their activity dates. Test orders are excluded."
+      : "Sales and reversals use each financial event's date in Central Time. Orders count real orders placed in the selected dates, including cancelled and unpaid orders; test orders are excluded.",
+    "AOV uses initial merchandise sales after discounts, before later edits and reversals, divided by orders on the selected date basis. Item quantities are signed net quantities; order adjustments without an item remain a separate row.",
     "Payment filters use the order's current captured payment status, not its status at the time of each sale or reversal.",
     "Capture coverage indicates the saved date extent, not proof that every historical or deleted Shopify order is available. Longer charts group seven-day or thirty-day intervals.",
   ];
@@ -799,6 +826,12 @@ export function summarizeFinancialHistory(
     items,
     updatedAt: snapshot.updatedAt,
     coverage: {
+      invoiceDateFallbackOrders:
+        filters.dateBasis === "invoice"
+          ? current.placed.filter(
+              (order) => invoiceDateEvidence(order)?.basis !== "invoice",
+            ).length
+          : 0,
       firstOrderDate: snapshot.firstOrderDate,
       lastOrderDate: snapshot.lastOrderDate,
       comparisonAvailable,
@@ -838,7 +871,12 @@ export function summarizeFinancialOrders(
         order.id.toLowerCase().includes(q) ||
         order.name?.toLowerCase().includes(q),
     )
-    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+    .sort(
+      (a, b) =>
+        reportingDate(b, filters.dateBasis).localeCompare(
+          reportingDate(a, filters.dateBasis),
+        ) || b.id.localeCompare(a.id),
+    );
   const orders: DbacOrder[] = rows
     .slice((page - 1) * pageSize, page * pageSize)
     .map((order) => {
@@ -847,6 +885,11 @@ export function summarizeFinancialOrders(
         id: order.id,
         name: order.name ?? order.id,
         date: order.date,
+        reportingDate: reportingDate(order, filters.dateBasis),
+        dateBasis:
+          filters.dateBasis === "invoice"
+            ? (invoiceDateEvidence(order)?.basis ?? "order")
+            : "order",
         source: source(order, snapshot),
         sourceName:
           source(order, snapshot) === "unavailable" ? null : order.source_name,
@@ -868,7 +911,10 @@ export function summarizeFinancialOrders(
         totalSales: contribution.totalSales,
         quantity: contribution.quantity,
         financialComplete: context.histories.get(order.id)!.complete,
-        placedInPeriod: within(order.date, filters),
+        placedInPeriod: within(
+          reportingDate(order, filters.dateBasis),
+          filters,
+        ),
       };
     });
   return {

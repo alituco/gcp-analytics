@@ -121,10 +121,9 @@ for review; refreshing unchanged parent metadata does not. External freight
 replaces the FH freight contribution rather than being added to it twice.
 
 The same fields propagate to current/comparison totals, daily/chart points,
-source/channel summaries and order details. Merchandise still follows Shopify
-financial-event dates in Central Time; external freight follows its recorded
-workbook revenue date. This is **not** a blanket conversion to invoice-date
-accounting. Reads include older orders with a freight record in the period.
+source/channel summaries and order details. Merchandise follows the selected
+date basis described below; external freight follows its recorded workbook
+revenue date. Reads include older orders with a freight record in the period.
 
 Import a bounded, reviewed workbook range using:
 
@@ -148,6 +147,41 @@ were unchanged. Freight for other periods/future orders still needs captured
 shipping evidence or a reviewed invoice source; it is never guessed.
 
 ## Sources, comparisons and bounded reads
+
+### Invoice / sales date switch
+
+The frontend defaults to `dateBasis=invoice`; `dateBasis=sales` restores the
+Shopify financial-event dates. Older API callers that omit it retain sales dates.
+The selection applies to current/comparison totals, channels, charts, items and
+the order drawer. Invoice mode projects the initial ORDER agreement and order
+count onto the reporting date. Subsequent edits/returns keep their activity dates.
+It does not rewrite the original ledger, order date, amounts or classifications.
+Invoice values and Include freight remain independent amount controls.
+
+`invoice_reporting.dateEvidence` holds version, order ID, date, actual date basis
+(finalized invoice, planned invoice/ship, or entered), workbook hash and source
+row. Unrecorded dates fall back to the Shopify order date; the info panel counts
+fallbacks. Order CSVs retain placed dates alongside reporting dates and evidence.
+Date evidence is independent of financial-event fingerprints; it can coexist
+with freight evidence without invalidating captured Shopify freight.
+
+```sh
+APP_ENV=staging node --import tsx src/scripts/import_shopify_invoice_dates.ts \
+  --source ../scratch/shopify/mappings/DBAC_Wholesale_CPG_Dashboard.xlsx
+```
+
+The importer resolves unique order references within the shop, verifies every
+date, and defaults to a dry run. `--apply` is restricted to the isolated child.
+It merges only date evidence in a transaction, preserves existing fields and
+records its audit in the existing channel audit/revision tables. Exact reruns
+are no-ops; conflicting evidence requires review. No new tables, permissions,
+migration or Athena scans. The current workbook supplies 690 dates (281 finalized,
+96 planned, 313 entered). Future invoice dates need a new reviewed source import;
+they are not inferred from payments or fulfillment.
+
+Last-year comparisons remain the same calendar dates one year earlier. This
+switch does not infer the workbook's FY2025 fiscal calendar, backfill missing
+invoice prices/freight, or guarantee parity with the workbook's invoice totals.
 
 Source metadata is usable only when `source_metadata_snapshot_id` equals the
 current `order_snapshot_id`. Without any valid metadata, source filtering is

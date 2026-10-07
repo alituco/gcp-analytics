@@ -143,6 +143,18 @@ const olderOrder: DbacOrder = {
   financialComplete: true,
 };
 
+test("invoice date exports retain placed date and distinguish fallback date evidence", () => {
+  const rows = orderCsvRows(
+    [{ ...olderOrder, reportingDate: "2026-08-21", dateBasis: "planned" }],
+    true,
+    false,
+    "invoice",
+  );
+  assert.equal(rows[1][rows[0].indexOf("Placed date (CT)")], olderOrder.date);
+  assert.equal(rows[1][rows[0].indexOf("Reporting date")], "2026-08-21");
+  assert.equal(rows[1][rows[0].indexOf("Date evidence")], "planned");
+});
+
 test("invoice order exports keep Shopify amounts and mark missing external freight", () => {
   const order = {
     ...olderOrder,

@@ -442,6 +442,7 @@ export function DbacSalesDashboard() {
   const [includeFreight, setIncludeFreight] = useState(false);
   const [preset, setPreset] = useState<DatePreset>("1M");
   const [filters, setFilters] = useState<DbacFilters>(() => ({
+    dateBasis: "invoice",
     ...presetRange("1M", todayInTimezone()),
     comparison: "prior",
     source: "all",
@@ -743,6 +744,30 @@ export function DbacSalesDashboard() {
               </div>
             )}
           </div>
+          {tab !== "review" && (
+            <div
+              className={styles.segmented}
+              role="group"
+              aria-label="Reporting dates"
+            >
+              <button
+                type="button"
+                aria-pressed={filters.dateBasis === "invoice"}
+                onClick={() => setFilters({ ...filters, dateBasis: "invoice" })}
+                title="Use recorded invoice dates, with order dates as fallback"
+              >
+                Invoice dates
+              </button>
+              <button
+                type="button"
+                aria-pressed={filters.dateBasis === "sales"}
+                onClick={() => setFilters({ ...filters, dateBasis: "sales" })}
+                title="Use Shopify sales and reversal dates"
+              >
+                Sales dates
+              </button>
+            </div>
+          )}
           {tab === "overview" && (
             <div
               className={styles.segmented}

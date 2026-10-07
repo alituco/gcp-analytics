@@ -34,10 +34,22 @@ test("requests forward authentication, cancellation, filters and server-side ord
   assert.equal(params.get("payments"), "");
   assert.equal(params.get("q"), "#1000");
 
+  await getDbacSales({ ...filters, dateBasis: "invoice" }, controller.signal);
+  await getDbacOrders(
+    { ...filters, dateBasis: "invoice" },
+    1,
+    controller.signal,
+  );
+  for (const call of calls.slice(2))
+    assert.equal(
+      new URL(call.path, "http://local.invalid").searchParams.get("dateBasis"),
+      "invoice",
+    );
+
   const draftFilters: DbacFilters = { ...filters, source: "draft_orders" };
   await getDbacSales(draftFilters, controller.signal);
   await getDbacOrders(draftFilters, 1, controller.signal);
-  for (const call of calls.slice(2)) {
+  for (const call of calls.slice(4)) {
     assert.equal(
       new URL(call.path, "http://local.invalid").searchParams.get("source"),
       "draft_orders",

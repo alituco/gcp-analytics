@@ -631,7 +631,7 @@ export function Overview({
               className={styles.textButton}
               onClick={() =>
                 downloadCsv(
-                  `shopify-${presentation.channels ? "channels-all" : `order-types-${filters.businessChannel ?? "all"}`}-${filters.start}-${filters.end}${includeFreight ? "-including-freight" : ""}${invoiceMode ? "-invoice-values" : ""}.csv`,
+                  `shopify-${presentation.channels ? "channels-all" : `order-types-${filters.businessChannel ?? "all"}`}-${filters.start}-${filters.end}-${filters.dateBasis ?? "sales"}-dates${includeFreight ? "-including-freight" : ""}${invoiceMode ? "-invoice-values" : ""}.csv`,
                   [
                     sourceColumns.map((column) => column.label),
                     ...sources.map((source) =>

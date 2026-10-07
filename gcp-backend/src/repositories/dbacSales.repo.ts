@@ -136,6 +136,13 @@ export async function readSnapshot(
       "financial_last_event_date",
       "updated_at",
     ]);
+    if (
+      filters.dateBasis === "invoice" &&
+      (!financialAccounting || !orderColumns.has("invoice_reporting"))
+    )
+      throw new DbacDataUnavailable(
+        "Invoice-date reporting is not installed in this database. Select Sales dates.",
+      );
     const ranges = periods.map((period) => {
       values.push(period.start, period.end);
       const start = `$${values.length - 1}::date`,
@@ -146,7 +153,7 @@ export async function readSnapshot(
       // old parents may have uncollected new events, so keep those candidates
       // rather than treating their current missing history as zero activity.
       const invoiceDate = orderColumns.has("invoice_reporting")
-        ? ` OR (invoice_reporting->>'freightDate' BETWEEN $${values.length - 1}::text AND $${values.length}::text)`
+        ? ` OR (invoice_reporting->>'freightDate' BETWEEN $${values.length - 1}::text AND $${values.length}::text)${filters.dateBasis === "invoice" ? ` OR (invoice_reporting->'dateEvidence'->>'date' BETWEEN $${values.length - 1}::text AND $${values.length}::text)` : ""}`
         : "";
       return `(${placed}${invoiceDate} OR (financial_first_event_date<=${end} AND financial_last_event_date>=${start})
         OR (order_date<=${end} AND (financial_history_version IS DISTINCT FROM 1

@@ -123,19 +123,40 @@ export function SalesInfo({
             <div>
               <dt>Dates</dt>
               <dd>
-                {events
-                  ? "Sales, reversals and item quantities follow their activity date in Central Time."
-                  : "Latest captured order values, grouped by the date placed in Central Time. Item sales are estimates."}
+                {data?.filters.dateBasis === "invoice"
+                  ? "Initial sales, quantities and order counts use the recorded invoice date, then planned invoice/ship date, then entered/order date when no invoice date is available. Later edits and reversals retain their activity dates. Amounts and freight are controlled separately."
+                  : events
+                    ? "Sales, reversals and item quantities follow their activity date in Central Time."
+                    : "Latest captured order values, grouped by the date placed in Central Time. Item sales are estimates."}
               </dd>
             </div>
             <div>
               <dt>Orders & AOV</dt>
               <dd>
-                {events
-                  ? "Orders count when placed, including cancelled orders; test orders are excluded. AOV is their initial merchandise value after discounts, before later changes, per order."
-                  : "Orders count when placed. AOV is net merchandise sales per order."}
+                {data?.filters.dateBasis === "invoice"
+                  ? "Orders count on their reporting date. AOV uses their initial merchandise value after discounts, before later changes. Test orders are excluded."
+                  : events
+                    ? "Orders count when placed, including cancelled orders; test orders are excluded. AOV is their initial merchandise value after discounts, before later changes, per order."
+                    : "Orders count when placed. AOV is net merchandise sales per order."}
               </dd>
             </div>
+            <div>
+              <dt>Comparison dates</dt>
+              <dd>
+                Last year uses the same calendar dates one year earlier. It does
+                not automatically select the workbook’s prior fiscal period.
+              </dd>
+            </div>
+            {data?.filters.dateBasis === "invoice" && (
+              <div>
+                <dt>Invoice date coverage</dt>
+                <dd>
+                  {data.coverage.invoiceDateFallbackOrders ?? 0} orders in this
+                  selection use a fallback date. New invoice dates need to be
+                  imported when available.
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Payment</dt>
               <dd>

@@ -73,6 +73,7 @@ test("repository bounds parameterized serving reads in a read-only transaction a
                           "financial_history",
                           "financial_first_event_date",
                           "financial_last_event_date",
+                          "invoice_reporting",
                         ]
                       : []),
                   ].map((column_name) => ({
@@ -179,6 +180,16 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   const drawerRead = calls.find((call) => call.sql.includes("LIMIT 100001"))!;
   assert.equal(drawerRead.values!.length, 4);
   assert.ok(drawerRead.sql.includes("financial_first_event_date"));
+
+  calls.length = 0;
+  await repo.readSnapshot({ ...filters, dateBasis: "invoice" }, true);
+  const invoiceRead = calls.find((call) => call.sql.includes("LIMIT 100001"))!;
+  assert.ok(
+    invoiceRead.sql.includes(
+      "invoice_reporting->'dateEvidence'->>'date' BETWEEN $3::text AND $4::text",
+    ),
+  );
+  assert.deepEqual(invoiceRead.values, drawerRead.values);
 
   calls.length = 0;
   mode = "unfilled";

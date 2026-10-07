@@ -16,6 +16,7 @@ export type DbacPayment =
   | "voided"
   | "unknown";
 export type DbacFilters = {
+  dateBasis?: "invoice" | "sales";
   start: string;
   end: string;
   comparison: DbacComparison;
@@ -140,6 +141,7 @@ export type DbacSalesResponse = {
   items: DbacItem[];
   updatedAt: string | null;
   coverage: {
+    invoiceDateFallbackOrders?: number;
     firstOrderDate: string | null;
     lastOrderDate: string | null;
     comparisonAvailable: boolean;
@@ -162,6 +164,8 @@ export type DbacSalesResponse = {
   warnings: string[];
 };
 export type DbacOrder = {
+  reportingDate?: string;
+  dateBasis?: "invoice" | "planned" | "entered" | "order";
   id: string;
   name: string;
   date: string;

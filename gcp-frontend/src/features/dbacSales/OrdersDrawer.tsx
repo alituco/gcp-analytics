@@ -151,9 +151,16 @@ export function OrdersDrawer({
             </p>
             {events && (
               <p className={styles.drawerAccounting}>
-                Amounts reflect activity in the selected dates. Earlier orders
-                can appear when they have sales or reversals in this period; the
-                Overview’s Orders metric counts orders placed in the period.
+                {filters.dateBasis === "invoice" ? (
+                  "Initial sales and order counts use the reporting date; later edits and reversals use their activity dates. Hover over a date to see the original order date and the date source."
+                ) : (
+                  <>
+                    Amounts reflect activity in the selected dates. Earlier
+                    orders can appear when they have sales or reversals in this
+                    period; the Overview’s Orders metric counts orders placed in
+                    the period.
+                  </>
+                )}
               </p>
             )}
           </div>
@@ -194,8 +201,13 @@ export function OrdersDrawer({
             onClick={() => {
               if (!visibleData) return;
               downloadCsv(
-                `shopify-orders-${filters.businessChannel ?? "all"}-${filters.start}-${filters.end}-page-${page}.csv`,
-                orderCsvRows(visibleData.orders, events, invoiceMode),
+                `shopify-orders-${filters.businessChannel ?? "all"}-${filters.start}-${filters.end}-${filters.dateBasis ?? "sales"}-dates-page-${page}.csv`,
+                orderCsvRows(
+                  visibleData.orders,
+                  events,
+                  invoiceMode,
+                  filters.dateBasis,
+                ),
               );
             }}
           >
@@ -233,7 +245,11 @@ export function OrdersDrawer({
                 <thead>
                   <tr>
                     <th>Order</th>
-                    <th>Placed date (CT)</th>
+                    <th>
+                      {filters.dateBasis === "invoice"
+                        ? "Reporting date"
+                        : "Placed date (CT)"}
+                    </th>
                     <th>Order type</th>
                     <th>Business category / account</th>
                     <th>Payment</th>
@@ -275,7 +291,15 @@ export function OrdersDrawer({
                             )}
                           </th>
                           <td>
-                            {formatDate(order.date)}
+                            <span
+                              title={`Placed ${formatDate(order.date)}${filters.dateBasis === "invoice" ? ` · Date basis: ${order.dateBasis ?? "order"}` : ""}`}
+                            >
+                              {formatDate(
+                                filters.dateBasis === "invoice"
+                                  ? (order.reportingDate ?? order.date)
+                                  : order.date,
+                              )}
+                            </span>
                             {events && order.placedInPeriod === false && (
                               <small className={styles.orderActivityNote}>
                                 Earlier order · period activity
@@ -335,9 +359,11 @@ export function OrdersDrawer({
             )}
             <small className={styles.exportScope}>
               CSV exports this page ·{" "}
-              {events
-                ? "amounts by activity date, placed dates in CT"
-                : "dates in CT"}
+              {filters.dateBasis === "invoice"
+                ? "reporting dates and original placed dates"
+                : events
+                  ? "amounts by activity date, placed dates in CT"
+                  : "dates in CT"}
             </small>
           </span>
           <div>

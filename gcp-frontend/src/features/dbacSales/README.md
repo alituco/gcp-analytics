@@ -112,6 +112,15 @@ reads, order lookup, preview and overflow. `npm run test:dbac-sales` and
 
 ## Invoice values
 
+The header has a separate **Invoice dates / Sales dates** switch, defaulting to
+Invoice dates. Switching refetches summaries and orders; current and comparison
+periods, items, charts and exports share that date basis. Invoice dates use the
+recorded finalized date, then planned invoice/ship, then entered/order date.
+Later edits and reversals keep their activity dates. The info popover explains
+fallback coverage and the calendar-year comparison. The order drawer shows its
+reporting date, with original date/evidence on hover and in the CSV. Source,
+payment, category and amount controls stay selected while switching dates.
+
 Overview adds **Invoice values**, off by default, beside Include freight. It
 recovers original merchandise discounts for FH Roasted orders that were fully
 discounted under the approved invoicing convention. Ordinary discounts and other

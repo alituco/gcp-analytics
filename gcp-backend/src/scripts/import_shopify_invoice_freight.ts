@@ -184,7 +184,10 @@ export async function importInvoiceFreight(
         source: `workbook:${hash}`,
         sourceRow: row.row,
       };
-      if (order.invoice_reporting) {
+      if (
+        (order.invoice_reporting as Partial<InvoiceRecord> | null)?.freight !==
+        undefined
+      ) {
         const existing = order.invoice_reporting as InvoiceRecord;
         if (
           Object.keys(record).every(
@@ -198,13 +201,23 @@ export async function importInvoiceFreight(
           `Order #${row.number} already has different invoice evidence. Existing decisions are preserved.`,
         );
       }
-      changes.push({ id: order.id, before: null, after: record });
+      changes.push({
+        id: order.id,
+        before: order.invoice_reporting ?? null,
+        after: { ...((order.invoice_reporting as object) ?? {}), ...record },
+      });
     }
     if (apply && changes.length) {
       for (const change of changes) {
         const result = await client.query(
-          "UPDATE serving.shopify_orders SET invoice_reporting=$1::jsonb WHERE shop_domain=$2 AND brand_id=$3 AND order_id=$4 AND invoice_reporting IS NULL",
-          [JSON.stringify(change.after), SHOP_DOMAIN, BRAND, change.id],
+          "UPDATE serving.shopify_orders SET invoice_reporting=$1::jsonb WHERE shop_domain=$2 AND brand_id=$3 AND order_id=$4 AND invoice_reporting IS NOT DISTINCT FROM $5::jsonb",
+          [
+            JSON.stringify(change.after),
+            SHOP_DOMAIN,
+            BRAND,
+            change.id,
+            change.before == null ? null : JSON.stringify(change.before),
+          ],
         );
         if (result.rowCount !== 1)
           throw new Error("Invoice evidence changed during import.");
