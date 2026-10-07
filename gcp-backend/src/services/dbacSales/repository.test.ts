@@ -54,6 +54,13 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   const fakeClient = {
     query: async (sql: string, values?: unknown[]) => {
       calls.push({ sql, values });
+      if (sql.includes("FROM public.fiscal_periods"))
+        return {
+          rows: [
+            { year: 2025, number: 8, start: "2025-08-04", end: "2025-08-31" },
+            { year: 2026, number: 8, start: "2026-08-10", end: "2026-09-06" },
+          ],
+        };
       if (missingCategories && sql.includes("app_shopify_channels"))
         throw Object.assign(new Error("not installed"), { code: "42P01" });
       if (sql.includes("information_schema.columns"))
@@ -190,6 +197,34 @@ test("repository bounds parameterized serving reads in a read-only transaction a
     ),
   );
   assert.deepEqual(invoiceRead.values, drawerRead.values);
+
+  calls.length = 0;
+  const fiscal = await repo.readSnapshot(
+    parseFilters({
+      start: "2026-08-10",
+      end: "2026-09-06",
+      fiscalPeriod: "2026-P8",
+    }),
+  );
+  assert.equal(fiscal.fiscalPeriods!.length, 2);
+  assert.deepEqual(
+    calls.find((call) => call.sql.includes("FROM public.fiscal_periods"))!
+      .values,
+    ["dunn_brothers"],
+  );
+  assert.deepEqual(
+    calls.find((call) => call.sql.includes("LIMIT 100001"))!.values,
+    [
+      "dunn_brothers",
+      "dunn-brothers-coffee.myshopify.com",
+      "2026-08-10",
+      "2026-09-06",
+      "2025-08-04",
+      "2025-08-31",
+      "2025-08-04",
+      "2025-08-31",
+    ],
+  );
 
   calls.length = 0;
   mode = "unfilled";

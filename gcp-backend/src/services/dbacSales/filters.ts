@@ -1,4 +1,9 @@
 import type { DbacBusinessChannel, DbacFilters, DbacPayment } from "./types";
+import {
+  fiscalComparison,
+  type FiscalPeriod,
+  type PeriodRange,
+} from "./fiscalPeriods";
 
 export const PAYMENTS: DbacPayment[] = [
   "paid",
@@ -54,7 +59,10 @@ export function lastYear(date: string): string {
 export function comparisonPeriod(
   filters: DbacFilters,
   kind = filters.comparison,
-) {
+  fiscalPeriods: FiscalPeriod[] = [],
+): PeriodRange | null {
+  if (filters.fiscalPeriod)
+    return fiscalComparison(filters, kind, fiscalPeriods);
   if (kind === "yoy")
     return { start: lastYear(filters.start), end: lastYear(filters.end) };
   const length =
@@ -65,6 +73,12 @@ export function comparisonPeriod(
   };
 }
 export function parseFilters(query: Record<string, unknown>): DbacFilters {
+  if (
+    query.fiscalPeriod !== undefined &&
+    (typeof query.fiscalPeriod !== "string" ||
+      !/^\d{4}-P(?:[1-9]|1[0-2])$/.test(query.fiscalPeriod))
+  )
+    throw new Error("Choose a valid fiscal period.");
   if (
     query.dateBasis !== undefined &&
     query.dateBasis !== "invoice" &&
@@ -103,6 +117,9 @@ export function parseFilters(query: Record<string, unknown>): DbacFilters {
   return {
     start,
     end,
+    ...(query.fiscalPeriod !== undefined
+      ? { fiscalPeriod: query.fiscalPeriod as string }
+      : {}),
     ...(query.dateBasis !== undefined
       ? { dateBasis: query.dateBasis as "invoice" | "sales" }
       : {}),

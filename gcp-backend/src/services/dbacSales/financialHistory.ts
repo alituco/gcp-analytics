@@ -295,9 +295,10 @@ function safe(value: number): number {
 }
 function periodData(
   context: Context,
-  period: Period,
+  period: Period | null,
   selected = context.orders,
 ): PeriodData {
+  if (!period) return periodData(context, { start: "", end: "" }, []);
   const placed = selected.filter((order) =>
     within(reportingDate(order, context.dateBasis), period),
   );
@@ -436,8 +437,9 @@ function periodData(
     },
   };
 }
-function historyAvailable(snapshot: Snapshot, period: Period): boolean {
+function historyAvailable(snapshot: Snapshot, period: Period | null): boolean {
   return (
+    !!period &&
     period.start >= REPORTING_HISTORY_START &&
     !!snapshot.firstOrderDate &&
     !!snapshot.lastOrderDate &&
@@ -552,8 +554,12 @@ export function summarizeFinancialHistory(
   filters: DbacFilters,
 ): DbacSalesResponse {
   const context = buildContext(snapshot, filters),
-    prior = comparisonPeriod(filters),
-    yoy = comparisonPeriod(filters, "yoy");
+    prior = comparisonPeriod(
+      filters,
+      filters.comparison,
+      snapshot.fiscalPeriods,
+    ),
+    yoy = comparisonPeriod(filters, "yoy", snapshot.fiscalPeriods);
   const current = periodData(context, filters),
     before = periodData(context, prior),
     itemBefore = periodData(context, yoy);
@@ -578,8 +584,8 @@ export function summarizeFinancialHistory(
     itemBefore.missing.length === 0 &&
     (filters.source === "all" || unknown(allYoy) === 0);
   const currentDates = dates(filters.start, filters.end),
-    previousDates = dates(prior.start, prior.end),
-    itemPreviousDates = dates(yoy.start, yoy.end);
+    previousDates = prior ? dates(prior.start, prior.end) : [],
+    itemPreviousDates = yoy ? dates(yoy.start, yoy.end) : [];
   const binList = bins(
     filters,
     Math.max(previousDates.length, itemPreviousDates.length),
@@ -796,11 +802,15 @@ export function summarizeFinancialHistory(
     );
   if (!comparisonHistory)
     warnings.push(
-      "The comparison period extends beyond captured order history.",
+      prior
+        ? "The comparison period extends beyond captured order history."
+        : "The comparison fiscal period is missing from the brand calendar.",
     );
   if (!itemComparisonHistory)
     warnings.push(
-      "Last-year item comparisons extend beyond captured order history.",
+      yoy
+        ? "Last-year item comparisons extend beyond captured order history."
+        : "The last-year fiscal period is missing from the brand calendar.",
     );
   if (filters.start < REPORTING_HISTORY_START)
     warnings.push(

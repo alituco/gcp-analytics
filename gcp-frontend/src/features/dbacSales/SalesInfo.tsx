@@ -143,8 +143,9 @@ export function SalesInfo({
             <div>
               <dt>Comparison dates</dt>
               <dd>
-                Last year uses the same calendar dates one year earlier. It does
-                not automatically select the workbook’s prior fiscal period.
+                {data?.filters.fiscalPeriod
+                  ? "Fiscal comparisons use the brand’s DSR calendar. Completed periods compare with the complete matching period last year (or previous fiscal period); open periods compare the same elapsed days, capped at the comparison period’s end."
+                  : "Custom ranges use calendar dates one year earlier, or the preceding equal-length range. Choose a fiscal period for fiscal comparisons."}
               </dd>
             </div>
             {data?.filters.dateBasis === "invoice" && (

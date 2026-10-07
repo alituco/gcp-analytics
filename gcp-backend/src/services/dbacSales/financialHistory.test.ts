@@ -123,6 +123,123 @@ function snapshot(
 const filters = (start = "2026-01-01", end = "2026-10-01") =>
   parseFilters({ start, end, comparison: "prior" });
 
+test("fiscal totals, channel/item comparisons and chart points share the actual prior-year period", () => {
+  const rows = [
+    order("1", "2026-08-12", [event("1", "2026-08-12", "100.00")]),
+    order("2", "2025-08-05", [event("2", "2025-08-05", "50.00")]),
+    order("3", "2025-09-02", [event("3", "2025-09-02", "999.00")]),
+  ];
+  const snap = snapshot(rows);
+  snap.fiscalPeriods = [
+    {
+      key: "2025-P8",
+      year: 2025,
+      number: 8,
+      start: "2025-08-04",
+      end: "2025-08-31",
+    },
+    {
+      key: "2026-P8",
+      year: 2026,
+      number: 8,
+      start: "2026-08-10",
+      end: "2026-09-06",
+    },
+  ];
+  const f = parseFilters({
+    start: "2026-08-10",
+    end: "2026-09-06",
+    fiscalPeriod: "2026-P8",
+    comparison: "yoy",
+    dateBasis: "invoice",
+  });
+  const result = summarizeChannels(
+    snap,
+    f,
+    new Map(rows.map((row) => [row.id, { channel: "wholesale" as const }])),
+  );
+  assert.equal(result.current.netSales, 100);
+  assert.equal(result.comparison?.netSales, 50);
+  assert.deepEqual(result.comparisonPeriod, {
+    start: "2025-08-04",
+    end: "2025-08-31",
+  });
+  assert.equal(
+    result.channels!.find((row) => row.channel === "wholesale")!
+      .comparisonNetSales,
+    50,
+  );
+  assert.equal(result.items[0].comparisonNetSales, 50);
+  assert.equal(
+    result.series.reduce(
+      (sum, point) => sum + (point.comparisonNetSales ?? 0),
+      0,
+    ),
+    50,
+  );
+  snap.fiscalPeriods = snap.fiscalPeriods.filter(
+    (period) => period.year === 2026,
+  );
+  const missing = summarize(snap, f);
+  assert.equal(missing.current.netSales, 100);
+  assert.equal(missing.comparison, null);
+  assert.equal(missing.comparisonPeriod, null);
+  assert.equal(missing.itemComparisonPeriod, null);
+  assert.equal(missing.coverage.itemComparisonAvailable, false);
+  assert.ok(missing.series.every((point) => point.comparisonNetSales === null));
+});
+
+test("a full five-week comparison retains its extra week in chart and channel totals", () => {
+  const rows = [
+    order("1", "2026-08-12", [event("1", "2026-08-12", "100.00")]),
+    order("2", "2026-07-06", [event("2", "2026-07-06", "10.00")]),
+    order("3", "2026-08-09", [event("3", "2026-08-09", "20.00")]),
+  ];
+  const snap = snapshot(rows);
+  snap.fiscalPeriods = [
+    {
+      key: "2026-P7",
+      year: 2026,
+      number: 7,
+      start: "2026-07-06",
+      end: "2026-08-09",
+    },
+    {
+      key: "2026-P8",
+      year: 2026,
+      number: 8,
+      start: "2026-08-10",
+      end: "2026-09-06",
+    },
+  ];
+  const f = parseFilters({
+    start: "2026-08-10",
+    end: "2026-09-06",
+    fiscalPeriod: "2026-P8",
+    comparison: "prior",
+  });
+  const report = summarizeChannels(
+    snap,
+    f,
+    new Map(rows.map((row) => [row.id, { channel: "wholesale" as const }])),
+  );
+  assert.equal(report.comparison?.netSales, 30);
+  assert.equal(
+    report.series.reduce(
+      (sum, point) => sum + (point.comparisonNetSales ?? 0),
+      0,
+    ),
+    30,
+  );
+  assert.equal(
+    report
+      .channels!.find((row) => row.channel === "wholesale")!
+      .series.reduce((sum, point) => sum + (point.comparisonNetSales ?? 0), 0),
+    30,
+  );
+  assert.equal(report.current.netSales, 100);
+});
+
 test("invoice dates move initial sales across months without moving later reversals or mutating history", () => {
   const row = order("1", "2026-07-21", [
     event("1", "2026-07-21", "100.00"),

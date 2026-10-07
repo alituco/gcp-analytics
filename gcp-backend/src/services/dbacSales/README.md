@@ -179,9 +179,32 @@ migration or Athena scans. The current workbook supplies 690 dates (281 finalize
 96 planned, 313 entered). Future invoice dates need a new reviewed source import;
 they are not inferred from payments or fulfillment.
 
-Last-year comparisons remain the same calendar dates one year earlier. This
-switch does not infer the workbook's FY2025 fiscal calendar, backfill missing
-invoice prices/freight, or guarantee parity with the workbook's invoice totals.
+This switch does not backfill missing invoice prices/freight or guarantee parity
+with the workbook's invoice totals. Date basis and comparison calendar are
+independent selections.
+
+### Fiscal periods
+
+`GET /dbac/fiscal-periods` reads Dunn Brothers rows from the existing
+`public.fiscal_periods` calendar, with the same admin/brand/module authorization
+and no-store response policy as sales. It returns the fiscal year, period number,
+inclusive dates and today's Central Time date. No schema or DSR changes are needed.
+
+Sales and order requests accept `fiscalPeriod=2026-P8` alongside start/end. The
+range must start at that period's first day and end within it. Full periods
+compare with the entire matching period in the previous fiscal year, or the
+immediately preceding fiscal period. Partial periods compare the same number of
+elapsed days, capped at the comparison period's end. Fiscal rows are read in the
+same snapshot transaction as sales; duplicate/overlapping rows are rejected.
+Missing comparison calendar rows return null comparison dates and values rather
+than a guessed date shift. Items continue to compare with the same period last year.
+
+For example, FY2026 P8 (August 10–September 6) compares with FY2025 P8
+(August 4–31), including the correct offset after a 53-week year. A full P8
+previous-period comparison uses all of the five-week P7. Chart comparisons align
+by day offset; excess comparison days are included in the final interval so no
+revenue is omitted. Requests without `fiscalPeriod` retain calendar comparisons.
+No Athena scans or data writes are performed.
 
 Source metadata is usable only when `source_metadata_snapshot_id` equals the
 current `order_snapshot_id`. Without any valid metadata, source filtering is
@@ -205,7 +228,7 @@ net-sales share and comparison net/share with a sparkline on the same event-date
 basis. Share values are fractions, not percentages. A zero/missing net-sales
 denominator returns null share rather than inventing a percentage.
 
-The comparison is an equal-length immediately preceding period or the calendar
+Without a fiscal selection, the comparison is an equal-length immediately preceding period or the calendar
 period last year, clamping February 29 to February 28. Items always compare
 against last year. Chart bins contain 1 day (up to 60 days), 7 days (up to 366
 days), or 30 days. Periods align by sequential day offsets, preventing repeated

@@ -231,5 +231,6 @@ export function salesQuery(filters: DbacFilters): URLSearchParams {
   if (filters.businessChannel && filters.businessChannel !== "all")
     params.set("businessChannel", filters.businessChannel);
   if (filters.dateBasis) params.set("dateBasis", filters.dateBasis);
+  if (filters.fiscalPeriod) params.set("fiscalPeriod", filters.fiscalPeriod);
   return params;
 }

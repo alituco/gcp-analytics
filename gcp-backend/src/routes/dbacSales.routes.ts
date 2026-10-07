@@ -4,6 +4,7 @@ import { requireRequestAuthContext } from "../services/auth/authorization.servic
 import { parseFilters, parsePagination } from "../services/dbacSales/filters";
 import { canReadDbacSales } from "../services/dbacSales/access";
 import { getDbacOrders, getDbacSales } from "../repositories/dbacSales.repo";
+import { getDbacFiscalPeriods } from "../repositories/dbacFiscalPeriods.repo";
 
 export const dbacSalesRoutes = Router();
 async function authorize(req: Request, res: Response) {
@@ -27,6 +28,14 @@ function failure(res: Response, error: unknown) {
   });
   return res.status(500).json({ error: "Unable to load Shopify sales." });
 }
+dbacSalesRoutes.get("/dbac/fiscal-periods", requireAuth, async (req, res) => {
+  if (!(await authorize(req, res))) return;
+  try {
+    return res.json(await getDbacFiscalPeriods());
+  } catch (error) {
+    return failure(res, error);
+  }
+});
 dbacSalesRoutes.get("/dbac/sales", requireAuth, async (req, res) => {
   if (!(await authorize(req, res))) return;
   let filters;

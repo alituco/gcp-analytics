@@ -14,6 +14,11 @@ import {
 import type { DbacFilters } from "../services/dbacSales/types";
 import type { ReportClassification } from "../services/dbacSales/channelReporting";
 import { classifyOrders } from "./shopifyChannels.repo";
+import { readDbacFiscalPeriods } from "./dbacFiscalPeriods.repo";
+import {
+  selectedFiscalPeriod,
+  type PeriodRange,
+} from "../services/dbacSales/fiscalPeriods";
 import {
   summarizeChannels,
   summarizeChannelOrders,
@@ -51,6 +56,10 @@ export async function readSnapshot(
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await client.query("SET LOCAL statement_timeout = '15s'");
+    const fiscalPeriods = filters.fiscalPeriod
+      ? await readDbacFiscalPeriods(client)
+      : undefined;
+    if (filters.fiscalPeriod) selectedFiscalPeriod(filters, fiscalPeriods!);
     const schema = (
       await client.query<{ table_name: string; column_name: string }>(
         "SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='serving' AND table_name=ANY($1::text[])",
@@ -123,9 +132,15 @@ export async function readSnapshot(
       throw new DbacFilterError(
         "Order source metadata is unavailable; choose All sources.",
       );
-    const periods = ordersOnly
-      ? [filters]
-      : [filters, comparisonPeriod(filters), comparisonPeriod(filters, "yoy")];
+    const periods = (
+      ordersOnly
+        ? [filters]
+        : [
+            filters,
+            comparisonPeriod(filters, filters.comparison, fiscalPeriods),
+            comparisonPeriod(filters, "yoy", fiscalPeriods),
+          ]
+    ).filter((period): period is PeriodRange => period !== null);
     const values: unknown[] = [BRAND, SHOP_DOMAIN];
     const financialAccounting = required(orderColumns, [
       "financial_history_version",
@@ -274,6 +289,7 @@ export async function readSnapshot(
     }
     await client.query("COMMIT");
     return {
+      fiscalPeriods,
       ...(classifications
         ? { classifications, invoiceChannels: classifications }
         : {}),

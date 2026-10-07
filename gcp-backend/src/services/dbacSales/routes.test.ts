@@ -14,6 +14,15 @@ test("both authenticated routes enforce analytics access, input validation and u
   const calls: unknown[][] = [];
   const replacements: [string, unknown][] = [
     [
+      "../../repositories/dbacFiscalPeriods.repo",
+      {
+        getDbacFiscalPeriods: async () => ({
+          today: "2026-10-07",
+          periods: [],
+        }),
+      },
+    ],
+    [
       "../../middleware/requireAuth",
       {
         requireAuth: (
@@ -84,16 +93,24 @@ test("both authenticated routes enforce analytics access, input validation and u
     fetch(`${base}/dbac/${path}?start=2026-09-01&end=2026-09-30${query}`);
   signedIn = false;
   assert.equal((await get()).status, 401);
+  assert.equal((await get("fiscal-periods")).status, 401);
   signedIn = true;
   role = "viewer";
   assert.equal((await get()).status, 403);
+  assert.equal((await get("fiscal-periods")).status, 403);
   role = "admin";
   brandAccess = false;
   assert.equal((await get()).status, 403);
+  assert.equal((await get("fiscal-periods")).status, 403);
   brandAccess = true;
   capability = false;
   assert.equal((await get()).status, 403);
+  assert.equal((await get("fiscal-periods")).status, 403);
   capability = true;
+  const calendar = await get("fiscal-periods");
+  assert.equal(calendar.status, 200);
+  assert.equal(calendar.headers.get("cache-control"), "no-store");
+  assert.equal((await calendar.json()).today, "2026-10-07");
   assert.equal((await get("sales", "&payments=bad")).status, 400);
   assert.equal((await get("orders", "&pageSize=500")).status, 400);
   assert.equal(calls.length, 0);

@@ -4,6 +4,7 @@ import type {
   DbacSalesResponse,
 } from "./types";
 import { salesQuery } from "./utils";
+import type { FiscalCalendar } from "./fiscalPeriods";
 
 async function get<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(path, { credentials: "include", signal });
@@ -24,6 +25,12 @@ export function getDbacSales(
   signal: AbortSignal,
 ): Promise<DbacSalesResponse> {
   return get(`/api/dbac/sales?${salesQuery(filters)}`, signal);
+}
+
+export function getFiscalCalendar(
+  signal: AbortSignal,
+): Promise<FiscalCalendar> {
+  return get("/api/dbac/fiscal-periods", signal);
 }
 
 export function getDbacOrders(

@@ -6,7 +6,29 @@ Overview follows `scratch/dbac_frontend/drive-download-20261001T204445Z-1-001/Du
 
 The Overview and selected-item current lines draw from start to finish with the prototype's exact 900ms `cubic-bezier(0.3, 0.7, 0.2, 1)` animation and normalized SVG path length. It replays when a new selection loads or Overview remounts, and when an item is selected through its bar or the product selector, switched to another product, or changed between quantity and net sales. Hover inspection and resizing do not restart it. Reduced-motion preferences show the complete line immediately. Comparison lines and the all-items bars remain static.
 
-Date presets use Central Time calendar dates; Custom opens the header date picker with editable start/end dates and a keyboard-accessible calendar. The selected inclusive range stays visible beside the brand selector. Draft dates only refresh data when Apply range is pressed; Cancel, Escape and outside dismissal preserve the current range and other filters. The picker remains available across tabs, loading and errors. ALL starts no earlier than January 2024, because selectively captured older orders are not a complete reporting history. Payment defaults to All statuses, including unpaid orders. Individual payment statuses remain available as optional filters. Prior-period and last-year comparison values come from the API. A small info icon beside the title opens concise net-sales, date, order/AOV and payment definitions, with contextual comparison/source limitations. The popover is closed initially, supports keyboard access, restores focus on Escape or Close, and dismisses on outside clicks or focus. Repeated date captions, data-note counts and the footer explanation are absent. Actionable missing-history, currency, tax and partial source-filter notices remain visible when they affect the displayed figures.
+The date picker defaults to the current fiscal period through today in Central
+Time, compared with the same fiscal period last year. Fiscal year and period
+selectors reuse the DSR's brand calendar. Completed periods compare in full;
+period-to-date compares the same elapsed days, capped at the prior period's end.
+Previous period selects the actual preceding fiscal period, including its full
+week count. The fiscal label, selected range and comparison dates stay visible.
+No fiscal quarters or fiscal YTD controls are added.
+
+Custom dates retains editable start/end dates and a keyboard-accessible calendar.
+An exact full-period range is recognized as that fiscal period; other ranges and
+the existing presets use calendar comparisons. Draft selections only refresh on
+Apply. Cancel, Escape and outside dismissal preserve the range and other filters.
+The picker remains available across tabs, loading and errors; calendar-load
+failures have a retry action. Missing prior calendar rows leave current values
+visible and show comparison unavailable. ALL starts no earlier than January 2024,
+because selectively captured older orders are not a complete reporting history.
+
+Payment defaults to All statuses, including unpaid orders. Individual payment
+statuses remain optional filters. Comparison values come from the API. A small
+info icon beside the title opens concise sales/date/order definitions and
+contextual limitations. It is closed initially, supports keyboard access and
+dismisses on outside clicks or focus. Actionable missing-history, currency, tax
+and partial source-filter notices remain visible when they affect the figures.
 
 Order types are Shop, Subscriptions and Draft-created orders, using the backend's classification. These options are disabled when source metadata is missing; All remains available so the user can recover from a source-filter error. Source shares are fractions in the API and are displayed as percentages. When the source breakdown contains unavailable orders, one short inline note confirms they remain included in All; the info popover explains that missing or outdated labels prevent classification. Completed orders whose captured source is `shopify_draft_order` or `draft_order` appear in Draft-created orders (`draft_orders`), unless captured channel/tag evidence already identifies Shop or Subscriptions. This category describes how the real order was created, not its payment status or whether it is wholesale. It can be selected independently in the order-type filter; when business mapping is unavailable, it also has a purple marker in the fallback source breakdown and rail; drawer labels and CSV exports use the same readable category name. Other remains available in the breakdown for the remaining captured sources. Pending means payment pending, independently of fulfillment status. Theoretical margin and Needs attention are intentionally absent. The category reads existing source metadata and needs no schema change, backfill, IAM update or Athena query.
 
@@ -117,7 +139,7 @@ Invoice dates. Switching refetches summaries and orders; current and comparison
 periods, items, charts and exports share that date basis. Invoice dates use the
 recorded finalized date, then planned invoice/ship, then entered/order date.
 Later edits and reversals keep their activity dates. The info popover explains
-fallback coverage and the calendar-year comparison. The order drawer shows its
+fallback coverage and the selected fiscal or calendar comparison. The order drawer shows its
 reporting date, with original date/evidence on hover and in the CSV. Source,
 payment, category and amount controls stay selected while switching dates.
 

@@ -16,6 +16,7 @@ export type DbacPayment =
   | "voided"
   | "unknown";
 export type DbacFilters = {
+  fiscalPeriod?: string;
   dateBasis?: "invoice" | "sales";
   start: string;
   end: string;
@@ -131,8 +132,8 @@ export type DbacSalesResponse = {
   filters: DbacFilters;
   current: DbacTotals;
   comparison: DbacTotals | null;
-  comparisonPeriod: { start: string; end: string };
-  itemComparisonPeriod: { start: string; end: string };
+  comparisonPeriod: { start: string; end: string } | null;
+  itemComparisonPeriod: { start: string; end: string } | null;
   series: DbacPoint[];
   sources: DbacSourceSummary[];
   channels?: (Omit<DbacSourceSummary, "source"> & {

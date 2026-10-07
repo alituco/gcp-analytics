@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
-import { getDbacSales } from "./api";
+import { getDbacSales, getFiscalCalendar } from "./api";
+import {
+  fiscalRange,
+  matchingFiscalPeriod,
+  type FiscalCalendar,
+} from "./fiscalPeriods";
 import { RankedItemBars, TrendChart } from "./Charts";
 import { DateRangePicker } from "./DateRangePicker";
 import { OrdersDrawer } from "./OrdersDrawer";
@@ -52,24 +57,38 @@ function DateControls({
   filters: DbacFilters;
   setFilters: (value: DbacFilters) => void;
   firstOrderDate?: string | null;
-  onCustom: () => void;
+  onCustom: (mode: "period" | "custom") => void;
 }) {
   return (
     <div className={styles.dateControls}>
       <div className={styles.presets} role="group" aria-label="Date range">
+        {filters.fiscalPeriod && (
+          <button
+            className={styles.activePill}
+            aria-pressed="true"
+            onClick={() => onCustom("period")}
+          >
+            FY{filters.fiscalPeriod.replace("-", " · ")}
+          </button>
+        )}
         {DATE_PRESETS.map((value) => (
           <button
             key={value}
-            aria-pressed={preset === value}
-            className={preset === value ? styles.activePill : styles.pill}
+            aria-pressed={!filters.fiscalPeriod && preset === value}
+            className={
+              !filters.fiscalPeriod && preset === value
+                ? styles.activePill
+                : styles.pill
+            }
             onClick={() => {
               if (value === "Custom") {
-                onCustom();
+                onCustom("custom");
                 return;
               }
               setPreset(value);
               setFilters({
                 ...filters,
+                fiscalPeriod: undefined,
                 ...presetRange(
                   value,
                   todayInTimezone(),
@@ -176,8 +195,15 @@ function Items({
         <h2>Item performance</h2>
         <p className={styles.note}>
           {formatDate(data.filters.start)} – {formatDate(data.filters.end)} ·
-          Compared with {formatDate(data.itemComparisonPeriod.start)} –{" "}
-          {formatDate(data.itemComparisonPeriod.end)}
+          {data.itemComparisonPeriod ? (
+            <>
+              {" "}
+              Compared with {formatDate(data.itemComparisonPeriod.start)} –{" "}
+              {formatDate(data.itemComparisonPeriod.end)}
+            </>
+          ) : (
+            " Fiscal comparison unavailable"
+          )}
         </p>
         <div className={styles.itemMetrics}>
           <div>
@@ -444,7 +470,7 @@ export function DbacSalesDashboard() {
   const [filters, setFilters] = useState<DbacFilters>(() => ({
     dateBasis: "invoice",
     ...presetRange("1M", todayInTimezone()),
-    comparison: "prior",
+    comparison: "yoy",
     source: "all",
     payments: [...PAYMENT_OPTIONS],
   }));
@@ -459,6 +485,11 @@ export function DbacSalesDashboard() {
   );
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [dateOpen, setDateOpen] = useState(false);
+  const [dateMode, setDateMode] = useState<"period" | "custom">("period");
+  const [calendar, setCalendar] = useState<FiscalCalendar | null>(null);
+  const [calendarError, setCalendarError] = useState("");
+  const [calendarRetry, setCalendarRetry] = useState(0);
+  const initializedCalendar = useRef(false);
   const paymentRef = useRef<HTMLDivElement>(null);
   const filterKey = salesQuery(filters).toString();
   const validRange = validDateRange(filters.start, filters.end);
@@ -466,7 +497,45 @@ export function DbacSalesDashboard() {
     data && salesQuery(data.filters).toString() === filterKey ? data : null;
 
   useEffect(() => {
-    if (checking || !validRange) return;
+    if (checking) return;
+    const controller = new AbortController();
+    setCalendarError("");
+    setLoading(true);
+    void getFiscalCalendar(controller.signal)
+      .then((body) => {
+        if (controller.signal.aborted) return;
+        const currentPeriod = body.periods.find(
+          (period) => period.start <= body.today && period.end >= body.today,
+        );
+        if (!currentPeriod)
+          throw new Error(
+            "The fiscal calendar does not cover today. Please update the brand calendar.",
+          );
+        setCalendar(body);
+        if (!initializedCalendar.current) {
+          initializedCalendar.current = true;
+          setFilters((previous) => ({
+            ...previous,
+            ...fiscalRange(currentPeriod, body.today),
+          }));
+          setPreset("Custom");
+        }
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setCalendarError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load fiscal periods.",
+          );
+        }
+      });
+    return () => controller.abort();
+  }, [checking, calendarRetry]);
+
+  useEffect(() => {
+    if (checking || !calendar || !validRange) return;
     const controller = new AbortController();
     setLoading(true);
     setError("");
@@ -487,7 +556,7 @@ export function DbacSalesDashboard() {
     return () => controller.abort();
     // filterKey represents every filter, with deterministic payment ordering.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checking, validRange, filterKey, refresh]);
+  }, [checking, calendar, validRange, filterKey, refresh]);
 
   useEffect(() => {
     if (!paymentOpen) return;
@@ -513,8 +582,9 @@ export function DbacSalesDashboard() {
       filters={filters}
       setFilters={setFilters}
       firstOrderDate={data?.coverage.firstOrderDate}
-      onCustom={() => {
+      onCustom={(mode) => {
         setPaymentOpen(false);
+        setDateMode(mode);
         setDateOpen(true);
       }}
     />
@@ -551,10 +621,30 @@ export function DbacSalesDashboard() {
           <DateRangePicker
             range={filters}
             open={dateOpen}
-            setOpen={setDateOpen}
+            setOpen={(open) => {
+              if (open) setDateMode(filters.fiscalPeriod ? "period" : "custom");
+              setDateOpen(open);
+            }}
+            initialMode={dateMode}
+            calendar={calendar}
+            onApplyFiscal={(period) => {
+              setPreset("Custom");
+              setFilters((previous) => ({
+                ...previous,
+                ...fiscalRange(period, calendar!.today),
+              }));
+            }}
             onApply={(range) => {
               setPreset("Custom");
-              setFilters((currentFilters) => ({ ...currentFilters, ...range }));
+              const match = matchingFiscalPeriod(
+                calendar?.periods ?? [],
+                range,
+              );
+              setFilters((currentFilters) => ({
+                ...currentFilters,
+                ...range,
+                fiscalPeriod: match?.key,
+              }));
             }}
           />
           <label className={styles.brandSelector}>
@@ -778,13 +868,13 @@ export function DbacSalesDashboard() {
                 aria-pressed={filters.comparison === "prior"}
                 onClick={() => setFilters({ ...filters, comparison: "prior" })}
               >
-                Prior period
+                {filters.fiscalPeriod ? "Previous period" : "Prior period"}
               </button>
               <button
                 aria-pressed={filters.comparison === "yoy"}
                 onClick={() => setFilters({ ...filters, comparison: "yoy" })}
               >
-                Last year
+                {filters.fiscalPeriod ? "Same period LY" : "Last year"}
               </button>
             </div>
           )}
@@ -810,6 +900,17 @@ export function DbacSalesDashboard() {
           )}
         </button>
       </header>
+      {calendarError && (
+        <div className={styles.error} role="alert">
+          {calendarError}{" "}
+          <button
+            className={styles.button}
+            onClick={() => setCalendarRetry((value) => value + 1)}
+          >
+            Retry calendar
+          </button>
+        </div>
+      )}
       {(!validRange || error) && (
         <div className={styles.recoveryDates}>{dateControls}</div>
       )}
@@ -836,6 +937,7 @@ export function DbacSalesDashboard() {
         )}
         {tab !== "review" &&
           validRange &&
+          !calendarError &&
           (checking || loading || (!current && !error)) && (
             <SalesSkeleton
               invoiceMode={invoiceMode}

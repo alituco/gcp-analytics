@@ -232,7 +232,8 @@
   color: var(--dbac-muted);
   font-size: 11px;
 }
-.rangeInputs input {
+.rangeInputs input,
+.rangeInputs select {
   width: 100%;
   min-width: 0;
   padding: 9px 7px;
@@ -241,6 +242,10 @@
   background: var(--dbac-bg);
   color: var(--dbac-text);
   font-size: 12px;
+}
+.periodTabs {
+  margin-bottom: 16px;
+  width: fit-content;
 }
 .calendarHeading {
   display: flex;

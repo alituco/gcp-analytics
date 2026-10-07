@@ -157,8 +157,13 @@ export function Overview({
                   ? "Shopify AOV"
                   : column.label,
   }));
-  const comparisonLabel =
-    filters.comparison === "yoy" ? "Same period last year" : "Prior period";
+  const comparisonLabel = filters.fiscalPeriod
+    ? filters.comparison === "yoy"
+      ? "Same fiscal period last year"
+      : "Previous fiscal period"
+    : filters.comparison === "yoy"
+      ? "Same period last year"
+      : "Prior period";
   const points = useMemo(
     () =>
       data.series.map((p) => ({
@@ -306,6 +311,13 @@ export function Overview({
             ? formatDate(inspection.date)
             : `${formatDate(filters.start)} – ${formatDate(filters.end)}`}{" "}
           · CT
+          {!inspection && filters.fiscalPeriod && data.comparisonPeriod && (
+            <span title={comparisonLabel}>
+              {" "}
+              · vs. {formatDate(data.comparisonPeriod.start)} –{" "}
+              {formatDate(data.comparisonPeriod.end)}
+            </span>
+          )}
         </p>
         {coverageNotice && (
           <p className={styles.financialCoverage} role="status">

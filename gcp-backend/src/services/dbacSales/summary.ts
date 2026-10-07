@@ -19,6 +19,7 @@ import {
   summarizeFinancialHistory,
   summarizeFinancialOrders,
 } from "./financialHistory";
+import type { FiscalPeriod, PeriodRange } from "./fiscalPeriods";
 
 export type OrderRow = {
   id: string;
@@ -66,6 +67,7 @@ export type ItemRow = {
   discounted_unit_price: string | null;
 };
 export type Snapshot = {
+  fiscalPeriods?: FiscalPeriod[];
   orders: OrderRow[];
   items: ItemRow[];
   firstOrderDate: string | null;
@@ -339,14 +341,16 @@ function buckets(start: string, end: string, comparisonDays: number) {
         : (i + 1) * size,
   }));
 }
-function between(orders: OrderRow[], period: { start: string; end: string }) {
+function between(orders: OrderRow[], period: PeriodRange | null) {
+  if (!period) return [];
   return orders.filter(
     (order) => order.date >= period.start && order.date <= period.end,
   );
 }
-function available(snapshot: Snapshot, period: { start: string; end: string }) {
+function available(snapshot: Snapshot, period: PeriodRange | null) {
   // Capture coverage establishes an available date extent, not a guarantee of every historical order.
   return (
+    !!period &&
     period.start >= REPORTING_HISTORY_START &&
     !!snapshot.firstOrderDate &&
     !!snapshot.lastOrderDate &&
@@ -363,8 +367,12 @@ export function summarize(
   const eligibleOrders = snapshot.orders.filter((order) =>
     eligible(order, filters, snapshot),
   );
-  const prior = comparisonPeriod(filters),
-    yoy = comparisonPeriod(filters, "yoy");
+  const prior = comparisonPeriod(
+      filters,
+      filters.comparison,
+      snapshot.fiscalPeriods,
+    ),
+    yoy = comparisonPeriod(filters, "yoy", snapshot.fiscalPeriods);
   const currentOrders = between(eligibleOrders, filters),
     previousOrders = between(eligibleOrders, prior),
     itemPreviousOrders = between(eligibleOrders, yoy);
@@ -405,8 +413,8 @@ export function summarize(
     ? totals(previousOrders, itemMap, moneyAvailable)
     : null;
   const currentDates = dates(filters.start, filters.end),
-    previousDates = dates(prior.start, prior.end),
-    itemPreviousDates = dates(yoy.start, yoy.end);
+    previousDates = prior ? dates(prior.start, prior.end) : [],
+    itemPreviousDates = yoy ? dates(yoy.start, yoy.end) : [];
   const binList = buckets(
     filters.start,
     filters.end,
@@ -537,11 +545,15 @@ export function summarize(
     );
   if (!comparisonHistoryAvailable)
     warnings.push(
-      "The comparison period extends beyond captured order history.",
+      prior
+        ? "The comparison period extends beyond captured order history."
+        : "The comparison fiscal period is missing from the brand calendar.",
     );
   if (!itemComparisonHistoryAvailable)
     warnings.push(
-      "Last-year item comparisons extend beyond captured order history.",
+      yoy
+        ? "Last-year item comparisons extend beyond captured order history."
+        : "The last-year fiscal period is missing from the brand calendar.",
     );
   if (filters.source !== "all" && (unknownPrior || unknownYoy))
     warnings.push(
