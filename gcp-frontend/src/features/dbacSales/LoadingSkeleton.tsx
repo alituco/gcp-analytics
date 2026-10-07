@@ -99,18 +99,19 @@ export function SalesSkeleton({
           </section>
           <aside
             className={`${styles.section} ${styles.sourceRail}`}
-            aria-label="Loading order types"
+            aria-label="Loading channels"
           >
             <div className={styles.railHeading}>
-              <h2>Order types</h2>
+              <h2>Channels</h2>
             </div>
-            {[0, 1].map((row) => (
+            {[0, 1, 2, 3, 4].map((row) => (
               <div key={row} className={styles.sourceRow} aria-hidden="true">
                 <div className={styles.skeletonStack}>
                   <Skeleton width="85%" />
-                  <Skeleton width="65%" height={11} />
                 </div>
-                <Skeleton height={28} />
+                <span className={styles.sourceSpark}>
+                  <Skeleton height={28} />
+                </span>
                 <Skeleton />
                 <Skeleton height={28} />
               </div>
@@ -118,18 +119,17 @@ export function SalesSkeleton({
           </aside>
           <section
             className={`${styles.section} ${styles.sourceBreakdown}`}
-            aria-label="Loading sales mix"
+            aria-label="Loading channel mix"
           >
             <div className={styles.sectionHeader}>
-              <h2>Sales mix</h2>
+              <h2>Channel mix</h2>
               <Skeleton width={150} height={11} />
             </div>
-            <Skeleton width="65%" height={11} />
             <div className={styles.mixBar}>
               <Skeleton height={8} />
             </div>
             <div className={styles.mixLegend}>
-              {[0, 1].map((row) => (
+              {[0, 1, 2, 3, 4].map((row) => (
                 <div key={row} className={styles.skeletonStack}>
                   <Skeleton width={100} />
                   <Skeleton width={120} />
@@ -139,7 +139,7 @@ export function SalesSkeleton({
             <div
               className={`${styles.sectionHeader} ${styles.breakdownHeading}`}
             >
-              <h2>By order type</h2>
+              <h2>By channel</h2>
               <Skeleton width={160} />
             </div>
             <div className={styles.tableScroll} aria-hidden="true">
@@ -147,7 +147,7 @@ export function SalesSkeleton({
                 <thead>
                   <tr>
                     {[
-                      "Order type",
+                      "Channel",
                       "Orders",
                       "Gross",
                       "Discounts",
@@ -162,7 +162,7 @@ export function SalesSkeleton({
                   </tr>
                 </thead>
                 <tbody>
-                  <SkeletonRows rows={3} columns={9} />
+                  <SkeletonRows rows={5} columns={9} />
                 </tbody>
               </table>
             </div>

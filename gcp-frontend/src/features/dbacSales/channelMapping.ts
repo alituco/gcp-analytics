@@ -9,11 +9,11 @@ export const CHANNEL_LABELS: Record<BusinessChannel, string> = {
 };
 export const CHANNELS = Object.keys(CHANNEL_LABELS) as BusinessChannel[];
 export const CHANNEL_COLORS: Record<BusinessChannel, string> = {
-  ecomm: "var(--dbac-accent)",
-  wholesale: "#5ac8fa",
-  fh_roasted: "#b099ef",
-  cpg: "#e8b75a",
-  unclassified: "#71849a",
+  ecomm: "#78a7ff",
+  wholesale: "#cba7ff",
+  fh_roasted: "#55d3c8",
+  cpg: "#eacd7a",
+  unclassified: "#f5a524",
 };
 
 export type ChannelAccount = {

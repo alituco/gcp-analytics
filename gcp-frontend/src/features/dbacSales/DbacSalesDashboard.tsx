@@ -5,7 +5,8 @@ import { RankedItemBars, TrendChart } from "./Charts";
 import { DateRangePicker } from "./DateRangePicker";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { Overview } from "./Overview";
-import { BusinessCategories, ChannelReview } from "./ChannelReview";
+import { ChannelReview } from "./ChannelReview";
+import { CHANNELS, CHANNEL_LABELS } from "./channelMapping";
 import { SalesInfo } from "./SalesInfo";
 import { Delta } from "./MetricChange";
 import { SalesSkeleton, Skeleton } from "./LoadingSkeleton";
@@ -14,6 +15,7 @@ import {
   sumKnownValues,
 } from "./financialPresentation";
 import type {
+  BusinessChannel,
   DbacFilters,
   DbacPayment,
   DbacSalesResponse,
@@ -449,6 +451,9 @@ export function DbacSalesDashboard() {
   const [refresh, setRefresh] = useState(0);
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [ordersSource, setOrdersSource] = useState<DbacSource | null>(null);
+  const [ordersChannel, setOrdersChannel] = useState<BusinessChannel | null>(
+    null,
+  );
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [dateOpen, setDateOpen] = useState(false);
   const paymentRef = useRef<HTMLDivElement>(null);
@@ -496,6 +501,8 @@ export function DbacSalesDashboard() {
 
   const selectSource = (source: DbacSource) =>
     setFilters({ ...filters, source });
+  const selectChannel = (businessChannel: "all" | BusinessChannel) =>
+    setFilters({ ...filters, businessChannel });
   const dateControls = (
     <DateControls
       preset={preset}
@@ -511,6 +518,12 @@ export function DbacSalesDashboard() {
   );
   const openOrders = (source?: DbacSource) => {
     setOrdersSource(source ?? null);
+    setOrdersChannel(null);
+    setOrdersOpen(true);
+  };
+  const openChannelOrders = (channel?: BusinessChannel) => {
+    setOrdersSource(null);
+    setOrdersChannel(channel ?? null);
     setOrdersOpen(true);
   };
   const paymentLabel =
@@ -599,6 +612,33 @@ export function DbacSalesDashboard() {
           className={styles.filters}
           style={tab === "review" ? { display: "none" } : undefined}
         >
+          <label className={styles.selectLabel}>
+            Channel
+            <select
+              aria-label="Channel"
+              value={filters.businessChannel ?? "all"}
+              style={{
+                width:
+                  !filters.businessChannel || filters.businessChannel === "all"
+                    ? 42
+                    : 110,
+              }}
+              onChange={(event) =>
+                selectChannel(event.target.value as "all" | BusinessChannel)
+              }
+            >
+              <option value="all">All</option>
+              {CHANNELS.map((channel) => (
+                <option
+                  key={channel}
+                  value={channel}
+                  disabled={!current?.capabilities.channelMapping}
+                >
+                  {CHANNEL_LABELS[channel]}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className={styles.selectLabel}>
             Order type
             <select
@@ -822,19 +862,15 @@ export function DbacSalesDashboard() {
                   No orders match this date range and payment selection.
                 </p>
               )}
-            <BusinessCategories
-              data={current}
-              filters={filters}
-              onChange={(businessChannel) =>
-                setFilters({ ...filters, businessChannel })
-              }
-            />
             {tab === "overview" ? (
               <Overview
                 data={current}
                 filters={filters}
                 onSource={selectSource}
                 openOrders={openOrders}
+                onChannel={selectChannel}
+                openChannelOrders={openChannelOrders}
+                onReview={() => setTab("review")}
                 dateControls={dateControls}
               />
             ) : (
@@ -849,9 +885,11 @@ export function DbacSalesDashboard() {
       </div>
       {ordersOpen && current && (
         <OrdersDrawer
-          filters={
-            ordersSource ? { ...filters, source: ordersSource } : filters
-          }
+          filters={{
+            ...filters,
+            ...(ordersSource ? { source: ordersSource } : {}),
+            ...(ordersChannel ? { businessChannel: ordersChannel } : {}),
+          }}
           shopDomain={current.shopDomain}
           financialBasis={current.financialBasis}
           onClose={() => setOrdersOpen(false)}

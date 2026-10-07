@@ -2,22 +2,22 @@ import { useMemo, useState, type ReactNode } from "react";
 import { TrendChart, type ChartPoint } from "./Charts";
 import { Delta, HeroAmount, SalesChange } from "./MetricChange";
 import { downloadCsv } from "./exports";
+import { channelPresentation, type BreakdownRow } from "./channelPresentation";
 import {
   financialBreakdownRows,
   financialCoverageNotice,
 } from "./financialPresentation";
 import type {
+  BusinessChannel,
   DbacFilters,
   DbacSalesResponse,
   DbacSource,
-  DbacSourceSummary,
   DbacTotals,
 } from "./types";
 import {
   formatDate,
   formatMoney,
   formatQuantity,
-  isFilterableSource,
   percentChange,
   SOURCE_LABELS,
 } from "./utils";
@@ -36,27 +36,7 @@ const columns = [
 ] as const;
 type SortKey = (typeof columns)[number]["key"];
 
-function sourceColor(source: string) {
-  return source === "shop"
-    ? "var(--dbac-accent)"
-    : source === "subscriptions"
-      ? "#5ac8fa"
-      : source === "draft_orders"
-        ? "#b099ef"
-        : "#71849a";
-}
-function sourceDescription(source: string) {
-  return source === "shop"
-    ? "One-time purchases"
-    : source === "subscriptions"
-      ? "Recurring purchases"
-      : source === "draft_orders"
-        ? "Orders created through Shopify drafts"
-        : source === "unavailable"
-          ? "Order type not yet identified"
-          : "Other captured sources";
-}
-function Sparkline({ source }: { source: DbacSourceSummary }) {
+function Sparkline({ source }: { source: BreakdownRow }) {
   const values = source.series.map((point) => point.netSales);
   const known = values.filter((value): value is number => value != null);
   if (!known.length)
@@ -73,16 +53,22 @@ function Sparkline({ source }: { source: DbacSourceSummary }) {
       }
       const command = connected ? "L" : "M";
       connected = true;
-      return `${command}${((index / Math.max(1, values.length - 1)) * 44).toFixed(1)},${(25 - ((value - min) / span) * 22).toFixed(1)}`;
+      return `${command}${((index / Math.max(1, values.length - 1)) * 56).toFixed(1)},${(25 - ((value - min) / span) * 22).toFixed(1)}`;
     })
     .join(" ");
   return (
-    <svg className={styles.sourceSpark} viewBox="0 0 44 28" aria-hidden="true">
+    <svg className={styles.sourceSpark} viewBox="0 0 56 28" aria-hidden="true">
       <path
         d={d}
         fill="none"
-        stroke={sourceColor(source.source)}
-        strokeWidth="1.2"
+        stroke={
+          source.comparisonNetSales == null || source.netSales == null
+            ? "var(--dbac-muted)"
+            : source.netSales < source.comparisonNetSales
+              ? "var(--danger, #ff5252)"
+              : "var(--dbac-accent)"
+        }
+        strokeWidth="1.5"
       />
     </svg>
   );
@@ -93,12 +79,18 @@ export function Overview({
   filters,
   onSource,
   openOrders,
+  onChannel,
+  openChannelOrders,
+  onReview,
   dateControls,
 }: {
   data: DbacSalesResponse;
   filters: DbacFilters;
   onSource: (value: DbacSource) => void;
   openOrders: (source?: DbacSource) => void;
+  onChannel: (value: "all" | BusinessChannel) => void;
+  openChannelOrders: (channel?: BusinessChannel) => void;
+  onReview: () => void;
   dateControls: ReactNode;
 }) {
   const [tableOpen, setTableOpen] = useState(false);
@@ -107,9 +99,15 @@ export function Overview({
   const [inspection, setInspection] = useState<ChartPoint | null>(null);
   const events = data.financialBasis === "sales_events";
   const coverageNotice = financialCoverageNotice(data);
+  const presentation = channelPresentation(data, filters);
   const sourceColumns = columns.map((column) => ({
     ...column,
-    label: column.key === "refunds" && !events ? "Refunds" : column.label,
+    label:
+      column.key === "label" && presentation.channels
+        ? "Channel"
+        : column.key === "refunds" && !events
+          ? "Refunds"
+          : column.label,
   }));
   const comparisonLabel =
     filters.comparison === "yoy" ? "Same period last year" : "Prior period";
@@ -164,11 +162,11 @@ export function Overview({
         : "Lifetime captured refunds on orders placed in this period; may include shipping and tax.",
     },
   ];
-  const sortValue = (row: DbacSourceSummary, key: SortKey) =>
+  const sortValue = (row: BreakdownRow, key: SortKey) =>
     key === "change"
       ? percentChange(row.netSales, row.comparisonNetSales)
       : row[key];
-  const sources = [...data.sources].sort((a, b) => {
+  const sources = [...presentation.breakdown].sort((a, b) => {
     const av = sortValue(a, sort),
       bv = sortValue(b, sort);
     if (av == null) return bv == null ? 0 : 1;
@@ -181,9 +179,13 @@ export function Overview({
   });
   const share = (value: number | null) =>
     value == null ? "—" : `${(value * 100).toFixed(1)}%`;
-  const sourceOrders = (source: DbacSourceSummary) => {
-    if (isFilterableSource(source.source)) openOrders(source.source);
+  const sourceOrders = (source: BreakdownRow) => {
+    if (source.channel) openChannelOrders(source.channel);
+    else if (source.filterable && source.source)
+      openOrders(source.source as Exclude<DbacSource, "all">);
   };
+  const openScopeOrders = () =>
+    presentation.channels ? openChannelOrders() : openOrders();
   return (
     <div className={styles.overviewGrid}>
       <section
@@ -191,9 +193,11 @@ export function Overview({
         aria-labelledby="dbac-net-sales"
       >
         <h2 id="dbac-net-sales" className={styles.eyebrow}>
-          {filters.source === "all"
-            ? "Net sales"
-            : `${SOURCE_LABELS[filters.source]} · Net sales`}
+          {presentation.selectedLabel
+            ? `${presentation.selectedLabel} · Net sales`
+            : filters.source === "all"
+              ? "Net sales"
+              : `${SOURCE_LABELS[filters.source]} · Net sales`}
         </h2>
         <HeroAmount
           value={inspection ? inspection.value : data.current.netSales}
@@ -226,7 +230,7 @@ export function Overview({
           </p>
         )}
         <TrendChart
-          key={`${filters.start}:${filters.end}:${filters.comparison}:${filters.source}:${filters.payments.join(",")}`}
+          key={`${filters.start}:${filters.end}:${filters.comparison}:${filters.source}:${filters.businessChannel ?? "all"}:${filters.payments.join(",")}`}
           variant="overview"
           onInspect={setInspection}
           direction={
@@ -307,7 +311,7 @@ export function Overview({
               key={key}
               className={styles.metric}
               title={description}
-              onClick={() => openOrders()}
+              onClick={openScopeOrders}
             >
               <span>{label}</span>
               <strong>
@@ -349,27 +353,35 @@ export function Overview({
         aria-labelledby="dbac-order-types"
       >
         <div className={styles.railHeading}>
-          <h2 id="dbac-order-types">Order types</h2>
-          {filters.source !== "all" && (
+          <h2 id="dbac-order-types">
+            {presentation.channels ? "Channels" : "Order types"}
+          </h2>
+          {presentation.filtered && (
             <button
               className={styles.textButton}
-              onClick={() => onSource("all")}
+              onClick={() =>
+                presentation.channels ? onChannel("all") : onSource("all")
+              }
             >
               Show all
             </button>
           )}
         </div>
-        {data.sources.map((source) => (
+        {presentation.rail.map((source) => (
           <button
-            key={source.source}
+            key={source.id}
             className={styles.sourceRow}
+            data-channel={source.channel}
             disabled={
-              !data.capabilities.sourceFiltering ||
-              !isFilterableSource(source.source)
+              !source.filterable ||
+              (!presentation.channels && !data.capabilities.sourceFiltering)
             }
-            aria-pressed={filters.source === source.source}
+            aria-pressed={source.selected}
             onClick={() => {
-              if (isFilterableSource(source.source)) onSource(source.source);
+              if (source.channel)
+                onChannel(source.selected ? "all" : source.channel);
+              else if (source.filterable && source.source)
+                onSource(source.source as Exclude<DbacSource, "all">);
             }}
           >
             <span className={styles.sourceName}>
@@ -407,7 +419,9 @@ export function Overview({
         aria-labelledby="dbac-source-mix"
       >
         <div className={styles.sectionHeader}>
-          <h2 id="dbac-source-mix">Sales mix</h2>
+          <h2 id="dbac-source-mix">
+            {presentation.channels ? "Channel mix" : "Sales mix"}
+          </h2>
           <span className={styles.muted}>
             Share of net sales · change in points
           </span>
@@ -415,39 +429,62 @@ export function Overview({
         <div
           className={styles.mixBar}
           role="img"
-          aria-label={data.sources
+          aria-label={presentation.breakdown
             .map((source) => `${source.label}: ${share(source.share)}`)
             .join(", ")}
         >
-          {data.sources.map((source) => (
+          {presentation.breakdown.map((source) => (
             <div
-              key={source.source}
+              key={source.id}
               style={{
                 flex: Math.max(0, source.share ?? 0),
-                background: sourceColor(source.source),
+                background: source.color,
+                opacity:
+                  presentation.channels &&
+                  presentation.filtered &&
+                  !source.selected
+                    ? 0.35
+                    : 1,
               }}
             />
           ))}
         </div>
         <div className={styles.mixLegend}>
-          {data.sources.map((source) => {
+          {presentation.breakdown.map((source) => {
             const points =
               source.share != null && source.comparisonShare != null
                 ? (source.share - source.comparisonShare) * 100
                 : null;
             return (
-              <div key={source.source}>
+              <div
+                key={source.id}
+                style={{
+                  opacity:
+                    presentation.channels &&
+                    presentation.filtered &&
+                    !source.selected
+                      ? 0.35
+                      : 1,
+                }}
+              >
                 <span>
-                  <i style={{ background: sourceColor(source.source) }} />
+                  <i style={{ background: source.color }} />
                   {source.label}
                 </span>
                 <div>
                   <strong>{share(source.share)}</strong>
                   <small
+                    style={
+                      source.channel === "unclassified" &&
+                      points != null &&
+                      points > 0
+                        ? { color: source.color }
+                        : undefined
+                    }
                     className={
                       points == null || points === 0
                         ? styles.muted
-                        : points > 0
+                        : source.channel === "unclassified" || points > 0
                           ? styles.positive
                           : styles.negative
                     }
@@ -461,24 +498,25 @@ export function Overview({
             );
           })}
         </div>
-        {data.sources.some(
-          (source) => source.source === "unavailable" && source.orders > 0,
-        ) && (
-          <p className={styles.sourceExplanation}>
-            Orders without source labels remain included in All.
-          </p>
-        )}
+        {!presentation.channels &&
+          data.sources.some(
+            (source) => source.source === "unavailable" && source.orders > 0,
+          ) && (
+            <p className={styles.sourceExplanation}>
+              Orders without source labels remain included in All.
+            </p>
+          )}
         <div className={`${styles.sectionHeader} ${styles.breakdownHeading}`}>
-          <h2>By order type</h2>
+          <h2>{presentation.channels ? "By channel" : "By order type"}</h2>
           <div className={styles.tableActions}>
-            <button className={styles.textButton} onClick={() => openOrders()}>
+            <button className={styles.textButton} onClick={openScopeOrders}>
               View orders
             </button>
             <button
               className={styles.textButton}
               onClick={() =>
                 downloadCsv(
-                  `shopify-order-types-${filters.businessChannel ?? "all"}-${filters.start}-${filters.end}.csv`,
+                  `shopify-${presentation.channels ? "channels-all" : `order-types-${filters.businessChannel ?? "all"}`}-${filters.start}-${filters.end}.csv`,
                   [
                     sourceColumns.map((column) => column.label),
                     ...sources.map((source) =>
@@ -490,18 +528,19 @@ export function Overview({
                     ),
                     [
                       "Total",
-                      data.current.orders,
-                      data.current.grossSales,
-                      data.current.discounts,
-                      data.current.refunds,
-                      data.current.netSales,
-                      data.current.aov,
-                      data.current.netSales != null && data.current.netSales > 0
+                      presentation.totals.orders,
+                      presentation.totals.grossSales,
+                      presentation.totals.discounts,
+                      presentation.totals.refunds,
+                      presentation.totals.netSales,
+                      presentation.totals.aov,
+                      presentation.totals.netSales != null &&
+                      presentation.totals.netSales > 0
                         ? "100%"
                         : "",
                       percentChange(
-                        data.current.netSales,
-                        data.comparison?.netSales,
+                        presentation.totals.netSales,
+                        presentation.comparisonNetSales,
                       ),
                     ],
                   ],
@@ -516,7 +555,9 @@ export function Overview({
           className={styles.tableScroll}
           tabIndex={0}
           role="region"
-          aria-label="Sales by order type"
+          aria-label={
+            presentation.channels ? "Sales by channel" : "Sales by order type"
+          }
         >
           <table className={styles.sourceTable}>
             <thead>
@@ -555,19 +596,58 @@ export function Overview({
             </thead>
             <tbody>
               {sources.map((source) => (
-                <tr key={source.source}>
+                <tr
+                  key={source.id}
+                  data-channel={source.channel}
+                  data-filterable={source.filterable}
+                  style={
+                    source.selected
+                      ? { background: "var(--dbac-panel)" }
+                      : undefined
+                  }
+                  onClick={() => {
+                    if (source.filterable) sourceOrders(source);
+                  }}
+                >
                   <th scope="row">
-                    <button
-                      disabled={!isFilterableSource(source.source)}
-                      className={styles.sourceLink}
-                      onClick={() => sourceOrders(source)}
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 8 }}
                     >
-                      <i style={{ background: sourceColor(source.source) }} />
-                      <span>
-                        {source.label}
-                        <small>{sourceDescription(source.source)}</small>
-                      </span>
-                    </button>
+                      <button
+                        disabled={!source.filterable}
+                        className={styles.sourceLink}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          sourceOrders(source);
+                        }}
+                      >
+                        <i style={{ background: source.color }} />
+                        <span>
+                          {source.label}
+                          {source.description && (
+                            <small>{source.description}</small>
+                          )}
+                        </span>
+                      </button>
+                      {source.channel === "unclassified" && (
+                        <button
+                          className={styles.textButton}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onReview();
+                          }}
+                          style={{
+                            color: "#ffb020",
+                            fontSize: 11,
+                            whiteSpace: "nowrap",
+                            textDecoration: "underline",
+                            textUnderlineOffset: 3,
+                          }}
+                        >
+                          Fix mapping
+                        </button>
+                      )}
+                    </div>
                   </th>
                   <td className={styles.numeric}>
                     {formatQuantity(source.orders)}
@@ -583,9 +663,12 @@ export function Overview({
                   ).map((key) => (
                     <td key={key} className={styles.numeric}>
                       <button
-                        disabled={!isFilterableSource(source.source)}
+                        disabled={!source.filterable}
                         className={styles.valueLink}
-                        onClick={() => sourceOrders(source)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          sourceOrders(source);
+                        }}
                       >
                         {formatMoney(
                           source[key],
@@ -610,7 +693,7 @@ export function Overview({
               <tr>
                 <th scope="row">Total</th>
                 <td className={styles.numeric}>
-                  {formatQuantity(data.current.orders)}
+                  {formatQuantity(presentation.totals.orders)}
                 </td>
                 {(
                   [
@@ -623,7 +706,7 @@ export function Overview({
                 ).map((key) => (
                   <td key={key} className={styles.numeric}>
                     {formatMoney(
-                      data.current[key],
+                      presentation.totals[key],
                       data.currency,
                       false,
                       key === "aov" ? 2 : 0,
@@ -631,14 +714,15 @@ export function Overview({
                   </td>
                 ))}
                 <td className={styles.numeric}>
-                  {data.current.netSales != null && data.current.netSales > 0
+                  {presentation.totals.netSales != null &&
+                  presentation.totals.netSales > 0
                     ? "100%"
                     : "—"}
                 </td>
                 <td className={styles.numeric}>
                   <Delta
-                    value={data.current.netSales}
-                    previous={data.comparison?.netSales}
+                    value={presentation.totals.netSales}
+                    previous={presentation.comparisonNetSales}
                   />
                 </td>
               </tr>

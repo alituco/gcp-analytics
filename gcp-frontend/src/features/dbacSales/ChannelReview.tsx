@@ -13,53 +13,11 @@ import {
   type ChannelPreview,
   type ChannelReviewResponse,
 } from "./channelMapping";
-import type { BusinessChannel, DbacFilters, DbacSalesResponse } from "./types";
+import type { BusinessChannel } from "./types";
 import { formatMoney } from "./utils";
 import { Skeleton } from "./LoadingSkeleton";
 import styles from "./ChannelReview.module.css";
 
-export function BusinessCategories({
-  data,
-  filters,
-  onChange,
-}: {
-  data: DbacSalesResponse;
-  filters: DbacFilters;
-  onChange: (c: "all" | BusinessChannel) => void;
-}) {
-  if (!data.capabilities.channelMapping) return null;
-  return (
-    <section className={styles.categories} aria-label="Business categories">
-      <div className={styles.sectionHeading}>
-        <h2>Business categories</h2>
-        <button className={styles.link} onClick={() => onChange("all")}>
-          All categories
-        </button>
-      </div>
-      <div className={styles.categoryGrid}>
-        {data.channels?.map((c) => (
-          <button
-            key={c.channel}
-            className={`${styles.category} ${filters.businessChannel === c.channel ? styles.selected : ""}`}
-            aria-pressed={filters.businessChannel === c.channel}
-            onClick={() =>
-              onChange(
-                filters.businessChannel === c.channel ? "all" : c.channel,
-              )
-            }
-          >
-            <span>{c.label}</span>
-            <strong>{formatMoney(c.netSales, data.currency)}</strong>
-            <small>
-              {c.orders.toLocaleString()} orders
-              {c.share !== null ? ` · ${(c.share * 100).toFixed(1)}%` : ""}
-            </small>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
 export function ChannelReview({ onChanged }: { onChanged: () => void }) {
   const [accounts, setAccounts] = useState<ChannelAccount[]>([]),
     [data, setData] = useState<ChannelReviewResponse | null>(null),

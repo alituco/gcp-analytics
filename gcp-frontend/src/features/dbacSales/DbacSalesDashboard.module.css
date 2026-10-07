@@ -580,8 +580,8 @@
   grid-template-columns: minmax(0, 1fr) 360px;
   grid-template-areas: "hero rail" "rest rail";
   grid-template-rows: auto 1fr;
-  column-gap: 48px;
-  row-gap: 40px;
+  column-gap: 64px;
+  row-gap: 0;
   align-items: flex-start;
 }
 .heroHeader {
@@ -778,7 +778,7 @@
   font-size: 13px;
 }
 .metric > span:not(.skeleton) {
-  min-height: 36px;
+  min-height: 18px;
 }
 .metric strong {
   font-size: 22px;
@@ -797,22 +797,29 @@
   font-size: 12px;
 }
 .sourceRow {
-  width: 100%;
-  margin: 0;
+  width: calc(100% + 24px);
+  margin: 0 -12px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px 76px 72px;
+  grid-template-columns: minmax(0, 1fr) 56px 82px 72px;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   background: none;
   border: 0;
   border-bottom: 1px solid var(--dbac-border);
   color: var(--dbac-text);
-  padding: 14px 0;
+  padding: 14px 12px;
   text-align: left;
-  font-size: 13px;
+  font-size: 15px;
 }
 .sourceRow[aria-pressed="true"] {
   background: var(--input, #1a2230);
+}
+.sourceRow:hover:not(:disabled) {
+  background: var(--input-hover, #232d3d);
+}
+.sourceRow[data-channel="unclassified"] .sourceName {
+  border-left: 2px solid #f5a524;
+  padding-left: 8px;
 }
 .sourceRow:disabled {
   opacity: 1 !important;
@@ -826,18 +833,21 @@
 .sourceName {
   font-weight: 500;
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sourceValue {
   text-align: right;
   font-weight: 500;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 14px;
 }
 .sourceValueCompact {
   display: none;
 }
 .sourceSpark {
-  width: 44px;
+  width: 56px;
   height: 28px;
 }
 .changeBadge {
@@ -846,7 +856,7 @@
   justify-content: center;
   border-radius: 999px;
   min-height: 28px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -879,7 +889,6 @@
 }
 .sourceBreakdown {
   grid-area: rest;
-  border-top: 1px solid var(--dbac-border);
 }
 .sectionHeader {
   display: flex;
@@ -937,7 +946,7 @@
   font-variant-numeric: tabular-nums;
 }
 .sourceBreakdown table {
-  min-width: 704px;
+  min-width: 780px;
 }
 .itemsGrid {
   display: grid;
@@ -1306,6 +1315,7 @@
 
 .hero {
   grid-area: hero;
+  padding-top: 40px;
 }
 .heroCurrency,
 .heroDecimals {
@@ -1318,10 +1328,8 @@
 .sourceRail {
   grid-area: rail;
   position: sticky;
-  top: 24px;
-  padding-left: 32px;
-  border-left: 1px solid var(--dbac-border);
-  margin-top: 32px;
+  top: 40px;
+  margin-top: 40px;
   padding-top: 0;
 }
 .railHeading {
@@ -1403,7 +1411,7 @@
   color: inherit;
   text-align: left;
   padding: 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .sourceLink small {
   display: block;
@@ -1419,14 +1427,35 @@
 }
 .sourceTable td,
 .sourceTable th {
-  padding: 14px 5px;
-  font-size: 12px;
+  padding: 14px 4px;
+  font-size: 13px;
 }
 .sourceTable thead th {
-  font-size: 11px;
+  font-size: 13px;
+  background: var(--dbac-bg);
 }
 .sourceTable .sortButton {
   font-size: inherit;
+}
+.dashboard .sourceTable th:first-child {
+  position: relative;
+  padding-left: 12px;
+}
+.sourceTable tr[data-channel="unclassified"] th::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 2px;
+  background: #f5a524;
+}
+.sourceTable tr[data-filterable="true"] {
+  cursor: pointer;
+}
+.sourceTable tr[data-filterable="true"]:hover {
+  background: var(--dbac-panel);
 }
 .chartTableToggle .dateControls {
   flex: 1;
@@ -1582,7 +1611,7 @@
   }
   .sourceRail {
     position: static;
-    padding: 32px 0 0;
+    padding: 32px 12px 0;
     margin-top: 0;
     border-left: 0;
     border-top: 1px solid var(--dbac-border);
@@ -1611,7 +1640,7 @@
     padding-top: 24px;
   }
   .overviewGrid {
-    row-gap: 32px;
+    row-gap: 0;
   }
   .dashboard h2 {
     font-size: 20px;
@@ -1653,12 +1682,12 @@
     font-size: 22px;
   }
   .sourceRow {
-    grid-template-columns: minmax(0, 1fr) 36px 64px 66px;
-    gap: 6px;
+    grid-template-columns: minmax(0, 1fr) 76px 72px;
+    gap: 10px;
     font-size: 12px;
   }
   .sourceSpark {
-    width: 36px;
+    display: none;
   }
   .sourceValue,
   .changeBadge {
