@@ -53,3 +53,22 @@ Preserve these account/customer decisions and order overrides when promoting
 mapping data; a fresh workbook seed alone still holds mixed buyers for review.
 New Sysco orders inherit CPG unless overridden or flagged by the existing
 stale-identity/new-conflicting-evidence checks.
+
+Also on October 7, the user approved **Coffee Mill / Canteen → Wholesale**.
+All 25 workbook references for that customer are Wholesale. Order **#43952**
+had entered Unclassified because its captured tags included both CPG and
+Wholesale. It now has an explicit, audited Wholesale override; the customer
+also has an approved mapping inheriting the Wholesale account default and
+accepting currently observed signals. New conflicting signals still enter
+review. All 67 captured customer orders now classify as Wholesale, with none
+remaining in review; the 42 outside the workbook inherit the approved default
+and were not independently confirmed against invoice records.
+
+This decision is saved in the **child database only**, through preview/save,
+and must be preserved along with the Sysco decisions when promoting mapping
+data. No classifier code or financial amounts changed. For FY2026 P8
+(August 10–September 6), Wholesale is now **$15,134.94 net merchandise sales**
+plus **$340 freight**, totaling **$15,474.94**, exactly matching the workbook's
+total including freight. All-channel P8 net sales remains **$44,182.20**;
+January 1–October 1 net sales remains **$436,844.55**. Other customers' decisions,
+order overrides and financial flags were unchanged. Athena queries: **0**.
