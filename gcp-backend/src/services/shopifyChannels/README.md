@@ -37,3 +37,19 @@ Writes lock the per-shop revision, revalidate evidence in a repeatable-read tran
 `npm run test:dbac-sales` includes classification precedence, flags, identity freshness, mixed buyers, amount boundaries, address ambiguity, event partitioning, route authorization, and uninstalled-schema fallback. Frontend tests cover authenticated lookup/save, preview revisions, category filters and CSVs. Child-database checks cover create/preview/save/clear, stale-save rejection, acknowledgement/reopen, preserved overrides, all five filters and order pagination. Test overrides were cleared after verification; test audit history remains.
 
 The approved workbook seed resolved 690 reference orders into 40 accounts and 48 customer links. January 1–October 1, 2026 category sums reconcile to the unchanged **$436,844.55 net sales and 5,603 placed orders**. These are Shopify net sales, not reconstructed workbook invoice revenue. Athena queries: **0**.
+
+On October 7, 2026, the user approved **Sysco → CPG** as its account default,
+with its customer inheriting that category and blanket per-order review disabled.
+The workbook contains 20 CPG and 10 Wholesale Sysco orders. Those 10 Wholesale
+orders now have explicit, audited order overrides; the only 2026 exception is
+**#39415** (January 12). All 30 workbook classifications were verified after
+the change. Thirteen older captured orders outside the workbook inherit the CPG
+default; their individual categories have not been independently confirmed.
+Existing financial totals and other accounts' decisions were unchanged.
+
+This adjustment is saved in the **child database only**, using the existing
+preview/save workflow. It is not a hardcoded customer rule or schema migration.
+Preserve these account/customer decisions and order overrides when promoting
+mapping data; a fresh workbook seed alone still holds mixed buyers for review.
+New Sysco orders inherit CPG unless overridden or flagged by the existing
+stale-identity/new-conflicting-evidence checks.
