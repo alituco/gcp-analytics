@@ -101,19 +101,42 @@ export function invoicePolicy(
   const allFree =
     initial.length > 0 && initial.every((e) => e.total - e.tax === 0);
   const originalDiscount = initial.reduce((sum, e) => sum + e.discount, 0);
+  const record = isFh ? invoiceRecord(order) : null;
+  // Inspect individual events, not the net balance: a sale followed by a full
+  // refund is not an order that was always free. Incomplete ledgers are rejected
+  // by the reporting layer before their amounts can be used.
+  const zeroValue =
+    initial.length > 0 &&
+    events.every((e) => e.total === 0 && e.tax === 0 && e.discount === 0) &&
+    (!hasFreightEvidence || (record !== null && Number(record.freight) === 0));
+  const pricedMerchandise = events.some(
+    (e) =>
+      e.lineType === "PRODUCT" && e.action !== "RETURN" && e.total - e.tax > 0,
+  );
+  const shipping = events.filter((e) => e.lineType === "SHIPPING");
+  // An explicit undiscounted zero shipping event is usable for priced orders.
+  // Fully discounted invoice orders still need their external freight record.
+  const explicitFreeShipping =
+    pricedMerchandise &&
+    shipping.length > 0 &&
+    shipping.every((e) => e.total === 0 && e.tax === 0 && e.discount === 0);
   return {
     recover: isFh && allFree && originalDiscount > 0,
     missingMerchandise:
       isFh &&
       allFree &&
       originalDiscount === 0 &&
+      !zeroValue &&
+      !pricedMerchandise &&
       initial.some((e) => (e.quantity ?? 0) > 0),
-    record: isFh ? invoiceRecord(order) : null,
+    record,
     // A real shipping sale/return establishes a net amount; a discounted list
     // shipping rate is not an external invoice charge or proof of free freight.
     capturedFreight:
       !isFh ||
       (!hasFreightEvidence &&
-        events.some((e) => e.lineType === "SHIPPING" && e.total - e.tax !== 0)),
+        (zeroValue ||
+          explicitFreeShipping ||
+          shipping.some((e) => e.total - e.tax !== 0))),
   };
 }

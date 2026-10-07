@@ -105,14 +105,23 @@ For confirmed FH Roasted orders whose initial merchandise was entirely free
 because of recoverable discounts, `invoiceAdjustment` restores those signed
 before-tax discounts on zero-net product events. Signed returns/updates reduce
 the recovered amount. Partially discounted orders and other channels retain
-Shopify net sales. Truly zero-priced initial merchandise without a recoverable
-price makes `invoiceSales` unavailable and increments `missingInvoiceOrders`.
+Shopify net sales. Complete histories with only zero amounts and zero discounts
+contribute zero without blocking invoice comparisons; this uses the captured
+ledger and does not assert that no external invoice exists. A later positive
+merchandise event resolves an initially zero price, retaining its activity date.
+Zero-priced merchandise with shipping charges or other financial evidence but
+no recoverable merchandise price still makes `invoiceSales` unavailable and
+increments `missingInvoiceOrders`. A sale and refund that net to zero do not
+qualify as an always-zero history. Incomplete/stale histories remain unavailable.
 This is the approved FH invoicing convention, not proof of payment or a general
 rule to ignore discounts.
 
 `invoiceFreight` uses a validated external record for FH Roasted, or actual
 nonzero Shopify shipping sale/return evidence when no external record exists.
 A discounted list shipping rate does **not** establish an invoiced charge.
+Always-zero histories without external freight evidence contribute zero freight;
+priced merchandise with explicit undiscounted zero shipping events also supplies
+zero. These exceptions do not replace stale or conflicting external records.
 Missing evidence remains null with `missingFreightOrders`; a recorded zero is
 confirmed free freight. Other channels retain net Shopify shipping. Records
 include the order ID, currency, amount, freight date, workbook hash/row and a
@@ -145,6 +154,13 @@ $8,175.83 recovered merchandise = $11,268.16 invoice merchandise**, plus **$173.
 recorded freight = $11,441.53**. Financial histories, mappings and Shopify totals
 were unchanged. Freight for other periods/future orders still needs captured
 shipping evidence or a reviewed invoice source; it is never guessed.
+
+FY2025 P8 has 25 matching workbook orders with $10,191.46 merchandise and
+$227.95 validated freight. Four extra zero-value orders no longer suppress its
+comparison; the additional captured order #36135 contributes $92.66 merchandise
+and explicit zero shipping. Including that order gives $10,512.07 with freight,
+so FY2026 P8 compares at +8.84%, rather than forcing the workbook's +9.81% by
+dropping a real order. The reviewed FY2025 freight import is child-database only.
 
 ## Sources, comparisons and bounded reads
 

@@ -486,6 +486,10 @@ test("invoice returns reverse recovered merchandise; external freight uses its o
 test("unknown freight, missing prices and changed invoice evidence remain explicit rather than zero", () => {
   const zeroPrice = order("1", "2026-02-01", [
     event("1", "2026-02-01", "0.00"),
+    event("2", "2026-02-01", "0.00", {
+      line_type: "SHIPPING",
+      discount_before_tax: "20.00",
+    }),
   ]);
   const data = {
     ...snapshot([zeroPrice]),
@@ -526,6 +530,120 @@ test("unknown freight, missing prices and changed invoice evidence remain explic
   assert.equal(unavailable.current.invoiceSales, null);
   assert.equal(unavailable.current.invoiceFreight, null);
   assert.equal(unavailable.coverage.financialComplete, false);
+});
+
+test("zero-value FH orders retain their count without blocking fiscal invoice comparisons", () => {
+  const free = order("36248", "2025-08-20", [event("1", "2025-08-20", "0.00")]);
+  const paid = order("36135", "2025-08-16", [
+    event("2", "2025-08-16", "92.66"),
+    event("3", "2025-08-16", "0.00", { line_type: "SHIPPING" }),
+  ]);
+  const current = withInvoiceFreight(
+    order("4", "2026-08-20", [event("4", "2026-08-20", "100.00")]),
+    "10.00",
+  );
+  const data = snapshot([free, paid, current]);
+  data.invoiceReportingAvailable = true;
+  const classifications = new Map(
+    data.orders.map((o) => [o.id, { channel: "fh_roasted" as const }]),
+  );
+  data.invoiceChannels = classifications;
+  data.fiscalPeriods = [
+    {
+      key: "2025-P8",
+      year: 2025,
+      number: 8,
+      start: "2025-08-04",
+      end: "2025-08-31",
+    },
+    {
+      key: "2026-P8",
+      year: 2026,
+      number: 8,
+      start: "2026-08-10",
+      end: "2026-09-06",
+    },
+  ];
+  const f = parseFilters({
+    start: "2026-08-10",
+    end: "2026-09-06",
+    fiscalPeriod: "2026-P8",
+    comparison: "yoy",
+    dateBasis: "invoice",
+  });
+  const result = summarizeChannels(data, f, classifications);
+  assert.equal(result.current.invoiceSales, 100);
+  assert.equal(result.current.invoiceFreight, 10);
+  assert.equal(result.comparison!.orders, 2);
+  assert.equal(result.comparison!.invoiceSales, 92.66);
+  assert.equal(result.comparison!.invoiceFreight, 0);
+  assert.equal(result.comparison!.missingInvoiceOrders, 0);
+  assert.equal(result.comparison!.missingFreightOrders, 0);
+  const channel = result.channels!.find((c) => c.channel === "fh_roasted")!;
+  assert.equal(channel.comparisonInvoiceSales, 92.66);
+  assert.equal(channel.comparisonInvoiceFreight, 0);
+  const oldFilters = filters("2025-08-04", "2025-08-31");
+  const freeRow = summarizeOrders(data, oldFilters, 1, 25).orders.find(
+    (o) => o.id === free.id,
+  )!;
+  assert.equal(freeRow.invoiceSales, 0);
+  assert.equal(freeRow.invoiceFreight, 0);
+  const stale = {
+    ...data,
+    orders: [{ ...free, updated_at: "2026-10-03T00:00:00Z" }],
+  };
+  assert.equal(summarize(stale, oldFilters).current.invoiceSales, null);
+});
+
+test("shipping-only FH orders still require merchandise prices, including after a shipping refund", () => {
+  const row = order("1", "2026-02-01", [
+    event("1", "2026-02-01", "0.00"),
+    event("2", "2026-02-01", "24.98", { line_type: "SHIPPING" }),
+    event("3", "2026-02-02", "-24.98", {
+      line_type: "SHIPPING",
+      action_type: "RETURN",
+      agreement_reason: "REFUND",
+    }),
+  ]);
+  const data = {
+    ...snapshot([row]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: new Map([[row.id, { channel: "fh_roasted" }]]),
+  };
+  for (const end of ["2026-02-01", "2026-02-02"]) {
+    const result = summarize(data, filters("2026-02-01", end));
+    assert.equal(result.current.invoiceSales, null);
+    assert.equal(result.current.missingInvoiceOrders, 1);
+    assert.equal(
+      result.current.invoiceFreight,
+      end === "2026-02-01" ? 24.98 : 0,
+    );
+  }
+});
+
+test("a later captured merchandise price resolves the initial zero without moving its revenue", () => {
+  const row = order("38629", "2025-12-10", [
+    event("1", "2025-12-10", "0.00"),
+    event("2", "2026-01-10", "218.97", {
+      agreement_reason: "ORDER_EDIT",
+      action_type: "UPDATE",
+    }),
+    event("3", "2026-01-10", "0.00", {
+      line_type: "SHIPPING",
+      agreement_reason: "ORDER_EDIT",
+    }),
+  ]);
+  const data = {
+    ...snapshot([row]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: new Map([[row.id, { channel: "fh_roasted" }]]),
+  };
+  const before = summarize(data, filters("2025-12-01", "2025-12-31"));
+  const after = summarize(data, filters("2026-01-01", "2026-01-31"));
+  assert.equal(before.current.invoiceSales, 0);
+  assert.equal(after.current.invoiceSales, 218.97);
+  assert.equal(before.current.missingInvoiceOrders, 0);
+  assert.equal(after.current.missingInvoiceOrders, 0);
 });
 
 test("freight follows shipping-event dates and channels, net of reversals and excluding shipping tax", () => {
