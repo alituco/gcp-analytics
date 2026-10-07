@@ -38,6 +38,18 @@ are excluded from sales, following [Shopify's sales report definitions](https://
 `refunds` is retained as an API field name for compatibility and means **sales
 reversals** in event mode, rather than cumulative payment refunds. Net sales
 already includes these dated reversals; callers must not subtract them again.
+
+Overview chart points and source/channel summaries additionally expose `shipping`
+and `comparisonShipping`. These use the same filtered financial events, dates,
+completeness checks and comparison availability as their net-sales fields.
+Shipping amounts include signed shipping reversals and exclude shipping tax.
+The UI's optional Include freight basis is `netSales + shipping`, never
+`totalSales` (which can also contain taxes, duties and fees). API `netSales`,
+item values and AOV retain their original meaning. The added response fields read
+already captured data; there is no database migration, backfill, new query or
+Athena scan. Legacy snapshot mode supplies the existing captured shipping totals
+for its placed-order cohorts rather than claiming event-date accounting.
+
 `orders` counts distinct real orders **placed** within the dates, regardless of
 payment or cancellation. `activityOrders` counts placed orders plus earlier
 orders with financial activity (or an uncollected possible update). AOV uses

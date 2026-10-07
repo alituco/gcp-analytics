@@ -230,3 +230,74 @@ test("an incomplete earlier-order channel keeps the all-channel AOV unavailable"
   assert.equal(incomplete.totals.netSales, null);
   assert.equal(incomplete.totals.aov, null);
 });
+
+test("freight changes channel totals, shares and comparisons while preserving merchandise and AOV", () => {
+  const data = response();
+  data.channels!.forEach((row, index) => {
+    row.shipping = [10, 20, -5][index];
+    row.comparisonShipping = [0, 10, -2][index];
+    row.series = [
+      {
+        date: "2026-10-01",
+        comparisonDate: "2026-09-24",
+        netSales: row.netSales,
+        shipping: row.shipping,
+        comparisonNetSales: row.comparisonNetSales,
+        comparisonShipping: row.comparisonShipping,
+      },
+    ];
+  });
+  const original = structuredClone(data);
+  const view = channelPresentation(data, filters, true);
+  assert.equal(view.sales, 375);
+  assert.equal(view.comparisonSales, 183);
+  assert.equal(view.breakdown[1].sales, 220);
+  assert.equal(view.breakdown[1].comparisonSales, 110);
+  assert.equal(view.breakdown[1].share, 220 / 375);
+  assert.equal(view.breakdown[1].comparisonShare, 110 / 183);
+  assert.equal(view.breakdown[1].series[0].sales, 220);
+  assert.equal(view.breakdown[1].series[0].comparisonSales, 110);
+  assert.equal(view.totals.aov, data.current.aov);
+  assert.equal(view.totals.netSales, 350);
+  assert.deepEqual(data, original);
+  // Selecting a channel must not shrink the full mix/table denominator.
+  data.current = { ...data.current, netSales: 200, shipping: 20 };
+  const selected = channelPresentation(
+    data,
+    { ...filters, businessChannel: "wholesale" },
+    true,
+  );
+  assert.equal(selected.sales, 375);
+  assert.equal(selected.breakdown[1].share, 220 / 375);
+  assert.equal(selected.breakdown[1].selected, true);
+});
+
+test("missing shipping hides inclusive totals/shares and keeps net-only reporting available", () => {
+  const data = response();
+  data.channels!.forEach((row) => {
+    row.shipping = 0;
+    row.comparisonShipping = 0;
+  });
+  delete data.channels![1].shipping;
+  const view = channelPresentation(data, filters, true);
+  assert.equal(view.sales, null);
+  assert.equal(view.breakdown[1].sales, null);
+  assert(view.breakdown.every((row) => row.share === null));
+  assert.equal(view.comparisonSales, 175);
+  assert.equal(channelPresentation(data, filters, false).sales, 350);
+});
+
+test("source fallback supports the same inclusive metric without adding shipping to item sales", () => {
+  const data = response();
+  data.capabilities.channelMapping = false;
+  data.current.shipping = 25;
+  data.comparison!.shipping = 8;
+  data.sources[0].shipping = 25;
+  data.sources[0].comparisonShipping = 8;
+  const view = channelPresentation(data, filters, true);
+  assert.equal(view.sales, 375);
+  assert.equal(view.comparisonSales, 183);
+  assert.equal(view.breakdown[0].share, 1);
+  assert.strictEqual(view.totals, data.current);
+  assert.equal(data.current.netSales, 350);
+});

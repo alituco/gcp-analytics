@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { lastYear, parseFilters } from "./filters";
 import { financialHistory } from "./financialHistory";
+import { summarizeChannels } from "./channelReporting";
 import {
   summarize,
   summarizeOrders,
@@ -119,6 +120,86 @@ function snapshot(
 }
 const filters = (start = "2026-01-01", end = "2026-10-01") =>
   parseFilters({ start, end, comparison: "prior" });
+
+test("freight follows shipping-event dates and channels, net of reversals and excluding shipping tax", () => {
+  const shipping = {
+    line_type: "SHIPPING",
+    line_item_id: null,
+    quantity: null,
+  };
+  const data = snapshot([
+    order("1", "2026-01-15", [
+      event("1", "2026-01-15", "100.00"),
+      event("2", "2026-01-15", "25.00", shipping),
+      event("3", "2026-02-01", "10.00"),
+      event("4", "2026-02-01", "22.00", { ...shipping, tax_amount: "2.00" }),
+      event("5", "2026-02-02", "30.00"),
+      event("6", "2026-02-02", "-5.50", {
+        ...shipping,
+        tax_amount: "-0.50",
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        happened_at: "2026-02-03T04:00:00Z", // Still February 2 in Central Time.
+      }),
+    ]),
+    order("2", "2026-02-02", [
+      event("7", "2026-02-02", "40.00"),
+      event("8", "2026-02-02", "7.70", { ...shipping, tax_amount: "0.70" }),
+    ]),
+  ]);
+  const scope = filters("2026-02-02", "2026-02-02");
+  const classifications = new Map([
+    ["1", { channel: "wholesale" as const }],
+    ["2", { channel: "ecomm" as const }],
+  ]);
+  const report = summarizeChannels(data, scope, classifications);
+  assert.equal(report.current.netSales, 70);
+  assert.equal(report.current.shipping, 2);
+  assert.equal(report.current.tax, 0.2);
+  assert.equal(report.current.totalSales, 72.2);
+  assert.equal(report.series[0].shipping, 2);
+  assert.equal(report.series[0].comparisonShipping, 20);
+  assert.equal(
+    report.sources.find((row) => row.source === "shop")!.shipping,
+    2,
+  );
+  assert.equal(
+    report.sources.find((row) => row.source === "shop")!.series[0]
+      .comparisonShipping,
+    20,
+  );
+  const wholesale = report.channels!.find(
+    (row) => row.channel === "wholesale",
+  )!;
+  assert.equal(wholesale.netSales, 30);
+  assert.equal(wholesale.shipping, -5);
+  assert.equal(wholesale.comparisonShipping, 20);
+  assert.equal(wholesale.series[0].shipping, -5);
+  assert.equal(wholesale.series[0].comparisonShipping, 20);
+  assert.equal(
+    report.channels!.reduce((sum, row) => sum + row.shipping!, 0),
+    report.current.shipping,
+  );
+  const selected = summarizeChannels(
+    data,
+    { ...scope, businessChannel: "wholesale" },
+    classifications,
+  );
+  assert.equal(selected.current.shipping, -5);
+  assert.equal(selected.current.orders, 0);
+  assert.deepEqual(selected.channels, report.channels);
+  // Missing capture must not turn into zero freight in any presentation.
+  const incomplete = summarize(
+    { ...data, orders: [{ ...data.orders[0], financial_history: null }] },
+    scope,
+  );
+  assert.equal(incomplete.current.shipping, null);
+  assert.equal(incomplete.series[0].shipping, null);
+  assert.equal(
+    incomplete.sources.find((row) => row.source === "shop")!.shipping,
+    null,
+  );
+});
 
 test("dated financial events replace snapshots, include older order reversals and cancelled placed orders", () => {
   const rows = [

@@ -521,9 +521,11 @@ export function summarizeFinancialHistory(
       date: bin.date,
       comparisonDate: previousDates[bin.from] ?? null,
       netSales: current.missing.length ? null : now.netSales,
+      shipping: current.missing.length ? null : now.shipping,
       quantity: current.missing.length ? null : now.quantity,
       orders: now.orders,
       comparisonNetSales: earlier?.netSales ?? null,
+      comparisonShipping: earlier?.shipping ?? null,
       comparisonQuantity: earlier?.quantity ?? null,
       comparisonOrders: earlier?.orders ?? null,
     };
@@ -622,12 +624,14 @@ export function summarizeFinancialHistory(
         discounts: current.missing.length ? null : now.totals.discounts,
         refunds: current.missing.length ? null : now.totals.refunds,
         netSales: current.missing.length ? null : now.totals.netSales,
+        shipping: current.missing.length ? null : now.totals.shipping,
         aov: current.missing.length ? null : now.totals.aov,
         share:
           current.totals.netSales && now.totals.netSales !== null
             ? now.totals.netSales / current.totals.netSales
             : null,
         comparisonNetSales: comparable ? earlier.totals.netSales : null,
+        comparisonShipping: comparable ? earlier.totals.shipping : null,
         comparisonShare:
           comparable &&
           before.totals.netSales &&
@@ -643,7 +647,9 @@ export function summarizeFinancialHistory(
             date: bin.date,
             comparisonDate: previousDates[bin.from] ?? null,
             netSales: current.missing.length ? null : point.netSales,
+            shipping: current.missing.length ? null : point.shipping,
             comparisonNetSales: previous?.netSales ?? null,
+            comparisonShipping: previous?.shipping ?? null,
           };
         }),
       },

@@ -438,6 +438,7 @@ function Items({
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
   const [tab, setTab] = useState<"overview" | "items" | "review">("overview");
+  const [includeFreight, setIncludeFreight] = useState(false);
   const [preset, setPreset] = useState<DatePreset>("1M");
   const [filters, setFilters] = useState<DbacFilters>(() => ({
     ...presetRange("1M", todayInTimezone()),
@@ -810,7 +811,11 @@ export function DbacSalesDashboard() {
         {tab !== "review" &&
           validRange &&
           (checking || loading || (!current && !error)) && (
-            <SalesSkeleton tab={tab} dateControls={dateControls} />
+            <SalesSkeleton
+              tab={tab}
+              dateControls={dateControls}
+              includeFreight={includeFreight}
+            />
           )}
         {tab !== "review" && validRange && error && (
           <div className={`${styles.section} ${styles.error}`} role="alert">
@@ -864,6 +869,8 @@ export function DbacSalesDashboard() {
               )}
             {tab === "overview" ? (
               <Overview
+                includeFreight={includeFreight}
+                onFreightChange={setIncludeFreight}
                 data={current}
                 filters={filters}
                 onSource={selectSource}

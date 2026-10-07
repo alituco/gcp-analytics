@@ -431,9 +431,11 @@ export function summarize(
       date: bin.date,
       comparisonDate: previousDates[bin.from] ?? null,
       netSales: now.netSales,
+      shipping: now.shipping,
       quantity: now.quantity,
       orders: now.orders,
       comparisonNetSales: before?.netSales ?? null,
+      comparisonShipping: before?.shipping ?? null,
       comparisonQuantity: before?.quantity ?? null,
       comparisonOrders: before?.orders ?? null,
     };
@@ -593,12 +595,14 @@ export function summarize(
         discounts: summary.discounts,
         refunds: summary.refunds,
         netSales: summary.netSales,
+        shipping: summary.shipping,
         aov: summary.aov,
         share:
           current.netSales && summary.netSales !== null
             ? summary.netSales / current.netSales
             : null,
         comparisonNetSales: earlier?.netSales ?? null,
+        comparisonShipping: earlier?.shipping ?? null,
         comparisonShare:
           comparison?.netSales && earlier && earlier.netSales !== null
             ? earlier.netSales / comparison.netSales
@@ -613,7 +617,9 @@ export function summarize(
             date: bin.date,
             comparisonDate: previousDates[bin.from] ?? null,
             netSales: point.netSales,
+            shipping: point.shipping,
             comparisonNetSales: beforePoint?.netSales ?? null,
+            comparisonShipping: beforePoint?.shipping ?? null,
           };
         }),
       },

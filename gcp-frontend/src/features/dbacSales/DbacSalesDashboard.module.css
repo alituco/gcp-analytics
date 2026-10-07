@@ -593,6 +593,46 @@
 .heroHeader > .button {
   margin-top: 4px;
 }
+.heroHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.freightToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border: 1px solid var(--dbac-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dbac-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.freightToggle:hover,
+.freightToggle[aria-pressed="true"] {
+  color: var(--dbac-accent);
+  border-color: var(--dbac-accent);
+}
+.freightCheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1;
+}
+.dashboard .heroHeading .eyebrow {
+  margin: 0;
+}
 .dashboard .eyebrow {
   font-size: 13px;
   color: var(--dbac-muted);

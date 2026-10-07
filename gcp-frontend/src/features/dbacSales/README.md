@@ -12,6 +12,22 @@ Order types are Shop, Subscriptions and Draft-created orders, using the backend'
 
 Financial reporting uses the API's `financialBasis: "sales_events"`: sales, edits, returns and adjustments belong to the date Shopify recorded that activity, converted to Central Time. Net sales already includes merchandise discounts and reversals; the separately displayed Sales reversals amount must not be subtracted again. Shipping and tax activity, plus any duties or fees, contribute to Total sales rather than merchandise Net sales. An order placed before the selected dates can contribute activity in them. Orders counts non-test orders placed in the selected dates, including cancelled orders, and does not increase for those earlier orders. AOV uses initial merchandise value after discounts, before later edits or reversals, divided by the placed-order count. Optional payment filters use captured current payment status; All includes paid and unpaid sales.
 
+**Include freight** is an optional toggle beside the Overview amount's label,
+off by default. It displays **Sales incl. freight**: net merchandise sales plus
+shipping charges after shipping reversals, excluding taxes, duties and fees.
+It uses the same selected dates, channel, source and payment filters. In event
+mode, freight follows each shipping event's Central Time date, including shipping
+adjustments on older orders. All-channel views include each channel's shipping;
+selecting Wholesale limits the hero to Wholesale while the full channel rail and
+table remain visible. The headline, graph/table, rail sparklines, mix shares,
+comparisons, sorting and channel CSV all use the selected basis. CSV labels and
+filenames identify freight inclusion. The toggle does not issue another API
+request and persists across filter/tab changes until the page is reloaded.
+Product amounts, AOV and the detailed sales breakdown remain merchandise-based
+or separately itemized; the order drawer keeps its explicit net/shipping/tax/total
+columns. Missing shipping remains unknown, including with an older API response.
+No saved financial values, schemas, ingestion jobs or permissions are changed.
+
 `coverage.financialComplete` and the separate Overview/Items comparison-completeness flags control availability. A missing, outdated or incomplete ledger does not become a zero or silently fall back to the latest order snapshot. A visible note gives the affected order count, and amounts, quantities and affected comparisons remain unavailable. Complete histories can validly produce zero or negative values. Older installations without the financial schema may return `financialBasis: "order_snapshots"`; the page retains their legacy Refunds labels and snapshot definitions. That mode describes lifetime captured refunds on the selected placed-order cohort and is not interchangeable with event-date reporting.
 
 Items includes every dynamic item/variant in the API result, including variants sharing a SKU and items present only in the last-year comparison. Paired bars rank all variants by net sales or quantity; selecting one shows its trend and updates its summary/table. Catalogues above 24 variants use a bounded, keyboard-accessible chart scroller; the prototype's 19 sample rows fit without this limit. Item comparison always uses last year independently of the Overview comparator. Selected-item charts use labeled axis gutters and a dashed comparison line. The API bins longer date ranges into intervals; the charts therefore describe values/trends, not necessarily individual days. In event mode, item amounts and signed quantities follow recorded activity dates, including returns. The API preserves financial adjustments without an item in an explicit Order adjustments group, and missing item identities appear as Unidentified item; their amounts are not guessed or spread across other products. Snapshot mode retains its explicitly described allocated item-net estimates. Negative values and unavailable values remain distinct. The searchable, sortable items table is collapsed initially.

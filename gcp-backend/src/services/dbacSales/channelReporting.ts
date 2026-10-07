@@ -67,9 +67,11 @@ export function summarizeChannels(
       discounts: summary.current.discounts,
       refunds: summary.current.refunds,
       netSales: summary.current.netSales,
+      shipping: summary.current.shipping,
       aov: summary.current.aov,
       share: share(summary.current.netSales, all.current.netSales),
       comparisonNetSales: summary.comparison?.netSales ?? null,
+      comparisonShipping: summary.comparison?.shipping ?? null,
       comparisonShare: share(
         summary.comparison?.netSales ?? null,
         all.comparison?.netSales,
@@ -78,7 +80,9 @@ export function summarizeChannels(
         date: point.date,
         comparisonDate: point.comparisonDate,
         netSales: point.netSales,
+        shipping: point.shipping ?? null,
         comparisonNetSales: point.comparisonNetSales,
+        comparisonShipping: point.comparisonShipping ?? null,
       })),
     };
   });

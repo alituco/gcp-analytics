@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { TrendChart, type ChartPoint } from "./Charts";
 import { Delta, HeroAmount, SalesChange } from "./MetricChange";
 import { downloadCsv } from "./exports";
+import { salesValue, salesLabel } from "./freightPresentation";
 import { channelPresentation, type BreakdownRow } from "./channelPresentation";
 import {
   financialBreakdownRows,
@@ -29,7 +30,7 @@ const columns = [
   { key: "grossSales", label: "Gross" },
   { key: "discounts", label: "Discounts" },
   { key: "refunds", label: "Sales reversals" },
-  { key: "netSales", label: "Net" },
+  { key: "sales", label: "Net" },
   { key: "aov", label: "AOV" },
   { key: "share", label: "% of net" },
   { key: "change", label: "Change" },
@@ -37,7 +38,7 @@ const columns = [
 type SortKey = (typeof columns)[number]["key"];
 
 function Sparkline({ source }: { source: BreakdownRow }) {
-  const values = source.series.map((point) => point.netSales);
+  const values = source.series.map((point) => point.sales);
   const known = values.filter((value): value is number => value != null);
   if (!known.length)
     return <span className={styles.sourceSpark} aria-hidden="true" />;
@@ -62,9 +63,9 @@ function Sparkline({ source }: { source: BreakdownRow }) {
         d={d}
         fill="none"
         stroke={
-          source.comparisonNetSales == null || source.netSales == null
+          source.comparisonSales == null || source.sales == null
             ? "var(--dbac-muted)"
-            : source.netSales < source.comparisonNetSales
+            : source.sales < source.comparisonSales
               ? "var(--danger, #ff5252)"
               : "var(--dbac-accent)"
         }
@@ -83,6 +84,8 @@ export function Overview({
   openChannelOrders,
   onReview,
   dateControls,
+  includeFreight,
+  onFreightChange,
 }: {
   data: DbacSalesResponse;
   filters: DbacFilters;
@@ -92,14 +95,27 @@ export function Overview({
   openChannelOrders: (channel?: BusinessChannel) => void;
   onReview: () => void;
   dateControls: ReactNode;
+  includeFreight: boolean;
+  onFreightChange: (value: boolean) => void;
 }) {
   const [tableOpen, setTableOpen] = useState(false);
-  const [sort, setSort] = useState<SortKey>("netSales");
+  const [sort, setSort] = useState<SortKey>("sales");
   const [descending, setDescending] = useState(true);
   const [inspection, setInspection] = useState<ChartPoint | null>(null);
   const events = data.financialBasis === "sales_events";
   const coverageNotice = financialCoverageNotice(data);
-  const presentation = channelPresentation(data, filters);
+  const presentation = channelPresentation(data, filters, includeFreight);
+  const metricLabel = salesLabel(includeFreight);
+  const currentSales = salesValue(
+    data.current.netSales,
+    data.current.shipping,
+    includeFreight,
+  );
+  const comparisonSales = salesValue(
+    data.comparison?.netSales,
+    data.comparison?.shipping,
+    includeFreight,
+  );
   const sourceColumns = columns.map((column) => ({
     ...column,
     label:
@@ -107,7 +123,15 @@ export function Overview({
         ? "Channel"
         : column.key === "refunds" && !events
           ? "Refunds"
-          : column.label,
+          : column.key === "sales"
+            ? includeFreight
+              ? "Sales incl. freight"
+              : "Net"
+            : column.key === "share"
+              ? includeFreight
+                ? "% of sales"
+                : "% of net"
+              : column.label,
   }));
   const comparisonLabel =
     filters.comparison === "yoy" ? "Same period last year" : "Prior period";
@@ -116,10 +140,14 @@ export function Overview({
       data.series.map((p) => ({
         date: p.date,
         comparisonDate: p.comparisonDate,
-        value: p.netSales,
-        comparison: p.comparisonNetSales,
+        value: salesValue(p.netSales, p.shipping, includeFreight),
+        comparison: salesValue(
+          p.comparisonNetSales,
+          p.comparisonShipping,
+          includeFreight,
+        ),
       })),
-    [data.series],
+    [data.series, includeFreight],
   );
   const metrics: {
     key: keyof DbacTotals;
@@ -163,9 +191,7 @@ export function Overview({
     },
   ];
   const sortValue = (row: BreakdownRow, key: SortKey) =>
-    key === "change"
-      ? percentChange(row.netSales, row.comparisonNetSales)
-      : row[key];
+    key === "change" ? percentChange(row.sales, row.comparisonSales) : row[key];
   const sources = [...presentation.breakdown].sort((a, b) => {
     const av = sortValue(a, sort),
       bv = sortValue(b, sort);
@@ -192,23 +218,38 @@ export function Overview({
         className={`${styles.section} ${styles.hero}`}
         aria-labelledby="dbac-net-sales"
       >
-        <h2 id="dbac-net-sales" className={styles.eyebrow}>
-          {presentation.selectedLabel
-            ? `${presentation.selectedLabel} · Net sales`
-            : filters.source === "all"
-              ? "Net sales"
-              : `${SOURCE_LABELS[filters.source]} · Net sales`}
-        </h2>
+        <div className={styles.heroHeading}>
+          <h2 id="dbac-net-sales" className={styles.eyebrow}>
+            {presentation.selectedLabel
+              ? `${presentation.selectedLabel} · ${metricLabel}`
+              : filters.source === "all"
+                ? metricLabel
+                : `${SOURCE_LABELS[filters.source]} · ${metricLabel}`}
+          </h2>
+          <button
+            type="button"
+            className={styles.freightToggle}
+            aria-pressed={includeFreight}
+            title="Adds shipping charges after shipping reversals. Excludes taxes. Item sales and AOV remain merchandise-only."
+            onClick={() => {
+              setInspection(null);
+              onFreightChange(!includeFreight);
+            }}
+          >
+            <span aria-hidden="true" className={styles.freightCheck}>
+              {includeFreight ? "✓" : ""}
+            </span>
+            Include freight
+          </button>
+        </div>
         <HeroAmount
-          value={inspection ? inspection.value : data.current.netSales}
+          value={inspection ? inspection.value : currentSales}
           currency={data.currency}
         />
         <div className={styles.heroChange}>
           <SalesChange
-            value={inspection ? inspection.value : data.current.netSales}
-            previous={
-              inspection ? inspection.comparison : data.comparison?.netSales
-            }
+            value={inspection ? inspection.value : currentSales}
+            previous={inspection ? inspection.comparison : comparisonSales}
             currency={data.currency}
           />
           <span className={styles.muted}>
@@ -230,24 +271,24 @@ export function Overview({
           </p>
         )}
         <TrendChart
-          key={`${filters.start}:${filters.end}:${filters.comparison}:${filters.source}:${filters.businessChannel ?? "all"}:${filters.payments.join(",")}`}
+          key={`${filters.start}:${filters.end}:${filters.comparison}:${filters.source}:${filters.businessChannel ?? "all"}:${filters.payments.join(",")}:${includeFreight}`}
           variant="overview"
           onInspect={setInspection}
           direction={
-            data.current.netSales == null ||
-            data.comparison?.netSales == null ||
-            data.current.netSales === data.comparison.netSales
+            currentSales == null ||
+            comparisonSales == null ||
+            currentSales === comparisonSales
               ? "flat"
-              : data.current.netSales > data.comparison.netSales
+              : currentSales > comparisonSales
                 ? "up"
                 : "down"
           }
           points={points}
           currency={data.currency}
           comparisonLabel={comparisonLabel}
-          label={`Net sales compared with ${comparisonLabel.toLowerCase()}`}
+          label={`${metricLabel} compared with ${comparisonLabel.toLowerCase()}`}
           emptyMessage={
-            coverageNotice && data.current.netSales == null
+            coverageNotice && currentSales == null
               ? "Financial history is incomplete for these dates."
               : undefined
           }
@@ -275,29 +316,26 @@ export function Overview({
               <thead>
                 <tr>
                   <th>Period (CT)</th>
-                  <th className={styles.numeric}>Net sales</th>
+                  <th className={styles.numeric}>{metricLabel}</th>
                   <th className={styles.numeric}>{comparisonLabel}</th>
                   <th className={styles.numeric}>Change</th>
                 </tr>
               </thead>
               <tbody>
-                {data.series.map((point) => (
+                {points.map((point) => (
                   <tr key={point.date}>
                     <th scope="row">{formatDate(point.date)}</th>
                     <td className={styles.numeric}>
-                      {formatMoney(point.netSales, data.currency)}
+                      {formatMoney(point.value, data.currency)}
                     </td>
                     <td
                       className={styles.numeric}
                       title={point.comparisonDate ?? undefined}
                     >
-                      {formatMoney(point.comparisonNetSales, data.currency)}
+                      {formatMoney(point.comparison, data.currency)}
                     </td>
                     <td className={styles.numeric}>
-                      <Delta
-                        value={point.netSales}
-                        previous={point.comparisonNetSales}
-                      />
+                      <Delta value={point.value} previous={point.comparison} />
                     </td>
                   </tr>
                 ))}
@@ -391,25 +429,22 @@ export function Overview({
             <Sparkline source={source} />
             <span className={styles.sourceValue}>
               <span className={styles.sourceValueFull}>
-                {formatMoney(source.netSales, data.currency, false, 0)}
+                {formatMoney(source.sales, data.currency, false, 0)}
               </span>
               <span className={styles.sourceValueCompact}>
-                {source.netSales == null || !data.currency
+                {source.sales == null || !data.currency
                   ? "—"
                   : new Intl.NumberFormat("en-US", {
                       style: "currency",
                       currency: data.currency,
                       notation: "compact",
-                      minimumFractionDigits: source.netSales >= 10000 ? 1 : 0,
-                      maximumFractionDigits: source.netSales >= 10000 ? 1 : 0,
-                    }).format(source.netSales)}
+                      minimumFractionDigits: source.sales >= 10000 ? 1 : 0,
+                      maximumFractionDigits: source.sales >= 10000 ? 1 : 0,
+                    }).format(source.sales)}
               </span>
             </span>
             <span className={styles.changeBadge}>
-              <Delta
-                value={source.netSales}
-                previous={source.comparisonNetSales}
-              />
+              <Delta value={source.sales} previous={source.comparisonSales} />
             </span>
           </button>
         ))}
@@ -423,7 +458,8 @@ export function Overview({
             {presentation.channels ? "Channel mix" : "Sales mix"}
           </h2>
           <span className={styles.muted}>
-            Share of net sales · change in points
+            Share of {includeFreight ? "sales incl. freight" : "net sales"} ·
+            change in points
           </span>
         </div>
         <div
@@ -516,7 +552,7 @@ export function Overview({
               className={styles.textButton}
               onClick={() =>
                 downloadCsv(
-                  `shopify-${presentation.channels ? "channels-all" : `order-types-${filters.businessChannel ?? "all"}`}-${filters.start}-${filters.end}.csv`,
+                  `shopify-${presentation.channels ? "channels-all" : `order-types-${filters.businessChannel ?? "all"}`}-${filters.start}-${filters.end}${includeFreight ? "-including-freight" : ""}.csv`,
                   [
                     sourceColumns.map((column) => column.label),
                     ...sources.map((source) =>
@@ -532,15 +568,14 @@ export function Overview({
                       presentation.totals.grossSales,
                       presentation.totals.discounts,
                       presentation.totals.refunds,
-                      presentation.totals.netSales,
+                      presentation.sales,
                       presentation.totals.aov,
-                      presentation.totals.netSales != null &&
-                      presentation.totals.netSales > 0
+                      presentation.sales != null && presentation.sales > 0
                         ? "100%"
                         : "",
                       percentChange(
-                        presentation.totals.netSales,
-                        presentation.comparisonNetSales,
+                        presentation.sales,
+                        presentation.comparisonSales,
                       ),
                     ],
                   ],
@@ -657,7 +692,7 @@ export function Overview({
                       "grossSales",
                       "discounts",
                       "refunds",
-                      "netSales",
+                      "sales",
                       "aov",
                     ] as const
                   ).map((key) => (
@@ -682,8 +717,8 @@ export function Overview({
                   <td className={styles.numeric}>{share(source.share)}</td>
                   <td className={styles.numeric}>
                     <Delta
-                      value={source.netSales}
-                      previous={source.comparisonNetSales}
+                      value={source.sales}
+                      previous={source.comparisonSales}
                     />
                   </td>
                 </tr>
@@ -700,13 +735,15 @@ export function Overview({
                     "grossSales",
                     "discounts",
                     "refunds",
-                    "netSales",
+                    "sales",
                     "aov",
                   ] as const
                 ).map((key) => (
                   <td key={key} className={styles.numeric}>
                     {formatMoney(
-                      presentation.totals[key],
+                      key === "sales"
+                        ? presentation.sales
+                        : presentation.totals[key],
                       data.currency,
                       false,
                       key === "aov" ? 2 : 0,
@@ -714,15 +751,14 @@ export function Overview({
                   </td>
                 ))}
                 <td className={styles.numeric}>
-                  {presentation.totals.netSales != null &&
-                  presentation.totals.netSales > 0
+                  {presentation.sales != null && presentation.sales > 0
                     ? "100%"
                     : "—"}
                 </td>
                 <td className={styles.numeric}>
                   <Delta
-                    value={presentation.totals.netSales}
-                    previous={presentation.comparisonNetSales}
+                    value={presentation.sales}
+                    previous={presentation.comparisonSales}
                   />
                 </td>
               </tr>

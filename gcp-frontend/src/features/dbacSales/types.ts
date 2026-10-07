@@ -46,9 +46,11 @@ export type DbacPoint = {
   date: string;
   comparisonDate: string | null;
   netSales: number | null;
+  shipping?: number | null;
   quantity: number | null;
   orders: number;
   comparisonNetSales: number | null;
+  comparisonShipping?: number | null;
   comparisonQuantity: number | null;
   comparisonOrders: number | null;
 };
@@ -77,7 +79,9 @@ export type DbacSourcePoint = {
   date: string;
   comparisonDate: string | null;
   netSales: number | null;
+  shipping?: number | null;
   comparisonNetSales: number | null;
+  comparisonShipping?: number | null;
 };
 export type DbacSourceSummary = {
   source: DbacOrderSource;
@@ -87,9 +91,11 @@ export type DbacSourceSummary = {
   discounts: number | null;
   refunds: number | null;
   netSales: number | null;
+  shipping?: number | null;
   aov: number | null;
   share: number | null;
   comparisonNetSales: number | null;
+  comparisonShipping?: number | null;
   comparisonShare: number | null;
   series: DbacSourcePoint[];
 };

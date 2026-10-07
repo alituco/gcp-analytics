@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import styles from "./DbacSalesDashboard.module.css";
+import { salesLabel } from "./freightPresentation";
 
 export function Skeleton({
   width = "100%",
@@ -63,9 +64,11 @@ function SummarySkeleton({ labels }: { labels: string[] }) {
 export function SalesSkeleton({
   tab,
   dateControls,
+  includeFreight = false,
 }: {
   tab: "overview" | "items";
   dateControls: ReactNode;
+  includeFreight?: boolean;
 }) {
   return (
     <>
@@ -76,9 +79,12 @@ export function SalesSkeleton({
         <div className={styles.overviewGrid}>
           <section
             className={`${styles.section} ${styles.hero}`}
-            aria-label="Loading net sales"
+            aria-label={`Loading ${salesLabel(includeFreight).toLowerCase()}`}
           >
-            <h2 className={styles.eyebrow}>Net sales</h2>
+            <div className={styles.heroHeading}>
+              <h2 className={styles.eyebrow}>{salesLabel(includeFreight)}</h2>
+              <Skeleton width={128} height={32} />
+            </div>
             <div className={styles.heroValue}>
               <Skeleton width={280} height={64} />
             </div>
