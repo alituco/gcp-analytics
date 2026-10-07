@@ -214,3 +214,19 @@ test("unavailable mapping or absent channel summaries preserve the source fallba
     assert.equal(view.comparisonNetSales, data.comparison!.netSales);
   }
 });
+
+test("an incomplete earlier-order channel keeps the all-channel AOV unavailable", () => {
+  const data = response();
+  const earlier: DbacChannelSummary = {
+    ...channel("fh_roasted", 0, 0),
+    aov: null,
+  };
+  data.channels!.push(earlier);
+  const completeAov = channelPresentation(data, filters).totals.aov;
+  assert.equal(completeAov, data.current.aov);
+  earlier.netSales = null;
+  earlier.grossSales = null;
+  const incomplete = channelPresentation(data, filters);
+  assert.equal(incomplete.totals.netSales, null);
+  assert.equal(incomplete.totals.aov, null);
+});

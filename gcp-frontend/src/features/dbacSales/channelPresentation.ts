@@ -84,7 +84,9 @@ export function channelPresentation(
         refunds: sumKnownValues(rail.map((row) => row.refunds)),
         netSales: sumKnownValues(rail.map((row) => row.netSales)),
         aov:
-          orders > 0 && initialMerchandise !== null
+          orders > 0 &&
+          initialMerchandise !== null &&
+          rail.every((row) => row.netSales !== null)
             ? initialMerchandise / orders
             : null,
       }
