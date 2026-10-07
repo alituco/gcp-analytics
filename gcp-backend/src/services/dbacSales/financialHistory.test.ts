@@ -621,6 +621,79 @@ test("shipping-only FH orders still require merchandise prices, including after 
   }
 });
 
+test("reviewed workbook exclusions affect invoice mode totals, comparisons, items and paginated orders only", () => {
+  const rows = [
+    order("1", "2026-07-01", [event("1", "2026-07-01", "100.00")]),
+    order("2", "2026-07-24", [event("2", "2026-07-24", "5292.00")]),
+    order("3", "2025-07-01", [event("3", "2025-07-01", "50.00")]),
+    order("4", "2025-07-24", [event("4", "2025-07-24", "20.00")]),
+    order("5", "2026-10-03", [event("5", "2026-10-03", "75.00")]),
+  ];
+  for (const row of [rows[1], rows[3]])
+    row.invoice_reporting = {
+      workbookExclusion: {
+        version: 1,
+        orderId: row.id,
+        customerId: "gid://shopify/Customer/456",
+        channel: "cpg",
+        scope: "invoice_values",
+        reason: "absent_from_reviewed_workbook",
+        coverageStart: "2025-01-01",
+        cutoff: "2026-10-02",
+        reportingDate: row.date,
+        source: `workbook:${"a".repeat(64)}`,
+      },
+    };
+  const classifications = new Map(
+    rows.map((o) => [
+      o.id,
+      { channel: "cpg" as const, customerId: "gid://shopify/Customer/456" },
+    ]),
+  );
+  const data = {
+    ...snapshot(rows),
+    invoiceChannels: classifications,
+    invoiceReportingAvailable: true,
+  };
+  const before = structuredClone(data);
+  const f = parseFilters({
+    start: "2026-07-01",
+    end: "2026-07-31",
+    comparison: "yoy",
+    dateBasis: "invoice",
+  });
+  const regular = summarizeChannels(data, f, classifications);
+  assert.equal(regular.current.orders, 2);
+  assert.equal(regular.current.invoiceSales, 5392);
+  assert.equal(regular.comparison!.invoiceSales, 70);
+  const invoice = { ...f, invoiceValues: true };
+  const result = summarizeChannels(data, invoice, classifications);
+  assert.equal(result.current.orders, 1);
+  assert.equal(result.current.invoiceSales, 100);
+  assert.equal(result.comparison!.invoiceSales, 50);
+  assert.equal(
+    result.channels!.find((c) => c.channel === "cpg")!.invoiceSales,
+    100,
+  );
+  assert.equal(
+    result.items.reduce((s, item) => s + item.netSales!, 0),
+    100,
+  );
+  assert.equal(
+    result.series.reduce((s, p) => s + p.invoiceSales!, 0),
+    100,
+  );
+  assert.equal(summarizeOrders(data, invoice, 1, 1).orders[0].id, "1");
+  assert.equal(summarizeOrders(data, invoice, 1, 25, "#2").orders.length, 0);
+  assert.equal(summarizeOrders(data, f, 1, 25, "#2").orders.length, 1);
+  assert.equal(
+    summarize(data, { ...invoice, start: "2026-10-03", end: "2026-10-03" })
+      .current.invoiceSales,
+    75,
+  );
+  assert.deepEqual(data, before);
+});
+
 test("a later captured merchandise price resolves the initial zero without moving its revenue", () => {
   const row = order("38629", "2025-12-10", [
     event("1", "2025-12-10", "0.00"),

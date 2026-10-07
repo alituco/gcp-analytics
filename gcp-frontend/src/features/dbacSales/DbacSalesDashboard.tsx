@@ -464,7 +464,6 @@ function Items({
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
   const [tab, setTab] = useState<"overview" | "items" | "review">("overview");
-  const [invoiceMode, setInvoiceMode] = useState(false);
   const [includeFreight, setIncludeFreight] = useState(false);
   const [preset, setPreset] = useState<DatePreset>("1M");
   const [filters, setFilters] = useState<DbacFilters>(() => ({
@@ -474,6 +473,7 @@ export function DbacSalesDashboard() {
     source: "all",
     payments: [...PAYMENT_OPTIONS],
   }));
+  const invoiceMode = filters.invoiceValues === true;
   const [data, setData] = useState<DbacSalesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -999,7 +999,9 @@ export function DbacSalesDashboard() {
             {tab === "overview" ? (
               <Overview
                 invoiceMode={invoiceMode}
-                onInvoiceChange={setInvoiceMode}
+                onInvoiceChange={(invoiceValues) =>
+                  setFilters((previous) => ({ ...previous, invoiceValues }))
+                }
                 includeFreight={includeFreight}
                 onFreightChange={setIncludeFreight}
                 data={current}

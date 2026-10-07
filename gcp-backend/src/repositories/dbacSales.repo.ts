@@ -287,6 +287,17 @@ export async function readSnapshot(
       }
       await client.query("RELEASE SAVEPOINT category_read");
     }
+    if (
+      filters.invoiceValues &&
+      !(
+        financialAccounting &&
+        classifications &&
+        orderColumns.has("invoice_reporting")
+      )
+    )
+      throw new DbacDataUnavailable(
+        "Invoice values and reviewed exclusions are not available in this database.",
+      );
     await client.query("COMMIT");
     return {
       fiscalPeriods,

@@ -159,10 +159,49 @@ FY2025 P8 has 25 matching workbook orders with $10,191.46 merchandise and
 $227.95 validated freight. Four extra zero-value orders no longer suppress its
 comparison; the additional captured order #36135 contributes $92.66 merchandise
 and explicit zero shipping. Including that order gives $10,512.07 with freight,
-so FY2026 P8 compares at +8.84%, rather than forcing the workbook's +9.81% by
-dropping a real order. The reviewed FY2025 freight import is child-database only.
+so the unexcluded invoice comparison is +8.84%. Under the subsequently approved
+workbook exclusion policy below, #36135 is excluded in Invoice values only:
+the prior invoice total becomes $10,419.41 and growth becomes +9.81%. Its captured
+Shopify sale remains available with Invoice values off. The reviewed FY2025
+freight import and exclusion decisions are child-database only.
 
 ## Sources, comparisons and bounded reads
+
+### Reviewed workbook exclusions
+
+`invoiceValues=true` applies explicit historical exclusions saved under
+`invoice_reporting.workbookExclusion`. The same eligible order set feeds totals,
+comparisons, channels, charts, item quantities, order counts, paginated details
+and CSV exports. Omitting the flag (or `false`) retains every captured Shopify
+order under the usual filters. Date basis is independent of this value mode.
+
+Each decision identifies the Shopify order and confirmed customer ID, business
+category, original reporting date, workbook SHA-256 and covered dates. It is
+valid only for that order/customer/category/date; changed mappings or invoice
+dates invalidate it. No rule checks workbook membership on incoming orders.
+Future orders and unmapped customers are never excluded by default. Workbook
+absence means a user-approved reporting exclusion, not a confirmed cancellation
+or duplicate. Raw financial events and mappings are preserved.
+
+The local review CSV is
+`scratch/shopify/reconciliation_2026/order_reconciliation_tracker.csv`.
+It contains exclusion decisions and separate known timing/freight/tax issues;
+the latter stay included. Its companion `workbook_invoice_exclusions.json`
+contains the explicit reviewed IDs. Editing the CSV does not silently update
+the database. Apply a reviewed manifest with:
+
+```sh
+APP_ENV=staging node --import tsx src/scripts/import_shopify_workbook_exclusions.ts \
+  --source ../scratch/shopify/mappings/DBAC_Wholesale_CPG_Dashboard.xlsx \
+  --manifest ../scratch/shopify/reconciliation_2026/workbook_invoice_exclusions.json
+```
+
+The default is a dry run. `--apply` is restricted to the isolated child database;
+it verifies each order is absent from the entire workbook, rechecks customer
+mappings and coverage, preserves date/freight evidence, and records reversible
+before/after values in the existing audit table. Identical reruns are no-ops;
+conflicting decisions or concurrent changes abort the transaction. No new
+tables, IAM policies, Athena queries or recurring exclusion jobs are introduced.
 
 ### Invoice / sales date switch
 

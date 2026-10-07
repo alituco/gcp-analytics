@@ -16,6 +16,7 @@ export type DbacPayment =
   | "voided"
   | "unknown";
 export type DbacFilters = {
+  invoiceValues?: boolean;
   fiscalPeriod?: string;
   dateBasis?: "invoice" | "sales";
   start: string;

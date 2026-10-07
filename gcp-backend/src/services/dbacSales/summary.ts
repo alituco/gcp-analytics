@@ -77,7 +77,10 @@ export type Snapshot = {
   metadataVersioned: boolean;
   financialAccounting?: boolean;
   invoiceReportingAvailable?: boolean;
-  invoiceChannels?: ReadonlyMap<string, { channel: string }>;
+  invoiceChannels?: ReadonlyMap<
+    string,
+    { channel: string; customerId?: string | null; requireReview?: boolean }
+  >;
 };
 
 export function cents(value: string | number | null): number | null {

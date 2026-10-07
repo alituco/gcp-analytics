@@ -165,6 +165,17 @@ export function SalesInfo({
                 orders.
               </dd>
             </div>
+            {data?.filters.invoiceValues && (
+              <div>
+                <dt>Workbook exclusions</dt>
+                <dd>
+                  Reviewed historical orders absent from the workbook are
+                  excluded in Invoice values, including order counts and
+                  details. Turn it off to see all captured Shopify orders.
+                  Future orders are not automatically excluded.
+                </dd>
+              </div>
+            )}
           </dl>
           {(comparisonAvailable === false ||
             unknownSources ||

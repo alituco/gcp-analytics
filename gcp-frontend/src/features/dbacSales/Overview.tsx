@@ -257,7 +257,7 @@ export function Overview({
               className={styles.freightToggle}
               aria-pressed={invoiceMode}
               disabled={!data.capabilities.invoiceValues}
-              title="FH Roasted fully discounted merchandise uses its recoverable original value. Ordinary discounts and other channels keep Shopify net sales. Item sales and AOV remain Shopify-based."
+              title="FH Roasted fully discounted merchandise uses its recoverable original value. Reviewed workbook exclusions apply only in this mode. Ordinary discounts and other channels keep Shopify net sales. Item sales and AOV remain Shopify-based."
               onClick={() => {
                 setInspection(null);
                 onInvoiceChange(!invoiceMode);

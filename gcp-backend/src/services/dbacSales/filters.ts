@@ -74,6 +74,12 @@ export function comparisonPeriod(
 }
 export function parseFilters(query: Record<string, unknown>): DbacFilters {
   if (
+    query.invoiceValues !== undefined &&
+    query.invoiceValues !== "true" &&
+    query.invoiceValues !== "false"
+  )
+    throw new Error("Invoice values must be true or false.");
+  if (
     query.fiscalPeriod !== undefined &&
     (typeof query.fiscalPeriod !== "string" ||
       !/^\d{4}-P(?:[1-9]|1[0-2])$/.test(query.fiscalPeriod))
@@ -117,6 +123,7 @@ export function parseFilters(query: Record<string, unknown>): DbacFilters {
   return {
     start,
     end,
+    ...(query.invoiceValues === "true" ? { invoiceValues: true } : {}),
     ...(query.fiscalPeriod !== undefined
       ? { fiscalPeriod: query.fiscalPeriod as string }
       : {}),

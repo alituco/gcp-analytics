@@ -20,6 +20,7 @@ export type BusinessChannel =
   | "cpg"
   | "unclassified";
 export type DbacFilters = {
+  invoiceValues?: boolean;
   fiscalPeriod?: string;
   dateBasis?: "invoice" | "sales";
   businessChannel?: "all" | BusinessChannel;
