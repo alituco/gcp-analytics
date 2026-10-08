@@ -136,6 +136,24 @@ export function DbacSalesDashboard() {
     (row, index) =>
       selectedChannel === "all" || channels[index] === selectedChannel,
   );
+  const missingInvoiceAmounts = selectedRows.reduce(
+    (n, row) => n + (row?.missingInvoiceOrders ?? 0),
+    0,
+  );
+  const missingFreightAmounts = selectedRows.reduce(
+    (n, row) => n + (row?.missingFreightOrders ?? 0),
+    0,
+  );
+  const invoiceGap = [
+    missingInvoiceAmounts
+      ? `${missingInvoiceAmounts} orders missing invoice merchandise amounts`
+      : "",
+    missingFreightAmounts
+      ? `${missingFreightAmounts} orders missing invoice freight`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const total = data
     ? sumKnownValues(
         selectedRows.map((row) => displaySales(row, true, invoiceMode)),
@@ -304,7 +322,7 @@ export function DbacSalesDashboard() {
               {!loading && total === null && !error && (
                 <p className={styles.warning}>
                   {invoiceMode
-                    ? "Invoice amounts need reconciliation."
+                    ? invoiceGap || "Invoice amounts need reconciliation."
                     : "Sales history is incomplete."}
                 </p>
               )}
@@ -317,6 +335,13 @@ export function DbacSalesDashboard() {
                   currency={data?.currency ?? "USD"}
                   label="Sales over the fiscal period"
                   comparisonLabel="Same period last year"
+                  emptyMessage={
+                    total === null
+                      ? invoiceMode
+                        ? "Invoice total and trend unavailable until missing amounts are supplied. View Actual sales for Shopify values."
+                        : "Sales history is incomplete for this period."
+                      : undefined
+                  }
                   variant="overview"
                   direction={
                     total == null || previous == null

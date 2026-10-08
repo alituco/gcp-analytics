@@ -13,6 +13,9 @@ financial-event dates and net sales plus shipping, restoring orders excluded fro
 invoice reporting. This is a date AND valuation switch, not merely a relabeling.
 Both modes include all payment statuses and compare the same fiscal period last
 year. Missing amounts remain unavailable; no partial totals are presented as complete.
+When invoice amounts are missing, the page shows merchandise/freight gap counts
+and explains why the total and trend are unavailable, with Actual sales as the
+Shopify-value alternative. Counts can overlap on the same orders.
 
 The date preset strip, previous-period comparison, Items and mapping editors are
 hidden. Needs review groups saved workbook exclusions by fiscal period, with order
