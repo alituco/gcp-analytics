@@ -16,6 +16,15 @@
   line-height: 1.4;
   min-width: 0;
 }
+.orderPricingLink {
+  display: block;
+  border: 0;
+  background: none;
+  color: var(--dbac-accent);
+  padding: 6px 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
 .dashboard button,
 .dashboard input,
 .dashboard select,

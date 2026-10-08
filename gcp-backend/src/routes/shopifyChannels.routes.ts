@@ -18,6 +18,11 @@ import {
   saveMissingPrice,
   validatePriceResolution,
 } from "../repositories/dbacMissingPrices.repo";
+import {
+  getOrderPricing,
+  saveOrderPricing,
+  validateOrderPricing,
+} from "../repositories/dbacOrderPricing.repo";
 export const shopifyChannelsRoutes = Router();
 shopifyChannelsRoutes.use(
   "/dbac/channels",
@@ -57,6 +62,24 @@ const endpoint =
       res.status(500).json({ error: "Unable to process category mapping." });
     }
   };
+shopifyChannelsRoutes.get(
+  "/dbac/channels/order-pricing",
+  endpoint(async (req) => {
+    let filters;
+    try {
+      filters = parseFilters(req.query);
+    } catch (e) {
+      throw new ChannelError((e as Error).message);
+    }
+    return getOrderPricing(filters);
+  }),
+);
+shopifyChannelsRoutes.post(
+  "/dbac/channels/order-pricing",
+  endpoint(async (req, res) =>
+    saveOrderPricing(validateOrderPricing(req.body), res.locals.channelActor),
+  ),
+);
 shopifyChannelsRoutes.get(
   "/dbac/channels/missing-prices",
   endpoint(async (req) => {

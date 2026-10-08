@@ -24,7 +24,7 @@ import type {
   DbacTotals,
 } from "./types";
 
-import { invoicePolicy } from "./invoiceValues";
+import { invoicePolicy, merchandiseEventAdjustment } from "./invoiceValues";
 import {
   workbookExclusion,
   historicalSalesExclusion,
@@ -359,8 +359,10 @@ function periodData(
     total += e.total;
     tax += e.tax;
     if (e.lineType === "PRODUCT") {
-      if (context.invoicePolicies.get(order.id)?.recover && beforeTax === 0)
-        invoiceAdjustment += e.discount;
+      invoiceAdjustment += merchandiseEventAdjustment(
+        context.invoicePolicies.get(order.id)!,
+        e,
+      );
       quantity += signedQuantity(e);
       net += beforeTax;
       // UPDATE reverses/replaces a prior price or discount contribution. Shopify

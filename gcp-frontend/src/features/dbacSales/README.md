@@ -12,8 +12,8 @@ the channel rail and table retain all five for context.
 
 Fiscal year/period and same-period-last-year comparison remain. Items, invoice
 controls, previous-period controls, theoretical margin and generic attention
-cards stay hidden. Amounts are Shopify net merchandise sales plus shipping on
-financial-event dates, with all payment statuses included. AOV retains its
+cards stay hidden. Amounts are Shopify net merchandise sales plus pricing
+adjustments and captured shipping on financial-event dates, with all payment statuses included. AOV retains its
 initial merchandise definition (shipping excluded).
 
 The Unclassified tab defaults to all workbook years, independently of the
@@ -37,6 +37,28 @@ orders from October 5, 2026 onward use saved customer-ID mappings without Excel
 membership checks. Explicit order overrides retain precedence. The reviewed
 workbook ends October 2; October 3–4 absence is not inferred. Missing financial
 history remains unavailable rather than zero.
+
+### Order pricing
+
+The **Order pricing** tab, missing-price flags and order drawer links open one
+selected order's receipt. The original merchandise and discounts appear separately
+from the amount counted in the selected fiscal period. Default pricing keeps
+partial discounts deducted; only fully discounted FH Roasted merchandise with a
+recorded original value is automatically restored. Missing original prices stay
+flagged while known amounts, such as shipping, remain counted.
+
+Admins can keep a discount, restore product discounts, enter a verified missing
+merchandise total, or reset to the default. Unsaved changes preview the order,
+channel and all-channel period totals, with dated impacts for activity outside
+the selected period. Returns remain signed and shipping discounts are never
+restored. Taxes and external invoice freight are excluded. Non-default decisions
+require a reason/source and an explicit save; the Shopify record is unchanged.
+
+`GET/POST /api/dbac/channels/order-pricing` uses the existing admin/Dunn access
+gate, `invoice_reporting` JSON and audit/revision tables. Financial fingerprints
+invalidate stale decisions; optimistic tokens prevent saving over changed data.
+Historical workbook exclusions remain excluded. No new schema or IAM permissions
+are required.
 
 The sections below document the broader retained components and API capabilities;
 they are not all exposed on the simplified reconciliation page.

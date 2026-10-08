@@ -11,7 +11,7 @@ import type { DbacSalesResponse, BusinessChannel } from "./types";
 import { CHANNEL_LABELS } from "./channelMapping";
 import { formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
 import { SalesOverview } from "./SalesOverview";
-import { MissingPrices } from "./MissingPrices";
+import { OrderPricing } from "./OrderPricing";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { Skeleton } from "./LoadingSkeleton";
 import base from "./DbacSalesDashboard.module.css";
@@ -28,6 +28,11 @@ const channels = [
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
   const [tab, setTab] = useState<"overview" | "review" | "prices">("overview");
+  const [pricingFocus, setPricingFocus] = useState<{
+    filter: "all" | "missing";
+    orderId?: string;
+    channel: BusinessChannel | "all";
+  }>({ filter: "all", channel: "all" });
   const [pricePeriod, setPricePeriod] = useState<{
     start: string;
     end: string;
@@ -169,6 +174,28 @@ export function DbacSalesDashboard() {
     if (key) setOpenPeriod(key);
     setTab("review");
   };
+  const openPricing = (
+    options: { comparison?: boolean; missing?: boolean; orderId?: string } = {},
+  ) => {
+    const target = options.comparison
+      ? calendar?.periods.find(
+          (p) => p.year === year! - 1 && p.number === period?.number,
+        )
+      : period;
+    if (!target) return;
+    setPricePeriod(target);
+    setPricingFocus({
+      filter: options.missing ? "missing" : "all",
+      orderId: options.orderId,
+      channel: options.missing
+        ? "fh_roasted"
+        : options.orderId
+          ? "all"
+          : selectedChannel,
+    });
+    setOrderChannel(null);
+    setTab("prices");
+  };
   return (
     <div className={`${base.dashboard} ${styles.page}`}>
       <div className={styles.heading}>
@@ -237,6 +264,13 @@ export function DbacSalesDashboard() {
             onClick={() => setTab("overview")}
           >
             Overview
+          </button>
+          <button
+            aria-current={tab === "prices" ? "page" : undefined}
+            disabled={!period}
+            onClick={() => openPricing()}
+          >
+            Order pricing
           </button>
           <button
             aria-current={tab === "review" ? "page" : undefined}
@@ -321,23 +355,17 @@ export function DbacSalesDashboard() {
               setOrderChannel(channel);
             }}
             onReview={() => openReview(periodKey)}
-            onMissingPrices={(comparison = false) => {
-              const target = comparison
-                ? calendar?.periods.find(
-                    (p) => p.year === year! - 1 && p.number === period?.number,
-                  )
-                : period;
-              if (target) {
-                setPricePeriod(target);
-                setTab("prices");
-              }
-            }}
+            onMissingPrices={(comparison = false) =>
+              openPricing({ comparison, missing: true })
+            }
+            onPricing={() => openPricing()}
             flags={periodFlags ?? 0}
             periodLabel={period ? `FY${period.year} · P${period.number}` : ""}
           />
         )}
         {tab === "prices" && pricePeriod && (
-          <MissingPrices
+          <OrderPricing
+            key={`${pricePeriod.key}:${pricingFocus.filter}:${pricingFocus.channel}:${pricingFocus.orderId ?? ""}`}
             filters={{
               start: pricePeriod.start,
               end: pricePeriod.end,
@@ -349,6 +377,9 @@ export function DbacSalesDashboard() {
               payments: [...PAYMENT_OPTIONS],
             }}
             periodLabel={`FY${pricePeriod.year} · P${pricePeriod.number}`}
+            initialFilter={pricingFocus.filter}
+            initialOrderId={pricingFocus.orderId}
+            initialChannel={pricingFocus.channel}
             onBack={() => setTab("overview")}
             onSaved={() => setRetry((n) => n + 1)}
           />
@@ -506,6 +537,11 @@ export function DbacSalesDashboard() {
           }}
           shopDomain={data.shopDomain}
           financialBasis={data.financialBasis}
+          onPricingOrder={
+            orderScope === "period"
+              ? (orderId) => openPricing({ orderId })
+              : undefined
+          }
           onClose={() => setOrderChannel(null)}
         />
       )}

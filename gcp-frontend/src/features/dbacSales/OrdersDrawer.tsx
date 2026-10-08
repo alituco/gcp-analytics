@@ -27,12 +27,14 @@ export function OrdersDrawer({
   financialBasis,
   invoiceMode = false,
   onClose,
+  onPricingOrder,
 }: {
   filters: DbacFilters;
   shopDomain: string;
   financialBasis?: "sales_events" | "order_snapshots";
   invoiceMode?: boolean;
   onClose: () => void;
+  onPricingOrder?: (orderId: string) => void;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -281,6 +283,19 @@ export function OrdersDrawer({
                         <tr key={order.id}>
                           <th scope="row">
                             {order.name}
+                            {events &&
+                              onPricingOrder &&
+                              ((order.discounts ?? 0) !== 0 ||
+                                (order.invoiceAdjustment ?? 0) !== 0 ||
+                                !!order.missingInvoiceOrders) && (
+                                <button
+                                  type="button"
+                                  className={styles.orderPricingLink}
+                                  onClick={() => onPricingOrder(order.id)}
+                                >
+                                  View pricing →
+                                </button>
+                              )}
                             {invoiceMode && invoiceOrderNotice(order) && (
                               <small className={styles.orderActivityNote}>
                                 {invoiceOrderNotice(order)}

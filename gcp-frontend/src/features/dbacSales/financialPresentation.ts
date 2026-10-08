@@ -112,13 +112,13 @@ export function orderMoneyColumns(
     );
   if (events && !invoiceMode)
     columns.push(
-      { key: "invoiceAdjustment", label: "FH recovery" },
+      { key: "invoiceAdjustment", label: "Pricing adjustment" },
       { key: "dashboardSales", label: "Sales incl. shipping" },
     );
   return columns;
 }
 
-/** The displayed sales value includes FH recovery; captured figures stay intact. */
+/** Displayed sales include pricing adjustments; captured figures stay intact. */
 export function orderMoneyValue(
   order: DbacOrder,
   column: OrderMoneyColumn,

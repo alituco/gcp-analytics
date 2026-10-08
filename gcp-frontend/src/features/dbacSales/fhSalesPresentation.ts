@@ -9,8 +9,8 @@ type SalesEvidence = {
   comparisonInvoiceAdjustment?: number | null;
 };
 
-/** The API restores only fully discounted FH merchandise, including signed
- * returns. Other channels have zero recovery. External invoice freight is
+/** The API returns automatic FH recovery and saved order pricing adjustments,
+ * including signed returns. External invoice freight is
  * deliberately excluded; the underlying Shopify net amounts stay unchanged. */
 export function dashboardSales(
   row: SalesEvidence | null | undefined,

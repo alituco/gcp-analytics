@@ -244,7 +244,7 @@ test("FH order CSV and drawer show recovery without changing captured Shopify sa
   assert.equal(value("Period discounts"), 180);
   assert.equal(value("Period net"), 0);
   assert.equal(value("Period total"), 14);
-  assert.equal(value("FH recovery"), 180);
+  assert.equal(value("Pricing adjustment"), 180);
   assert.equal(value("Sales incl. shipping"), 192);
   assert.equal(value("FH review"), "");
   assert.ok(!rows[0].includes("Invoice review"));
@@ -274,7 +274,7 @@ test("partial FH discounts remain deducted and signed recoveries reverse recover
     invoiceAdjustment: -100,
   };
   const rows = orderCsvRows([partial, reversal], true);
-  const recovery = rows[0].indexOf("FH recovery");
+  const recovery = rows[0].indexOf("Pricing adjustment");
   const sales = rows[0].indexOf("Sales incl. shipping");
   assert.equal(rows[1][recovery], 0);
   assert.equal(rows[1][sales], 190);
@@ -299,14 +299,17 @@ test("missing original FH prices are flagged without estimating merchandise or e
   const notice = "Original merchandise price missing; no value estimated";
   assert.equal(fhOrderNotice(order), notice);
   assert.equal(rows[1][rows[0].indexOf("FH review")], notice);
-  assert.equal(rows[1][rows[0].indexOf("FH recovery")], 0);
+  assert.equal(rows[1][rows[0].indexOf("Pricing adjustment")], 0);
   assert.equal(rows[1][rows[0].indexOf("Sales incl. shipping")], 24.98);
   assert.equal(fhOrderNotice({ ...order, businessChannel: "wholesale" }), "");
   const incomplete = orderCsvRows(
     [{ ...order, invoiceAdjustment: null }],
     true,
   );
-  assert.equal(incomplete[1][incomplete[0].indexOf("FH recovery")], null);
+  assert.equal(
+    incomplete[1][incomplete[0].indexOf("Pricing adjustment")],
+    null,
+  );
   assert.equal(
     incomplete[1][incomplete[0].indexOf("Sales incl. shipping")],
     null,

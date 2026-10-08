@@ -76,7 +76,7 @@ export function invoiceRecord(order: OrderRow): InvoiceRecord | null {
   return value as InvoiceRecord;
 }
 
-type EventEvidence = {
+export type EventEvidence = {
   date?: string;
   reason: string;
   action: string;
@@ -86,6 +86,60 @@ type EventEvidence = {
   discount: number;
   quantity: number | null;
 };
+
+export type OrderPricingMode =
+  | "default"
+  | "keep_discount"
+  | "restore_discount"
+  | "manual_amount";
+export type OrderPricingDecision = {
+  version: 1;
+  orderId: string;
+  currency: string;
+  mode: Exclude<OrderPricingMode, "default">;
+  amount?: string;
+  financialHash: string;
+  source: string;
+  actor: string;
+  savedAt: string;
+};
+
+/** A saved decision applies only to the financial evidence the admin reviewed. */
+export function orderPricingDecision(
+  order: OrderRow,
+): OrderPricingDecision | null {
+  const r = (
+    order.invoice_reporting as {
+      pricingDecision?: Partial<OrderPricingDecision>;
+    } | null
+  )?.pricingDecision;
+  if (
+    !r ||
+    r.version !== 1 ||
+    r.orderId !== order.id ||
+    r.currency !== order.currency ||
+    !["keep_discount", "restore_discount", "manual_amount"].includes(
+      r.mode ?? "",
+    ) ||
+    (r.mode === "manual_amount" &&
+      (typeof r.amount !== "string" || !/^\d{1,8}\.\d{2}$/.test(r.amount))) ||
+    typeof r.source !== "string" ||
+    !r.source.trim() ||
+    typeof r.actor !== "string" ||
+    !r.actor ||
+    typeof r.savedAt !== "string" ||
+    !Number.isFinite(Date.parse(r.savedAt)) ||
+    r.financialHash !== invoiceFinancialHash(order)
+  )
+    return null;
+  return r as OrderPricingDecision;
+}
+
+export function canResolveMerchandise(events: EventEvidence[]): boolean {
+  return events
+    .filter((e) => e.lineType === "PRODUCT")
+    .every((e) => e.reason === "ORDER" && e.action === "ORDER");
+}
 
 export type MerchandiseResolution = {
   version: 1;
@@ -166,9 +220,28 @@ export function invoicePolicy(
     !zeroValue &&
     !pricedMerchandise &&
     initial.some((e) => (e.quantity ?? 0) > 0);
-  const resolution = needsMerchandise ? merchandiseResolution(order) : null;
+  const decision = orderPricingDecision(order);
+  const manual =
+    needsMerchandise &&
+    canResolveMerchandise(events) &&
+    decision?.mode === "manual_amount"
+      ? decision
+      : null;
+  const resolution = manual
+    ? { ...manual, amount: manual.amount! }
+    : needsMerchandise
+      ? merchandiseResolution(order)
+      : null;
+  const activeMode: OrderPricingMode =
+    decision &&
+    (!needsMerchandise || decision.mode === "manual_amount") &&
+    (decision.mode !== "manual_amount" || manual)
+      ? decision.mode
+      : "default";
   return {
     recover: isFh && allFree && originalDiscount > 0,
+    activeMode,
+    needsMerchandise,
     missingMerchandise: needsMerchandise && !resolution,
     merchandiseResolution: resolution,
     merchandiseDate: initial
@@ -185,4 +258,19 @@ export function invoicePolicy(
           explicitFreeShipping ||
           shipping.some((e) => e.total - e.tax !== 0))),
   };
+}
+
+/** Discounts on returns are already signed by Shopify; never restore shipping discounts. */
+export function merchandiseEventAdjustment(
+  policy: ReturnType<typeof invoicePolicy>,
+  event: EventEvidence,
+): number {
+  if (event.lineType !== "PRODUCT") return 0;
+  if (policy.activeMode === "restore_discount") return event.discount;
+  if (
+    policy.activeMode === "keep_discount" ||
+    policy.activeMode === "manual_amount"
+  )
+    return 0;
+  return policy.recover && event.total - event.tax === 0 ? event.discount : 0;
 }

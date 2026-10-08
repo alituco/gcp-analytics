@@ -71,7 +71,9 @@
 }
 .heading > div {
   display: flex;
+  flex-wrap: wrap;
   gap: 20px;
+  row-gap: 10px;
 }
 .heading button[aria-pressed="true"] {
   color: var(--dbac-accent);

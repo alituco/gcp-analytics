@@ -46,6 +46,7 @@ export function SalesOverview({
   onOrders,
   onReview,
   onMissingPrices,
+  onPricing,
   flags,
   periodLabel,
 }: {
@@ -56,6 +57,7 @@ export function SalesOverview({
   onOrders: (channel: "all" | BusinessChannel) => void;
   onReview: () => void;
   onMissingPrices: (comparison?: boolean) => void;
+  onPricing: () => void;
   flags: number;
   periodLabel: string;
 }) {
@@ -117,7 +119,7 @@ export function SalesOverview({
         "Gross",
         "Discounts",
         "Sales reversals",
-        "FH recovery",
+        "Pricing adjustment",
         "Sales incl. shipping",
         "Shopify AOV",
       ],
@@ -403,6 +405,9 @@ export function SalesOverview({
         <div className={styles.heading}>
           <h2>By channel</h2>
           <div>
+            <button disabled={loading} onClick={onPricing}>
+              Review order pricing
+            </button>
             <button disabled={loading} onClick={() => onOrders(selected)}>
               View orders
             </button>
@@ -421,7 +426,7 @@ export function SalesOverview({
                   "Gross",
                   "Discounts",
                   "Sales reversals",
-                  "FH recovery",
+                  "Pricing adjustment",
                   "Sales¹",
                   "Shopify AOV",
                   "% of sales",
@@ -497,11 +502,11 @@ export function SalesOverview({
           </table>
         </div>
         <p className={styles.footnote}>
-          ¹ Sales include FH recovery and captured shipping. Historical workbook
-          exclusions remain flagged under Unclassified.
+          ¹ Sales include pricing adjustments and captured shipping. Historical
+          workbook exclusions remain flagged under Unclassified.
         </p>
         <details className={styles.ruleNote}>
-          <summary>FH Roasted rule</summary>
+          <summary>Pricing rules</summary>
           <p>
             Fully discounted FH Roasted merchandise uses its recorded original
             value. Partial discounts and returns are retained. Missing original
@@ -509,9 +514,9 @@ export function SalesOverview({
             included; external freight is not added.
           </p>
           <p>
-            Confirmed missing prices are included after admin review. FH
-            recovery is shown separately. Gross, discounts, reversals and
-            Shopify AOV keep their captured Shopify values.
+            Saved order decisions replace the default. Price adjustments are
+            shown separately. Gross, discounts, reversals and Shopify AOV keep
+            their captured Shopify values.
           </p>
         </details>
       </section>
