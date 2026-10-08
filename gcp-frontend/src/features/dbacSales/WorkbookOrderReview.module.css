@@ -106,6 +106,34 @@
   border-top: 1px solid var(--dbac-border);
   padding-top: 26px;
 }
+.counted {
+  border: 1px solid var(--dbac-border);
+  border-left: 3px solid var(--dbac-accent);
+  border-radius: 8px;
+  background: var(--dbac-panel);
+  padding: 18px 20px;
+  margin: 20px 0;
+}
+.counted > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.counted span {
+  color: var(--dbac-muted);
+  font-size: 12px;
+}
+.counted strong {
+  color: var(--dbac-accent);
+  font-size: 28px;
+  font-weight: 500;
+}
+.counted p {
+  font-size: 15px;
+  margin: 8px 0 0;
+}
 .receipt {
   background: var(--dbac-panel);
   border: 1px solid var(--dbac-border);

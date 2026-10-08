@@ -91,9 +91,11 @@ function OrderReceipt({
     changedOutsidePeriod(order, mode, amount, filters.start, filters.end);
   const manual = order.defaultMode === "manual_amount";
   const shippingOnly =
-    order.missingPrice &&
     order.netMerchandise === 0 &&
-    order.currentAdjustment === 0;
+    order.currentAdjustment === 0 &&
+    order.shipping !== null &&
+    order.shipping > 0 &&
+    order.currentSales === order.shipping;
   const zeroWithoutDiscount =
     order.originalNet === 0 && order.originalDiscount === 0;
   const defaultLabel = manual
@@ -167,20 +169,27 @@ function OrderReceipt({
           Open in Shopify ↗
         </a>
       </div>
-      <div className={styles.currentSummary}>
+      <div className={styles.currentSummary} data-shipping-only={shippingOnly}>
         <div>
-          <span>Counted in {periodLabel}</span>
+          <span>Currently counted in sales · {periodLabel}</span>
           <strong>{money(order.currentSales)}</strong>
         </div>
-        <p>
-          {shippingOnly
-            ? `Shipping only · Products ${money(0)}`
-            : order.missingPrice
+        {shippingOnly ? (
+          <p className={styles.shippingCounted}>
+            <b>All {money(order.currentSales)} comes from shipping.</b>
+            <span>
+              Products {money(0)} + Shipping {money(order.shipping)}
+            </span>
+          </p>
+        ) : (
+          <p>
+            {order.missingPrice
               ? "Product price not confirmed"
               : order.activeMode === "default"
                 ? `Default: ${defaultLabel.toLowerCase()}`
                 : "Saved price decision"}
-        </p>
+          </p>
+        )}
       </div>
       {order.missingPrice && (
         <p className={styles.warning}>

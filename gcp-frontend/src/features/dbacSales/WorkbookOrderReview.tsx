@@ -95,6 +95,12 @@ function Decision({
           Math.round(order.shipping * 100) +
           Math.round(order.currentAdjustment * 100)) /
         100;
+  const shippingOnly =
+    order.netMerchandise === 0 &&
+    order.currentAdjustment === 0 &&
+    order.shipping !== null &&
+    order.shipping > 0 &&
+    receiptAmount === order.shipping;
   return (
     <>
       <div className={styles.identity}>
@@ -156,6 +162,24 @@ function Decision({
           reviewed.
         </p>
       )}
+      <section
+        className={styles.counted}
+        aria-label="Currently counted in sales"
+      >
+        <div>
+          <span>Currently counted in sales</span>
+          <strong>{money(order.currentSales)}</strong>
+        </div>
+        <p>
+          {data.state !== "included"
+            ? shippingOnly
+              ? `Excluded · the ${money(order.shipping)} shipping is not counted.`
+              : "This order is excluded from sales."
+            : shippingOnly
+              ? `All ${money(order.currentSales)} comes from shipping. Products ${money(0)}.`
+              : "Included in sales across the periods below."}
+        </p>
+      </section>
       <div className={styles.columns}>
         <section className={styles.receipt} aria-label="Order receipt">
           <div className={styles.sectionHeading}>
@@ -223,7 +247,11 @@ function Decision({
               <dd>{money(order.currentAdjustment)}</dd>
             </div>
             <div>
-              <dt>Shipping charged</dt>
+              <dt>
+                {shippingOnly
+                  ? "Shipping · entire recorded amount"
+                  : "Shipping charged"}
+              </dt>
               <dd>{money(order.shipping)}</dd>
             </div>
             <div className={styles.sum}>

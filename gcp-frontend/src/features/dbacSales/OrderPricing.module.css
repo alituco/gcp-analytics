@@ -218,6 +218,26 @@
 .currentSummary p {
   margin: 7px 0 0;
 }
+.currentSummary[data-shipping-only="true"] {
+  border: 1px solid var(--dbac-border);
+  border-left: 3px solid var(--dbac-accent);
+  border-radius: 8px;
+  background: var(--dbac-panel);
+  padding: 18px 20px;
+}
+.currentSummary > div {
+  flex-wrap: wrap;
+}
+.currentSummary .shippingCounted b {
+  display: block;
+  color: var(--dbac-text);
+  font-size: 15px;
+  font-weight: 500;
+}
+.shippingCounted span {
+  display: block;
+  margin-top: 6px;
+}
 .original {
   padding: 22px 24px;
   border-radius: 12px;
