@@ -31,7 +31,7 @@ and date range. **All periods** deliberately returns to the broader queue.
 
 The tab contains historical workbook flags and a button to inspect captured
 unclassified orders within the review window. The Unclassified rail links to
-these flags; top amber period badges also open this section. Excluded historical
+these flags through period-specific review links. Excluded historical
 orders are visible here for review, but are not relabelled or added to Unclassified
 sales. They remain excluded from all sales totals until the reporting decision
 changes.

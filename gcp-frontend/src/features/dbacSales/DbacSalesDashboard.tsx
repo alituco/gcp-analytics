@@ -145,12 +145,6 @@ export function DbacSalesDashboard() {
     return () => controller.abort();
   }, [checking, retry]);
 
-  const periodFlags = flags?.periods.find(
-    (p) => p.key === periodKey,
-  )?.pendingCount;
-  const priorPeriodFlags = flags?.periods.find(
-    (p) => p.year === (year ?? 0) - 1 && p.number === period?.number,
-  )?.pendingCount;
   const selectPeriod = (key: string) => {
     setPeriodKey(key);
     setOpenPeriod(key);
@@ -304,52 +298,14 @@ export function DbacSalesDashboard() {
             {flags ? <span>{flags.pendingCount} total flags</span> : null}
           </button>
         </nav>
-        {tab === "overview" && (
-          <div className={styles.periodFlags} aria-label="Period flags">
-            {flagsError ? (
-              <button
-                className={styles.flagBadge}
-                onClick={() => setRetry((n) => n + 1)}
-              >
-                Flags unavailable · Retry
-              </button>
-            ) : (
-              <>
-                {!!periodFlags && (
-                  <button
-                    className={styles.flagBadge}
-                    title={`${periodFlags} orders absent from the workbook and excluded from FY${year} P${period?.number} sales. View orders.`}
-                    onClick={() => {
-                      openReview(periodKey);
-                    }}
-                  >
-                    <span aria-hidden="true">⚑</span> FY{year} · P
-                    {period?.number} <strong>{periodFlags} flags</strong>
-                    <span aria-hidden="true">→</span>
-                  </button>
-                )}
-                {!!priorPeriodFlags && (
-                  <button
-                    className={styles.flagBadge}
-                    title={`${priorPeriodFlags} orders absent from the workbook and excluded from FY${year! - 1} P${period?.number} sales. View orders.`}
-                    onClick={() => {
-                      const prior = calendar?.periods.find(
-                        (p) =>
-                          p.year === year! - 1 && p.number === period?.number,
-                      );
-                      if (prior) {
-                        openReview(prior.key);
-                      }
-                    }}
-                  >
-                    <span aria-hidden="true">⚑</span> FY{year! - 1} · P
-                    {period?.number} · Last year{" "}
-                    <strong>{priorPeriodFlags} flags</strong>
-                    <span aria-hidden="true">→</span>
-                  </button>
-                )}
-              </>
-            )}
+        {tab === "overview" && flagsError && (
+          <div className={styles.periodFlags}>
+            <button
+              className={styles.flagBadge}
+              onClick={() => setRetry((n) => n + 1)}
+            >
+              Flags unavailable · Retry
+            </button>
           </div>
         )}
       </div>
