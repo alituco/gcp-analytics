@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   workbookExclusion,
+  historicalSalesExclusion,
   type WorkbookExclusion,
 } from "./workbookExclusions";
 import type { OrderRow } from "./summary";
@@ -98,4 +99,46 @@ test("invoice value filtering is opt-in and validates the query string", () => {
   );
   for (const value of [true, "yes", "", ["true"]])
     assert.throws(() => parseFilters({ ...range, invoiceValues: value }));
+});
+
+test("sales history policy stops at FY2026 P10 and never guesses workbook absence", () => {
+  assert.equal(historicalSalesExclusion(order, classification)?.orderId, "123");
+  assert.equal(
+    historicalSalesExclusion(
+      { ...order, invoice_reporting: null },
+      classification,
+    ),
+    null,
+  );
+  assert.equal(
+    historicalSalesExclusion(order, {
+      ...classification,
+      customerId: "gid://shopify/Customer/999",
+    }),
+    null,
+  );
+  const future = {
+    ...order,
+    date: "2026-10-05",
+    invoice_reporting: {
+      workbookExclusion: {
+        ...record,
+        reportingDate: "2026-10-05",
+        cutoff: "2026-12-31",
+      },
+    },
+  };
+  assert.ok(workbookExclusion(future, classification));
+  assert.equal(historicalSalesExclusion(future, classification), null);
+  assert.equal(
+    historicalSalesExclusion({ ...future, date: "2027-01-01" }, classification),
+    null,
+  );
+  const range = { start: "2026-07-01", end: "2026-07-31" };
+  assert.equal(
+    parseFilters({ ...range, workbookHistory: "true" }).workbookHistory,
+    true,
+  );
+  assert.equal(parseFilters(range).workbookHistory, undefined);
+  assert.throws(() => parseFilters({ ...range, workbookHistory: "yes" }));
 });

@@ -25,7 +25,10 @@ import type {
 } from "./types";
 
 import { invoicePolicy } from "./invoiceValues";
-import { workbookExclusion } from "./workbookExclusions";
+import {
+  workbookExclusion,
+  historicalSalesExclusion,
+} from "./workbookExclusions";
 import { invoiceDateEvidence, reportingDate } from "./reportingDates";
 
 type Period = { start: string; end: string };
@@ -215,6 +218,10 @@ function eligible(
     !(
       filters.invoiceValues &&
       workbookExclusion(order, snapshot.invoiceChannels?.get(order.id))
+    ) &&
+    !(
+      filters.workbookHistory &&
+      historicalSalesExclusion(order, snapshot.invoiceChannels?.get(order.id))
     ) &&
     filters.payments.includes(payment(order)) &&
     (filters.source === "all" || source(order, snapshot) === filters.source)

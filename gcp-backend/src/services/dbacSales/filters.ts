@@ -74,6 +74,12 @@ export function comparisonPeriod(
 }
 export function parseFilters(query: Record<string, unknown>): DbacFilters {
   if (
+    query.workbookHistory !== undefined &&
+    query.workbookHistory !== "true" &&
+    query.workbookHistory !== "false"
+  )
+    throw new Error("Workbook history must be true or false.");
+  if (
     query.invoiceValues !== undefined &&
     query.invoiceValues !== "true" &&
     query.invoiceValues !== "false"
@@ -123,6 +129,7 @@ export function parseFilters(query: Record<string, unknown>): DbacFilters {
   return {
     start,
     end,
+    ...(query.workbookHistory === "true" ? { workbookHistory: true } : {}),
     ...(query.invoiceValues === "true" ? { invoiceValues: true } : {}),
     ...(query.fiscalPeriod !== undefined
       ? { fiscalPeriod: query.fiscalPeriod as string }

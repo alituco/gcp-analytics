@@ -666,6 +666,31 @@ test("reviewed workbook exclusions affect invoice mode totals, comparisons, item
   assert.equal(regular.current.orders, 2);
   assert.equal(regular.current.invoiceSales, 5392);
   assert.equal(regular.comparison!.invoiceSales, 70);
+  const historicalSales = {
+    ...f,
+    dateBasis: "sales" as const,
+    workbookHistory: true,
+  };
+  const historical = summarizeChannels(data, historicalSales, classifications);
+  assert.equal(historical.current.netSales, 100);
+  assert.equal(historical.comparison!.netSales, 50);
+  assert.equal(historical.current.orders, 1);
+  assert.equal(
+    historical.series.reduce((n, p) => n + p.netSales!, 0),
+    100,
+  );
+  assert.equal(
+    summarizeOrders(data, historicalSales, 1, 25, "#2").orders.length,
+    0,
+  );
+  assert.equal(
+    summarize(data, {
+      ...historicalSales,
+      start: "2026-10-03",
+      end: "2026-10-03",
+    }).current.netSales,
+    75,
+  );
   const invoice = { ...f, invoiceValues: true };
   const result = summarizeChannels(data, invoice, classifications);
   assert.equal(result.current.orders, 1);

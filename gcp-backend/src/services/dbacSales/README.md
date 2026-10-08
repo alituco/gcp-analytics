@@ -355,3 +355,20 @@ evidence share the same repeatable-read transaction. The All report retains its
 previous arithmetic and remains available if the mapping schema is not installed.
 See [category setup and review](../shopifyChannels/README.md) for schema,
 authorization, the child-only workbook import and rollout instructions.
+
+### Historical workbook cutoff for the sales-only page
+
+`workbookHistory=true` applies validated historical workbook omission decisions
+in Shopify sales mode, without enabling invoice prices or dates. The fixed cutoff
+is FY2026 P10 (2026-10-05): order dates and saved exclusion reporting dates must
+both precede it. From that date forward, saved customer-ID mappings classify
+orders automatically; workbook membership is irrelevant. Explicit order overrides
+retain precedence. Unmapped customers are not guessed into a channel.
+
+The same eligible order cohort drives totals, comparisons, series and order lists.
+The read-only exclusions endpoint retains historical flags and groups them by
+Shopify order date to agree with this page. Decisions still require matching
+customer/channel and verified coverage. The October 2 workbook cannot establish
+absence on October 3–4. No new exclusion records, customer mappings, tables or
+IAM changes are created by this change. API consumers omitting workbookHistory
+retain their previous sales behavior.

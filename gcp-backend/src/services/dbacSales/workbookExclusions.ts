@@ -53,3 +53,17 @@ export function workbookExclusion(
   }
   return record as WorkbookExclusion;
 }
+
+// FY2026 P10 starts October 5 in Dunn's fiscal calendar. This is a fixed
+// migration cutoff, not P10 of every year. Future orders never depend on Excel.
+export const CUSTOMER_MAPPING_START = "2026-10-05";
+export function historicalSalesExclusion(
+  order: OrderRow,
+  classification: Parameters<typeof workbookExclusion>[1],
+): WorkbookExclusion | null {
+  if (order.date >= CUSTOMER_MAPPING_START) return null;
+  const decision = workbookExclusion(order, classification);
+  return decision && decision.reportingDate < CUSTOMER_MAPPING_START
+    ? decision
+    : null;
+}

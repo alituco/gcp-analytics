@@ -1,5 +1,5 @@
 import { pool } from "../config/db";
-import { workbookExclusion } from "../services/dbacSales/workbookExclusions";
+import { historicalSalesExclusion } from "../services/dbacSales/workbookExclusions";
 import {
   BRAND,
   SHOP_DOMAIN,
@@ -289,7 +289,7 @@ export async function readSnapshot(
       await client.query("RELEASE SAVEPOINT category_read");
     }
     if (
-      filters.invoiceValues &&
+      (filters.invoiceValues || filters.workbookHistory) &&
       !(
         financialAccounting &&
         classifications &&
@@ -377,11 +377,10 @@ export async function getDbacWorkbookExclusions(year: number) {
   }));
   for (const order of snapshot.orders) {
     const classification = snapshot.classifications?.get(order.id);
-    const exclusion = workbookExclusion(order, classification);
+    const exclusion = historicalSalesExclusion(order, classification);
     if (!exclusion) continue;
     const group = groups.find(
-      (p) =>
-        p.start <= exclusion.reportingDate && p.end >= exclusion.reportingDate,
+      (p) => p.start <= order.date && p.end >= order.date,
     );
     if (group)
       group.orders.push({
@@ -390,7 +389,7 @@ export async function getDbacWorkbookExclusions(year: number) {
         customerId: exclusion.customerId,
         customer: classification?.accountName ?? exclusion.customerId,
         channel: exclusion.channel,
-        reportingDate: exclusion.reportingDate,
+        reportingDate: order.date,
         workbookCutoff: exclusion.cutoff,
       });
   }

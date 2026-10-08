@@ -81,6 +81,7 @@ export function DbacSalesDashboard() {
       fiscalPeriod: period.key,
       dateBasis: "sales" as const,
       invoiceValues: false,
+      workbookHistory: true,
       comparison: "yoy" as const,
       source: "all" as const,
       payments: [...PAYMENT_OPTIONS],
@@ -397,8 +398,8 @@ export function DbacSalesDashboard() {
           >
             <h2>Workbook differences · FY{year}</h2>
             <p>
-              Known customers with orders absent from the workbook. These orders
-              remain included in Shopify sales.
+              Known customers with orders absent from the workbook. These
+              pre-P10 orders are excluded from sales and kept here for review.
             </p>
             {flagsError ? (
               <div role="alert" className={styles.error}>
@@ -455,8 +456,8 @@ export function DbacSalesDashboard() {
                                 {order.number}
                               </a>{" "}
                               by <strong>{order.customer}</strong> is absent
-                              from the workbook for P{group.number}. It remains
-                              included in Shopify sales.
+                              from the workbook for P{group.number}. It is
+                              excluded from sales.
                             </p>
                             <small>
                               {

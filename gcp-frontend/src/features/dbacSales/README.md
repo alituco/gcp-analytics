@@ -9,13 +9,17 @@ total and graph. All payment statuses are included. Amounts are Shopify net
 merchandise sales plus shipping, dated by financial events.
 
 Invoice controls and invoice valuation are removed from this page. Requests use
-`dateBasis=sales` and `invoiceValues=false`, so workbook exclusions do not remove
-real orders from sales. Missing external invoice prices or freight cannot block
+`dateBasis=sales`, `invoiceValues=false` and `workbookHistory=true`. Reviewed
+workbook omissions before FY2026 P10 are excluded from sales. Starting October 5,
+2026 (FY2026 P10), orders use saved customer-ID mappings without Excel membership
+checks. Explicit order overrides still take precedence. Missing external invoice prices or freight cannot block
 these figures. Missing Shopify financial history still remains unavailable.
 
-Needs review retains historical workbook differences as informational flags only.
-Its text explicitly says these orders remain included in Shopify sales. Mapping
-and saved historical evidence are unchanged; Items and previous-period controls
+Needs review retains excluded historical orders as flags, grouped by their Shopify
+order-date fiscal period. Each flag explicitly says the order is excluded from
+sales. The cutoff is fixed, not P10 of every year. The reviewed workbook ends
+October 2, so October 3–4 orders are not guessed to be absent. Mapping and saved
+historical evidence are unchanged; Items and previous-period controls
 remain hidden.
 
 The sections below document the broader retained components and API capabilities;
