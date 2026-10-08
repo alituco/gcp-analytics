@@ -1,5 +1,27 @@
 # Shopify Sales
 
+## Current workbook reconciliation view
+
+The active page is intentionally limited to Overview and Needs review. It opens
+on the latest completed fiscal period, with year/period selectors and the Dunn
+Brothers brand displayed. Invoice dates, Invoice values, all payment statuses,
+freight included and same fiscal period last year are fixed. The total is the
+sum of Wholesale, FH Roasted and CPG, matching the workbook scope; e-commerce is
+not included. Missing invoice amounts remain unavailable rather than silently
+showing partial totals.
+
+The previous-period switch, date preset strip/custom dates, charts, items,
+source/payment/value switches and customer-mapping editors are not rendered.
+Their underlying APIs remain compatible for existing consumers. Needs review
+reads `/api/dbac/workbook-exclusions?year=YYYY` and groups explicit exclusion
+decisions by fiscal period, showing order number, mapped customer, category and
+customer ID. It includes no new-customer suggestions or unrelated review flags.
+The lists are read-only and describe actual saved exclusions, not guesses based
+on zero-dollar orders or an automatic workbook-membership filter.
+
+The sections below document the broader retained components and API capabilities;
+they are not all exposed on the simplified reconciliation page.
+
 Invoice values now sends `invoiceValues=true` to both sales and orders APIs.
 Toggling it refetches the reporting cohort so reviewed historical workbook
 exclusions affect amounts, counts, comparisons, charts, items and exports

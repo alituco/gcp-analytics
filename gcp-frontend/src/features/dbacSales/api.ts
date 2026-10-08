@@ -6,6 +6,32 @@ import type {
 import { salesQuery } from "./utils";
 import type { FiscalCalendar } from "./fiscalPeriods";
 
+export type WorkbookExclusions = {
+  year: number;
+  total: number;
+  periods: {
+    key: string;
+    number: number;
+    start: string;
+    end: string;
+    orders: {
+      id: string;
+      number: string;
+      customerId: string;
+      customer: string;
+      channel: string;
+      reportingDate: string;
+      workbookCutoff: string;
+    }[];
+  }[];
+};
+export function getWorkbookExclusions(
+  year: number,
+  signal: AbortSignal,
+): Promise<WorkbookExclusions> {
+  return get(`/api/dbac/workbook-exclusions?year=${year}`, signal);
+}
+
 async function get<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(path, { credentials: "include", signal });
   const body = await response.json().catch(() => null);

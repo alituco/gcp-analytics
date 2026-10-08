@@ -169,6 +169,15 @@ freight import and exclusion decisions are child-database only.
 
 ### Reviewed workbook exclusions
 
+The simplified UI fixes invoice values, freight and fiscal LY, and displays only
+Wholesale, FH Roasted and CPG. Administrator-only
+`GET /dbac/workbook-exclusions?year=YYYY` lists saved, currently valid exclusions
+by the existing fiscal calendar. It returns the order/customer identifiers,
+mapped account name, category, reporting date and workbook cutoff; no contact
+addresses or credentials. It has the same brand/module authorization and
+no-store policy as sales. This is a read-only view with no assignment controls
+or new-customer flags, and no further financial changes.
+
 `invoiceValues=true` applies explicit historical exclusions saved under
 `invoice_reporting.workbookExclusion`. The same eligible order set feeds totals,
 comparisons, channels, charts, item quantities, order counts, paginated details

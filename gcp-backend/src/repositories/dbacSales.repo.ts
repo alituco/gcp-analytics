@@ -1,4 +1,5 @@
 import { pool } from "../config/db";
+import { workbookExclusion } from "../services/dbacSales/workbookExclusions";
 import {
   BRAND,
   SHOP_DOMAIN,
@@ -343,6 +344,66 @@ export async function getDbacSales(filters: DbacFilters) {
   return {
     ...result,
     capabilities: { ...result.capabilities, channelMapping: false },
+  };
+}
+
+export async function getDbacWorkbookExclusions(year: number) {
+  const { parseFilters } = await import("../services/dbacSales/filters");
+  const periods = (await readDbacFiscalPeriods()).filter(
+    (p) => p.year === year,
+  );
+  if (!periods.length) throw new DbacFilterError("Fiscal year is unavailable.");
+  const snapshot = await readSnapshot(
+    parseFilters({
+      start: periods[0].start,
+      end: periods[periods.length - 1].end,
+      dateBasis: "invoice",
+      invoiceValues: "true",
+    }),
+    true,
+    true,
+  );
+  const groups = periods.map((period) => ({
+    ...period,
+    orders: [] as {
+      id: string;
+      number: string;
+      customerId: string;
+      customer: string;
+      channel: string;
+      reportingDate: string;
+      workbookCutoff: string;
+    }[],
+  }));
+  for (const order of snapshot.orders) {
+    const classification = snapshot.classifications?.get(order.id);
+    const exclusion = workbookExclusion(order, classification);
+    if (!exclusion) continue;
+    const group = groups.find(
+      (p) =>
+        p.start <= exclusion.reportingDate && p.end >= exclusion.reportingDate,
+    );
+    if (group)
+      group.orders.push({
+        id: order.id,
+        number: order.name ?? order.id,
+        customerId: exclusion.customerId,
+        customer: classification?.accountName ?? exclusion.customerId,
+        channel: exclusion.channel,
+        reportingDate: exclusion.reportingDate,
+        workbookCutoff: exclusion.cutoff,
+      });
+  }
+  for (const group of groups)
+    group.orders.sort(
+      (a, b) =>
+        a.reportingDate.localeCompare(b.reportingDate) ||
+        a.number.localeCompare(b.number),
+    );
+  return {
+    year,
+    total: groups.reduce((sum, g) => sum + g.orders.length, 0),
+    periods: groups,
   };
 }
 export async function getDbacOrders(

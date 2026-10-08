@@ -3,7 +3,11 @@ import { requireAuth } from "../middleware/requireAuth";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
 import { parseFilters, parsePagination } from "../services/dbacSales/filters";
 import { canReadDbacSales } from "../services/dbacSales/access";
-import { getDbacOrders, getDbacSales } from "../repositories/dbacSales.repo";
+import {
+  getDbacOrders,
+  getDbacSales,
+  getDbacWorkbookExclusions,
+} from "../repositories/dbacSales.repo";
 import { getDbacFiscalPeriods } from "../repositories/dbacFiscalPeriods.repo";
 
 export const dbacSalesRoutes = Router();
@@ -36,6 +40,20 @@ dbacSalesRoutes.get("/dbac/fiscal-periods", requireAuth, async (req, res) => {
     return failure(res, error);
   }
 });
+dbacSalesRoutes.get(
+  "/dbac/workbook-exclusions",
+  requireAuth,
+  async (req, res) => {
+    if (!(await authorize(req, res))) return;
+    if (typeof req.query.year !== "string" || !/^20\d{2}$/.test(req.query.year))
+      return res.status(400).json({ error: "Choose a fiscal year." });
+    try {
+      return res.json(await getDbacWorkbookExclusions(Number(req.query.year)));
+    } catch (error) {
+      return failure(res, error);
+    }
+  },
+);
 dbacSalesRoutes.get("/dbac/sales", requireAuth, async (req, res) => {
   if (!(await authorize(req, res))) return;
   let filters;

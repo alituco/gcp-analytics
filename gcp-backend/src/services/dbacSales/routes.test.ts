@@ -48,6 +48,11 @@ test("both authenticated routes enforce analytics access, input validation and u
     [
       "../../repositories/dbacSales.repo",
       {
+        getDbacWorkbookExclusions: async (year: number) => ({
+          year,
+          total: 1,
+          periods: [{ key: `${year}-P7`, orders: [{ number: "#43422" }] }],
+        }),
         getDbacSales: async (...args: unknown[]) => {
           calls.push(args);
           if (unavailable)
@@ -94,10 +99,12 @@ test("both authenticated routes enforce analytics access, input validation and u
   signedIn = false;
   assert.equal((await get()).status, 401);
   assert.equal((await get("fiscal-periods")).status, 401);
+  assert.equal((await get("workbook-exclusions", "&year=2026")).status, 401);
   signedIn = true;
   role = "viewer";
   assert.equal((await get()).status, 403);
   assert.equal((await get("fiscal-periods")).status, 403);
+  assert.equal((await get("workbook-exclusions", "&year=2026")).status, 403);
   role = "admin";
   brandAccess = false;
   assert.equal((await get()).status, 403);
@@ -107,6 +114,12 @@ test("both authenticated routes enforce analytics access, input validation and u
   assert.equal((await get()).status, 403);
   assert.equal((await get("fiscal-periods")).status, 403);
   capability = true;
+  assert.equal((await get("workbook-exclusions")).status, 400);
+  assert.equal((await get("workbook-exclusions", "&year=bad")).status, 400);
+  const exclusions = await get("workbook-exclusions", "&year=2026");
+  assert.equal(exclusions.status, 200);
+  assert.equal(exclusions.headers.get("cache-control"), "no-store");
+  assert.equal((await exclusions.json()).periods[0].orders[0].number, "#43422");
   const calendar = await get("fiscal-periods");
   assert.equal(calendar.status, 200);
   assert.equal(calendar.headers.get("cache-control"), "no-store");
