@@ -2,22 +2,26 @@
 
 ## Current workbook reconciliation view
 
-The active page is intentionally limited to Overview and Needs review. It opens
-on the latest completed fiscal period, with year/period selectors and the Dunn
-Brothers brand displayed. Invoice dates, Invoice values, all payment statuses,
-freight included and same fiscal period last year are fixed. The total is the
-sum of Wholesale, FH Roasted and CPG, matching the workbook scope; e-commerce is
-not included. Missing invoice amounts remain unavailable rather than silently
-showing partial totals.
+The active V1 page has Overview and Needs review only. It restores the prototype’s
+large sales figure, animated trend and right-hand channel rail, with fiscal year
+and period selectors. Selecting a channel focuses the total and trend; All sums
+Wholesale, FH Roasted and CPG. E-commerce is outside this workbook scope.
 
-The previous-period switch, date preset strip/custom dates, charts, items,
-source/payment/value switches and customer-mapping editors are not rendered.
-Their underlying APIs remain compatible for existing consumers. Needs review
-reads `/api/dbac/workbook-exclusions?year=YYYY` and groups explicit exclusion
-decisions by fiscal period, showing order number, mapped customer, category and
-customer ID. It includes no new-customer suggestions or unrelated review flags.
-The lists are read-only and describe actual saved exclusions, not guesses based
-on zero-dollar orders or an automatic workbook-membership filter.
+Invoice dates is the default: invoice reporting dates, invoice values and freight,
+including explicit reviewed workbook exclusions. Actual sales switches to Shopify
+financial-event dates and net sales plus shipping, restoring orders excluded from
+invoice reporting. This is a date AND valuation switch, not merely a relabeling.
+Both modes include all payment statuses and compare the same fiscal period last
+year. Missing amounts remain unavailable; no partial totals are presented as complete.
+
+The date preset strip, previous-period comparison, Items and mapping editors are
+hidden. Needs review groups saved workbook exclusions by fiscal period, with order
+links, mapped customers, categories and customer IDs. Period options flag current
+year exclusions; the overview also flags exclusions in the matching prior-year
+period because those can affect the comparison. These are known omissions, not a
+claim that every period has been completely reconciled. Review remains read-only;
+this presentation change makes no customer mappings or order overrides. Users
+remain responsible for future mapping decisions.
 
 The sections below document the broader retained components and API capabilities;
 they are not all exposed on the simplified reconciliation page.

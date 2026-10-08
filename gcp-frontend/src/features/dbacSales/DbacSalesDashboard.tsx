@@ -12,6 +12,7 @@ import { CHANNEL_LABELS } from "./channelMapping";
 import { formatMoney, formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
 import { displaySales } from "./freightPresentation";
 import { sumKnownValues } from "./financialPresentation";
+import { TrendChart } from "./Charts";
 import { Delta } from "./MetricChange";
 import { Skeleton } from "./LoadingSkeleton";
 import base from "./DbacSalesDashboard.module.css";
@@ -22,6 +23,12 @@ const channels = ["wholesale", "fh_roasted", "cpg"] as const;
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
   const [tab, setTab] = useState<"overview" | "review">("overview");
+  const [invoiceMode, setInvoiceMode] = useState(true);
+  const [selectedChannel, setSelectedChannel] = useState<
+    "all" | (typeof channels)[number]
+  >("all");
+  const [comparisonFlags, setComparisonFlags] =
+    useState<WorkbookExclusions | null>(null);
   const [calendar, setCalendar] = useState<FiscalCalendar | null>(null);
   const [periodKey, setPeriodKey] = useState("");
   const [data, setData] = useState<DbacSalesResponse | null>(null);
@@ -74,8 +81,8 @@ export function DbacSalesDashboard() {
       start: period.start,
       end: period.end,
       fiscalPeriod: period.key,
-      dateBasis: "invoice" as const,
-      invoiceValues: true,
+      dateBasis: invoiceMode ? ("invoice" as const) : ("sales" as const),
+      invoiceValues: invoiceMode,
       comparison: "yoy" as const,
       source: "all" as const,
       payments: [...PAYMENT_OPTIONS],
@@ -95,35 +102,71 @@ export function DbacSalesDashboard() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [checking, period, retry]);
+  }, [checking, period, retry, invoiceMode]);
 
   const [flagsError, setFlagsError] = useState("");
   useEffect(() => {
     if (checking || !year) return;
     const controller = new AbortController();
     setFlags(null);
+    setComparisonFlags(null);
     setFlagsError("");
-    getWorkbookExclusions(year, controller.signal)
-      .then((body) => {
-        if (!controller.signal.aborted) setFlags(body);
+    Promise.all([
+      getWorkbookExclusions(year, controller.signal),
+      calendar?.periods.some((p) => p.year === year - 1)
+        ? getWorkbookExclusions(year - 1, controller.signal)
+        : Promise.resolve(null),
+    ])
+      .then(([body, previous]) => {
+        if (!controller.signal.aborted) {
+          setFlags(body);
+          setComparisonFlags(previous);
+        }
       })
       .catch((e) => {
         if (!controller.signal.aborted) setFlagsError(e.message);
       });
     return () => controller.abort();
-  }, [checking, year, retry]);
+  }, [checking, year, retry, calendar]);
 
   const rows = channels.map((channel) =>
     data?.channels?.find((c) => c.channel === channel),
   );
+  const selectedRows = rows.filter(
+    (row, index) =>
+      selectedChannel === "all" || channels[index] === selectedChannel,
+  );
   const total = data
-    ? sumKnownValues(rows.map((row) => displaySales(row, true, true)))
+    ? sumKnownValues(
+        selectedRows.map((row) => displaySales(row, true, invoiceMode)),
+      )
     : null;
   const previous = data
-    ? sumKnownValues(rows.map((row) => displaySales(row, true, true, true)))
+    ? sumKnownValues(
+        selectedRows.map((row) => displaySales(row, true, invoiceMode, true)),
+      )
     : null;
   const periodFlags = flags?.periods.find((p) => p.key === periodKey)?.orders
     .length;
+  const priorPeriodFlags = comparisonFlags?.periods.find(
+    (p) => p.number === period?.number,
+  )?.orders.length;
+  const points =
+    data?.series.map((point) => {
+      const entries = selectedRows.map((row) =>
+        row?.series.find((p) => p.date === point.date),
+      );
+      return {
+        date: point.date,
+        comparisonDate: point.comparisonDate,
+        value: sumKnownValues(
+          entries.map((p) => displaySales(p, true, invoiceMode)),
+        ),
+        comparison: sumKnownValues(
+          entries.map((p) => displaySales(p, true, invoiceMode, true)),
+        ),
+      };
+    }) ?? [];
   const selectPeriod = (key: string) => {
     setPeriodKey(key);
     setOpenPeriod(key);
@@ -176,26 +219,50 @@ export function DbacSalesDashboard() {
                 .map((p) => (
                   <option key={p.key} value={p.key}>
                     P{p.number}
+                    {flags?.periods.find((group) => group.key === p.key)?.orders
+                      .length
+                      ? " · ⚑"
+                      : ""}
                   </option>
                 ))}
             </select>
           </label>
         </div>
       </div>
-      <nav className={styles.tabs} aria-label="Shopify sales views">
-        <button
-          aria-current={tab === "overview" ? "page" : undefined}
-          onClick={() => setTab("overview")}
+      <div className={styles.toolbar}>
+        <nav className={styles.tabs} aria-label="Shopify sales views">
+          <button
+            aria-current={tab === "overview" ? "page" : undefined}
+            onClick={() => setTab("overview")}
+          >
+            Overview
+          </button>
+          <button
+            aria-current={tab === "review" ? "page" : undefined}
+            onClick={() => setTab("review")}
+          >
+            Needs review{flags ? <span>{flags.total}</span> : null}
+          </button>
+        </nav>
+        <div
+          className={styles.modeSwitch}
+          role="group"
+          aria-label="Sales basis"
         >
-          Overview
-        </button>
-        <button
-          aria-current={tab === "review" ? "page" : undefined}
-          onClick={() => setTab("review")}
-        >
-          Needs review{flags ? <span>{flags.total}</span> : null}
-        </button>
-      </nav>
+          <button
+            aria-pressed={invoiceMode}
+            onClick={() => setInvoiceMode(true)}
+          >
+            Invoice dates
+          </button>
+          <button
+            aria-pressed={!invoiceMode}
+            onClick={() => setInvoiceMode(false)}
+          >
+            Actual sales
+          </button>
+        </div>
+      </div>
       <main
         id="dbac-panel"
         aria-busy={tab === "overview" ? loading : !flags && !flagsError}
@@ -207,10 +274,13 @@ export function DbacSalesDashboard() {
           </div>
         )}
         {tab === "overview" && (
-          <>
-            <section className={styles.total} aria-label="Invoice total">
+          <div className={styles.overview}>
+            <section className={styles.total} aria-label="Sales total">
               <p>
-                Total invoice sales ·{" "}
+                {selectedChannel === "all"
+                  ? "Total"
+                  : CHANNEL_LABELS[selectedChannel]}{" "}
+                {invoiceMode ? "invoice sales" : "sales"} ·{" "}
                 {period ? `FY${period.year} · P${period.number}` : ""}
               </p>
               {loading ? (
@@ -233,17 +303,50 @@ export function DbacSalesDashboard() {
               )}
               {!loading && total === null && !error && (
                 <p className={styles.warning}>
-                  Invoice amounts need reconciliation.
+                  {invoiceMode
+                    ? "Invoice amounts need reconciliation."
+                    : "Sales history is incomplete."}
                 </p>
               )}
+              {loading ? (
+                <Skeleton width="100%" height={280} />
+              ) : (
+                <TrendChart
+                  key={`${periodKey}:${invoiceMode}:${selectedChannel}`}
+                  points={points}
+                  currency={data?.currency ?? "USD"}
+                  label="Sales over the fiscal period"
+                  comparisonLabel="Same period last year"
+                  variant="overview"
+                  direction={
+                    total == null || previous == null
+                      ? "flat"
+                      : total < previous
+                        ? "down"
+                        : "up"
+                  }
+                />
+              )}
             </section>
-            <section
-              className={styles.channels}
-              aria-label="Invoice sales by channel"
-            >
+            <section className={styles.channels} aria-label="Sales by channel">
+              <div className={styles.railHeading}>
+                <h2>Channels</h2>
+                <button
+                  aria-pressed={selectedChannel === "all"}
+                  onClick={() => setSelectedChannel("all")}
+                >
+                  All
+                </button>
+              </div>
               {channels.map((channel, index) => (
                 <article key={channel} data-channel={channel}>
-                  <h2>{CHANNEL_LABELS[channel]}</h2>
+                  <button
+                    className={styles.channelSelect}
+                    aria-pressed={selectedChannel === channel}
+                    onClick={() => setSelectedChannel(channel)}
+                  >
+                    {CHANNEL_LABELS[channel]}
+                  </button>
                   {loading ? (
                     <>
                       <Skeleton width={180} height={38} />
@@ -253,42 +356,70 @@ export function DbacSalesDashboard() {
                     <>
                       <strong>
                         {formatMoney(
-                          displaySales(rows[index], true, true),
+                          displaySales(rows[index], true, invoiceMode),
                           data?.currency ?? "USD",
                         )}
                       </strong>
                       <div>
                         <Delta
-                          value={displaySales(rows[index], true, true)}
-                          previous={displaySales(rows[index], true, true, true)}
+                          value={displaySales(rows[index], true, invoiceMode)}
+                          previous={displaySales(
+                            rows[index],
+                            true,
+                            invoiceMode,
+                            true,
+                          )}
                         />
                         <span className={styles.ly}> vs. LY</span>
                       </div>
-                      {displaySales(rows[index], true, true) === null && (
-                        <small>Invoice amounts need reconciliation</small>
+                      {displaySales(rows[index], true, invoiceMode) ===
+                        null && (
+                        <small>
+                          {invoiceMode
+                            ? "Invoice amounts need reconciliation"
+                            : "Sales history incomplete"}
+                        </small>
                       )}
                     </>
                   )}
                 </article>
               ))}
             </section>
-            <button
-              className={styles.flagLink}
-              onClick={() => {
-                setOpenPeriod(periodKey);
-                setTab("review");
-              }}
-            >
-              <span className={styles.flagDot} aria-hidden="true" />
-              {periodFlags === undefined
-                ? "View excluded orders"
-                : `${periodFlags} excluded order${periodFlags === 1 ? "" : "s"} in P${period?.number}`}
-              <span aria-hidden="true"> →</span>
-            </button>
-            <p className={styles.footnote}>
-              Invoice values including freight · Wholesale, FH Roasted & CPG
-            </p>
-          </>
+            <div className={styles.periodStatus}>
+              {flagsError ? (
+                <p role="alert" className={styles.warning}>
+                  Period flags unavailable.{" "}
+                  <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
+                </p>
+              ) : periodFlags || priorPeriodFlags ? (
+                <button
+                  className={styles.flagLink}
+                  onClick={() => {
+                    if (!periodFlags && priorPeriodFlags) {
+                      const prior = calendar?.periods.find(
+                        (p) =>
+                          p.year === year! - 1 && p.number === period?.number,
+                      );
+                      if (prior) selectPeriod(prior.key);
+                    } else setOpenPeriod(periodKey);
+                    setTab("review");
+                  }}
+                >
+                  <span className={styles.flagDot} aria-hidden="true" />P
+                  {period?.number}: {periodFlags ?? 0} orders missing from
+                  workbook
+                  {priorPeriodFlags ? ` · ${priorPeriodFlags} last year` : ""}
+                  <span aria-hidden="true"> →</span>
+                </button>
+              ) : null}
+              <p className={styles.footnote}>
+                {invoiceMode
+                  ? "Invoice values including freight"
+                  : "Recorded Shopify sales including shipping · workbook exclusions included"}{" "}
+                · Wholesale, FH Roasted & CPG
+              </p>
+            </div>
+          </div>
         )}
         {tab === "review" && (
           <section
@@ -324,7 +455,10 @@ export function DbacSalesDashboard() {
                     }}
                   >
                     <strong>P{group.number}</strong>
-                    <span>{group.orders.length} excluded</span>
+                    <span>
+                      {group.orders.length ? "⚑ " : ""}
+                      {group.orders.length} missing from workbook
+                    </span>
                     <small>
                       {formatDate(group.start)} – {formatDate(group.end)}
                     </small>
@@ -349,7 +483,7 @@ export function DbacSalesDashboard() {
                                 {order.number}
                               </a>{" "}
                               by <strong>{order.customer}</strong> is excluded
-                              from P{group.number}.
+                              from P{group.number} invoice totals.
                             </p>
                             <small>
                               {
