@@ -55,7 +55,7 @@ export function SalesOverview({
   selected: "all" | BusinessChannel;
   onSelect: (channel: "all" | BusinessChannel) => void;
   onOrders: (channel: "all" | BusinessChannel) => void;
-  onReview: (periodKey: string) => void;
+  onReview: () => void;
   onMissingPrices: (comparison?: boolean) => void;
   onPricing: () => void;
   flaggedPeriods: {
@@ -63,11 +63,14 @@ export function SalesOverview({
     year: number;
     number: number;
     pendingCount: number;
-    comparison: boolean;
   }[];
   periodLabel: string;
 }) {
   const [inspection, setInspection] = useState<ChartPoint | null>(null);
+  const reviewFlagCount = flaggedPeriods.reduce(
+    (sum, p) => sum + p.pendingCount,
+    0,
+  );
   const rows = CHANNELS.map((channel) => ({
     channel,
     row: data?.channels?.find((r) => r.channel === channel),
@@ -338,19 +341,13 @@ export function SalesOverview({
                 )}
               </span>
             </button>
-            {channel === "unclassified" &&
-              flaggedPeriods.map((flagged) => (
-                <button
-                  key={flagged.key}
-                  className={styles.reviewLink}
-                  onClick={() => onReview(flagged.key)}
-                >
-                  ⚑ Review {flagged.pendingCount}{" "}
-                  {flagged.pendingCount === 1 ? "flag" : "flags"} ·{" "}
-                  {flagged.comparison ? "Last year · " : ""}FY
-                  {flagged.year} · P{flagged.number} →
-                </button>
-              ))}
+            {channel === "unclassified" && flaggedPeriods.length > 0 && (
+              <button className={styles.reviewLink} onClick={onReview}>
+                ⚑ Review {reviewFlagCount}{" "}
+                {reviewFlagCount === 1 ? "flag" : "flags"} · P
+                {flaggedPeriods[0].number} →
+              </button>
+            )}
             {!loading &&
               channel === "fh_roasted" &&
               !!row?.missingInvoiceOrders && (

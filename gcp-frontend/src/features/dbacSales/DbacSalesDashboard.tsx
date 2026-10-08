@@ -51,7 +51,10 @@ export function DbacSalesDashboard() {
   const [reviewStatus, setReviewStatus] = useState<"pending" | "resolved">(
     "pending",
   );
-  const [reviewPeriodKey, setReviewPeriodKey] = useState<string | null>(null);
+  const [reviewPeriodKeys, setReviewPeriodKeys] = useState<string[] | null>(
+    null,
+  );
+  const [closedReviewPeriods, setClosedReviewPeriods] = useState<string[]>([]);
   const [reviewYear, setReviewYear] = useState<number | "all">("all");
   const [orderScope, setOrderScope] = useState<"period" | "workbook">("period");
   const [calendar, setCalendar] = useState<FiscalCalendar | null>(null);
@@ -160,13 +163,14 @@ export function DbacSalesDashboard() {
         (p.year === year || p.year === (year ?? 0) - 1) &&
         p.pendingCount > 0,
     )
-    .sort((a, b) => b.year - a.year)
-    .map((p) => ({ ...p, comparison: p.year !== year }));
-  const reviewPeriod = flags?.periods.find((p) => p.key === reviewPeriodKey);
+    .sort((a, b) => b.year - a.year);
+  const reviewPeriod = flags?.periods.find((p) =>
+    reviewPeriodKeys?.includes(p.key),
+  );
   const reviewPeriods = (flags?.periods ?? [])
     .filter((p) =>
-      reviewPeriodKey
-        ? p.key === reviewPeriodKey
+      reviewPeriodKeys
+        ? reviewPeriodKeys.includes(p.key)
         : reviewYear === "all" || p.year === reviewYear,
     )
     .sort((a, b) => b.year - a.year || a.number - b.number);
@@ -184,12 +188,13 @@ export function DbacSalesDashboard() {
           scopedPeriods[scopedPeriods.length - 1].end,
         ].sort()[0]
       : flags?.coverage.end;
-  const openReview = (key?: string) => {
+  const openReview = (keys?: string[]) => {
     setReviewOrderId(null);
-    setReviewPeriodKey(key ?? null);
+    setReviewPeriodKeys(keys ?? null);
+    setClosedReviewPeriods([]);
     setReviewStatus("pending");
     setReviewYear("all");
-    if (key) setOpenPeriod(key);
+    if (keys?.[0]) setOpenPeriod(keys[0]);
     setTab("review");
   };
   const openPricing = (
@@ -336,7 +341,17 @@ export function DbacSalesDashboard() {
               setOrderScope("period");
               setOrderChannel(channel);
             }}
-            onReview={openReview}
+            onReview={() =>
+              openReview(
+                (flags?.periods ?? [])
+                  .filter(
+                    (p) =>
+                      p.number === period?.number &&
+                      (p.year === year || p.year === (year ?? 0) - 1),
+                  )
+                  .map((p) => p.key),
+              )
+            }
             onMissingPrices={(comparison = false) =>
               openPricing({ comparison, missing: true })
             }
@@ -382,11 +397,9 @@ export function DbacSalesDashboard() {
             <div className={styles.reviewHeading}>
               <h2>
                 Unclassified
-                {reviewPeriod
-                  ? ` · FY${reviewPeriod.year} · P${reviewPeriod.number}`
-                  : ""}
+                {reviewPeriod ? ` · P${reviewPeriod.number}` : ""}
               </h2>
-              {reviewPeriodKey ? (
+              {reviewPeriodKeys ? (
                 <button
                   className={styles.flagBadge}
                   onClick={() => openReview()}
@@ -416,7 +429,7 @@ export function DbacSalesDashboard() {
                   </select>
                 </label>
               )}
-              {!reviewPeriodKey && (
+              {!reviewPeriodKeys && (
                 <button
                   className={styles.flagBadge}
                   disabled={!data || !flags || !reviewStart || !reviewEnd}
@@ -430,9 +443,11 @@ export function DbacSalesDashboard() {
               )}
             </div>
             <p>
-              {reviewStart && reviewEnd
-                ? `${formatDate(reviewStart)} – ${formatDate(reviewEnd)} · ${reviewPeriodKey ? "This period only" : "Workbook review only"}`
-                : "Loading workbook coverage…"}
+              {reviewPeriodKeys
+                ? `${reviewPeriods.map((p) => `FY${p.year}`).join(" & ")} · Selected period and last year only`
+                : reviewStart && reviewEnd
+                  ? `${formatDate(reviewStart)} – ${formatDate(reviewEnd)} · Workbook review only`
+                  : "Loading workbook coverage…"}
             </p>
             <div className={styles.reviewFilters} aria-label="Flag status">
               <button
@@ -482,15 +497,26 @@ export function DbacSalesDashboard() {
                     )}
                     <details
                       key={group.key}
-                      open={openPeriod === group.key}
+                      open={
+                        reviewPeriodKeys
+                          ? !closedReviewPeriods.includes(group.key)
+                          : openPeriod === group.key
+                      }
                       className={styles.period}
                     >
                       <summary
                         onClick={(e) => {
                           e.preventDefault();
-                          setOpenPeriod(
-                            openPeriod === group.key ? "" : group.key,
-                          );
+                          if (reviewPeriodKeys) {
+                            setClosedReviewPeriods((previous) =>
+                              previous.includes(group.key)
+                                ? previous.filter((key) => key !== group.key)
+                                : [...previous, group.key],
+                            );
+                          } else
+                            setOpenPeriod(
+                              openPeriod === group.key ? "" : group.key,
+                            );
                         }}
                       >
                         <strong>P{group.number}</strong>
@@ -596,7 +622,7 @@ export function DbacSalesDashboard() {
       </main>
       {orderChannel !== null && data && (
         <OrdersDrawer
-          key={`${orderScope}:${reviewYear}:${reviewPeriodKey}:${periodKey}:${orderChannel}`}
+          key={`${orderScope}:${reviewYear}:${reviewPeriodKeys?.join(",")}:${periodKey}:${orderChannel}`}
           filters={{
             ...data.filters,
             businessChannel: orderChannel,
