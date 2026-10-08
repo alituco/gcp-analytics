@@ -1,5 +1,8 @@
 import { pool } from "../config/db";
-import { historicalSalesExclusion } from "../services/dbacSales/workbookExclusions";
+import {
+  historicalSalesExclusion,
+  REVIEWED_WORKBOOK_COVERAGE,
+} from "../services/dbacSales/workbookExclusions";
 import {
   BRAND,
   SHOP_DOMAIN,
@@ -347,18 +350,29 @@ export async function getDbacSales(filters: DbacFilters) {
   };
 }
 
-export async function getDbacWorkbookExclusions(year: number) {
+export async function getDbacWorkbookExclusions(year: number | "all" = "all") {
   const { parseFilters } = await import("../services/dbacSales/filters");
-  const periods = (await readDbacFiscalPeriods()).filter(
-    (p) => p.year === year,
+  const calendar = await readDbacFiscalPeriods();
+  if (year !== "all" && !calendar.some((p) => p.year === year))
+    throw new DbacFilterError("Fiscal year is unavailable.");
+  const coverage = REVIEWED_WORKBOOK_COVERAGE;
+  const periods = calendar.filter(
+    (p) =>
+      (year === "all" || p.year === year) &&
+      p.end >= coverage.start &&
+      p.start <= coverage.end,
   );
-  if (!periods.length) throw new DbacFilterError("Fiscal year is unavailable.");
+  if (!periods.length) return { year, coverage, total: 0, periods: [] };
   const snapshot = await readSnapshot(
     parseFilters({
-      start: periods[0].start,
-      end: periods[periods.length - 1].end,
-      dateBasis: "invoice",
-      invoiceValues: "true",
+      start:
+        periods[0].start < coverage.start ? coverage.start : periods[0].start,
+      end:
+        periods[periods.length - 1].end > coverage.end
+          ? coverage.end
+          : periods[periods.length - 1].end,
+      dateBasis: "sales",
+      workbookHistory: "true",
     }),
     true,
     true,
@@ -401,6 +415,7 @@ export async function getDbacWorkbookExclusions(year: number) {
     );
   return {
     year,
+    coverage,
     total: groups.reduce((sum, g) => sum + g.orders.length, 0),
     periods: groups,
   };

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   workbookExclusion,
   historicalSalesExclusion,
+  REVIEWED_WORKBOOK_COVERAGE,
   type WorkbookExclusion,
 } from "./workbookExclusions";
 import type { OrderRow } from "./summary";
@@ -141,4 +142,49 @@ test("sales history policy stops at FY2026 P10 and never guesses workbook absenc
   );
   assert.equal(parseFilters(range).workbookHistory, undefined);
   assert.throws(() => parseFilters({ ...range, workbookHistory: "yes" }));
+});
+
+test("sales history only excludes order and invoice dates within reviewed workbook coverage", () => {
+  const withDates = (date: string, invoiceDate = date, decision = {}) => ({
+    ...order,
+    date,
+    invoice_reporting: {
+      dateEvidence: {
+        version: 1,
+        orderId: order.id,
+        date: invoiceDate,
+        basis: "invoice",
+        source: "workbook:test",
+        sourceRow: 2,
+      },
+      workbookExclusion: {
+        ...record,
+        coverageStart: REVIEWED_WORKBOOK_COVERAGE.start,
+        reportingDate: invoiceDate,
+        ...decision,
+      },
+    },
+  });
+  for (const date of [
+    REVIEWED_WORKBOOK_COVERAGE.start,
+    REVIEWED_WORKBOOK_COVERAGE.end,
+  ])
+    assert.ok(historicalSalesExclusion(withDates(date), classification));
+
+  for (const candidate of [
+    // A covered invoice date must not exclude sales placed before coverage.
+    withDates("2024-12-28", "2025-01-01"),
+    withDates("2026-10-03", "2026-10-02"),
+    // The decision's own bounds also apply to Shopify order dates.
+    withDates("2025-01-01", "2025-01-03", { coverageStart: "2025-01-02" }),
+    withDates("2026-09-30", "2026-09-01", { cutoff: "2026-09-15" }),
+    // A broader saved decision cannot extend the reviewed workbook range.
+    withDates("2024-12-28", "2024-12-28", { coverageStart: "2024-01-01" }),
+    withDates("2026-10-03", "2026-10-03", { cutoff: "2026-12-31" }),
+    withDates("2025-01-01", "2024-12-28", { coverageStart: "2024-01-01" }),
+    withDates("2026-10-01", "2026-12-30", { cutoff: "2026-12-31" }),
+  ]) {
+    assert.ok(workbookExclusion(candidate, classification));
+    assert.equal(historicalSalesExclusion(candidate, classification), null);
+  }
 });

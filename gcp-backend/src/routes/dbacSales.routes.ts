@@ -45,10 +45,15 @@ dbacSalesRoutes.get(
   requireAuth,
   async (req, res) => {
     if (!(await authorize(req, res))) return;
-    if (typeof req.query.year !== "string" || !/^20\d{2}$/.test(req.query.year))
-      return res.status(400).json({ error: "Choose a fiscal year." });
+    const year = req.query.year ?? "all";
+    if (typeof year !== "string" || (year !== "all" && !/^20\d{2}$/.test(year)))
+      return res
+        .status(400)
+        .json({ error: "Choose a fiscal year or all years." });
     try {
-      return res.json(await getDbacWorkbookExclusions(Number(req.query.year)));
+      return res.json(
+        await getDbacWorkbookExclusions(year === "all" ? year : Number(year)),
+      );
     } catch (error) {
       return failure(res, error);
     }

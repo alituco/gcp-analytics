@@ -171,9 +171,13 @@ freight import and exclusion decisions are child-database only.
 
 The simplified UI fixes invoice values, freight and fiscal LY, and displays only
 Wholesale, FH Roasted and CPG. Administrator-only
-`GET /dbac/workbook-exclusions?year=YYYY` lists saved, currently valid exclusions
-by the existing fiscal calendar. It returns the order/customer identifiers,
-mapped account name, category, reporting date and workbook cutoff; no contact
+`GET /dbac/workbook-exclusions?year=all` (also the default without `year`) lists
+saved, currently valid exclusions across the reviewed workbook range,
+**December 29, 2024–October 2, 2026**, inclusive. An optional `year=YYYY`
+restricts the result to that fiscal year independently of Overview. The response
+includes `coverage: { start, end }` and only fiscal periods overlapping coverage,
+with their original calendar boundaries. It returns the order/customer identifiers,
+mapped account name, category, Shopify order date and workbook cutoff; no contact
 addresses or credentials. It has the same brand/module authorization and
 no-store policy as sales. This is a read-only view with no assignment controls
 or new-customer flags, and no further financial changes.
@@ -359,10 +363,14 @@ authorization, the child-only workbook import and rollout instructions.
 ### Historical workbook cutoff for the sales-only page
 
 `workbookHistory=true` applies validated historical workbook omission decisions
-in Shopify sales mode, without enabling invoice prices or dates. The fixed cutoff
-is FY2026 P10 (2026-10-05): order dates and saved exclusion reporting dates must
-both precede it. From that date forward, saved customer-ID mappings classify
-orders automatically; workbook membership is irrelevant. Explicit order overrides
+in Shopify sales mode, without enabling invoice prices or dates. Both Shopify
+order dates and saved exclusion reporting dates must fall within the reviewed
+workbook's December 29, 2024–October 2, 2026 coverage and the individual decision's
+covered dates. The first revenue date sets the lower bound; the Dashboard as-of
+date sets the upper bound, even though the sheet contains future-dated entries.
+The fixed FY2026 P10 cutoff (2026-10-05) remains an additional guard. Outside
+reviewed coverage, saved customer-ID mappings classify orders automatically;
+workbook membership is irrelevant. Explicit order overrides
 retain precedence. Unmapped customers are not guessed into a channel.
 
 The same eligible order cohort drives totals, comparisons, series and order lists.

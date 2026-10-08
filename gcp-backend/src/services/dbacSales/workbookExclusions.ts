@@ -54,6 +54,13 @@ export function workbookExclusion(
   return record as WorkbookExclusion;
 }
 
+// Reviewed workbook: first revenue date through Dashboard's as-of date. Future
+// dated rows in the workbook do not extend the period in which absence is known.
+export const REVIEWED_WORKBOOK_COVERAGE = {
+  start: "2024-12-29",
+  end: "2026-10-02",
+} as const;
+
 // FY2026 P10 starts October 5 in Dunn's fiscal calendar. This is a fixed
 // migration cutoff, not P10 of every year. Future orders never depend on Excel.
 export const CUSTOMER_MAPPING_START = "2026-10-05";
@@ -61,9 +68,19 @@ export function historicalSalesExclusion(
   order: OrderRow,
   classification: Parameters<typeof workbookExclusion>[1],
 ): WorkbookExclusion | null {
-  if (order.date >= CUSTOMER_MAPPING_START) return null;
+  if (
+    order.date < REVIEWED_WORKBOOK_COVERAGE.start ||
+    order.date > REVIEWED_WORKBOOK_COVERAGE.end ||
+    order.date >= CUSTOMER_MAPPING_START
+  )
+    return null;
   const decision = workbookExclusion(order, classification);
-  return decision && decision.reportingDate < CUSTOMER_MAPPING_START
+  return decision &&
+    decision.coverageStart <= order.date &&
+    order.date <= decision.cutoff &&
+    decision.reportingDate >= REVIEWED_WORKBOOK_COVERAGE.start &&
+    decision.reportingDate <= REVIEWED_WORKBOOK_COVERAGE.end &&
+    decision.reportingDate < CUSTOMER_MAPPING_START
     ? decision
     : null;
 }

@@ -48,8 +48,9 @@ test("both authenticated routes enforce analytics access, input validation and u
     [
       "../../repositories/dbacSales.repo",
       {
-        getDbacWorkbookExclusions: async (year: number) => ({
+        getDbacWorkbookExclusions: async (year: number | "all") => ({
           year,
+          coverage: { start: "2024-12-29", end: "2026-10-02" },
           total: 1,
           periods: [{ key: `${year}-P7`, orders: [{ number: "#43422" }] }],
         }),
@@ -114,8 +115,18 @@ test("both authenticated routes enforce analytics access, input validation and u
   assert.equal((await get()).status, 403);
   assert.equal((await get("fiscal-periods")).status, 403);
   capability = true;
-  assert.equal((await get("workbook-exclusions")).status, 400);
+  const allExclusions = await get("workbook-exclusions");
+  assert.equal(allExclusions.status, 200);
+  assert.equal((await allExclusions.json()).year, "all");
+  assert.equal(
+    (await (await get("workbook-exclusions", "&year=all")).json()).year,
+    "all",
+  );
   assert.equal((await get("workbook-exclusions", "&year=bad")).status, 400);
+  assert.equal(
+    (await get("workbook-exclusions", "&year=2025&year=2026")).status,
+    400,
+  );
   const exclusions = await get("workbook-exclusions", "&year=2026");
   assert.equal(exclusions.status, 200);
   assert.equal(exclusions.headers.get("cache-control"), "no-store");

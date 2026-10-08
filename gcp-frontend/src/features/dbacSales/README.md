@@ -16,8 +16,16 @@ cards stay hidden. Amounts are Shopify net merchandise sales plus shipping on
 financial-event dates, with all payment statuses included. AOV retains its
 initial merchandise definition (shipping excluded).
 
-The Unclassified tab contains historical workbook flags grouped by period and a
-button to inspect captured unclassified orders. The Unclassified rail links to
+The Unclassified tab defaults to all workbook years, independently of the
+Overview selection, grouped by fiscal year and period. Its separate Year filter
+only offers covered years. The reviewed window is December 29, 2024 through
+October 2, 2026 inclusive; flags and the review order drawer are scoped to that
+window (and the chosen review year). Older orders use normal saved customer-ID
+mapping and explicit order overrides, without workbook absence checks. Unknown
+IDs are not assigned a made-up channel merely because they are older.
+
+The tab contains historical workbook flags and a button to inspect captured
+unclassified orders within the review window. The Unclassified rail links to
 these flags; top amber period badges also open this section. Excluded historical
 orders are visible here for review, but are not relabelled or added to Unclassified
 sales. They remain excluded from all sales totals until the reporting decision

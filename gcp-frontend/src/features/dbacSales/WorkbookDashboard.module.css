@@ -445,3 +445,24 @@
   gap: 16px;
   flex-wrap: wrap;
 }
+
+.reviewYear {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--dbac-muted);
+  margin-left: auto;
+}
+.reviewYear select {
+  background: var(--dbac-panel);
+  color: var(--dbac-text);
+  padding: 10px 12px;
+  border: 1px solid var(--dbac-border);
+  border-radius: 8px;
+}
+.reviewYearTitle {
+  font-size: 18px;
+  padding: 24px 0 8px;
+  color: var(--dbac-text);
+}

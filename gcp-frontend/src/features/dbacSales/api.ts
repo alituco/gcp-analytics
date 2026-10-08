@@ -7,9 +7,11 @@ import { salesQuery } from "./utils";
 import type { FiscalCalendar } from "./fiscalPeriods";
 
 export type WorkbookExclusions = {
-  year: number;
+  year: number | "all";
+  coverage: { start: string; end: string };
   total: number;
   periods: {
+    year: number;
     key: string;
     number: number;
     start: string;
@@ -26,7 +28,7 @@ export type WorkbookExclusions = {
   }[];
 };
 export function getWorkbookExclusions(
-  year: number,
+  year: number | "all",
   signal: AbortSignal,
 ): Promise<WorkbookExclusions> {
   return get(`/api/dbac/workbook-exclusions?year=${year}`, signal);
