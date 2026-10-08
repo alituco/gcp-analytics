@@ -92,6 +92,7 @@ function review(
       {
         channel,
         customerId: "gid://shopify/Customer/1",
+        customerName: "Dunn Brothers St. Michael (#219)",
         accountName: "Account",
       },
     ],
@@ -130,6 +131,9 @@ test("partial-discount receipt retains default, previews all-channel overrides, 
   const result = review(order(), "wholesale"),
     receipt = result.orders[0];
   assert.equal(receipt.defaultMode, "keep_discount");
+  assert.equal(receipt.customer, "Dunn Brothers St. Michael (#219)");
+  assert.equal(receipt.customerId, "gid://shopify/Customer/1");
+  assert.equal(receipt.accountName, "Account");
   assert.equal(receipt.originalMerchandise, 100);
   assert.equal(receipt.items[0].title, "Coffee · 5 lb");
   assert.deepEqual(receipt.options, {

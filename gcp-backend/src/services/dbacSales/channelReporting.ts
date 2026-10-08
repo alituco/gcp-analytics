@@ -9,6 +9,7 @@ import type {
 export type ReportClassification = {
   channel: DbacBusinessChannel;
   customerId?: string | null;
+  customerName?: string | null;
   requireReview?: boolean;
   accountName?: string | null;
 };

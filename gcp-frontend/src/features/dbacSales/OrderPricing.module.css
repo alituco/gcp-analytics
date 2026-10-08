@@ -173,6 +173,20 @@
   font-size: 15px;
   margin: 0;
 }
+.customer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+}
+.customer span {
+  color: var(--dbac-muted);
+  font-size: 11px;
+}
+.customer strong {
+  font-size: 17px;
+  font-weight: 500;
+}
 .receiptHeader a {
   color: var(--dbac-accent);
   font-size: 12px;
@@ -324,21 +338,6 @@
   color: var(--dbac-text);
   font-size: 14px;
 }
-.defaultNote {
-  border-left: 2px solid var(--dbac-accent);
-  margin: 24px 0;
-  padding: 0 0 0 14px;
-}
-.defaultNote > span {
-  font-size: 12px;
-  color: var(--dbac-accent);
-}
-.defaultNote p {
-  margin: 7px 0 0;
-  font-size: 13px;
-  line-height: 1.65;
-  color: var(--dbac-text);
-}
 .choices {
   padding: 0;
   margin: 30px 0 20px;
@@ -404,6 +403,22 @@
   padding: 24px 0;
   border-top: 1px solid var(--dbac-border);
   margin-top: 26px;
+}
+.priceChange {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 14px;
+  padding-top: 18px;
+  font-size: 23px;
+  font-variant-numeric: tabular-nums;
+}
+.priceChange span {
+  color: var(--dbac-muted);
+}
+.priceChange strong {
+  color: var(--dbac-accent);
+  font-weight: 500;
 }
 .muted {
   font-size: 12px;

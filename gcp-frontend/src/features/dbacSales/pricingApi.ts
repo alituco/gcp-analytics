@@ -11,6 +11,8 @@ export type PricingOrder = {
   number: string;
   date: string;
   customer: string;
+  customerId?: string | null;
+  accountName?: string | null;
   channel: BusinessChannel;
   currency: string | null;
   shopifyUrl: string;

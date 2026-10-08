@@ -77,9 +77,7 @@ export function buildOrderPricingReview(
   const orders = rows.flatMap((row) => {
     const order = originals.get(row.id)!,
       h = financialHistory(order);
-    const c = classifications.get(order.id) as
-      | (ReportClassification & { customerName?: string | null })
-      | undefined;
+    const c = classifications.get(order.id);
     const isFh = c?.channel === "fh_roasted";
     const policy = invoicePolicy(order, h.events, isFh);
     const defaults = invoicePolicy(defaultPricingOrder(order), h.events, isFh);
@@ -200,7 +198,12 @@ export function buildOrderPricingReview(
         id: row.id,
         number: row.name,
         date: row.date,
-        customer: c?.accountName ?? c?.customerName ?? "Unknown customer",
+        customer:
+          c?.customerName?.trim() ||
+          c?.accountName?.trim() ||
+          "Unknown customer",
+        customerId: c?.customerId ?? null,
+        accountName: c?.accountName ?? null,
         channel: c?.channel ?? "unclassified",
         currency: row.currency,
         shopifyUrl: `https://admin.shopify.com/store/dunn-brothers-coffee/orders/${row.id}`,

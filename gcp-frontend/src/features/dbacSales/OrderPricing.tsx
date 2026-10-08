@@ -56,7 +56,9 @@ function OrderReceipt({
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
   const money = (value: number | null) =>
-    value === null ? "Unavailable" : formatMoney(value, order.currency);
+    value === null
+      ? "Unavailable"
+      : formatMoney(value === 0 ? 0 : value, order.currency);
   const sameAmount =
     parseMerchandiseAmount(amount) ===
     parseMerchandiseAmount(order.manualAmount ?? "");
@@ -88,42 +90,42 @@ function OrderReceipt({
     dirty &&
     changedOutsidePeriod(order, mode, amount, filters.start, filters.end);
   const manual = order.defaultMode === "manual_amount";
-  const options: { mode: PricingMode; label: string; explanation: string }[] =
-    manual
-      ? [
-          {
-            mode: "default",
-            label: "Leave unresolved",
-            explanation:
-              "Keep the missing-price flag until an amount is confirmed.",
-          },
-          {
-            mode: "manual_amount",
-            label: "Enter confirmed merchandise total",
-            explanation:
-              "Use a verified amount, excluding shipping and tax. $0 is valid.",
-          },
-        ]
-      : [
-          {
-            mode: "default",
-            label: "Use default (Recommended)",
-            explanation:
-              order.defaultMode === "restore_discount"
-                ? "Restore the fully discounted merchandise value."
-                : "Keep the merchandise discount deducted.",
-          },
-          {
-            mode: "keep_discount",
-            label: "Keep discount",
-            explanation: "Use Shopify’s merchandise amount after discounts.",
-          },
-          {
-            mode: "restore_discount",
-            label: "Restore merchandise discount",
-            explanation: "Add the merchandise discount back for this order.",
-          },
-        ];
+  const shippingOnly =
+    order.missingPrice &&
+    order.netMerchandise === 0 &&
+    order.currentAdjustment === 0;
+  const zeroWithoutDiscount =
+    order.originalNet === 0 && order.originalDiscount === 0;
+  const defaultLabel = manual
+    ? "Keep flagged"
+    : order.defaultMode === "restore_discount"
+      ? "Restore product value"
+      : "Keep discount";
+  const options: { mode: PricingMode; label: string }[] = manual
+    ? [
+        {
+          mode: "default",
+          label: "Keep flagged",
+        },
+        {
+          mode: "manual_amount",
+          label: "Add confirmed product price",
+        },
+      ]
+    : [
+        {
+          mode: "default",
+          label: `Default: ${defaultLabel.toLowerCase()}`,
+        },
+        {
+          mode: "keep_discount",
+          label: "Keep discount",
+        },
+        {
+          mode: "restore_discount",
+          label: "Add discount back",
+        },
+      ];
   const impacts = [
     {
       label: `This order · ${periodLabel}`,
@@ -156,7 +158,10 @@ function OrderReceipt({
             {channel} · {formatDate(order.date)}
           </div>
           <h3>{order.number}</h3>
-          <p>{order.customer}</p>
+          <p className={styles.customer}>
+            <span>Customer</span>
+            <strong>{order.customer}</strong>
+          </p>
         </div>
         <a href={order.shopifyUrl} target="_blank" rel="noreferrer">
           Open in Shopify ↗
@@ -164,27 +169,32 @@ function OrderReceipt({
       </div>
       <div className={styles.currentSummary}>
         <div>
-          <span>Currently counted in {periodLabel}</span>
+          <span>Counted in {periodLabel}</span>
           <strong>{money(order.currentSales)}</strong>
         </div>
         <p>
-          {order.missingPrice
-            ? "Known sales only · merchandise price missing"
-            : order.activeMode === "default"
-              ? `Current default · ${order.defaultMode === "restore_discount" ? "full merchandise discount restored" : "discount deducted"}`
-              : "Saved override"}
+          {shippingOnly
+            ? `Shipping only · Products ${money(0)}`
+            : order.missingPrice
+              ? "Product price not confirmed"
+              : order.activeMode === "default"
+                ? `Default: ${defaultLabel.toLowerCase()}`
+                : "Saved price decision"}
         </p>
       </div>
-      {order.pricingStale && (
+      {order.missingPrice && (
         <p className={styles.warning}>
-          This order changed after its price was saved. The old decision is no
-          longer applied. Review the updated receipt.
+          {zeroWithoutDiscount
+            ? "Flagged: products were priced at $0. No discount was applied."
+            : "Flagged: the original product price is missing."}
         </p>
+      )}
+      {order.pricingStale && (
+        <p className={styles.warning}>Order changed. Review the price again.</p>
       )}
       {!order.financialComplete && (
         <p className={styles.warning}>
-          Financial history is incomplete. Amounts will remain unavailable until
-          the order is refreshed.
+          Financial history incomplete. Refresh needed.
         </p>
       )}
       <section
@@ -193,7 +203,6 @@ function OrderReceipt({
       >
         <div className={styles.sectionTitle}>
           <h4>Shopify receipt</h4>
-          <span>Original merchandise</span>
         </div>
         <div className={styles.itemTable}>
           <table>
@@ -227,34 +236,28 @@ function OrderReceipt({
           <p className={styles.muted}>Item detail is unavailable.</p>
         )}
         <dl className={styles.receiptTotals}>
-          <div>
-            <dt>Original merchandise</dt>
-            <dd>{money(order.originalMerchandise)}</dd>
-          </div>
-          <div>
-            <dt>Shopify merchandise discount</dt>
-            <dd>
-              {order.originalDiscount === null
-                ? "Unavailable"
-                : money(-order.originalDiscount)}
-            </dd>
-          </div>
+          {!manual && (
+            <>
+              <div>
+                <dt>Products before discount</dt>
+                <dd>{money(order.originalMerchandise)}</dd>
+              </div>
+              <div>
+                <dt>Discount</dt>
+                <dd>
+                  {order.originalDiscount === null
+                    ? "Unavailable"
+                    : money(-order.originalDiscount)}
+                </dd>
+              </div>
+            </>
+          )}
           <div className={styles.receiptSum}>
-            <dt>After discount</dt>
+            <dt>Products recorded in Shopify</dt>
             <dd>{money(order.originalNet)}</dd>
           </div>
         </dl>
-        {manual && (
-          <p className={styles.warning}>
-            Shopify recorded $0 for the merchandise. Its original price is
-            missing; removing a discount cannot recover it.
-          </p>
-        )}
       </section>
-      <div className={styles.defaultNote}>
-        <span>Default for this order</span>
-        <p>{defaultPriceExplanation(order)}</p>
-      </div>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -284,7 +287,7 @@ function OrderReceipt({
           className={styles.choices}
           disabled={saving || !order.canEdit || conflict}
         >
-          <legend>How should we count it?</legend>
+          <legend>{manual ? "Product price" : "Discount"}</legend>
           {options.map((option) => (
             <label
               className={styles.choice}
@@ -303,19 +306,16 @@ function OrderReceipt({
               />
               <span>
                 <strong>{option.label}</strong>
-                <small>{option.explanation}</small>
               </span>
               {option.mode === order.activeMode && (
-                <em>
-                  {order.activeMode === "default" ? "Current default" : "Saved"}
-                </em>
+                <em>{order.activeMode === "default" ? "Default" : "Saved"}</em>
               )}
             </label>
           ))}
         </fieldset>
         {mode === "manual_amount" && (
           <label className={styles.field}>
-            Confirmed merchandise total ({order.currency ?? "USD"})
+            Product amount ({order.currency ?? "USD"})
             <input
               inputMode="decimal"
               value={amount}
@@ -326,50 +326,83 @@ function OrderReceipt({
               disabled={!order.canEdit || saving || conflict}
             />
             <small>
-              Excludes shipping and tax. Applied on{" "}
-              {order.manualDate
-                ? formatDate(order.manualDate)
-                : "the original order date"}
-              .
+              Products only, excluding shipping and tax. $0 is valid.
             </small>
           </label>
         )}
         {mode !== "default" && (
           <label className={styles.field}>
-            Why / source
+            Source
             <input
               value={source}
               onChange={(e) => setSource(e.target.value)}
-              placeholder="e.g. Invoice 123 confirms the merchandise amount"
+              placeholder="Invoice or order note"
               minLength={3}
               maxLength={500}
               required
               disabled={!order.canEdit || saving || conflict}
             />
-            <small>Required for a decision that replaces the default.</small>
           </label>
         )}
-        <section className={styles.impact} aria-label="Sales impact preview">
-          {data.orders.some((item) => item.missingPrice) && (
-            <p className={styles.muted}>
-              Totals use known amounts. Missing merchandise prices are not
-              estimated.
+        {dirty && (
+          <section className={styles.impact} aria-label="Sales impact preview">
+            <div className={styles.sectionTitle}>
+              <h4>After saving</h4>
+              <span className={styles.unsaved}>Not saved</span>
+            </div>
+            <div className={styles.priceChange}>
+              <span>{money(order.currentSales)}</span>
+              <span aria-hidden="true">→</span>
+              <strong>{money(preview)}</strong>
+            </div>
+            <p className={styles.delta}>
+              {difference === null
+                ? "Enter a confirmed amount to preview the change."
+                : difference === 0
+                  ? `No change to ${periodLabel} sales.`
+                  : `${difference > 0 ? "+" : ""}${money(difference)} to ${channel} and total sales · ${periodLabel}`}
+            </p>
+            {manual && mode === "default" && !order.missingPrice && (
+              <p className={styles.warning}>
+                The missing-price flag will reopen.
+              </p>
+            )}
+            {outside && (
+              <p className={styles.warning}>
+                Also affects other dates. See details.
+              </p>
+            )}
+          </section>
+        )}
+        {order.hasChanges && (
+          <p className={styles.muted}>
+            Includes later edits or returns. See details.
+          </p>
+        )}
+        <details className={styles.details}>
+          <summary>Calculation details</summary>
+          <p>{defaultPriceExplanation(order)}</p>
+          <p>
+            {periodLabel} · {formatDate(filters.start)} –{" "}
+            {formatDate(filters.end)}. Shipping included; tax excluded. Shopify
+            is unchanged.
+          </p>
+          {order.accountName && order.accountName !== order.customer && (
+            <p>Account: {order.accountName}</p>
+          )}
+          {order.customerId && (
+            <p>Customer ID: {order.customerId.split("/").at(-1)}</p>
+          )}
+          {order.manualDate && (
+            <p>
+              Confirmed product amounts apply on {formatDate(order.manualDate)}.
             </p>
           )}
-          <div className={styles.sectionTitle}>
-            <h4>{dirty ? "Preview before saving" : "Currently counted"}</h4>
-            <span className={dirty ? styles.unsaved : styles.saved}>
-              {dirty
-                ? "Not saved"
-                : order.activeMode === "default"
-                  ? "Current default"
-                  : "Saved"}
-            </span>
-          </div>
-          <p className={styles.muted}>
-            {periodLabel} · {formatDate(filters.start)} –{" "}
-            {formatDate(filters.end)}
-          </p>
+          {data.orders.some((item) => item.missingPrice) && (
+            <p>
+              Totals include known amounts; missing prices are not estimated.
+            </p>
+          )}
           <dl className={styles.equation}>
             <div>
               <dt>Shopify merchandise after discounts & reversals</dt>
@@ -388,15 +421,6 @@ function OrderReceipt({
               <dd>{money(preview)}</dd>
             </div>
           </dl>
-          {manual && mode === "default" && (
-            <p className={styles.warning}>
-              {dirty && !order.missingPrice
-                ? "Saving this reopens the missing-price flag. "
-                : ""}
-              Only known sales are counted; the merchandise amount remains
-              unresolved.
-            </p>
-          )}
           <div className={styles.impactTable}>
             <table>
               <thead>
@@ -417,32 +441,6 @@ function OrderReceipt({
               </tbody>
             </table>
           </div>
-          <p className={styles.delta}>
-            {difference === null
-              ? "The exact change is unavailable while history or prices are incomplete."
-              : `${difference > 0 ? "+" : ""}${money(difference)} ${difference === 0 ? "change to sales in this period" : "to this period’s order, channel and overall sales"}`}
-          </p>
-          {outside && (
-            <p className={styles.warning}>
-              This decision also changes sales outside {periodLabel}. See dates
-              below.
-            </p>
-          )}
-        </section>
-        <details className={styles.details}>
-          <summary>Dates, returns & what is included</summary>
-          <p>
-            The receipt shows the original purchase. Sales below follow the
-            dates of sales, edits and reversals, so they can differ from the
-            receipt. The adjustment changes dashboard reporting only; Shopify
-            stays unchanged. Captured shipping is included. Taxes are excluded.
-          </p>
-          {order.hasChanges && (
-            <p>
-              This order has later changes or returns. These remain part of the
-              calculation.
-            </p>
-          )}
           {order.impactDates.length > 0 && (
             <div className={styles.impactTable}>
               <table>
@@ -477,8 +475,7 @@ function OrderReceipt({
         </details>
         {!order.canEdit && (
           <p className={styles.warning}>
-            This order needs a financial review before its pricing can be
-            changed.
+            Financial review needed before editing.
           </p>
         )}
         {error && (
@@ -496,13 +493,7 @@ function OrderReceipt({
           </p>
         )}
         <div className={styles.saveBar}>
-          <span>
-            {dirty
-              ? "Changes apply only when you save."
-              : order.activeMode === "default"
-                ? "The default is applied automatically."
-                : "You’re viewing the saved decision."}
-          </span>
+          <span>{dirty ? "Not saved yet" : "No changes"}</span>
           <button type="submit" disabled={!ready}>
             {saving ? "Saving…" : "Save decision"}
           </button>
@@ -576,7 +567,6 @@ export function OrderPricing({
           <h2 ref={heading} tabIndex={-1}>
             Order pricing
           </h2>
-          <p>See the receipt. Choose what counts. Preview the impact.</p>
         </div>
         <span>{periodLabel}</span>
       </div>
