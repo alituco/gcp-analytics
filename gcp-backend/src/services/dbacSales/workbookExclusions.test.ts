@@ -111,12 +111,11 @@ test("sales history policy stops at FY2026 P10 and never guesses workbook absenc
     ),
     null,
   );
-  assert.equal(
+  assert.ok(
     historicalSalesExclusion(order, {
       ...classification,
       customerId: "gid://shopify/Customer/999",
     }),
-    null,
   );
   const future = {
     ...order,

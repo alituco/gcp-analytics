@@ -29,7 +29,20 @@ unclassified orders within the review window. The Unclassified rail links to
 these flags; top amber period badges also open this section. Excluded historical
 orders are visible here for review, but are not relabelled or added to Unclassified
 sales. They remain excluded from all sales totals until the reporting decision
-changes. This layout update does not write mappings or overrides.
+changes.
+
+Click a historical flag to open **Review order**: the captured customer, receipt,
+payment/cancellation status, and this order's sales contribution by fiscal period.
+Admins can **Keep excluded**, **Include** in its confirmed customer category, or
+**Reopen review**, with a required reason. The preview also shows order-count
+changes, even for $0 sales. The **Reviewed** view and each order's decision history
+retain who decided, when, and why. Saving affects only that order's reporting;
+customer defaults and Shopify records are unchanged.
+
+Original workbook evidence is retained. Financial, pricing or identity changes
+invalidate an earlier decision and return the order to **Needs review**, excluded
+until reviewed again. Missing financial history blocks inclusion. The default
+remains excluded; selecting an option alone never saves a decision.
 
 Requests retain `dateBasis=sales`, `invoiceValues=false` and `workbookHistory=true`.
 Validated historical workbook omissions before FY2026 P10 remain excluded, while

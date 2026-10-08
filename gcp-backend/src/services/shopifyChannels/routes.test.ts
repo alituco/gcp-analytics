@@ -11,7 +11,20 @@ test("every category read and write requires an authenticated admin with brand a
     capability = true,
     calls = 0;
   const actors: string[] = [];
+  const workbookActors: unknown[] = [];
   const replacements: [string, unknown][] = [
+    [
+      "../../repositories/dbacWorkbookReview.repo",
+      {
+        getWorkbookReview: async () => ({ order: {} }),
+        validateWorkbookOrderId: (v: unknown) => v,
+        validateWorkbookReview: (v: unknown) => v,
+        saveWorkbookReview: async (_v: unknown, actor: unknown) => {
+          workbookActors.push(actor);
+          return { saved: true };
+        },
+      },
+    ],
     [
       "../../repositories/dbacOrderPricing.repo",
       {
@@ -48,7 +61,12 @@ test("every category read and write requires an authenticated admin with brand a
       "../auth/authorization.service",
       {
         requireRequestAuthContext: async () => ({
-          user: { id: 72 },
+          user: {
+            id: 72,
+            first_name: "Review",
+            last_name: "Admin",
+            email: "review@example.test",
+          },
           role,
           hasBrandAccess: () => brand,
           hasCapability: () => capability,
@@ -116,11 +134,19 @@ test("every category read and write requires an authenticated admin with brand a
     "missing-prices",
     "order-pricing?start=2026-09-01&end=2026-09-30",
     "order-pricing",
+    "workbook-review?orderId=123",
+    "workbook-review",
   ];
   const call = (p: string) =>
     fetch(
       `${base}/${p}`,
-      ["preview", "assignments", "missing-prices", "order-pricing"].includes(p)
+      [
+        "preview",
+        "assignments",
+        "missing-prices",
+        "order-pricing",
+        "workbook-review",
+      ].includes(p)
         ? {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -153,4 +179,7 @@ test("every category read and write requires an authenticated admin with brand a
     assert.equal(result.headers.get("cache-control"), "no-store");
   }
   assert.deepEqual(actors, ["72", "72", "72"]);
+  assert.deepEqual(workbookActors, [
+    { id: "72", name: "Review Admin", email: "review@example.test" },
+  ]);
 });

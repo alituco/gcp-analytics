@@ -23,6 +23,12 @@ import {
   saveOrderPricing,
   validateOrderPricing,
 } from "../repositories/dbacOrderPricing.repo";
+import {
+  getWorkbookReview,
+  saveWorkbookReview,
+  validateWorkbookOrderId,
+  validateWorkbookReview,
+} from "../repositories/dbacWorkbookReview.repo";
 export const shopifyChannelsRoutes = Router();
 shopifyChannelsRoutes.use(
   "/dbac/channels",
@@ -38,6 +44,18 @@ shopifyChannelsRoutes.use(
       return;
     }
     res.locals.channelActor = String(auth.user.id);
+    res.locals.workbookActor = {
+      id: String(auth.user.id),
+      name:
+        auth.user.full_name?.trim() ||
+        auth.user.name?.trim() ||
+        [auth.user.first_name, auth.user.last_name]
+          .filter(Boolean)
+          .join(" ")
+          .trim() ||
+        null,
+      email: auth.user.email || null,
+    };
     next();
   },
 );
@@ -62,6 +80,21 @@ const endpoint =
       res.status(500).json({ error: "Unable to process category mapping." });
     }
   };
+shopifyChannelsRoutes.get(
+  "/dbac/channels/workbook-review",
+  endpoint(async (req) =>
+    getWorkbookReview(validateWorkbookOrderId(req.query.orderId)),
+  ),
+);
+shopifyChannelsRoutes.post(
+  "/dbac/channels/workbook-review",
+  endpoint(async (req, res) =>
+    saveWorkbookReview(
+      validateWorkbookReview(req.body),
+      res.locals.workbookActor,
+    ),
+  ),
+);
 shopifyChannelsRoutes.get(
   "/dbac/channels/order-pricing",
   endpoint(async (req) => {

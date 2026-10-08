@@ -1,6 +1,7 @@
 import { pool } from "../config/db";
 import {
-  historicalSalesExclusion,
+  historicalWorkbookFlag,
+  workbookReviewState,
   REVIEWED_WORKBOOK_COVERAGE,
 } from "../services/dbacSales/workbookExclusions";
 import {
@@ -362,7 +363,15 @@ export async function getDbacWorkbookExclusions(year: number | "all" = "all") {
       p.end >= coverage.start &&
       p.start <= coverage.end,
   );
-  if (!periods.length) return { year, coverage, total: 0, periods: [] };
+  if (!periods.length)
+    return {
+      year,
+      coverage,
+      total: 0,
+      pendingCount: 0,
+      resolvedCount: 0,
+      periods: [],
+    };
   const snapshot = await readSnapshot(
     parseFilters({
       start:
@@ -379,7 +388,9 @@ export async function getDbacWorkbookExclusions(year: number | "all" = "all") {
   );
   const groups = periods.map((period) => ({
     ...period,
-    orders: [] as {
+    pendingCount: 0,
+    resolvedCount: 0,
+    orders: [] as ({
       id: string;
       number: string;
       customerId: string;
@@ -387,11 +398,11 @@ export async function getDbacWorkbookExclusions(year: number | "all" = "all") {
       channel: string;
       reportingDate: string;
       workbookCutoff: string;
-    }[],
+    } & ReturnType<typeof workbookReviewState>)[],
   }));
   for (const order of snapshot.orders) {
     const classification = snapshot.classifications?.get(order.id);
-    const exclusion = historicalSalesExclusion(order, classification);
+    const exclusion = historicalWorkbookFlag(order);
     if (!exclusion) continue;
     const group = groups.find(
       (p) => p.start <= order.date && p.end >= order.date,
@@ -401,22 +412,33 @@ export async function getDbacWorkbookExclusions(year: number | "all" = "all") {
         id: order.id,
         number: order.name ?? order.id,
         customerId: exclusion.customerId,
-        customer: classification?.accountName ?? exclusion.customerId,
-        channel: exclusion.channel,
+        customer:
+          classification?.customerName?.trim() ||
+          classification?.accountName ||
+          exclusion.customerId,
+        channel: classification?.channel ?? exclusion.channel,
         reportingDate: order.date,
         workbookCutoff: exclusion.cutoff,
+        ...workbookReviewState(order, classification),
       });
   }
-  for (const group of groups)
+  for (const group of groups) {
+    group.pendingCount = group.orders.filter(
+      (o) => o.state === "pending",
+    ).length;
+    group.resolvedCount = group.orders.length - group.pendingCount;
     group.orders.sort(
       (a, b) =>
         a.reportingDate.localeCompare(b.reportingDate) ||
         a.number.localeCompare(b.number),
     );
+  }
   return {
     year,
     coverage,
     total: groups.reduce((sum, g) => sum + g.orders.length, 0),
+    pendingCount: groups.reduce((sum, g) => sum + g.pendingCount, 0),
+    resolvedCount: groups.reduce((sum, g) => sum + g.resolvedCount, 0),
     periods: groups,
   };
 }

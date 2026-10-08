@@ -34,6 +34,29 @@ Writes lock the per-shop revision, revalidate evidence in a repeatable-read tran
 
 ## Validation
 
+### Historical workbook order review
+
+`GET/POST /api/dbac/channels/workbook-review` resolves one existing historical
+workbook-omission flag. GET returns the captured receipt, customer, per-period
+sales and order-count impact, and decision history. Include/exclude/reopen writes
+reuse `serving.shopify_orders.invoice_reporting.workbookReview` and the existing
+revision/audit tables; the original `workbookExclusion` evidence is preserved.
+There are no new tables or IAM grants.
+
+The server derives the actor ID/name/email from authenticated user data. A locked,
+repeatable-read transaction rechecks the evidence token, updates only the order's
+reporting JSON and commits the audit entry and revision atomically. Changed
+financial/pricing/identity evidence makes earlier decisions stale; those orders
+return to pending and remain excluded. Inclusion requires complete financial
+history and the original customer ID with a confirmed business category. It does
+not change customer mappings or Shopify source records. A $0 order can still
+change order counts and AOV, which the preview exposes.
+
+The workbook-exclusions list retains all original flags with pending/resolved
+counts, so reviewed orders and actors remain accessible. History reads are scoped
+to the order and shop; the latest 1,000 events are returned with an explicit
+truncation flag. Older events remain retained in the audit table.
+
 `npm run test:dbac-sales` includes classification precedence, flags, identity freshness, mixed buyers, amount boundaries, address ambiguity, event partitioning, route authorization, and uninstalled-schema fallback. Frontend tests cover authenticated lookup/save, preview revisions, category filters and CSVs. Child-database checks cover create/preview/save/clear, stale-save rejection, acknowledgement/reopen, preserved overrides, all five filters and order pagination. Test overrides were cleared after verification; test audit history remains.
 
 The approved workbook seed resolved 690 reference orders into 40 accounts and 48 customer links. January 1–October 1, 2026 category sums reconcile to the unchanged **$436,844.55 net sales and 5,603 placed orders**. These are Shopify net sales, not reconstructed workbook invoice revenue. Athena queries: **0**.

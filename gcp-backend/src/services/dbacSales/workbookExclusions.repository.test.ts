@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire, Module } from "node:module";
-import { REVIEWED_WORKBOOK_COVERAGE } from "./workbookExclusions";
+import {
+  REVIEWED_WORKBOOK_COVERAGE,
+  workbookReviewHash,
+} from "./workbookExclusions";
+import type { OrderRow } from "./summary";
 
 test("workbook review spans covered fiscal years and bounds reads and flags to workbook dates", async (t) => {
   const req = createRequire(__filename);
@@ -161,6 +165,8 @@ test("workbook review spans covered fiscal years and bounds reads and flags to w
   assert.equal(result.year, "all");
   assert.deepEqual(result.coverage, coverage);
   assert.equal(result.total, 4);
+  assert.equal(result.pendingCount, 4);
+  assert.equal(result.resolvedCount, 0);
   assert.deepEqual(
     result.periods.map((p) => p.key),
     ["2024-P12", "2025-P1", "2026-P9"],
@@ -178,6 +184,32 @@ test("workbook review spans covered fiscal years and bounds reads and flags to w
   assert.equal(calls[0].sql, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   assert.equal(calls.at(-1)?.sql, "COMMIT");
 
+  // Confirming exclusion clears the pending badge without losing the original
+  // flag or the reviewer from the Reviewed view.
+  Object.assign(orders[2].invoice_reporting, {
+    workbookReview: {
+      version: 1,
+      orderId: orders[2].id,
+      mode: "exclude",
+      reason: "Cancelled order",
+      actor: { id: "72", name: "Review Admin", email: "review@example.test" },
+      savedAt: "2026-10-08T12:00:00Z",
+      evidenceHash: workbookReviewHash(
+        orders[2] as unknown as OrderRow,
+        classification,
+      ),
+    },
+  });
+  const reviewed = await getDbacWorkbookExclusions();
+  assert.equal(reviewed.total, 4);
+  assert.equal(reviewed.pendingCount, 3);
+  assert.equal(reviewed.resolvedCount, 1);
+  const resolved = reviewed.periods
+    .flatMap((p) => p.orders)
+    .find((o) => o.id === "3");
+  assert.equal(resolved?.state, "excluded");
+  assert.equal(resolved?.review?.actor.name, "Review Admin");
+
   calls.length = 0;
   const year = await getDbacWorkbookExclusions(2026);
   assert.equal(year.total, 1);
@@ -194,6 +226,8 @@ test("workbook review spans covered fiscal years and bounds reads and flags to w
     year: 2027,
     coverage,
     total: 0,
+    pendingCount: 0,
+    resolvedCount: 0,
     periods: [],
   });
   assert.equal(calls.length, 0);

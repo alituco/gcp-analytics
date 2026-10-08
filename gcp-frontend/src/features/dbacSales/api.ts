@@ -10,13 +10,25 @@ export type WorkbookExclusions = {
   year: number | "all";
   coverage: { start: string; end: string };
   total: number;
+  pendingCount: number;
+  resolvedCount: number;
   periods: {
     year: number;
     key: string;
     number: number;
     start: string;
     end: string;
+    pendingCount: number;
+    resolvedCount: number;
     orders: {
+      state: "pending" | "included" | "excluded";
+      stale: boolean;
+      review: {
+        mode: "include" | "exclude";
+        reason: string;
+        actor: { id: string; name: string | null; email: string | null };
+        savedAt: string;
+      } | null;
       id: string;
       number: string;
       customerId: string;

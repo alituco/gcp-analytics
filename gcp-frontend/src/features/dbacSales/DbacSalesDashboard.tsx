@@ -13,6 +13,7 @@ import { formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
 import { SalesOverview } from "./SalesOverview";
 import { OrderPricing } from "./OrderPricing";
 import { OrdersDrawer } from "./OrdersDrawer";
+import { WorkbookOrderReview } from "./WorkbookOrderReview";
 import { Skeleton } from "./LoadingSkeleton";
 import base from "./DbacSalesDashboard.module.css";
 import styles from "./WorkbookDashboard.module.css";
@@ -46,6 +47,10 @@ export function DbacSalesDashboard() {
   const [orderChannel, setOrderChannel] = useState<
     "all" | BusinessChannel | null
   >(null);
+  const [reviewOrderId, setReviewOrderId] = useState<string | null>(null);
+  const [reviewStatus, setReviewStatus] = useState<"pending" | "resolved">(
+    "pending",
+  );
   const [reviewYear, setReviewYear] = useState<number | "all">("all");
   const [orderScope, setOrderScope] = useState<"period" | "workbook">("period");
   const [calendar, setCalendar] = useState<FiscalCalendar | null>(null);
@@ -78,7 +83,7 @@ export function DbacSalesDashboard() {
           );
         if (!chosen) throw new Error("Fiscal calendar is unavailable.");
         setPeriodKey((previous) => previous || chosen.key);
-        setOpenPeriod(chosen.key);
+        setOpenPeriod((previous) => previous || chosen.key);
       })
       .catch((e) => {
         if (!controller.signal.aborted) {
@@ -139,11 +144,12 @@ export function DbacSalesDashboard() {
     return () => controller.abort();
   }, [checking, retry]);
 
-  const periodFlags = flags?.periods.find((p) => p.key === periodKey)?.orders
-    .length;
+  const periodFlags = flags?.periods.find(
+    (p) => p.key === periodKey,
+  )?.pendingCount;
   const priorPeriodFlags = flags?.periods.find(
     (p) => p.year === (year ?? 0) - 1 && p.number === period?.number,
-  )?.orders.length;
+  )?.pendingCount;
   const selectPeriod = (key: string) => {
     setPeriodKey(key);
     setOpenPeriod(key);
@@ -170,6 +176,8 @@ export function DbacSalesDashboard() {
         ].sort()[0]
       : flags?.coverage.end;
   const openReview = (key?: string) => {
+    setReviewOrderId(null);
+    setReviewStatus("pending");
     setReviewYear("all");
     if (key) setOpenPeriod(key);
     setTab("review");
@@ -246,7 +254,7 @@ export function DbacSalesDashboard() {
                       <option key={p.key} value={p.key}>
                         P{p.number}
                         {flags?.periods.find((group) => group.key === p.key)
-                          ?.orders.length
+                          ?.pendingCount
                           ? " · ⚑"
                           : ""}
                       </option>
@@ -276,7 +284,7 @@ export function DbacSalesDashboard() {
             aria-current={tab === "review" ? "page" : undefined}
             onClick={() => openReview(periodKey)}
           >
-            Unclassified{flags ? <span>{flags.total} flags</span> : null}
+            Unclassified{flags ? <span>{flags.pendingCount} flags</span> : null}
           </button>
         </nav>
         {tab === "overview" && (
@@ -384,7 +392,15 @@ export function DbacSalesDashboard() {
             onSaved={() => setRetry((n) => n + 1)}
           />
         )}
-        {tab === "review" && (
+        {tab === "review" && reviewOrderId && (
+          <WorkbookOrderReview
+            key={reviewOrderId}
+            orderId={reviewOrderId}
+            onBack={() => setReviewOrderId(null)}
+            onSaved={() => setRetry((n) => n + 1)}
+          />
+        )}
+        {tab === "review" && !reviewOrderId && (
           <section
             className={styles.review}
             aria-label="Workbook differences by fiscal period"
@@ -426,6 +442,26 @@ export function DbacSalesDashboard() {
                 ? `${formatDate(reviewStart)} – ${formatDate(reviewEnd)} · Workbook review only`
                 : "Loading workbook coverage…"}
             </p>
+            <div className={styles.reviewFilters} aria-label="Flag status">
+              <button
+                aria-pressed={reviewStatus === "pending"}
+                onClick={() => setReviewStatus("pending")}
+              >
+                Needs review{" "}
+                <span>
+                  {reviewPeriods.reduce((sum, p) => sum + p.pendingCount, 0)}
+                </span>
+              </button>
+              <button
+                aria-pressed={reviewStatus === "resolved"}
+                onClick={() => setReviewStatus("resolved")}
+              >
+                Reviewed{" "}
+                <span>
+                  {reviewPeriods.reduce((sum, p) => sum + p.resolvedCount, 0)}
+                </span>
+              </button>
+            </div>
             {flagsError ? (
               <div role="alert" className={styles.error}>
                 {flagsError}{" "}
@@ -440,87 +476,128 @@ export function DbacSalesDashboard() {
                 ))}
               </>
             ) : (
-              reviewPeriods.map((group, index) => (
-                <Fragment key={group.key}>
-                  {(index === 0 ||
-                    reviewPeriods[index - 1].year !== group.year) && (
-                    <h3 className={styles.reviewYearTitle}>FY{group.year}</h3>
-                  )}
-                  <details
-                    key={group.key}
-                    open={openPeriod === group.key}
-                    className={styles.period}
-                  >
-                    <summary
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setOpenPeriod(
-                          openPeriod === group.key ? "" : group.key,
-                        );
-                      }}
-                    >
-                      <strong>P{group.number}</strong>
-                      <span>
-                        {group.orders.length ? "⚑ " : ""}
-                        {group.orders.length} missing from workbook
-                      </span>
-                      <small>
-                        {formatDate(
-                          group.start < flags.coverage.start
-                            ? flags.coverage.start
-                            : group.start,
-                        )}{" "}
-                        –{" "}
-                        {formatDate(
-                          group.end > flags.coverage.end
-                            ? flags.coverage.end
-                            : group.end,
-                        )}
-                      </small>
-                    </summary>
-                    {group.orders.length === 0 ? (
-                      <p className={styles.empty}>
-                        No known workbook differences in P{group.number}.
-                      </p>
-                    ) : (
-                      <ul>
-                        {group.orders.map((order) => (
-                          <li key={order.id}>
-                            <span
-                              className={styles.flagDot}
-                              aria-hidden="true"
-                            />
-                            <div>
-                              <p>
-                                Order{" "}
-                                <a
-                                  href={`https://admin.shopify.com/store/dunn-brothers-coffee/orders/${order.id}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  {order.number}
-                                </a>{" "}
-                                by <strong>{order.customer}</strong> is absent
-                                from the workbook for P{group.number}. It is
-                                excluded from sales.
-                              </p>
-                              <small>
-                                {
-                                  CHANNEL_LABELS[
-                                    order.channel as keyof typeof CHANNEL_LABELS
-                                  ]
-                                }{" "}
-                                · Customer ID{" "}
-                                {order.customerId.split("/").at(-1)}
-                              </small>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
+              reviewPeriods.map((group, index) => {
+                const visibleOrders = group.orders.filter((order) =>
+                  reviewStatus === "pending"
+                    ? order.state === "pending"
+                    : order.state !== "pending",
+                );
+                return (
+                  <Fragment key={group.key}>
+                    {(index === 0 ||
+                      reviewPeriods[index - 1].year !== group.year) && (
+                      <h3 className={styles.reviewYearTitle}>FY{group.year}</h3>
                     )}
-                  </details>
-                </Fragment>
-              ))
+                    <details
+                      key={group.key}
+                      open={openPeriod === group.key}
+                      className={styles.period}
+                    >
+                      <summary
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setOpenPeriod(
+                            openPeriod === group.key ? "" : group.key,
+                          );
+                        }}
+                      >
+                        <strong>P{group.number}</strong>
+                        <span>
+                          {reviewStatus === "pending" && visibleOrders.length
+                            ? "⚑ "
+                            : ""}
+                          {visibleOrders.length}{" "}
+                          {reviewStatus === "pending"
+                            ? "need review"
+                            : "reviewed"}
+                        </span>
+                        <small>
+                          {formatDate(
+                            group.start < flags.coverage.start
+                              ? flags.coverage.start
+                              : group.start,
+                          )}{" "}
+                          –{" "}
+                          {formatDate(
+                            group.end > flags.coverage.end
+                              ? flags.coverage.end
+                              : group.end,
+                          )}
+                        </small>
+                      </summary>
+                      {visibleOrders.length === 0 ? (
+                        <p className={styles.empty}>
+                          {reviewStatus === "pending"
+                            ? "No orders need review."
+                            : "No reviewed orders."}
+                        </p>
+                      ) : (
+                        <ul>
+                          {visibleOrders.map((order) => (
+                            <li key={order.id}>
+                              <button
+                                type="button"
+                                className={styles.orderFlag}
+                                onClick={() => setReviewOrderId(order.id)}
+                              >
+                                <span
+                                  className={
+                                    order.state === "pending"
+                                      ? styles.flagDot
+                                      : styles.reviewedDot
+                                  }
+                                  aria-hidden="true"
+                                />
+                                <span className={styles.flagIdentity}>
+                                  <strong>
+                                    {order.number} · {order.customer}
+                                  </strong>
+                                  <small>
+                                    {
+                                      CHANNEL_LABELS[
+                                        order.channel as keyof typeof CHANNEL_LABELS
+                                      ]
+                                    }{" "}
+                                    ·{" "}
+                                    {order.state === "pending"
+                                      ? order.stale
+                                        ? "Changed since review · excluded"
+                                        : "Missing from workbook · excluded"
+                                      : order.state === "included"
+                                        ? "Approved for sales"
+                                        : "Confirmed excluded"}
+                                  </small>
+                                  {order.review &&
+                                    order.state !== "pending" && (
+                                      <small>
+                                        {order.review.actor.name ||
+                                          order.review.actor.email ||
+                                          `User ${order.review.actor.id}`}{" "}
+                                        ·{" "}
+                                        {new Date(
+                                          order.review.savedAt,
+                                        ).toLocaleString("en-US", {
+                                          timeZone: "America/Chicago",
+                                        })}{" "}
+                                        CT
+                                      </small>
+                                    )}
+                                </span>
+                                <span className={styles.reviewAction}>
+                                  {order.state === "pending"
+                                    ? "Review"
+                                    : "View decision"}{" "}
+                                  →
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </details>
+                  </Fragment>
+                );
+              })
             )}
           </section>
         )}
