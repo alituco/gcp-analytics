@@ -4,8 +4,10 @@ import { csvText } from "./exports";
 import {
   financialBreakdownRows,
   financialCoverageNotice,
+  fhOrderNotice,
   orderCsvRows,
   orderMoneyColumns,
+  orderMoneyValue,
   sumKnownValues,
 } from "./financialPresentation";
 import type { DbacOrder, DbacSalesResponse, DbacTotals } from "./types";
@@ -222,4 +224,97 @@ test("incomplete CSV amounts remain empty and carry their history status", () =>
   const csv = csvText(rows);
   assert.ok(csv.includes('"Incomplete"'));
   assert.ok(!csv.includes('"NaN"'));
+});
+
+test("FH order CSV and drawer show recovery without changing captured Shopify sales", () => {
+  const order: DbacOrder = {
+    ...olderOrder,
+    businessChannel: "fh_roasted",
+    grossSales: 180,
+    discounts: 180,
+    netSales: 0,
+    shipping: 12,
+    tax: 2,
+    totalSales: 14,
+    invoiceAdjustment: 180,
+    missingFreightOrders: 1,
+  };
+  const rows = orderCsvRows([order], true);
+  const value = (label: string) => rows[1][rows[0].indexOf(label)];
+  assert.equal(value("Period discounts"), 180);
+  assert.equal(value("Period net"), 0);
+  assert.equal(value("Period total"), 14);
+  assert.equal(value("FH recovery"), 180);
+  assert.equal(value("Sales incl. shipping"), 192);
+  assert.equal(value("FH review"), "");
+  assert.ok(!rows[0].includes("Invoice review"));
+  for (const column of orderMoneyColumns(true))
+    assert.equal(orderMoneyValue(order, column), value(column.label));
+  assert.equal(order.netSales, 0);
+  assert.equal(order.totalSales, 14);
+});
+
+test("partial FH discounts remain deducted and signed recoveries reverse recovered sales", () => {
+  const partial: DbacOrder = {
+    ...olderOrder,
+    businessChannel: "fh_roasted",
+    grossSales: 200,
+    discounts: 20,
+    refunds: 0,
+    netSales: 180,
+    shipping: 10,
+    invoiceAdjustment: 0,
+  };
+  const reversal: DbacOrder = {
+    ...partial,
+    grossSales: 0,
+    discounts: 0,
+    netSales: 0,
+    shipping: -10,
+    invoiceAdjustment: -100,
+  };
+  const rows = orderCsvRows([partial, reversal], true);
+  const recovery = rows[0].indexOf("FH recovery");
+  const sales = rows[0].indexOf("Sales incl. shipping");
+  assert.equal(rows[1][recovery], 0);
+  assert.equal(rows[1][sales], 190);
+  assert.equal(rows[2][recovery], -100);
+  assert.equal(rows[2][sales], -110);
+});
+
+test("missing original FH prices are flagged without estimating merchandise or external freight", () => {
+  const order: DbacOrder = {
+    ...olderOrder,
+    businessChannel: "fh_roasted",
+    grossSales: 0,
+    discounts: 0,
+    netSales: 0,
+    totalSales: 24.98,
+    shipping: 24.98,
+    invoiceAdjustment: 0,
+    missingInvoiceOrders: 1,
+    missingFreightOrders: 1,
+  };
+  const rows = orderCsvRows([order], true);
+  const notice = "Original merchandise price missing; no value estimated";
+  assert.equal(fhOrderNotice(order), notice);
+  assert.equal(rows[1][rows[0].indexOf("FH review")], notice);
+  assert.equal(rows[1][rows[0].indexOf("FH recovery")], 0);
+  assert.equal(rows[1][rows[0].indexOf("Sales incl. shipping")], 24.98);
+  assert.equal(fhOrderNotice({ ...order, businessChannel: "wholesale" }), "");
+  const incomplete = orderCsvRows(
+    [{ ...order, invoiceAdjustment: null }],
+    true,
+  );
+  assert.equal(incomplete[1][incomplete[0].indexOf("FH recovery")], null);
+  assert.equal(
+    incomplete[1][incomplete[0].indexOf("Sales incl. shipping")],
+    null,
+  );
+  assert.equal(
+    orderMoneyColumns(true, true).some(
+      (column) => column.key === "dashboardSales",
+    ),
+    false,
+  );
 });

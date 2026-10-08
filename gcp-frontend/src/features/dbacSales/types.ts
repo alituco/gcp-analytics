@@ -64,6 +64,8 @@ export type DbacPoint = {
   quantity: number | null;
   orders: number;
   comparisonNetSales: number | null;
+  comparisonInvoiceAdjustment?: number | null;
+  comparisonMissingInvoiceOrders?: number;
   comparisonInvoiceSales?: number | null;
   comparisonInvoiceFreight?: number | null;
   comparisonShipping?: number | null;
@@ -102,6 +104,8 @@ export type DbacSourcePoint = {
   missingFreightOrders?: number;
   shipping?: number | null;
   comparisonNetSales: number | null;
+  comparisonInvoiceAdjustment?: number | null;
+  comparisonMissingInvoiceOrders?: number;
   comparisonInvoiceSales?: number | null;
   comparisonInvoiceFreight?: number | null;
   comparisonShipping?: number | null;
@@ -123,6 +127,8 @@ export type DbacSourceSummary = {
   aov: number | null;
   share: number | null;
   comparisonNetSales: number | null;
+  comparisonInvoiceAdjustment?: number | null;
+  comparisonMissingInvoiceOrders?: number;
   comparisonInvoiceSales?: number | null;
   comparisonInvoiceFreight?: number | null;
   comparisonShipping?: number | null;

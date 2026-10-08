@@ -116,6 +116,15 @@ qualify as an always-zero history. Incomplete/stale histories remain unavailable
 This is the approved FH invoicing convention, not proof of payment or a general
 rule to ignore discounts.
 
+The sales overview also uses this approved merchandise recovery on sales-event
+dates: `netSales + invoiceAdjustment + shipping`. It does not use workbook
+freight or move events to invoice dates. The API retains original Shopify
+amounts and exposes the adjustment separately on current/comparison totals,
+channel/source summaries, their series, and order rows. Comparison series and
+summaries use `comparisonInvoiceAdjustment`; missing original-price counts are
+exposed as `missingInvoiceOrders` and `comparisonMissingInvoiceOrders` so a
+known recovered subtotal can remain visible with a flag.
+
 `invoiceFreight` uses a validated external record for FH Roasted, or actual
 nonzero Shopify shipping sale/return evidence when no external record exists.
 A discounted list shipping rate does **not** establish an invoiced charge.

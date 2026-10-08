@@ -238,6 +238,31 @@
   color: var(--dbac-muted);
   margin-top: 18px;
 }
+.ruleNote {
+  color: var(--dbac-muted);
+  font-size: 12px;
+  max-width: 680px;
+}
+.ruleNote summary {
+  cursor: pointer;
+  width: fit-content;
+  padding: 6px 0;
+}
+.ruleNote p {
+  line-height: 1.6;
+  margin: 8px 0;
+}
+.priceNotice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: #efb14c;
+  font-size: 12px;
+}
+.priceNotice .reviewLink {
+  margin: 0;
+}
 @media (min-width: 1600px) {
   .layout {
     grid-template-columns: minmax(0, 1fr) 480px;

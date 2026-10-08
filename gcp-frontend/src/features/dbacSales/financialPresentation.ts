@@ -1,5 +1,6 @@
 import type { DbacOrder, DbacSalesResponse, DbacTotals } from "./types";
 import { channelLabel } from "./channelMapping";
+import { dashboardSales } from "./fhSalesPresentation";
 import { SOURCE_LABELS } from "./utils";
 
 /** Unknown activity is not a verified zero. Preserve missing evidence in totals. */
@@ -75,6 +76,8 @@ export type OrderMoneyColumn = {
     | "shipping"
     | "tax"
     | "totalSales"
+    | "invoiceAdjustment"
+    | "dashboardSales"
     | "invoiceSales"
     | "invoiceFreight";
   label: string;
@@ -107,7 +110,33 @@ export function orderMoneyColumns(
       { key: "invoiceSales", label: "Invoice merchandise" },
       { key: "invoiceFreight", label: "Invoice freight" },
     );
+  if (events && !invoiceMode)
+    columns.push(
+      { key: "invoiceAdjustment", label: "FH recovery" },
+      { key: "dashboardSales", label: "Sales incl. shipping" },
+    );
   return columns;
+}
+
+/** The displayed sales value includes FH recovery; captured figures stay intact. */
+export function orderMoneyValue(
+  order: DbacOrder,
+  column: OrderMoneyColumn,
+): number | null {
+  if (column.key === "dashboardSales") return dashboardSales(order);
+  if (column.key === "invoiceAdjustment")
+    return order.financialComplete === false
+      ? null
+      : order.invoiceAdjustment === undefined
+        ? 0
+        : order.invoiceAdjustment;
+  return order[column.key] ?? null;
+}
+
+export function fhOrderNotice(order: DbacOrder): string {
+  return order.businessChannel === "fh_roasted" && order.missingInvoiceOrders
+    ? "Original merchandise price missing; no value estimated"
+    : "";
 }
 
 export function invoiceOrderNotice(order: DbacOrder): string {
@@ -145,6 +174,7 @@ export function orderCsvRows(
           ]
         : []),
       ...(events && invoiceMode ? ["Invoice review"] : []),
+      ...(events && !invoiceMode ? ["FH review"] : []),
       "Business category",
       "Account",
     ],
@@ -157,7 +187,7 @@ export function orderCsvRows(
       SOURCE_LABELS[order.source],
       order.paymentStatus,
       order.fulfillmentStatus,
-      ...columns.map((column) => order[column.key]),
+      ...columns.map((column) => orderMoneyValue(order, column)),
       order.quantity,
       ...(events
         ? [
@@ -170,6 +200,7 @@ export function orderCsvRows(
           ]
         : []),
       ...(events && invoiceMode ? [invoiceOrderNotice(order)] : []),
+      ...(events && !invoiceMode ? [fhOrderNotice(order)] : []),
       order.businessChannel ? channelLabel(order.businessChannel) : "",
       order.accountName ?? "",
     ]),

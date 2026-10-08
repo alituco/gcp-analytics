@@ -614,6 +614,8 @@ export function summarizeFinancialHistory(
       comparisonDate: previousDates[bin.from] ?? null,
       netSales: current.missing.length ? null : now.netSales,
       shipping: current.missing.length ? null : now.shipping,
+      invoiceAdjustment: current.missing.length ? null : now.invoiceAdjustment,
+      missingInvoiceOrders: now.missingInvoiceOrders,
       invoiceSales:
         current.missing.length || current.totals.missingInvoiceOrders
           ? null
@@ -626,6 +628,8 @@ export function summarizeFinancialHistory(
       orders: now.orders,
       comparisonNetSales: earlier?.netSales ?? null,
       comparisonShipping: earlier?.shipping ?? null,
+      comparisonInvoiceAdjustment: earlier?.invoiceAdjustment ?? null,
+      comparisonMissingInvoiceOrders: earlier?.missingInvoiceOrders,
       comparisonInvoiceSales: before.totals.missingInvoiceOrders
         ? null
         : (earlier?.invoiceSales ?? null),
@@ -748,6 +752,12 @@ export function summarizeFinancialHistory(
         comparisonNetSales: comparable ? earlier.totals.netSales : null,
         comparisonShipping: comparable ? earlier.totals.shipping : null,
         comparisonInvoiceSales: comparable ? earlier.totals.invoiceSales : null,
+        comparisonInvoiceAdjustment: comparable
+          ? earlier.totals.invoiceAdjustment
+          : null,
+        comparisonMissingInvoiceOrders: comparable
+          ? earlier.totals.missingInvoiceOrders
+          : undefined,
         comparisonInvoiceFreight: comparable
           ? earlier.totals.invoiceFreight
           : null,
@@ -767,6 +777,10 @@ export function summarizeFinancialHistory(
             comparisonDate: previousDates[bin.from] ?? null,
             netSales: current.missing.length ? null : point.netSales,
             shipping: current.missing.length ? null : point.shipping,
+            invoiceAdjustment: current.missing.length
+              ? null
+              : point.invoiceAdjustment,
+            missingInvoiceOrders: point.missingInvoiceOrders,
             invoiceSales:
               current.missing.length || now.totals.missingInvoiceOrders
                 ? null
@@ -777,6 +791,8 @@ export function summarizeFinancialHistory(
                 : point.invoiceFreight,
             comparisonNetSales: previous?.netSales ?? null,
             comparisonShipping: previous?.shipping ?? null,
+            comparisonInvoiceAdjustment: previous?.invoiceAdjustment ?? null,
+            comparisonMissingInvoiceOrders: previous?.missingInvoiceOrders,
             comparisonInvoiceSales: earlier.totals.missingInvoiceOrders
               ? null
               : (previous?.invoiceSales ?? null),

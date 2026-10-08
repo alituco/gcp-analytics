@@ -447,6 +447,172 @@ test("invoice values recover only fully discounted FH merchandise and use audite
   assert.deepEqual(data.orders, before);
 });
 
+test("sales-date FH recovery is consistent across totals, comparisons, charts, sources and orders", () => {
+  const recovered = withInvoiceFreight(
+    order("1", "2026-08-12", [
+      event("1", "2026-08-12", "0.00", { discount_before_tax: "500.00" }),
+      event("2", "2026-08-13", "0.00", {
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        quantity: -1,
+        discount_before_tax: "-50.00",
+      }),
+    ]),
+    "99.00",
+  );
+  const partial = order("2", "2026-08-12", [
+    event("3", "2026-08-12", "80.00", { discount_before_tax: "20.00" }),
+  ]);
+  const retail = order("3", "2026-08-12", [
+    event("4", "2026-08-12", "0.00", { discount_before_tax: "100.00" }),
+  ]);
+  const missingPrice = order("4", "2026-08-14", [
+    event("5", "2026-08-14", "0.00"),
+    event("6", "2026-08-14", "24.98", { line_type: "SHIPPING" }),
+  ]);
+  const previous = order("5", "2025-08-06", [
+    event("7", "2025-08-06", "0.00", { discount_before_tax: "200.00" }),
+    event("8", "2025-08-07", "0.00", {
+      action_type: "RETURN",
+      agreement_reason: "REFUND",
+      quantity: -1,
+      discount_before_tax: "-20.00",
+    }),
+  ]);
+  const previousMissingPrice = order("6", "2025-08-08", [
+    event("9", "2025-08-08", "0.00"),
+    event("10", "2025-08-08", "25.00", { line_type: "SHIPPING" }),
+  ]);
+  const rows = [
+    recovered,
+    partial,
+    retail,
+    missingPrice,
+    previous,
+    previousMissingPrice,
+  ];
+  const classifications = new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        channel: row === retail ? ("ecomm" as const) : ("fh_roasted" as const),
+      },
+    ]),
+  );
+  const data = {
+    ...snapshot(rows),
+    invoiceReportingAvailable: true,
+    invoiceChannels: classifications,
+    fiscalPeriods: [
+      {
+        key: "2025-P8",
+        year: 2025,
+        number: 8,
+        start: "2025-08-04",
+        end: "2025-08-31",
+      },
+      {
+        key: "2026-P8",
+        year: 2026,
+        number: 8,
+        start: "2026-08-10",
+        end: "2026-09-06",
+      },
+    ],
+  };
+  const f = parseFilters({
+    start: "2026-08-10",
+    end: "2026-09-06",
+    fiscalPeriod: "2026-P8",
+    comparison: "yoy",
+    dateBasis: "sales",
+  });
+  const result = summarizeChannels(data, f, classifications);
+  assert.equal(result.current.netSales, 80);
+  assert.equal(result.current.shipping, 24.98);
+  assert.equal(result.current.invoiceAdjustment, 450);
+  assert.equal(result.current.missingInvoiceOrders, 1);
+  assert.equal(result.comparison!.invoiceAdjustment, 180);
+  assert.equal(result.comparison!.missingInvoiceOrders, 1);
+  // Missing original prices do not erase the known recovery; external freight
+  // remains a separate field and cannot leak into the Shopify shipping value.
+  assert.equal(result.current.invoiceSales, null);
+  assert.equal(
+    result.series.find((p) => p.date === "2026-08-12")!.invoiceAdjustment,
+    500,
+  );
+  assert.equal(
+    result.series.find((p) => p.date === "2026-08-13")!.invoiceAdjustment,
+    -50,
+  );
+  assert.equal(
+    result.series.find((p) => p.date === "2026-08-14")!.missingInvoiceOrders,
+    1,
+  );
+  for (const series of [
+    result.series,
+    result.sources.find((s) => s.source === "shop")!.series,
+  ]) {
+    assert.equal(
+      series.reduce((sum, p) => sum + (p.invoiceAdjustment ?? 0), 0),
+      450,
+    );
+    assert.equal(
+      series.reduce((sum, p) => sum + (p.comparisonInvoiceAdjustment ?? 0), 0),
+      180,
+    );
+  }
+  const fh = result.channels!.find((c) => c.channel === "fh_roasted")!;
+  const shop = result.sources.find((s) => s.source === "shop")!;
+  for (const grouping of [fh, shop]) {
+    assert.equal(grouping.invoiceAdjustment, 450);
+    assert.equal(grouping.missingInvoiceOrders, 1);
+    assert.equal(grouping.comparisonInvoiceAdjustment, 180);
+    assert.equal(grouping.comparisonMissingInvoiceOrders, 1);
+    assert.equal(
+      grouping.series.reduce((sum, p) => sum + (p.invoiceAdjustment ?? 0), 0),
+      450,
+    );
+    assert.equal(
+      grouping.series.reduce(
+        (sum, p) => sum + (p.comparisonInvoiceAdjustment ?? 0),
+        0,
+      ),
+      180,
+    );
+  }
+  assert.equal(
+    result.channels!.find((c) => c.channel === "ecomm")!.invoiceAdjustment,
+    0,
+  );
+  const orders = summarizeOrders(data, f, 1, 25).orders;
+  assert.equal(
+    orders.find((o) => o.id === recovered.id)!.invoiceAdjustment,
+    450,
+  );
+  assert.equal(orders.find((o) => o.id === partial.id)!.invoiceAdjustment, 0);
+  assert.equal(orders.find((o) => o.id === partial.id)!.netSales, 80);
+  assert.equal(
+    orders.find((o) => o.id === missingPrice.id)!.invoiceAdjustment,
+    0,
+  );
+  assert.equal(
+    orders.find((o) => o.id === missingPrice.id)!.missingInvoiceOrders,
+    1,
+  );
+
+  const filtered = summarizeChannels(
+    data,
+    { ...f, businessChannel: "fh_roasted" },
+    classifications,
+  );
+  assert.equal(filtered.current.invoiceAdjustment, fh.invoiceAdjustment);
+  assert.equal(
+    filtered.comparison!.invoiceAdjustment,
+    fh.comparisonInvoiceAdjustment,
+  );
+});
+
 test("invoice returns reverse recovered merchandise; external freight uses its own recorded date", () => {
   const row = withInvoiceFreight(
     order("1", "2026-02-01", [

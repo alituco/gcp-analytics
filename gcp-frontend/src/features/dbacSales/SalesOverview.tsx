@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { BusinessChannel, DbacSalesResponse } from "./types";
 import { CHANNELS, CHANNEL_LABELS, CHANNEL_COLORS } from "./channelMapping";
-import { displaySales } from "./freightPresentation";
+import { dashboardSales } from "./fhSalesPresentation";
 import { sumKnownValues } from "./financialPresentation";
 import { TrendChart, type ChartPoint } from "./Charts";
 import { HeroAmount, SalesChange, Delta } from "./MetricChange";
@@ -66,15 +66,23 @@ export function SalesOverview({
     (r) => selected === "all" || r.channel === selected,
   );
   const total = data
-    ? sumKnownValues(chosen.map((r) => displaySales(r.row, true)))
+    ? sumKnownValues(chosen.map((r) => dashboardSales(r.row)))
     : null;
   const previous = data
-    ? sumKnownValues(chosen.map((r) => displaySales(r.row, true, false, true)))
+    ? sumKnownValues(chosen.map((r) => dashboardSales(r.row, true)))
     : null;
   const all = data
-    ? sumKnownValues(rows.map((r) => displaySales(r.row, true)))
+    ? sumKnownValues(rows.map((r) => dashboardSales(r.row)))
     : null;
   const currency = data?.currency ?? "USD";
+  const missingPrices = chosen.reduce(
+    (count, r) => count + (r.row?.missingInvoiceOrders ?? 0),
+    0,
+  );
+  const missingPriorPrices = chosen.reduce(
+    (count, r) => count + (r.row?.comparisonMissingInvoiceOrders ?? 0),
+    0,
+  );
   const orders = chosen.reduce((n, r) => n + (r.row?.orders ?? 0), 0);
   const initial = sumKnownValues(
     chosen.map((r) =>
@@ -93,10 +101,8 @@ export function SalesOverview({
       return {
         date: p.date,
         comparisonDate: p.comparisonDate,
-        value: sumKnownValues(entries.map((r) => displaySales(r, true))),
-        comparison: sumKnownValues(
-          entries.map((r) => displaySales(r, true, false, true)),
-        ),
+        value: sumKnownValues(entries.map((r) => dashboardSales(r))),
+        comparison: sumKnownValues(entries.map((r) => dashboardSales(r, true))),
       };
     }) ?? [];
   const share = (value: number | null) =>
@@ -109,8 +115,9 @@ export function SalesOverview({
         "Gross",
         "Discounts",
         "Sales reversals",
+        "FH recovery",
         "Sales incl. shipping",
-        "AOV",
+        "Shopify AOV",
       ],
       ...rows.map(({ channel, row }) => [
         CHANNEL_LABELS[channel],
@@ -118,7 +125,8 @@ export function SalesOverview({
         row?.grossSales,
         row?.discounts,
         row?.refunds,
-        displaySales(row, true),
+        row?.invoiceAdjustment,
+        dashboardSales(row),
         row?.aov,
       ]),
     ]);
@@ -130,6 +138,7 @@ export function SalesOverview({
             ? "Total sales"
             : `${CHANNEL_LABELS[selected]} sales`}{" "}
           · {periodLabel}
+          {!loading && missingPrices > 0 ? " · Known values" : ""}
         </p>
         {loading ? (
           <Skeleton width="80%" height={85} />
@@ -149,7 +158,13 @@ export function SalesOverview({
                 previous={inspection ? inspection.comparison : previous}
                 currency={currency}
               />
-              <span> vs. same period last year</span>
+              <span>
+                {" "}
+                vs. same period last year
+                {missingPrices > 0 || missingPriorPrices > 0
+                  ? " · Known values"
+                  : ""}
+              </span>
             </>
           )}
         </div>
@@ -160,6 +175,26 @@ export function SalesOverview({
               : `${formatDate(data.filters.start)} – ${formatDate(data.filters.end)} · CT`
             : "\u00a0"}
         </p>
+        {!loading && (missingPrices > 0 || missingPriorPrices > 0) && (
+          <p className={styles.priceNotice}>
+            {missingPrices > 0 && (
+              <button
+                className={styles.reviewLink}
+                title="Original FH merchandise prices are missing. Known amounts remain included; missing prices are not estimated."
+                onClick={() => onOrders("fh_roasted")}
+              >
+                ⚑ {missingPrices} FH {missingPrices === 1 ? "price" : "prices"}{" "}
+                missing →
+              </button>
+            )}
+            {missingPriorPrices > 0 && (
+              <span>
+                Last year: {missingPriorPrices} FH{" "}
+                {missingPriorPrices === 1 ? "price" : "prices"} missing
+              </span>
+            )}
+          </p>
+        )}
         {loading ? (
           <Skeleton width="100%" height={280} />
         ) : (
@@ -189,7 +224,7 @@ export function SalesOverview({
           {[
             { label: "Orders", value: formatQuantity(orders) },
             {
-              label: "AOV",
+              label: "Shopify AOV",
               value: formatMoney(
                 orders && initial != null ? initial / orders : null,
                 currency,
@@ -261,19 +296,18 @@ export function SalesOverview({
               ) : (
                 <Spark
                   down={
-                    displaySales(row, true) != null &&
-                    displaySales(row, true, false, true) != null &&
-                    displaySales(row, true)! <
-                      displaySales(row, true, false, true)!
+                    dashboardSales(row) != null &&
+                    dashboardSales(row, true) != null &&
+                    dashboardSales(row)! < dashboardSales(row, true)!
                   }
-                  values={row?.series.map((p) => displaySales(p, true)) ?? []}
+                  values={row?.series.map((p) => dashboardSales(p)) ?? []}
                 />
               )}
               {loading ? (
                 <Skeleton width={80} height={20} />
               ) : (
                 <span>
-                  {formatMoney(displaySales(row, true), currency, false, 0)}
+                  {formatMoney(dashboardSales(row), currency, false, 0)}
                 </span>
               )}
               <span className={styles.pill}>
@@ -281,8 +315,8 @@ export function SalesOverview({
                   <Skeleton width={50} height={20} />
                 ) : (
                   <Delta
-                    value={displaySales(row, true)}
-                    previous={displaySales(row, true, false, true)}
+                    value={dashboardSales(row)}
+                    previous={dashboardSales(row, true)}
                   />
                 )}
               </span>
@@ -292,6 +326,18 @@ export function SalesOverview({
                 ⚑ {flags ? `${flags} workbook flags` : "Review orders"} →
               </button>
             )}
+            {!loading &&
+              channel === "fh_roasted" &&
+              !!row?.missingInvoiceOrders && (
+                <button
+                  className={styles.reviewLink}
+                  onClick={() => onOrders("fh_roasted")}
+                  title="Known values shown. Original merchandise prices need review."
+                >
+                  ⚑ {row.missingInvoiceOrders} missing{" "}
+                  {row.missingInvoiceOrders === 1 ? "price" : "prices"} →
+                </button>
+              )}
           </div>
         ))}
       </aside>
@@ -305,7 +351,7 @@ export function SalesOverview({
         ) : (
           <div className={styles.mixBar}>
             {rows.map(({ channel, row }) => {
-              const pct = share(displaySales(row, true));
+              const pct = share(dashboardSales(row));
               return pct != null && pct > 0 ? (
                 <button
                   key={channel}
@@ -340,8 +386,8 @@ export function SalesOverview({
                 <Skeleton width={45} height={20} />
               ) : (
                 <strong>
-                  {share(displaySales(row, true))?.toFixed(1) ?? "—"}
-                  {share(displaySales(row, true)) != null ? "%" : ""}
+                  {share(dashboardSales(row))?.toFixed(1) ?? "—"}
+                  {share(dashboardSales(row)) != null ? "%" : ""}
                 </strong>
               )}
             </button>
@@ -370,8 +416,9 @@ export function SalesOverview({
                   "Gross",
                   "Discounts",
                   "Sales reversals",
+                  "FH recovery",
                   "Sales¹",
-                  "AOV",
+                  "Shopify AOV",
                   "% of sales",
                   "vs. LY",
                 ].map((h) => (
@@ -389,7 +436,7 @@ export function SalesOverview({
                     </button>
                   </th>
                   {loading ? (
-                    <td colSpan={8}>
+                    <td colSpan={9}>
                       <Skeleton width="100%" height={24} />
                     </td>
                   ) : (
@@ -399,7 +446,8 @@ export function SalesOverview({
                         row?.grossSales,
                         row?.discounts,
                         row?.refunds,
-                        displaySales(row, true),
+                        row?.invoiceAdjustment,
+                        dashboardSales(row),
                         row?.aov,
                       ].map((v, i) => (
                         <td key={i}>
@@ -407,18 +455,18 @@ export function SalesOverview({
                             v ?? null,
                             currency,
                             false,
-                            i === 4 ? 2 : 0,
+                            i === 5 ? 2 : 0,
                           )}
                         </td>
                       ))}
                       <td>
-                        {share(displaySales(row, true))?.toFixed(1) ?? "—"}
-                        {share(displaySales(row, true)) != null ? "%" : ""}
+                        {share(dashboardSales(row))?.toFixed(1) ?? "—"}
+                        {share(dashboardSales(row)) != null ? "%" : ""}
                       </td>
                       <td>
                         <Delta
-                          value={displaySales(row, true)}
-                          previous={displaySales(row, true, false, true)}
+                          value={dashboardSales(row)}
+                          previous={dashboardSales(row, true)}
                         />
                       </td>
                     </>
@@ -436,7 +484,7 @@ export function SalesOverview({
                         rows.reduce((n, r) => n + (r.row?.orders ?? 0), 0),
                       )}
                 </td>
-                <td colSpan={3} />
+                <td colSpan={4} />
                 <td>{loading ? "—" : formatMoney(all, currency)}</td>
                 <td colSpan={3} />
               </tr>
@@ -444,9 +492,22 @@ export function SalesOverview({
           </table>
         </div>
         <p className={styles.footnote}>
-          ¹ Net merchandise sales + shipping. Historical workbook exclusions
-          remain flagged under Unclassified.
+          ¹ Sales include FH recovery and captured shipping. Historical workbook
+          exclusions remain flagged under Unclassified.
         </p>
+        <details className={styles.ruleNote}>
+          <summary>FH Roasted rule</summary>
+          <p>
+            Fully discounted FH Roasted merchandise uses its recorded original
+            value. Partial discounts and returns are retained. Missing original
+            prices are flagged, never estimated. Only Shopify shipping is
+            included; external freight is not added.
+          </p>
+          <p>
+            FH recovery is shown separately. Gross, discounts, reversals and
+            Shopify AOV keep their captured Shopify values.
+          </p>
+        </details>
       </section>
     </div>
   );

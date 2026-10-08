@@ -80,6 +80,9 @@ export function summarizeChannels(
       comparisonNetSales: summary.comparison?.netSales ?? null,
       comparisonShipping: summary.comparison?.shipping ?? null,
       comparisonInvoiceSales: summary.comparison?.invoiceSales ?? null,
+      comparisonInvoiceAdjustment:
+        summary.comparison?.invoiceAdjustment ?? null,
+      comparisonMissingInvoiceOrders: summary.comparison?.missingInvoiceOrders,
       comparisonInvoiceFreight: summary.comparison?.invoiceFreight ?? null,
       comparisonShare: share(
         summary.comparison?.netSales ?? null,
@@ -91,10 +94,14 @@ export function summarizeChannels(
         netSales: point.netSales,
         shipping: point.shipping ?? null,
         invoiceSales: point.invoiceSales ?? null,
+        invoiceAdjustment: point.invoiceAdjustment ?? null,
+        missingInvoiceOrders: point.missingInvoiceOrders,
         invoiceFreight: point.invoiceFreight ?? null,
         comparisonNetSales: point.comparisonNetSales,
         comparisonShipping: point.comparisonShipping ?? null,
         comparisonInvoiceSales: point.comparisonInvoiceSales ?? null,
+        comparisonInvoiceAdjustment: point.comparisonInvoiceAdjustment ?? null,
+        comparisonMissingInvoiceOrders: point.comparisonMissingInvoiceOrders,
         comparisonInvoiceFreight: point.comparisonInvoiceFreight ?? null,
       })),
     };

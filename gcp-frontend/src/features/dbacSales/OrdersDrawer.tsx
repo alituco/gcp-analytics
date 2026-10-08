@@ -4,9 +4,11 @@ import { getDbacOrders } from "./api";
 import { channelLabel } from "./channelMapping";
 import { downloadCsv } from "./exports";
 import {
+  fhOrderNotice,
   invoiceOrderNotice,
   orderCsvRows,
   orderMoneyColumns,
+  orderMoneyValue,
 } from "./financialPresentation";
 import { Skeleton, SkeletonRows } from "./LoadingSkeleton";
 import type { DbacFilters, DbacOrdersResponse } from "./types";
@@ -284,6 +286,11 @@ export function OrdersDrawer({
                                 {invoiceOrderNotice(order)}
                               </small>
                             )}
+                            {events && !invoiceMode && fhOrderNotice(order) && (
+                              <small className={styles.orderActivityNote}>
+                                {fhOrderNotice(order)}
+                              </small>
+                            )}
                             {events && order.financialComplete !== true && (
                               <small className={styles.orderActivityNote}>
                                 History incomplete
@@ -327,7 +334,7 @@ export function OrdersDrawer({
                           {moneyColumns.map((column) => (
                             <td key={column.key} className={styles.numeric}>
                               {formatMoney(
-                                order[column.key] ?? null,
+                                orderMoneyValue(order, column),
                                 order.currency,
                               )}
                             </td>
