@@ -15,6 +15,10 @@ workbook omissions before FY2026 P10 are excluded from sales. Starting October 5
 checks. Explicit order overrides still take precedence. Missing external invoice prices or freight cannot block
 these figures. Missing Shopify financial history still remains unavailable.
 
+Amber badges beside the top navigation show selected-period and last-year flag
+counts. Each opens the corresponding fiscal period in Needs review; explanatory
+copy stays in tooltips and the review list rather than the overview footer.
+
 Needs review retains excluded historical orders as flags, grouped by their Shopify
 order-date fiscal period. Each flag explicitly says the order is excluded from
 sales. The cutoff is fixed, not P10 of every year. The reviewed workbook ends

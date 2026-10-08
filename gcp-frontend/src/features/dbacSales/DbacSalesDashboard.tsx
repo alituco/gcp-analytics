@@ -239,6 +239,53 @@ export function DbacSalesDashboard() {
             Needs review{flags ? <span>{flags.total}</span> : null}
           </button>
         </nav>
+        <div className={styles.periodFlags} aria-label="Period flags">
+          {flagsError ? (
+            <button
+              className={styles.flagBadge}
+              onClick={() => setRetry((n) => n + 1)}
+            >
+              Flags unavailable · Retry
+            </button>
+          ) : (
+            <>
+              {!!periodFlags && (
+                <button
+                  className={styles.flagBadge}
+                  title={`${periodFlags} orders absent from the workbook and excluded from FY${year} P${period?.number} sales. View orders.`}
+                  onClick={() => {
+                    setOpenPeriod(periodKey);
+                    setTab("review");
+                  }}
+                >
+                  <span aria-hidden="true">⚑</span> P{period?.number}{" "}
+                  <strong>{periodFlags} flags</strong>
+                  <span aria-hidden="true">→</span>
+                </button>
+              )}
+              {!!priorPeriodFlags && (
+                <button
+                  className={styles.flagBadge}
+                  title={`${priorPeriodFlags} orders absent from the workbook and excluded from FY${year! - 1} P${period?.number} sales. View orders.`}
+                  onClick={() => {
+                    const prior = calendar?.periods.find(
+                      (p) =>
+                        p.year === year! - 1 && p.number === period?.number,
+                    );
+                    if (prior) {
+                      selectPeriod(prior.key);
+                      setTab("review");
+                    }
+                  }}
+                >
+                  <span aria-hidden="true">⚑</span> Last year{" "}
+                  <strong>{priorPeriodFlags} flags</strong>
+                  <span aria-hidden="true">→</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
       <main
         id="dbac-panel"
@@ -358,32 +405,6 @@ export function DbacSalesDashboard() {
               ))}
             </section>
             <div className={styles.periodStatus}>
-              {flagsError ? (
-                <p role="alert" className={styles.warning}>
-                  Period flags unavailable.{" "}
-                  <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
-                </p>
-              ) : periodFlags || priorPeriodFlags ? (
-                <button
-                  className={styles.flagLink}
-                  onClick={() => {
-                    if (!periodFlags && priorPeriodFlags) {
-                      const prior = calendar?.periods.find(
-                        (p) =>
-                          p.year === year! - 1 && p.number === period?.number,
-                      );
-                      if (prior) selectPeriod(prior.key);
-                    } else setOpenPeriod(periodKey);
-                    setTab("review");
-                  }}
-                >
-                  <span className={styles.flagDot} aria-hidden="true" />P
-                  {period?.number}: {periodFlags ?? 0} orders missing from
-                  workbook
-                  {priorPeriodFlags ? ` · ${priorPeriodFlags} last year` : ""}
-                  <span aria-hidden="true"> →</span>
-                </button>
-              ) : null}
               <p className={styles.footnote}>
                 Recorded Shopify sales including shipping · Wholesale, FH
                 Roasted & CPG

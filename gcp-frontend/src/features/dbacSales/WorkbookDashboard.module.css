@@ -403,3 +403,37 @@
     flex: 1;
   }
 }
+
+.periodFlags {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+}
+.flagBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid #efb14c80;
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: #efb14c18;
+  color: #efb14c;
+  font-size: 13px;
+  cursor: pointer;
+}
+.flagBadge:hover {
+  background: #efb14c30;
+  border-color: #efb14c;
+}
+.flagBadge:focus-visible {
+  outline: 2px solid #efb14c;
+  outline-offset: 3px;
+}
+.flagBadge strong {
+  font-weight: 600;
+}
+.tabs button:last-child span {
+  background: #efb14c25;
+  color: #efb14c;
+}
