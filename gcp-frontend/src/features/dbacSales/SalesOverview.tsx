@@ -47,7 +47,7 @@ export function SalesOverview({
   onReview,
   onMissingPrices,
   onPricing,
-  flags,
+  flaggedPeriods,
   periodLabel,
 }: {
   data: DbacSalesResponse | null;
@@ -55,10 +55,16 @@ export function SalesOverview({
   selected: "all" | BusinessChannel;
   onSelect: (channel: "all" | BusinessChannel) => void;
   onOrders: (channel: "all" | BusinessChannel) => void;
-  onReview: () => void;
+  onReview: (periodKey: string) => void;
   onMissingPrices: (comparison?: boolean) => void;
   onPricing: () => void;
-  flags: number;
+  flaggedPeriods: {
+    key: string;
+    year: number;
+    number: number;
+    pendingCount: number;
+    comparison: boolean;
+  }[];
   periodLabel: string;
 }) {
   const [inspection, setInspection] = useState<ChartPoint | null>(null);
@@ -332,11 +338,19 @@ export function SalesOverview({
                 )}
               </span>
             </button>
-            {channel === "unclassified" && (
-              <button className={styles.reviewLink} onClick={onReview}>
-                ⚑ {flags ? `${flags} workbook flags` : "Review orders"} →
-              </button>
-            )}
+            {channel === "unclassified" &&
+              flaggedPeriods.map((flagged) => (
+                <button
+                  key={flagged.key}
+                  className={styles.reviewLink}
+                  onClick={() => onReview(flagged.key)}
+                >
+                  ⚑ Review {flagged.pendingCount}{" "}
+                  {flagged.pendingCount === 1 ? "flag" : "flags"} ·{" "}
+                  {flagged.comparison ? "Last year · " : ""}FY
+                  {flagged.year} · P{flagged.number} →
+                </button>
+              ))}
             {!loading &&
               channel === "fh_roasted" &&
               !!row?.missingInvoiceOrders && (

@@ -51,6 +51,7 @@ export function DbacSalesDashboard() {
   const [reviewStatus, setReviewStatus] = useState<"pending" | "resolved">(
     "pending",
   );
+  const [reviewPeriodKey, setReviewPeriodKey] = useState<string | null>(null);
   const [reviewYear, setReviewYear] = useState<number | "all">("all");
   const [orderScope, setOrderScope] = useState<"period" | "workbook">("period");
   const [calendar, setCalendar] = useState<FiscalCalendar | null>(null);
@@ -158,12 +159,26 @@ export function DbacSalesDashboard() {
   const reviewYears = [
     ...new Set(flags?.periods.map((p) => p.year) ?? []),
   ].sort((a, b) => b - a);
+  const flaggedPeriods = (flags?.periods ?? [])
+    .filter(
+      (p) =>
+        p.number === period?.number &&
+        (p.year === year || p.year === (year ?? 0) - 1) &&
+        p.pendingCount > 0,
+    )
+    .sort((a, b) => b.year - a.year)
+    .map((p) => ({ ...p, comparison: p.year !== year }));
+  const reviewPeriod = flags?.periods.find((p) => p.key === reviewPeriodKey);
   const reviewPeriods = (flags?.periods ?? [])
-    .filter((p) => reviewYear === "all" || p.year === reviewYear)
+    .filter((p) =>
+      reviewPeriodKey
+        ? p.key === reviewPeriodKey
+        : reviewYear === "all" || p.year === reviewYear,
+    )
     .sort((a, b) => b.year - a.year || a.number - b.number);
-  const scopedPeriods = (flags?.periods ?? [])
-    .filter((p) => reviewYear === "all" || p.year === reviewYear)
-    .sort((a, b) => a.start.localeCompare(b.start));
+  const scopedPeriods = [...reviewPeriods].sort((a, b) =>
+    a.start.localeCompare(b.start),
+  );
   const reviewStart =
     flags && scopedPeriods.length
       ? [flags.coverage.start, scopedPeriods[0].start].sort().at(-1)!
@@ -177,6 +192,7 @@ export function DbacSalesDashboard() {
       : flags?.coverage.end;
   const openReview = (key?: string) => {
     setReviewOrderId(null);
+    setReviewPeriodKey(key ?? null);
     setReviewStatus("pending");
     setReviewYear("all");
     if (key) setOpenPeriod(key);
@@ -282,9 +298,10 @@ export function DbacSalesDashboard() {
           </button>
           <button
             aria-current={tab === "review" ? "page" : undefined}
-            onClick={() => openReview(periodKey)}
+            onClick={() => openReview()}
           >
-            Unclassified{flags ? <span>{flags.pendingCount} flags</span> : null}
+            Unclassified
+            {flags ? <span>{flags.pendingCount} total flags</span> : null}
           </button>
         </nav>
         {tab === "overview" && (
@@ -306,8 +323,8 @@ export function DbacSalesDashboard() {
                       openReview(periodKey);
                     }}
                   >
-                    <span aria-hidden="true">⚑</span> P{period?.number}{" "}
-                    <strong>{periodFlags} flags</strong>
+                    <span aria-hidden="true">⚑</span> FY{year} · P
+                    {period?.number} <strong>{periodFlags} flags</strong>
                     <span aria-hidden="true">→</span>
                   </button>
                 )}
@@ -325,7 +342,8 @@ export function DbacSalesDashboard() {
                       }
                     }}
                   >
-                    <span aria-hidden="true">⚑</span> Last year{" "}
+                    <span aria-hidden="true">⚑</span> FY{year! - 1} · P
+                    {period?.number} · Last year{" "}
                     <strong>{priorPeriodFlags} flags</strong>
                     <span aria-hidden="true">→</span>
                   </button>
@@ -362,12 +380,12 @@ export function DbacSalesDashboard() {
               setOrderScope("period");
               setOrderChannel(channel);
             }}
-            onReview={() => openReview(periodKey)}
+            onReview={openReview}
             onMissingPrices={(comparison = false) =>
               openPricing({ comparison, missing: true })
             }
             onPricing={() => openPricing()}
-            flags={periodFlags ?? 0}
+            flaggedPeriods={flaggedPeriods}
             periodLabel={period ? `FY${period.year} · P${period.number}` : ""}
           />
         )}
@@ -406,40 +424,58 @@ export function DbacSalesDashboard() {
             aria-label="Workbook differences by fiscal period"
           >
             <div className={styles.reviewHeading}>
-              <h2>Unclassified</h2>
-              <label className={styles.reviewYear}>
-                Year{" "}
-                <select
-                  aria-label="Review year"
-                  value={reviewYear}
-                  onChange={(e) =>
-                    setReviewYear(
-                      e.target.value === "all" ? "all" : Number(e.target.value),
-                    )
-                  }
+              <h2>
+                Unclassified
+                {reviewPeriod
+                  ? ` · FY${reviewPeriod.year} · P${reviewPeriod.number}`
+                  : ""}
+              </h2>
+              {reviewPeriodKey ? (
+                <button
+                  className={styles.flagBadge}
+                  onClick={() => openReview()}
                 >
-                  <option value="all">All workbook years</option>
-                  {reviewYears.map((y) => (
-                    <option key={y} value={y}>
-                      FY{y}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className={styles.flagBadge}
-                disabled={!data || !flags || !reviewStart || !reviewEnd}
-                onClick={() => {
-                  setOrderScope("workbook");
-                  setOrderChannel("unclassified");
-                }}
-              >
-                View unclassified orders →
-              </button>
+                  All periods
+                </button>
+              ) : (
+                <label className={styles.reviewYear}>
+                  Year{" "}
+                  <select
+                    aria-label="Review year"
+                    value={reviewYear}
+                    onChange={(e) =>
+                      setReviewYear(
+                        e.target.value === "all"
+                          ? "all"
+                          : Number(e.target.value),
+                      )
+                    }
+                  >
+                    <option value="all">All workbook years</option>
+                    {reviewYears.map((y) => (
+                      <option key={y} value={y}>
+                        FY{y}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {!reviewPeriodKey && (
+                <button
+                  className={styles.flagBadge}
+                  disabled={!data || !flags || !reviewStart || !reviewEnd}
+                  onClick={() => {
+                    setOrderScope("workbook");
+                    setOrderChannel("unclassified");
+                  }}
+                >
+                  View unclassified orders →
+                </button>
+              )}
             </div>
             <p>
               {reviewStart && reviewEnd
-                ? `${formatDate(reviewStart)} – ${formatDate(reviewEnd)} · Workbook review only`
+                ? `${formatDate(reviewStart)} – ${formatDate(reviewEnd)} · ${reviewPeriodKey ? "This period only" : "Workbook review only"}`
                 : "Loading workbook coverage…"}
             </p>
             <div className={styles.reviewFilters} aria-label="Flag status">
@@ -604,7 +640,7 @@ export function DbacSalesDashboard() {
       </main>
       {orderChannel !== null && data && (
         <OrdersDrawer
-          key={`${orderScope}:${reviewYear}:${periodKey}:${orderChannel}`}
+          key={`${orderScope}:${reviewYear}:${reviewPeriodKey}:${periodKey}:${orderChannel}`}
           filters={{
             ...data.filters,
             businessChannel: orderChannel,

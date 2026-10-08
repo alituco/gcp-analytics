@@ -24,6 +24,11 @@ window (and the chosen review year). Older orders use normal saved customer-ID
 mapping and explicit order overrides, without workbook absence checks. Unknown
 IDs are not assigned a made-up channel merely because they are older.
 
+Overview review links appear only for pending flags in the selected fiscal
+period or the same period last year. Each link names its year/period (and marks
+last year explicitly), and opens only that period's flags with its own counts
+and date range. **All periods** deliberately returns to the broader queue.
+
 The tab contains historical workbook flags and a button to inspect captured
 unclassified orders within the review window. The Unclassified rail links to
 these flags; top amber period badges also open this section. Excluded historical
