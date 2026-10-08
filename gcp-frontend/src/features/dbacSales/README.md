@@ -2,29 +2,21 @@
 
 ## Current workbook reconciliation view
 
-The active V1 page has Overview and Needs review only. It restores the prototype’s
-large sales figure, animated trend and right-hand channel rail, with fiscal year
-and period selectors. Selecting a channel focuses the total and trend; All sums
-Wholesale, FH Roasted and CPG. E-commerce is outside this workbook scope.
+The active V1 page shows Shopify sales only: a large total, animated trend and
+channel rail for Wholesale, FH Roasted and CPG. Fiscal year/period selectors and
+same-fiscal-period-last-year comparisons remain. Selecting a channel focuses the
+total and graph. All payment statuses are included. Amounts are Shopify net
+merchandise sales plus shipping, dated by financial events.
 
-Invoice dates is the default: invoice reporting dates, invoice values and freight,
-including explicit reviewed workbook exclusions. Actual sales switches to Shopify
-financial-event dates and net sales plus shipping, restoring orders excluded from
-invoice reporting. This is a date AND valuation switch, not merely a relabeling.
-Both modes include all payment statuses and compare the same fiscal period last
-year. Missing amounts remain unavailable; no partial totals are presented as complete.
-When invoice amounts are missing, the page shows merchandise/freight gap counts
-and explains why the total and trend are unavailable, with Actual sales as the
-Shopify-value alternative. Counts can overlap on the same orders.
+Invoice controls and invoice valuation are removed from this page. Requests use
+`dateBasis=sales` and `invoiceValues=false`, so workbook exclusions do not remove
+real orders from sales. Missing external invoice prices or freight cannot block
+these figures. Missing Shopify financial history still remains unavailable.
 
-The date preset strip, previous-period comparison, Items and mapping editors are
-hidden. Needs review groups saved workbook exclusions by fiscal period, with order
-links, mapped customers, categories and customer IDs. Period options flag current
-year exclusions; the overview also flags exclusions in the matching prior-year
-period because those can affect the comparison. These are known omissions, not a
-claim that every period has been completely reconciled. Review remains read-only;
-this presentation change makes no customer mappings or order overrides. Users
-remain responsible for future mapping decisions.
+Needs review retains historical workbook differences as informational flags only.
+Its text explicitly says these orders remain included in Shopify sales. Mapping
+and saved historical evidence are unchanged; Items and previous-period controls
+remain hidden.
 
 The sections below document the broader retained components and API capabilities;
 they are not all exposed on the simplified reconciliation page.

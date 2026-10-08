@@ -23,7 +23,6 @@ const channels = ["wholesale", "fh_roasted", "cpg"] as const;
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
   const [tab, setTab] = useState<"overview" | "review">("overview");
-  const [invoiceMode, setInvoiceMode] = useState(true);
   const [selectedChannel, setSelectedChannel] = useState<
     "all" | (typeof channels)[number]
   >("all");
@@ -51,8 +50,7 @@ export function DbacSalesDashboard() {
       .then((body) => {
         if (controller.signal.aborted) return;
         setCalendar(body);
-        // Start on the latest completed period; incomplete current-period invoices
-        // should not silently become the first historical reconciliation view.
+        // Start on the latest completed fiscal period.
         const chosen =
           body.periods.filter((p) => p.end < body.today).at(-1) ??
           body.periods.find(
@@ -81,8 +79,8 @@ export function DbacSalesDashboard() {
       start: period.start,
       end: period.end,
       fiscalPeriod: period.key,
-      dateBasis: invoiceMode ? ("invoice" as const) : ("sales" as const),
-      invoiceValues: invoiceMode,
+      dateBasis: "sales" as const,
+      invoiceValues: false,
       comparison: "yoy" as const,
       source: "all" as const,
       payments: [...PAYMENT_OPTIONS],
@@ -102,7 +100,7 @@ export function DbacSalesDashboard() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [checking, period, retry, invoiceMode]);
+  }, [checking, period, retry]);
 
   const [flagsError, setFlagsError] = useState("");
   useEffect(() => {
@@ -136,32 +134,12 @@ export function DbacSalesDashboard() {
     (row, index) =>
       selectedChannel === "all" || channels[index] === selectedChannel,
   );
-  const missingInvoiceAmounts = selectedRows.reduce(
-    (n, row) => n + (row?.missingInvoiceOrders ?? 0),
-    0,
-  );
-  const missingFreightAmounts = selectedRows.reduce(
-    (n, row) => n + (row?.missingFreightOrders ?? 0),
-    0,
-  );
-  const invoiceGap = [
-    missingInvoiceAmounts
-      ? `${missingInvoiceAmounts} orders missing invoice merchandise amounts`
-      : "",
-    missingFreightAmounts
-      ? `${missingFreightAmounts} orders missing invoice freight`
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
   const total = data
-    ? sumKnownValues(
-        selectedRows.map((row) => displaySales(row, true, invoiceMode)),
-      )
+    ? sumKnownValues(selectedRows.map((row) => displaySales(row, true, false)))
     : null;
   const previous = data
     ? sumKnownValues(
-        selectedRows.map((row) => displaySales(row, true, invoiceMode, true)),
+        selectedRows.map((row) => displaySales(row, true, false, true)),
       )
     : null;
   const periodFlags = flags?.periods.find((p) => p.key === periodKey)?.orders
@@ -177,11 +155,9 @@ export function DbacSalesDashboard() {
       return {
         date: point.date,
         comparisonDate: point.comparisonDate,
-        value: sumKnownValues(
-          entries.map((p) => displaySales(p, true, invoiceMode)),
-        ),
+        value: sumKnownValues(entries.map((p) => displaySales(p, true, false))),
         comparison: sumKnownValues(
-          entries.map((p) => displaySales(p, true, invoiceMode, true)),
+          entries.map((p) => displaySales(p, true, false, true)),
         ),
       };
     }) ?? [];
@@ -262,24 +238,6 @@ export function DbacSalesDashboard() {
             Needs review{flags ? <span>{flags.total}</span> : null}
           </button>
         </nav>
-        <div
-          className={styles.modeSwitch}
-          role="group"
-          aria-label="Sales basis"
-        >
-          <button
-            aria-pressed={invoiceMode}
-            onClick={() => setInvoiceMode(true)}
-          >
-            Invoice dates
-          </button>
-          <button
-            aria-pressed={!invoiceMode}
-            onClick={() => setInvoiceMode(false)}
-          >
-            Actual sales
-          </button>
-        </div>
       </div>
       <main
         id="dbac-panel"
@@ -298,8 +256,7 @@ export function DbacSalesDashboard() {
                 {selectedChannel === "all"
                   ? "Total"
                   : CHANNEL_LABELS[selectedChannel]}{" "}
-                {invoiceMode ? "invoice sales" : "sales"} ·{" "}
-                {period ? `FY${period.year} · P${period.number}` : ""}
+                sales · {period ? `FY${period.year} · P${period.number}` : ""}
               </p>
               {loading ? (
                 <Skeleton width="min(400px, 80vw)" height={80} />
@@ -320,26 +277,20 @@ export function DbacSalesDashboard() {
                 </small>
               )}
               {!loading && total === null && !error && (
-                <p className={styles.warning}>
-                  {invoiceMode
-                    ? invoiceGap || "Invoice amounts need reconciliation."
-                    : "Sales history is incomplete."}
-                </p>
+                <p className={styles.warning}>Sales history is incomplete.</p>
               )}
               {loading ? (
                 <Skeleton width="100%" height={280} />
               ) : (
                 <TrendChart
-                  key={`${periodKey}:${invoiceMode}:${selectedChannel}`}
+                  key={`${periodKey}:${selectedChannel}`}
                   points={points}
                   currency={data?.currency ?? "USD"}
                   label="Sales over the fiscal period"
                   comparisonLabel="Same period last year"
                   emptyMessage={
                     total === null
-                      ? invoiceMode
-                        ? "Invoice total and trend unavailable until missing amounts are supplied. View Actual sales for Shopify values."
-                        : "Sales history is incomplete for this period."
+                      ? "Sales history is incomplete for this period."
                       : undefined
                   }
                   variant="overview"
@@ -381,29 +332,24 @@ export function DbacSalesDashboard() {
                     <>
                       <strong>
                         {formatMoney(
-                          displaySales(rows[index], true, invoiceMode),
+                          displaySales(rows[index], true, false),
                           data?.currency ?? "USD",
                         )}
                       </strong>
                       <div>
                         <Delta
-                          value={displaySales(rows[index], true, invoiceMode)}
+                          value={displaySales(rows[index], true, false)}
                           previous={displaySales(
                             rows[index],
                             true,
-                            invoiceMode,
+                            false,
                             true,
                           )}
                         />
                         <span className={styles.ly}> vs. LY</span>
                       </div>
-                      {displaySales(rows[index], true, invoiceMode) ===
-                        null && (
-                        <small>
-                          {invoiceMode
-                            ? "Invoice amounts need reconciliation"
-                            : "Sales history incomplete"}
-                        </small>
+                      {displaySales(rows[index], true, false) === null && (
+                        <small>Sales history incomplete</small>
                       )}
                     </>
                   )}
@@ -438,10 +384,8 @@ export function DbacSalesDashboard() {
                 </button>
               ) : null}
               <p className={styles.footnote}>
-                {invoiceMode
-                  ? "Invoice values including freight"
-                  : "Recorded Shopify sales including shipping · workbook exclusions included"}{" "}
-                · Wholesale, FH Roasted & CPG
+                Recorded Shopify sales including shipping · Wholesale, FH
+                Roasted & CPG
               </p>
             </div>
           </div>
@@ -449,10 +393,13 @@ export function DbacSalesDashboard() {
         {tab === "review" && (
           <section
             className={styles.review}
-            aria-label="Excluded orders by fiscal period"
+            aria-label="Workbook differences by fiscal period"
           >
-            <h2>Excluded orders · FY{year}</h2>
-            <p>Known customers with orders absent from the workbook.</p>
+            <h2>Workbook differences · FY{year}</h2>
+            <p>
+              Known customers with orders absent from the workbook. These orders
+              remain included in Shopify sales.
+            </p>
             {flagsError ? (
               <div role="alert" className={styles.error}>
                 {flagsError}{" "}
@@ -490,7 +437,7 @@ export function DbacSalesDashboard() {
                   </summary>
                   {group.orders.length === 0 ? (
                     <p className={styles.empty}>
-                      No excluded orders in P{group.number}.
+                      No known workbook differences in P{group.number}.
                     </p>
                   ) : (
                     <ul>
@@ -507,8 +454,9 @@ export function DbacSalesDashboard() {
                               >
                                 {order.number}
                               </a>{" "}
-                              by <strong>{order.customer}</strong> is excluded
-                              from P{group.number} invoice totals.
+                              by <strong>{order.customer}</strong> is absent
+                              from the workbook for P{group.number}. It remains
+                              included in Shopify sales.
                             </p>
                             <small>
                               {
