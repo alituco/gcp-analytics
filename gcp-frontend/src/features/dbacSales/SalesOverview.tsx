@@ -152,26 +152,28 @@ export function SalesOverview({
             currency={currency}
           />
         )}
-        <div className={styles.change}>
-          {loading ? (
-            <Skeleton width={260} height={20} />
-          ) : (
-            <>
-              <SalesChange
-                value={inspection ? inspection.value : total}
-                previous={inspection ? inspection.comparison : previous}
-                currency={currency}
-              />
-              <span>
-                {" "}
-                vs. same period last year
-                {missingPrices > 0 || missingPriorPrices > 0
-                  ? " · Known values"
-                  : ""}
-              </span>
-            </>
-          )}
-        </div>
+        {selected !== "unclassified" && (
+          <div className={styles.change}>
+            {loading ? (
+              <Skeleton width={260} height={20} />
+            ) : (
+              <>
+                <SalesChange
+                  value={inspection ? inspection.value : total}
+                  previous={inspection ? inspection.comparison : previous}
+                  currency={currency}
+                />
+                <span>
+                  {" "}
+                  vs. same period last year
+                  {missingPrices > 0 || missingPriorPrices > 0
+                    ? " · Known values"
+                    : ""}
+                </span>
+              </>
+            )}
+          </div>
+        )}
         <p className={styles.eyebrow}>
           {data
             ? inspection
@@ -317,8 +319,10 @@ export function SalesOverview({
                   {formatMoney(dashboardSales(row), currency, false, 0)}
                 </span>
               )}
-              <span className={styles.pill}>
-                {loading ? (
+              <span
+                className={channel === "unclassified" ? undefined : styles.pill}
+              >
+                {channel === "unclassified" ? null : loading ? (
                   <Skeleton width={50} height={20} />
                 ) : (
                   <Delta
@@ -474,10 +478,12 @@ export function SalesOverview({
                         {share(dashboardSales(row)) != null ? "%" : ""}
                       </td>
                       <td>
-                        <Delta
-                          value={dashboardSales(row)}
-                          previous={dashboardSales(row, true)}
-                        />
+                        {channel !== "unclassified" && (
+                          <Delta
+                            value={dashboardSales(row)}
+                            previous={dashboardSales(row, true)}
+                          />
+                        )}
                       </td>
                     </>
                   )}
