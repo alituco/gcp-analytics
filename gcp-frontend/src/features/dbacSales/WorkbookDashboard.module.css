@@ -437,3 +437,11 @@
   background: #efb14c25;
   color: #efb14c;
 }
+
+.reviewHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}

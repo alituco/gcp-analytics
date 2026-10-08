@@ -2,29 +2,33 @@
 
 ## Current workbook reconciliation view
 
-The active V1 page shows Shopify sales only: a large total, animated trend and
-channel rail for Wholesale, FH Roasted and CPG. Fiscal year/period selectors and
-same-fiscal-period-last-year comparisons remain. Selecting a channel focuses the
-total and graph. All payment statuses are included. Amounts are Shopify net
-merchandise sales plus shipping, dated by financial events.
+The active Overview follows the original `DunnSalesApp.dc.html` composition:
+a large sales figure and animated interactive trend, compact five-channel rail
+with order counts/sparklines/comparisons, Orders/AOV/Discounts/Sales reversals,
+Sales mix and a By channel table with order drilldown and CSV export. The channels
+are E-commerce, Wholesale, FH Roasted, CPG and Unclassified. The total and mix now
+include all five. Channel selection focuses the hero, graph and summary metrics;
+the channel rail and table retain all five for context.
 
-Invoice controls and invoice valuation are removed from this page. Requests use
-`dateBasis=sales`, `invoiceValues=false` and `workbookHistory=true`. Reviewed
-workbook omissions before FY2026 P10 are excluded from sales. Starting October 5,
-2026 (FY2026 P10), orders use saved customer-ID mappings without Excel membership
-checks. Explicit order overrides still take precedence. Missing external invoice prices or freight cannot block
-these figures. Missing Shopify financial history still remains unavailable.
+Fiscal year/period and same-period-last-year comparison remain. Items, invoice
+controls, previous-period controls, theoretical margin and generic attention
+cards stay hidden. Amounts are Shopify net merchandise sales plus shipping on
+financial-event dates, with all payment statuses included. AOV retains its
+initial merchandise definition (shipping excluded).
 
-Amber badges beside the top navigation show selected-period and last-year flag
-counts. Each opens the corresponding fiscal period in Needs review; explanatory
-copy stays in tooltips and the review list rather than the overview footer.
+The Unclassified tab contains historical workbook flags grouped by period and a
+button to inspect captured unclassified orders. The Unclassified rail links to
+these flags; top amber period badges also open this section. Excluded historical
+orders are visible here for review, but are not relabelled or added to Unclassified
+sales. They remain excluded from all sales totals until the reporting decision
+changes. This layout update does not write mappings or overrides.
 
-Needs review retains excluded historical orders as flags, grouped by their Shopify
-order-date fiscal period. Each flag explicitly says the order is excluded from
-sales. The cutoff is fixed, not P10 of every year. The reviewed workbook ends
-October 2, so October 3–4 orders are not guessed to be absent. Mapping and saved
-historical evidence are unchanged; Items and previous-period controls
-remain hidden.
+Requests retain `dateBasis=sales`, `invoiceValues=false` and `workbookHistory=true`.
+Validated historical workbook omissions before FY2026 P10 remain excluded, while
+orders from October 5, 2026 onward use saved customer-ID mappings without Excel
+membership checks. Explicit order overrides retain precedence. The reviewed
+workbook ends October 2; October 3–4 absence is not inferred. Missing financial
+history remains unavailable rather than zero.
 
 The sections below document the broader retained components and API capabilities;
 they are not all exposed on the simplified reconciliation page.

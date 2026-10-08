@@ -7,18 +7,22 @@ import {
   type WorkbookExclusions,
 } from "./api";
 import type { FiscalCalendar } from "./fiscalPeriods";
-import type { DbacSalesResponse } from "./types";
+import type { DbacSalesResponse, BusinessChannel } from "./types";
 import { CHANNEL_LABELS } from "./channelMapping";
-import { formatMoney, formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
-import { displaySales } from "./freightPresentation";
-import { sumKnownValues } from "./financialPresentation";
-import { TrendChart } from "./Charts";
-import { Delta } from "./MetricChange";
+import { formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
+import { SalesOverview } from "./SalesOverview";
+import { OrdersDrawer } from "./OrdersDrawer";
 import { Skeleton } from "./LoadingSkeleton";
 import base from "./DbacSalesDashboard.module.css";
 import styles from "./WorkbookDashboard.module.css";
 
-const channels = ["wholesale", "fh_roasted", "cpg"] as const;
+const channels = [
+  "ecomm",
+  "wholesale",
+  "fh_roasted",
+  "cpg",
+  "unclassified",
+] as const;
 
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
@@ -26,6 +30,9 @@ export function DbacSalesDashboard() {
   const [selectedChannel, setSelectedChannel] = useState<
     "all" | (typeof channels)[number]
   >("all");
+  const [orderChannel, setOrderChannel] = useState<
+    "all" | BusinessChannel | null
+  >(null);
   const [comparisonFlags, setComparisonFlags] =
     useState<WorkbookExclusions | null>(null);
   const [calendar, setCalendar] = useState<FiscalCalendar | null>(null);
@@ -128,40 +135,11 @@ export function DbacSalesDashboard() {
     return () => controller.abort();
   }, [checking, year, retry, calendar]);
 
-  const rows = channels.map((channel) =>
-    data?.channels?.find((c) => c.channel === channel),
-  );
-  const selectedRows = rows.filter(
-    (row, index) =>
-      selectedChannel === "all" || channels[index] === selectedChannel,
-  );
-  const total = data
-    ? sumKnownValues(selectedRows.map((row) => displaySales(row, true, false)))
-    : null;
-  const previous = data
-    ? sumKnownValues(
-        selectedRows.map((row) => displaySales(row, true, false, true)),
-      )
-    : null;
   const periodFlags = flags?.periods.find((p) => p.key === periodKey)?.orders
     .length;
   const priorPeriodFlags = comparisonFlags?.periods.find(
     (p) => p.number === period?.number,
   )?.orders.length;
-  const points =
-    data?.series.map((point) => {
-      const entries = selectedRows.map((row) =>
-        row?.series.find((p) => p.date === point.date),
-      );
-      return {
-        date: point.date,
-        comparisonDate: point.comparisonDate,
-        value: sumKnownValues(entries.map((p) => displaySales(p, true, false))),
-        comparison: sumKnownValues(
-          entries.map((p) => displaySales(p, true, false, true)),
-        ),
-      };
-    }) ?? [];
   const selectPeriod = (key: string) => {
     setPeriodKey(key);
     setOpenPeriod(key);
@@ -236,7 +214,7 @@ export function DbacSalesDashboard() {
             aria-current={tab === "review" ? "page" : undefined}
             onClick={() => setTab("review")}
           >
-            Needs review{flags ? <span>{flags.total}</span> : null}
+            Unclassified{flags ? <span>{flags.total} flags</span> : null}
           </button>
         </nav>
         <div className={styles.periodFlags} aria-label="Period flags">
@@ -298,129 +276,39 @@ export function DbacSalesDashboard() {
           </div>
         )}
         {tab === "overview" && (
-          <div className={styles.overview}>
-            <section className={styles.total} aria-label="Sales total">
-              <p>
-                {selectedChannel === "all"
-                  ? "Total"
-                  : CHANNEL_LABELS[selectedChannel]}{" "}
-                sales · {period ? `FY${period.year} · P${period.number}` : ""}
-              </p>
-              {loading ? (
-                <Skeleton width="min(400px, 80vw)" height={80} />
-              ) : (
-                <strong>{formatMoney(total, data?.currency ?? "USD")}</strong>
-              )}
-              {loading ? (
-                <Skeleton width={240} height={20} />
-              ) : (
-                <div className={styles.comparison}>
-                  <Delta value={total} previous={previous} />
-                  <span>vs. same period last year</span>
-                </div>
-              )}
-              {period && (
-                <small>
-                  {formatDate(period.start)} – {formatDate(period.end)}
-                </small>
-              )}
-              {!loading && total === null && !error && (
-                <p className={styles.warning}>Sales history is incomplete.</p>
-              )}
-              {loading ? (
-                <Skeleton width="100%" height={280} />
-              ) : (
-                <TrendChart
-                  key={`${periodKey}:${selectedChannel}`}
-                  points={points}
-                  currency={data?.currency ?? "USD"}
-                  label="Sales over the fiscal period"
-                  comparisonLabel="Same period last year"
-                  emptyMessage={
-                    total === null
-                      ? "Sales history is incomplete for this period."
-                      : undefined
-                  }
-                  variant="overview"
-                  direction={
-                    total == null || previous == null
-                      ? "flat"
-                      : total < previous
-                        ? "down"
-                        : "up"
-                  }
-                />
-              )}
-            </section>
-            <section className={styles.channels} aria-label="Sales by channel">
-              <div className={styles.railHeading}>
-                <h2>Channels</h2>
-                <button
-                  aria-pressed={selectedChannel === "all"}
-                  onClick={() => setSelectedChannel("all")}
-                >
-                  All
-                </button>
-              </div>
-              {channels.map((channel, index) => (
-                <article key={channel} data-channel={channel}>
-                  <button
-                    className={styles.channelSelect}
-                    aria-pressed={selectedChannel === channel}
-                    onClick={() => setSelectedChannel(channel)}
-                  >
-                    {CHANNEL_LABELS[channel]}
-                  </button>
-                  {loading ? (
-                    <>
-                      <Skeleton width={180} height={38} />
-                      <Skeleton width={120} height={18} />
-                    </>
-                  ) : (
-                    <>
-                      <strong>
-                        {formatMoney(
-                          displaySales(rows[index], true, false),
-                          data?.currency ?? "USD",
-                        )}
-                      </strong>
-                      <div>
-                        <Delta
-                          value={displaySales(rows[index], true, false)}
-                          previous={displaySales(
-                            rows[index],
-                            true,
-                            false,
-                            true,
-                          )}
-                        />
-                        <span className={styles.ly}> vs. LY</span>
-                      </div>
-                      {displaySales(rows[index], true, false) === null && (
-                        <small>Sales history incomplete</small>
-                      )}
-                    </>
-                  )}
-                </article>
-              ))}
-            </section>
-            <div className={styles.periodStatus}>
-              <p className={styles.footnote}>
-                Recorded Shopify sales including shipping · Wholesale, FH
-                Roasted & CPG
-              </p>
-            </div>
-          </div>
+          <SalesOverview
+            key={periodKey}
+            data={data}
+            loading={loading}
+            selected={selectedChannel}
+            onSelect={setSelectedChannel}
+            onOrders={setOrderChannel}
+            onReview={() => {
+              setOpenPeriod(periodKey);
+              setTab("review");
+            }}
+            flags={periodFlags ?? 0}
+            periodLabel={period ? `FY${period.year} · P${period.number}` : ""}
+          />
         )}
         {tab === "review" && (
           <section
             className={styles.review}
             aria-label="Workbook differences by fiscal period"
           >
-            <h2>Workbook differences · FY{year}</h2>
+            <div className={styles.reviewHeading}>
+              <h2>Unclassified · FY{year}</h2>
+              <button
+                className={styles.flagBadge}
+                disabled={!data || loading}
+                onClick={() => setOrderChannel("unclassified")}
+              >
+                View unclassified orders →
+              </button>
+            </div>
             <p>
-              Known customers with orders absent from the workbook. These
-              pre-P10 orders are excluded from sales and kept here for review.
+              Workbook flags below remain excluded from sales. Unclassified
+              sales are shown separately in Overview.
             </p>
             {flagsError ? (
               <div role="alert" className={styles.error}>
@@ -499,6 +387,15 @@ export function DbacSalesDashboard() {
           </section>
         )}
       </main>
+      {orderChannel !== null && data && (
+        <OrdersDrawer
+          key={`${periodKey}:${orderChannel}`}
+          filters={{ ...data.filters, businessChannel: orderChannel }}
+          shopDomain={data.shopDomain}
+          financialBasis={data.financialBasis}
+          onClose={() => setOrderChannel(null)}
+        />
+      )}
     </div>
   );
 }
