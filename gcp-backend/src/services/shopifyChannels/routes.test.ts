@@ -13,6 +13,17 @@ test("every category read and write requires an authenticated admin with brand a
   const actors: string[] = [];
   const replacements: [string, unknown][] = [
     [
+      "../../repositories/dbacMissingPrices.repo",
+      {
+        getMissingPrices: async () => ({ orders: [] }),
+        validatePriceResolution: (v: unknown) => v,
+        saveMissingPrice: async (_v: unknown, actor: string) => {
+          actors.push(actor);
+          return { saved: true };
+        },
+      },
+    ],
+    [
       "../../middleware/requireAuth",
       {
         requireAuth: (
@@ -90,11 +101,13 @@ test("every category read and write requires an authenticated admin with brand a
     "lookup",
     "preview",
     "assignments",
+    "missing-prices?start=2026-09-01&end=2026-09-30",
+    "missing-prices",
   ];
   const call = (p: string) =>
     fetch(
       `${base}/${p}`,
-      ["preview", "assignments"].includes(p)
+      ["preview", "assignments", "missing-prices"].includes(p)
         ? {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -126,5 +139,5 @@ test("every category read and write requires an authenticated admin with brand a
     assert.equal(result.status, 200);
     assert.equal(result.headers.get("cache-control"), "no-store");
   }
-  assert.deepEqual(actors, ["72"]);
+  assert.deepEqual(actors, ["72", "72"]);
 });

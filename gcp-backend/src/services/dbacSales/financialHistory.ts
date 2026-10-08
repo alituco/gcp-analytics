@@ -382,6 +382,12 @@ function periodData(
     missingFreightOrders = 0;
   for (const order of activity) {
     const policy = context.invoicePolicies.get(order.id)!;
+    if (
+      policy.merchandiseResolution &&
+      policy.merchandiseDate &&
+      within(policy.merchandiseDate, period)
+    )
+      invoiceAdjustment += cents(policy.merchandiseResolution.amount)!;
     if (policy.missingMerchandise) missingInvoiceOrders++;
     if (policy.record) {
       if (within(policy.record.freightDate, period))

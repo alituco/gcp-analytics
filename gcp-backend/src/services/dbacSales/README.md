@@ -125,6 +125,18 @@ summaries use `comparisonInvoiceAdjustment`; missing original-price counts are
 exposed as `missingInvoiceOrders` and `comparisonMissingInvoiceOrders` so a
 known recovered subtotal can remain visible with a flag.
 
+The missing-price view uses the admin-only
+`GET/POST /api/dbac/channels/missing-prices` endpoints. It lists only unresolved
+FH prices in the selected fiscal period. An admin supplies the confirmed
+merchandise total (excluding shipping and tax) and a source reference. Explicit
+zero is allowed. The decision is stored as `invoice_reporting.merchandiseResolution`
+in the existing order row and audited in the existing channel audit/revision
+tables; no new tables or IAM permissions are required. It adds a separate
+adjustment on the original sale's date without rewriting Shopify amounts.
+Changed financial evidence invalidates the decision and reopens the flag.
+Concurrent/stale saves are rejected, and item edits/returns require source
+review instead of guessing how an original price should be allocated.
+
 `invoiceFreight` uses a validated external record for FH Roasted, or actual
 nonzero Shopify shipping sale/return evidence when no external record exists.
 A discounted list shipping rate does **not** establish an invoiced charge.

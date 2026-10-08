@@ -11,6 +11,7 @@ import type { DbacSalesResponse, BusinessChannel } from "./types";
 import { CHANNEL_LABELS } from "./channelMapping";
 import { formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
 import { SalesOverview } from "./SalesOverview";
+import { MissingPrices } from "./MissingPrices";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { Skeleton } from "./LoadingSkeleton";
 import base from "./DbacSalesDashboard.module.css";
@@ -26,7 +27,14 @@ const channels = [
 
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
-  const [tab, setTab] = useState<"overview" | "review">("overview");
+  const [tab, setTab] = useState<"overview" | "review" | "prices">("overview");
+  const [pricePeriod, setPricePeriod] = useState<{
+    start: string;
+    end: string;
+    key: string;
+    year: number;
+    number: number;
+  } | null>(null);
   const [selectedChannel, setSelectedChannel] = useState<
     "all" | (typeof channels)[number]
   >("all");
@@ -287,7 +295,13 @@ export function DbacSalesDashboard() {
       </div>
       <main
         id="dbac-panel"
-        aria-busy={tab === "overview" ? loading : !flags && !flagsError}
+        aria-busy={
+          tab === "overview"
+            ? loading
+            : tab === "review"
+              ? !flags && !flagsError
+              : false
+        }
       >
         {error && (
           <div role="alert" className={styles.error}>
@@ -307,8 +321,36 @@ export function DbacSalesDashboard() {
               setOrderChannel(channel);
             }}
             onReview={() => openReview(periodKey)}
+            onMissingPrices={(comparison = false) => {
+              const target = comparison
+                ? calendar?.periods.find(
+                    (p) => p.year === year! - 1 && p.number === period?.number,
+                  )
+                : period;
+              if (target) {
+                setPricePeriod(target);
+                setTab("prices");
+              }
+            }}
             flags={periodFlags ?? 0}
             periodLabel={period ? `FY${period.year} · P${period.number}` : ""}
+          />
+        )}
+        {tab === "prices" && pricePeriod && (
+          <MissingPrices
+            filters={{
+              start: pricePeriod.start,
+              end: pricePeriod.end,
+              fiscalPeriod: pricePeriod.key,
+              dateBasis: "sales",
+              workbookHistory: true,
+              comparison: "yoy",
+              source: "all",
+              payments: [...PAYMENT_OPTIONS],
+            }}
+            periodLabel={`FY${pricePeriod.year} · P${pricePeriod.number}`}
+            onBack={() => setTab("overview")}
+            onSaved={() => setRetry((n) => n + 1)}
           />
         )}
         {tab === "review" && (

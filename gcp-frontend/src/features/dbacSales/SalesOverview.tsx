@@ -45,6 +45,7 @@ export function SalesOverview({
   onSelect,
   onOrders,
   onReview,
+  onMissingPrices,
   flags,
   periodLabel,
 }: {
@@ -54,6 +55,7 @@ export function SalesOverview({
   onSelect: (channel: "all" | BusinessChannel) => void;
   onOrders: (channel: "all" | BusinessChannel) => void;
   onReview: () => void;
+  onMissingPrices: (comparison?: boolean) => void;
   flags: number;
   periodLabel: string;
 }) {
@@ -181,17 +183,20 @@ export function SalesOverview({
               <button
                 className={styles.reviewLink}
                 title="Original FH merchandise prices are missing. Known amounts remain included; missing prices are not estimated."
-                onClick={() => onOrders("fh_roasted")}
+                onClick={() => onMissingPrices()}
               >
                 ⚑ {missingPrices} FH {missingPrices === 1 ? "price" : "prices"}{" "}
                 missing →
               </button>
             )}
             {missingPriorPrices > 0 && (
-              <span>
+              <button
+                className={styles.reviewLink}
+                onClick={() => onMissingPrices(true)}
+              >
                 Last year: {missingPriorPrices} FH{" "}
-                {missingPriorPrices === 1 ? "price" : "prices"} missing
-              </span>
+                {missingPriorPrices === 1 ? "price" : "prices"} missing →
+              </button>
             )}
           </p>
         )}
@@ -331,7 +336,7 @@ export function SalesOverview({
               !!row?.missingInvoiceOrders && (
                 <button
                   className={styles.reviewLink}
-                  onClick={() => onOrders("fh_roasted")}
+                  onClick={() => onMissingPrices()}
                   title="Known values shown. Original merchandise prices need review."
                 >
                   ⚑ {row.missingInvoiceOrders} missing{" "}
@@ -504,7 +509,8 @@ export function SalesOverview({
             included; external freight is not added.
           </p>
           <p>
-            FH recovery is shown separately. Gross, discounts, reversals and
+            Confirmed missing prices are included after admin review. FH
+            recovery is shown separately. Gross, discounts, reversals and
             Shopify AOV keep their captured Shopify values.
           </p>
         </details>

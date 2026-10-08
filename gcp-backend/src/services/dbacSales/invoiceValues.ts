@@ -77,6 +77,7 @@ export function invoiceRecord(order: OrderRow): InvoiceRecord | null {
 }
 
 type EventEvidence = {
+  date?: string;
   reason: string;
   action: string;
   lineType: string;
@@ -85,6 +86,44 @@ type EventEvidence = {
   discount: number;
   quantity: number | null;
 };
+
+export type MerchandiseResolution = {
+  version: 1;
+  orderId: string;
+  currency: string;
+  amount: string;
+  financialHash: string;
+  source: string;
+  actor: string;
+  savedAt: string;
+};
+
+export function merchandiseResolution(
+  order: OrderRow,
+): MerchandiseResolution | null {
+  const r = (
+    order.invoice_reporting as {
+      merchandiseResolution?: Partial<MerchandiseResolution>;
+    } | null
+  )?.merchandiseResolution;
+  if (
+    !r ||
+    r.version !== 1 ||
+    r.orderId !== order.id ||
+    r.currency !== order.currency ||
+    typeof r.amount !== "string" ||
+    !/^\d{1,8}\.\d{2}$/.test(r.amount) ||
+    typeof r.source !== "string" ||
+    !r.source.trim() ||
+    typeof r.actor !== "string" ||
+    !r.actor ||
+    typeof r.savedAt !== "string" ||
+    !Number.isFinite(Date.parse(r.savedAt)) ||
+    r.financialHash !== invoiceFinancialHash(order)
+  )
+    return null;
+  return r as MerchandiseResolution;
+}
 
 export function invoicePolicy(
   order: OrderRow,
@@ -120,15 +159,22 @@ export function invoicePolicy(
     pricedMerchandise &&
     shipping.length > 0 &&
     shipping.every((e) => e.total === 0 && e.tax === 0 && e.discount === 0);
+  const needsMerchandise =
+    isFh &&
+    allFree &&
+    originalDiscount === 0 &&
+    !zeroValue &&
+    !pricedMerchandise &&
+    initial.some((e) => (e.quantity ?? 0) > 0);
+  const resolution = needsMerchandise ? merchandiseResolution(order) : null;
   return {
     recover: isFh && allFree && originalDiscount > 0,
-    missingMerchandise:
-      isFh &&
-      allFree &&
-      originalDiscount === 0 &&
-      !zeroValue &&
-      !pricedMerchandise &&
-      initial.some((e) => (e.quantity ?? 0) > 0),
+    missingMerchandise: needsMerchandise && !resolution,
+    merchandiseResolution: resolution,
+    merchandiseDate: initial
+      .map((e) => e.date)
+      .filter((d): d is string => !!d)
+      .sort()[0],
     record,
     // A real shipping sale/return establishes a net amount; a discounted list
     // shipping rate is not an external invoice charge or proof of free freight.

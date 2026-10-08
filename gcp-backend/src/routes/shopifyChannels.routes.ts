@@ -12,7 +12,12 @@ import {
   validateAssignment,
   ChannelError,
 } from "../repositories/shopifyChannels.repo";
-import { parsePagination } from "../services/dbacSales/filters";
+import { parseFilters, parsePagination } from "../services/dbacSales/filters";
+import {
+  getMissingPrices,
+  saveMissingPrice,
+  validatePriceResolution,
+} from "../repositories/dbacMissingPrices.repo";
 export const shopifyChannelsRoutes = Router();
 shopifyChannelsRoutes.use(
   "/dbac/channels",
@@ -52,6 +57,31 @@ const endpoint =
       res.status(500).json({ error: "Unable to process category mapping." });
     }
   };
+shopifyChannelsRoutes.get(
+  "/dbac/channels/missing-prices",
+  endpoint(async (req) => {
+    let filters;
+    try {
+      filters = parseFilters(req.query);
+    } catch (e) {
+      throw new ChannelError((e as Error).message);
+    }
+    return getMissingPrices({
+      ...filters,
+      dateBasis: "sales",
+      workbookHistory: true,
+    });
+  }),
+);
+shopifyChannelsRoutes.post(
+  "/dbac/channels/missing-prices",
+  endpoint(async (req, res) =>
+    saveMissingPrice(
+      validatePriceResolution(req.body),
+      res.locals.channelActor,
+    ),
+  ),
+);
 shopifyChannelsRoutes.get(
   "/dbac/channels/accounts",
   endpoint(async () => getChannelAccounts()),

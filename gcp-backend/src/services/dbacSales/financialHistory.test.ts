@@ -1450,3 +1450,73 @@ test("leap-year comparison dates survive daily, weekly and monthly financial cha
     }
   }
 });
+
+test("confirmed missing merchandise contributes once on its sale date and stale evidence reopens the flag", () => {
+  const row = order("44379", "2026-09-10", [
+    event("201", "2026-09-10", "0.00"),
+    event("202", "2026-09-10", "29.05", {
+      line_type: "SHIPPING",
+      line_item_id: null,
+      quantity: null,
+    }),
+  ]);
+  const s = {
+    ...snapshot([row]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: new Map([[row.id, { channel: "fh_roasted" }]]),
+  };
+  const f = filters("2026-09-07", "2026-10-04");
+  assert.equal(summarize(s, f).current.missingInvoiceOrders, 1);
+  row.invoice_reporting = {
+    merchandiseResolution: {
+      version: 1,
+      orderId: row.id,
+      currency: "USD",
+      amount: "192.20",
+      financialHash: invoiceFinancialHash(row),
+      actor: "72",
+      source: "Confirmed order note",
+      savedAt: stamp,
+    },
+  };
+  const resolved = summarize(s, f);
+  assert.equal(resolved.current.missingInvoiceOrders, 0);
+  assert.equal(resolved.current.netSales, 0);
+  assert.equal(resolved.current.shipping, 29.05);
+  assert.equal(resolved.current.invoiceAdjustment, 192.2);
+  assert.equal(
+    resolved.series.reduce((n, p) => n + (p.invoiceAdjustment ?? 0), 0),
+    192.2,
+  );
+  assert.equal(summarizeOrders(s, f, 1, 50).orders[0].invoiceAdjustment, 192.2);
+  assert.equal(
+    summarize(s, filters("2026-09-11", "2026-10-04")).current.invoiceAdjustment,
+    0,
+  );
+  assert.equal(
+    summarize(
+      { ...s, invoiceChannels: new Map([[row.id, { channel: "wholesale" }]]) },
+      f,
+    ).current.invoiceAdjustment,
+    0,
+  );
+  const resolution = (
+    row.invoice_reporting as { merchandiseResolution: { amount: string } }
+  ).merchandiseResolution;
+  resolution.amount = "0.00";
+  assert.equal(
+    summarize(s, f).current.missingInvoiceOrders,
+    0,
+    "confirmed zero clears the flag without inventing sales",
+  );
+  assert.equal(summarize(s, f).current.invoiceAdjustment, 0);
+  resolution.amount = "192.20";
+  const h = row.financial_history as { events: { total_amount: string }[] };
+  h.events[1].total_amount = "30.00";
+  assert.equal(summarize(s, f).current.missingInvoiceOrders, 1);
+  assert.equal(
+    summarize(s, f).current.invoiceAdjustment,
+    0,
+    "changed evidence never silently reuses an old decision",
+  );
+});

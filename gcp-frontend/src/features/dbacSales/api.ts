@@ -73,3 +73,58 @@ export function getDbacOrders(
   if (query.trim()) params.set("q", query.trim());
   return get(`/api/dbac/orders?${params}`, signal);
 }
+
+export type MissingPriceOrder = {
+  id: string;
+  number: string;
+  date: string;
+  customer: string;
+  currency: string | null;
+  shipping: number | null;
+  expectedToken: string;
+  canResolve: boolean;
+  shopifyUrl: string;
+};
+export function getMissingPrices(
+  filters: DbacFilters,
+  signal: AbortSignal,
+): Promise<{ orders: MissingPriceOrder[] }> {
+  return get(
+    `/api/dbac/channels/missing-prices?${salesQuery(filters)}`,
+    signal,
+  );
+}
+export async function saveMissingPrice(
+  order: MissingPriceOrder,
+  amount: string,
+  source: string,
+) {
+  const response = await fetch("/api/dbac/channels/missing-prices", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      orderId: order.id,
+      expectedToken: order.expectedToken,
+      amount,
+      source,
+    }),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok)
+    throw new Error(
+      typeof body?.error === "string"
+        ? body.error
+        : "Unable to save this price. Please try again.",
+    );
+  if (
+    body?.saved !== true ||
+    body.orderId !== order.id ||
+    typeof body.amount !== "string" ||
+    !/^\d{1,8}\.\d{2}$/.test(body.amount)
+  )
+    throw new Error(
+      "The save could not be confirmed. Reload this order before trying again.",
+    );
+  return body as { saved: true; orderId: string; amount: string };
+}
