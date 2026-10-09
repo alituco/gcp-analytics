@@ -28,6 +28,39 @@ The review queue groups customers (guest orders separately), across all captured
 
 ## API and consistency
 
+### Initial production promotion
+
+Merging to `prod` deploys the application but does not run SQL migrations or
+transfer the child database's approved mappings. Use
+`src/scripts/promote_shopify_channel_state.ts` for the initial transfer to an
+empty mapping destination. Existing production identity/financial capture is a
+prerequisite; the tool never replaces those facts or customer profiles.
+
+```sh
+node --import tsx src/scripts/promote_shopify_channel_state.ts \
+  --source-env staging.env --target-env .env \
+  --artifact /private/path/shopify-promotion.json
+```
+
+Inspect the private artifact and require zero blockers. Then repeat with
+`--apply --expected-plan-digest <digest-from-dry-run>`. The tool checks that the
+source, destination, migration contents and approved snapshot still match. It
+applies 0055/0056 and copies account/customer decisions, individual overrides,
+audit history and order reporting metadata in one destination transaction.
+It fails if destination mapping/reporting state already exists or financial,
+identity or saved-review evidence conflicts. No AWS IAM changes or Athena
+queries are involved. The source and target env files are parsed independently.
+
+Artifacts contain private order evidence and must remain outside Git with mode 0600. A pre-write `.backup.json` records prior target values and inserted keys;
+the `.applied.json` records successful completion. Check actor identities against
+both databases before applying, and retain the previous production frontend and
+backend image digests. Validate fiscal-period/channel totals and admin-only
+access after deployment. Roll back application images separately from database
+decisions; any data reversal must compare current rows to the promoted snapshot
+and preserve subsequent edits and audit provenance. Leave additive schemas in
+place. A fresh workbook import is not a substitute for this transfer: it omits
+later approved mappings and order reviews.
+
 `/api/dbac/channels/{accounts,review,lookup,audit}` are authenticated reads. `POST /preview` evaluates an assignment; `POST /assignments` requires that exact preview token and mapping revision. Both enforce administrator, Dunn Brothers brand and analytics access. The actor is taken from the authenticated database user. No PII is logged; names, company/address and tag evidence is returned only by admin review endpoints. Financial reporting responses contain category/account labels, not contact profiles.
 
 Writes lock the per-shop revision, revalidate evidence in a repeatable-read transaction, preserve order overrides, and commit the decision and audit record together. Stale/concurrent/replayed saves return 409 and require a fresh preview. Reports read financial facts and classifications in one read-only repeatable-read snapshot. Missing category coverage becomes Unclassified, never discarded money. All five category totals partition the original financial report. Queue reads are bounded to 100,000 orders, return explicit limit errors, and paginate customer groups (at most 100 displayed orders per group; lookup can reach older exceptions).
