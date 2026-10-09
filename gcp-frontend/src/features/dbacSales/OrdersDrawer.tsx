@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getDbacOrders } from "./api";
+import { channelLabel } from "./channelMapping";
 import { downloadCsv } from "./exports";
-import { orderCsvRows, orderMoneyColumns } from "./financialPresentation";
+import {
+  fhOrderNotice,
+  invoiceOrderNotice,
+  orderCsvRows,
+  orderMoneyColumns,
+  orderMoneyValue,
+} from "./financialPresentation";
 import { Skeleton, SkeletonRows } from "./LoadingSkeleton";
 import type { DbacFilters, DbacOrdersResponse } from "./types";
 import {
@@ -18,12 +25,16 @@ export function OrdersDrawer({
   filters,
   shopDomain,
   financialBasis,
+  invoiceMode = false,
   onClose,
+  onPricingOrder,
 }: {
   filters: DbacFilters;
   shopDomain: string;
   financialBasis?: "sales_events" | "order_snapshots";
+  invoiceMode?: boolean;
   onClose: () => void;
+  onPricingOrder?: (orderId: string) => void;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -42,7 +53,7 @@ export function OrdersDrawer({
     !waiting && dataKey === requestKey && data?.page === page ? data : null;
   const events =
     (visibleData?.financialBasis ?? financialBasis) === "sales_events";
-  const moneyColumns = orderMoneyColumns(events);
+  const moneyColumns = orderMoneyColumns(events, invoiceMode);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -129,6 +140,9 @@ export function OrdersDrawer({
               {filters.source === "all"
                 ? "All captured order types"
                 : SOURCE_LABELS[filters.source]}
+              {filters.businessChannel && filters.businessChannel !== "all"
+                ? ` · ${channelLabel(filters.businessChannel)}`
+                : ""}
               {" · "}
               {filters.payments.length === 3 &&
               ["paid", "partially_refunded", "refunded"].every((status) =>
@@ -141,9 +155,16 @@ export function OrdersDrawer({
             </p>
             {events && (
               <p className={styles.drawerAccounting}>
-                Amounts reflect activity in the selected dates. Earlier orders
-                can appear when they have sales or reversals in this period; the
-                Overview’s Orders metric counts orders placed in the period.
+                {filters.dateBasis === "invoice" ? (
+                  "Initial sales and order counts use the reporting date; later edits and reversals use their activity dates. Hover over a date to see the original order date and the date source."
+                ) : (
+                  <>
+                    Amounts reflect activity in the selected dates. Earlier
+                    orders can appear when they have sales or reversals in this
+                    period; the Overview’s Orders metric counts orders placed in
+                    the period.
+                  </>
+                )}
               </p>
             )}
           </div>
@@ -184,8 +205,13 @@ export function OrdersDrawer({
             onClick={() => {
               if (!visibleData) return;
               downloadCsv(
-                `shopify-orders-${filters.start}-${filters.end}-page-${page}.csv`,
-                orderCsvRows(visibleData.orders, events),
+                `shopify-orders-${filters.businessChannel ?? "all"}-${filters.start}-${filters.end}-${filters.dateBasis ?? "sales"}-dates-page-${page}.csv`,
+                orderCsvRows(
+                  visibleData.orders,
+                  events,
+                  invoiceMode,
+                  filters.dateBasis,
+                ),
               );
             }}
           >
@@ -223,8 +249,13 @@ export function OrdersDrawer({
                 <thead>
                   <tr>
                     <th>Order</th>
-                    <th>Placed date (CT)</th>
+                    <th>
+                      {filters.dateBasis === "invoice"
+                        ? "Reporting date"
+                        : "Placed date (CT)"}
+                    </th>
                     <th>Order type</th>
+                    <th>Business category / account</th>
                     <th>Payment</th>
                     <th>Fulfillment</th>
                     {moneyColumns.map((column) => (
@@ -239,7 +270,7 @@ export function OrdersDrawer({
                 </thead>
                 <tbody>
                   {waiting ? (
-                    <SkeletonRows columns={6 + moneyColumns.length} />
+                    <SkeletonRows columns={7 + moneyColumns.length} />
                   ) : (
                     visibleData?.orders.map((order) => {
                       const numericId = order.id.match(/(?:^|\/)(\d+)$/)?.[1];
@@ -252,6 +283,29 @@ export function OrdersDrawer({
                         <tr key={order.id}>
                           <th scope="row">
                             {order.name}
+                            {events &&
+                              onPricingOrder &&
+                              ((order.discounts ?? 0) !== 0 ||
+                                (order.invoiceAdjustment ?? 0) !== 0 ||
+                                !!order.missingInvoiceOrders) && (
+                                <button
+                                  type="button"
+                                  className={styles.orderPricingLink}
+                                  onClick={() => onPricingOrder(order.id)}
+                                >
+                                  View pricing →
+                                </button>
+                              )}
+                            {invoiceMode && invoiceOrderNotice(order) && (
+                              <small className={styles.orderActivityNote}>
+                                {invoiceOrderNotice(order)}
+                              </small>
+                            )}
+                            {events && !invoiceMode && fhOrderNotice(order) && (
+                              <small className={styles.orderActivityNote}>
+                                {fhOrderNotice(order)}
+                              </small>
+                            )}
                             {events && order.financialComplete !== true && (
                               <small className={styles.orderActivityNote}>
                                 History incomplete
@@ -259,7 +313,15 @@ export function OrdersDrawer({
                             )}
                           </th>
                           <td>
-                            {formatDate(order.date)}
+                            <span
+                              title={`Placed ${formatDate(order.date)}${filters.dateBasis === "invoice" ? ` · Date basis: ${order.dateBasis ?? "order"}` : ""}`}
+                            >
+                              {formatDate(
+                                filters.dateBasis === "invoice"
+                                  ? (order.reportingDate ?? order.date)
+                                  : order.date,
+                              )}
+                            </span>
                             {events && order.placedInPeriod === false && (
                               <small className={styles.orderActivityNote}>
                                 Earlier order · period activity
@@ -269,6 +331,16 @@ export function OrdersDrawer({
                           <td title={order.sourceName ?? undefined}>
                             {SOURCE_LABELS[order.source]}
                           </td>
+                          <td>
+                            {order.businessChannel
+                              ? channelLabel(order.businessChannel)
+                              : "—"}
+                            {order.accountName && (
+                              <small className={styles.orderActivityNote}>
+                                {order.accountName}
+                              </small>
+                            )}
+                          </td>
                           <td>{order.paymentStatus.replaceAll("_", " ")}</td>
                           <td>
                             {order.fulfillmentStatus?.replaceAll("_", " ") ??
@@ -276,7 +348,10 @@ export function OrdersDrawer({
                           </td>
                           {moneyColumns.map((column) => (
                             <td key={column.key} className={styles.numeric}>
-                              {formatMoney(order[column.key], order.currency)}
+                              {formatMoney(
+                                orderMoneyValue(order, column),
+                                order.currency,
+                              )}
                             </td>
                           ))}
                           <td>
@@ -306,9 +381,11 @@ export function OrdersDrawer({
             )}
             <small className={styles.exportScope}>
               CSV exports this page ·{" "}
-              {events
-                ? "amounts by activity date, placed dates in CT"
-                : "dates in CT"}
+              {filters.dateBasis === "invoice"
+                ? "reporting dates and original placed dates"
+                : events
+                  ? "amounts by activity date, placed dates in CT"
+                  : "dates in CT"}
             </small>
           </span>
           <div>

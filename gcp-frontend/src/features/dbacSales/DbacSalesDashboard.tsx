@@ -1,833 +1,643 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
-import { getDbacSales } from "./api";
-import { RankedItemBars, TrendChart } from "./Charts";
-import { DateRangePicker } from "./DateRangePicker";
+import {
+  getDbacSales,
+  getFiscalCalendar,
+  getWorkbookExclusions,
+  type WorkbookExclusions,
+} from "./api";
+import type { FiscalCalendar } from "./fiscalPeriods";
+import type { DbacSalesResponse, BusinessChannel } from "./types";
+import { CHANNEL_LABELS } from "./channelMapping";
+import { formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
+import { SalesOverview } from "./SalesOverview";
+import { OrderPricing } from "./OrderPricing";
 import { OrdersDrawer } from "./OrdersDrawer";
-import { Overview } from "./Overview";
-import { SalesInfo } from "./SalesInfo";
-import { Delta } from "./MetricChange";
-import { SalesSkeleton, Skeleton } from "./LoadingSkeleton";
-import {
-  financialCoverageNotice,
-  sumKnownValues,
-} from "./financialPresentation";
-import type {
-  DbacFilters,
-  DbacPayment,
-  DbacSalesResponse,
-  DbacSource,
-} from "./types";
-import {
-  DATE_PRESETS,
-  filterAndSortItems,
-  formatDate,
-  formatMoney,
-  formatQuantity,
-  itemLabel,
-  PAYMENT_OPTIONS,
-  presetRange,
-  salesQuery,
-  todayInTimezone,
-  validDateRange,
-  type DatePreset,
-  type ItemMetric,
-  type ItemSort,
-} from "./utils";
-import styles from "./DbacSalesDashboard.module.css";
+import { WorkbookOrderReview } from "./WorkbookOrderReview";
+import { Skeleton } from "./LoadingSkeleton";
+import base from "./DbacSalesDashboard.module.css";
+import styles from "./WorkbookDashboard.module.css";
 
-function DateControls({
-  preset,
-  setPreset,
-  filters,
-  setFilters,
-  firstOrderDate,
-  onCustom,
-}: {
-  preset: DatePreset;
-  setPreset: (value: DatePreset) => void;
-  filters: DbacFilters;
-  setFilters: (value: DbacFilters) => void;
-  firstOrderDate?: string | null;
-  onCustom: () => void;
-}) {
-  return (
-    <div className={styles.dateControls}>
-      <div className={styles.presets} role="group" aria-label="Date range">
-        {DATE_PRESETS.map((value) => (
-          <button
-            key={value}
-            aria-pressed={preset === value}
-            className={preset === value ? styles.activePill : styles.pill}
-            onClick={() => {
-              if (value === "Custom") {
-                onCustom();
-                return;
-              }
-              setPreset(value);
-              setFilters({
-                ...filters,
-                ...presetRange(
-                  value,
-                  todayInTimezone(),
-                  firstOrderDate && firstOrderDate > "2024-01-01"
-                    ? firstOrderDate
-                    : "2024-01-01",
-                ),
-              });
-            }}
-          >
-            {value}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Items({
-  data,
-  filterKey,
-  dateControls,
-}: {
-  data: DbacSalesResponse;
-  filterKey: string;
-  dateControls: ReactNode;
-}) {
-  const [metric, setMetric] = useState<ItemMetric>("netSales");
-  const [selected, setSelected] = useState("all");
-  const [tableOpen, setTableOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<ItemSort>("netSales");
-  const [descending, setDescending] = useState(true);
-  const selectedItem = data.items.find((item) => item.id === selected);
-  const effectiveSelection = selectedItem ? selected : "all";
-  const items = useMemo(
-    () =>
-      filterAndSortItems(
-        selectedItem ? [selectedItem] : data.items,
-        query,
-        sort,
-        descending,
-      ),
-    [data.items, selectedItem, query, sort, descending],
-  );
-  const hasYear = data.coverage.itemComparisonAvailable;
-  const events = data.financialBasis === "sales_events";
-  const coverageNotice = financialCoverageNotice(data, true);
-  const currentComplete = !events || data.coverage.financialComplete === true;
-  const comparisonComplete =
-    !events || data.coverage.itemComparisonFinancialComplete === true;
-  const itemQuantity = !currentComplete
-    ? null
-    : selectedItem
-      ? selectedItem.quantity
-      : sumKnownValues(data.items.map((item) => item.quantity));
-  const itemComparisonQuantity =
-    hasYear && comparisonComplete
-      ? selectedItem
-        ? selectedItem.comparisonQuantity
-        : sumKnownValues(data.items.map((item) => item.comparisonQuantity))
-      : null;
-  const allItemNet =
-    data.capabilities.itemNetSales && currentComplete
-      ? sumKnownValues(data.items.map((item) => item.netSales))
-      : null;
-  const itemNet = !currentComplete
-    ? null
-    : selectedItem
-      ? selectedItem.netSales
-      : allItemNet;
-  const itemComparisonNet =
-    data.capabilities.itemNetSales && hasYear && comparisonComplete
-      ? selectedItem
-        ? selectedItem.comparisonNetSales
-        : sumKnownValues(data.items.map((item) => item.comparisonNetSales))
-      : null;
-  const chartPoints =
-    selectedItem?.series.map((point) => ({
-      date: point.date,
-      comparisonDate: point.comparisonDate,
-      value: metric === "quantity" ? point.quantity : point.netSales,
-      comparison:
-        metric === "quantity"
-          ? point.comparisonQuantity
-          : point.comparisonNetSales,
-    })) ?? [];
-  const sortColumn = (key: ItemSort) => {
-    if (sort === key) setDescending((value) => !value);
-    else {
-      setSort(key);
-      setDescending(key !== "title");
-    }
-  };
-  const columns: { key: ItemSort; title: string }[] = [
-    { key: "title", title: "Item / variant" },
-    { key: "quantity", title: "Quantity" },
-    { key: "netSales", title: "Net sales" },
-    { key: "change", title: "vs last year" },
-  ];
-  return (
-    <div className={styles.itemsGrid}>
-      <section className={styles.section}>
-        <h2>Item performance</h2>
-        <p className={styles.note}>
-          {formatDate(data.filters.start)} – {formatDate(data.filters.end)} ·
-          Compared with {formatDate(data.itemComparisonPeriod.start)} –{" "}
-          {formatDate(data.itemComparisonPeriod.end)}
-        </p>
-        <div className={styles.itemMetrics}>
-          <div>
-            <span>Net sales</span>
-            <strong>{formatMoney(itemNet, data.currency)}</strong>
-            <small>
-              <Delta value={itemNet} previous={itemComparisonNet} />
-            </small>
-          </div>
-          <div>
-            <span>Quantity</span>
-            <strong>{formatQuantity(itemQuantity)}</strong>
-            <small>
-              <Delta value={itemQuantity} previous={itemComparisonQuantity} />
-            </small>
-          </div>
-          <div>
-            <span>{selectedItem ? "Share of net sales" : "Items"}</span>
-            <strong>
-              {selectedItem
-                ? allItemNet != null && allItemNet > 0 && itemNet != null
-                  ? `${((itemNet / allItemNet) * 100).toFixed(1)}%`
-                  : "—"
-                : formatQuantity(data.items.length)}
-            </strong>
-            <small className={styles.muted}>
-              {selectedItem
-                ? [
-                    selectedItem.variantTitle === "Default Title"
-                      ? null
-                      : selectedItem.variantTitle,
-                    selectedItem.sku,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                : events
-                  ? "Product variants and adjustments"
-                  : "Product variants"}
-            </small>
-          </div>
-        </div>
-        {coverageNotice && (
-          <p className={styles.financialCoverage} role="status">
-            {coverageNotice}
-          </p>
-        )}
-        <div className={styles.itemDateControls}>{dateControls}</div>
-        {!hasYear && !coverageNotice && (
-          <p className={styles.sourceUnavailable}>
-            Last-year comparison unavailable.
-          </p>
-        )}
-      </section>
-      <section className={styles.section} aria-labelledby="dbac-item-chart">
-        <div className={styles.chartToolbar}>
-          <div>
-            <h2 id="dbac-item-chart">
-              {selectedItem
-                ? selectedItem.title
-                : metric === "quantity"
-                  ? "Quantity by item"
-                  : "Net sales by item"}
-            </h2>
-            <p className={styles.note}>
-              {selectedItem
-                ? `${selectedItem.variantTitle === "Default Title" ? "" : (selectedItem.variantTitle ?? "")}${selectedItem.variantTitle && selectedItem.variantTitle !== "Default Title" ? " · " : ""}Compared with the same period last year`
-                : `All ${data.items.length} items, ranked by ${metric === "quantity" ? "quantity" : "net sales"}. Select a product to see its trend.`}
-            </p>
-          </div>
-          <div className={styles.itemControls}>
-            <label className={styles.srOnly} htmlFor="dbac-item-select">
-              Item or variant
-            </label>
-            <select
-              id="dbac-item-select"
-              value={effectiveSelection}
-              onChange={(event) => setSelected(event.target.value)}
-            >
-              <option value="all">All items ({data.items.length})</option>
-              {[...data.items]
-                .sort((a, b) => itemLabel(a).localeCompare(itemLabel(b)))
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {itemLabel(item)}
-                    {item.sku ? ` · ${item.sku}` : ""}
-                  </option>
-                ))}
-            </select>
-            <div
-              className={styles.segmented}
-              role="group"
-              aria-label="Item chart metric"
-            >
-              <button
-                aria-pressed={metric === "netSales"}
-                onClick={() => setMetric("netSales")}
-              >
-                Net sales
-              </button>
-              <button
-                aria-pressed={metric === "quantity"}
-                onClick={() => setMetric("quantity")}
-              >
-                Quantity
-              </button>
-            </div>
-          </div>
-        </div>
-        {selectedItem ? (
-          <TrendChart
-            key={`${filterKey}:${selectedItem.id}:${metric}`}
-            points={chartPoints}
-            metric={metric}
-            currency={data.currency}
-            emptyMessage={
-              coverageNotice && data.coverage.financialComplete !== true
-                ? "Financial history is incomplete for these dates."
-                : undefined
-            }
-            comparisonLabel="Same period last year"
-            label={`${itemLabel(selectedItem)} ${metric === "quantity" ? "quantity" : "net sales"} trend against last year`}
-          />
-        ) : (
-          <RankedItemBars
-            items={data.items}
-            metric={metric}
-            currency={data.currency}
-            showComparison={hasYear}
-            onSelect={setSelected}
-          />
-        )}
-        <p className={styles.note}>
-          {selectedItem
-            ? "Current dates on the x-axis; last year follows the matching dates."
-            : "Both bars use the same scale. Click an item or use the selector to compare its trend with last year."}
-        </p>
-        <div className={styles.tableToggle}>
-          <button
-            className={styles.textButton}
-            aria-expanded={tableOpen}
-            aria-controls="dbac-items-table"
-            onClick={() => setTableOpen((open) => !open)}
-          >
-            {tableOpen ? "Hide item table" : "Show item table"}
-          </button>
-          <span className={styles.muted}>
-            {data.currency ?? "Currency unavailable"} · CT
-          </span>
-        </div>
-        {tableOpen && (
-          <div id="dbac-items-table">
-            <div className={styles.tableSearch}>
-              <label className={styles.srOnly} htmlFor="dbac-item-search">
-                Search item, variant or SKU
-              </label>
-              <input
-                id="dbac-item-search"
-                type="search"
-                value={query}
-                placeholder="Search item, variant or SKU"
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              <span className={styles.muted}>
-                {formatQuantity(items.length)} matches
-              </span>
-            </div>
-            <div
-              className={styles.tableScroll}
-              tabIndex={0}
-              role="region"
-              aria-label="Sortable items table"
-            >
-              <table className={styles.itemsTable}>
-                <thead>
-                  <tr>
-                    {columns.map((column) => (
-                      <th
-                        key={column.key}
-                        className={
-                          column.key === "title" ? undefined : styles.numeric
-                        }
-                        aria-sort={
-                          sort !== column.key
-                            ? "none"
-                            : descending
-                              ? "descending"
-                              : "ascending"
-                        }
-                      >
-                        <button
-                          className={styles.sortButton}
-                          onClick={() => sortColumn(column.key)}
-                        >
-                          {column.title}
-                          {sort === column.key
-                            ? descending
-                              ? " ↓"
-                              : " ↑"
-                            : ""}
-                        </button>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => (
-                    <tr key={item.id}>
-                      <th scope="row">
-                        <button
-                          className={styles.itemLink}
-                          onClick={() => {
-                            setSelected(item.id);
-                            document
-                              .getElementById("dbac-item-select")
-                              ?.focus();
-                          }}
-                        >
-                          {item.title}
-                        </button>
-                        <small>
-                          {[
-                            item.variantTitle === "Default Title"
-                              ? null
-                              : item.variantTitle,
-                            item.sku,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ") || "No SKU captured"}
-                        </small>
-                      </th>
-                      <td className={styles.numeric}>
-                        {formatQuantity(item.quantity)}
-                      </td>
-                      <td className={styles.numeric}>
-                        {formatMoney(item.netSales, data.currency)}
-                      </td>
-                      <td className={styles.numeric}>
-                        <Delta
-                          value={item.netSales}
-                          previous={item.comparisonNetSales}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {!items.length && (
-              <p className={styles.empty}>No items match your search.</p>
-            )}
-          </div>
-        )}
-      </section>
-    </div>
-  );
-}
+const channels = [
+  "ecomm",
+  "wholesale",
+  "fh_roasted",
+  "cpg",
+  "unclassified",
+] as const;
 
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
-  const [tab, setTab] = useState<"overview" | "items">("overview");
-  const [preset, setPreset] = useState<DatePreset>("1M");
-  const [filters, setFilters] = useState<DbacFilters>(() => ({
-    ...presetRange("1M", todayInTimezone()),
-    comparison: "prior",
-    source: "all",
-    payments: [...PAYMENT_OPTIONS],
-  }));
+  const [tab, setTab] = useState<"overview" | "review" | "prices">("overview");
+  const [pricingFocus, setPricingFocus] = useState<{
+    filter: "all" | "missing";
+    orderId?: string;
+    channel: BusinessChannel | "all";
+  }>({ filter: "all", channel: "all" });
+  const [pricePeriod, setPricePeriod] = useState<{
+    start: string;
+    end: string;
+    key: string;
+    year: number;
+    number: number;
+  } | null>(null);
+  const [selectedChannel, setSelectedChannel] = useState<
+    "all" | (typeof channels)[number]
+  >("all");
+  const [orderChannel, setOrderChannel] = useState<
+    "all" | BusinessChannel | null
+  >(null);
+  const [reviewOrderId, setReviewOrderId] = useState<string | null>(null);
+  const [reviewStatus, setReviewStatus] = useState<"pending" | "resolved">(
+    "pending",
+  );
+  const [reviewPeriodKeys, setReviewPeriodKeys] = useState<string[] | null>(
+    null,
+  );
+  const [closedReviewPeriods, setClosedReviewPeriods] = useState<string[]>([]);
+  const [reviewYear, setReviewYear] = useState<number | "all">("all");
+  const [orderScope, setOrderScope] = useState<"period" | "workbook">("period");
+  const [calendar, setCalendar] = useState<FiscalCalendar | null>(null);
+  const [periodKey, setPeriodKey] = useState("");
   const [data, setData] = useState<DbacSalesResponse | null>(null);
+  const [flags, setFlags] = useState<WorkbookExclusions | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [refresh, setRefresh] = useState(0);
-  const [ordersOpen, setOrdersOpen] = useState(false);
-  const [ordersSource, setOrdersSource] = useState<DbacSource | null>(null);
-  const [paymentOpen, setPaymentOpen] = useState(false);
-  const [dateOpen, setDateOpen] = useState(false);
-  const paymentRef = useRef<HTMLDivElement>(null);
-  const filterKey = salesQuery(filters).toString();
-  const validRange = validDateRange(filters.start, filters.end);
-  const current =
-    data && salesQuery(data.filters).toString() === filterKey ? data : null;
+  const [retry, setRetry] = useState(0);
+  const [openPeriod, setOpenPeriod] = useState("");
+  const period = calendar?.periods.find((p) => p.key === periodKey);
+  const year = period?.year;
+  const years = [...new Set(calendar?.periods.map((p) => p.year) ?? [])].sort(
+    (a, b) => b - a,
+  );
 
   useEffect(() => {
-    if (checking || !validRange) return;
+    if (checking) return;
+    const controller = new AbortController();
+    setError("");
+    getFiscalCalendar(controller.signal)
+      .then((body) => {
+        if (controller.signal.aborted) return;
+        setCalendar(body);
+        // Start on the latest completed fiscal period.
+        const chosen =
+          body.periods.filter((p) => p.end < body.today).at(-1) ??
+          body.periods.find(
+            (p) => p.start <= body.today && p.end >= body.today,
+          );
+        if (!chosen) throw new Error("Fiscal calendar is unavailable.");
+        setPeriodKey((previous) => previous || chosen.key);
+        setOpenPeriod((previous) => previous || chosen.key);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) {
+          setError(e.message);
+          setLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [checking, retry]);
+
+  useEffect(() => {
+    if (checking || !period) return;
     const controller = new AbortController();
     setLoading(true);
     setError("");
     setData(null);
-    void getDbacSales(filters, controller.signal)
+    const filters = {
+      start: period.start,
+      end: period.end,
+      fiscalPeriod: period.key,
+      dateBasis: "sales" as const,
+      invoiceValues: false,
+      workbookHistory: true,
+      comparison: "yoy" as const,
+      source: "all" as const,
+      payments: [...PAYMENT_OPTIONS],
+    };
+    getDbacSales(filters, controller.signal)
       .then((body) => {
-        if (!controller.signal.aborted) setData(body);
+        if (
+          !controller.signal.aborted &&
+          salesQuery(body.filters).toString() === salesQuery(filters).toString()
+        )
+          setData(body);
       })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            e instanceof Error ? e.message : "Unable to load Shopify sales.",
-          );
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-    // filterKey represents every filter, with deterministic payment ordering.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checking, validRange, filterKey, refresh]);
+  }, [checking, period, retry]);
 
+  const [flagsError, setFlagsError] = useState("");
   useEffect(() => {
-    if (!paymentOpen) return;
-    const close = (event: MouseEvent) => {
-      if (
-        event.target instanceof Node &&
-        !paymentRef.current?.contains(event.target)
-      )
-        setPaymentOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [paymentOpen]);
+    if (checking) return;
+    const controller = new AbortController();
+    setFlags(null);
+    setFlagsError("");
+    getWorkbookExclusions("all", controller.signal)
+      .then((body) => {
+        if (!controller.signal.aborted) setFlags(body);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setFlagsError(e.message);
+      });
+    return () => controller.abort();
+  }, [checking, retry]);
 
-  const selectSource = (source: DbacSource) =>
-    setFilters({ ...filters, source });
-  const dateControls = (
-    <DateControls
-      preset={preset}
-      setPreset={setPreset}
-      filters={filters}
-      setFilters={setFilters}
-      firstOrderDate={data?.coverage.firstOrderDate}
-      onCustom={() => {
-        setPaymentOpen(false);
-        setDateOpen(true);
-      }}
-    />
-  );
-  const openOrders = (source?: DbacSource) => {
-    setOrdersSource(source ?? null);
-    setOrdersOpen(true);
+  const selectPeriod = (key: string) => {
+    setPeriodKey(key);
+    setOpenPeriod(key);
   };
-  const paymentLabel =
-    filters.payments.length === PAYMENT_OPTIONS.length
-      ? "All"
-      : filters.payments.length === 0
-        ? "None"
-        : filters.payments.length === 3 &&
-            ["paid", "partially_refunded", "refunded"].every((status) =>
-              filters.payments.includes(status as DbacPayment),
-            )
-          ? "Excl. pending"
-          : `${filters.payments.length} statuses`;
+
+  const reviewYears = [
+    ...new Set(flags?.periods.map((p) => p.year) ?? []),
+  ].sort((a, b) => b - a);
+  const flaggedPeriods = (flags?.periods ?? [])
+    .filter(
+      (p) =>
+        p.number === period?.number &&
+        (p.year === year || p.year === (year ?? 0) - 1) &&
+        p.pendingCount > 0,
+    )
+    .sort((a, b) => b.year - a.year);
+  const reviewPeriod = flags?.periods.find((p) =>
+    reviewPeriodKeys?.includes(p.key),
+  );
+  const reviewPeriods = (flags?.periods ?? [])
+    .filter((p) =>
+      reviewPeriodKeys
+        ? reviewPeriodKeys.includes(p.key)
+        : reviewYear === "all" || p.year === reviewYear,
+    )
+    .sort((a, b) => b.year - a.year || a.number - b.number);
+  const scopedPeriods = [...reviewPeriods].sort((a, b) =>
+    a.start.localeCompare(b.start),
+  );
+  const reviewStart =
+    flags && scopedPeriods.length
+      ? [flags.coverage.start, scopedPeriods[0].start].sort().at(-1)!
+      : flags?.coverage.start;
+  const reviewEnd =
+    flags && scopedPeriods.length
+      ? [
+          flags.coverage.end,
+          scopedPeriods[scopedPeriods.length - 1].end,
+        ].sort()[0]
+      : flags?.coverage.end;
+  const openReview = (keys?: string[]) => {
+    setReviewOrderId(null);
+    setReviewPeriodKeys(keys ?? null);
+    setClosedReviewPeriods([]);
+    setReviewStatus("pending");
+    setReviewYear("all");
+    if (keys?.[0]) setOpenPeriod(keys[0]);
+    setTab("review");
+  };
+  const openPricing = (
+    options: { comparison?: boolean; missing?: boolean; orderId?: string } = {},
+  ) => {
+    const target = options.comparison
+      ? calendar?.periods.find(
+          (p) => p.year === year! - 1 && p.number === period?.number,
+        )
+      : period;
+    if (!target) return;
+    setPricePeriod(target);
+    setPricingFocus({
+      filter: options.missing ? "missing" : "all",
+      orderId: options.orderId,
+      channel: options.missing
+        ? "fh_roasted"
+        : options.orderId
+          ? "all"
+          : selectedChannel,
+    });
+    setOrderChannel(null);
+    setTab("prices");
+  };
   return (
-    <div className={styles.dashboard}>
-      <div className={styles.pageHeading}>
-        <div className={styles.pageTitle}>
-          <h1>Shopify Sales</h1>
-          <SalesInfo data={current} itemsView={tab === "items"} />
-        </div>
-        <div className={styles.headingControls}>
-          <DateRangePicker
-            range={filters}
-            open={dateOpen}
-            setOpen={setDateOpen}
-            onApply={(range) => {
-              setPreset("Custom");
-              setFilters((currentFilters) => ({ ...currentFilters, ...range }));
-            }}
-          />
-          <label className={styles.brandSelector}>
+    <div className={`${base.dashboard} ${styles.page}`}>
+      <div className={styles.heading}>
+        <h1>Shopify Sales</h1>
+        <div className={styles.controls}>
+          <label>
             <span>Brand</span>
-            <select aria-label="Brand" defaultValue="dunn_brothers">
+            <select aria-label="Brand" value="dunn_brothers" disabled>
               <option value="dunn_brothers">Dunn Brothers</option>
             </select>
           </label>
+          {tab === "overview" && (
+            <>
+              <label>
+                <span>Year</span>
+                <select
+                  aria-label="Fiscal year"
+                  disabled={!calendar}
+                  value={year ?? ""}
+                  onChange={(e) => {
+                    const options = calendar!.periods.filter(
+                      (p) => p.year === Number(e.target.value),
+                    );
+                    const next =
+                      options.find((p) => p.number === period?.number) ??
+                      options[0];
+                    if (next) selectPeriod(next.key);
+                  }}
+                >
+                  {years.map((y) => (
+                    <option key={y} value={y}>
+                      FY{y}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Period</span>
+                <select
+                  aria-label="Fiscal period"
+                  disabled={!period}
+                  value={periodKey}
+                  onChange={(e) => selectPeriod(e.target.value)}
+                >
+                  {calendar?.periods
+                    .filter((p) => p.year === year)
+                    .map((p) => (
+                      <option key={p.key} value={p.key}>
+                        P{p.number}
+                        {flags?.periods.find((group) => group.key === p.key)
+                          ?.pendingCount
+                          ? " · ⚑"
+                          : ""}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </>
+          )}
         </div>
       </div>
-      <header className={styles.header}>
-        <nav
-          className={styles.tabs}
-          role="tablist"
-          aria-label="Shopify sales views"
-        >
+      <div className={styles.toolbar}>
+        <nav className={styles.tabs} aria-label="Shopify sales views">
           <button
-            id="dbac-overview-tab"
-            role="tab"
-            aria-selected={tab === "overview"}
-            aria-controls="dbac-panel"
-            tabIndex={tab === "overview" ? 0 : -1}
+            aria-current={tab === "overview" ? "page" : undefined}
             onClick={() => setTab("overview")}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowRight") {
-                setTab("items");
-                document.getElementById("dbac-items-tab")?.focus();
-              }
-            }}
           >
             Overview
           </button>
           <button
-            id="dbac-items-tab"
-            role="tab"
-            aria-selected={tab === "items"}
-            aria-controls="dbac-panel"
-            tabIndex={tab === "items" ? 0 : -1}
-            onClick={() => setTab("items")}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowLeft") {
-                setTab("overview");
-                document.getElementById("dbac-overview-tab")?.focus();
-              }
-            }}
+            aria-current={tab === "prices" ? "page" : undefined}
+            disabled={!period}
+            onClick={() => openPricing()}
           >
-            Items
+            Order pricing
+          </button>
+          <button
+            aria-current={tab === "review" ? "page" : undefined}
+            onClick={() => openReview()}
+          >
+            Unclassified
+            {flags ? <span>{flags.pendingCount} total flags</span> : null}
           </button>
         </nav>
-        <div className={styles.filters}>
-          <label className={styles.selectLabel}>
-            Order type
-            <select
-              aria-label="Order type"
-              style={{
-                width:
-                  filters.source === "subscriptions"
-                    ? 106
-                    : filters.source === "draft_orders"
-                      ? 164
-                      : filters.source === "shop"
-                        ? 48
-                        : 42,
-              }}
-              value={filters.source}
-              onChange={(event) =>
-                selectSource(event.target.value as DbacSource)
-              }
-              title={
-                !current?.capabilities.sourceFiltering
-                  ? "Order type is unavailable in captured data."
-                  : undefined
-              }
-            >
-              <option value="all">All</option>
-              <option
-                value="shop"
-                disabled={!current?.capabilities.sourceFiltering}
-              >
-                Shop
-              </option>
-              <option
-                value="subscriptions"
-                disabled={!current?.capabilities.sourceFiltering}
-              >
-                Subscriptions
-              </option>
-              <option
-                value="draft_orders"
-                disabled={!current?.capabilities.sourceFiltering}
-              >
-                Draft-created orders
-              </option>
-            </select>
-          </label>
-          <div
-            className={styles.paymentFilter}
-            ref={paymentRef}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                setPaymentOpen(false);
-                paymentRef.current?.querySelector("button")?.focus();
-              }
-            }}
-          >
+        {tab === "overview" && flagsError && (
+          <div className={styles.periodFlags}>
             <button
-              className={styles.button}
-              aria-expanded={paymentOpen}
-              aria-controls="dbac-payment-options"
-              onClick={() => setPaymentOpen((open) => !open)}
+              className={styles.flagBadge}
+              onClick={() => setRetry((n) => n + 1)}
             >
-              Payment <strong>{paymentLabel}</strong> ▾
-            </button>
-            {paymentOpen && (
-              <div id="dbac-payment-options" className={styles.paymentMenu}>
-                <div className={styles.paymentActions}>
-                  <button
-                    className={styles.textButton}
-                    onClick={() =>
-                      setFilters({ ...filters, payments: [...PAYMENT_OPTIONS] })
-                    }
-                  >
-                    Select all
-                  </button>
-                  <button
-                    className={styles.textButton}
-                    onClick={() => setFilters({ ...filters, payments: [] })}
-                  >
-                    Clear
-                  </button>
-                </div>
-                {PAYMENT_OPTIONS.map((status) => (
-                  <label key={status}>
-                    <input
-                      type="checkbox"
-                      checked={filters.payments.includes(status)}
-                      onChange={() => {
-                        const payments: DbacPayment[] =
-                          filters.payments.includes(status)
-                            ? filters.payments.filter(
-                                (payment) => payment !== status,
-                              )
-                            : [...filters.payments, status];
-                        setFilters({ ...filters, payments });
-                      }}
-                    />
-                    {status.replaceAll("_", " ")}
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
-          {tab === "overview" && (
-            <div
-              className={styles.segmented}
-              role="group"
-              aria-label="Overview comparison"
-            >
-              <button
-                aria-pressed={filters.comparison === "prior"}
-                onClick={() => setFilters({ ...filters, comparison: "prior" })}
-              >
-                Prior period
-              </button>
-              <button
-                aria-pressed={filters.comparison === "yoy"}
-                onClick={() => setFilters({ ...filters, comparison: "yoy" })}
-              >
-                Last year
-              </button>
-            </div>
-          )}
-        </div>
-        <button
-          className={styles.syncStatus}
-          disabled={loading}
-          onClick={() => setRefresh((n) => n + 1)}
-          aria-label="Refresh sales"
-          title={
-            current?.updatedAt
-              ? `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: current.timezone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(current.updatedAt))}`
-              : "Refresh sales"
-          }
-        >
-          {!loading && <i />}
-          {loading ? (
-            <Skeleton width={115} height={12} />
-          ) : current?.updatedAt ? (
-            `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: current.timezone, hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(current.updatedAt))}`
-          ) : (
-            "Refresh"
-          )}
-        </button>
-      </header>
-      {(!validRange || error) && (
-        <div className={styles.recoveryDates}>{dateControls}</div>
-      )}
-      {!validRange && (
-        <p className={styles.error} role="alert">
-          Choose valid start and end dates; the start must be on or before the
-          end.
-        </p>
-      )}
-      <div
-        id="dbac-panel"
-        role="tabpanel"
-        aria-labelledby={
-          tab === "overview" ? "dbac-overview-tab" : "dbac-items-tab"
-        }
-        aria-busy={loading}
-      >
-        {validRange && (checking || loading || (!current && !error)) && (
-          <SalesSkeleton tab={tab} dateControls={dateControls} />
-        )}
-        {validRange && error && (
-          <div className={`${styles.section} ${styles.error}`} role="alert">
-            <h2>Couldn’t load sales</h2>
-            <p>{error}</p>
-            <button
-              className={styles.button}
-              onClick={() => setRefresh((n) => n + 1)}
-            >
-              Retry
+              Flags unavailable · Retry
             </button>
           </div>
-        )}
-        {validRange && current && !loading && (
-          <>
-            {current.warnings.some((warning) =>
-              warning.startsWith(
-                "Financial totals are unavailable because currency",
-              ),
-            ) && (
-              <p className={styles.financialCoverage} role="status">
-                Sales amounts unavailable: currency could not be confirmed.
-              </p>
-            )}
-            {current.warnings.some((warning) =>
-              warning.startsWith(
-                "Net sales are unavailable for orders without confirmed tax-exclusive",
-              ),
-            ) && (
-              <p className={styles.financialCoverage} role="status">
-                Some net sales are unavailable: tax amounts could not be
-                confirmed.
-              </p>
-            )}
-            {filters.source !== "all" &&
-              current.warnings.some((warning) =>
-                warning.includes(
-                  "Source-filtered results omit unclassified orders",
-                ),
-              ) && (
-                <p className={styles.financialCoverage} role="status">
-                  Some orders have unknown sources and are excluded from this
-                  filter.
-                </p>
-              )}
-            {current.current.orders === 0 &&
-              current.financialBasis !== "sales_events" && (
-                <p className={styles.empty} role="status">
-                  No orders match this date range and payment selection.
-                </p>
-              )}
-            {tab === "overview" ? (
-              <Overview
-                data={current}
-                filters={filters}
-                onSource={selectSource}
-                openOrders={openOrders}
-                dateControls={dateControls}
-              />
-            ) : (
-              <Items
-                data={current}
-                filterKey={filterKey}
-                dateControls={dateControls}
-              />
-            )}
-          </>
         )}
       </div>
-      {ordersOpen && current && (
+      <main
+        id="dbac-panel"
+        aria-busy={
+          tab === "overview"
+            ? loading
+            : tab === "review"
+              ? !flags && !flagsError
+              : false
+        }
+      >
+        {error && (
+          <div role="alert" className={styles.error}>
+            {error}{" "}
+            <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
+          </div>
+        )}
+        {tab === "overview" && (
+          <SalesOverview
+            key={periodKey}
+            data={data}
+            loading={loading}
+            selected={selectedChannel}
+            onSelect={setSelectedChannel}
+            onOrders={(channel) => {
+              setOrderScope("period");
+              setOrderChannel(channel);
+            }}
+            onReview={() =>
+              openReview(
+                (flags?.periods ?? [])
+                  .filter(
+                    (p) =>
+                      p.number === period?.number &&
+                      (p.year === year || p.year === (year ?? 0) - 1),
+                  )
+                  .map((p) => p.key),
+              )
+            }
+            onMissingPrices={(comparison = false) =>
+              openPricing({ comparison, missing: true })
+            }
+            onPricing={() => openPricing()}
+            flaggedPeriods={flaggedPeriods}
+            periodLabel={period ? `FY${period.year} · P${period.number}` : ""}
+          />
+        )}
+        {tab === "prices" && pricePeriod && (
+          <OrderPricing
+            key={`${pricePeriod.key}:${pricingFocus.filter}:${pricingFocus.channel}:${pricingFocus.orderId ?? ""}`}
+            filters={{
+              start: pricePeriod.start,
+              end: pricePeriod.end,
+              fiscalPeriod: pricePeriod.key,
+              dateBasis: "sales",
+              workbookHistory: true,
+              comparison: "yoy",
+              source: "all",
+              payments: [...PAYMENT_OPTIONS],
+            }}
+            periodLabel={`FY${pricePeriod.year} · P${pricePeriod.number}`}
+            initialFilter={pricingFocus.filter}
+            initialOrderId={pricingFocus.orderId}
+            initialChannel={pricingFocus.channel}
+            onBack={() => setTab("overview")}
+            onSaved={() => setRetry((n) => n + 1)}
+          />
+        )}
+        {tab === "review" && reviewOrderId && (
+          <WorkbookOrderReview
+            key={reviewOrderId}
+            orderId={reviewOrderId}
+            onBack={() => setReviewOrderId(null)}
+            onSaved={() => setRetry((n) => n + 1)}
+          />
+        )}
+        {tab === "review" && !reviewOrderId && (
+          <section
+            className={styles.review}
+            aria-label="Workbook differences by fiscal period"
+          >
+            <div className={styles.reviewHeading}>
+              <h2>
+                Unclassified
+                {reviewPeriod ? ` · P${reviewPeriod.number}` : ""}
+              </h2>
+              {reviewPeriodKeys ? (
+                <button
+                  className={styles.flagBadge}
+                  onClick={() => openReview()}
+                >
+                  All periods
+                </button>
+              ) : (
+                <label className={styles.reviewYear}>
+                  Year{" "}
+                  <select
+                    aria-label="Review year"
+                    value={reviewYear}
+                    onChange={(e) =>
+                      setReviewYear(
+                        e.target.value === "all"
+                          ? "all"
+                          : Number(e.target.value),
+                      )
+                    }
+                  >
+                    <option value="all">All workbook years</option>
+                    {reviewYears.map((y) => (
+                      <option key={y} value={y}>
+                        FY{y}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {!reviewPeriodKeys && (
+                <button
+                  className={styles.flagBadge}
+                  disabled={!data || !flags || !reviewStart || !reviewEnd}
+                  onClick={() => {
+                    setOrderScope("workbook");
+                    setOrderChannel("unclassified");
+                  }}
+                >
+                  View unclassified orders →
+                </button>
+              )}
+            </div>
+            <p>
+              {reviewPeriodKeys
+                ? `${reviewPeriods.map((p) => `FY${p.year}`).join(" & ")} · Selected period and last year only`
+                : reviewStart && reviewEnd
+                  ? `${formatDate(reviewStart)} – ${formatDate(reviewEnd)} · Workbook review only`
+                  : "Loading workbook coverage…"}
+            </p>
+            <div className={styles.reviewFilters} aria-label="Flag status">
+              <button
+                aria-pressed={reviewStatus === "pending"}
+                onClick={() => setReviewStatus("pending")}
+              >
+                Needs review{" "}
+                <span>
+                  {reviewPeriods.reduce((sum, p) => sum + p.pendingCount, 0)}
+                </span>
+              </button>
+              <button
+                aria-pressed={reviewStatus === "resolved"}
+                onClick={() => setReviewStatus("resolved")}
+              >
+                Reviewed{" "}
+                <span>
+                  {reviewPeriods.reduce((sum, p) => sum + p.resolvedCount, 0)}
+                </span>
+              </button>
+            </div>
+            {flagsError ? (
+              <div role="alert" className={styles.error}>
+                {flagsError}{" "}
+                <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
+              </div>
+            ) : !flags ? (
+              <>
+                {[1, 2, 3].map((n) => (
+                  <div className={styles.flagLoading} key={n}>
+                    <Skeleton width="100%" height={54} />
+                  </div>
+                ))}
+              </>
+            ) : (
+              reviewPeriods.map((group, index) => {
+                const visibleOrders = group.orders.filter((order) =>
+                  reviewStatus === "pending"
+                    ? order.state === "pending"
+                    : order.state !== "pending",
+                );
+                return (
+                  <Fragment key={group.key}>
+                    {(index === 0 ||
+                      reviewPeriods[index - 1].year !== group.year) && (
+                      <h3 className={styles.reviewYearTitle}>FY{group.year}</h3>
+                    )}
+                    <details
+                      key={group.key}
+                      open={
+                        reviewPeriodKeys
+                          ? !closedReviewPeriods.includes(group.key)
+                          : openPeriod === group.key
+                      }
+                      className={styles.period}
+                    >
+                      <summary
+                        onClick={(e) => {
+                          e.preventDefault();
+                          if (reviewPeriodKeys) {
+                            setClosedReviewPeriods((previous) =>
+                              previous.includes(group.key)
+                                ? previous.filter((key) => key !== group.key)
+                                : [...previous, group.key],
+                            );
+                          } else
+                            setOpenPeriod(
+                              openPeriod === group.key ? "" : group.key,
+                            );
+                        }}
+                      >
+                        <strong>P{group.number}</strong>
+                        <span>
+                          {reviewStatus === "pending" && visibleOrders.length
+                            ? "⚑ "
+                            : ""}
+                          {visibleOrders.length}{" "}
+                          {reviewStatus === "pending"
+                            ? "need review"
+                            : "reviewed"}
+                        </span>
+                        <small>
+                          {formatDate(
+                            group.start < flags.coverage.start
+                              ? flags.coverage.start
+                              : group.start,
+                          )}{" "}
+                          –{" "}
+                          {formatDate(
+                            group.end > flags.coverage.end
+                              ? flags.coverage.end
+                              : group.end,
+                          )}
+                        </small>
+                      </summary>
+                      {visibleOrders.length === 0 ? (
+                        <p className={styles.empty}>
+                          {reviewStatus === "pending"
+                            ? "No orders need review."
+                            : "No reviewed orders."}
+                        </p>
+                      ) : (
+                        <ul>
+                          {visibleOrders.map((order) => (
+                            <li key={order.id}>
+                              <button
+                                type="button"
+                                className={styles.orderFlag}
+                                onClick={() => setReviewOrderId(order.id)}
+                              >
+                                <span
+                                  className={
+                                    order.state === "pending"
+                                      ? styles.flagDot
+                                      : styles.reviewedDot
+                                  }
+                                  aria-hidden="true"
+                                />
+                                <span className={styles.flagIdentity}>
+                                  <strong>
+                                    {order.number} · {order.customer}
+                                  </strong>
+                                  <small>
+                                    {
+                                      CHANNEL_LABELS[
+                                        order.channel as keyof typeof CHANNEL_LABELS
+                                      ]
+                                    }{" "}
+                                    ·{" "}
+                                    {order.state === "pending"
+                                      ? order.stale
+                                        ? "Changed since review · excluded"
+                                        : "Missing from workbook · excluded"
+                                      : order.state === "included"
+                                        ? "Approved for sales"
+                                        : "Confirmed excluded"}
+                                  </small>
+                                  {order.review &&
+                                    order.state !== "pending" && (
+                                      <small>
+                                        {order.review.actor.name ||
+                                          order.review.actor.email ||
+                                          `User ${order.review.actor.id}`}{" "}
+                                        ·{" "}
+                                        {new Date(
+                                          order.review.savedAt,
+                                        ).toLocaleString("en-US", {
+                                          timeZone: "America/Chicago",
+                                        })}{" "}
+                                        CT
+                                      </small>
+                                    )}
+                                </span>
+                                <span className={styles.reviewAction}>
+                                  {order.state === "pending"
+                                    ? "Review"
+                                    : "View decision"}{" "}
+                                  →
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </details>
+                  </Fragment>
+                );
+              })
+            )}
+          </section>
+        )}
+      </main>
+      {orderChannel !== null && data && (
         <OrdersDrawer
-          filters={
-            ordersSource ? { ...filters, source: ordersSource } : filters
+          key={`${orderScope}:${reviewYear}:${reviewPeriodKeys?.join(",")}:${periodKey}:${orderChannel}`}
+          filters={{
+            ...data.filters,
+            businessChannel: orderChannel,
+            ...(orderScope === "workbook" && reviewStart && reviewEnd
+              ? { start: reviewStart, end: reviewEnd, fiscalPeriod: undefined }
+              : {}),
+          }}
+          shopDomain={data.shopDomain}
+          financialBasis={data.financialBasis}
+          onPricingOrder={
+            orderScope === "period"
+              ? (orderId) => openPricing({ orderId })
+              : undefined
           }
-          shopDomain={current.shopDomain}
-          financialBasis={current.financialBasis}
-          onClose={() => setOrdersOpen(false)}
+          onClose={() => setOrderChannel(null)}
         />
       )}
     </div>

@@ -2,22 +2,23 @@ import { useMemo, useState, type ReactNode } from "react";
 import { TrendChart, type ChartPoint } from "./Charts";
 import { Delta, HeroAmount, SalesChange } from "./MetricChange";
 import { downloadCsv } from "./exports";
+import { displaySales, salesLabel } from "./freightPresentation";
+import { channelPresentation, type BreakdownRow } from "./channelPresentation";
 import {
   financialBreakdownRows,
   financialCoverageNotice,
 } from "./financialPresentation";
 import type {
+  BusinessChannel,
   DbacFilters,
   DbacSalesResponse,
   DbacSource,
-  DbacSourceSummary,
   DbacTotals,
 } from "./types";
 import {
   formatDate,
   formatMoney,
   formatQuantity,
-  isFilterableSource,
   percentChange,
   SOURCE_LABELS,
 } from "./utils";
@@ -29,35 +30,15 @@ const columns = [
   { key: "grossSales", label: "Gross" },
   { key: "discounts", label: "Discounts" },
   { key: "refunds", label: "Sales reversals" },
-  { key: "netSales", label: "Net" },
+  { key: "sales", label: "Net" },
   { key: "aov", label: "AOV" },
   { key: "share", label: "% of net" },
   { key: "change", label: "Change" },
 ] as const;
 type SortKey = (typeof columns)[number]["key"];
 
-function sourceColor(source: string) {
-  return source === "shop"
-    ? "var(--dbac-accent)"
-    : source === "subscriptions"
-      ? "#5ac8fa"
-      : source === "draft_orders"
-        ? "#b099ef"
-        : "#71849a";
-}
-function sourceDescription(source: string) {
-  return source === "shop"
-    ? "One-time purchases"
-    : source === "subscriptions"
-      ? "Recurring purchases"
-      : source === "draft_orders"
-        ? "Orders created through Shopify drafts"
-        : source === "unavailable"
-          ? "Order type not yet identified"
-          : "Other captured sources";
-}
-function Sparkline({ source }: { source: DbacSourceSummary }) {
-  const values = source.series.map((point) => point.netSales);
+function Sparkline({ source }: { source: BreakdownRow }) {
+  const values = source.series.map((point) => point.sales);
   const known = values.filter((value): value is number => value != null);
   if (!known.length)
     return <span className={styles.sourceSpark} aria-hidden="true" />;
@@ -73,16 +54,22 @@ function Sparkline({ source }: { source: DbacSourceSummary }) {
       }
       const command = connected ? "L" : "M";
       connected = true;
-      return `${command}${((index / Math.max(1, values.length - 1)) * 44).toFixed(1)},${(25 - ((value - min) / span) * 22).toFixed(1)}`;
+      return `${command}${((index / Math.max(1, values.length - 1)) * 56).toFixed(1)},${(25 - ((value - min) / span) * 22).toFixed(1)}`;
     })
     .join(" ");
   return (
-    <svg className={styles.sourceSpark} viewBox="0 0 44 28" aria-hidden="true">
+    <svg className={styles.sourceSpark} viewBox="0 0 56 28" aria-hidden="true">
       <path
         d={d}
         fill="none"
-        stroke={sourceColor(source.source)}
-        strokeWidth="1.2"
+        stroke={
+          source.comparisonSales == null || source.sales == null
+            ? "var(--dbac-muted)"
+            : source.sales < source.comparisonSales
+              ? "var(--danger, #ff5252)"
+              : "var(--dbac-accent)"
+        }
+        strokeWidth="1.5"
       />
     </svg>
   );
@@ -93,35 +80,99 @@ export function Overview({
   filters,
   onSource,
   openOrders,
+  onChannel,
+  openChannelOrders,
+  onReview,
   dateControls,
+  includeFreight,
+  onFreightChange,
+  invoiceMode,
+  onInvoiceChange,
 }: {
   data: DbacSalesResponse;
   filters: DbacFilters;
   onSource: (value: DbacSource) => void;
   openOrders: (source?: DbacSource) => void;
+  onChannel: (value: "all" | BusinessChannel) => void;
+  openChannelOrders: (channel?: BusinessChannel) => void;
+  onReview: () => void;
   dateControls: ReactNode;
+  includeFreight: boolean;
+  invoiceMode: boolean;
+  onInvoiceChange: (value: boolean) => void;
+  onFreightChange: (value: boolean) => void;
 }) {
   const [tableOpen, setTableOpen] = useState(false);
-  const [sort, setSort] = useState<SortKey>("netSales");
+  const [sort, setSort] = useState<SortKey>("sales");
   const [descending, setDescending] = useState(true);
   const [inspection, setInspection] = useState<ChartPoint | null>(null);
   const events = data.financialBasis === "sales_events";
   const coverageNotice = financialCoverageNotice(data);
+  const presentation = channelPresentation(
+    data,
+    filters,
+    includeFreight,
+    invoiceMode,
+  );
+  const metricLabel = salesLabel(includeFreight, invoiceMode);
+  const currentSales = displaySales(data.current, includeFreight, invoiceMode);
+  const comparisonSales = displaySales(
+    data.comparison,
+    includeFreight,
+    invoiceMode,
+  );
+  const missingInvoices = data.current.missingInvoiceOrders ?? 0;
+  const missingFreight = data.current.missingFreightOrders ?? 0;
+  const invoiceNotice = !invoiceMode
+    ? null
+    : missingInvoices
+      ? `${missingInvoices} FH Roasted order${missingInvoices === 1 ? " needs" : "s need"} an invoice merchandise amount.`
+      : includeFreight && missingFreight
+        ? `Freight needs review for ${missingFreight} FH Roasted order${missingFreight === 1 ? "" : "s"}. Turn off Include freight to see merchandise values.`
+        : data.comparison &&
+            (data.comparison.missingInvoiceOrders ||
+              (includeFreight && data.comparison.missingFreightOrders))
+          ? "Invoice comparison unavailable until missing invoice details are reviewed."
+          : null;
   const sourceColumns = columns.map((column) => ({
     ...column,
-    label: column.key === "refunds" && !events ? "Refunds" : column.label,
+    label:
+      column.key === "label" && presentation.channels
+        ? "Channel"
+        : column.key === "refunds" && !events
+          ? "Refunds"
+          : column.key === "sales"
+            ? includeFreight
+              ? metricLabel
+              : invoiceMode
+                ? "Invoice value"
+                : "Net"
+            : column.key === "share"
+              ? includeFreight || invoiceMode
+                ? "% of sales"
+                : "% of net"
+              : invoiceMode && column.key === "discounts"
+                ? "Shopify discounts"
+                : invoiceMode && column.key === "aov"
+                  ? "Shopify AOV"
+                  : column.label,
   }));
-  const comparisonLabel =
-    filters.comparison === "yoy" ? "Same period last year" : "Prior period";
+  const comparisonLabel = filters.fiscalPeriod
+    ? filters.comparison === "yoy"
+      ? "Same fiscal period last year"
+      : "Previous fiscal period"
+    : filters.comparison === "yoy"
+      ? "Same period last year"
+      : "Prior period";
   const points = useMemo(
     () =>
       data.series.map((p) => ({
         date: p.date,
         comparisonDate: p.comparisonDate,
-        value: p.netSales,
-        comparison: p.comparisonNetSales,
+        value: displaySales(p, includeFreight, invoiceMode),
+        comparison: displaySales(p, includeFreight, invoiceMode, true),
       })),
-    [data.series],
+    [data.series, includeFreight, invoiceMode],
   );
   const metrics: {
     key: keyof DbacTotals;
@@ -139,7 +190,7 @@ export function Overview({
     },
     {
       key: "aov",
-      label: "AOV",
+      label: invoiceMode ? "Shopify AOV" : "AOV",
       money: true,
       description: events
         ? "Initial order merchandise value after discounts, before later changes or reversals, divided by orders placed."
@@ -147,7 +198,7 @@ export function Overview({
     },
     {
       key: "discounts",
-      label: "Discounts",
+      label: invoiceMode ? "Shopify discounts" : "Discounts",
       money: true,
       inverse: true,
       description: events
@@ -164,11 +215,9 @@ export function Overview({
         : "Lifetime captured refunds on orders placed in this period; may include shipping and tax.",
     },
   ];
-  const sortValue = (row: DbacSourceSummary, key: SortKey) =>
-    key === "change"
-      ? percentChange(row.netSales, row.comparisonNetSales)
-      : row[key];
-  const sources = [...data.sources].sort((a, b) => {
+  const sortValue = (row: BreakdownRow, key: SortKey) =>
+    key === "change" ? percentChange(row.sales, row.comparisonSales) : row[key];
+  const sources = [...presentation.breakdown].sort((a, b) => {
     const av = sortValue(a, sort),
       bv = sortValue(b, sort);
     if (av == null) return bv == null ? 0 : 1;
@@ -181,30 +230,73 @@ export function Overview({
   });
   const share = (value: number | null) =>
     value == null ? "—" : `${(value * 100).toFixed(1)}%`;
-  const sourceOrders = (source: DbacSourceSummary) => {
-    if (isFilterableSource(source.source)) openOrders(source.source);
+  const sourceOrders = (source: BreakdownRow) => {
+    if (source.channel) openChannelOrders(source.channel);
+    else if (source.filterable && source.source)
+      openOrders(source.source as Exclude<DbacSource, "all">);
   };
+  const openScopeOrders = () =>
+    presentation.channels ? openChannelOrders() : openOrders();
   return (
     <div className={styles.overviewGrid}>
       <section
         className={`${styles.section} ${styles.hero}`}
         aria-labelledby="dbac-net-sales"
       >
-        <h2 id="dbac-net-sales" className={styles.eyebrow}>
-          {filters.source === "all"
-            ? "Net sales"
-            : `${SOURCE_LABELS[filters.source]} · Net sales`}
-        </h2>
+        <div className={styles.heroHeading}>
+          <h2 id="dbac-net-sales" className={styles.eyebrow}>
+            {presentation.selectedLabel
+              ? `${presentation.selectedLabel} · ${metricLabel}`
+              : filters.source === "all"
+                ? metricLabel
+                : `${SOURCE_LABELS[filters.source]} · ${metricLabel}`}
+          </h2>
+          <div className={styles.heroActions}>
+            <button
+              type="button"
+              className={styles.freightToggle}
+              aria-pressed={invoiceMode}
+              disabled={!data.capabilities.invoiceValues}
+              title="FH Roasted fully discounted merchandise uses its recoverable original value. Reviewed workbook exclusions apply only in this mode. Ordinary discounts and other channels keep Shopify net sales. Item sales and AOV remain Shopify-based."
+              onClick={() => {
+                setInspection(null);
+                onInvoiceChange(!invoiceMode);
+              }}
+            >
+              <span aria-hidden="true" className={styles.freightCheck}>
+                {invoiceMode ? "✓" : ""}
+              </span>
+              Invoice values
+            </button>
+            <button
+              type="button"
+              className={styles.freightToggle}
+              aria-pressed={includeFreight}
+              title={
+                invoiceMode
+                  ? "Uses recorded invoice freight for FH Roasted where available; missing freight requires review. Other channels retain net Shopify shipping. Excludes taxes."
+                  : "Adds shipping charges after shipping reversals. Excludes taxes. Item sales and AOV remain merchandise-only."
+              }
+              onClick={() => {
+                setInspection(null);
+                onFreightChange(!includeFreight);
+              }}
+            >
+              <span aria-hidden="true" className={styles.freightCheck}>
+                {includeFreight ? "✓" : ""}
+              </span>
+              Include freight
+            </button>
+          </div>
+        </div>
         <HeroAmount
-          value={inspection ? inspection.value : data.current.netSales}
+          value={inspection ? inspection.value : currentSales}
           currency={data.currency}
         />
         <div className={styles.heroChange}>
           <SalesChange
-            value={inspection ? inspection.value : data.current.netSales}
-            previous={
-              inspection ? inspection.comparison : data.comparison?.netSales
-            }
+            value={inspection ? inspection.value : currentSales}
+            previous={inspection ? inspection.comparison : comparisonSales}
             currency={data.currency}
           />
           <span className={styles.muted}>
@@ -219,31 +311,49 @@ export function Overview({
             ? formatDate(inspection.date)
             : `${formatDate(filters.start)} – ${formatDate(filters.end)}`}{" "}
           · CT
+          {!inspection && filters.fiscalPeriod && data.comparisonPeriod && (
+            <span title={comparisonLabel}>
+              {" "}
+              · vs. {formatDate(data.comparisonPeriod.start)} –{" "}
+              {formatDate(data.comparisonPeriod.end)}
+            </span>
+          )}
         </p>
         {coverageNotice && (
           <p className={styles.financialCoverage} role="status">
             {coverageNotice}
           </p>
         )}
+        {invoiceNotice && (
+          <p className={styles.financialCoverage} role="status">
+            {invoiceNotice}{" "}
+            {(missingInvoices > 0 ||
+              (includeFreight && missingFreight > 0)) && (
+              <button className={styles.textButton} onClick={openScopeOrders}>
+                View orders
+              </button>
+            )}
+          </p>
+        )}
         <TrendChart
-          key={`${filters.start}:${filters.end}:${filters.comparison}:${filters.source}:${filters.payments.join(",")}`}
+          key={`${filters.start}:${filters.end}:${filters.comparison}:${filters.source}:${filters.businessChannel ?? "all"}:${filters.payments.join(",")}:${includeFreight}:${invoiceMode}`}
           variant="overview"
           onInspect={setInspection}
           direction={
-            data.current.netSales == null ||
-            data.comparison?.netSales == null ||
-            data.current.netSales === data.comparison.netSales
+            currentSales == null ||
+            comparisonSales == null ||
+            currentSales === comparisonSales
               ? "flat"
-              : data.current.netSales > data.comparison.netSales
+              : currentSales > comparisonSales
                 ? "up"
                 : "down"
           }
           points={points}
           currency={data.currency}
           comparisonLabel={comparisonLabel}
-          label={`Net sales compared with ${comparisonLabel.toLowerCase()}`}
+          label={`${metricLabel} compared with ${comparisonLabel.toLowerCase()}`}
           emptyMessage={
-            coverageNotice && data.current.netSales == null
+            coverageNotice && currentSales == null
               ? "Financial history is incomplete for these dates."
               : undefined
           }
@@ -271,29 +381,26 @@ export function Overview({
               <thead>
                 <tr>
                   <th>Period (CT)</th>
-                  <th className={styles.numeric}>Net sales</th>
+                  <th className={styles.numeric}>{metricLabel}</th>
                   <th className={styles.numeric}>{comparisonLabel}</th>
                   <th className={styles.numeric}>Change</th>
                 </tr>
               </thead>
               <tbody>
-                {data.series.map((point) => (
+                {points.map((point) => (
                   <tr key={point.date}>
                     <th scope="row">{formatDate(point.date)}</th>
                     <td className={styles.numeric}>
-                      {formatMoney(point.netSales, data.currency)}
+                      {formatMoney(point.value, data.currency)}
                     </td>
                     <td
                       className={styles.numeric}
                       title={point.comparisonDate ?? undefined}
                     >
-                      {formatMoney(point.comparisonNetSales, data.currency)}
+                      {formatMoney(point.comparison, data.currency)}
                     </td>
                     <td className={styles.numeric}>
-                      <Delta
-                        value={point.netSales}
-                        previous={point.comparisonNetSales}
-                      />
+                      <Delta value={point.value} previous={point.comparison} />
                     </td>
                   </tr>
                 ))}
@@ -307,7 +414,7 @@ export function Overview({
               key={key}
               className={styles.metric}
               title={description}
-              onClick={() => openOrders()}
+              onClick={openScopeOrders}
             >
               <span>{label}</span>
               <strong>
@@ -332,9 +439,36 @@ export function Overview({
         </div>
         {events && (
           <details className={styles.financialBreakdown}>
-            <summary>Sales breakdown</summary>
+            <summary>
+              {invoiceMode ? "Invoice breakdown" : "Sales breakdown"}
+            </summary>
             <dl>
-              {financialBreakdownRows(data.current).map(({ label, value }) => (
+              {(invoiceMode
+                ? [
+                    {
+                      label: "Shopify net sales",
+                      value: data.current.netSales,
+                    },
+                    {
+                      label: "Recovered FH discounts",
+                      value: data.current.invoiceAdjustment ?? null,
+                    },
+                    {
+                      label: "Invoice merchandise",
+                      value: data.current.invoiceSales ?? null,
+                    },
+                    ...(includeFreight
+                      ? [
+                          {
+                            label: "Recorded freight",
+                            value: data.current.invoiceFreight ?? null,
+                          },
+                          { label: metricLabel, value: currentSales },
+                        ]
+                      : []),
+                  ]
+                : financialBreakdownRows(data.current)
+              ).map(({ label, value }) => (
                 <div key={label}>
                   <dt>{label}</dt>
                   <dd>{formatMoney(value, data.currency)}</dd>
@@ -349,27 +483,35 @@ export function Overview({
         aria-labelledby="dbac-order-types"
       >
         <div className={styles.railHeading}>
-          <h2 id="dbac-order-types">Order types</h2>
-          {filters.source !== "all" && (
+          <h2 id="dbac-order-types">
+            {presentation.channels ? "Channels" : "Order types"}
+          </h2>
+          {presentation.filtered && (
             <button
               className={styles.textButton}
-              onClick={() => onSource("all")}
+              onClick={() =>
+                presentation.channels ? onChannel("all") : onSource("all")
+              }
             >
               Show all
             </button>
           )}
         </div>
-        {data.sources.map((source) => (
+        {presentation.rail.map((source) => (
           <button
-            key={source.source}
+            key={source.id}
             className={styles.sourceRow}
+            data-channel={source.channel}
             disabled={
-              !data.capabilities.sourceFiltering ||
-              !isFilterableSource(source.source)
+              !source.filterable ||
+              (!presentation.channels && !data.capabilities.sourceFiltering)
             }
-            aria-pressed={filters.source === source.source}
+            aria-pressed={source.selected}
             onClick={() => {
-              if (isFilterableSource(source.source)) onSource(source.source);
+              if (source.channel)
+                onChannel(source.selected ? "all" : source.channel);
+              else if (source.filterable && source.source)
+                onSource(source.source as Exclude<DbacSource, "all">);
             }}
           >
             <span className={styles.sourceName}>
@@ -379,25 +521,22 @@ export function Overview({
             <Sparkline source={source} />
             <span className={styles.sourceValue}>
               <span className={styles.sourceValueFull}>
-                {formatMoney(source.netSales, data.currency, false, 0)}
+                {formatMoney(source.sales, data.currency, false, 0)}
               </span>
               <span className={styles.sourceValueCompact}>
-                {source.netSales == null || !data.currency
+                {source.sales == null || !data.currency
                   ? "—"
                   : new Intl.NumberFormat("en-US", {
                       style: "currency",
                       currency: data.currency,
                       notation: "compact",
-                      minimumFractionDigits: source.netSales >= 10000 ? 1 : 0,
-                      maximumFractionDigits: source.netSales >= 10000 ? 1 : 0,
-                    }).format(source.netSales)}
+                      minimumFractionDigits: source.sales >= 10000 ? 1 : 0,
+                      maximumFractionDigits: source.sales >= 10000 ? 1 : 0,
+                    }).format(source.sales)}
               </span>
             </span>
             <span className={styles.changeBadge}>
-              <Delta
-                value={source.netSales}
-                previous={source.comparisonNetSales}
-              />
+              <Delta value={source.sales} previous={source.comparisonSales} />
             </span>
           </button>
         ))}
@@ -407,47 +546,72 @@ export function Overview({
         aria-labelledby="dbac-source-mix"
       >
         <div className={styles.sectionHeader}>
-          <h2 id="dbac-source-mix">Sales mix</h2>
+          <h2 id="dbac-source-mix">
+            {presentation.channels ? "Channel mix" : "Sales mix"}
+          </h2>
           <span className={styles.muted}>
-            Share of net sales · change in points
+            Share of {metricLabel.toLowerCase()} · change in points
           </span>
         </div>
         <div
           className={styles.mixBar}
           role="img"
-          aria-label={data.sources
+          aria-label={presentation.breakdown
             .map((source) => `${source.label}: ${share(source.share)}`)
             .join(", ")}
         >
-          {data.sources.map((source) => (
+          {presentation.breakdown.map((source) => (
             <div
-              key={source.source}
+              key={source.id}
               style={{
                 flex: Math.max(0, source.share ?? 0),
-                background: sourceColor(source.source),
+                background: source.color,
+                opacity:
+                  presentation.channels &&
+                  presentation.filtered &&
+                  !source.selected
+                    ? 0.35
+                    : 1,
               }}
             />
           ))}
         </div>
         <div className={styles.mixLegend}>
-          {data.sources.map((source) => {
+          {presentation.breakdown.map((source) => {
             const points =
               source.share != null && source.comparisonShare != null
                 ? (source.share - source.comparisonShare) * 100
                 : null;
             return (
-              <div key={source.source}>
+              <div
+                key={source.id}
+                style={{
+                  opacity:
+                    presentation.channels &&
+                    presentation.filtered &&
+                    !source.selected
+                      ? 0.35
+                      : 1,
+                }}
+              >
                 <span>
-                  <i style={{ background: sourceColor(source.source) }} />
+                  <i style={{ background: source.color }} />
                   {source.label}
                 </span>
                 <div>
                   <strong>{share(source.share)}</strong>
                   <small
+                    style={
+                      source.channel === "unclassified" &&
+                      points != null &&
+                      points > 0
+                        ? { color: source.color }
+                        : undefined
+                    }
                     className={
                       points == null || points === 0
                         ? styles.muted
-                        : points > 0
+                        : source.channel === "unclassified" || points > 0
                           ? styles.positive
                           : styles.negative
                     }
@@ -461,24 +625,25 @@ export function Overview({
             );
           })}
         </div>
-        {data.sources.some(
-          (source) => source.source === "unavailable" && source.orders > 0,
-        ) && (
-          <p className={styles.sourceExplanation}>
-            Orders without source labels remain included in All.
-          </p>
-        )}
+        {!presentation.channels &&
+          data.sources.some(
+            (source) => source.source === "unavailable" && source.orders > 0,
+          ) && (
+            <p className={styles.sourceExplanation}>
+              Orders without source labels remain included in All.
+            </p>
+          )}
         <div className={`${styles.sectionHeader} ${styles.breakdownHeading}`}>
-          <h2>By order type</h2>
+          <h2>{presentation.channels ? "By channel" : "By order type"}</h2>
           <div className={styles.tableActions}>
-            <button className={styles.textButton} onClick={() => openOrders()}>
+            <button className={styles.textButton} onClick={openScopeOrders}>
               View orders
             </button>
             <button
               className={styles.textButton}
               onClick={() =>
                 downloadCsv(
-                  `shopify-order-types-${filters.start}-${filters.end}.csv`,
+                  `shopify-${presentation.channels ? "channels-all" : `order-types-${filters.businessChannel ?? "all"}`}-${filters.start}-${filters.end}-${filters.dateBasis ?? "sales"}-dates${includeFreight ? "-including-freight" : ""}${invoiceMode ? "-invoice-values" : ""}.csv`,
                   [
                     sourceColumns.map((column) => column.label),
                     ...sources.map((source) =>
@@ -490,18 +655,18 @@ export function Overview({
                     ),
                     [
                       "Total",
-                      data.current.orders,
-                      data.current.grossSales,
-                      data.current.discounts,
-                      data.current.refunds,
-                      data.current.netSales,
-                      data.current.aov,
-                      data.current.netSales != null && data.current.netSales > 0
+                      presentation.totals.orders,
+                      presentation.totals.grossSales,
+                      presentation.totals.discounts,
+                      presentation.totals.refunds,
+                      presentation.sales,
+                      presentation.totals.aov,
+                      presentation.sales != null && presentation.sales > 0
                         ? "100%"
                         : "",
                       percentChange(
-                        data.current.netSales,
-                        data.comparison?.netSales,
+                        presentation.sales,
+                        presentation.comparisonSales,
                       ),
                     ],
                   ],
@@ -516,7 +681,9 @@ export function Overview({
           className={styles.tableScroll}
           tabIndex={0}
           role="region"
-          aria-label="Sales by order type"
+          aria-label={
+            presentation.channels ? "Sales by channel" : "Sales by order type"
+          }
         >
           <table className={styles.sourceTable}>
             <thead>
@@ -555,19 +722,58 @@ export function Overview({
             </thead>
             <tbody>
               {sources.map((source) => (
-                <tr key={source.source}>
+                <tr
+                  key={source.id}
+                  data-channel={source.channel}
+                  data-filterable={source.filterable}
+                  style={
+                    source.selected
+                      ? { background: "var(--dbac-panel)" }
+                      : undefined
+                  }
+                  onClick={() => {
+                    if (source.filterable) sourceOrders(source);
+                  }}
+                >
                   <th scope="row">
-                    <button
-                      disabled={!isFilterableSource(source.source)}
-                      className={styles.sourceLink}
-                      onClick={() => sourceOrders(source)}
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 8 }}
                     >
-                      <i style={{ background: sourceColor(source.source) }} />
-                      <span>
-                        {source.label}
-                        <small>{sourceDescription(source.source)}</small>
-                      </span>
-                    </button>
+                      <button
+                        disabled={!source.filterable}
+                        className={styles.sourceLink}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          sourceOrders(source);
+                        }}
+                      >
+                        <i style={{ background: source.color }} />
+                        <span>
+                          {source.label}
+                          {source.description && (
+                            <small>{source.description}</small>
+                          )}
+                        </span>
+                      </button>
+                      {source.channel === "unclassified" && (
+                        <button
+                          className={styles.textButton}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onReview();
+                          }}
+                          style={{
+                            color: "#ffb020",
+                            fontSize: 11,
+                            whiteSpace: "nowrap",
+                            textDecoration: "underline",
+                            textUnderlineOffset: 3,
+                          }}
+                        >
+                          Fix mapping
+                        </button>
+                      )}
+                    </div>
                   </th>
                   <td className={styles.numeric}>
                     {formatQuantity(source.orders)}
@@ -577,15 +783,18 @@ export function Overview({
                       "grossSales",
                       "discounts",
                       "refunds",
-                      "netSales",
+                      "sales",
                       "aov",
                     ] as const
                   ).map((key) => (
                     <td key={key} className={styles.numeric}>
                       <button
-                        disabled={!isFilterableSource(source.source)}
+                        disabled={!source.filterable}
                         className={styles.valueLink}
-                        onClick={() => sourceOrders(source)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          sourceOrders(source);
+                        }}
                       >
                         {formatMoney(
                           source[key],
@@ -599,8 +808,8 @@ export function Overview({
                   <td className={styles.numeric}>{share(source.share)}</td>
                   <td className={styles.numeric}>
                     <Delta
-                      value={source.netSales}
-                      previous={source.comparisonNetSales}
+                      value={source.sales}
+                      previous={source.comparisonSales}
                     />
                   </td>
                 </tr>
@@ -610,20 +819,22 @@ export function Overview({
               <tr>
                 <th scope="row">Total</th>
                 <td className={styles.numeric}>
-                  {formatQuantity(data.current.orders)}
+                  {formatQuantity(presentation.totals.orders)}
                 </td>
                 {(
                   [
                     "grossSales",
                     "discounts",
                     "refunds",
-                    "netSales",
+                    "sales",
                     "aov",
                   ] as const
                 ).map((key) => (
                   <td key={key} className={styles.numeric}>
                     {formatMoney(
-                      data.current[key],
+                      key === "sales"
+                        ? presentation.sales
+                        : presentation.totals[key],
                       data.currency,
                       false,
                       key === "aov" ? 2 : 0,
@@ -631,14 +842,14 @@ export function Overview({
                   </td>
                 ))}
                 <td className={styles.numeric}>
-                  {data.current.netSales != null && data.current.netSales > 0
+                  {presentation.sales != null && presentation.sales > 0
                     ? "100%"
                     : "—"}
                 </td>
                 <td className={styles.numeric}>
                   <Delta
-                    value={data.current.netSales}
-                    previous={data.comparison?.netSales}
+                    value={presentation.sales}
+                    previous={presentation.comparisonSales}
                   />
                 </td>
               </tr>

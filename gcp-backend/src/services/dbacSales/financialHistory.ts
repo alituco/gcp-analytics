@@ -24,6 +24,13 @@ import type {
   DbacTotals,
 } from "./types";
 
+import { invoicePolicy, merchandiseEventAdjustment } from "./invoiceValues";
+import {
+  workbookExclusion,
+  historicalSalesExclusion,
+} from "./workbookExclusions";
+import { invoiceDateEvidence, reportingDate } from "./reportingDates";
+
 type Period = { start: string; end: string };
 type Event = {
   id: string;
@@ -41,12 +48,14 @@ type Event = {
 };
 type History = { complete: boolean; events: Event[] };
 type Context = {
+  dateBasis?: "invoice" | "sales";
   snapshot: Snapshot;
   orders: OrderRow[];
   histories: Map<string, History>;
   lines: Map<string, ItemRow>;
   currency: string | null;
   moneyAvailable: boolean;
+  invoicePolicies: Map<string, ReturnType<typeof invoicePolicy>>;
 };
 type Contribution = {
   order: OrderRow;
@@ -206,6 +215,14 @@ function eligible(
 ): boolean {
   return (
     !order.is_test &&
+    !(
+      filters.invoiceValues &&
+      workbookExclusion(order, snapshot.invoiceChannels?.get(order.id))
+    ) &&
+    !(
+      filters.workbookHistory &&
+      historicalSalesExclusion(order, snapshot.invoiceChannels?.get(order.id))
+    ) &&
     filters.payments.includes(payment(order)) &&
     (filters.source === "all" || source(order, snapshot) === filters.source)
   );
@@ -233,7 +250,24 @@ function buildContext(snapshot: Snapshot, filters: DbacFilters): Context {
     eligible(order, snapshot, filters),
   );
   const histories = new Map(
-    orders.map((order) => [order.id, financialHistory(order)]),
+    orders.map((order) => {
+      const history = financialHistory(order);
+      // Project dates for reporting only. Never rewrite Shopify's saved ledger.
+      // Subsequent edits and reversals retain the dates they actually occurred.
+      if (filters.dateBasis === "invoice")
+        return [
+          order.id,
+          {
+            ...history,
+            events: history.events.map((event) =>
+              event.reason === "ORDER"
+                ? { ...event, date: reportingDate(order, "invoice") }
+                : event,
+            ),
+          },
+        ] as const;
+      return [order.id, history] as const;
+    }),
   );
   const currencies = [
     ...new Set(
@@ -243,9 +277,21 @@ function buildContext(snapshot: Snapshot, filters: DbacFilters): Context {
     ),
   ];
   return {
+    dateBasis: filters.dateBasis,
     snapshot,
     orders,
     histories,
+    invoicePolicies: new Map(
+      orders.map((order) => [
+        order.id,
+        invoicePolicy(
+          order,
+          histories.get(order.id)!.events,
+          snapshot.invoiceReportingAvailable === true &&
+            snapshot.invoiceChannels?.get(order.id)?.channel === "fh_roasted",
+        ),
+      ]),
+    ),
     lines: new Map(
       snapshot.items.map((item) => [`${item.order_id}:${item.line_id}`, item]),
     ),
@@ -261,17 +307,23 @@ function safe(value: number): number {
 }
 function periodData(
   context: Context,
-  period: Period,
+  period: Period | null,
   selected = context.orders,
 ): PeriodData {
-  const placed = selected.filter((order) => within(order.date, period));
+  if (!period) return periodData(context, { start: "", end: "" }, []);
+  const placed = selected.filter((order) =>
+    within(reportingDate(order, context.dateBasis), period),
+  );
   const activity: OrderRow[] = [],
     missing: OrderRow[] = [],
     events: Contribution[] = [];
   for (const order of selected) {
     const history = context.histories.get(order.id)!;
     if (!history.complete) {
-      if (couldAffect(order, period)) {
+      if (
+        couldAffect(order, period) ||
+        within(reportingDate(order, context.dateBasis), period)
+      ) {
         missing.push(order);
         activity.push(order);
       }
@@ -280,7 +332,14 @@ function periodData(
     const entries = history.events.filter((event) =>
       within(event.date, period),
     );
-    if (entries.length || within(order.date, period)) activity.push(order);
+    const invoiceDate = context.invoicePolicies.get(order.id)?.record
+      ?.freightDate;
+    if (
+      entries.length ||
+      within(reportingDate(order, context.dateBasis), period) ||
+      (invoiceDate && within(invoiceDate, period))
+    )
+      activity.push(order);
     for (const event of entries) events.push({ order, event });
   }
   let gross = 0,
@@ -292,13 +351,18 @@ function periodData(
     total = 0,
     quantity = 0,
     duties = 0,
-    fees = 0;
-  for (const { event: e } of events) {
+    fees = 0,
+    invoiceAdjustment = 0;
+  for (const { order, event: e } of events) {
     if (e.lineType === "GIFT_CARD") continue; // Gift-card sales are liabilities, excluded by Shopify sales reports.
     const beforeTax = e.total - e.tax;
     total += e.total;
     tax += e.tax;
     if (e.lineType === "PRODUCT") {
+      invoiceAdjustment += merchandiseEventAdjustment(
+        context.invoicePolicies.get(order.id)!,
+        e,
+      );
       quantity += signedQuantity(e);
       net += beforeTax;
       // UPDATE reverses/replaces a prior price or discount contribution. Shopify
@@ -314,6 +378,30 @@ function periodData(
     } else if (e.lineType === "SHIPPING") shipping += beforeTax;
     else if (e.lineType === "DUTY") duties += beforeTax;
     else fees += beforeTax;
+  }
+  let invoiceFreight = 0,
+    missingInvoiceOrders = 0,
+    missingFreightOrders = 0;
+  for (const order of activity) {
+    const policy = context.invoicePolicies.get(order.id)!;
+    if (
+      policy.merchandiseResolution &&
+      policy.merchandiseDate &&
+      within(policy.merchandiseDate, period)
+    )
+      invoiceAdjustment += cents(policy.merchandiseResolution.amount)!;
+    if (policy.missingMerchandise) missingInvoiceOrders++;
+    if (policy.record) {
+      if (within(policy.record.freightDate, period))
+        invoiceFreight += cents(policy.record.freight)!;
+    } else if (policy.capturedFreight) {
+      invoiceFreight += context.histories
+        .get(order.id)!
+        .events.filter(
+          (e) => e.lineType === "SHIPPING" && within(e.date, period),
+        )
+        .reduce((sum, e) => sum + e.total - e.tax, 0);
+    } else missingFreightOrders++;
   }
   const complete = missing.length === 0;
   const money = (value: number) =>
@@ -350,6 +438,13 @@ function periodData(
       discounts: money(discounts),
       refunds: money(reversals),
       netSales: money(net),
+      invoiceSales: missingInvoiceOrders
+        ? null
+        : money(net + invoiceAdjustment),
+      invoiceAdjustment: money(invoiceAdjustment),
+      invoiceFreight: missingFreightOrders ? null : money(invoiceFreight),
+      missingInvoiceOrders,
+      missingFreightOrders,
       shipping: money(shipping),
       tax: money(tax),
       totalSales: money(total),
@@ -362,8 +457,9 @@ function periodData(
     },
   };
 }
-function historyAvailable(snapshot: Snapshot, period: Period): boolean {
+function historyAvailable(snapshot: Snapshot, period: Period | null): boolean {
   return (
+    !!period &&
     period.start >= REPORTING_HISTORY_START &&
     !!snapshot.firstOrderDate &&
     !!snapshot.lastOrderDate &&
@@ -478,8 +574,12 @@ export function summarizeFinancialHistory(
   filters: DbacFilters,
 ): DbacSalesResponse {
   const context = buildContext(snapshot, filters),
-    prior = comparisonPeriod(filters),
-    yoy = comparisonPeriod(filters, "yoy");
+    prior = comparisonPeriod(
+      filters,
+      filters.comparison,
+      snapshot.fiscalPeriods,
+    ),
+    yoy = comparisonPeriod(filters, "yoy", snapshot.fiscalPeriods);
   const current = periodData(context, filters),
     before = periodData(context, prior),
     itemBefore = periodData(context, yoy);
@@ -504,8 +604,8 @@ export function summarizeFinancialHistory(
     itemBefore.missing.length === 0 &&
     (filters.source === "all" || unknown(allYoy) === 0);
   const currentDates = dates(filters.start, filters.end),
-    previousDates = dates(prior.start, prior.end),
-    itemPreviousDates = dates(yoy.start, yoy.end);
+    previousDates = prior ? dates(prior.start, prior.end) : [],
+    itemPreviousDates = yoy ? dates(yoy.start, yoy.end) : [];
   const binList = bins(
     filters,
     Math.max(previousDates.length, itemPreviousDates.length),
@@ -521,9 +621,29 @@ export function summarizeFinancialHistory(
       date: bin.date,
       comparisonDate: previousDates[bin.from] ?? null,
       netSales: current.missing.length ? null : now.netSales,
+      shipping: current.missing.length ? null : now.shipping,
+      invoiceAdjustment: current.missing.length ? null : now.invoiceAdjustment,
+      missingInvoiceOrders: now.missingInvoiceOrders,
+      invoiceSales:
+        current.missing.length || current.totals.missingInvoiceOrders
+          ? null
+          : now.invoiceSales,
+      invoiceFreight:
+        current.missing.length || current.totals.missingFreightOrders
+          ? null
+          : now.invoiceFreight,
       quantity: current.missing.length ? null : now.quantity,
       orders: now.orders,
       comparisonNetSales: earlier?.netSales ?? null,
+      comparisonShipping: earlier?.shipping ?? null,
+      comparisonInvoiceAdjustment: earlier?.invoiceAdjustment ?? null,
+      comparisonMissingInvoiceOrders: earlier?.missingInvoiceOrders,
+      comparisonInvoiceSales: before.totals.missingInvoiceOrders
+        ? null
+        : (earlier?.invoiceSales ?? null),
+      comparisonInvoiceFreight: before.totals.missingFreightOrders
+        ? null
+        : (earlier?.invoiceFreight ?? null),
       comparisonQuantity: earlier?.quantity ?? null,
       comparisonOrders: earlier?.orders ?? null,
     };
@@ -622,12 +742,33 @@ export function summarizeFinancialHistory(
         discounts: current.missing.length ? null : now.totals.discounts,
         refunds: current.missing.length ? null : now.totals.refunds,
         netSales: current.missing.length ? null : now.totals.netSales,
+        shipping: current.missing.length ? null : now.totals.shipping,
+        invoiceSales: current.missing.length ? null : now.totals.invoiceSales,
+        invoiceFreight: current.missing.length
+          ? null
+          : now.totals.invoiceFreight,
+        invoiceAdjustment: current.missing.length
+          ? null
+          : now.totals.invoiceAdjustment,
+        missingInvoiceOrders: now.totals.missingInvoiceOrders,
+        missingFreightOrders: now.totals.missingFreightOrders,
         aov: current.missing.length ? null : now.totals.aov,
         share:
           current.totals.netSales && now.totals.netSales !== null
             ? now.totals.netSales / current.totals.netSales
             : null,
         comparisonNetSales: comparable ? earlier.totals.netSales : null,
+        comparisonShipping: comparable ? earlier.totals.shipping : null,
+        comparisonInvoiceSales: comparable ? earlier.totals.invoiceSales : null,
+        comparisonInvoiceAdjustment: comparable
+          ? earlier.totals.invoiceAdjustment
+          : null,
+        comparisonMissingInvoiceOrders: comparable
+          ? earlier.totals.missingInvoiceOrders
+          : undefined,
+        comparisonInvoiceFreight: comparable
+          ? earlier.totals.invoiceFreight
+          : null,
         comparisonShare:
           comparable &&
           before.totals.netSales &&
@@ -643,15 +784,39 @@ export function summarizeFinancialHistory(
             date: bin.date,
             comparisonDate: previousDates[bin.from] ?? null,
             netSales: current.missing.length ? null : point.netSales,
+            shipping: current.missing.length ? null : point.shipping,
+            invoiceAdjustment: current.missing.length
+              ? null
+              : point.invoiceAdjustment,
+            missingInvoiceOrders: point.missingInvoiceOrders,
+            invoiceSales:
+              current.missing.length || now.totals.missingInvoiceOrders
+                ? null
+                : point.invoiceSales,
+            invoiceFreight:
+              current.missing.length || now.totals.missingFreightOrders
+                ? null
+                : point.invoiceFreight,
             comparisonNetSales: previous?.netSales ?? null,
+            comparisonShipping: previous?.shipping ?? null,
+            comparisonInvoiceAdjustment: previous?.invoiceAdjustment ?? null,
+            comparisonMissingInvoiceOrders: previous?.missingInvoiceOrders,
+            comparisonInvoiceSales: earlier.totals.missingInvoiceOrders
+              ? null
+              : (previous?.invoiceSales ?? null),
+            comparisonInvoiceFreight: earlier.totals.missingFreightOrders
+              ? null
+              : (previous?.invoiceFreight ?? null),
           };
         }),
       },
     ];
   });
   const warnings = [
-    "Sales and reversals use each financial event's date in Central Time. Orders count real orders placed in the selected dates, including cancelled and unpaid orders; test orders are excluded.",
-    "AOV uses initial merchandise sales after discounts, before later edits and reversals, divided by orders placed. Item quantities are signed net quantities; order adjustments without an item remain a separate row.",
+    filters.dateBasis === "invoice"
+      ? "Initial sales and order counts use recorded invoice dates, then planned invoice/ship dates, then entered/order dates. Later edits and reversals keep their activity dates. Test orders are excluded."
+      : "Sales and reversals use each financial event's date in Central Time. Orders count real orders placed in the selected dates, including cancelled and unpaid orders; test orders are excluded.",
+    "AOV uses initial merchandise sales after discounts, before later edits and reversals, divided by orders on the selected date basis. Item quantities are signed net quantities; order adjustments without an item remain a separate row.",
     "Payment filters use the order's current captured payment status, not its status at the time of each sale or reversal.",
     "Capture coverage indicates the saved date extent, not proof that every historical or deleted Shopify order is available. Longer charts group seven-day or thirty-day intervals.",
   ];
@@ -673,11 +838,15 @@ export function summarizeFinancialHistory(
     );
   if (!comparisonHistory)
     warnings.push(
-      "The comparison period extends beyond captured order history.",
+      prior
+        ? "The comparison period extends beyond captured order history."
+        : "The comparison fiscal period is missing from the brand calendar.",
     );
   if (!itemComparisonHistory)
     warnings.push(
-      "Last-year item comparisons extend beyond captured order history.",
+      yoy
+        ? "Last-year item comparisons extend beyond captured order history."
+        : "The last-year fiscal period is missing from the brand calendar.",
     );
   if (filters.start < REPORTING_HISTORY_START)
     warnings.push(
@@ -703,6 +872,12 @@ export function summarizeFinancialHistory(
     items,
     updatedAt: snapshot.updatedAt,
     coverage: {
+      invoiceDateFallbackOrders:
+        filters.dateBasis === "invoice"
+          ? current.placed.filter(
+              (order) => invoiceDateEvidence(order)?.basis !== "invoice",
+            ).length
+          : 0,
       firstOrderDate: snapshot.firstOrderDate,
       lastOrderDate: snapshot.lastOrderDate,
       comparisonAvailable,
@@ -715,6 +890,7 @@ export function summarizeFinancialHistory(
       missingItemComparisonFinancialOrders: itemBefore.missing.length,
     },
     capabilities: {
+      invoiceValues: snapshot.invoiceReportingAvailable === true,
       sourceFiltering: snapshot.sourceFiltering,
       paymentFiltering: true,
       refunds: current.missing.length === 0,
@@ -741,7 +917,12 @@ export function summarizeFinancialOrders(
         order.id.toLowerCase().includes(q) ||
         order.name?.toLowerCase().includes(q),
     )
-    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+    .sort(
+      (a, b) =>
+        reportingDate(b, filters.dateBasis).localeCompare(
+          reportingDate(a, filters.dateBasis),
+        ) || b.id.localeCompare(a.id),
+    );
   const orders: DbacOrder[] = rows
     .slice((page - 1) * pageSize, page * pageSize)
     .map((order) => {
@@ -750,6 +931,11 @@ export function summarizeFinancialOrders(
         id: order.id,
         name: order.name ?? order.id,
         date: order.date,
+        reportingDate: reportingDate(order, filters.dateBasis),
+        dateBasis:
+          filters.dateBasis === "invoice"
+            ? (invoiceDateEvidence(order)?.basis ?? "order")
+            : "order",
         source: source(order, snapshot),
         sourceName:
           source(order, snapshot) === "unavailable" ? null : order.source_name,
@@ -758,6 +944,11 @@ export function summarizeFinancialOrders(
         currency: order.currency,
         subtotal: contribution.netSales,
         netSales: contribution.netSales,
+        invoiceSales: contribution.invoiceSales,
+        invoiceFreight: contribution.invoiceFreight,
+        invoiceAdjustment: contribution.invoiceAdjustment,
+        missingInvoiceOrders: contribution.missingInvoiceOrders,
+        missingFreightOrders: contribution.missingFreightOrders,
         grossSales: contribution.grossSales,
         discounts: contribution.discounts,
         refunds: contribution.refunds,
@@ -766,7 +957,10 @@ export function summarizeFinancialOrders(
         totalSales: contribution.totalSales,
         quantity: contribution.quantity,
         financialComplete: context.histories.get(order.id)!.complete,
-        placedInPeriod: within(order.date, filters),
+        placedInPeriod: within(
+          reportingDate(order, filters.dateBasis),
+          filters,
+        ),
       };
     });
   return {

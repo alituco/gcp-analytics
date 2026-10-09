@@ -38,6 +38,18 @@ are excluded from sales, following [Shopify's sales report definitions](https://
 `refunds` is retained as an API field name for compatibility and means **sales
 reversals** in event mode, rather than cumulative payment refunds. Net sales
 already includes these dated reversals; callers must not subtract them again.
+
+Overview chart points and source/channel summaries additionally expose `shipping`
+and `comparisonShipping`. These use the same filtered financial events, dates,
+completeness checks and comparison availability as their net-sales fields.
+Shipping amounts include signed shipping reversals and exclude shipping tax.
+The UI's optional Include freight basis is `netSales + shipping`, never
+`totalSales` (which can also contain taxes, duties and fees). API `netSales`,
+item values and AOV retain their original meaning. The added response fields read
+already captured data; there is no database migration, backfill, new query or
+Athena scan. Legacy snapshot mode supplies the existing captured shipping totals
+for its placed-order cohorts rather than claiming event-date accounting.
+
 `orders` counts distinct real orders **placed** within the dates, regardless of
 payment or cancellation. `activityOrders` counts placed orders plus earlier
 orders with financial activity (or an uncollected possible update). AOV uses
@@ -78,7 +90,210 @@ exclusion of cancellations. Tax-inclusive or mixed-currency snapshots lack
 sufficient evidence and return null. This environment fallback is never used
 to mask an incomplete financial ledger once the event schema is available.
 
+## Optional FH Roasted invoice values
+
+Migration `0056_shopify_invoice_reporting.sql` adds one application-owned JSONB
+column, `invoice_reporting`, to **existing** `serving.shopify_orders`. No new
+table, ingestion permission or Athena query is required. The serving sync's
+explicit-column upsert preserves this column. This migration and the P8 import
+have been applied to the isolated child database only.
+
+When financial accounting, classifications and this column are available,
+`capabilities.invoiceValues` enables a separate optional reporting basis. Existing
+`netSales`, discounts, shipping, total sales, item values and AOV are unchanged.
+For confirmed FH Roasted orders whose initial merchandise was entirely free
+because of recoverable discounts, `invoiceAdjustment` restores those signed
+before-tax discounts on zero-net product events. Signed returns/updates reduce
+the recovered amount. Partially discounted orders and other channels retain
+Shopify net sales. Complete histories with only zero amounts and zero discounts
+contribute zero without blocking invoice comparisons; this uses the captured
+ledger and does not assert that no external invoice exists. A later positive
+merchandise event resolves an initially zero price, retaining its activity date.
+Zero-priced merchandise with shipping charges or other financial evidence but
+no recoverable merchandise price still makes `invoiceSales` unavailable and
+increments `missingInvoiceOrders`. A sale and refund that net to zero do not
+qualify as an always-zero history. Incomplete/stale histories remain unavailable.
+This is the approved FH invoicing convention, not proof of payment or a general
+rule to ignore discounts.
+
+The sales overview also uses this approved merchandise recovery on sales-event
+dates: `netSales + invoiceAdjustment + shipping`. It does not use workbook
+freight or move events to invoice dates. The API retains original Shopify
+amounts and exposes the adjustment separately on current/comparison totals,
+channel/source summaries, their series, and order rows. Comparison series and
+summaries use `comparisonInvoiceAdjustment`; missing original-price counts are
+exposed as `missingInvoiceOrders` and `comparisonMissingInvoiceOrders` so a
+known recovered subtotal can remain visible with a flag.
+
+The missing-price view uses the admin-only
+`GET/POST /api/dbac/channels/missing-prices` endpoints. It lists only unresolved
+FH prices in the selected fiscal period. An admin supplies the confirmed
+merchandise total (excluding shipping and tax) and a source reference. Explicit
+zero is allowed. The decision is stored as `invoice_reporting.merchandiseResolution`
+in the existing order row and audited in the existing channel audit/revision
+tables; no new tables or IAM permissions are required. It adds a separate
+adjustment on the original sale's date without rewriting Shopify amounts.
+Changed financial evidence invalidates the decision and reopens the flag.
+Concurrent/stale saves are rejected, and item edits/returns require source
+review instead of guessing how an original price should be allocated.
+
+`invoiceFreight` uses a validated external record for FH Roasted, or actual
+nonzero Shopify shipping sale/return evidence when no external record exists.
+A discounted list shipping rate does **not** establish an invoiced charge.
+Always-zero histories without external freight evidence contribute zero freight;
+priced merchandise with explicit undiscounted zero shipping events also supplies
+zero. These exceptions do not replace stale or conflicting external records.
+Missing evidence remains null with `missingFreightOrders`; a recorded zero is
+confirmed free freight. Other channels retain net Shopify shipping. Records
+include the order ID, currency, amount, freight date, workbook hash/row and a
+financial-events fingerprint. A changed financial ledger invalidates the record
+for review; refreshing unchanged parent metadata does not. External freight
+replaces the FH freight contribution rather than being added to it twice.
+
+The same fields propagate to current/comparison totals, daily/chart points,
+source/channel summaries and order details. Merchandise follows the selected
+date basis described below; external freight follows its recorded workbook
+revenue date. Reads include older orders with a freight record in the period.
+
+Import a bounded, reviewed workbook range using:
+
+```sh
+APP_ENV=staging node --import tsx src/scripts/import_shopify_invoice_freight.ts \
+  --source ../scratch/shopify/mappings/DBAC_Wholesale_CPG_Dashboard.xlsx \
+  --start 2026-08-10 --end 2026-09-06
+```
+
+Add `--apply` after reviewing the dry run. The script requires the isolated child,
+a confirmed FH mapping, complete USD history and exact merchandise reconciliation.
+It imports only freight, including explicit zeros; it does not copy workbook
+product revenue over Shopify. Conflicting existing records or nonzero Shopify
+shipping reject the transaction. Successful imports use the existing mapping
+audit/revision tables; identical reruns are no-ops.
+
+P8 (August 10–September 6, 2026), all 21 orders: **$3,092.33 Shopify net +
+$8,175.83 recovered merchandise = $11,268.16 invoice merchandise**, plus **$173.37
+recorded freight = $11,441.53**. Financial histories, mappings and Shopify totals
+were unchanged. Freight for other periods/future orders still needs captured
+shipping evidence or a reviewed invoice source; it is never guessed.
+
+FY2025 P8 has 25 matching workbook orders with $10,191.46 merchandise and
+$227.95 validated freight. Four extra zero-value orders no longer suppress its
+comparison; the additional captured order #36135 contributes $92.66 merchandise
+and explicit zero shipping. Including that order gives $10,512.07 with freight,
+so the unexcluded invoice comparison is +8.84%. Under the subsequently approved
+workbook exclusion policy below, #36135 is excluded in Invoice values only:
+the prior invoice total becomes $10,419.41 and growth becomes +9.81%. Its captured
+Shopify sale remains available with Invoice values off. The reviewed FY2025
+freight import and exclusion decisions are child-database only.
+
 ## Sources, comparisons and bounded reads
+
+### Reviewed workbook exclusions
+
+The simplified UI fixes invoice values, freight and fiscal LY, and displays only
+Wholesale, FH Roasted and CPG. Administrator-only
+`GET /dbac/workbook-exclusions?year=all` (also the default without `year`) lists
+saved, currently valid exclusions across the reviewed workbook range,
+**December 29, 2024–October 2, 2026**, inclusive. An optional `year=YYYY`
+restricts the result to that fiscal year independently of Overview. The response
+includes `coverage: { start, end }` and only fiscal periods overlapping coverage,
+with their original calendar boundaries. It returns the order/customer identifiers,
+mapped account name, category, Shopify order date and workbook cutoff; no contact
+addresses or credentials. It has the same brand/module authorization and
+no-store policy as sales. This is a read-only view with no assignment controls
+or new-customer flags, and no further financial changes.
+
+`invoiceValues=true` applies explicit historical exclusions saved under
+`invoice_reporting.workbookExclusion`. The same eligible order set feeds totals,
+comparisons, channels, charts, item quantities, order counts, paginated details
+and CSV exports. Omitting the flag (or `false`) retains every captured Shopify
+order under the usual filters. Date basis is independent of this value mode.
+
+Each decision identifies the Shopify order and confirmed customer ID, business
+category, original reporting date, workbook SHA-256 and covered dates. It is
+valid only for that order/customer/category/date; changed mappings or invoice
+dates invalidate it. No rule checks workbook membership on incoming orders.
+Future orders and unmapped customers are never excluded by default. Workbook
+absence means a user-approved reporting exclusion, not a confirmed cancellation
+or duplicate. Raw financial events and mappings are preserved.
+
+The local review CSV is
+`scratch/shopify/reconciliation_2026/order_reconciliation_tracker.csv`.
+It contains exclusion decisions and separate known timing/freight/tax issues;
+the latter stay included. Its companion `workbook_invoice_exclusions.json`
+contains the explicit reviewed IDs. Editing the CSV does not silently update
+the database. Apply a reviewed manifest with:
+
+```sh
+APP_ENV=staging node --import tsx src/scripts/import_shopify_workbook_exclusions.ts \
+  --source ../scratch/shopify/mappings/DBAC_Wholesale_CPG_Dashboard.xlsx \
+  --manifest ../scratch/shopify/reconciliation_2026/workbook_invoice_exclusions.json
+```
+
+The default is a dry run. `--apply` is restricted to the isolated child database;
+it verifies each order is absent from the entire workbook, rechecks customer
+mappings and coverage, preserves date/freight evidence, and records reversible
+before/after values in the existing audit table. Identical reruns are no-ops;
+conflicting decisions or concurrent changes abort the transaction. No new
+tables, IAM policies, Athena queries or recurring exclusion jobs are introduced.
+
+### Invoice / sales date switch
+
+The frontend defaults to `dateBasis=invoice`; `dateBasis=sales` restores the
+Shopify financial-event dates. Older API callers that omit it retain sales dates.
+The selection applies to current/comparison totals, channels, charts, items and
+the order drawer. Invoice mode projects the initial ORDER agreement and order
+count onto the reporting date. Subsequent edits/returns keep their activity dates.
+It does not rewrite the original ledger, order date, amounts or classifications.
+Invoice values and Include freight remain independent amount controls.
+
+`invoice_reporting.dateEvidence` holds version, order ID, date, actual date basis
+(finalized invoice, planned invoice/ship, or entered), workbook hash and source
+row. Unrecorded dates fall back to the Shopify order date; the info panel counts
+fallbacks. Order CSVs retain placed dates alongside reporting dates and evidence.
+Date evidence is independent of financial-event fingerprints; it can coexist
+with freight evidence without invalidating captured Shopify freight.
+
+```sh
+APP_ENV=staging node --import tsx src/scripts/import_shopify_invoice_dates.ts \
+  --source ../scratch/shopify/mappings/DBAC_Wholesale_CPG_Dashboard.xlsx
+```
+
+The importer resolves unique order references within the shop, verifies every
+date, and defaults to a dry run. `--apply` is restricted to the isolated child.
+It merges only date evidence in a transaction, preserves existing fields and
+records its audit in the existing channel audit/revision tables. Exact reruns
+are no-ops; conflicting evidence requires review. No new tables, permissions,
+migration or Athena scans. The current workbook supplies 690 dates (281 finalized,
+96 planned, 313 entered). Future invoice dates need a new reviewed source import;
+they are not inferred from payments or fulfillment.
+
+This switch does not backfill missing invoice prices/freight or guarantee parity
+with the workbook's invoice totals. Date basis and comparison calendar are
+independent selections.
+
+### Fiscal periods
+
+`GET /dbac/fiscal-periods` reads Dunn Brothers rows from the existing
+`public.fiscal_periods` calendar, with the same admin/brand/module authorization
+and no-store response policy as sales. It returns the fiscal year, period number,
+inclusive dates and today's Central Time date. No schema or DSR changes are needed.
+
+Sales and order requests accept `fiscalPeriod=2026-P8` alongside start/end. The
+range must start at that period's first day and end within it. Full periods
+compare with the entire matching period in the previous fiscal year, or the
+immediately preceding fiscal period. Partial periods compare the same number of
+elapsed days, capped at the comparison period's end. Fiscal rows are read in the
+same snapshot transaction as sales; duplicate/overlapping rows are rejected.
+Missing comparison calendar rows return null comparison dates and values rather
+than a guessed date shift. Items continue to compare with the same period last year.
+
+For example, FY2026 P8 (August 10–September 6) compares with FY2025 P8
+(August 4–31), including the correct offset after a 53-week year. A full P8
+previous-period comparison uses all of the five-week P7. Chart comparisons align
+by day offset; excess comparison days are included in the final interval so no
+revenue is omitted. Requests without `fiscalPeriod` retain calendar comparisons.
+No Athena scans or data writes are performed.
 
 Source metadata is usable only when `source_metadata_snapshot_id` equals the
 current `order_snapshot_id`. Without any valid metadata, source filtering is
@@ -102,7 +317,7 @@ net-sales share and comparison net/share with a sparkline on the same event-date
 basis. Share values are fractions, not percentages. A zero/missing net-sales
 denominator returns null share rather than inventing a percentage.
 
-The comparison is an equal-length immediately preceding period or the calendar
+Without a fiscal selection, the comparison is an equal-length immediately preceding period or the calendar
 period last year, clamping February 29 to February 28. Items always compare
 against last year. Chart bins contain 1 day (up to 60 days), 7 days (up to 366
 days), or 30 days. Periods align by sequential day offsets, preventing repeated
@@ -154,3 +369,35 @@ If the previous year includes an extra leap day, the final chart interval absorb
 the remaining comparison date instead of dropping its sales or quantity. This
 applies to daily, seven-day and thirty-day intervals in both event and legacy
 snapshot reporting; unavailable comparisons still remain unavailable.
+
+## Business category mapping
+
+`businessChannel=all|ecomm|wholesale|fh_roasted|cpg|unclassified` optionally filters
+sales, item comparisons, sources and the orders drawer. Category summaries always
+show the full five-category partition within the active date/source/payment
+scope. Missing classifications remain Unclassified. Financial facts and mapping
+evidence share the same repeatable-read transaction. The All report retains its
+previous arithmetic and remains available if the mapping schema is not installed.
+See [category setup and review](../shopifyChannels/README.md) for schema,
+authorization, the child-only workbook import and rollout instructions.
+
+### Historical workbook cutoff for the sales-only page
+
+`workbookHistory=true` applies validated historical workbook omission decisions
+in Shopify sales mode, without enabling invoice prices or dates. Both Shopify
+order dates and saved exclusion reporting dates must fall within the reviewed
+workbook's December 29, 2024–October 2, 2026 coverage and the individual decision's
+covered dates. The first revenue date sets the lower bound; the Dashboard as-of
+date sets the upper bound, even though the sheet contains future-dated entries.
+The fixed FY2026 P10 cutoff (2026-10-05) remains an additional guard. Outside
+reviewed coverage, saved customer-ID mappings classify orders automatically;
+workbook membership is irrelevant. Explicit order overrides
+retain precedence. Unmapped customers are not guessed into a channel.
+
+The same eligible order cohort drives totals, comparisons, series and order lists.
+The read-only exclusions endpoint retains historical flags and groups them by
+Shopify order date to agree with this page. Decisions still require matching
+customer/channel and verified coverage. The October 2 workbook cannot establish
+absence on October 3–4. No new exclusion records, customer mappings, tables or
+IAM changes are created by this change. API consumers omitting workbookHistory
+retain their previous sales behavior.

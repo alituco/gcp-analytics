@@ -1,5 +1,10 @@
 import { pool } from "../config/db";
 import {
+  historicalWorkbookFlag,
+  workbookReviewState,
+  REVIEWED_WORKBOOK_COVERAGE,
+} from "../services/dbacSales/workbookExclusions";
+import {
   BRAND,
   SHOP_DOMAIN,
   comparisonPeriod,
@@ -12,6 +17,17 @@ import {
   type ItemRow,
 } from "../services/dbacSales/summary";
 import type { DbacFilters } from "../services/dbacSales/types";
+import type { ReportClassification } from "../services/dbacSales/channelReporting";
+import { classifyOrders } from "./shopifyChannels.repo";
+import { readDbacFiscalPeriods } from "./dbacFiscalPeriods.repo";
+import {
+  selectedFiscalPeriod,
+  type PeriodRange,
+} from "../services/dbacSales/fiscalPeriods";
+import {
+  summarizeChannels,
+  summarizeChannelOrders,
+} from "../services/dbacSales/channelReporting";
 
 export class DbacDataUnavailable extends Error {
   readonly status = 503;
@@ -39,11 +55,16 @@ function pick(
 export async function readSnapshot(
   filters: DbacFilters,
   ordersOnly = false,
-): Promise<Snapshot> {
+  withCategories = false,
+): Promise<Snapshot & { classifications?: Map<string, ReportClassification> }> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await client.query("SET LOCAL statement_timeout = '15s'");
+    const fiscalPeriods = filters.fiscalPeriod
+      ? await readDbacFiscalPeriods(client)
+      : undefined;
+    if (filters.fiscalPeriod) selectedFiscalPeriod(filters, fiscalPeriods!);
     const schema = (
       await client.query<{ table_name: string; column_name: string }>(
         "SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='serving' AND table_name=ANY($1::text[])",
@@ -116,9 +137,15 @@ export async function readSnapshot(
       throw new DbacFilterError(
         "Order source metadata is unavailable; choose All sources.",
       );
-    const periods = ordersOnly
-      ? [filters]
-      : [filters, comparisonPeriod(filters), comparisonPeriod(filters, "yoy")];
+    const periods = (
+      ordersOnly
+        ? [filters]
+        : [
+            filters,
+            comparisonPeriod(filters, filters.comparison, fiscalPeriods),
+            comparisonPeriod(filters, "yoy", fiscalPeriods),
+          ]
+    ).filter((period): period is PeriodRange => period !== null);
     const values: unknown[] = [BRAND, SHOP_DOMAIN];
     const financialAccounting = required(orderColumns, [
       "financial_history_version",
@@ -129,6 +156,13 @@ export async function readSnapshot(
       "financial_last_event_date",
       "updated_at",
     ]);
+    if (
+      filters.dateBasis === "invoice" &&
+      (!financialAccounting || !orderColumns.has("invoice_reporting"))
+    )
+      throw new DbacDataUnavailable(
+        "Invoice-date reporting is not installed in this database. Select Sales dates.",
+      );
     const ranges = periods.map((period) => {
       values.push(period.start, period.end);
       const start = `$${values.length - 1}::date`,
@@ -138,7 +172,10 @@ export async function readSnapshot(
       // Select old orders with dated activity as well as placed orders. Stale
       // old parents may have uncollected new events, so keep those candidates
       // rather than treating their current missing history as zero activity.
-      return `(${placed} OR (financial_first_event_date<=${end} AND financial_last_event_date>=${start})
+      const invoiceDate = orderColumns.has("invoice_reporting")
+        ? ` OR (invoice_reporting->>'freightDate' BETWEEN $${values.length - 1}::text AND $${values.length}::text)${filters.dateBasis === "invoice" ? ` OR (invoice_reporting->'dateEvidence'->>'date' BETWEEN $${values.length - 1}::text AND $${values.length}::text)` : ""}`
+        : "";
+      return `(${placed}${invoiceDate} OR (financial_first_event_date<=${end} AND financial_last_event_date>=${start})
         OR (order_date<=${end} AND (financial_history_version IS DISTINCT FROM 1
           OR financial_order_updated_at IS DISTINCT FROM updated_at
           OR financial_order_updated_at IS NULL OR financial_captured_at IS NULL
@@ -184,6 +221,7 @@ export async function readSnapshot(
       ),
       pick(orderColumns, ["financial_captured_at"], "financial_captured_at"),
       pick(orderColumns, ["financial_history"], "financial_history", "jsonb"),
+      pick(orderColumns, ["invoice_reporting"], "invoice_reporting", "jsonb"),
       pick(
         orderColumns,
         ["financial_first_event_date"],
@@ -231,8 +269,51 @@ export async function readSnapshot(
           "Too many captured items for this range; choose a shorter period.",
         );
     }
+    let classifications: Map<string, ReportClassification> | undefined;
+    if (withCategories) {
+      await client.query("SAVEPOINT category_read");
+      try {
+        classifications = await classifyOrders(
+          orders.map((order) => order.id),
+          client,
+        );
+      } catch (error) {
+        await client.query("ROLLBACK TO SAVEPOINT category_read");
+        if (
+          !["42P01", "3F000", "42501"].includes(
+            (error as { code: string }).code,
+          )
+        )
+          throw error;
+        if (filters.businessChannel && filters.businessChannel !== "all")
+          throw new DbacDataUnavailable(
+            "Category mapping is not installed or accessible in this database.",
+          );
+      }
+      await client.query("RELEASE SAVEPOINT category_read");
+    }
+    if (
+      (filters.invoiceValues || filters.workbookHistory) &&
+      !(
+        financialAccounting &&
+        classifications &&
+        orderColumns.has("invoice_reporting")
+      )
+    )
+      throw new DbacDataUnavailable(
+        "Invoice values and reviewed exclusions are not available in this database.",
+      );
     await client.query("COMMIT");
     return {
+      fiscalPeriods,
+      ...(classifications
+        ? { classifications, invoiceChannels: classifications }
+        : {}),
+      invoiceReportingAvailable: Boolean(
+        financialAccounting &&
+        classifications &&
+        orderColumns.has("invoice_reporting"),
+      ),
       orders,
       items,
       firstOrderDate: coverage.first_date,
@@ -260,7 +341,106 @@ export async function readSnapshot(
   }
 }
 export async function getDbacSales(filters: DbacFilters) {
-  return summarize(await readSnapshot(filters), filters);
+  const snapshot = await readSnapshot(filters, false, true);
+  if (snapshot.classifications)
+    return summarizeChannels(snapshot, filters, snapshot.classifications);
+  const result = summarize(snapshot, filters);
+  return {
+    ...result,
+    capabilities: { ...result.capabilities, channelMapping: false },
+  };
+}
+
+export async function getDbacWorkbookExclusions(year: number | "all" = "all") {
+  const { parseFilters } = await import("../services/dbacSales/filters");
+  const calendar = await readDbacFiscalPeriods();
+  if (year !== "all" && !calendar.some((p) => p.year === year))
+    throw new DbacFilterError("Fiscal year is unavailable.");
+  const coverage = REVIEWED_WORKBOOK_COVERAGE;
+  const periods = calendar.filter(
+    (p) =>
+      (year === "all" || p.year === year) &&
+      p.end >= coverage.start &&
+      p.start <= coverage.end,
+  );
+  if (!periods.length)
+    return {
+      year,
+      coverage,
+      total: 0,
+      pendingCount: 0,
+      resolvedCount: 0,
+      periods: [],
+    };
+  const snapshot = await readSnapshot(
+    parseFilters({
+      start:
+        periods[0].start < coverage.start ? coverage.start : periods[0].start,
+      end:
+        periods[periods.length - 1].end > coverage.end
+          ? coverage.end
+          : periods[periods.length - 1].end,
+      dateBasis: "sales",
+      workbookHistory: "true",
+    }),
+    true,
+    true,
+  );
+  const groups = periods.map((period) => ({
+    ...period,
+    pendingCount: 0,
+    resolvedCount: 0,
+    orders: [] as ({
+      id: string;
+      number: string;
+      customerId: string;
+      customer: string;
+      channel: string;
+      reportingDate: string;
+      workbookCutoff: string;
+    } & ReturnType<typeof workbookReviewState>)[],
+  }));
+  for (const order of snapshot.orders) {
+    const classification = snapshot.classifications?.get(order.id);
+    const exclusion = historicalWorkbookFlag(order);
+    if (!exclusion) continue;
+    const group = groups.find(
+      (p) => p.start <= order.date && p.end >= order.date,
+    );
+    if (group)
+      group.orders.push({
+        id: order.id,
+        number: order.name ?? order.id,
+        customerId: exclusion.customerId,
+        customer:
+          classification?.customerName?.trim() ||
+          classification?.accountName ||
+          exclusion.customerId,
+        channel: classification?.channel ?? exclusion.channel,
+        reportingDate: order.date,
+        workbookCutoff: exclusion.cutoff,
+        ...workbookReviewState(order, classification),
+      });
+  }
+  for (const group of groups) {
+    group.pendingCount = group.orders.filter(
+      (o) => o.state === "pending",
+    ).length;
+    group.resolvedCount = group.orders.length - group.pendingCount;
+    group.orders.sort(
+      (a, b) =>
+        a.reportingDate.localeCompare(b.reportingDate) ||
+        a.number.localeCompare(b.number),
+    );
+  }
+  return {
+    year,
+    coverage,
+    total: groups.reduce((sum, g) => sum + g.orders.length, 0),
+    pendingCount: groups.reduce((sum, g) => sum + g.pendingCount, 0),
+    resolvedCount: groups.reduce((sum, g) => sum + g.resolvedCount, 0),
+    periods: groups,
+  };
 }
 export async function getDbacOrders(
   filters: DbacFilters,
@@ -268,11 +448,15 @@ export async function getDbacOrders(
   pageSize: number,
   q = "",
 ) {
-  return summarizeOrders(
-    await readSnapshot(filters, true),
-    filters,
-    page,
-    pageSize,
-    q,
-  );
+  const snapshot = await readSnapshot(filters, true, true);
+  return snapshot.classifications
+    ? summarizeChannelOrders(
+        snapshot,
+        filters,
+        snapshot.classifications,
+        page,
+        pageSize,
+        q,
+      )
+    : summarizeOrders(snapshot, filters, page, pageSize, q);
 }

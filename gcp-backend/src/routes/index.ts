@@ -11,6 +11,7 @@ import { dataValidationRoutes } from "./dataValidation.routes";
 import { ezcaterPortalRoutes } from "./ezcaterPortal.routes";
 import { ezcaterOverviewRoutes } from "./ezcaterOverview.routes";
 import { dbacSalesRoutes } from "./dbacSales.routes";
+import { shopifyChannelsRoutes } from "./shopifyChannels.routes";
 
 export const routes = Router();
 
@@ -26,3 +27,4 @@ routes.use(dataValidationRoutes);
 routes.use(ezcaterPortalRoutes);
 routes.use(ezcaterOverviewRoutes);
 routes.use(dbacSalesRoutes);
+routes.use(shopifyChannelsRoutes);

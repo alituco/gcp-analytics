@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { lastYear, parseFilters } from "./filters";
 import { financialHistory } from "./financialHistory";
+import { summarizeChannels } from "./channelReporting";
+import { invoiceFinancialHash, invoiceRecord } from "./invoiceValues";
+import { invoiceDateEvidence } from "./reportingDates";
 import {
   summarize,
   summarizeOrders,
@@ -119,6 +122,873 @@ function snapshot(
 }
 const filters = (start = "2026-01-01", end = "2026-10-01") =>
   parseFilters({ start, end, comparison: "prior" });
+
+test("fiscal totals, channel/item comparisons and chart points share the actual prior-year period", () => {
+  const rows = [
+    order("1", "2026-08-12", [event("1", "2026-08-12", "100.00")]),
+    order("2", "2025-08-05", [event("2", "2025-08-05", "50.00")]),
+    order("3", "2025-09-02", [event("3", "2025-09-02", "999.00")]),
+  ];
+  const snap = snapshot(rows);
+  snap.fiscalPeriods = [
+    {
+      key: "2025-P8",
+      year: 2025,
+      number: 8,
+      start: "2025-08-04",
+      end: "2025-08-31",
+    },
+    {
+      key: "2026-P8",
+      year: 2026,
+      number: 8,
+      start: "2026-08-10",
+      end: "2026-09-06",
+    },
+  ];
+  const f = parseFilters({
+    start: "2026-08-10",
+    end: "2026-09-06",
+    fiscalPeriod: "2026-P8",
+    comparison: "yoy",
+    dateBasis: "invoice",
+  });
+  const result = summarizeChannels(
+    snap,
+    f,
+    new Map(rows.map((row) => [row.id, { channel: "wholesale" as const }])),
+  );
+  assert.equal(result.current.netSales, 100);
+  assert.equal(result.comparison?.netSales, 50);
+  assert.deepEqual(result.comparisonPeriod, {
+    start: "2025-08-04",
+    end: "2025-08-31",
+  });
+  assert.equal(
+    result.channels!.find((row) => row.channel === "wholesale")!
+      .comparisonNetSales,
+    50,
+  );
+  assert.equal(result.items[0].comparisonNetSales, 50);
+  assert.equal(
+    result.series.reduce(
+      (sum, point) => sum + (point.comparisonNetSales ?? 0),
+      0,
+    ),
+    50,
+  );
+  snap.fiscalPeriods = snap.fiscalPeriods.filter(
+    (period) => period.year === 2026,
+  );
+  const missing = summarize(snap, f);
+  assert.equal(missing.current.netSales, 100);
+  assert.equal(missing.comparison, null);
+  assert.equal(missing.comparisonPeriod, null);
+  assert.equal(missing.itemComparisonPeriod, null);
+  assert.equal(missing.coverage.itemComparisonAvailable, false);
+  assert.ok(missing.series.every((point) => point.comparisonNetSales === null));
+});
+
+test("a full five-week comparison retains its extra week in chart and channel totals", () => {
+  const rows = [
+    order("1", "2026-08-12", [event("1", "2026-08-12", "100.00")]),
+    order("2", "2026-07-06", [event("2", "2026-07-06", "10.00")]),
+    order("3", "2026-08-09", [event("3", "2026-08-09", "20.00")]),
+  ];
+  const snap = snapshot(rows);
+  snap.fiscalPeriods = [
+    {
+      key: "2026-P7",
+      year: 2026,
+      number: 7,
+      start: "2026-07-06",
+      end: "2026-08-09",
+    },
+    {
+      key: "2026-P8",
+      year: 2026,
+      number: 8,
+      start: "2026-08-10",
+      end: "2026-09-06",
+    },
+  ];
+  const f = parseFilters({
+    start: "2026-08-10",
+    end: "2026-09-06",
+    fiscalPeriod: "2026-P8",
+    comparison: "prior",
+  });
+  const report = summarizeChannels(
+    snap,
+    f,
+    new Map(rows.map((row) => [row.id, { channel: "wholesale" as const }])),
+  );
+  assert.equal(report.comparison?.netSales, 30);
+  assert.equal(
+    report.series.reduce(
+      (sum, point) => sum + (point.comparisonNetSales ?? 0),
+      0,
+    ),
+    30,
+  );
+  assert.equal(
+    report
+      .channels!.find((row) => row.channel === "wholesale")!
+      .series.reduce((sum, point) => sum + (point.comparisonNetSales ?? 0), 0),
+    30,
+  );
+  assert.equal(report.current.netSales, 100);
+});
+
+test("invoice dates move initial sales across months without moving later reversals or mutating history", () => {
+  const row = order("1", "2026-07-21", [
+    event("1", "2026-07-21", "100.00"),
+    event("2", "2026-09-05", "-20.00", {
+      agreement_reason: "REFUND",
+      action_type: "RETURN",
+      quantity: 1,
+    }),
+  ]);
+  row.invoice_reporting = {
+    dateEvidence: {
+      version: 1,
+      orderId: row.id,
+      date: "2026-08-21",
+      basis: "invoice",
+      source: "workbook:test",
+      sourceRow: 2,
+    },
+  };
+  const snap = snapshot([row]);
+  const before = JSON.stringify(snap);
+  const aug = {
+    ...filters("2026-08-01", "2026-08-31"),
+    dateBasis: "invoice" as const,
+  };
+  const inv = summarize(snap, aug);
+  assert.equal(inv.current.netSales, 100);
+  assert.equal(inv.current.orders, 1);
+  assert.equal(inv.current.quantity, 1);
+  assert.equal(inv.items[0].netSales, 100);
+  assert.equal(
+    inv.series.reduce((sum, point) => sum + point.netSales!, 0),
+    100,
+  );
+  assert.equal(inv.coverage.invoiceDateFallbackOrders, 0);
+  assert.equal(
+    summarize(snap, { ...aug, dateBasis: "sales" }).current.netSales,
+    0,
+  );
+  assert.equal(
+    summarize(snap, { ...aug, start: "2026-07-01", end: "2026-07-31" }).current
+      .netSales,
+    0,
+  );
+  const sept = summarize(snap, {
+    ...aug,
+    start: "2026-09-01",
+    end: "2026-09-30",
+  });
+  assert.equal(sept.current.netSales, -20);
+  assert.equal(sept.current.orders, 0);
+  const drawer = summarizeOrders(snap, aug, 1, 10, "#1");
+  assert.equal(drawer.orders[0].date, "2026-07-21");
+  assert.equal(drawer.orders[0].reportingDate, "2026-08-21");
+  assert.equal(drawer.orders[0].netSales, 100);
+  assert.equal(drawer.orders[0].placedInPeriod, true);
+  assert.equal(JSON.stringify(snap), before);
+});
+
+test("invoice date fallbacks stay visible, validate identity, and comparisons use the same basis", () => {
+  const current = order("1", "2026-07-21", [
+    event("1", "2026-07-21", "100.00"),
+  ]);
+  const prior = order("2", "2025-07-21", [event("2", "2025-07-21", "50.00")]);
+  for (const [row, date] of [
+    [current, "2026-08-21"],
+    [prior, "2025-08-21"],
+  ] as const)
+    row.invoice_reporting = {
+      dateEvidence: {
+        version: 1,
+        orderId: row.id,
+        date,
+        basis: "invoice",
+        source: "workbook:test",
+        sourceRow: 2,
+      },
+    };
+  const fallback = order("3", "2026-08-20", [
+    event("3", "2026-08-20", "25.00"),
+  ]);
+  fallback.invoice_reporting = {
+    dateEvidence: {
+      version: 1,
+      orderId: "another-order",
+      date: "2026-09-10",
+      basis: "invoice",
+      source: "workbook:test",
+      sourceRow: 2,
+    },
+  };
+  assert.equal(invoiceDateEvidence(fallback), null);
+  const snap = snapshot([current, prior, fallback]);
+  const f = {
+    ...filters("2026-08-01", "2026-08-31"),
+    dateBasis: "invoice" as const,
+    comparison: "yoy" as const,
+  };
+  const result = summarizeChannels(
+    snap,
+    f,
+    new Map(
+      snap.orders.map((row) => [row.id, { channel: "wholesale" as const }]),
+    ),
+  );
+  assert.equal(result.current.netSales, 125);
+  assert.equal(result.comparison!.netSales, 50);
+  assert.equal(result.channels![1].comparisonNetSales, 50);
+  assert.equal(result.coverage.invoiceDateFallbackOrders, 1);
+  assert.equal(result.current.orders, 2);
+  const fullInvoice = summarize(snap, {
+    ...f,
+    start: "2025-01-01",
+    end: "2026-09-30",
+  });
+  const fullSales = summarize(snap, {
+    ...f,
+    start: "2025-01-01",
+    end: "2026-09-30",
+    dateBasis: "sales",
+  });
+  assert.equal(fullInvoice.current.netSales, fullSales.current.netSales);
+});
+
+function withInvoiceFreight(row: OrderRow, freight: string, date = row.date) {
+  return {
+    ...row,
+    invoice_reporting: {
+      version: 1,
+      orderId: row.id,
+      currency: "USD",
+      freight,
+      freightDate: date,
+      financialHash: invoiceFinancialHash(row),
+      source: "workbook:test",
+      sourceRow: 2,
+    },
+  };
+}
+
+test("invoice values recover only fully discounted FH merchandise and use audited freight without changing Shopify sales", () => {
+  const free = withInvoiceFreight(
+    order("1", "2026-02-01", [
+      event("1", "2026-02-01", "0.00", { discount_before_tax: "500.00" }),
+      event("2", "2026-02-01", "0.00", {
+        line_type: "SHIPPING",
+        line_item_id: null,
+        quantity: null,
+        discount_before_tax: "70.00",
+      }),
+    ]),
+    "15.82",
+  );
+  const paid = withInvoiceFreight(
+    order("2", "2026-02-01", [event("3", "2026-02-01", "300.00")]),
+    "20.00",
+  );
+  const retail = order("3", "2026-02-01", [
+    event("4", "2026-02-01", "0.00", { discount_before_tax: "100.00" }),
+  ]);
+  const partial = withInvoiceFreight(
+    order("4", "2026-02-01", [
+      event("5", "2026-02-01", "80.00", { discount_before_tax: "20.00" }),
+    ]),
+    "0.00",
+  );
+  const classifications = new Map([
+    ["1", { channel: "fh_roasted" as const }],
+    ["2", { channel: "fh_roasted" as const }],
+    ["3", { channel: "ecomm" as const }],
+    ["4", { channel: "fh_roasted" as const }],
+  ]);
+  const data = {
+    ...snapshot([free, paid, retail, partial]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: classifications,
+  };
+  const before = structuredClone(data.orders);
+  const result = summarizeChannels(
+    data,
+    filters("2026-02-01", "2026-02-01"),
+    classifications,
+  );
+  assert.equal(result.current.netSales, 380);
+  assert.equal(result.current.discounts, 620);
+  assert.equal(result.current.shipping, 0);
+  assert.equal(result.current.aov, 95);
+  assert.equal(result.current.invoiceSales, 880);
+  assert.equal(result.current.invoiceAdjustment, 500);
+  assert.equal(result.current.invoiceFreight, 35.82);
+  assert.equal(result.current.missingFreightOrders, 0);
+  assert.equal(result.series[0].invoiceSales, 880);
+  assert.equal(
+    result.sources.find((row) => row.source === "shop")!.invoiceFreight,
+    35.82,
+  );
+  assert.equal(
+    result.channels!.find((row) => row.channel === "ecomm")!.invoiceSales,
+    0,
+  );
+  assert.equal(
+    result.channels!.reduce((sum, row) => sum + row.invoiceSales!, 0),
+    result.current.invoiceSales,
+  );
+  assert.deepEqual(data.orders, before);
+});
+
+test("sales-date FH recovery is consistent across totals, comparisons, charts, sources and orders", () => {
+  const recovered = withInvoiceFreight(
+    order("1", "2026-08-12", [
+      event("1", "2026-08-12", "0.00", { discount_before_tax: "500.00" }),
+      event("2", "2026-08-13", "0.00", {
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        quantity: -1,
+        discount_before_tax: "-50.00",
+      }),
+    ]),
+    "99.00",
+  );
+  const partial = order("2", "2026-08-12", [
+    event("3", "2026-08-12", "80.00", { discount_before_tax: "20.00" }),
+  ]);
+  const retail = order("3", "2026-08-12", [
+    event("4", "2026-08-12", "0.00", { discount_before_tax: "100.00" }),
+  ]);
+  const missingPrice = order("4", "2026-08-14", [
+    event("5", "2026-08-14", "0.00"),
+    event("6", "2026-08-14", "24.98", { line_type: "SHIPPING" }),
+  ]);
+  const previous = order("5", "2025-08-06", [
+    event("7", "2025-08-06", "0.00", { discount_before_tax: "200.00" }),
+    event("8", "2025-08-07", "0.00", {
+      action_type: "RETURN",
+      agreement_reason: "REFUND",
+      quantity: -1,
+      discount_before_tax: "-20.00",
+    }),
+  ]);
+  const previousMissingPrice = order("6", "2025-08-08", [
+    event("9", "2025-08-08", "0.00"),
+    event("10", "2025-08-08", "25.00", { line_type: "SHIPPING" }),
+  ]);
+  const rows = [
+    recovered,
+    partial,
+    retail,
+    missingPrice,
+    previous,
+    previousMissingPrice,
+  ];
+  const classifications = new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        channel: row === retail ? ("ecomm" as const) : ("fh_roasted" as const),
+      },
+    ]),
+  );
+  const data = {
+    ...snapshot(rows),
+    invoiceReportingAvailable: true,
+    invoiceChannels: classifications,
+    fiscalPeriods: [
+      {
+        key: "2025-P8",
+        year: 2025,
+        number: 8,
+        start: "2025-08-04",
+        end: "2025-08-31",
+      },
+      {
+        key: "2026-P8",
+        year: 2026,
+        number: 8,
+        start: "2026-08-10",
+        end: "2026-09-06",
+      },
+    ],
+  };
+  const f = parseFilters({
+    start: "2026-08-10",
+    end: "2026-09-06",
+    fiscalPeriod: "2026-P8",
+    comparison: "yoy",
+    dateBasis: "sales",
+  });
+  const result = summarizeChannels(data, f, classifications);
+  assert.equal(result.current.netSales, 80);
+  assert.equal(result.current.shipping, 24.98);
+  assert.equal(result.current.invoiceAdjustment, 450);
+  assert.equal(result.current.missingInvoiceOrders, 1);
+  assert.equal(result.comparison!.invoiceAdjustment, 180);
+  assert.equal(result.comparison!.missingInvoiceOrders, 1);
+  // Missing original prices do not erase the known recovery; external freight
+  // remains a separate field and cannot leak into the Shopify shipping value.
+  assert.equal(result.current.invoiceSales, null);
+  assert.equal(
+    result.series.find((p) => p.date === "2026-08-12")!.invoiceAdjustment,
+    500,
+  );
+  assert.equal(
+    result.series.find((p) => p.date === "2026-08-13")!.invoiceAdjustment,
+    -50,
+  );
+  assert.equal(
+    result.series.find((p) => p.date === "2026-08-14")!.missingInvoiceOrders,
+    1,
+  );
+  for (const series of [
+    result.series,
+    result.sources.find((s) => s.source === "shop")!.series,
+  ]) {
+    assert.equal(
+      series.reduce((sum, p) => sum + (p.invoiceAdjustment ?? 0), 0),
+      450,
+    );
+    assert.equal(
+      series.reduce((sum, p) => sum + (p.comparisonInvoiceAdjustment ?? 0), 0),
+      180,
+    );
+  }
+  const fh = result.channels!.find((c) => c.channel === "fh_roasted")!;
+  const shop = result.sources.find((s) => s.source === "shop")!;
+  for (const grouping of [fh, shop]) {
+    assert.equal(grouping.invoiceAdjustment, 450);
+    assert.equal(grouping.missingInvoiceOrders, 1);
+    assert.equal(grouping.comparisonInvoiceAdjustment, 180);
+    assert.equal(grouping.comparisonMissingInvoiceOrders, 1);
+    assert.equal(
+      grouping.series.reduce((sum, p) => sum + (p.invoiceAdjustment ?? 0), 0),
+      450,
+    );
+    assert.equal(
+      grouping.series.reduce(
+        (sum, p) => sum + (p.comparisonInvoiceAdjustment ?? 0),
+        0,
+      ),
+      180,
+    );
+  }
+  assert.equal(
+    result.channels!.find((c) => c.channel === "ecomm")!.invoiceAdjustment,
+    0,
+  );
+  const orders = summarizeOrders(data, f, 1, 25).orders;
+  assert.equal(
+    orders.find((o) => o.id === recovered.id)!.invoiceAdjustment,
+    450,
+  );
+  assert.equal(orders.find((o) => o.id === partial.id)!.invoiceAdjustment, 0);
+  assert.equal(orders.find((o) => o.id === partial.id)!.netSales, 80);
+  assert.equal(
+    orders.find((o) => o.id === missingPrice.id)!.invoiceAdjustment,
+    0,
+  );
+  assert.equal(
+    orders.find((o) => o.id === missingPrice.id)!.missingInvoiceOrders,
+    1,
+  );
+
+  const filtered = summarizeChannels(
+    data,
+    { ...f, businessChannel: "fh_roasted" },
+    classifications,
+  );
+  assert.equal(filtered.current.invoiceAdjustment, fh.invoiceAdjustment);
+  assert.equal(
+    filtered.comparison!.invoiceAdjustment,
+    fh.comparisonInvoiceAdjustment,
+  );
+});
+
+test("invoice returns reverse recovered merchandise; external freight uses its own recorded date", () => {
+  const row = withInvoiceFreight(
+    order("1", "2026-02-01", [
+      event("1", "2026-02-01", "0.00", { discount_before_tax: "500.00" }),
+      event("2", "2026-02-03", "0.00", {
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        quantity: -1,
+        discount_before_tax: "-50.00",
+      }),
+    ]),
+    "15.00",
+    "2026-02-02",
+  );
+  const data = {
+    ...snapshot([row]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: new Map([["1", { channel: "fh_roasted" }]]),
+  };
+  const freightOnly = summarize(data, filters("2026-02-02", "2026-02-02"));
+  assert.equal(freightOnly.current.invoiceSales, 0);
+  assert.equal(freightOnly.current.invoiceFreight, 15);
+  assert.equal(freightOnly.current.orders, 0);
+  assert.equal(
+    summarizeOrders(data, filters("2026-02-02", "2026-02-02"), 1, 25).orders[0]
+      .invoiceFreight,
+    15,
+  );
+  const returned = summarize(data, filters("2026-02-03", "2026-02-03"));
+  assert.equal(returned.current.invoiceSales, -50);
+  assert.equal(returned.current.netSales, 0);
+  assert.equal(returned.current.invoiceFreight, 0);
+  assert.equal(returned.comparison?.invoiceFreight, 15);
+  assert.equal(returned.series[0].comparisonInvoiceFreight, 15);
+});
+
+test("unknown freight, missing prices and changed invoice evidence remain explicit rather than zero", () => {
+  const zeroPrice = order("1", "2026-02-01", [
+    event("1", "2026-02-01", "0.00"),
+    event("2", "2026-02-01", "0.00", {
+      line_type: "SHIPPING",
+      discount_before_tax: "20.00",
+    }),
+  ]);
+  const data = {
+    ...snapshot([zeroPrice]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: new Map([["1", { channel: "fh_roasted" }]]),
+  };
+  const missing = summarize(data, filters("2026-02-01", "2026-02-01"));
+  assert.equal(missing.current.netSales, 0);
+  assert.equal(missing.current.invoiceSales, null);
+  assert.equal(missing.current.invoiceFreight, null);
+  assert.equal(missing.current.missingInvoiceOrders, 1);
+  assert.equal(missing.current.missingFreightOrders, 1);
+  const captured = withInvoiceFreight(zeroPrice, "0.00");
+  assert(invoiceRecord(captured));
+  assert(invoiceRecord({ ...captured, updated_at: "2026-10-03T00:00:00Z" }));
+  const changed = {
+    ...captured,
+    financial_history: {
+      ...(captured.financial_history as object),
+      events: [event("1", "2026-02-01", "25.00")],
+    },
+  };
+  assert.equal(invoiceRecord(changed), null);
+  assert.equal(invoiceRecord({ ...captured, id: "2" }), null);
+  assert.equal(invoiceRecord({ ...captured, currency: "CAD" }), null);
+  const malformed = {
+    ...captured,
+    financial_history: {
+      ...(captured.financial_history as object),
+      events: [null],
+    },
+  };
+  assert.equal(invoiceRecord(malformed), null);
+  const unavailable = summarize(
+    { ...data, orders: [malformed] },
+    filters("2026-02-01", "2026-02-01"),
+  );
+  assert.equal(unavailable.current.invoiceSales, null);
+  assert.equal(unavailable.current.invoiceFreight, null);
+  assert.equal(unavailable.coverage.financialComplete, false);
+});
+
+test("zero-value FH orders retain their count without blocking fiscal invoice comparisons", () => {
+  const free = order("36248", "2025-08-20", [event("1", "2025-08-20", "0.00")]);
+  const paid = order("36135", "2025-08-16", [
+    event("2", "2025-08-16", "92.66"),
+    event("3", "2025-08-16", "0.00", { line_type: "SHIPPING" }),
+  ]);
+  const current = withInvoiceFreight(
+    order("4", "2026-08-20", [event("4", "2026-08-20", "100.00")]),
+    "10.00",
+  );
+  const data = snapshot([free, paid, current]);
+  data.invoiceReportingAvailable = true;
+  const classifications = new Map(
+    data.orders.map((o) => [o.id, { channel: "fh_roasted" as const }]),
+  );
+  data.invoiceChannels = classifications;
+  data.fiscalPeriods = [
+    {
+      key: "2025-P8",
+      year: 2025,
+      number: 8,
+      start: "2025-08-04",
+      end: "2025-08-31",
+    },
+    {
+      key: "2026-P8",
+      year: 2026,
+      number: 8,
+      start: "2026-08-10",
+      end: "2026-09-06",
+    },
+  ];
+  const f = parseFilters({
+    start: "2026-08-10",
+    end: "2026-09-06",
+    fiscalPeriod: "2026-P8",
+    comparison: "yoy",
+    dateBasis: "invoice",
+  });
+  const result = summarizeChannels(data, f, classifications);
+  assert.equal(result.current.invoiceSales, 100);
+  assert.equal(result.current.invoiceFreight, 10);
+  assert.equal(result.comparison!.orders, 2);
+  assert.equal(result.comparison!.invoiceSales, 92.66);
+  assert.equal(result.comparison!.invoiceFreight, 0);
+  assert.equal(result.comparison!.missingInvoiceOrders, 0);
+  assert.equal(result.comparison!.missingFreightOrders, 0);
+  const channel = result.channels!.find((c) => c.channel === "fh_roasted")!;
+  assert.equal(channel.comparisonInvoiceSales, 92.66);
+  assert.equal(channel.comparisonInvoiceFreight, 0);
+  const oldFilters = filters("2025-08-04", "2025-08-31");
+  const freeRow = summarizeOrders(data, oldFilters, 1, 25).orders.find(
+    (o) => o.id === free.id,
+  )!;
+  assert.equal(freeRow.invoiceSales, 0);
+  assert.equal(freeRow.invoiceFreight, 0);
+  const stale = {
+    ...data,
+    orders: [{ ...free, updated_at: "2026-10-03T00:00:00Z" }],
+  };
+  assert.equal(summarize(stale, oldFilters).current.invoiceSales, null);
+});
+
+test("shipping-only FH orders still require merchandise prices, including after a shipping refund", () => {
+  const row = order("1", "2026-02-01", [
+    event("1", "2026-02-01", "0.00"),
+    event("2", "2026-02-01", "24.98", { line_type: "SHIPPING" }),
+    event("3", "2026-02-02", "-24.98", {
+      line_type: "SHIPPING",
+      action_type: "RETURN",
+      agreement_reason: "REFUND",
+    }),
+  ]);
+  const data = {
+    ...snapshot([row]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: new Map([[row.id, { channel: "fh_roasted" }]]),
+  };
+  for (const end of ["2026-02-01", "2026-02-02"]) {
+    const result = summarize(data, filters("2026-02-01", end));
+    assert.equal(result.current.invoiceSales, null);
+    assert.equal(result.current.missingInvoiceOrders, 1);
+    assert.equal(
+      result.current.invoiceFreight,
+      end === "2026-02-01" ? 24.98 : 0,
+    );
+  }
+});
+
+test("reviewed workbook exclusions affect invoice mode totals, comparisons, items and paginated orders only", () => {
+  const rows = [
+    order("1", "2026-07-01", [event("1", "2026-07-01", "100.00")]),
+    order("2", "2026-07-24", [event("2", "2026-07-24", "5292.00")]),
+    order("3", "2025-07-01", [event("3", "2025-07-01", "50.00")]),
+    order("4", "2025-07-24", [event("4", "2025-07-24", "20.00")]),
+    order("5", "2026-10-03", [event("5", "2026-10-03", "75.00")]),
+  ];
+  for (const row of [rows[1], rows[3]])
+    row.invoice_reporting = {
+      workbookExclusion: {
+        version: 1,
+        orderId: row.id,
+        customerId: "gid://shopify/Customer/456",
+        channel: "cpg",
+        scope: "invoice_values",
+        reason: "absent_from_reviewed_workbook",
+        coverageStart: "2025-01-01",
+        cutoff: "2026-10-02",
+        reportingDate: row.date,
+        source: `workbook:${"a".repeat(64)}`,
+      },
+    };
+  const classifications = new Map(
+    rows.map((o) => [
+      o.id,
+      { channel: "cpg" as const, customerId: "gid://shopify/Customer/456" },
+    ]),
+  );
+  const data = {
+    ...snapshot(rows),
+    invoiceChannels: classifications,
+    invoiceReportingAvailable: true,
+  };
+  const before = structuredClone(data);
+  const f = parseFilters({
+    start: "2026-07-01",
+    end: "2026-07-31",
+    comparison: "yoy",
+    dateBasis: "invoice",
+  });
+  const regular = summarizeChannels(data, f, classifications);
+  assert.equal(regular.current.orders, 2);
+  assert.equal(regular.current.invoiceSales, 5392);
+  assert.equal(regular.comparison!.invoiceSales, 70);
+  const historicalSales = {
+    ...f,
+    dateBasis: "sales" as const,
+    workbookHistory: true,
+  };
+  const historical = summarizeChannels(data, historicalSales, classifications);
+  assert.equal(historical.current.netSales, 100);
+  assert.equal(historical.comparison!.netSales, 50);
+  assert.equal(historical.current.orders, 1);
+  assert.equal(
+    historical.series.reduce((n, p) => n + p.netSales!, 0),
+    100,
+  );
+  assert.equal(
+    summarizeOrders(data, historicalSales, 1, 25, "#2").orders.length,
+    0,
+  );
+  assert.equal(
+    summarize(data, {
+      ...historicalSales,
+      start: "2026-10-03",
+      end: "2026-10-03",
+    }).current.netSales,
+    75,
+  );
+  const invoice = { ...f, invoiceValues: true };
+  const result = summarizeChannels(data, invoice, classifications);
+  assert.equal(result.current.orders, 1);
+  assert.equal(result.current.invoiceSales, 100);
+  assert.equal(result.comparison!.invoiceSales, 50);
+  assert.equal(
+    result.channels!.find((c) => c.channel === "cpg")!.invoiceSales,
+    100,
+  );
+  assert.equal(
+    result.items.reduce((s, item) => s + item.netSales!, 0),
+    100,
+  );
+  assert.equal(
+    result.series.reduce((s, p) => s + p.invoiceSales!, 0),
+    100,
+  );
+  assert.equal(summarizeOrders(data, invoice, 1, 1).orders[0].id, "1");
+  assert.equal(summarizeOrders(data, invoice, 1, 25, "#2").orders.length, 0);
+  assert.equal(summarizeOrders(data, f, 1, 25, "#2").orders.length, 1);
+  assert.equal(
+    summarize(data, { ...invoice, start: "2026-10-03", end: "2026-10-03" })
+      .current.invoiceSales,
+    75,
+  );
+  assert.deepEqual(data, before);
+});
+
+test("a later captured merchandise price resolves the initial zero without moving its revenue", () => {
+  const row = order("38629", "2025-12-10", [
+    event("1", "2025-12-10", "0.00"),
+    event("2", "2026-01-10", "218.97", {
+      agreement_reason: "ORDER_EDIT",
+      action_type: "UPDATE",
+    }),
+    event("3", "2026-01-10", "0.00", {
+      line_type: "SHIPPING",
+      agreement_reason: "ORDER_EDIT",
+    }),
+  ]);
+  const data = {
+    ...snapshot([row]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: new Map([[row.id, { channel: "fh_roasted" }]]),
+  };
+  const before = summarize(data, filters("2025-12-01", "2025-12-31"));
+  const after = summarize(data, filters("2026-01-01", "2026-01-31"));
+  assert.equal(before.current.invoiceSales, 0);
+  assert.equal(after.current.invoiceSales, 218.97);
+  assert.equal(before.current.missingInvoiceOrders, 0);
+  assert.equal(after.current.missingInvoiceOrders, 0);
+});
+
+test("freight follows shipping-event dates and channels, net of reversals and excluding shipping tax", () => {
+  const shipping = {
+    line_type: "SHIPPING",
+    line_item_id: null,
+    quantity: null,
+  };
+  const data = snapshot([
+    order("1", "2026-01-15", [
+      event("1", "2026-01-15", "100.00"),
+      event("2", "2026-01-15", "25.00", shipping),
+      event("3", "2026-02-01", "10.00"),
+      event("4", "2026-02-01", "22.00", { ...shipping, tax_amount: "2.00" }),
+      event("5", "2026-02-02", "30.00"),
+      event("6", "2026-02-02", "-5.50", {
+        ...shipping,
+        tax_amount: "-0.50",
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        happened_at: "2026-02-03T04:00:00Z", // Still February 2 in Central Time.
+      }),
+    ]),
+    order("2", "2026-02-02", [
+      event("7", "2026-02-02", "40.00"),
+      event("8", "2026-02-02", "7.70", { ...shipping, tax_amount: "0.70" }),
+    ]),
+  ]);
+  const scope = filters("2026-02-02", "2026-02-02");
+  const classifications = new Map([
+    ["1", { channel: "wholesale" as const }],
+    ["2", { channel: "ecomm" as const }],
+  ]);
+  const report = summarizeChannels(data, scope, classifications);
+  assert.equal(report.current.netSales, 70);
+  assert.equal(report.current.shipping, 2);
+  assert.equal(report.current.tax, 0.2);
+  assert.equal(report.current.totalSales, 72.2);
+  assert.equal(report.series[0].shipping, 2);
+  assert.equal(report.series[0].comparisonShipping, 20);
+  assert.equal(
+    report.sources.find((row) => row.source === "shop")!.shipping,
+    2,
+  );
+  assert.equal(
+    report.sources.find((row) => row.source === "shop")!.series[0]
+      .comparisonShipping,
+    20,
+  );
+  const wholesale = report.channels!.find(
+    (row) => row.channel === "wholesale",
+  )!;
+  assert.equal(wholesale.netSales, 30);
+  assert.equal(wholesale.shipping, -5);
+  assert.equal(wholesale.comparisonShipping, 20);
+  assert.equal(wholesale.series[0].shipping, -5);
+  assert.equal(wholesale.series[0].comparisonShipping, 20);
+  assert.equal(
+    report.channels!.reduce((sum, row) => sum + row.shipping!, 0),
+    report.current.shipping,
+  );
+  const selected = summarizeChannels(
+    data,
+    { ...scope, businessChannel: "wholesale" },
+    classifications,
+  );
+  assert.equal(selected.current.shipping, -5);
+  assert.equal(selected.current.orders, 0);
+  assert.deepEqual(selected.channels, report.channels);
+  // Missing capture must not turn into zero freight in any presentation.
+  const incomplete = summarize(
+    { ...data, orders: [{ ...data.orders[0], financial_history: null }] },
+    scope,
+  );
+  assert.equal(incomplete.current.shipping, null);
+  assert.equal(incomplete.series[0].shipping, null);
+  assert.equal(
+    incomplete.sources.find((row) => row.source === "shop")!.shipping,
+    null,
+  );
+});
 
 test("dated financial events replace snapshots, include older order reversals and cancelled placed orders", () => {
   const rows = [
@@ -579,4 +1449,74 @@ test("leap-year comparison dates survive daily, weekly and monthly financial cha
       assert.equal(result.items[0].series.at(-1)!.comparisonNetSales, 100);
     }
   }
+});
+
+test("confirmed missing merchandise contributes once on its sale date and stale evidence reopens the flag", () => {
+  const row = order("44379", "2026-09-10", [
+    event("201", "2026-09-10", "0.00"),
+    event("202", "2026-09-10", "29.05", {
+      line_type: "SHIPPING",
+      line_item_id: null,
+      quantity: null,
+    }),
+  ]);
+  const s = {
+    ...snapshot([row]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: new Map([[row.id, { channel: "fh_roasted" }]]),
+  };
+  const f = filters("2026-09-07", "2026-10-04");
+  assert.equal(summarize(s, f).current.missingInvoiceOrders, 1);
+  row.invoice_reporting = {
+    merchandiseResolution: {
+      version: 1,
+      orderId: row.id,
+      currency: "USD",
+      amount: "192.20",
+      financialHash: invoiceFinancialHash(row),
+      actor: "72",
+      source: "Confirmed order note",
+      savedAt: stamp,
+    },
+  };
+  const resolved = summarize(s, f);
+  assert.equal(resolved.current.missingInvoiceOrders, 0);
+  assert.equal(resolved.current.netSales, 0);
+  assert.equal(resolved.current.shipping, 29.05);
+  assert.equal(resolved.current.invoiceAdjustment, 192.2);
+  assert.equal(
+    resolved.series.reduce((n, p) => n + (p.invoiceAdjustment ?? 0), 0),
+    192.2,
+  );
+  assert.equal(summarizeOrders(s, f, 1, 50).orders[0].invoiceAdjustment, 192.2);
+  assert.equal(
+    summarize(s, filters("2026-09-11", "2026-10-04")).current.invoiceAdjustment,
+    0,
+  );
+  assert.equal(
+    summarize(
+      { ...s, invoiceChannels: new Map([[row.id, { channel: "wholesale" }]]) },
+      f,
+    ).current.invoiceAdjustment,
+    0,
+  );
+  const resolution = (
+    row.invoice_reporting as { merchandiseResolution: { amount: string } }
+  ).merchandiseResolution;
+  resolution.amount = "0.00";
+  assert.equal(
+    summarize(s, f).current.missingInvoiceOrders,
+    0,
+    "confirmed zero clears the flag without inventing sales",
+  );
+  assert.equal(summarize(s, f).current.invoiceAdjustment, 0);
+  resolution.amount = "192.20";
+  const h = row.financial_history as { events: { total_amount: string }[] };
+  h.events[1].total_amount = "30.00";
+  assert.equal(summarize(s, f).current.missingInvoiceOrders, 1);
+  assert.equal(
+    summarize(s, f).current.invoiceAdjustment,
+    0,
+    "changed evidence never silently reuses an old decision",
+  );
 });

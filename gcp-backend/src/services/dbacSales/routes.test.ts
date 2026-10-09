@@ -14,6 +14,15 @@ test("both authenticated routes enforce analytics access, input validation and u
   const calls: unknown[][] = [];
   const replacements: [string, unknown][] = [
     [
+      "../../repositories/dbacFiscalPeriods.repo",
+      {
+        getDbacFiscalPeriods: async () => ({
+          today: "2026-10-07",
+          periods: [],
+        }),
+      },
+    ],
+    [
       "../../middleware/requireAuth",
       {
         requireAuth: (
@@ -39,6 +48,12 @@ test("both authenticated routes enforce analytics access, input validation and u
     [
       "../../repositories/dbacSales.repo",
       {
+        getDbacWorkbookExclusions: async (year: number | "all") => ({
+          year,
+          coverage: { start: "2024-12-29", end: "2026-10-02" },
+          total: 1,
+          periods: [{ key: `${year}-P7`, orders: [{ number: "#43422" }] }],
+        }),
         getDbacSales: async (...args: unknown[]) => {
           calls.push(args);
           if (unavailable)
@@ -84,16 +99,42 @@ test("both authenticated routes enforce analytics access, input validation and u
     fetch(`${base}/dbac/${path}?start=2026-09-01&end=2026-09-30${query}`);
   signedIn = false;
   assert.equal((await get()).status, 401);
+  assert.equal((await get("fiscal-periods")).status, 401);
+  assert.equal((await get("workbook-exclusions", "&year=2026")).status, 401);
   signedIn = true;
   role = "viewer";
   assert.equal((await get()).status, 403);
+  assert.equal((await get("fiscal-periods")).status, 403);
+  assert.equal((await get("workbook-exclusions", "&year=2026")).status, 403);
   role = "admin";
   brandAccess = false;
   assert.equal((await get()).status, 403);
+  assert.equal((await get("fiscal-periods")).status, 403);
   brandAccess = true;
   capability = false;
   assert.equal((await get()).status, 403);
+  assert.equal((await get("fiscal-periods")).status, 403);
   capability = true;
+  const allExclusions = await get("workbook-exclusions");
+  assert.equal(allExclusions.status, 200);
+  assert.equal((await allExclusions.json()).year, "all");
+  assert.equal(
+    (await (await get("workbook-exclusions", "&year=all")).json()).year,
+    "all",
+  );
+  assert.equal((await get("workbook-exclusions", "&year=bad")).status, 400);
+  assert.equal(
+    (await get("workbook-exclusions", "&year=2025&year=2026")).status,
+    400,
+  );
+  const exclusions = await get("workbook-exclusions", "&year=2026");
+  assert.equal(exclusions.status, 200);
+  assert.equal(exclusions.headers.get("cache-control"), "no-store");
+  assert.equal((await exclusions.json()).periods[0].orders[0].number, "#43422");
+  const calendar = await get("fiscal-periods");
+  assert.equal(calendar.status, 200);
+  assert.equal(calendar.headers.get("cache-control"), "no-store");
+  assert.equal((await calendar.json()).today, "2026-10-07");
   assert.equal((await get("sales", "&payments=bad")).status, 400);
   assert.equal((await get("orders", "&pageSize=500")).status, 400);
   assert.equal(calls.length, 0);

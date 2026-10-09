@@ -34,10 +34,22 @@ test("requests forward authentication, cancellation, filters and server-side ord
   assert.equal(params.get("payments"), "");
   assert.equal(params.get("q"), "#1000");
 
+  await getDbacSales({ ...filters, dateBasis: "invoice" }, controller.signal);
+  await getDbacOrders(
+    { ...filters, dateBasis: "invoice" },
+    1,
+    controller.signal,
+  );
+  for (const call of calls.slice(2))
+    assert.equal(
+      new URL(call.path, "http://local.invalid").searchParams.get("dateBasis"),
+      "invoice",
+    );
+
   const draftFilters: DbacFilters = { ...filters, source: "draft_orders" };
   await getDbacSales(draftFilters, controller.signal);
   await getDbacOrders(draftFilters, 1, controller.signal);
-  for (const call of calls.slice(2)) {
+  for (const call of calls.slice(4)) {
     assert.equal(
       new URL(call.path, "http://local.invalid").searchParams.get("source"),
       "draft_orders",
@@ -58,4 +70,54 @@ test("API failures preserve a readable error without silently replacing totals",
     getDbacSales(filters, new AbortController().signal),
     /Source metadata unavailable/,
   );
+});
+
+test("missing-price requests retain fiscal scope and use a versioned save without forging an actor", async (context) => {
+  const { getMissingPrices, saveMissingPrice } = await import("./api");
+  const calls: { path: string; options?: RequestInit }[] = [];
+  context.mock.method(
+    globalThis,
+    "fetch",
+    async (path: string, options?: RequestInit) => {
+      calls.push({ path, options });
+      return new Response(
+        JSON.stringify(
+          options?.method === "POST"
+            ? { saved: true, orderId: "123", amount: "192.20" }
+            : { orders: [] },
+        ),
+        { status: 200 },
+      );
+    },
+  );
+  await getMissingPrices(
+    { ...filters, fiscalPeriod: "2025-P9" },
+    new AbortController().signal,
+  );
+  assert.equal(
+    new URL(calls[0].path, "http://local").searchParams.get("fiscalPeriod"),
+    "2025-P9",
+  );
+  await saveMissingPrice(
+    {
+      id: "123",
+      number: "#44379",
+      date: "2026-09-10",
+      customer: "Example",
+      currency: "USD",
+      shipping: 29.05,
+      expectedToken: "version",
+      canResolve: true,
+      shopifyUrl: "https://admin.shopify.com",
+    },
+    "192.20",
+    "Confirmed order note",
+  );
+  assert.equal(calls[1].options?.credentials, "include");
+  assert.deepEqual(JSON.parse(calls[1].options?.body as string), {
+    orderId: "123",
+    expectedToken: "version",
+    amount: "192.20",
+    source: "Confirmed order note",
+  });
 });

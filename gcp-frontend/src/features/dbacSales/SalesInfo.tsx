@@ -123,19 +123,41 @@ export function SalesInfo({
             <div>
               <dt>Dates</dt>
               <dd>
-                {events
-                  ? "Sales, reversals and item quantities follow their activity date in Central Time."
-                  : "Latest captured order values, grouped by the date placed in Central Time. Item sales are estimates."}
+                {data?.filters.dateBasis === "invoice"
+                  ? "Initial sales, quantities and order counts use the recorded invoice date, then planned invoice/ship date, then entered/order date when no invoice date is available. Later edits and reversals retain their activity dates. Amounts and freight are controlled separately."
+                  : events
+                    ? "Sales, reversals and item quantities follow their activity date in Central Time."
+                    : "Latest captured order values, grouped by the date placed in Central Time. Item sales are estimates."}
               </dd>
             </div>
             <div>
               <dt>Orders & AOV</dt>
               <dd>
-                {events
-                  ? "Orders count when placed, including cancelled orders; test orders are excluded. AOV is their initial merchandise value after discounts, before later changes, per order."
-                  : "Orders count when placed. AOV is net merchandise sales per order."}
+                {data?.filters.dateBasis === "invoice"
+                  ? "Orders count on their reporting date. AOV uses their initial merchandise value after discounts, before later changes. Test orders are excluded."
+                  : events
+                    ? "Orders count when placed, including cancelled orders; test orders are excluded. AOV is their initial merchandise value after discounts, before later changes, per order."
+                    : "Orders count when placed. AOV is net merchandise sales per order."}
               </dd>
             </div>
+            <div>
+              <dt>Comparison dates</dt>
+              <dd>
+                {data?.filters.fiscalPeriod
+                  ? "Fiscal comparisons use the brand’s DSR calendar. Completed periods compare with the complete matching period last year (or previous fiscal period); open periods compare the same elapsed days, capped at the comparison period’s end."
+                  : "Custom ranges use calendar dates one year earlier, or the preceding equal-length range. Choose a fiscal period for fiscal comparisons."}
+              </dd>
+            </div>
+            {data?.filters.dateBasis === "invoice" && (
+              <div>
+                <dt>Invoice date coverage</dt>
+                <dd>
+                  {data.coverage.invoiceDateFallbackOrders ?? 0} orders in this
+                  selection use a fallback date. New invoice dates need to be
+                  imported when available.
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Payment</dt>
               <dd>
@@ -143,6 +165,17 @@ export function SalesInfo({
                 orders.
               </dd>
             </div>
+            {data?.filters.invoiceValues && (
+              <div>
+                <dt>Workbook exclusions</dt>
+                <dd>
+                  Reviewed historical orders absent from the workbook are
+                  excluded in Invoice values, including order counts and
+                  details. Turn it off to see all captured Shopify orders.
+                  Future orders are not automatically excluded.
+                </dd>
+              </div>
+            )}
           </dl>
           {(comparisonAvailable === false ||
             unknownSources ||

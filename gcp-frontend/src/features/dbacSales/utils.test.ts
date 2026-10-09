@@ -39,6 +39,25 @@ test("custom dates reject normalized impossible dates and reversed ranges", () =
   assert.equal(validDateRange("2024-02-29", "2024-02-29"), true);
 });
 
+test("invoice values changes the request key so exclusions refresh sales and order queries", () => {
+  const filters: DbacFilters = {
+    start: "2026-07-01",
+    end: "2026-07-31",
+    comparison: "yoy",
+    source: "all",
+    payments: ["paid"],
+  };
+  assert.equal(salesQuery(filters).has("invoiceValues"), false);
+  assert.equal(
+    salesQuery({ ...filters, invoiceValues: true }).get("invoiceValues"),
+    "true",
+  );
+  assert.equal(
+    salesQuery({ ...filters, invoiceValues: false }).toString(),
+    salesQuery(filters).toString(),
+  );
+});
+
 test("missing money and comparison values stay unavailable; shares are fractions", () => {
   assert.equal(formatMoney(null), "—");
   assert.equal(formatMoney(20, null), "—");
