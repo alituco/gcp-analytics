@@ -14,6 +14,7 @@ import { SalesOverview } from "./SalesOverview";
 import { OrderPricing } from "./OrderPricing";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { WorkbookOrderReview } from "./WorkbookOrderReview";
+import { Customers } from "./Customers";
 import { Skeleton } from "./LoadingSkeleton";
 import base from "./DbacSalesDashboard.module.css";
 import styles from "./WorkbookDashboard.module.css";
@@ -28,7 +29,9 @@ const channels = [
 
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
-  const [tab, setTab] = useState<"overview" | "review" | "prices">("overview");
+  const [tab, setTab] = useState<
+    "overview" | "review" | "prices" | "customers"
+  >("overview");
   const [pricingFocus, setPricingFocus] = useState<{
     filter: "all" | "missing";
     orderId?: string;
@@ -296,6 +299,12 @@ export function DbacSalesDashboard() {
             Order pricing
           </button>
           <button
+            aria-current={tab === "customers" ? "page" : undefined}
+            onClick={() => setTab("customers")}
+          >
+            Customers
+          </button>
+          <button
             aria-current={tab === "review" ? "page" : undefined}
             onClick={() => openReview()}
           >
@@ -324,6 +333,9 @@ export function DbacSalesDashboard() {
               : false
         }
       >
+        {tab === "customers" && (
+          <Customers onChanged={() => setRetry((value) => value + 1)} />
+        )}
         {error && (
           <div role="alert" className={styles.error}>
             {error}{" "}

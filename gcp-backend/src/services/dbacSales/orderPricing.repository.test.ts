@@ -182,7 +182,46 @@ test("pricing decisions validate amounts, scope writes, lock revisions, audit at
   calls.length = 0;
   await assert.rejects(
     repo.saveOrderPricing(input(), "72"),
-    /excluded from historical/,
+    /excluded from sales/,
+  );
+  assert(!calls.some((c) => c.sql.startsWith("UPDATE")));
+  const savedFlag = order.invoice_reporting as Record<string, unknown>;
+  const inclusion = {
+    version: 1,
+    brand: "dunn_brothers",
+    shopDomain: "dunn-brothers-coffee.myshopify.com",
+    orderId: order.id,
+    mode: "include",
+    reason: "Approved customer order",
+    actor: { id: "72", name: "Admin", email: "admin@example.com" },
+    savedAt: stamp,
+  };
+  order = {
+    ...order,
+    invoice_reporting: { ...savedFlag, salesInclusion: inclusion },
+  };
+  calls.length = 0;
+  await repo.saveOrderPricing(input(), "72");
+  const pricingAfterInclude = JSON.parse(
+    calls.find((c) => c.sql.startsWith("UPDATE serving.shopify_orders"))!
+      .values![0] as string,
+  );
+  assert.deepEqual(pricingAfterInclude.salesInclusion, inclusion);
+  assert.deepEqual(
+    pricingAfterInclude.workbookExclusion,
+    savedFlag.workbookExclusion,
+  );
+  order = {
+    ...order,
+    invoice_reporting: {
+      ...savedFlag,
+      salesInclusion: { ...inclusion, mode: "exclude" },
+    },
+  };
+  calls.length = 0;
+  await assert.rejects(
+    repo.saveOrderPricing(input(), "72"),
+    /excluded from sales/,
   );
   assert(!calls.some((c) => c.sql.startsWith("UPDATE")));
   const staleMapping = input();

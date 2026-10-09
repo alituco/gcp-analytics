@@ -275,6 +275,7 @@ test("saved decisions reflag after financial or identity changes, while remainin
     state: "pending",
     stale: true,
     review: null,
+    activeManualOverride: false,
   });
   assert(historicalSalesExclusion(changed, classification));
   for (const category of [

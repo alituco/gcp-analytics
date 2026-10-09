@@ -2,6 +2,43 @@
 
 Admin-only category mapping for the existing Shopify Sales beta. Ordinary retail falls into **E-commerce**; approved business buyers map to **Wholesale**, **FH Roasted**, or **CPG**. **Unclassified** contains orders requiring a decision. These categories are independent of Shopify creation sources (Shop, Subscriptions, Draft-created). All sales, discounts, reversals, date attribution and payment calculations continue to use the existing financial reporting service.
 
+## Customer mapping v1
+
+The Customers tab manages application companies, not Shopify B2B company records.
+Creating a company and linking a captured Shopify customer reuse the existing
+account/customer assignment preview, revision and audit transaction. Customer
+links apply to existing and future orders, preserving individual category
+overrides and historical workbook decisions. New companies do not require
+per-order review. The page retains existing review settings unless changed
+explicitly.
+
+`GET /api/dbac/channels/customers` lists mapped customers by default; `q` searches
+all captured profiles by exact numeric/GID customer ID, name or email. Profiles
+without orders can be linked. `GET /customer-orders?customerId=...` pages the
+customer's captured non-test orders directly, including excluded orders. Both
+use the existing admin/brand gate and bounded pagination. Identity joins use
+the shop and Shopify customer ID, never the person's name or address.
+
+`GET/POST /api/dbac/channels/customer-order-review` previews/saves Include,
+Exclude or Default for one order. Decisions are stored in the existing
+`serving.shopify_orders.invoice_reporting.salesInclusion` JSON and existing
+revision/audit tables; no migration, IAM grant or Athena query is required.
+An explicit decision takes precedence over workbook defaults, retains the
+original workbook evidence, and affects every financial event and order-count
+contribution for that order. Test orders stay excluded. Missing financial
+history blocks explicit inclusion; partial merchandise pricing remains visibly
+incomplete rather than estimated. Excluded orders remain in the customer list
+so the decision can be undone.
+
+These manual inclusion choices survive financial refreshes and customer remaps.
+The save token still checks current financial, identity, mapping and decision
+evidence, with the authenticated actor and audit entry committed atomically.
+Default removes only this manual choice and restores the prior workbook or
+automatic rule. Historical flag status reflects an active customer override;
+the old workbook review cannot overwrite it. Pricing decisions retain their
+separate policy and evidence validation. These controls change reporting only,
+not Shopify orders, payments or invoices.
+
 ## Resolution and review
 
 Precedence: an explicit order override, a customer-specific category, then the customer's account default. A customer may have one default account; many customers may belong to the same account. Shared or mixed-channel buyers can require per-order review, with order overrides supplying their exceptions. This phase does not implement address-specific automatic identity links, effective-date rules or full invoice-date accounting. A separate optional FH invoice-value basis is documented in the [sales API guide](../dbacSales/README.md).

@@ -29,6 +29,12 @@ import {
   validateWorkbookOrderId,
   validateWorkbookReview,
 } from "../repositories/dbacWorkbookReview.repo";
+import {
+  customerId,
+  customerPage,
+  getCustomers,
+  getCustomerOrders,
+} from "../repositories/shopifyCustomers.repo";
 export const shopifyChannelsRoutes = Router();
 shopifyChannelsRoutes.use(
   "/dbac/channels",
@@ -135,6 +141,19 @@ shopifyChannelsRoutes.post(
     saveMissingPrice(
       validatePriceResolution(req.body),
       res.locals.channelActor,
+    ),
+  ),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/customers",
+  endpoint(async (req) => getCustomers(req.query.q, customerPage(req.query))),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/customer-orders",
+  endpoint(async (req) =>
+    getCustomerOrders(
+      customerId(req.query.customerId),
+      customerPage(req.query),
     ),
   ),
 );

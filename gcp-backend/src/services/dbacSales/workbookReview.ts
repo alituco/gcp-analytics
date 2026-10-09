@@ -56,6 +56,7 @@ export function buildWorkbookReview(
       ...((order.invoice_reporting as Record<string, unknown> | null) ?? {}),
       workbookExclusion: undefined,
       workbookReview: undefined,
+      salesInclusion: undefined,
     },
   };
   const classifications = new Map(
@@ -198,7 +199,9 @@ export function buildWorkbookReview(
     ...state,
     defaultMode: "exclude" as const,
     expectedToken: workbookReviewToken(order, classification),
-    canInclude: canIncludeWorkbookOrder(order, classification),
+    canInclude:
+      !state.activeManualOverride &&
+      canIncludeWorkbookOrder(order, classification),
     impacts,
   };
 }

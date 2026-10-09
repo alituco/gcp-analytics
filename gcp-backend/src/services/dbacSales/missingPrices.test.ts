@@ -151,4 +151,28 @@ test("missing-price saves are validated, scoped, audited atomically, and reject 
   classification = { ...classification, channel: "wholesale" };
   await assert.rejects(repo.saveMissingPrice(input(), "72"), /changed/);
   assert.equal(released, 5);
+  classification = { ...classification, channel: "fh_roasted" };
+  const inclusion = {
+    version: 1,
+    brand: "dunn_brothers",
+    shopDomain: "dunn-brothers-coffee.myshopify.com",
+    orderId: order.id,
+    mode: "exclude",
+    reason: "Approved customer order",
+    actor: { id: "72", name: "Admin", email: "admin@example.com" },
+    savedAt: stamp,
+  };
+  order = { ...order, invoice_reporting: { salesInclusion: inclusion } };
+  calls.length = 0;
+  await assert.rejects(
+    repo.saveMissingPrice(input(), "72"),
+    /excluded from sales/,
+  );
+  assert(!calls.some((c) => c.sql.startsWith("UPDATE")));
+  order = {
+    ...order,
+    invoice_reporting: { salesInclusion: { ...inclusion, mode: "include" } },
+  };
+  await repo.saveMissingPrice(input(), "72");
+  assert.equal(calls.at(-1)!.sql, "COMMIT");
 });

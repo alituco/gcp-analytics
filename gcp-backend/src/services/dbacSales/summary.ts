@@ -20,6 +20,8 @@ import {
   summarizeFinancialOrders,
 } from "./financialHistory";
 import type { FiscalPeriod, PeriodRange } from "./fiscalPeriods";
+import { salesOrderIncluded } from "./salesInclusion";
+import { salesInclusionDecision } from "./salesInclusionDecision";
 
 export type OrderRow = {
   id: string;
@@ -161,7 +163,15 @@ export function eligible(
   filters: DbacFilters,
   snapshot: Snapshot,
 ): boolean {
-  if (order.is_test || order.cancelled_at) return false;
+  if (
+    !salesOrderIncluded(
+      order,
+      snapshot.invoiceChannels?.get(order.id),
+      filters,
+    ) ||
+    (order.cancelled_at && salesInclusionDecision(order)?.mode !== "include")
+  )
+    return false;
   // Draft-origin orders are completed Shopify Order records; filter by payment status.
   return (
     filters.payments.includes(payment(order)) &&

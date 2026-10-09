@@ -278,6 +278,33 @@ test("excluded historical orders do not enter receipt review or impact totals; t
   };
   assert.equal(review(row).orders.length, 0);
   assert.equal(review(row).periodSales, 0);
+  const flag = row.invoice_reporting as Record<string, unknown>;
+  const inclusion = {
+    version: 1,
+    brand: "dunn_brothers",
+    shopDomain: "dunn-brothers-coffee.myshopify.com",
+    orderId: row.id,
+    mode: "include",
+    reason: "Approved customer order",
+    actor: { id: "72", name: "Admin", email: "admin@example.com" },
+    savedAt: stamp,
+  };
+  const included = review({
+    ...row,
+    invoice_reporting: { ...flag, salesInclusion: inclusion },
+  });
+  assert.equal(included.orders.length, 1);
+  assert.equal(included.orders[0].canEdit, true);
+  assert.equal(
+    review({
+      ...row,
+      invoice_reporting: {
+        ...flag,
+        salesInclusion: { ...inclusion, mode: "exclude" },
+      },
+    }).orders.length,
+    0,
+  );
   assert.equal(review({ ...order(), is_test: true }).orders.length, 0);
 });
 

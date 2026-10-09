@@ -39,9 +39,14 @@
 .tabs {
   display: flex;
   gap: 28px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
   border-bottom: 1px solid var(--dbac-border);
 }
 .tabs button {
+  flex: 0 0 auto;
+  white-space: nowrap;
   padding: 15px 0;
   background: none;
   border: 0;

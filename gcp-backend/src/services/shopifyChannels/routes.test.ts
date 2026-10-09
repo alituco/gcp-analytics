@@ -14,6 +14,15 @@ test("every category read and write requires an authenticated admin with brand a
   const workbookActors: unknown[] = [];
   const replacements: [string, unknown][] = [
     [
+      "../../repositories/shopifyCustomers.repo",
+      {
+        customerId: (v: unknown) => v,
+        customerPage: () => ({ page: 1, pageSize: 20 }),
+        getCustomers: async () => ({ customers: [] }),
+        getCustomerOrders: async () => ({ orders: [] }),
+      },
+    ],
+    [
       "../../repositories/dbacWorkbookReview.repo",
       {
         getWorkbookReview: async () => ({ order: {} }),
@@ -124,6 +133,8 @@ test("every category read and write requires an authenticated admin with brand a
   t.after(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/dbac/channels`;
   const paths = [
+    "customers?q=123",
+    "customer-orders?customerId=123",
     "accounts",
     "audit",
     "review",

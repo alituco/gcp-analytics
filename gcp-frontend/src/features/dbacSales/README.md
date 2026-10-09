@@ -1,5 +1,28 @@
 # Shopify Sales
 
+## Customers v1
+
+The admin-only **Customers** tab lists mapped customers. Search by Shopify
+customer ID, name or email to find another captured profile. **New company**
+creates an application company with a default channel; **Edit mapping** links
+a customer to a company or directly to a channel. Preview and save use the
+existing audited assignment API. Company records are not written to Shopify.
+
+Each customer has a paginated list of all captured non-test orders, including
+orders currently excluded from sales. Include/Exclude opens the order receipt,
+the amount currently counted, and the before/after contribution by fiscal
+period. Saving requires a reason and preserves who changed it and when.
+**Default** removes the individual choice and restores the existing workbook or
+automatic rule. Customer mapping counts ordinary orders automatically while
+preserving saved exclusions, workbook flags and category overrides. The page
+does not silently approve historical flags or turn missing amounts into zero.
+
+Order decisions affect reporting across all dates, including later reversals.
+They persist through Shopify refreshes. Stale save tokens require reloading the
+order; missing financial history prevents explicit inclusion. When a customer
+decision controls a historical flag, the old workbook screen displays that fact
+and directs edits to Customers.
+
 ## Current workbook reconciliation view
 
 The active Overview follows the original `DunnSalesApp.dc.html` composition:
