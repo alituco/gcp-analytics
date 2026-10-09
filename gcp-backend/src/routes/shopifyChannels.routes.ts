@@ -1,0 +1,187 @@
+import { Router } from "express";
+import { requireAuth } from "../middleware/requireAuth";
+import { requireRequestAuthContext } from "../services/auth/authorization.service";
+import { canReadDbacSales } from "../services/dbacSales/access";
+import {
+  getChannelAccounts,
+  getChannelAudit,
+  getChannelReview,
+  lookupChannelOrder,
+  previewAssignment,
+  saveAssignment,
+  validateAssignment,
+  ChannelError,
+} from "../repositories/shopifyChannels.repo";
+import { parseFilters, parsePagination } from "../services/dbacSales/filters";
+import {
+  getMissingPrices,
+  saveMissingPrice,
+  validatePriceResolution,
+} from "../repositories/dbacMissingPrices.repo";
+import {
+  getOrderPricing,
+  saveOrderPricing,
+  validateOrderPricing,
+} from "../repositories/dbacOrderPricing.repo";
+import {
+  getWorkbookReview,
+  saveWorkbookReview,
+  validateWorkbookOrderId,
+  validateWorkbookReview,
+} from "../repositories/dbacWorkbookReview.repo";
+export const shopifyChannelsRoutes = Router();
+shopifyChannelsRoutes.use(
+  "/dbac/channels",
+  requireAuth,
+  async (req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    const auth = await requireRequestAuthContext(req, res);
+    if (!auth) return;
+    if (!canReadDbacSales(auth)) {
+      res.status(403).json({
+        error: "Administrator and Dunn Brothers analytics access required.",
+      });
+      return;
+    }
+    res.locals.channelActor = String(auth.user.id);
+    res.locals.workbookActor = {
+      id: String(auth.user.id),
+      name:
+        auth.user.full_name?.trim() ||
+        auth.user.name?.trim() ||
+        [auth.user.first_name, auth.user.last_name]
+          .filter(Boolean)
+          .join(" ")
+          .trim() ||
+        null,
+      email: auth.user.email || null,
+    };
+    next();
+  },
+);
+const endpoint =
+  (
+    fn: (
+      req: import("express").Request,
+      res: import("express").Response,
+    ) => Promise<unknown>,
+  ): import("express").RequestHandler =>
+  async (req, res) => {
+    try {
+      res.json(await fn(req, res));
+    } catch (e) {
+      if (e instanceof ChannelError) {
+        res.status(e.status).json({ error: e.message });
+        return;
+      }
+      console.error("[shopify-channels]", {
+        code: (e as { code?: string }).code,
+      });
+      res.status(500).json({ error: "Unable to process category mapping." });
+    }
+  };
+shopifyChannelsRoutes.get(
+  "/dbac/channels/workbook-review",
+  endpoint(async (req) =>
+    getWorkbookReview(validateWorkbookOrderId(req.query.orderId)),
+  ),
+);
+shopifyChannelsRoutes.post(
+  "/dbac/channels/workbook-review",
+  endpoint(async (req, res) =>
+    saveWorkbookReview(
+      validateWorkbookReview(req.body),
+      res.locals.workbookActor,
+    ),
+  ),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/order-pricing",
+  endpoint(async (req) => {
+    let filters;
+    try {
+      filters = parseFilters(req.query);
+    } catch (e) {
+      throw new ChannelError((e as Error).message);
+    }
+    return getOrderPricing(filters);
+  }),
+);
+shopifyChannelsRoutes.post(
+  "/dbac/channels/order-pricing",
+  endpoint(async (req, res) =>
+    saveOrderPricing(validateOrderPricing(req.body), res.locals.channelActor),
+  ),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/missing-prices",
+  endpoint(async (req) => {
+    let filters;
+    try {
+      filters = parseFilters(req.query);
+    } catch (e) {
+      throw new ChannelError((e as Error).message);
+    }
+    return getMissingPrices({
+      ...filters,
+      dateBasis: "sales",
+      workbookHistory: true,
+    });
+  }),
+);
+shopifyChannelsRoutes.post(
+  "/dbac/channels/missing-prices",
+  endpoint(async (req, res) =>
+    saveMissingPrice(
+      validatePriceResolution(req.body),
+      res.locals.channelActor,
+    ),
+  ),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/accounts",
+  endpoint(async () => getChannelAccounts()),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/audit",
+  endpoint(async () => ({ events: await getChannelAudit() })),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/lookup",
+  endpoint(async (req) =>
+    lookupChannelOrder(
+      String(req.query.q ?? ""),
+      String(req.query.kind ?? "number"),
+    ),
+  ),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/review",
+  endpoint(async (req) => {
+    let p;
+    try {
+      p = parsePagination(req.query);
+    } catch (e) {
+      throw new ChannelError((e as Error).message);
+    }
+    const status = String(req.query.status ?? "pending");
+    if (!["pending", "all"].includes(status))
+      throw new ChannelError("Choose a valid review status.");
+    return getChannelReview(p.page, p.pageSize, p.q, status);
+  }),
+);
+shopifyChannelsRoutes.post(
+  "/dbac/channels/preview",
+  endpoint(async (req) => previewAssignment(validateAssignment(req.body))),
+);
+shopifyChannelsRoutes.post(
+  "/dbac/channels/assignments",
+  endpoint(async (req, res) =>
+    saveAssignment(
+      validateAssignment(req.body),
+      req.body.expectedRevision,
+      req.body.previewToken,
+      res.locals.channelActor,
+    ),
+  ),
+);

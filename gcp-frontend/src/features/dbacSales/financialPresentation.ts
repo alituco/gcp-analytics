@@ -1,4 +1,6 @@
 import type { DbacOrder, DbacSalesResponse, DbacTotals } from "./types";
+import { channelLabel } from "./channelMapping";
+import { dashboardSales } from "./fhSalesPresentation";
 import { SOURCE_LABELS } from "./utils";
 
 /** Unknown activity is not a verified zero. Preserve missing evidence in totals. */
@@ -73,12 +75,19 @@ export type OrderMoneyColumn = {
     | "netSales"
     | "shipping"
     | "tax"
-    | "totalSales";
+    | "totalSales"
+    | "invoiceAdjustment"
+    | "dashboardSales"
+    | "invoiceSales"
+    | "invoiceFreight";
   label: string;
 };
 
-export function orderMoneyColumns(events: boolean): OrderMoneyColumn[] {
-  return events
+export function orderMoneyColumns(
+  events: boolean,
+  invoiceMode = false,
+): OrderMoneyColumn[] {
+  const columns: OrderMoneyColumn[] = events
     ? [
         { key: "grossSales", label: "Period gross" },
         { key: "discounts", label: "Period discounts" },
@@ -96,28 +105,89 @@ export function orderMoneyColumns(events: boolean): OrderMoneyColumn[] {
         { key: "totalSales", label: "Total" },
         { key: "refunds", label: "Refunded" },
       ];
+  if (events && invoiceMode)
+    columns.push(
+      { key: "invoiceSales", label: "Invoice merchandise" },
+      { key: "invoiceFreight", label: "Invoice freight" },
+    );
+  if (events && !invoiceMode)
+    columns.push(
+      { key: "invoiceAdjustment", label: "Pricing adjustment" },
+      { key: "dashboardSales", label: "Sales incl. shipping" },
+    );
+  return columns;
 }
 
-export function orderCsvRows(orders: DbacOrder[], events: boolean) {
-  const columns = orderMoneyColumns(events);
+/** Displayed sales include pricing adjustments; captured figures stay intact. */
+export function orderMoneyValue(
+  order: DbacOrder,
+  column: OrderMoneyColumn,
+): number | null {
+  if (column.key === "dashboardSales") return dashboardSales(order);
+  if (column.key === "invoiceAdjustment")
+    return order.financialComplete === false
+      ? null
+      : order.invoiceAdjustment === undefined
+        ? 0
+        : order.invoiceAdjustment;
+  return order[column.key] ?? null;
+}
+
+export function fhOrderNotice(order: DbacOrder): string {
+  return order.businessChannel === "fh_roasted" && order.missingInvoiceOrders
+    ? "Original merchandise price missing; no value estimated"
+    : "";
+}
+
+export function invoiceOrderNotice(order: DbacOrder): string {
+  return [
+    order.missingInvoiceOrders ? "Invoice amount needs review" : "",
+    order.missingFreightOrders ? "Invoice freight needs review" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function orderCsvRows(
+  orders: DbacOrder[],
+  events: boolean,
+  invoiceMode = false,
+  dateBasis: "invoice" | "sales" = "sales",
+) {
+  const columns = orderMoneyColumns(events, invoiceMode);
   return [
     [
       "Order",
       "Placed date (CT)",
+      ...(dateBasis === "invoice" ? ["Reporting date", "Date evidence"] : []),
       "Order type",
       "Payment",
       "Fulfillment",
       ...columns.map((column) => column.label),
       "Quantity",
-      ...(events ? ["Placed in selected period", "Financial history"] : []),
+      ...(events
+        ? [
+            dateBasis === "invoice"
+              ? "Reported in selected period"
+              : "Placed in selected period",
+            "Financial history",
+          ]
+        : []),
+      ...(events && invoiceMode ? ["Invoice review"] : []),
+      ...(events && !invoiceMode ? ["FH review"] : []),
+      "Business category",
+      "Account",
     ],
     ...orders.map((order) => [
       order.name,
       order.date,
+      ...(dateBasis === "invoice"
+        ? [order.reportingDate ?? order.date, order.dateBasis ?? "order"]
+        : []),
       SOURCE_LABELS[order.source],
       order.paymentStatus,
       order.fulfillmentStatus,
-      ...columns.map((column) => order[column.key]),
+      ...columns.map((column) => orderMoneyValue(order, column)),
       order.quantity,
       ...(events
         ? [
@@ -129,6 +199,10 @@ export function orderCsvRows(orders: DbacOrder[], events: boolean) {
             order.financialComplete === true ? "Complete" : "Incomplete",
           ]
         : []),
+      ...(events && invoiceMode ? [invoiceOrderNotice(order)] : []),
+      ...(events && !invoiceMode ? [fhOrderNotice(order)] : []),
+      order.businessChannel ? channelLabel(order.businessChannel) : "",
+      order.accountName ?? "",
     ]),
   ];
 }

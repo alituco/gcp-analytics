@@ -4,6 +4,47 @@ import type {
   DbacSalesResponse,
 } from "./types";
 import { salesQuery } from "./utils";
+import type { FiscalCalendar } from "./fiscalPeriods";
+
+export type WorkbookExclusions = {
+  year: number | "all";
+  coverage: { start: string; end: string };
+  total: number;
+  pendingCount: number;
+  resolvedCount: number;
+  periods: {
+    year: number;
+    key: string;
+    number: number;
+    start: string;
+    end: string;
+    pendingCount: number;
+    resolvedCount: number;
+    orders: {
+      state: "pending" | "included" | "excluded";
+      stale: boolean;
+      review: {
+        mode: "include" | "exclude";
+        reason: string;
+        actor: { id: string; name: string | null; email: string | null };
+        savedAt: string;
+      } | null;
+      id: string;
+      number: string;
+      customerId: string;
+      customer: string;
+      channel: string;
+      reportingDate: string;
+      workbookCutoff: string;
+    }[];
+  }[];
+};
+export function getWorkbookExclusions(
+  year: number | "all",
+  signal: AbortSignal,
+): Promise<WorkbookExclusions> {
+  return get(`/api/dbac/workbook-exclusions?year=${year}`, signal);
+}
 
 async function get<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(path, { credentials: "include", signal });
@@ -26,6 +67,12 @@ export function getDbacSales(
   return get(`/api/dbac/sales?${salesQuery(filters)}`, signal);
 }
 
+export function getFiscalCalendar(
+  signal: AbortSignal,
+): Promise<FiscalCalendar> {
+  return get("/api/dbac/fiscal-periods", signal);
+}
+
 export function getDbacOrders(
   filters: DbacFilters,
   page: number,
@@ -37,4 +84,59 @@ export function getDbacOrders(
   params.set("pageSize", "50");
   if (query.trim()) params.set("q", query.trim());
   return get(`/api/dbac/orders?${params}`, signal);
+}
+
+export type MissingPriceOrder = {
+  id: string;
+  number: string;
+  date: string;
+  customer: string;
+  currency: string | null;
+  shipping: number | null;
+  expectedToken: string;
+  canResolve: boolean;
+  shopifyUrl: string;
+};
+export function getMissingPrices(
+  filters: DbacFilters,
+  signal: AbortSignal,
+): Promise<{ orders: MissingPriceOrder[] }> {
+  return get(
+    `/api/dbac/channels/missing-prices?${salesQuery(filters)}`,
+    signal,
+  );
+}
+export async function saveMissingPrice(
+  order: MissingPriceOrder,
+  amount: string,
+  source: string,
+) {
+  const response = await fetch("/api/dbac/channels/missing-prices", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      orderId: order.id,
+      expectedToken: order.expectedToken,
+      amount,
+      source,
+    }),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok)
+    throw new Error(
+      typeof body?.error === "string"
+        ? body.error
+        : "Unable to save this price. Please try again.",
+    );
+  if (
+    body?.saved !== true ||
+    body.orderId !== order.id ||
+    typeof body.amount !== "string" ||
+    !/^\d{1,8}\.\d{2}$/.test(body.amount)
+  )
+    throw new Error(
+      "The save could not be confirmed. Reload this order before trying again.",
+    );
+  return body as { saved: true; orderId: string; amount: string };
 }

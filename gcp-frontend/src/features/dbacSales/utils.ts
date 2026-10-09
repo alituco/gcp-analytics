@@ -221,11 +221,18 @@ export function filterAndSortItems(
 }
 
 export function salesQuery(filters: DbacFilters): URLSearchParams {
-  return new URLSearchParams({
+  const params = new URLSearchParams({
     start: filters.start,
     end: filters.end,
     comparison: filters.comparison,
     source: filters.source,
     payments: [...filters.payments].sort().join(","),
   });
+  if (filters.businessChannel && filters.businessChannel !== "all")
+    params.set("businessChannel", filters.businessChannel);
+  if (filters.dateBasis) params.set("dateBasis", filters.dateBasis);
+  if (filters.fiscalPeriod) params.set("fiscalPeriod", filters.fiscalPeriod);
+  if (filters.workbookHistory) params.set("workbookHistory", "true");
+  if (filters.invoiceValues) params.set("invoiceValues", "true");
+  return params;
 }

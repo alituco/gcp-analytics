@@ -1,6 +1,11 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { DbacFilters } from "./types";
 import {
+  fiscalRange,
+  type FiscalCalendar,
+  type FiscalPeriod,
+} from "./fiscalPeriods";
+import {
   formatDate,
   shiftDays,
   todayInTimezone,
@@ -8,7 +13,119 @@ import {
 } from "./utils";
 import styles from "./DbacSalesDashboard.module.css";
 
-type DateRange = Pick<DbacFilters, "start" | "end">;
+type DateRange = Pick<DbacFilters, "start" | "end" | "fiscalPeriod">;
+
+function FiscalPeriodPanel({
+  calendar,
+  range,
+  onApply,
+  onClose,
+}: {
+  calendar: FiscalCalendar;
+  range: DateRange;
+  onApply: (period: FiscalPeriod) => void;
+  onClose: () => void;
+}) {
+  const { periods, today } = calendar;
+  const initial =
+    periods.find(
+      (period) => period.key === range.fiscalPeriod && period.start <= today,
+    ) ??
+    periods.find(
+      (period) =>
+        period.start <= today &&
+        period.start <= range.end &&
+        period.end >= range.end,
+    ) ??
+    periods.find((period) => period.start <= today && period.end >= today)!;
+  const [key, setKey] = useState(initial.key);
+  const selected = periods.find((period) => period.key === key)!;
+  const years = [
+    ...new Set(
+      periods
+        .filter((period) => period.start <= today)
+        .map((period) => period.year),
+    ),
+  ].sort((a, b) => b - a);
+  const selectedRange = fiscalRange(selected, today);
+  const yearRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    yearRef.current?.focus();
+  }, []);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onApply(selected);
+      }}
+    >
+      <div className={styles.rangeInputs}>
+        <label>
+          Fiscal year
+          <select
+            ref={yearRef}
+            aria-label="Fiscal year"
+            value={selected.year}
+            onChange={(event) => {
+              const options = periods.filter(
+                (period) =>
+                  period.year === Number(event.target.value) &&
+                  period.start <= today,
+              );
+              setKey(
+                (
+                  options.find((period) => period.number === selected.number) ??
+                  options[0]
+                ).key,
+              );
+            }}
+          >
+            {years.map((year) => (
+              <option key={year} value={year}>
+                FY{year}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Period
+          <select
+            aria-label="Fiscal period"
+            value={key}
+            onChange={(event) => setKey(event.target.value)}
+          >
+            {periods
+              .filter((period) => period.year === selected.year)
+              .map((period) => (
+                <option
+                  key={period.key}
+                  value={period.key}
+                  disabled={period.start > today}
+                >
+                  P{period.number}
+                  {period.start <= today && period.end >= today
+                    ? " · Current"
+                    : ""}
+                </option>
+              ))}
+          </select>
+        </label>
+      </div>
+      <p className={styles.rangeHint}>
+        {formatDate(selectedRange.start)} – {formatDate(selectedRange.end)}
+        {selectedRange.end !== selected.end ? " · Period to date" : ""}
+      </p>
+      <div className={styles.rangeActions}>
+        <button type="button" className={styles.textButton} onClick={onClose}>
+          Cancel
+        </button>
+        <button type="submit" className={styles.rangeApply}>
+          Apply period
+        </button>
+      </div>
+    </form>
+  );
+}
 
 function moveMonth(date: string, offset: number) {
   const value = new Date(`${date}T12:00:00Z`);
@@ -26,12 +143,19 @@ function DateRangePanel({
   id,
   onApply,
   onClose,
+  calendar,
+  onApplyFiscal,
+  initialMode,
 }: {
   range: DateRange;
   id: string;
   onApply: (range: DateRange) => void;
   onClose: () => void;
+  calendar: FiscalCalendar | null;
+  onApplyFiscal: (period: FiscalPeriod) => void;
+  initialMode: "period" | "custom";
 }) {
+  const [mode, setMode] = useState(calendar ? initialMode : "custom");
   const [draft, setDraft] = useState(range);
   const [selecting, setSelecting] = useState<"start" | "end">("start");
   const [focusedDay, setFocusedDay] = useState(range.end);
@@ -60,8 +184,8 @@ function DateRangePanel({
   );
 
   useEffect(() => {
-    startRef.current?.focus();
-  }, []);
+    if (mode === "custom") startRef.current?.focus();
+  }, [mode]);
   useEffect(() => {
     if (focusCalendar.current) {
       calendarRef.current
@@ -123,123 +247,164 @@ function DateRangePanel({
         <h2 id={`${id}-title`}>Date range</h2>
         <span>Central Time</span>
       </div>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!error) onApply(draft);
-        }}
-      >
-        <div className={styles.rangeInputs}>
-          {(["start", "end"] as const).map((field) => (
-            <label key={field}>
-              {field === "start" ? "Start date" : "End date"}
-              <input
-                ref={field === "start" ? startRef : undefined}
-                type="date"
-                required
-                value={draft[field]}
-                aria-describedby={`${id}-hint`}
-                onFocus={() => setSelecting(field)}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setDraft({ ...draft, [field]: value });
-                  if (validDateRange(value, value)) showDay(value);
-                }}
-              />
-            </label>
-          ))}
-        </div>
-        <div className={styles.calendarHeading}>
-          <button
-            type="button"
-            aria-label="Previous month"
-            onClick={() => showDay(moveMonth(month, -1))}
-          >
-            ‹
-          </button>
-          <strong aria-live="polite">{monthLabel}</strong>
-          <button
-            type="button"
-            aria-label="Next month"
-            onClick={() => showDay(moveMonth(month, 1))}
-          >
-            ›
-          </button>
-        </div>
-        <table
-          ref={calendarRef}
-          className={styles.rangeCalendar}
-          role="grid"
-          aria-label={monthLabel}
+      {calendar && (
+        <div
+          className={`${styles.segmented} ${styles.periodTabs}`}
+          role="group"
+          aria-label="Date selection mode"
         >
-          <thead>
-            <tr>
-              {[
-                "Sunday",
-                "Monday",
-                "Tuesday",
-                "Wednesday",
-                "Thursday",
-                "Friday",
-                "Saturday",
-              ].map((day) => (
-                <th key={day} scope="col" aria-label={day}>
-                  {day.slice(0, 2)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from({ length: 6 }, (_, week) => (
-              <tr key={week}>
-                {Array.from({ length: 7 }, (_, day) => {
-                  const date = shiftDays(firstDay, week * 7 + day);
-                  const selected =
-                    valid && date >= draft.start && date <= draft.end;
-                  const edge = date === draft.start || date === draft.end;
-                  return (
-                    <td
-                      key={date}
-                      aria-selected={selected || edge}
-                      className={selected ? styles.rangeSelected : undefined}
-                    >
-                      <button
-                        type="button"
-                        data-date={date}
-                        data-outside={date.slice(0, 7) !== month.slice(0, 7)}
-                        data-edge={edge}
-                        tabIndex={date === focusedDay ? 0 : -1}
-                        aria-label={formatDate(date)}
-                        aria-current={date === today ? "date" : undefined}
-                        onClick={() => chooseDay(date)}
-                        onKeyDown={(event) => calendarKey(event, date)}
-                      >
-                        {Number(date.slice(-2))}
-                      </button>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p id={`${id}-hint`} className={styles.rangeHint} aria-live="polite">
-          {error ||
-            `${span + 1} ${span === 0 ? "day" : "days"} · Includes both dates`}
-        </p>
-        <div className={styles.rangeActions}>
-          <button type="button" className={styles.button} onClick={onClose}>
-            Cancel
+          <button
+            type="button"
+            aria-pressed={mode === "period"}
+            onClick={() => setMode("period")}
+          >
+            Fiscal period
           </button>
           <button
-            type="submit"
-            className={styles.rangeApply}
-            disabled={Boolean(error)}
+            type="button"
+            aria-pressed={mode === "custom"}
+            onClick={() => setMode("custom")}
           >
-            Apply range
+            Custom dates
           </button>
         </div>
-      </form>
+      )}
+      {mode === "period" && calendar ? (
+        <FiscalPeriodPanel
+          calendar={calendar}
+          range={range}
+          onApply={onApplyFiscal}
+          onClose={onClose}
+        />
+      ) : (
+        <>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!error) onApply(draft);
+            }}
+          >
+            <div className={styles.rangeInputs}>
+              {(["start", "end"] as const).map((field) => (
+                <label key={field}>
+                  {field === "start" ? "Start date" : "End date"}
+                  <input
+                    ref={field === "start" ? startRef : undefined}
+                    type="date"
+                    required
+                    value={draft[field]}
+                    aria-describedby={`${id}-hint`}
+                    onFocus={() => setSelecting(field)}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setDraft({ ...draft, [field]: value });
+                      if (validDateRange(value, value)) showDay(value);
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+            <div className={styles.calendarHeading}>
+              <button
+                type="button"
+                aria-label="Previous month"
+                onClick={() => showDay(moveMonth(month, -1))}
+              >
+                ‹
+              </button>
+              <strong aria-live="polite">{monthLabel}</strong>
+              <button
+                type="button"
+                aria-label="Next month"
+                onClick={() => showDay(moveMonth(month, 1))}
+              >
+                ›
+              </button>
+            </div>
+            <table
+              ref={calendarRef}
+              className={styles.rangeCalendar}
+              role="grid"
+              aria-label={monthLabel}
+            >
+              <thead>
+                <tr>
+                  {[
+                    "Sunday",
+                    "Monday",
+                    "Tuesday",
+                    "Wednesday",
+                    "Thursday",
+                    "Friday",
+                    "Saturday",
+                  ].map((day) => (
+                    <th key={day} scope="col" aria-label={day}>
+                      {day.slice(0, 2)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: 6 }, (_, week) => (
+                  <tr key={week}>
+                    {Array.from({ length: 7 }, (_, day) => {
+                      const date = shiftDays(firstDay, week * 7 + day);
+                      const selected =
+                        valid && date >= draft.start && date <= draft.end;
+                      const edge = date === draft.start || date === draft.end;
+                      return (
+                        <td
+                          key={date}
+                          aria-selected={selected || edge}
+                          className={
+                            selected ? styles.rangeSelected : undefined
+                          }
+                        >
+                          <button
+                            type="button"
+                            data-date={date}
+                            data-outside={
+                              date.slice(0, 7) !== month.slice(0, 7)
+                            }
+                            data-edge={edge}
+                            tabIndex={date === focusedDay ? 0 : -1}
+                            aria-label={formatDate(date)}
+                            aria-current={date === today ? "date" : undefined}
+                            onClick={() => chooseDay(date)}
+                            onKeyDown={(event) => calendarKey(event, date)}
+                          >
+                            {Number(date.slice(-2))}
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p
+              id={`${id}-hint`}
+              className={styles.rangeHint}
+              aria-live="polite"
+            >
+              {error ||
+                `${span + 1} ${span === 0 ? "day" : "days"} · Includes both dates`}
+            </p>
+            <div className={styles.rangeActions}>
+              <button type="button" className={styles.button} onClick={onClose}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={styles.rangeApply}
+                disabled={Boolean(error)}
+              >
+                Apply range
+              </button>
+            </div>
+          </form>
+        </>
+      )}
     </div>
   );
 }
@@ -249,11 +414,17 @@ export function DateRangePicker({
   open,
   setOpen,
   onApply,
+  onApplyFiscal,
+  calendar,
+  initialMode,
 }: {
   range: DateRange;
   open: boolean;
   setOpen: (open: boolean) => void;
   onApply: (range: DateRange) => void;
+  onApplyFiscal: (period: FiscalPeriod) => void;
+  calendar: FiscalCalendar | null;
+  initialMode: "period" | "custom";
 }) {
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -317,6 +488,9 @@ export function DateRangePicker({
           <path d="M7 3v4m10-4v4M3 11h18" />
         </svg>
         <span>
+          {range.fiscalPeriod && (
+            <>FY{range.fiscalPeriod.replace("-", " · ")} · </>
+          )}
           {formatDate(range.start)}{" "}
           <span className={styles.rangeSeparator}>–</span>{" "}
           {formatDate(range.end)}
@@ -338,6 +512,12 @@ export function DateRangePicker({
           range={range}
           id={id}
           onClose={close}
+          calendar={calendar}
+          initialMode={initialMode}
+          onApplyFiscal={(period) => {
+            onApplyFiscal(period);
+            close();
+          }}
           onApply={(value) => {
             onApply(value);
             close();

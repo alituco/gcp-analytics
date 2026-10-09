@@ -1,16 +1,144 @@
 # Shopify Sales
 
+## Current workbook reconciliation view
+
+The active Overview follows the original `DunnSalesApp.dc.html` composition:
+a large sales figure and animated interactive trend, compact five-channel rail
+with order counts/sparklines/comparisons, Orders/AOV/Discounts/Sales reversals,
+Sales mix and a By channel table with order drilldown and CSV export. The channels
+are E-commerce, Wholesale, FH Roasted, CPG and Unclassified. The total and mix now
+include all five. Channel selection focuses the hero, graph and summary metrics;
+the channel rail and table retain all five for context.
+
+Fiscal year/period and same-period-last-year comparison remain. Items, invoice
+controls, previous-period controls, theoretical margin and generic attention
+cards stay hidden. Amounts are Shopify net merchandise sales plus pricing
+adjustments and captured shipping on financial-event dates, with all payment statuses included. AOV retains its
+initial merchandise definition (shipping excluded).
+
+The Unclassified tab defaults to all workbook years, independently of the
+Overview selection, grouped by fiscal year and period. Its separate Year filter
+only offers covered years. The reviewed window is December 29, 2024 through
+October 2, 2026 inclusive; flags and the review order drawer are scoped to that
+window (and the chosen review year). Older orders use normal saved customer-ID
+mapping and explicit order overrides, without workbook absence checks. Unknown
+IDs are not assigned a made-up channel merely because they are older.
+
+Overview shows one review button under Unclassified when the selected fiscal
+period or its last-year comparison has pending flags. Its count combines both
+years. Opening it shows only those two periods, grouped by year and expanded,
+including an explicit empty state for a year without flags. **All periods**
+deliberately returns to the broader queue.
+
+The tab contains historical workbook flags and a button to inspect captured
+unclassified orders within the review window. The Unclassified rail links to
+these flags through period-specific review links. Excluded historical
+orders are visible here for review, but are not relabelled or added to Unclassified
+sales. They remain excluded from all sales totals until the reporting decision
+changes.
+
+Click a historical flag to open **Review order**: the captured customer, receipt,
+payment/cancellation status, and this order's sales contribution by fiscal period.
+Admins can **Keep excluded**, **Include** in its confirmed customer category, or
+**Reopen review**, with a required reason. The preview also shows order-count
+changes, even for $0 sales. The **Reviewed** view and each order's decision history
+retain who decided, when, and why. Saving affects only that order's reporting;
+customer defaults and Shopify records are unchanged.
+
+Original workbook evidence is retained. Financial, pricing or identity changes
+invalidate an earlier decision and return the order to **Needs review**, excluded
+until reviewed again. Missing financial history blocks inclusion. The default
+remains excluded; selecting an option alone never saves a decision.
+
+Requests retain `dateBasis=sales`, `invoiceValues=false` and `workbookHistory=true`.
+Validated historical workbook omissions before FY2026 P10 remain excluded, while
+orders from October 5, 2026 onward use saved customer-ID mappings without Excel
+membership checks. Explicit order overrides retain precedence. The reviewed
+workbook ends October 2; October 3–4 absence is not inferred. Missing financial
+history remains unavailable rather than zero.
+
+### Order pricing
+
+The **Order pricing** tab, missing-price flags and order drawer links open one
+selected order's receipt. The original merchandise and discounts appear separately
+from the amount counted in the selected fiscal period. Default pricing keeps
+partial discounts deducted; only fully discounted FH Roasted merchandise with a
+recorded original value is automatically restored. Missing original prices stay
+flagged while known amounts, such as shipping, remain counted.
+
+Admins can keep a discount, restore product discounts, enter a verified missing
+merchandise total, or reset to the default. Unsaved changes preview the order,
+channel and all-channel period totals, with dated impacts for activity outside
+the selected period. Returns remain signed and shipping discounts are never
+restored. Taxes and external invoice freight are excluded. Non-default decisions
+require a reason/source and an explicit save; the Shopify record is unchanged.
+
+`GET/POST /api/dbac/channels/order-pricing` uses the existing admin/Dunn access
+gate, `invoice_reporting` JSON and audit/revision tables. Financial fingerprints
+invalidate stale decisions; optimistic tokens prevent saving over changed data.
+Historical workbook exclusions remain excluded. No new schema or IAM permissions
+are required.
+
+The sections below document the broader retained components and API capabilities;
+they are not all exposed on the simplified reconciliation page.
+
+Invoice values now sends `invoiceValues=true` to both sales and orders APIs.
+Toggling it refetches the reporting cohort so reviewed historical workbook
+exclusions affect amounts, counts, comparisons, charts, items and exports
+consistently. Turning it off restores all captured Shopify orders. The existing
+info panel explains the exclusions; there is no automatic exclusion of future
+orders or change to the underlying customer mapping. See the backend's
+[reviewed workbook exclusion workflow](../../../../gcp-backend/src/services/dbacSales/README.md).
+
 The **Shopify Sales** module implements the approved local sales prototype with authenticated, captured Shopify data. Its canonical route is `/app/analytics/shopify-sales`; `/app/analytics/dbac-sales` remains a compatible alias of the same authenticated page. Dunn Brothers is currently the only supported brand. Internal module IDs and `/api/dbac/*` endpoints remain stable. It appears under **Analytics → Beta Features** in development, staging and production for administrators with Dunn Brothers access and `analytics.read`. It follows the existing admin beta registry pattern (`beta: true`, `adminOnly: true`, Dunn stage `ready`), without requiring the separate `features.preview` capability. The authenticated page and `useRequireAnalyticsModule("dbac-sales")` share the module gate, and both backend endpoints independently enforce the same administrator, brand and capability restrictions.
 
-Overview adapts `scratch/dbac_frontend/drive-download-20261001T204445Z-1-001/modified.html` to the application page: a sales hero above Sales mix and By order type on the left, with a sticky Order types rail on the right. The dashboard fills the available app content width. Its visible header places the Shopify Sales title at the top left and keeps a Brand selector visible with Dunn Brothers as its single available option, above the Overview/Items tabs. Its header, chart, summaries and tables share the page background and alignment, with whitespace and dividers separating sections instead of rounded card frames. The desktop rail has a vertical divider; on smaller screens it becomes a full-width section. Items uses the same continuous page layout. The four hero summaries are Orders, AOV, Discounts and Sales reversals. A compact, initially collapsed Sales breakdown adds gross, discounts, reversals, net, shipping, taxes, any other charges and total sales. The current chart line turns green/red/neutral with the aggregate comparison and shows a dotted comparison average. Hover or keyboard inspection updates the hero's amount/date and reveals the comparison line. Timeframe controls sit below the chart. The nine-column source table sorts and exports CSV, and source rail rows include real sparklines and comparison pills. Missing financial or comparison evidence remains unavailable instead of becoming zero.
+Overview follows `scratch/dbac_frontend/drive-download-20261001T204445Z-1-001/DunnSalesApp.dc.html`: a sales hero above Channel mix and By channel on the left, with a sticky Channels rail on the right. Items follows the later `modified.html` prototype. The dashboard fills the available app content width. Its visible header places the Shopify Sales title at the top left and keeps a Brand selector visible with Dunn Brothers as its single available option, above the Overview/Items tabs. Its header, chart, summaries and tables share the page background and alignment, with whitespace and dividers separating sections instead of rounded card frames. The desktop rail shares the page background without a surrounding card or vertical divider; on smaller screens it becomes a full-width section. Items uses the same continuous page layout. The four hero summaries are Orders, AOV, Discounts and Sales reversals. A compact, initially collapsed Sales breakdown adds gross, discounts, reversals, net, shipping, taxes, any other charges and total sales. The current chart line turns green/red/neutral with the aggregate comparison and shows a dotted comparison average. Hover or keyboard inspection updates the hero's amount/date and reveals the comparison line. Timeframe controls sit below the chart. The nine-column channel table sorts and exports CSV; rail rows include real sparklines and comparison pills. Missing financial or comparison evidence remains unavailable instead of becoming zero.
 
 The Overview and selected-item current lines draw from start to finish with the prototype's exact 900ms `cubic-bezier(0.3, 0.7, 0.2, 1)` animation and normalized SVG path length. It replays when a new selection loads or Overview remounts, and when an item is selected through its bar or the product selector, switched to another product, or changed between quantity and net sales. Hover inspection and resizing do not restart it. Reduced-motion preferences show the complete line immediately. Comparison lines and the all-items bars remain static.
 
-Date presets use Central Time calendar dates; Custom opens the header date picker with editable start/end dates and a keyboard-accessible calendar. The selected inclusive range stays visible beside the brand selector. Draft dates only refresh data when Apply range is pressed; Cancel, Escape and outside dismissal preserve the current range and other filters. The picker remains available across tabs, loading and errors. ALL starts no earlier than January 2024, because selectively captured older orders are not a complete reporting history. Payment defaults to All statuses, including unpaid orders. Individual payment statuses remain available as optional filters. Prior-period and last-year comparison values come from the API. A small info icon beside the title opens concise net-sales, date, order/AOV and payment definitions, with contextual comparison/source limitations. The popover is closed initially, supports keyboard access, restores focus on Escape or Close, and dismisses on outside clicks or focus. Repeated date captions, data-note counts and the footer explanation are absent. Actionable missing-history, currency, tax and partial source-filter notices remain visible when they affect the displayed figures.
+The date picker defaults to the current fiscal period through today in Central
+Time, compared with the same fiscal period last year. Fiscal year and period
+selectors reuse the DSR's brand calendar. Completed periods compare in full;
+period-to-date compares the same elapsed days, capped at the prior period's end.
+Previous period selects the actual preceding fiscal period, including its full
+week count. The fiscal label, selected range and comparison dates stay visible.
+No fiscal quarters or fiscal YTD controls are added.
 
-Order types are Shop, Subscriptions and Draft-created orders, using the backend's classification. These options are disabled when source metadata is missing; All remains available so the user can recover from a source-filter error. Source shares are fractions in the API and are displayed as percentages. When the source breakdown contains unavailable orders, one short inline note confirms they remain included in All; the info popover explains that missing or outdated labels prevent classification. Completed orders whose captured source is `shopify_draft_order` or `draft_order` appear in Draft-created orders (`draft_orders`), unless captured channel/tag evidence already identifies Shop or Subscriptions. This category describes how the real order was created, not its payment status or whether it is wholesale. It has its own purple sales-mix marker and can be selected in the order-type filter, right-hand rail and source-table orders drawer; drawer labels and CSV exports use the same readable category name. Other remains available in the breakdown for the remaining captured sources. Pending means payment pending, independently of fulfillment status. Theoretical margin and Needs attention are intentionally absent. The category reads existing source metadata and needs no schema change, backfill, IAM update or Athena query.
+Custom dates retains editable start/end dates and a keyboard-accessible calendar.
+An exact full-period range is recognized as that fiscal period; other ranges and
+the existing presets use calendar comparisons. Draft selections only refresh on
+Apply. Cancel, Escape and outside dismissal preserve the range and other filters.
+The picker remains available across tabs, loading and errors; calendar-load
+failures have a retry action. Missing prior calendar rows leave current values
+visible and show comparison unavailable. ALL starts no earlier than January 2024,
+because selectively captured older orders are not a complete reporting history.
+
+Payment defaults to All statuses, including unpaid orders. Individual payment
+statuses remain optional filters. Comparison values come from the API. A small
+info icon beside the title opens concise sales/date/order definitions and
+contextual limitations. It is closed initially, supports keyboard access and
+dismisses on outside clicks or focus. Actionable missing-history, currency, tax
+and partial source-filter notices remain visible when they affect the figures.
+
+Order types are Shop, Subscriptions and Draft-created orders, using the backend's classification. These options are disabled when source metadata is missing; All remains available so the user can recover from a source-filter error. Source shares are fractions in the API and are displayed as percentages. When the source breakdown contains unavailable orders, one short inline note confirms they remain included in All; the info popover explains that missing or outdated labels prevent classification. Completed orders whose captured source is `shopify_draft_order` or `draft_order` appear in Draft-created orders (`draft_orders`), unless captured channel/tag evidence already identifies Shop or Subscriptions. This category describes how the real order was created, not its payment status or whether it is wholesale. It can be selected independently in the order-type filter; when business mapping is unavailable, it also has a purple marker in the fallback source breakdown and rail; drawer labels and CSV exports use the same readable category name. Other remains available in the breakdown for the remaining captured sources. Pending means payment pending, independently of fulfillment status. Theoretical margin and Needs attention are intentionally absent. The category reads existing source metadata and needs no schema change, backfill, IAM update or Athena query.
 
 Financial reporting uses the API's `financialBasis: "sales_events"`: sales, edits, returns and adjustments belong to the date Shopify recorded that activity, converted to Central Time. Net sales already includes merchandise discounts and reversals; the separately displayed Sales reversals amount must not be subtracted again. Shipping and tax activity, plus any duties or fees, contribute to Total sales rather than merchandise Net sales. An order placed before the selected dates can contribute activity in them. Orders counts non-test orders placed in the selected dates, including cancelled orders, and does not increase for those earlier orders. AOV uses initial merchandise value after discounts, before later edits or reversals, divided by the placed-order count. Optional payment filters use captured current payment status; All includes paid and unpaid sales.
+
+**Include freight** is an optional toggle beside the Overview amount's label,
+off by default. It displays **Sales incl. freight**: net merchandise sales plus
+shipping charges after shipping reversals, excluding taxes, duties and fees.
+It uses the same selected dates, channel, source and payment filters. In event
+mode, freight follows each shipping event's Central Time date, including shipping
+adjustments on older orders. All-channel views include each channel's shipping;
+selecting Wholesale limits the hero to Wholesale while the full channel rail and
+table remain visible. The headline, graph/table, rail sparklines, mix shares,
+comparisons, sorting and channel CSV all use the selected basis. CSV labels and
+filenames identify freight inclusion. The toggle does not issue another API
+request and persists across filter/tab changes until the page is reloaded.
+Product amounts, AOV and the detailed sales breakdown remain merchandise-based
+or separately itemized; the order drawer keeps its explicit net/shipping/tax/total
+columns. Missing shipping remains unknown, including with an older API response.
+No saved financial values, schemas, ingestion jobs or permissions are changed.
 
 `coverage.financialComplete` and the separate Overview/Items comparison-completeness flags control availability. A missing, outdated or incomplete ledger does not become a zero or silently fall back to the latest order snapshot. A visible note gives the affected order count, and amounts, quantities and affected comparisons remain unavailable. Complete histories can validly produce zero or negative values. Older installations without the financial schema may return `financialBasis: "order_snapshots"`; the page retains their legacy Refunds labels and snapshot definitions. That mode describes lifetime captured refunds on the selected placed-order cohort and is not interchangeable with event-date reporting.
 
@@ -18,7 +146,7 @@ Items includes every dynamic item/variant in the API result, including variants 
 
 View orders opens the prototype's 960px desktop drawer (full width on mobile), with server pagination and order-number search across the filtered result. It shares all date/source/payment filters; source-table links can open just that source's orders. Event-mode columns show each order's contributions to period gross, discounts, reversals, net, shipping, tax and total, alongside current statuses and Shopify links. Placed date remains a CT calendar date. Earlier orders with activity in the selected dates are identified below that date; they can make the drawer's record count differ from Overview's placed-order count. Missing ledgers show History incomplete with unavailable amounts, rather than snapshot money or zero. CSV explicitly exports the visible page and the same period contributions, adds placed-in-period and history-completeness columns, preserves missing and signed values, and neutralizes spreadsheet formulas. Snapshot mode retains its legacy subtotal/refunded columns. Escape, backdrop, keyboard focus trapping and focus restoration are supported. Fetches include credentials and an AbortController; response keys protect against stale search/page results. No customer contact information is requested or displayed.
 
-Loading states mirror the active tab: Overview has placeholders for the sales amount, comparison, date, chart, four metrics, order-type rail, sales mix and source table; Items has summary, product selector, metric toggle and paired-bar placeholders. Known navigation and date/payment controls remain usable while data loads. The orders drawer retains its headers and shows skeleton cells, count and pagination summary during fetches, search and page changes. A single screen-reader status announces each load, decorative placeholders are hidden from assistive technology, and reduced-motion preferences disable the animation.
+Loading states mirror the active tab: Overview has placeholders for the sales amount, comparison, date, chart, four metrics, five-row channel rail, channel mix and channel table; Items has summary, product selector, metric toggle and paired-bar placeholders. Known navigation and date/payment controls remain usable while data loads. The orders drawer retains its headers and shows skeleton cells, count and pagination summary during fetches, search and page changes. A single screen-reader status announces each load, decorative placeholders are hidden from assistive technology, and reduced-motion preferences disable the animation.
 
 The module calls `/api/dbac/sales` and `/api/dbac/orders` through the existing application proxy. It has no sample-data fallback, new chart dependency or direct database access. It uses the application CSS color tokens and inherited Poppins font, with responsive SVG charts and tables.
 
@@ -46,3 +174,83 @@ Source-table links open orders only for supported filters (Shop, Subscriptions
 and Draft-created orders). Other and Source unavailable remain readable but
 noninteractive; they do not fall back to an All-orders drawer. The general
 View orders action continues to open the currently selected scope.
+
+## Business categories and admin review
+
+The original HTML's five channels (E-commerce, Wholesale, FH Roasted, CPG and
+Unclassified) appear in the right-hand rail, Channel mix and By channel table.
+There is no extra category tile strip above the sales hero. A compact Channel
+filter sits with the other header filters and remains available in Items.
+Selecting a rail row or filter changes the hero, chart, metrics, items and
+View orders, independently of creation source and payment. As in the HTML,
+all five channel rows remain visible: unselected mix entries dim and the selected
+table row highlights. The table/CSV footer totals all displayed channels; a row
+opens that channel's orders while View orders keeps the selected scope.
+Unclassified has an amber marker and an inline Fix mapping action opening admin
+review. The page retains the app theme and Poppins font, visible brand/date
+controls and the previously approved removal of theoretical margin and Needs
+attention. When mapping is unavailable, the source breakdown is retained.
+
+The order drawer and CSV include category/account. Channel CSVs contain the
+full breakdown for the active dates, source and payment filters. The default view preserves Shopify sales amounts. The separate Invoice values
+basis below recovers eligible FH merchandise and uses recorded freight.
+
+**Needs review** is an admin tab. It groups flagged customers across all captured
+dates, with order lookup outside the selected reporting dates. Opening an order
+shows its real customer ID, company, shipping/billing evidence, tags and products.
+Admins can assign a customer to an account/default category, choose E-commerce,
+override one order, clear a decision, or acknowledge/reopen a financial flag.
+Mixed-channel accounts default the editor to an individual-order decision.
+Confirmed customer categories take precedence over Shopify tags, including new
+conflicting tags. Individual order overrides, explicit review settings and stale
+identity checks remain active. Unconfirmed customer links still use tag evidence
+for review. Customer/account changes apply to existing and future orders; the required
+preview shows historical impact and preserved overrides. Every save requires a
+reason and the current preview, with stale changes rejected by the server.
+
+Manage accounts supports new accounts, renaming and default-category/review
+settings. Mapping history lists recent recorded decisions. The queue uses
+loading placeholders, an empty state, error messages, pagination and responsive
+layouts; dialogs support keyboard focus trapping and Escape. All endpoints share
+the existing administrator + Dunn Brothers + analytics access gate, including in
+production beta. Contact evidence is available only within this admin workflow.
+
+[Backend setup and rollout](../../../../gcp-backend/src/services/shopifyChannels/README.md)
+describes the separate child database, migrations, workbook customer seed and
+read-time classification. This branch does not deploy the feature to production.
+Browser validation covers desktop/mobile rendering, real authenticated child-data
+reads, order lookup, preview and overflow. `npm run test:dbac-sales` and
+`npm run typecheck` cover the API/filter/CSV contracts.
+
+## Invoice values
+
+The header has a separate **Invoice dates / Sales dates** switch, defaulting to
+Invoice dates. Switching refetches summaries and orders; current and comparison
+periods, items, charts and exports share that date basis. Invoice dates use the
+recorded finalized date, then planned invoice/ship, then entered/order date.
+Later edits and reversals keep their activity dates. The info popover explains
+fallback coverage and the selected fiscal or calendar comparison. The order drawer shows its
+reporting date, with original date/evidence on hover and in the CSV. Source,
+payment, category and amount controls stay selected while switching dates.
+
+Overview adds **Invoice values**, off by default, beside Include freight. It
+recovers original merchandise discounts for FH Roasted orders that were fully
+discounted under the approved invoicing convention. Ordinary discounts and other
+channels retain Shopify net sales. Both toggles update the hero, chart, channel
+rail, shares, table, comparisons and CSV together without fetching new data.
+Missing invoice amounts or freight remain unavailable with a concise review
+notice; switching off Include freight keeps known merchandise visible.
+
+The collapsed Invoice breakdown shows Shopify net, recovered FH discounts,
+invoice merchandise and, when selected, recorded freight. AOV, item reporting
+and Shopify discount metrics retain their original basis and are labeled
+accordingly. The orders drawer/export appends separate invoice merchandise and
+freight columns, with missing-evidence review notes. No private contact evidence
+is exposed by the sales endpoints.
+
+P8 **August 10–September 6, 2026**, Channel **FH Roasted**: default net is
+**$3,092.33**; Invoice values is **$11,268.16**; with Include freight it is
+**$11,441.53**. The 21 P8 records reconcile to the workbook. Other invoice freight
+is not assumed to be zero. Financial-event dates still control merchandise;
+external freight uses its recorded revenue date. See the [API guide](../../../../gcp-backend/src/services/dbacSales/README.md)
+for migration 0056, import validation and the deliberately limited invoice scope.

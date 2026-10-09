@@ -13,7 +13,18 @@ export type DbacPayment =
   | "refunded"
   | "voided"
   | "unknown";
+export type BusinessChannel =
+  | "ecomm"
+  | "wholesale"
+  | "fh_roasted"
+  | "cpg"
+  | "unclassified";
 export type DbacFilters = {
+  workbookHistory?: boolean;
+  invoiceValues?: boolean;
+  fiscalPeriod?: string;
+  dateBasis?: "invoice" | "sales";
+  businessChannel?: "all" | BusinessChannel;
   start: string;
   end: string;
   comparison: DbacComparison;
@@ -24,6 +35,11 @@ export type DbacTotals = {
   orders: number;
   quantity: number | null;
   netSales: number | null;
+  invoiceSales?: number | null;
+  invoiceFreight?: number | null;
+  invoiceAdjustment?: number | null;
+  missingInvoiceOrders?: number;
+  missingFreightOrders?: number;
   grossSales: number | null;
   discounts: number | null;
   refunds: number | null;
@@ -39,9 +55,20 @@ export type DbacPoint = {
   date: string;
   comparisonDate: string | null;
   netSales: number | null;
+  invoiceSales?: number | null;
+  invoiceFreight?: number | null;
+  invoiceAdjustment?: number | null;
+  missingInvoiceOrders?: number;
+  missingFreightOrders?: number;
+  shipping?: number | null;
   quantity: number | null;
   orders: number;
   comparisonNetSales: number | null;
+  comparisonInvoiceAdjustment?: number | null;
+  comparisonMissingInvoiceOrders?: number;
+  comparisonInvoiceSales?: number | null;
+  comparisonInvoiceFreight?: number | null;
+  comparisonShipping?: number | null;
   comparisonQuantity: number | null;
   comparisonOrders: number | null;
 };
@@ -70,7 +97,18 @@ export type DbacSourcePoint = {
   date: string;
   comparisonDate: string | null;
   netSales: number | null;
+  invoiceSales?: number | null;
+  invoiceFreight?: number | null;
+  invoiceAdjustment?: number | null;
+  missingInvoiceOrders?: number;
+  missingFreightOrders?: number;
+  shipping?: number | null;
   comparisonNetSales: number | null;
+  comparisonInvoiceAdjustment?: number | null;
+  comparisonMissingInvoiceOrders?: number;
+  comparisonInvoiceSales?: number | null;
+  comparisonInvoiceFreight?: number | null;
+  comparisonShipping?: number | null;
 };
 export type DbacSourceSummary = {
   source: DbacOrderSource;
@@ -80,13 +118,28 @@ export type DbacSourceSummary = {
   discounts: number | null;
   refunds: number | null;
   netSales: number | null;
+  invoiceSales?: number | null;
+  invoiceFreight?: number | null;
+  invoiceAdjustment?: number | null;
+  missingInvoiceOrders?: number;
+  missingFreightOrders?: number;
+  shipping?: number | null;
   aov: number | null;
   share: number | null;
   comparisonNetSales: number | null;
+  comparisonInvoiceAdjustment?: number | null;
+  comparisonMissingInvoiceOrders?: number;
+  comparisonInvoiceSales?: number | null;
+  comparisonInvoiceFreight?: number | null;
+  comparisonShipping?: number | null;
   comparisonShare: number | null;
   series: DbacSourcePoint[];
 };
+export type DbacChannelSummary = Omit<DbacSourceSummary, "source"> & {
+  channel: BusinessChannel;
+};
 export type DbacSalesResponse = {
+  channels?: DbacChannelSummary[];
   financialBasis?: "sales_events" | "order_snapshots";
   brand: "dunn_brothers";
   shopDomain: string;
@@ -95,13 +148,14 @@ export type DbacSalesResponse = {
   filters: DbacFilters;
   current: DbacTotals;
   comparison: DbacTotals | null;
-  comparisonPeriod: { start: string; end: string };
-  itemComparisonPeriod: { start: string; end: string };
+  comparisonPeriod: { start: string; end: string } | null;
+  itemComparisonPeriod: { start: string; end: string } | null;
   series: DbacPoint[];
   sources: DbacSourceSummary[];
   items: DbacItem[];
   updatedAt: string | null;
   coverage: {
+    invoiceDateFallbackOrders?: number;
     firstOrderDate: string | null;
     lastOrderDate: string | null;
     comparisonAvailable: boolean;
@@ -114,6 +168,8 @@ export type DbacSalesResponse = {
     missingItemComparisonFinancialOrders?: number;
   };
   capabilities: {
+    channelMapping?: boolean;
+    invoiceValues?: boolean;
     sourceFiltering: boolean;
     paymentFiltering: boolean;
     refunds: boolean;
@@ -122,6 +178,10 @@ export type DbacSalesResponse = {
   warnings: string[];
 };
 export type DbacOrder = {
+  reportingDate?: string;
+  dateBasis?: "invoice" | "planned" | "entered" | "order";
+  accountName?: string | null;
+  businessChannel?: BusinessChannel;
   id: string;
   name: string;
   date: string;
@@ -138,6 +198,11 @@ export type DbacOrder = {
   tax: number | null;
   refunds: number | null;
   netSales: number | null;
+  invoiceSales?: number | null;
+  invoiceFreight?: number | null;
+  invoiceAdjustment?: number | null;
+  missingInvoiceOrders?: number;
+  missingFreightOrders?: number;
   totalSales: number | null;
   currency: string | null;
   quantity: number | null;

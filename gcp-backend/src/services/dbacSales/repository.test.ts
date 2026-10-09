@@ -10,6 +10,7 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   const calls: { sql: string; values?: unknown[] }[] = [];
   let mode: "available" | "missing" | "unfilled" | "financial" = "available";
   let released = 0;
+  let missingCategories = false;
   const orderCols = [
     "brand_id",
     "shop_domain",
@@ -53,6 +54,15 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   const fakeClient = {
     query: async (sql: string, values?: unknown[]) => {
       calls.push({ sql, values });
+      if (sql.includes("FROM public.fiscal_periods"))
+        return {
+          rows: [
+            { year: 2025, number: 8, start: "2025-08-04", end: "2025-08-31" },
+            { year: 2026, number: 8, start: "2026-08-10", end: "2026-09-06" },
+          ],
+        };
+      if (missingCategories && sql.includes("app_shopify_channels"))
+        throw Object.assign(new Error("not installed"), { code: "42P01" });
       if (sql.includes("information_schema.columns"))
         return {
           rows:
@@ -70,6 +80,7 @@ test("repository bounds parameterized serving reads in a read-only transaction a
                           "financial_history",
                           "financial_first_event_date",
                           "financial_last_event_date",
+                          "invoice_reporting",
                         ]
                       : []),
                   ].map((column_name) => ({
@@ -178,6 +189,44 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   assert.ok(drawerRead.sql.includes("financial_first_event_date"));
 
   calls.length = 0;
+  await repo.readSnapshot({ ...filters, dateBasis: "invoice" }, true);
+  const invoiceRead = calls.find((call) => call.sql.includes("LIMIT 100001"))!;
+  assert.ok(
+    invoiceRead.sql.includes(
+      "invoice_reporting->'dateEvidence'->>'date' BETWEEN $3::text AND $4::text",
+    ),
+  );
+  assert.deepEqual(invoiceRead.values, drawerRead.values);
+
+  calls.length = 0;
+  const fiscal = await repo.readSnapshot(
+    parseFilters({
+      start: "2026-08-10",
+      end: "2026-09-06",
+      fiscalPeriod: "2026-P8",
+    }),
+  );
+  assert.equal(fiscal.fiscalPeriods!.length, 2);
+  assert.deepEqual(
+    calls.find((call) => call.sql.includes("FROM public.fiscal_periods"))!
+      .values,
+    ["dunn_brothers"],
+  );
+  assert.deepEqual(
+    calls.find((call) => call.sql.includes("LIMIT 100001"))!.values,
+    [
+      "dunn_brothers",
+      "dunn-brothers-coffee.myshopify.com",
+      "2026-08-10",
+      "2026-09-06",
+      "2025-08-04",
+      "2025-08-31",
+      "2025-08-04",
+      "2025-08-31",
+    ],
+  );
+
+  calls.length = 0;
   mode = "unfilled";
   const unfilled = await repo.readSnapshot(filters);
   assert.equal(unfilled.sourceFiltering, false);
@@ -187,6 +236,21 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   );
   assert.equal(calls.at(-1)?.sql, "ROLLBACK");
 
+  missingCategories = true;
+  calls.length = 0;
+  const withoutCategories = await repo.readSnapshot(filters, false, true);
+  assert.equal(withoutCategories.classifications, undefined);
+  assert(calls.some((c) => c.sql === "ROLLBACK TO SAVEPOINT category_read"));
+  assert.equal(calls.at(-1)?.sql, "COMMIT");
+  await assert.rejects(
+    repo.readSnapshot(
+      { ...filters, businessChannel: "wholesale" },
+      false,
+      true,
+    ),
+    (e: unknown) => (e as { status: number }).status === 503,
+  );
+  missingCategories = false;
   calls.length = 0;
   mode = "missing";
   await assert.rejects(

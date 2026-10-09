@@ -3,7 +3,12 @@ import { requireAuth } from "../middleware/requireAuth";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
 import { parseFilters, parsePagination } from "../services/dbacSales/filters";
 import { canReadDbacSales } from "../services/dbacSales/access";
-import { getDbacOrders, getDbacSales } from "../repositories/dbacSales.repo";
+import {
+  getDbacOrders,
+  getDbacSales,
+  getDbacWorkbookExclusions,
+} from "../repositories/dbacSales.repo";
+import { getDbacFiscalPeriods } from "../repositories/dbacFiscalPeriods.repo";
 
 export const dbacSalesRoutes = Router();
 async function authorize(req: Request, res: Response) {
@@ -27,6 +32,33 @@ function failure(res: Response, error: unknown) {
   });
   return res.status(500).json({ error: "Unable to load Shopify sales." });
 }
+dbacSalesRoutes.get("/dbac/fiscal-periods", requireAuth, async (req, res) => {
+  if (!(await authorize(req, res))) return;
+  try {
+    return res.json(await getDbacFiscalPeriods());
+  } catch (error) {
+    return failure(res, error);
+  }
+});
+dbacSalesRoutes.get(
+  "/dbac/workbook-exclusions",
+  requireAuth,
+  async (req, res) => {
+    if (!(await authorize(req, res))) return;
+    const year = req.query.year ?? "all";
+    if (typeof year !== "string" || (year !== "all" && !/^20\d{2}$/.test(year)))
+      return res
+        .status(400)
+        .json({ error: "Choose a fiscal year or all years." });
+    try {
+      return res.json(
+        await getDbacWorkbookExclusions(year === "all" ? year : Number(year)),
+      );
+    } catch (error) {
+      return failure(res, error);
+    }
+  },
+);
 dbacSalesRoutes.get("/dbac/sales", requireAuth, async (req, res) => {
   if (!(await authorize(req, res))) return;
   let filters;
