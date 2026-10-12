@@ -341,7 +341,7 @@ export function DbacSalesDashboard() {
               setTab(lastManagementView.current);
             }}
           >
-            Manage
+            Flags &amp; mapping
             {flags &&
             ongoingPending !== null &&
             flags.pendingCount + ongoingPending > 0 ? (
@@ -363,7 +363,7 @@ export function DbacSalesDashboard() {
       {managing && (
         <nav
           className={styles.managementTabs}
-          aria-label="Shopify sales management"
+          aria-label="Shopify flags and mapping"
         >
           <button
             aria-current={tab === "review" ? "page" : undefined}

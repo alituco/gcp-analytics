@@ -1,9 +1,9 @@
 # Shopify Sales
 
-Top navigation contains **Overview**, **Item performance** and **Manage**.
-Item performance is an empty section reserved for a later version. Manage groups
+Top navigation contains **Overview**, **Item performance** and **Flags & mapping**.
+Item performance is an empty section reserved for a later version. Flags & mapping groups
 Unclassified, Companies, Customers and Order pricing; links from sales and
-between management screens open the appropriate subsection. Returning to Manage
+between management screens open the appropriate subsection. Returning to Flags & mapping
 retains the last subsection. One combined flags badge remains visible there.
 
 ## Customers v1
