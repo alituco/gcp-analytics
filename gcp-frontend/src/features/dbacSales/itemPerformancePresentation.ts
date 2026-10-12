@@ -5,12 +5,36 @@ function known(value: number | null | undefined): value is number {
   return value != null && Number.isFinite(value);
 }
 
+export type ItemPerformanceSort = {
+  column: "quantity" | "comparisonQuantity" | "change";
+  direction: "asc" | "desc";
+};
+
+function comparisonValue(
+  current: number | null | undefined,
+  previous: number | null | undefined,
+): number | null {
+  return known(current) && known(previous) && current >= 0 && previous > 0
+    ? percentChange(current, previous)
+    : null;
+}
+
 /** Keep pack sizes and custom items distinct; adjustments are not products. */
 export function rankedPerformanceItems(
   items: DbacItem[],
   search: string,
+  sort: ItemPerformanceSort = { column: "quantity", direction: "desc" },
+  comparisonAvailable = true,
 ): DbacItem[] {
   const query = search.trim().toLocaleLowerCase();
+  const value = (item: DbacItem) =>
+    sort.column === "quantity"
+      ? item.quantity
+      : !comparisonAvailable
+        ? null
+        : sort.column === "comparisonQuantity"
+          ? item.comparisonQuantity
+          : comparisonValue(item.quantity, item.comparisonQuantity);
   return items
     .filter(
       (item) =>
@@ -21,11 +45,15 @@ export function rankedPerformanceItems(
             .includes(query)),
     )
     .sort((a, b) => {
-      const aKnown = known(a.quantity);
-      const bKnown = known(b.quantity);
+      const aValue = value(a);
+      const bValue = value(b);
+      const aKnown = known(aValue);
+      const bKnown = known(bValue);
       if (aKnown !== bKnown) return aKnown ? -1 : 1;
       return (
-        (aKnown && bKnown ? b.quantity! - a.quantity! : 0) ||
+        (aKnown && bKnown
+          ? (aValue - bValue) * (sort.direction === "asc" ? 1 : -1)
+          : 0) ||
         itemLabel(a).localeCompare(itemLabel(b)) ||
         a.id.localeCompare(b.id)
       );
@@ -57,7 +85,7 @@ export function unitComparison(
       direction: "flat",
       description: "Percentage comparison unavailable for negative net units",
     };
-  const change = percentChange(current, previous)!;
+  const change = comparisonValue(current, previous)!;
   return {
     label: `${change > 0 ? "▲ " : change < 0 ? "▼ " : ""}${Math.abs(change).toFixed(1)}%`,
     direction: change > 0 ? "up" : change < 0 ? "down" : "flat",

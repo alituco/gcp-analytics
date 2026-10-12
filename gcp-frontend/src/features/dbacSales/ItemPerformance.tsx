@@ -5,10 +5,18 @@ import { Skeleton } from "./LoadingSkeleton";
 import {
   rankedPerformanceItems,
   unitComparison,
+  type ItemPerformanceSort,
 } from "./itemPerformancePresentation";
 import type { DbacItem, DbacSalesResponse } from "./types";
 import { formatMoney, formatQuantity, itemLabel } from "./utils";
 import styles from "./ItemPerformance.module.css";
+
+const SORT_COLUMNS: { column: ItemPerformanceSort["column"]; label: string }[] =
+  [
+    { column: "quantity", label: "Net units" },
+    { column: "comparisonQuantity", label: "Last year" },
+    { column: "change", label: "vs. LY" },
+  ];
 
 function UnitChange({
   current,
@@ -173,26 +181,31 @@ export function ItemPerformance({
   periodLabel: string;
 }) {
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<ItemPerformanceSort>({
+    column: "quantity",
+    direction: "desc",
+  });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const restoreId = useRef<string | null>(null);
   const containerRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const comparisonAvailable =
+    !!data?.coverage.itemComparisonAvailable &&
+    data.coverage.itemComparisonFinancialComplete !== false;
   const ranked = useMemo(
-    () => rankedPerformanceItems(data?.items ?? [], ""),
-    [data?.items],
+    () =>
+      rankedPerformanceItems(data?.items ?? [], "", sort, comparisonAvailable),
+    [data?.items, sort, comparisonAvailable],
   );
   const items = useMemo(
-    () => rankedPerformanceItems(ranked, search),
-    [ranked, search],
+    () => rankedPerformanceItems(ranked, search, sort, comparisonAvailable),
+    [ranked, search, sort, comparisonAvailable],
   );
   const ranks = useMemo(
     () => new Map(ranked.map((item, index) => [item.id, index + 1])),
     [ranked],
   );
   const item = data?.items.find((row) => row.id === selectedId);
-  const comparisonAvailable =
-    !!data?.coverage.itemComparisonAvailable &&
-    data.coverage.itemComparisonFinancialComplete !== false;
   const previous = comparisonAvailable
     ? (item?.comparisonQuantity ?? null)
     : null;
@@ -359,14 +372,52 @@ export function ItemPerformance({
             </p>
           ) : (
             <>
-              <div className={styles.tableHeading} aria-hidden="true">
+              <div
+                className={`${styles.tableHeading} ${styles.sortHeading}`}
+                role="group"
+                aria-label="Sort items"
+              >
                 <span />
                 <span>Item</span>
-                <span>Net units ↓</span>
-                <span>Last year</span>
-                <span>vs. LY</span>
+                {SORT_COLUMNS.map(({ column, label }) => {
+                  const active = sort.column === column;
+                  const nextDirection =
+                    active && sort.direction === "desc" ? "asc" : "desc";
+                  return (
+                    <button
+                      key={column}
+                      className={styles.sortButton}
+                      data-sort-column={column}
+                      aria-pressed={active}
+                      aria-label={`${label}: sort ${nextDirection === "asc" ? "ascending" : "descending"}`}
+                      title={
+                        active
+                          ? `Sorted ${sort.direction === "asc" ? "ascending" : "descending"}`
+                          : `Sort by ${label}`
+                      }
+                      onClick={() =>
+                        setSort({ column, direction: nextDirection })
+                      }
+                    >
+                      {label}
+                      {active && (
+                        <span aria-hidden="true">
+                          {sort.direction === "desc" ? "↓" : "↑"}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
                 <span />
               </div>
+              <span className={styles.srOnly} role="status">
+                Sorted by{" "}
+                {
+                  SORT_COLUMNS.find(({ column }) => column === sort.column)
+                    ?.label
+                }
+                , {sort.direction === "asc" ? "ascending" : "descending"}
+              </span>
               <ol
                 className={styles.leaderboard}
                 aria-label="Items ranked by net units sold"

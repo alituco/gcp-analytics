@@ -67,3 +67,81 @@ test("unit comparisons distinguish new units from unavailable history without in
   assert.equal(unitComparison(-2, -4).label, "—");
   assert.equal(unitComparison(-2, 4).label, "—");
 });
+
+test("sortable columns use numeric units and signed changes, keeping unavailable values last", () => {
+  const items = [
+    { ...item("growth", 12), comparisonQuantity: 4 },
+    { ...item("decline", 2), comparisonQuantity: 10 },
+    { ...item("zero", 0), comparisonQuantity: 5 },
+    { ...item("no-prior", 3), comparisonQuantity: 0 },
+    { ...item("negative", -1), comparisonQuantity: 6 },
+    item("missing", null),
+  ];
+  const ids = (
+    column: "quantity" | "comparisonQuantity" | "change",
+    direction: "asc" | "desc",
+    comparisonAvailable = true,
+  ) =>
+    rankedPerformanceItems(
+      items,
+      "",
+      { column, direction },
+      comparisonAvailable,
+    ).map((row) => row.id);
+  assert.deepEqual(ids("quantity", "asc"), [
+    "negative",
+    "zero",
+    "decline",
+    "no-prior",
+    "growth",
+    "missing",
+  ]);
+  assert.deepEqual(ids("comparisonQuantity", "desc"), [
+    "decline",
+    "negative",
+    "zero",
+    "growth",
+    "no-prior",
+    "missing",
+  ]);
+  assert.deepEqual(ids("comparisonQuantity", "asc"), [
+    "no-prior",
+    "growth",
+    "zero",
+    "negative",
+    "decline",
+    "missing",
+  ]);
+  assert.deepEqual(ids("change", "desc"), [
+    "growth",
+    "decline",
+    "zero",
+    "missing",
+    "negative",
+    "no-prior",
+  ]);
+  assert.deepEqual(ids("change", "asc"), [
+    "zero",
+    "decline",
+    "growth",
+    "missing",
+    "negative",
+    "no-prior",
+  ]);
+  assert.deepEqual(ids("change", "desc", false), [
+    "decline",
+    "growth",
+    "missing",
+    "negative",
+    "no-prior",
+    "zero",
+  ]);
+  assert.deepEqual(
+    rankedPerformanceItems(
+      [{ ...items[0], variantTitle: "5 lb bag" }, items[1]],
+      "5 lb",
+      { column: "change", direction: "asc" },
+    ).map((row) => row.id),
+    ["growth"],
+  );
+});
