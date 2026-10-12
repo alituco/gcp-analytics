@@ -1,5 +1,11 @@
 # Shopify Sales
 
+Top navigation contains **Overview**, **Item performance** and **Manage**.
+Item performance is an empty section reserved for a later version. Manage groups
+Unclassified, Companies, Customers and Order pricing; links from sales and
+between management screens open the appropriate subsection. Returning to Manage
+retains the last subsection. One combined flags badge remains visible there.
+
 ## Customers v1
 
 The admin-only **Companies** tab lists application companies, their channels and

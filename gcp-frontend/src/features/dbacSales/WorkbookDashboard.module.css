@@ -67,6 +67,36 @@
   background: var(--dbac-panel);
   color: var(--dbac-muted);
 }
+.managementTabs {
+  display: flex;
+  gap: 8px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--dbac-border);
+}
+.managementTabs button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dbac-muted);
+  font-size: 13px;
+}
+.managementTabs button[aria-current] {
+  background: var(--dbac-panel);
+  color: var(--dbac-text);
+}
+.itemPerformance {
+  min-height: 360px;
+  padding: 40px 0;
+}
+.itemPerformance h2 {
+  font-size: 24px;
+  font-weight: 500;
+}
 .total {
   padding: 48px 0 40px;
   display: flex;

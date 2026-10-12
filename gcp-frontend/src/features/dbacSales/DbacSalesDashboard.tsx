@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 import {
   getDbacSales,
@@ -30,11 +30,15 @@ const channels = [
   "unclassified",
 ] as const;
 
+type ManagementView = "review" | "prices" | "customers" | "companies";
+
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
-  const [tab, setTab] = useState<
-    "overview" | "review" | "prices" | "customers" | "companies"
-  >("overview");
+  const [tab, setTab] = useState<"overview" | "items" | ManagementView>(
+    "overview",
+  );
+  const lastManagementView = useRef<ManagementView>("review");
+  const managing = tab !== "overview" && tab !== "items";
   const [reviewSection, setReviewSection] = useState<"historical" | "ongoing">(
     "ongoing",
   );
@@ -83,6 +87,10 @@ export function DbacSalesDashboard() {
   const years = [...new Set(calendar?.periods.map((p) => p.year) ?? [])].sort(
     (a, b) => b - a,
   );
+
+  useEffect(() => {
+    if (tab !== "overview" && tab !== "items") lastManagementView.current = tab;
+  }, [tab]);
 
   useEffect(() => {
     if (checking) return;
@@ -318,37 +326,22 @@ export function DbacSalesDashboard() {
             Overview
           </button>
           <button
-            aria-current={tab === "prices" ? "page" : undefined}
-            disabled={!period}
-            onClick={() => openPricing()}
-          >
-            Order pricing
-          </button>
-          <button
-            aria-current={tab === "companies" ? "page" : undefined}
-            onClick={() => setTab("companies")}
-          >
-            Companies
-          </button>
-          <button
-            aria-current={tab === "customers" ? "page" : undefined}
-            onClick={() => {
-              setLinkingCompany(null);
-              setCustomerLookup(undefined);
-              setTab("customers");
-            }}
-          >
-            Customers
-          </button>
-          <button
-            aria-current={tab === "review" ? "page" : undefined}
+            aria-current={tab === "items" ? "page" : undefined}
             onClick={() => {
               setOrderChannel(null);
-              setReviewSection("ongoing");
-              setTab("review");
+              setTab("items");
             }}
           >
-            Unclassified
+            Item performance
+          </button>
+          <button
+            aria-current={managing ? "page" : undefined}
+            onClick={() => {
+              setOrderChannel(null);
+              setTab(lastManagementView.current);
+            }}
+          >
+            Manage
             {flags &&
             ongoingPending !== null &&
             flags.pendingCount + ongoingPending > 0 ? (
@@ -367,6 +360,46 @@ export function DbacSalesDashboard() {
           </div>
         )}
       </div>
+      {managing && (
+        <nav
+          className={styles.managementTabs}
+          aria-label="Shopify sales management"
+        >
+          <button
+            aria-current={tab === "review" ? "page" : undefined}
+            onClick={() => {
+              setOrderChannel(null);
+              setReviewSection("ongoing");
+              setTab("review");
+            }}
+          >
+            Unclassified
+          </button>
+          <button
+            aria-current={tab === "companies" ? "page" : undefined}
+            onClick={() => setTab("companies")}
+          >
+            Companies
+          </button>
+          <button
+            aria-current={tab === "customers" ? "page" : undefined}
+            onClick={() => {
+              setLinkingCompany(null);
+              setCustomerLookup(undefined);
+              setTab("customers");
+            }}
+          >
+            Customers
+          </button>
+          <button
+            aria-current={tab === "prices" ? "page" : undefined}
+            disabled={!period}
+            onClick={() => openPricing()}
+          >
+            Order pricing
+          </button>
+        </nav>
+      )}
       <main
         id="dbac-panel"
         aria-busy={
@@ -377,6 +410,14 @@ export function DbacSalesDashboard() {
               : false
         }
       >
+        {tab === "items" && (
+          <section
+            className={styles.itemPerformance}
+            aria-labelledby="item-performance-heading"
+          >
+            <h2 id="item-performance-heading">Item performance</h2>
+          </section>
+        )}
         {tab === "companies" && (
           <Companies
             onChanged={() => setRetry((value) => value + 1)}
@@ -396,7 +437,7 @@ export function DbacSalesDashboard() {
             autoOpenCustomer={!!customerLookup}
           />
         )}
-        {error && (
+        {(tab === "overview" || tab === "prices") && error && (
           <div role="alert" className={styles.error}>
             {error}{" "}
             <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
@@ -730,7 +771,7 @@ export function DbacSalesDashboard() {
             </section>
           )}
       </main>
-      {orderChannel !== null && data && (
+      {tab === "overview" && orderChannel !== null && data && (
         <OrdersDrawer
           key={`${periodKey}:${orderChannel}`}
           filters={{
