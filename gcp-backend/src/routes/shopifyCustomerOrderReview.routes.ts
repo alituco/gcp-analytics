@@ -1,0 +1,75 @@
+import { Router, type Request, type Response } from "express";
+import { requireAuth } from "../middleware/requireAuth";
+import { requireRequestAuthContext } from "../services/auth/authorization.service";
+import { canReadDbacSales } from "../services/dbacSales/access";
+import { ChannelError } from "../repositories/shopifyChannels.repo";
+import {
+  getCustomerOrderReview,
+  saveCustomerOrderReview,
+  validateCustomerOrderId,
+  validateCustomerOrderReview,
+} from "../repositories/dbacCustomerOrderReview.repo";
+
+export const shopifyCustomerOrderReviewRoutes = Router();
+const path = "/dbac/channels/customer-order-review";
+shopifyCustomerOrderReviewRoutes.use(
+  path,
+  requireAuth,
+  async (req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    const auth = await requireRequestAuthContext(req, res);
+    if (!auth) return;
+    if (!canReadDbacSales(auth)) {
+      res.status(403).json({
+        error: "Administrator and Dunn Brothers analytics access required.",
+      });
+      return;
+    }
+    res.locals.orderReviewActor = {
+      id: String(auth.user.id),
+      name:
+        auth.user.full_name?.trim() ||
+        auth.user.name?.trim() ||
+        [auth.user.first_name, auth.user.last_name]
+          .filter(Boolean)
+          .join(" ")
+          .trim() ||
+        null,
+      email: auth.user.email || null,
+    };
+    next();
+  },
+);
+const endpoint =
+  (
+    fn: (req: Request, res: Response) => Promise<unknown>,
+  ): import("express").RequestHandler =>
+  async (req, res) => {
+    try {
+      res.json(await fn(req, res));
+    } catch (error) {
+      if (error instanceof ChannelError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      console.error("[shopify-customer-order-review]", {
+        code: (error as { code?: string }).code,
+      });
+      res.status(500).json({ error: "Unable to review this order." });
+    }
+  };
+shopifyCustomerOrderReviewRoutes.get(
+  path,
+  endpoint(async (req) =>
+    getCustomerOrderReview(validateCustomerOrderId(req.query.orderId)),
+  ),
+);
+shopifyCustomerOrderReviewRoutes.post(
+  path,
+  endpoint(async (req, res) =>
+    saveCustomerOrderReview(
+      validateCustomerOrderReview(req.body),
+      res.locals.orderReviewActor,
+    ),
+  ),
+);

@@ -93,6 +93,32 @@ test("missing-price saves are validated, scoped, audited atomically, and reject 
   const repo = req(
     "../../repositories/dbacMissingPrices.repo",
   ) as typeof import("../../repositories/dbacMissingPrices.repo");
+  const awarenessOnly = {
+    ...order,
+    invoice_reporting: {
+      ...(order.invoice_reporting as object),
+      ongoingReview: { mode: "keep_ecommerce" },
+    },
+  };
+  assert.equal(
+    repo.priceReviewToken(awarenessOnly, classification as never),
+    repo.priceReviewToken(order, classification as never),
+    "awareness reviews do not invalidate a missing-price review",
+  );
+  assert.notEqual(
+    repo.priceReviewToken(
+      {
+        ...awarenessOnly,
+        invoice_reporting: {
+          ...(awarenessOnly.invoice_reporting as object),
+          merchandiseResolution: { amount: "192.20" },
+        },
+      },
+      classification as never,
+    ),
+    repo.priceReviewToken(order, classification as never),
+    "real merchandise changes still invalidate the review token",
+  );
   const input = () => ({
     orderId: "123",
     amount: "192.20",
@@ -151,4 +177,28 @@ test("missing-price saves are validated, scoped, audited atomically, and reject 
   classification = { ...classification, channel: "wholesale" };
   await assert.rejects(repo.saveMissingPrice(input(), "72"), /changed/);
   assert.equal(released, 5);
+  classification = { ...classification, channel: "fh_roasted" };
+  const inclusion = {
+    version: 1,
+    brand: "dunn_brothers",
+    shopDomain: "dunn-brothers-coffee.myshopify.com",
+    orderId: order.id,
+    mode: "exclude",
+    reason: "Approved customer order",
+    actor: { id: "72", name: "Admin", email: "admin@example.com" },
+    savedAt: stamp,
+  };
+  order = { ...order, invoice_reporting: { salesInclusion: inclusion } };
+  calls.length = 0;
+  await assert.rejects(
+    repo.saveMissingPrice(input(), "72"),
+    /excluded from sales/,
+  );
+  assert(!calls.some((c) => c.sql.startsWith("UPDATE")));
+  order = {
+    ...order,
+    invoice_reporting: { salesInclusion: { ...inclusion, mode: "include" } },
+  };
+  await repo.saveMissingPrice(input(), "72");
+  assert.equal(calls.at(-1)!.sql, "COMMIT");
 });

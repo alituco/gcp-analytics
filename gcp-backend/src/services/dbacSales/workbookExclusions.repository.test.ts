@@ -6,6 +6,7 @@ import {
   workbookReviewHash,
 } from "./workbookExclusions";
 import type { OrderRow } from "./summary";
+import { BRAND, SHOP_DOMAIN } from "./filters";
 
 test("workbook review spans covered fiscal years and bounds reads and flags to workbook dates", async (t) => {
   const req = createRequire(__filename);
@@ -84,28 +85,19 @@ test("workbook review spans covered fiscal years and bounds reads and flags to w
     "financial_last_event_date",
     "invoice_reporting",
   ];
-  const itemColumns = [
-    "brand_id",
-    "shop_domain",
-    "order_id",
-    "line_item_id",
-    "quantity",
-    "original_unit_price",
-    "discounted_unit_price",
-  ];
   const calls: { sql: string; values?: unknown[] }[] = [];
+  let schemaColumns = orderColumns;
+  let categoryError: string | null = null;
+  let released = 0;
+  let classifiedIds: string[] = [];
   const client = {
     query: async (sql: string, values?: unknown[]) => {
       calls.push({ sql, values });
       if (sql.includes("information_schema.columns"))
         return {
           rows: [
-            ...orderColumns.map((column_name) => ({
+            ...schemaColumns.map((column_name) => ({
               table_name: "shopify_orders",
-              column_name,
-            })),
-            ...itemColumns.map((column_name) => ({
-              table_name: "shopify_order_items",
               column_name,
             })),
           ],
@@ -123,7 +115,9 @@ test("workbook review spans covered fiscal years and bounds reads and flags to w
       if (sql.includes("FROM serving.shopify_orders")) return { rows: orders };
       return { rows: [] };
     },
-    release() {},
+    release() {
+      released++;
+    },
   };
   for (const [name, value] of [
     ["../../config/db", { pool: { connect: async () => client } }],
@@ -134,8 +128,14 @@ test("workbook review spans covered fiscal years and bounds reads and flags to w
     [
       "../../repositories/shopifyChannels.repo",
       {
-        classifyOrders: async () =>
-          new Map(orders.map((o) => [o.id, classification])),
+        classifyOrders: async (ids: string[]) => {
+          classifiedIds = ids;
+          if (categoryError)
+            throw Object.assign(new Error("not installed"), {
+              code: categoryError,
+            });
+          return new Map(orders.map((o) => [o.id, classification]));
+        },
       },
     ],
   ] as const) {
@@ -183,6 +183,22 @@ test("workbook review spans covered fiscal years and bounds reads and flags to w
   );
   assert.equal(calls[0].sql, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   assert.equal(calls.at(-1)?.sql, "COMMIT");
+  const candidateRead = calls.find((c) => c.sql.includes("LIMIT 100001"))!;
+  assert.ok(
+    candidateRead.sql.includes("invoice_reporting ? 'workbookExclusion'"),
+  );
+  assert.ok(
+    candidateRead.sql.includes("order_date BETWEEN $3::date AND $4::date"),
+  );
+  assert.ok(
+    !calls.some(
+      (c) =>
+        c.sql.includes("min(order_date)") ||
+        c.sql.includes("FROM serving.shopify_order_items"),
+    ),
+  );
+  assert.deepEqual(classifiedIds, ["2", "3", "4", "6"]);
+  assert.equal(released, 1);
 
   // Confirming exclusion clears the pending badge without losing the original
   // flag or the reviewer from the Reviewed view.
@@ -230,9 +246,95 @@ test("workbook review spans covered fiscal years and bounds reads and flags to w
     resolvedCount: 0,
     periods: [],
   });
-  assert.equal(calls.length, 0);
+  assert.deepEqual(
+    calls.map((c) => c.sql),
+    [
+      "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+      "SET LOCAL statement_timeout = '15s'",
+      "COMMIT",
+    ],
+  );
   await assert.rejects(
     getDbacWorkbookExclusions(2023),
     (error: unknown) => (error as { status?: number }).status === 400,
   );
+
+  // Inclusion and staleness are evaluated against the current receipt and
+  // classification, not against an SQL filter on unresolved decisions.
+  Object.assign(orders[2].invoice_reporting, {
+    workbookReview: {
+      version: 1,
+      orderId: "3",
+      mode: "include",
+      reason: "Confirmed sale",
+      actor: { id: "72", name: "Review Admin", email: "review@example.test" },
+      savedAt: "2026-10-08T12:00:00Z",
+      evidenceHash: workbookReviewHash(
+        orders[2] as unknown as OrderRow,
+        classification,
+      ),
+    },
+  });
+  let states = (await getDbacWorkbookExclusions()).periods.flatMap(
+    (p) => p.orders,
+  );
+  assert.equal(states.find((o) => o.id === "3")?.state, "included");
+  classification.channel = "wholesale";
+  states = (await getDbacWorkbookExclusions()).periods.flatMap((p) => p.orders);
+  assert.equal(states.find((o) => o.id === "3")?.state, "pending");
+  assert.equal(states.find((o) => o.id === "3")?.stale, true);
+  assert.equal(states.find((o) => o.id === "3")?.channel, "wholesale");
+
+  // An explicit user decision survives remapping; malformed workbook evidence
+  // remains ignored even if it matched the SQL key-existence check.
+  Object.assign(orders[2].invoice_reporting, {
+    salesInclusion: {
+      version: 1,
+      brand: BRAND,
+      shopDomain: SHOP_DOMAIN,
+      orderId: "3",
+      mode: "exclude",
+      reason: "User excluded shipping label",
+      actor: { id: "72", name: "Review Admin", email: "review@example.test" },
+      savedAt: "2026-10-08T12:00:00Z",
+    },
+  });
+  const malformed = order("7", coverage.end);
+  malformed.invoice_reporting.workbookExclusion.source = "not-a-workbook";
+  orders.push(malformed);
+  const manual = await getDbacWorkbookExclusions();
+  assert.equal(manual.total, 4);
+  const manualState = manual.periods
+    .flatMap((p) => p.orders)
+    .find((o) => o.id === "3");
+  assert.equal(manualState?.state, "excluded");
+  assert.equal(manualState?.activeManualOverride, true);
+  assert.equal(manualState?.stale, false);
+  assert.ok(!classifiedIds.includes("7"));
+
+  for (const code of ["42P01", "3F000", "42501"]) {
+    calls.length = 0;
+    categoryError = code;
+    await assert.rejects(getDbacWorkbookExclusions(), (e: unknown) => {
+      const error = e as Error & { status: number };
+      return error.status === 503 && error.message.includes("Category mapping");
+    });
+    assert.equal(calls.at(-1)?.sql, "ROLLBACK");
+  }
+  categoryError = null;
+  for (const columns of [
+    [],
+    orderColumns.filter((c) => c !== "invoice_reporting"),
+  ]) {
+    calls.length = 0;
+    schemaColumns = columns;
+    await assert.rejects(
+      getDbacWorkbookExclusions(),
+      (e: unknown) => (e as { status: number }).status === 503,
+    );
+    assert.equal(calls.at(-1)?.sql, "ROLLBACK");
+    assert.ok(
+      !calls.some((c) => c.sql.includes("FROM serving.shopify_orders")),
+    );
+  }
 });

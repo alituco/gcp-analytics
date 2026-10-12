@@ -15,6 +15,7 @@ import {
   type WorkbookReviewActor,
 } from "../services/dbacSales/workbookExclusions";
 import type { OrderRow, ItemRow } from "../services/dbacSales/summary";
+import { salesInclusionDecision } from "../services/dbacSales/salesInclusionDecision";
 
 export function validateWorkbookOrderId(value: unknown): string {
   if (typeof value !== "string" || !/^\d+$/.test(value))
@@ -120,6 +121,11 @@ export async function saveWorkbookReview(
     if (workbookReviewToken(order, classification) !== input.expectedToken)
       throw new ChannelError(
         "This order changed. Reload it before saving.",
+        409,
+      );
+    if (salesInclusionDecision(order))
+      throw new ChannelError(
+        "This order has a customer-mapping inclusion override. Change it in Customer mapping.",
         409,
       );
     if (

@@ -1,5 +1,74 @@
 # Shopify Sales
 
+Top navigation contains **Overview**, **Item performance** and **Flags & mapping**.
+Flags & mapping groups
+Unclassified, Companies, Customers and Order pricing; links from sales and
+between management screens open the appropriate subsection. Returning to Flags & mapping
+retains the last subsection. One combined flags badge remains visible there.
+
+Lists share a dashboard-scoped memory cache for up to 60 seconds. Tab switches
+reuse loaded data, then refresh stale lists in the background. Company and
+customer lists load independently, while changes invalidate only affected
+resources. Leaving the dashboard clears the cache and aborts its requests.
+Financial receipts and save tokens are never cached: pricing can supply the
+first fresh receipt with the list, then fetches a fresh receipt on each later
+selection or tab revisit. Historical review reads only workbook-flag candidates,
+and pricing lists retain full-period totals without loading every item's receipt.
+
+## Item performance v1
+
+Item performance ranks individual product variants and custom item lines by
+signed net units in the selected fiscal period, alongside the same fiscal period
+last year. Search product name, variant or SKU; click a row to open its units
+trend and channel split, then return to the same leaderboard. Variants remain
+separate so bag sizes and pack counts are not combined. Order adjustments are
+kept out of product rankings. Missing values remain unavailable, and zero or
+negative comparison quantities do not produce misleading growth percentages.
+
+Item channel metrics reuse the channel summaries already calculated by the
+sales API and its dashboard cache; opening an item sends no extra request.
+Item money remains Shopify merchandise after discounts/reversals, excluding
+shipping, tax and order-level pricing corrections. It is labelled separately
+from Overview reporting sales. Existing inclusion decisions and workbook flags
+apply to units and product sales. No tables, migrations or Athena queries are
+added.
+
+## Customers v1
+
+The admin-only **Companies** tab lists application companies, their channels and
+linked-customer counts. Clicking a company opens its name, channel and paginated
+list of linked customer names and Shopify IDs, with a Link customers action.
+Missing captured profiles retain their linked IDs with an unavailable name.
+Search the list or create a company with a name and
+channel. Creation performs the existing versioned preview/save internally,
+records the authenticated administrator and time, and changes no sales until a
+customer is linked. Company names are checked for duplicates after normalizing
+case and whitespace. Company creation does not query order history or Athena.
+Company records are not written to Shopify. Company editing, deletion and
+merging are outside this version.
+
+**Link customers** opens Customers with that company preselected. The
+**Customers** tab starts on unmapped profiles, with Mapped and All filters.
+Search all captured profiles by name, email, customer ID or order number (with
+or without `#`). **Link to company** or **Edit mapping** links the selected
+customer to a company or directly to a channel; changes require preview and
+save. A company can also be created from the linking form.
+
+Each customer has a paginated list of all captured non-test orders, including
+orders currently excluded from sales. Include/Exclude opens the order receipt,
+the amount currently counted, and the before/after contribution by fiscal
+period. Saving requires a reason and preserves who changed it and when.
+**Default** removes the individual choice and restores the existing workbook or
+automatic rule. Customer mapping counts ordinary orders automatically while
+preserving saved exclusions, workbook flags and category overrides. The page
+does not silently approve historical flags or turn missing amounts into zero.
+
+Order decisions affect reporting across all dates, including later reversals.
+They persist through Shopify refreshes. Stale save tokens require reloading the
+order; missing financial history prevents explicit inclusion. When a customer
+decision controls a historical flag, the old workbook screen displays that fact
+and directs edits to Customers.
+
 ## Current workbook reconciliation view
 
 The active Overview follows the original `DunnSalesApp.dc.html` composition:
@@ -16,10 +85,11 @@ cards stay hidden. Amounts are Shopify net merchandise sales plus pricing
 adjustments and captured shipping on financial-event dates, with all payment statuses included. AOV retains its
 initial merchandise definition (shipping excluded).
 
-The Unclassified tab defaults to all workbook years, independently of the
-Overview selection, grouped by fiscal year and period. Its separate Year filter
+The Unclassified tab opens **New orders**, with a separate **Historical** section.
+Historical defaults to all workbook years, independently of the Overview
+selection, grouped by fiscal year and period. Its separate Year filter
 only offers covered years. The reviewed window is December 29, 2024 through
-October 2, 2026 inclusive; flags and the review order drawer are scoped to that
+October 2, 2026 inclusive; flags and the review pages are scoped to that
 window (and the chosen review year). Older orders use normal saved customer-ID
 mapping and explicit order overrides, without workbook absence checks. Unknown
 IDs are not assigned a made-up channel merely because they are older.
@@ -30,12 +100,32 @@ years. Opening it shows only those two periods, grouped by year and expanded,
 including an explicit empty state for a year without flags. **All periods**
 deliberately returns to the broader queue.
 
-The tab contains historical workbook flags and a button to inspect captured
-unclassified orders within the review window. The Unclassified rail links to
+Historical contains workbook flags with full-page receipts; the old
+**View unclassified orders** modal button has been removed. The Unclassified rail links to
 these flags through period-specific review links. Excluded historical
 orders are visible here for review, but are not relabelled or added to Unclassified
 sales. They remain excluded from all sales totals until the reporting decision
 changes.
+
+**New orders** starts October 3, 2026, the day after workbook coverage ends.
+Unmapped default E-commerce orders are flagged when original product value
+exceeds $200 before discounts, excluding shipping and tax. This uses complete
+initial product financial events, not a snapshot proxy. Unmapped post-cutoff business, address and customer-identity hints also appear,
+with a distinct reason, while their recorded sales default to E-commerce.
+Hints and amount alone never replace an explicit customer/company mapping or
+order override. Historical classification and workbook decisions are unchanged. The queue is grouped by fiscal
+period, with Needs review and Reviewed views; clicking opens a full-page receipt,
+customer identity, products and the amount currently counted.
+
+Keep as E-commerce / Dismiss flag records an awareness-only decision for that
+order. Reopen returns it to pending; neither action changes sales, pricing or
+inclusion. Link customer to a company opens the existing customer mapping page;
+Assign this order only uses the existing versioned order-channel override.
+Authenticated actor/time/reason and decision history are retained. Meaningful
+receipt, customer or mapping changes reopen dismissal, while capture timestamps
+and ordinary payment/fulfillment updates do not. `invoice_reporting.ongoingReview`
+is independent of workbook and financial review evidence and preserved by the
+serving sync. No additional tables, migration, IAM grant or Athena scan is needed.
 
 Click a historical flag to open **Review order**: the captured customer, receipt,
 payment/cancellation status, and this order's sales contribution by fiscal period.

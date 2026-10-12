@@ -11,6 +11,7 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   let mode: "available" | "missing" | "unfilled" | "financial" = "available";
   let released = 0;
   let missingCategories = false;
+  let omitItems = false;
   const orderCols = [
     "brand_id",
     "shop_domain",
@@ -87,7 +88,7 @@ test("repository bounds parameterized serving reads in a read-only transaction a
                     table_name: "shopify_orders",
                     column_name,
                   })),
-                  ...itemCols.map((column_name) => ({
+                  ...(omitItems ? [] : itemCols).map((column_name) => ({
                     table_name: "shopify_order_items",
                     column_name,
                   })),
@@ -156,6 +157,25 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   assert.equal(released, 1);
 
   calls.length = 0;
+  omitItems = true;
+  const lightweight = await repo.readSnapshot(filters, true, false, {
+    includeItems: false,
+  });
+  assert.deepEqual(lightweight.items, []);
+  assert.deepEqual(
+    calls.find((c) => c.sql.includes("information_schema.columns"))!.values,
+    [["shopify_orders"]],
+  );
+  assert.ok(
+    !calls.some((c) => c.sql.includes("FROM serving.shopify_order_items")),
+  );
+  await assert.rejects(
+    repo.readSnapshot(filters),
+    (e: unknown) => (e as { status: number }).status === 503,
+  );
+  omitItems = false;
+
+  calls.length = 0;
   mode = "financial";
   const financial = await repo.readSnapshot(filters);
   assert.equal(financial.financialAccounting, true);
@@ -187,6 +207,15 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   const drawerRead = calls.find((call) => call.sql.includes("LIMIT 100001"))!;
   assert.equal(drawerRead.values!.length, 4);
   assert.ok(drawerRead.sql.includes("financial_first_event_date"));
+
+  calls.length = 0;
+  await repo.readSnapshot(filters, true, false, { orderId: "o1" });
+  const singleOrderRead = calls.find((call) =>
+    call.sql.includes("LIMIT 100001"),
+  )!;
+  assert.ok(singleOrderRead.sql.includes("AND order_id=$5::text"));
+  assert.deepEqual(singleOrderRead.values, [...drawerRead.values!, "o1"]);
+  assert.ok(singleOrderRead.sql.includes("financial_first_event_date"));
 
   calls.length = 0;
   await repo.readSnapshot({ ...filters, dateBasis: "invoice" }, true);

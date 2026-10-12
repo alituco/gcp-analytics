@@ -6,7 +6,12 @@ import {
   summarizeChannelOrders,
 } from "./channelReporting";
 import { parseFilters } from "./filters";
-import { summarize, type Snapshot, type OrderRow } from "./summary";
+import {
+  summarize,
+  type Snapshot,
+  type OrderRow,
+  type ItemRow,
+} from "./summary";
 const order = (id: string, date: string, amount: string): OrderRow => ({
   id,
   date,
@@ -162,4 +167,118 @@ test("an older order reversal follows its category without adding to placed-orde
   );
   assert.equal(drawer.orders[0].netSales, -10);
   assert.equal(drawer.orders[0].placedInPeriod, false);
+});
+
+test("snapshot item splits retain variant and custom identities and conserve known metrics", () => {
+  const line = (
+    orderId: string,
+    variantId: string | null,
+    title = "Coffee",
+  ): ItemRow => ({
+    order_id: orderId,
+    line_id: orderId,
+    product_id: variantId ? "coffee" : null,
+    variant_id: variantId,
+    sku: variantId,
+    title,
+    variant_title: variantId,
+    quantity: 2,
+    current_quantity: 2,
+    unit_price: "10.00",
+    discounted_unit_price: "10.00",
+  });
+  const data = {
+    ...snapshot,
+    orders: [
+      order("1", "2026-01-02", "20"),
+      order("2", "2026-01-02", "20"),
+      order("3", "2026-01-02", "20"),
+      order("4", "2025-01-02", "20"),
+      order("5", "2026-01-02", "20"),
+      order("6", "2026-01-02", "20"),
+    ],
+    items: [
+      line("1", "v1"),
+      line("2", "v1"),
+      line("3", "v2"),
+      line("4", "v1"),
+      line("5", null, "Custom roast"),
+      line("6", null, "Custom blend"),
+    ],
+  };
+  const result = summarizeChannels(data, filters, classifications);
+  assert.equal(result.items.length, 4);
+  assert.equal(
+    result.items.find((item) => item.id === "variant:v1")!.quantity,
+    4,
+  );
+  assert.equal(
+    result.items.find((item) => item.id === "variant:v2")!.quantity,
+    2,
+  );
+  assert.equal(
+    result.items.filter((item) => item.productId === null).length,
+    2,
+  );
+  for (const item of result.items) {
+    assert.equal(item.channels!.length, 5);
+    for (const key of [
+      "quantity",
+      "netSales",
+      "comparisonQuantity",
+      "comparisonNetSales",
+    ] as const) {
+      assert.equal(
+        item.channels!.reduce((sum, split) => sum + split[key]!, 0),
+        item[key],
+      );
+    }
+  }
+  const filtered = summarizeChannels(
+    data,
+    { ...filters, businessChannel: "wholesale" },
+    classifications,
+  );
+  assert.equal(filtered.items.length, 1);
+  assert.equal(filtered.items[0].quantity, 2);
+  assert.equal(
+    filtered.items[0].channels!.find((row) => row.channel === "ecomm")!
+      .quantity,
+    2,
+  );
+});
+
+test("absent current item splits outside saved date coverage remain unavailable", () => {
+  const data: Snapshot = {
+    ...snapshot,
+    orders: [order("1", "2026-01-02", "10")],
+    firstOrderDate: "2026-01-02",
+    items: [
+      {
+        order_id: "1",
+        line_id: "1",
+        product_id: "1",
+        variant_id: "1",
+        sku: "C",
+        title: "Coffee",
+        variant_title: null,
+        quantity: 1,
+        current_quantity: 1,
+        unit_price: "10",
+        discounted_unit_price: "10",
+      },
+    ],
+  };
+  const result = summarizeChannels(
+    data,
+    parseFilters({ start: "2026-01-01", end: "2026-01-02" }),
+    classifications,
+  );
+  const absent = result.items[0].channels!.find(
+    (row) => row.channel === "wholesale",
+  )!;
+  assert.equal(absent.quantity, null);
+  assert.equal(absent.netSales, null);
+  assert.equal(absent.comparisonQuantity, null);
+  assert.equal(absent.comparisonNetSales, null);
 });

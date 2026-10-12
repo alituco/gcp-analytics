@@ -14,6 +14,7 @@ import {
 } from "./invoiceValues";
 import type { OrderRow, Snapshot } from "./summary";
 import type { DbacFilters } from "./types";
+import { reportingEvidence } from "./reportingEvidence";
 
 export function orderPricingToken(
   order: OrderRow,
@@ -23,7 +24,7 @@ export function orderPricingToken(
     .update(
       JSON.stringify({
         financial: invoiceFinancialHash(order),
-        reporting: order.invoice_reporting ?? null,
+        reporting: reportingEvidence(order),
         channel: classification?.channel,
         customer: classification?.customerId,
       }),
@@ -49,6 +50,7 @@ export function buildOrderPricingReview(
   snapshot: Snapshot,
   classifications: ReadonlyMap<string, ReportClassification>,
   filters: DbacFilters,
+  includeReceipts = true,
 ) {
   // Reuse report eligibility, including workbook exclusions and payment/source filters.
   const rows = summarizeChannelOrders(
@@ -91,17 +93,21 @@ export function buildOrderPricingReview(
       !(!h.complete && Number(order.discounts) > 0)
     )
       return [];
-    const initial = h.events.filter(
-      (e) =>
-        e.reason === "ORDER" &&
-        e.action === "ORDER" &&
-        e.lineType === "PRODUCT",
-    );
-    const hasChanges = h.events.some(
-      (e) =>
-        e.lineType === "PRODUCT" &&
-        (e.reason !== "ORDER" || e.action !== "ORDER"),
-    );
+    const initial = includeReceipts
+      ? h.events.filter(
+          (e) =>
+            e.reason === "ORDER" &&
+            e.action === "ORDER" &&
+            e.lineType === "PRODUCT",
+        )
+      : [];
+    const hasChanges =
+      includeReceipts &&
+      h.events.some(
+        (e) =>
+          e.lineType === "PRODUCT" &&
+          (e.reason !== "ORDER" || e.action !== "ORDER"),
+      );
     const manualDate = defaults.merchandiseDate ?? null;
     const byDate = new Map<
       string,
@@ -112,7 +118,7 @@ export function buildOrderPricingReview(
         restore: number;
       }
     >();
-    for (const event of h.events) {
+    for (const event of includeReceipts ? h.events : []) {
       const point = byDate.get(event.date) ?? {
         base: 0,
         adjustment: 0,
@@ -264,4 +270,39 @@ export function buildOrderPricingReview(
     ]),
   );
   return { filters, periodSales: sum(rows), channelSales, orders };
+}
+
+// Summary amounts still use every eligible order in the period. Receipts and
+// save tokens are fetched separately for the selected order, never from a cache.
+export function buildOrderPricingList(
+  snapshot: Snapshot,
+  classifications: ReadonlyMap<string, ReportClassification>,
+  filters: DbacFilters,
+) {
+  const result = buildOrderPricingReview(
+    snapshot,
+    classifications,
+    filters,
+    false,
+  );
+  return {
+    ...result,
+    orders: result.orders.map((order) => ({
+      id: order.id,
+      number: order.number,
+      date: order.date,
+      customer: order.customer,
+      customerId: order.customerId,
+      accountName: order.accountName,
+      channel: order.channel,
+      currency: order.currency,
+      financialComplete: order.financialComplete,
+      missingPrice: order.missingPrice,
+      needsOriginalPrice: order.needsOriginalPrice,
+      pricingStale: order.pricingStale,
+      activeMode: order.activeMode,
+      defaultMode: order.defaultMode,
+      currentSales: order.currentSales,
+    })),
+  };
 }

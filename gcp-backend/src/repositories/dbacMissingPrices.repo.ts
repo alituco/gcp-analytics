@@ -15,6 +15,8 @@ import {
 } from "../services/dbacSales/invoiceValues";
 import type { OrderRow } from "../services/dbacSales/summary";
 import type { DbacFilters } from "../services/dbacSales/types";
+import { salesOrderIncluded } from "../services/dbacSales/salesInclusion";
+import { reportingEvidence } from "../services/dbacSales/reportingEvidence";
 
 export function priceReviewToken(
   order: OrderRow,
@@ -24,7 +26,7 @@ export function priceReviewToken(
     .update(
       JSON.stringify({
         financial: invoiceFinancialHash(order),
-        reporting: order.invoice_reporting ?? null,
+        reporting: reportingEvidence(order),
         channel: classification?.channel,
         customer: classification?.customerId,
       }),
@@ -128,7 +130,7 @@ export async function saveMissingPrice(
         503,
       );
     const rows = await client.query<OrderRow>(
-      `SELECT order_id AS id,order_name AS name,order_date::text AS date,currency,is_test,updated_at::text,
+      `SELECT order_id AS id,order_name AS name,order_date::text AS date,currency,is_test,cancelled_at::text,financial_status AS payment_status,fulfillment_status,updated_at::text,
       financial_history,financial_history_version,financial_order_updated_at::text,financial_captured_at::text,invoice_reporting
       FROM serving.shopify_orders WHERE brand_id=$1 AND shop_domain=$2 AND order_id=$3 FOR UPDATE`,
       [BRAND, SHOP_DOMAIN, input.orderId],
@@ -145,6 +147,11 @@ export async function saveMissingPrice(
     )
       throw new ChannelError(
         "This order changed. Reload it before saving.",
+        409,
+      );
+    if (!salesOrderIncluded(order, classification, { workbookHistory: true }))
+      throw new ChannelError(
+        "This order is excluded from sales. Include it before changing pricing.",
         409,
       );
     const h = financialHistory(order);

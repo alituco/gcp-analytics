@@ -275,6 +275,7 @@ test("saved decisions reflag after financial or identity changes, while remainin
     state: "pending",
     stale: true,
     review: null,
+    activeManualOverride: false,
   });
   assert(historicalSalesExclusion(changed, classification));
   for (const category of [
@@ -320,6 +321,35 @@ test("saved decisions reflag after financial or identity changes, while remainin
     "an invoice-date edit does not erase the original historical flag",
   );
   assert.equal(workbookReviewState(redatedInvoice, classification).stale, true);
+});
+
+test("dismissing an awareness flag preserves the historical workbook decision and token", () => {
+  const saved = resolved(order(), "include");
+  const dismissed = {
+    ...saved,
+    invoice_reporting: {
+      ...(saved.invoice_reporting as object),
+      ongoingReview: {
+        version: 1,
+        mode: "keep_ecommerce",
+        actor,
+        savedAt: stamp,
+      },
+    },
+  };
+  assert.equal(
+    workbookReviewHash(dismissed, classification),
+    workbookReviewHash(saved, classification),
+  );
+  assert.equal(
+    workbookReviewToken(dismissed, classification),
+    workbookReviewToken(saved, classification),
+  );
+  assert.deepEqual(
+    workbookReviewState(dismissed, classification),
+    workbookReviewState(saved, classification),
+  );
+  assert.equal(historicalSalesExclusion(dismissed, classification), null);
 });
 
 test("historical review stays scoped to original covered orders and blocks unsafe inclusions", () => {

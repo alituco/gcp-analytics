@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildOrderPricingReview,
+  buildOrderPricingList,
   defaultPricingOrder,
   orderPricingToken,
 } from "./orderPricing";
@@ -10,6 +11,32 @@ import { parseFilters } from "./filters";
 import { summarize } from "./summary";
 import type { OrderRow, Snapshot } from "./summary";
 import type { ReportClassification } from "./channelReporting";
+
+test("pricing tokens ignore awareness decisions while retaining financial reporting edits", () => {
+  const row = order();
+  const category: ReportClassification = { channel: "ecomm" };
+  const dismissed = {
+    ...row,
+    invoice_reporting: { ongoingReview: { mode: "keep_ecommerce" } },
+  };
+  assert.equal(
+    orderPricingToken(dismissed, category),
+    orderPricingToken(row, category),
+  );
+  assert.notEqual(
+    orderPricingToken(
+      {
+        ...dismissed,
+        invoice_reporting: {
+          ...(dismissed.invoice_reporting as object),
+          pricingDecision: { mode: "keep_discount" },
+        },
+      },
+      category,
+    ),
+    orderPricingToken(row, category),
+  );
+});
 
 const stamp = "2026-10-02T00:00:00Z";
 function event(
@@ -117,8 +144,44 @@ function review(
     invoiceChannels: classifications,
   };
   const filters = parseFilters({ start, end, workbookHistory: "true" });
+  const full = buildOrderPricingReview(snapshot, classifications, filters);
+  const list = buildOrderPricingList(
+    { ...snapshot, items: [] },
+    classifications,
+    filters,
+  );
+  assert.equal(list.periodSales, full.periodSales);
+  assert.deepEqual(list.channelSales, full.channelSales);
+  assert.deepEqual(
+    list.orders,
+    full.orders.map((receipt) =>
+      Object.fromEntries(
+        [
+          "id",
+          "number",
+          "date",
+          "customer",
+          "customerId",
+          "accountName",
+          "channel",
+          "currency",
+          "financialComplete",
+          "missingPrice",
+          "needsOriginalPrice",
+          "pricingStale",
+          "activeMode",
+          "defaultMode",
+          "currentSales",
+        ].map((field) => [field, receipt[field as keyof typeof receipt]]),
+      ),
+    ),
+    "The receipt-free list must preserve eligibility, amounts and pricing defaults",
+  );
+  for (const row of list.orders)
+    for (const key of ["expectedToken", "items", "impactDates", "options"])
+      assert(!Object.hasOwn(row, key), `The list must not include ${key}`);
   return {
-    ...buildOrderPricingReview(snapshot, classifications, filters),
+    ...full,
     summary: summarize(snapshot, filters),
     row,
     snapshot,
@@ -278,6 +341,33 @@ test("excluded historical orders do not enter receipt review or impact totals; t
   };
   assert.equal(review(row).orders.length, 0);
   assert.equal(review(row).periodSales, 0);
+  const flag = row.invoice_reporting as Record<string, unknown>;
+  const inclusion = {
+    version: 1,
+    brand: "dunn_brothers",
+    shopDomain: "dunn-brothers-coffee.myshopify.com",
+    orderId: row.id,
+    mode: "include",
+    reason: "Approved customer order",
+    actor: { id: "72", name: "Admin", email: "admin@example.com" },
+    savedAt: stamp,
+  };
+  const included = review({
+    ...row,
+    invoice_reporting: { ...flag, salesInclusion: inclusion },
+  });
+  assert.equal(included.orders.length, 1);
+  assert.equal(included.orders[0].canEdit, true);
+  assert.equal(
+    review({
+      ...row,
+      invoice_reporting: {
+        ...flag,
+        salesInclusion: { ...inclusion, mode: "exclude" },
+      },
+    }).orders.length,
+    0,
+  );
   assert.equal(review({ ...order(), is_test: true }).orders.length, 0);
 });
 
@@ -315,4 +405,116 @@ test("complete shipping-only discounts are excluded from merchandise review; inc
   assert.equal(incomplete.orders[0].financialComplete, false);
   assert.equal(incomplete.orders[0].canEdit, false);
   assert.equal(incomplete.orders[0].options.restore_discount, null);
+});
+
+test("the pricing list preserves unavailable financial amounts rather than presenting zero", () => {
+  const row = {
+    ...order(),
+    discounts: "20.00",
+    financial_captured_at: "2026-10-03T00:00:00Z",
+  };
+  const result = review(row, "wholesale");
+  assert.equal(result.periodSales, null);
+  assert.equal(result.channelSales.wholesale, null);
+  assert.equal(result.orders[0].currentSales, null);
+  const missingCurrency = { ...order(), currency: null, discounts: "20.00" };
+  assert.equal(review(missingCurrency).periodSales, null);
+});
+
+test("pricing list totals include ordinary non-reviewable sales and retain mixed-currency incompleteness", () => {
+  const result = review(order(), "wholesale");
+  const plain = {
+    ...order([event("2", "2026-09-10", "30.00", "0.00")]),
+    id: "124",
+    name: "#124",
+  };
+  plain.financial_history = {
+    ...(plain.financial_history as object),
+    order_id: plain.id,
+  };
+  const snapshot = {
+    ...result.snapshot,
+    orders: [result.row, plain],
+    items: [],
+  };
+  const classifications = new Map(result.classifications);
+  classifications.set(plain.id, { channel: "ecomm" });
+  const full = buildOrderPricingReview(
+    snapshot,
+    classifications,
+    result.filters,
+  );
+  const list = buildOrderPricingList(snapshot, classifications, result.filters);
+  assert.equal(full.periodSales, 110);
+  assert.equal(list.periodSales, 110);
+  assert.equal(list.channelSales.ecomm, 30);
+  assert.deepEqual(
+    list.orders.map((row) => row.id),
+    [result.row.id],
+  );
+
+  const cad = {
+    ...plain,
+    currency: "CAD",
+    financial_history: {
+      ...(plain.financial_history as object),
+      events: [event("2", "2026-09-10", "30.00", "0.00", { currency: "CAD" })],
+    },
+  };
+  const mixed = { ...snapshot, orders: [result.row, cad] };
+  assert.equal(
+    buildOrderPricingReview(mixed, classifications, result.filters).periodSales,
+    null,
+  );
+  assert.equal(
+    buildOrderPricingList(mixed, classifications, result.filters).periodSales,
+    null,
+  );
+});
+
+test("pricing list and receipt workspace apply identical payment and source eligibility", () => {
+  const base = review(order());
+  const paid = { ...base.row, source_name: "web" };
+  const pending = {
+    ...base.row,
+    id: "124",
+    name: "#124",
+    payment_status: "pending",
+    source_name: "recharge",
+    financial_history: {
+      ...(base.row.financial_history as object),
+      order_id: "124",
+    },
+  };
+  const snapshot = {
+    ...base.snapshot,
+    sourceFiltering: true,
+    orders: [paid, pending],
+    items: [],
+  };
+  const classifications = new Map(base.classifications);
+  classifications.set(pending.id, { channel: "fh_roasted" });
+  for (const [query, id] of [
+    [{ payments: "paid" }, paid.id],
+    [{ source: "subscriptions" }, pending.id],
+  ] as const) {
+    const filters = parseFilters({
+      start: "2026-09-01",
+      end: "2026-09-30",
+      ...query,
+    });
+    const full = buildOrderPricingReview(snapshot, classifications, filters);
+    const list = buildOrderPricingList(snapshot, classifications, filters);
+    assert.deepEqual(
+      full.orders.map((row) => row.id),
+      [id],
+    );
+    assert.deepEqual(
+      list.orders.map((row) => row.id),
+      [id],
+    );
+    assert.equal(list.periodSales, 80);
+    assert.equal(list.periodSales, full.periodSales);
+    assert.deepEqual(list.channelSales, full.channelSales);
+  }
 });

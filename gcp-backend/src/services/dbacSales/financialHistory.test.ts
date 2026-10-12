@@ -123,6 +123,202 @@ function snapshot(
 const filters = (start = "2026-01-01", end = "2026-10-01") =>
   parseFilters({ start, end, comparison: "prior" });
 
+test("financial item channel splits conserve signed units and sales on event dates without merging variants or custom lines", () => {
+  const rows = [
+    order("1", "2026-08-12", [
+      event("11", "2026-08-12", "30.00", { quantity: 3 }),
+    ]),
+    order("2", "2026-08-13", [
+      event("21", "2026-08-13", "20.00", { quantity: 2 }),
+    ]),
+    order("3", "2026-08-14", [event("31", "2026-08-14", "15.00")]),
+    order("4", "2026-08-15", [event("41", "2026-08-15", "40.00")]),
+    order("5", "2026-08-16", [event("51", "2026-08-16", "50.00")]),
+    order("6", "2025-12-01", [
+      event("61", "2025-12-01", "10.00"),
+      event("62", "2026-08-17", "-10.00", {
+        quantity: -1,
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+      }),
+    ]),
+    order("7", "2025-08-12", [event("71", "2025-08-12", "10.00")]),
+    order("8", "2025-08-13", [
+      event("81", "2025-08-13", "20.00", { quantity: 2 }),
+    ]),
+  ];
+  const items = rows.map((row) => item(row.id));
+  items[2] = item("3", { variant_id: "3", variant_title: "Other size" });
+  items[3] = item("4", {
+    product_id: null,
+    variant_id: null,
+    sku: null,
+    title: "Custom roast",
+  });
+  items[4] = item("5", {
+    product_id: null,
+    variant_id: null,
+    sku: null,
+    title: "Custom blend",
+  });
+  const classifications = new Map([
+    ["1", { channel: "ecomm" as const }],
+    ["2", { channel: "wholesale" as const }],
+    ["3", { channel: "fh_roasted" as const }],
+    ["4", { channel: "cpg" as const }],
+    ["6", { channel: "ecomm" as const }],
+    ["7", { channel: "ecomm" as const }],
+    ["8", { channel: "wholesale" as const }],
+  ]);
+  const result = summarizeChannels(
+    snapshot(rows, items),
+    filters("2026-08-01", "2026-08-31"),
+    classifications,
+  );
+  assert.equal(result.items.length, 4);
+  const coffee = result.items.find((row) => row.id === "variant:2")!;
+  assert.equal(coffee.quantity, 4);
+  assert.equal(coffee.netSales, 40);
+  assert.equal(coffee.comparisonQuantity, 3);
+  assert.equal(coffee.comparisonNetSales, 30);
+  assert.equal(
+    coffee.channels!.find((row) => row.channel === "ecomm")!.quantity,
+    2,
+  );
+  assert.equal(
+    coffee.channels!.find((row) => row.channel === "ecomm")!.netSales,
+    20,
+  );
+  for (const item of result.items) {
+    assert.equal(item.channels!.length, 5);
+    for (const key of [
+      "quantity",
+      "netSales",
+      "comparisonQuantity",
+      "comparisonNetSales",
+    ] as const) {
+      assert.equal(
+        item.channels!.reduce((sum, split) => sum + split[key]!, 0),
+        item[key],
+      );
+    }
+  }
+  assert.equal(
+    result.items.reduce((sum, item) => sum + item.quantity!, 0),
+    result.current.quantity,
+  );
+  assert.equal(
+    result.items.reduce((sum, item) => sum + item.netSales!, 0),
+    result.current.netSales,
+  );
+});
+
+test("absent channel items preserve incomplete current and last-year histories while unaffected channels remain known", () => {
+  const rows = [
+    order("1", "2026-08-12", [event("11", "2026-08-12", "10.00")]),
+    order("2", "2026-08-13", [], { financial_history: null }),
+    order("3", "2025-08-12", [event("31", "2025-08-12", "5.00")]),
+    order("4", "2025-08-13", [], { financial_history: null }),
+  ];
+  const result = summarizeChannels(
+    snapshot(rows),
+    filters("2026-08-01", "2026-08-31"),
+    new Map([
+      ["1", { channel: "ecomm" as const }],
+      ["2", { channel: "wholesale" as const }],
+      ["3", { channel: "ecomm" as const }],
+      ["4", { channel: "wholesale" as const }],
+    ]),
+  );
+  const coffee = result.items[0];
+  assert.equal(coffee.quantity, null);
+  assert.equal(coffee.netSales, null);
+  const known = coffee.channels!.find((row) => row.channel === "ecomm")!;
+  assert.equal(known.quantity, 1);
+  assert.equal(known.netSales, 10);
+  assert.equal(known.comparisonQuantity, 1);
+  assert.equal(known.comparisonNetSales, 5);
+  const unknown = coffee.channels!.find((row) => row.channel === "wholesale")!;
+  assert.equal(unknown.quantity, null);
+  assert.equal(unknown.netSales, null);
+  assert.equal(unknown.comparisonQuantity, null);
+  assert.equal(unknown.comparisonNetSales, null);
+  assert.equal(
+    coffee.channels!.find((row) => row.channel === "cpg")!.quantity,
+    0,
+  );
+});
+
+test("unknown quantities and unavailable currency cannot become absent-channel zeros", () => {
+  const rows = [
+    order("1", "2026-08-12", [event("11", "2026-08-12", "10.00")]),
+    order(
+      "2",
+      "2026-08-13",
+      [event("21", "2026-08-13", "20.00", { quantity: null })],
+      { currency: null },
+    ),
+    order("3", "2025-08-12", [event("31", "2025-08-12", "5.00")]),
+    order(
+      "4",
+      "2025-08-13",
+      [event("41", "2025-08-13", "20.00", { quantity: null })],
+      { currency: null },
+    ),
+  ];
+  const items = rows.map((row) =>
+    item(
+      row.id,
+      row.id === "2" || row.id === "4" ? { variant_id: "other" } : {},
+    ),
+  );
+  const classifications = new Map([
+    ["1", { channel: "ecomm" as const }],
+    ["2", { channel: "wholesale" as const }],
+    ["3", { channel: "ecomm" as const }],
+    ["4", { channel: "wholesale" as const }],
+  ]);
+  const result = summarizeChannels(
+    snapshot(rows, items),
+    filters("2026-08-01", "2026-08-31"),
+    classifications,
+  );
+  const absent = result.items
+    .find((item) => item.id === "variant:2")!
+    .channels!.find((row) => row.channel === "wholesale")!;
+  assert.equal(absent.quantity, null);
+  assert.equal(absent.netSales, null);
+  assert.equal(absent.comparisonQuantity, null);
+  assert.equal(absent.comparisonNetSales, null);
+  const mixed = rows.map((row) =>
+    row.currency === null
+      ? {
+          ...row,
+          currency: "CAD",
+          financial_history: {
+            ...(row.financial_history as Record<string, unknown>),
+            events: (
+              row.financial_history as { events: Record<string, unknown>[] }
+            ).events.map((event) => ({ ...event, currency: "CAD" })),
+          },
+        }
+      : row,
+  );
+  const mixedResult = summarizeChannels(
+    snapshot(mixed, items),
+    filters("2026-08-01", "2026-08-31"),
+    classifications,
+  );
+  assert.equal(mixedResult.currency, null);
+  assert.ok(
+    mixedResult.items.every((item) =>
+      item.channels!.every(
+        (row) => row.netSales === null && row.comparisonNetSales === null,
+      ),
+    ),
+  );
+});
+
 test("fiscal totals, channel/item comparisons and chart points share the actual prior-year period", () => {
   const rows = [
     order("1", "2026-08-12", [event("1", "2026-08-12", "100.00")]),
@@ -170,6 +366,16 @@ test("fiscal totals, channel/item comparisons and chart points share the actual 
     50,
   );
   assert.equal(result.items[0].comparisonNetSales, 50);
+  assert.equal(
+    result.items[0].channels!.find((row) => row.channel === "wholesale")!
+      .comparisonNetSales,
+    50,
+  );
+  assert.equal(
+    result.items[0].channels!.find((row) => row.channel === "wholesale")!
+      .comparisonQuantity,
+    1,
+  );
   assert.equal(
     result.series.reduce(
       (sum, point) => sum + (point.comparisonNetSales ?? 0),
@@ -429,6 +635,13 @@ test("invoice values recover only fully discounted FH merchandise and use audite
   assert.equal(result.current.aov, 95);
   assert.equal(result.current.invoiceSales, 880);
   assert.equal(result.current.invoiceAdjustment, 500);
+  assert.equal(result.items[0].netSales, 380);
+  assert.equal(
+    result.items[0].channels!.find((row) => row.channel === "fh_roasted")!
+      .netSales,
+    380,
+    "item sales retain Shopify net without allocating the order pricing adjustment",
+  );
   assert.equal(result.current.invoiceFreight, 35.82);
   assert.equal(result.current.missingFreightOrders, 0);
   assert.equal(result.series[0].invoiceSales, 880);
@@ -841,6 +1054,21 @@ test("reviewed workbook exclusions affect invoice mode totals, comparisons, item
   assert.equal(historical.current.netSales, 100);
   assert.equal(historical.comparison!.netSales, 50);
   assert.equal(historical.current.orders, 1);
+  assert.equal(
+    historical.items[0].channels!.find((row) => row.channel === "cpg")!
+      .quantity,
+    1,
+  );
+  assert.equal(
+    historical.items[0].channels!.find((row) => row.channel === "cpg")!
+      .netSales,
+    100,
+  );
+  assert.equal(
+    historical.items[0].channels!.find((row) => row.channel === "cpg")!
+      .comparisonNetSales,
+    50,
+  );
   assert.equal(
     historical.series.reduce((n, p) => n + p.netSales!, 0),
     100,
@@ -1262,6 +1490,30 @@ test("source and current payment filters include completed drafts and cancellati
   assert.equal(drafts.current.orders, 1);
   assert.equal(drafts.current.netSales, 10);
   assert.equal(drafts.items[0].netSales, 10);
+  const classifications = new Map([
+    ["1", { channel: "wholesale" as const }],
+    ["2", { channel: "ecomm" as const }],
+  ]);
+  const channelDrafts = summarizeChannels(
+    data,
+    { ...pending, source: "draft_orders" },
+    classifications,
+  );
+  assert.equal(
+    channelDrafts.items[0].channels!.find((row) => row.channel === "wholesale")!
+      .netSales,
+    10,
+  );
+  assert.equal(
+    channelDrafts.items[0].channels!.find((row) => row.channel === "ecomm")!
+      .netSales,
+    0,
+  );
+  assert.equal(
+    channelDrafts.items[0].channels!.find((row) => row.channel === "ecomm")!
+      .quantity,
+    0,
+  );
   assert.equal(drafts.series[0].netSales, 10);
   const draftSource = all.sources.find((row) => row.source === "draft_orders")!;
   assert.equal(draftSource.label, "Draft-created orders");
