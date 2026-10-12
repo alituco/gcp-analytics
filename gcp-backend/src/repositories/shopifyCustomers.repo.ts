@@ -107,6 +107,16 @@ const orderStats = `LEFT JOIN LATERAL (
     ON o.shop_domain=i.shop_domain AND o.order_id=split_part(i.entity_id,'/',5) AND o.brand_id=$2
   WHERE i.shop_domain=c.shop_domain AND i.customer_id=c.entity_id AND o.is_test IS NOT TRUE
 ) stats ON true`;
+// Listing sorts by each customer's latest order before applying LIMIT. Aggregate
+// the captured orders once instead of repeating that join for every profile.
+const customerListStats = `WITH customer_order_stats AS MATERIALIZED (
+  SELECT i.shop_domain,i.customer_id,count(*)::integer AS "orderCount",
+    max(o.order_date)::text AS "lastOrderDate"
+  FROM shopify_identity.order_contacts i JOIN serving.shopify_orders o
+    ON o.shop_domain=i.shop_domain AND o.order_id=split_part(i.entity_id,'/',5)
+  WHERE i.shop_domain=$1 AND o.brand_id=$2 AND o.is_test IS NOT TRUE
+  GROUP BY i.shop_domain,i.customer_id
+)`;
 const customerOrderFrom = `FROM shopify_identity.order_contacts i JOIN serving.shopify_orders o
   ON o.shop_domain=i.shop_domain AND o.order_id=split_part(i.entity_id,'/',5)
   WHERE i.shop_domain=$1 AND i.customer_id=$3 AND o.brand_id=$2 AND o.is_test IS NOT TRUE`;
@@ -135,11 +145,13 @@ export function getCustomers(
   const columns = account
     ? customerColumns.replaceAll("c.entity_id", identity)
     : customerColumns;
-  const stats = account
-    ? orderStats
+  const aggregateStats =
+    !account && search.kind === "empty" && filter !== "mapped";
+  const stats = aggregateStats
+    ? `LEFT JOIN customer_order_stats stats ON stats.shop_domain=${shop} AND stats.customer_id=${identity}`
+    : orderStats
         .replaceAll("c.shop_domain", shop)
-        .replaceAll("c.entity_id", identity)
-    : orderStats;
+        .replaceAll("c.entity_id", identity);
   const orderMatch = `EXISTS (SELECT 1 FROM shopify_identity.order_contacts i
     JOIN serving.shopify_orders o ON o.shop_domain=i.shop_domain AND o.order_id=split_part(i.entity_id,'/',5)
     WHERE i.shop_domain=${shop} AND i.customer_id=${identity} AND o.brand_id=$2
@@ -179,7 +191,7 @@ export function getCustomers(
     );
     const offset = (pagination.page - 1) * pagination.pageSize;
     const result = await client.query(
-      `SELECT ${columns},stats.* ${from} ${stats} ${where}
+      `${aggregateStats ? `${customerListStats}\n` : ""}SELECT ${columns},coalesce(stats."orderCount",0)::integer AS "orderCount",stats."lastOrderDate" ${from} ${stats} ${where}
       ORDER BY stats."lastOrderDate"::date DESC NULLS LAST,lower(coalesce(c.payload->>'displayName',${identity})),${identity} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, pagination.pageSize, offset],
     );

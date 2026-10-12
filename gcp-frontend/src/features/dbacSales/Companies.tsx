@@ -8,11 +8,9 @@ import {
   sameCompanyName,
 } from "./companyPresentation";
 import { newCompanyAssignment } from "./customerMappingPresentation";
-import {
-  customerMappingApi,
-  type CustomerListResponse,
-} from "./customerMappingApi";
+import { customerMappingApi } from "./customerMappingApi";
 import { Skeleton, SkeletonRows } from "./LoadingSkeleton";
+import { useDashboardResource, useDashboardSession } from "./dashboardSession";
 import type { BusinessChannel } from "./types";
 import styles from "./Companies.module.css";
 
@@ -25,35 +23,17 @@ function CompanyDetail({
   onBack: () => void;
   onLinkCustomers: (account: ChannelAccount) => void;
 }) {
-  const [data, setData] = useState<CustomerListResponse | null>(null);
   const [page, setPage] = useState(1);
-  const [error, setError] = useState("");
-  const [refresh, setRefresh] = useState(0);
+  const { data, error, refresh } = useDashboardResource(
+    `customers:${JSON.stringify(["", page, "mapped", account.id])}`,
+    (signal) =>
+      customerMappingApi.customers("", page, signal, "mapped", account.id),
+  );
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setData(null);
-    setError("");
-    customerMappingApi
-      .customers("", page, controller.signal, "mapped", account.id)
-      .then((result) => {
-        if (!controller.signal.aborted) setData(result);
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted)
-          setError(
-            caught instanceof Error
-              ? caught.message
-              : "Unable to load linked customers.",
-          );
-      });
-    return () => controller.abort();
-  }, [account.id, page, refresh]);
 
   return (
     <section className={styles.page} aria-label="Company details">
@@ -86,11 +66,7 @@ function CompanyDetail({
       {error ? (
         <div className={styles.error} role="alert">
           {error}{" "}
-          <button
-            type="button"
-            className={styles.link}
-            onClick={() => setRefresh((value) => value + 1)}
-          >
+          <button type="button" className={styles.link} onClick={refresh}>
             Try again
           </button>
         </div>
@@ -173,12 +149,13 @@ export function Companies({
   onChanged,
 }: {
   onLinkCustomers: (account: ChannelAccount) => void;
-  onChanged: () => void;
+  onChanged: (accountsFresh?: boolean) => void;
 }) {
-  const [accounts, setAccounts] = useState<ChannelAccount[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [refresh, setRefresh] = useState(0);
+  const cache = useDashboardSession();
+  const companyResource = useDashboardResource("accounts", channelApi.accounts);
+  const accounts = companyResource.data?.accounts ?? null;
+  const loading = companyResource.loading;
+  const loadError = companyResource.error;
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<ChannelAccount | null>(null);
   const companyButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -204,31 +181,6 @@ export function Companies({
       mounted.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setLoadError("");
-    channelApi.accounts(controller.signal).then(
-      (result) => {
-        if (!controller.signal.aborted) {
-          setAccounts(result.accounts);
-          setLoading(false);
-        }
-      },
-      (caught) => {
-        if (!controller.signal.aborted) {
-          setLoadError(
-            caught instanceof Error
-              ? caught.message
-              : "Unable to load companies.",
-          );
-          setLoading(false);
-        }
-      },
-    );
-    return () => controller.abort();
-  }, [refresh]);
 
   useEffect(() => {
     if (creating) nameInput.current?.focus();
@@ -276,13 +228,11 @@ export function Companies({
       const account = createdCompany(result.decision, normalizedName, channel);
       if (!account)
         throw new Error("The company creation could not be confirmed.");
-      setAccounts((current) => [...(current ?? []), account]);
       setSuccess({ account, created: true });
       setCreating(false);
       setSearch("");
       setName("");
       setChannel("");
-      setRefresh((value) => value + 1);
       onChanged();
     } catch (caught) {
       if (!mounted.current) return;
@@ -304,10 +254,9 @@ export function Companies({
     if (!unconfirmedName || checking) return;
     setChecking(true);
     try {
-      const result = await channelApi.accounts();
+      cache.invalidatePrefixes("accounts");
+      const result = await cache.read("accounts", channelApi.accounts);
       if (!mounted.current) return;
-      setAccounts(result.accounts);
-      setLoadError("");
       const account = result.accounts.find((item) =>
         sameCompanyName(item.name, unconfirmedName),
       );
@@ -319,7 +268,7 @@ export function Companies({
         setCreateError("");
         setName("");
         setChannel("");
-        onChanged();
+        onChanged(true);
       } else {
         setCreateError("This company is not listed. You can try again.");
       }
@@ -525,7 +474,7 @@ export function Companies({
           <button
             type="button"
             className={styles.link}
-            onClick={() => setRefresh((value) => value + 1)}
+            onClick={companyResource.refresh}
           >
             Try again
           </button>

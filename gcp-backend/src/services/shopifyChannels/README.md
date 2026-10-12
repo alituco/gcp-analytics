@@ -103,6 +103,34 @@ later approved mappings and order reviews.
 
 Writes lock the per-shop revision, revalidate evidence in a repeatable-read transaction, preserve order overrides, and commit the decision and audit record together. Stale/concurrent/replayed saves return 409 and require a fresh preview. Reports read financial facts and classifications in one read-only repeatable-read snapshot. Missing category coverage becomes Unclassified, never discarded money. All five category totals partition the original financial report. Queue reads are bounded to 100,000 orders, return explicit limit errors, and paginate customer groups (at most 100 displayed orders per group; lookup can reach older exceptions).
 
+### Order pricing reads
+
+Admin-only `GET /api/dbac/channels/order-pricing-list` returns period/channel
+totals and lightweight order summaries without receipts or save tokens. It uses
+the existing date, fiscal period, source and payment filters. Optional
+`prefetch=true` also returns one fresh `initialOrder`: `reviewScope=all|missing`
+and `reviewChannel=all|ecomm|wholesale|fh_roasted|cpg|unclassified` select the
+initial receipt, and optional numeric `focusOrderId` prefers that order when it
+matches. Otherwise, the first matching order opens. These options do not change
+list totals; an empty selection requires no item-label query. Only the selected
+order's labels are read separately; its amounts and token use the same fresh
+financial snapshot as the list.
+
+`GET /api/dbac/channels/order-pricing-order` accepts the same report filters and
+a numeric `orderId`, returning one fresh receipt and its save token. The original
+full `GET /order-pricing` and `POST /order-pricing` remain compatible. All reads
+retain the admin/brand/analytics gate and `Cache-Control: no-store`; the backend
+does not cache financial evidence or save tokens. Saves still revalidate current
+evidence and commit the decision and audit together. No new schema is required.
+
+Historical review reads only orders carrying workbook-exclusion evidence, then
+validates their saved state and current classification. Mapping-state reads
+batch the revision, companies, customer links, overrides and resolutions in one
+live query. Broad Unmapped/All customer pages aggregate non-test captured order
+statistics once; narrow searches and company pages retain scoped queries. These
+optimizations preserve existing eligibility and review decisions without new
+tables, IAM changes or Athena scans.
+
 ## Validation
 
 ### Historical workbook order review

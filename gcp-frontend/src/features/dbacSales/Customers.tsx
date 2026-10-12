@@ -11,8 +11,6 @@ import {
 import {
   customerMappingApi,
   CustomerMappingError,
-  type CustomerListResponse,
-  type CustomerOrdersResponse,
   type CustomerOrderMode,
   type CustomerOrderReviewData,
   type MappedCustomer,
@@ -26,8 +24,10 @@ import { reviewActor } from "./workbookReviewPresentation";
 import { formatDate, formatMoney } from "./utils";
 import type { BusinessChannel } from "./types";
 import { Skeleton } from "./LoadingSkeleton";
+import { useDashboardResource } from "./dashboardSession";
 import styles from "./Customers.module.css";
 
+type CustomerChange = "company" | "mapping" | "order";
 const categories = Object.entries(CHANNEL_LABELS).filter(
   ([value]) => value !== "unclassified",
 );
@@ -632,17 +632,23 @@ function CustomerDetail({
   onBack,
   onChanged,
   preferredCompany,
+  accountsReady,
 }: {
   customer: MappedCustomer;
   accounts: ChannelAccount[];
+  accountsReady: boolean;
   onBack: () => void;
-  onChanged: () => void;
+  onChanged: (kind?: CustomerChange) => void;
   preferredCompany?: ChannelAccount | null;
 }) {
-  const [data, setData] = useState<CustomerOrdersResponse | null>(null);
   const [page, setPage] = useState(1);
-  const [refresh, setRefresh] = useState(0);
-  const [error, setError] = useState("");
+  const {
+    data,
+    error: ordersError,
+    refresh,
+  } = useDashboardResource(`customer-orders:${customer.id}:${page}`, (signal) =>
+    customerMappingApi.orders(customer.id, page, signal),
+  );
   const [editing, setEditing] = useState(
     !customer.mapping || !!preferredCompany,
   );
@@ -653,30 +659,15 @@ function CustomerDetail({
     orderId: string;
     mode: CustomerOrderMode;
   } | null>(null);
+  const [historyError, setHistoryError] = useState("");
+  const error = ordersError || historyError;
   const [history, setHistory] = useState<ChannelAuditEvent[] | null>(null);
   const [success, setSuccess] = useState("");
-  useEffect(() => {
-    const controller = new AbortController();
-    setData(null);
-    setError("");
-    customerMappingApi
-      .orders(customer.id, page, controller.signal)
-      .then((body) => {
-        if (!controller.signal.aborted) setData(body);
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted)
-          setError(
-            caught instanceof Error ? caught.message : "Unable to load orders.",
-          );
-      });
-    return () => controller.abort();
-  }, [customer.id, page, refresh]);
   const current = data?.customer ?? customer;
-  const changed = () => {
-    setRefresh((value) => value + 1);
+  const changed = (kind: CustomerChange = "mapping") => {
     setHistory(null);
-    onChanged();
+    setHistoryError("");
+    onChanged(kind);
   };
   if (review)
     return (
@@ -687,7 +678,7 @@ function CustomerDetail({
         onSaved={() => {
           setReview(null);
           setSuccess("Order decision saved.");
-          changed();
+          changed("order");
         }}
       />
     );
@@ -733,7 +724,8 @@ function CustomerDetail({
           ✓ {success}
         </p>
       )}
-      {editing && (
+      {editing && !accountsReady && <Skeleton width="100%" height={160} />}
+      {editing && accountsReady && (
         <>
           {creatingCompany && (
             <Assignment
@@ -743,7 +735,7 @@ function CustomerDetail({
                 setCreatedCompanyName(name);
                 setCreatingCompany(false);
                 setSuccess("Company created. Save the customer link below.");
-                onChanged();
+                onChanged("company");
               }}
             />
           )}
@@ -778,7 +770,10 @@ function CustomerDetail({
           {error}{" "}
           <button
             className={styles.link}
-            onClick={() => setRefresh((value) => value + 1)}
+            onClick={() => {
+              setHistoryError("");
+              refresh();
+            }}
           >
             Retry
           </button>
@@ -916,7 +911,7 @@ function CustomerDetail({
                 ),
               );
             } catch (caught) {
-              setError(
+              setHistoryError(
                 caught instanceof Error
                   ? caught.message
                   : "Unable to load mapping history.",
@@ -993,65 +988,42 @@ export function Customers({
   initialSearch,
   autoOpenCustomer = false,
 }: {
-  onChanged: () => void;
+  onChanged: (kind?: CustomerChange) => void;
   preferredCompany?: ChannelAccount | null;
   onClearCompany?: () => void;
   initialSearch?: string;
   autoOpenCustomer?: boolean;
 }) {
-  const [data, setData] = useState<CustomerListResponse | null>(null);
-  const [accounts, setAccounts] = useState<ChannelAccount[]>([]);
   const [selected, setSelected] = useState<MappedCustomer | null>(null);
   const [query, setQuery] = useState(initialSearch ?? "");
   const [search, setSearch] = useState(initialSearch ?? "");
   const [page, setPage] = useState(1);
-  const [refresh, setRefresh] = useState(0);
   const [filter, setFilter] = useState<"unmapped" | "mapped" | "all">(
     "unmapped",
   );
-  const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const autoOpened = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, []);
+  const { data, error, refresh } = useDashboardResource(
+    `customers:${JSON.stringify([search.trim(), page, filter])}`,
+    (signal) => customerMappingApi.customers(search, page, signal, filter),
+  );
+  const companyResource = useDashboardResource("accounts", channelApi.accounts);
+  const accounts = companyResource.data?.accounts ?? [];
   useEffect(() => {
-    const controller = new AbortController();
-    setData(null);
-    setError("");
-    Promise.all([
-      customerMappingApi.customers(search, page, controller.signal, filter),
-      channelApi.accounts(controller.signal),
-    ])
-      .then(([customers, companies]) => {
-        if (!controller.signal.aborted) {
-          setData(customers);
-          setAccounts(companies.accounts);
-          if (
-            autoOpenCustomer &&
-            !autoOpened.current &&
-            customers.customers.length === 1
-          ) {
-            setSelected(customers.customers[0]);
-            autoOpened.current = true;
-          }
-        }
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted)
-          setError(
-            caught instanceof Error
-              ? caught.message
-              : "Unable to load customers.",
-          );
-      });
-    return () => controller.abort();
-  }, [search, page, refresh, filter, autoOpenCustomer]);
-  const changed = () => {
-    setRefresh((value) => value + 1);
-    onChanged();
-  };
+    if (
+      autoOpenCustomer &&
+      !autoOpened.current &&
+      data?.customers.length === 1
+    ) {
+      setSelected(data.customers[0]);
+      autoOpened.current = true;
+    }
+  }, [data, autoOpenCustomer]);
+  const changed = (kind: CustomerChange = "mapping") => onChanged(kind);
   return (
     <section className={styles.page} aria-label="Customer mapping">
       <div className={styles.sectionHeading}>
@@ -1082,11 +1054,20 @@ export function Customers({
           </button>
         </div>
       )}
+      {companyResource.error && (
+        <p className={styles.error} role="alert">
+          Companies unavailable.{" "}
+          <button className={styles.link} onClick={companyResource.refresh}>
+            Retry
+          </button>
+        </p>
+      )}
       {selected ? (
         <CustomerDetail
           key={selected.id}
           customer={selected}
           accounts={accounts}
+          accountsReady={!!companyResource.data}
           onBack={() => setSelected(null)}
           onChanged={changed}
           preferredCompany={preferredCompany}
@@ -1164,10 +1145,7 @@ export function Customers({
           {error ? (
             <p role="alert" className={styles.error}>
               {error}{" "}
-              <button
-                className={styles.link}
-                onClick={() => setRefresh((value) => value + 1)}
-              >
+              <button className={styles.link} onClick={refresh}>
                 Retry
               </button>
             </p>

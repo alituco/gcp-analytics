@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Skeleton } from "./LoadingSkeleton";
+import { useDashboardResource } from "./dashboardSession";
 import {
   CHANNELS,
   channelLabel,
@@ -12,16 +13,14 @@ import {
   ongoingReviewApi,
   OngoingReviewError,
   type OngoingOrderReviewData,
-  type OngoingReviewResponse,
   type OngoingReviewState,
 } from "./ongoingReviewApi";
 import { formatDate, formatMoney } from "./utils";
 import styles from "./OngoingReview.module.css";
 
 type Props = {
-  onChanged: () => void;
+  onChanged: (kind?: "review" | "mapping") => void;
   onMapCustomer: (customerId: string | null, orderNumber: string) => void;
-  onCountChange?: (pending: number) => void;
 };
 
 function actorName(actor: OngoingOrderReviewData["history"][number]["actor"]) {
@@ -38,45 +37,16 @@ function timestamp(value: string) {
       }).format(date);
 }
 
-export function OngoingReview({
-  onChanged,
-  onMapCustomer,
-  onCountChange,
-}: Props) {
-  const [data, setData] = useState<OngoingReviewResponse | null>(null);
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
-  const [refresh, setRefresh] = useState(0);
+export function OngoingReview({ onChanged, onMapCustomer }: Props) {
+  const {
+    data,
+    loading: busy,
+    error,
+    refresh,
+  } = useDashboardResource("ongoing-review", ongoingReviewApi.list);
   const [status, setStatus] = useState<OngoingReviewState>("pending");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setBusy(true);
-    setError("");
-    ongoingReviewApi
-      .list(controller.signal)
-      .then((response) => {
-        if (controller.signal.aborted) return;
-        setData(response);
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted)
-          setError(
-            caught instanceof Error
-              ? caught.message
-              : "Unable to load reviews.",
-          );
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setBusy(false);
-      });
-    return () => controller.abort();
-  }, [refresh]);
-  useEffect(() => {
-    if (data) onCountChange?.(data.pendingCount);
-  }, [data, onCountChange]);
 
   const periods = (data?.periods ?? [])
     .map((period) => ({
@@ -93,10 +63,7 @@ export function OngoingReview({
         orderId={orderId}
         onBack={() => setOrderId(null)}
         onMapCustomer={onMapCustomer}
-        onSaved={() => {
-          setRefresh((value) => value + 1);
-          onChanged();
-        }}
+        onSaved={onChanged}
       />
     );
 
@@ -137,11 +104,7 @@ export function OngoingReview({
       {error && (
         <p role="alert" className={styles.warning}>
           {error}{" "}
-          <button
-            type="button"
-            className={styles.textButton}
-            onClick={() => setRefresh((value) => value + 1)}
-          >
+          <button type="button" className={styles.textButton} onClick={refresh}>
             Try again
           </button>
         </p>
@@ -248,7 +211,7 @@ function OngoingOrderReview({
 }: Pick<Props, "onMapCustomer"> & {
   orderId: string;
   onBack: () => void;
-  onSaved: () => void;
+  onSaved: (kind?: "review" | "mapping") => void;
 }) {
   const [data, setData] = useState<OngoingOrderReviewData | null>(null);
   const [busy, setBusy] = useState(true);
@@ -311,7 +274,7 @@ function OngoingOrderReview({
       );
       setNote("");
       setRefresh((value) => value + 1);
-      onSaved();
+      onSaved("review");
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "Unable to save review.",
@@ -418,7 +381,7 @@ function OngoingOrderReview({
                   onSaving={setSaving}
                   onCancel={() => setAssigning(false)}
                   onSaved={() => {
-                    onSaved();
+                    onSaved("mapping");
                     onBack();
                   }}
                 />

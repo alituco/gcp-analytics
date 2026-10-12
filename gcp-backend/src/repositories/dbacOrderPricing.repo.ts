@@ -5,6 +5,7 @@ import { BRAND, SHOP_DOMAIN } from "../services/dbacSales/filters";
 import { financialHistory } from "../services/dbacSales/financialHistory";
 import {
   buildOrderPricingReview,
+  buildOrderPricingList,
   defaultPricingOrder,
   orderPricingToken,
 } from "../services/dbacSales/orderPricing";
@@ -16,8 +17,9 @@ import {
   type OrderPricingMode,
 } from "../services/dbacSales/invoiceValues";
 import { salesOrderIncluded } from "../services/dbacSales/salesInclusion";
-import type { OrderRow } from "../services/dbacSales/summary";
+import type { OrderRow, ItemRow } from "../services/dbacSales/summary";
 import type { DbacFilters } from "../services/dbacSales/types";
+import { BUSINESS_CHANNELS } from "../services/dbacSales/filters";
 
 export function validateOrderPricing(body: unknown) {
   const b = body as Record<string, unknown> | null;
@@ -81,6 +83,118 @@ export async function getOrderPricing(filters: DbacFilters) {
       503,
     );
   return buildOrderPricingReview(snapshot, snapshot.classifications, selected);
+}
+
+function pricingFilters(filters: DbacFilters) {
+  return {
+    ...filters,
+    dateBasis: "sales" as const,
+    businessChannel: "all" as const,
+    workbookHistory: true,
+    invoiceValues: false,
+  };
+}
+
+export function validatePricingListOptions(query: Record<string, unknown>) {
+  if (query.prefetch === undefined) return undefined;
+  if (query.prefetch !== "true")
+    throw new ChannelError("Choose a valid pricing view.");
+  const scope = query.reviewScope ?? "all",
+    channel = query.reviewChannel ?? "all";
+  if (scope !== "all" && scope !== "missing")
+    throw new ChannelError("Choose a valid pricing view.");
+  if (channel !== "all" && !BUSINESS_CHANNELS.some((value) => value === channel))
+    throw new ChannelError("Choose a valid pricing channel.");
+  return {
+    scope,
+    channel,
+    orderId:
+      query.focusOrderId === undefined
+        ? undefined
+        : validatePricingOrderId(query.focusOrderId),
+  };
+}
+
+export async function getOrderPricingList(
+  filters: DbacFilters,
+  initial?: ReturnType<typeof validatePricingListOptions>,
+) {
+  const selected = pricingFilters(filters);
+  const snapshot = await readSnapshot(selected, true, true, {
+    includeItems: false,
+  });
+  if (
+    !snapshot.classifications ||
+    !snapshot.invoiceReportingAvailable ||
+    !snapshot.financialAccounting
+  )
+    throw new ChannelError(
+      "Order pricing is unavailable in this database.",
+      503,
+    );
+  const list = buildOrderPricingList(
+    snapshot,
+    snapshot.classifications,
+    selected,
+  );
+  if (!initial) return list;
+  const choices = list.orders.filter(
+    (row) =>
+      (initial.scope === "all" || row.missingPrice) &&
+      (initial.channel === "all" || row.channel === initial.channel),
+  );
+  const first = choices.find((row) => row.id === initial.orderId) ?? choices[0];
+  if (!first) return list;
+  // Labels alone use this small second read; amounts and token come from the
+  // same fresh financial snapshot as the period totals.
+  const items = await pool.query<ItemRow>(
+    `SELECT order_id,line_item_id AS line_id,title,variant_title FROM serving.shopify_order_items WHERE brand_id=$1 AND shop_domain=$2 AND order_id=$3 ORDER BY line_item_id`,
+    [BRAND, SHOP_DOMAIN, first.id],
+  );
+  const initialOrder = buildOrderPricingReview(
+    {
+      ...snapshot,
+      orders: snapshot.orders.filter((order) => order.id === first.id),
+      items: items.rows,
+    },
+    snapshot.classifications,
+    selected,
+  ).orders[0];
+  return { ...list, initialOrder };
+}
+
+export function validatePricingOrderId(value: unknown): string {
+  if (typeof value !== "string" || !/^\d{1,25}$/.test(value))
+    throw new ChannelError("Choose a valid order.");
+  return value;
+}
+
+export async function getOrderPricingOrder(
+  filters: DbacFilters,
+  orderId: string,
+) {
+  const selected = pricingFilters(filters);
+  const snapshot = await readSnapshot(selected, true, true, { orderId });
+  if (
+    !snapshot.classifications ||
+    !snapshot.invoiceReportingAvailable ||
+    !snapshot.financialAccounting
+  )
+    throw new ChannelError(
+      "Order pricing is unavailable in this database.",
+      503,
+    );
+  const order = buildOrderPricingReview(
+    snapshot,
+    snapshot.classifications,
+    selected,
+  ).orders.find((row) => row.id === orderId);
+  if (!order)
+    throw new ChannelError(
+      "This order is no longer available for pricing review. Reload the list.",
+      404,
+    );
+  return { filters: selected, order };
 }
 
 export async function saveOrderPricing(

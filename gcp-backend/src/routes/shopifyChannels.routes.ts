@@ -20,6 +20,10 @@ import {
 } from "../repositories/dbacMissingPrices.repo";
 import {
   getOrderPricing,
+  getOrderPricingList,
+  getOrderPricingOrder,
+  validatePricingOrderId,
+  validatePricingListOptions,
   saveOrderPricing,
   validateOrderPricing,
 } from "../repositories/dbacOrderPricing.repo";
@@ -126,6 +130,33 @@ shopifyChannelsRoutes.post(
       res.locals.workbookActor,
     ),
   ),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/order-pricing-list",
+  endpoint(async (req) => {
+    let filters;
+    try {
+      filters = parseFilters(req.query);
+    } catch (error) {
+      throw new ChannelError((error as Error).message);
+    }
+    return getOrderPricingList(filters, validatePricingListOptions(req.query));
+  }),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/order-pricing-order",
+  endpoint(async (req) => {
+    let filters;
+    try {
+      filters = parseFilters(req.query);
+    } catch (error) {
+      throw new ChannelError((error as Error).message);
+    }
+    return getOrderPricingOrder(
+      filters,
+      validatePricingOrderId(req.query.orderId),
+    );
+  }),
 );
 shopifyChannelsRoutes.get(
   "/dbac/channels/order-pricing",

@@ -52,11 +52,52 @@ function pick(
     ? `"${column}"::${sqlType} AS "${alias}"`
     : `NULL::${sqlType} AS "${alias}"`;
 }
+function snapshotOrderFields(columns: Set<string>) {
+  return [
+    pick(columns, ["order_id"], "id"),
+    pick(columns, ["order_name"], "name"),
+    pick(columns, ["order_date"], "date"),
+    pick(columns, ["currency"], "currency"),
+    pick(columns, ["financial_status"], "payment_status"),
+    pick(columns, ["fulfillment_status"], "fulfillment_status"),
+    pick(columns, ["is_test"], "is_test", "boolean"),
+    pick(columns, ["cancelled_at"], "cancelled_at"),
+    pick(columns, ["taxes_included"], "taxes_included", "boolean"),
+    pick(columns, ["current_subtotal"], "subtotal"),
+    pick(columns, ["original_subtotal"], "original_subtotal"),
+    pick(columns, ["original_discount"], "original_discounts"),
+    pick(columns, ["current_total"], "total"),
+    pick(columns, ["current_discount"], "discounts"),
+    pick(columns, ["refunded_amount"], "refunds"),
+    pick(columns, ["shipping_amount"], "shipping"),
+    pick(columns, ["current_tax"], "tax"),
+    pick(columns, ["source_name"], "source_name"),
+    pick(columns, ["sales_channel"], "sales_channel"),
+    pick(columns, ["order_tags"], "tags", "text[]"),
+    pick(columns, ["order_snapshot_id"], "snapshot_id"),
+    pick(columns, ["source_metadata_snapshot_id"], "source_snapshot_id"),
+    pick(columns, ["updated_at"], "updated_at"),
+    pick(
+      columns,
+      ["financial_history_version"],
+      "financial_history_version",
+      "integer",
+    ),
+    pick(columns, ["financial_order_updated_at"], "financial_order_updated_at"),
+    pick(columns, ["financial_captured_at"], "financial_captured_at"),
+    pick(columns, ["financial_history"], "financial_history", "jsonb"),
+    pick(columns, ["invoice_reporting"], "invoice_reporting", "jsonb"),
+    pick(columns, ["financial_first_event_date"], "financial_first_event_date"),
+    pick(columns, ["financial_last_event_date"], "financial_last_event_date"),
+  ];
+}
 export async function readSnapshot(
   filters: DbacFilters,
   ordersOnly = false,
   withCategories = false,
+  options: { includeItems?: boolean; orderId?: string } = {},
 ): Promise<Snapshot & { classifications?: Map<string, ReportClassification> }> {
+  const includeItems = options.includeItems !== false;
   const client = await pool.connect();
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
@@ -68,7 +109,11 @@ export async function readSnapshot(
     const schema = (
       await client.query<{ table_name: string; column_name: string }>(
         "SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='serving' AND table_name=ANY($1::text[])",
-        [["shopify_orders", "shopify_order_items"]],
+        [
+          includeItems
+            ? ["shopify_orders", "shopify_order_items"]
+            : ["shopify_orders"],
+        ],
       )
     ).rows;
     const orderColumns = new Set(
@@ -93,13 +138,14 @@ export async function readSnapshot(
         "cancelled_at",
         "financial_status",
       ]) ||
-      !required(itemColumns, [
-        "brand_id",
-        "shop_domain",
-        "order_id",
-        "line_item_id",
-        "quantity",
-      ])
+      (includeItems &&
+        !required(itemColumns, [
+          "brand_id",
+          "shop_domain",
+          "order_id",
+          "line_item_id",
+          "quantity",
+        ]))
     )
       throw new DbacDataUnavailable(
         "Shopify serving tables are not available in this environment.",
@@ -184,58 +230,15 @@ export async function readSnapshot(
           OR jsonb_typeof(financial_history->'events') IS DISTINCT FROM 'array')
           AND (updated_at IS NULL OR (updated_at AT TIME ZONE 'America/Chicago')::date>=${start})))`;
     });
-    const orderFields = [
-      pick(orderColumns, ["order_id"], "id"),
-      pick(orderColumns, ["order_name"], "name"),
-      pick(orderColumns, ["order_date"], "date"),
-      pick(orderColumns, ["currency"], "currency"),
-      pick(orderColumns, ["financial_status"], "payment_status"),
-      pick(orderColumns, ["fulfillment_status"], "fulfillment_status"),
-      pick(orderColumns, ["is_test"], "is_test", "boolean"),
-      pick(orderColumns, ["cancelled_at"], "cancelled_at"),
-      pick(orderColumns, ["taxes_included"], "taxes_included", "boolean"),
-      pick(orderColumns, ["current_subtotal"], "subtotal"),
-      pick(orderColumns, ["original_subtotal"], "original_subtotal"),
-      pick(orderColumns, ["original_discount"], "original_discounts"),
-      pick(orderColumns, ["current_total"], "total"),
-      pick(orderColumns, ["current_discount"], "discounts"),
-      pick(orderColumns, ["refunded_amount"], "refunds"),
-      pick(orderColumns, ["shipping_amount"], "shipping"),
-      pick(orderColumns, ["current_tax"], "tax"),
-      pick(orderColumns, ["source_name"], "source_name"),
-      pick(orderColumns, ["sales_channel"], "sales_channel"),
-      pick(orderColumns, ["order_tags"], "tags", "text[]"),
-      pick(orderColumns, ["order_snapshot_id"], "snapshot_id"),
-      pick(orderColumns, ["source_metadata_snapshot_id"], "source_snapshot_id"),
-      pick(orderColumns, ["updated_at"], "updated_at"),
-      pick(
-        orderColumns,
-        ["financial_history_version"],
-        "financial_history_version",
-        "integer",
-      ),
-      pick(
-        orderColumns,
-        ["financial_order_updated_at"],
-        "financial_order_updated_at",
-      ),
-      pick(orderColumns, ["financial_captured_at"], "financial_captured_at"),
-      pick(orderColumns, ["financial_history"], "financial_history", "jsonb"),
-      pick(orderColumns, ["invoice_reporting"], "invoice_reporting", "jsonb"),
-      pick(
-        orderColumns,
-        ["financial_first_event_date"],
-        "financial_first_event_date",
-      ),
-      pick(
-        orderColumns,
-        ["financial_last_event_date"],
-        "financial_last_event_date",
-      ),
-    ];
+    const orderFields = snapshotOrderFields(orderColumns);
+    let orderIdFilter = "";
+    if (options.orderId !== undefined) {
+      values.push(options.orderId);
+      orderIdFilter = ` AND order_id=$${values.length}::text`;
+    }
     const orders = (
       await client.query<OrderRow>(
-        `SELECT ${orderFields.join(",")} FROM serving.shopify_orders WHERE brand_id=$1 AND shop_domain=$2 AND (${ranges.join(" OR ")}) ORDER BY order_date,order_id LIMIT ${MAX_ORDERS + 1}`,
+        `SELECT ${orderFields.join(",")} FROM serving.shopify_orders WHERE brand_id=$1 AND shop_domain=$2 AND (${ranges.join(" OR ")})${orderIdFilter} ORDER BY order_date,order_id LIMIT ${MAX_ORDERS + 1}`,
         values,
       )
     ).rows;
@@ -244,7 +247,7 @@ export async function readSnapshot(
         "Too many captured orders for this range; choose a shorter period.",
       );
     let items: ItemRow[] = [];
-    if (orders.length) {
+    if (includeItems && orders.length) {
       const fields = [
         pick(itemColumns, ["order_id"], "order_id"),
         pick(itemColumns, ["line_item_id"], "line_id"),
@@ -352,40 +355,114 @@ export async function getDbacSales(filters: DbacFilters) {
 }
 
 export async function getDbacWorkbookExclusions(year: number | "all" = "all") {
-  const { parseFilters } = await import("../services/dbacSales/filters");
-  const calendar = await readDbacFiscalPeriods();
-  if (year !== "all" && !calendar.some((p) => p.year === year))
-    throw new DbacFilterError("Fiscal year is unavailable.");
   const coverage = REVIEWED_WORKBOOK_COVERAGE;
-  const periods = calendar.filter(
-    (p) =>
-      (year === "all" || p.year === year) &&
-      p.end >= coverage.start &&
-      p.start <= coverage.end,
-  );
-  if (!periods.length)
-    return {
-      year,
-      coverage,
-      total: 0,
-      pendingCount: 0,
-      resolvedCount: 0,
-      periods: [],
-    };
-  const snapshot = await readSnapshot(
-    parseFilters({
-      start:
-        periods[0].start < coverage.start ? coverage.start : periods[0].start,
-      end:
-        periods[periods.length - 1].end > coverage.end
-          ? coverage.end
-          : periods[periods.length - 1].end,
-      dateBasis: "sales",
-      workbookHistory: "true",
-    }),
-    true,
-    true,
-  );
+  const client = await pool.connect();
+  let periods: Awaited<ReturnType<typeof readDbacFiscalPeriods>>;
+  let orders: OrderRow[];
+  let classifications: Map<string, ReportClassification>;
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await client.query("SET LOCAL statement_timeout = '15s'");
+    const calendar = await readDbacFiscalPeriods(client);
+    if (year !== "all" && !calendar.some((p) => p.year === year))
+      throw new DbacFilterError("Fiscal year is unavailable.");
+    periods = calendar.filter(
+      (p) =>
+        (year === "all" || p.year === year) &&
+        p.end >= coverage.start &&
+        p.start <= coverage.end,
+    );
+    if (!periods.length) {
+      await client.query("COMMIT");
+      return {
+        year,
+        coverage,
+        total: 0,
+        pendingCount: 0,
+        resolvedCount: 0,
+        periods: [],
+      };
+    }
+    const schema = await client.query<{ column_name: string }>(
+      "SELECT column_name FROM information_schema.columns WHERE table_schema='serving' AND table_name='shopify_orders'",
+    );
+    const columns = new Set(schema.rows.map((row) => row.column_name));
+    if (
+      ![
+        "brand_id",
+        "shop_domain",
+        "order_id",
+        "order_date",
+        "is_test",
+        "cancelled_at",
+        "financial_status",
+      ].every((name) => columns.has(name))
+    )
+      throw new DbacDataUnavailable(
+        "Shopify serving tables are not available in this environment.",
+      );
+    if (
+      ![
+        "invoice_reporting",
+        "financial_history_version",
+        "financial_order_updated_at",
+        "financial_captured_at",
+        "financial_history",
+        "financial_first_event_date",
+        "financial_last_event_date",
+        "updated_at",
+      ].every((name) => columns.has(name))
+    )
+      throw new DbacDataUnavailable(
+        "Invoice values and reviewed exclusions are not available in this database.",
+      );
+    const start =
+      periods[0].start < coverage.start ? coverage.start : periods[0].start;
+    const end =
+      periods[periods.length - 1].end > coverage.end
+        ? coverage.end
+        : periods[periods.length - 1].end;
+    const candidates = await client.query<OrderRow>(
+      `SELECT ${snapshotOrderFields(columns).join(",")} FROM serving.shopify_orders
+       WHERE brand_id=$1 AND shop_domain=$2 AND order_date BETWEEN $3::date AND $4::date
+       AND invoice_reporting ? 'workbookExclusion'
+       ORDER BY order_date,order_id LIMIT ${MAX_ORDERS + 1}`,
+      [BRAND, SHOP_DOMAIN, start, end],
+    );
+    if (candidates.rows.length > MAX_ORDERS)
+      throw new DbacRangeTooLarge(
+        "Too many captured orders for this range; choose a shorter period.",
+      );
+    // SQL narrows the candidates only. Validate the original evidence in JS so
+    // stale reviews, remaps and manual decisions keep their existing semantics.
+    orders = candidates.rows.filter((order) => historicalWorkbookFlag(order));
+    try {
+      classifications = await classifyOrders(
+        orders.map((order) => order.id),
+        client,
+      );
+    } catch (error) {
+      if (
+        ["42P01", "3F000", "42501"].includes(
+          (error as { code?: string }).code ?? "",
+        )
+      )
+        throw new DbacDataUnavailable(
+          "Category mapping is not installed or accessible in this database.",
+        );
+      throw error;
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    if (["42P01", "42703"].includes((error as { code?: string }).code ?? ""))
+      throw new DbacDataUnavailable(
+        "Shopify serving tables are not available in this environment.",
+      );
+    throw error;
+  } finally {
+    client.release();
+  }
   const groups = periods.map((period) => ({
     ...period,
     pendingCount: 0,
@@ -400,8 +477,8 @@ export async function getDbacWorkbookExclusions(year: number | "all" = "all") {
       workbookCutoff: string;
     } & ReturnType<typeof workbookReviewState>)[],
   }));
-  for (const order of snapshot.orders) {
-    const classification = snapshot.classifications?.get(order.id);
+  for (const order of orders) {
+    const classification = classifications.get(order.id);
     const exclusion = historicalWorkbookFlag(order);
     if (!exclusion) continue;
     const group = groups.find(

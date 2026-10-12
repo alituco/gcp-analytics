@@ -1,13 +1,14 @@
-import { Fragment, useEffect, useRef, useState } from "react";
-import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 import {
-  getDbacSales,
-  getFiscalCalendar,
-  getWorkbookExclusions,
-  type WorkbookExclusions,
-} from "./api";
-import type { FiscalCalendar } from "./fiscalPeriods";
-import type { DbacSalesResponse, BusinessChannel } from "./types";
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
+import { getDbacSales, getFiscalCalendar, getWorkbookExclusions } from "./api";
+import type { BusinessChannel } from "./types";
 import { CHANNEL_LABELS, type ChannelAccount } from "./channelMapping";
 import { formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
 import { SalesOverview } from "./SalesOverview";
@@ -19,6 +20,11 @@ import { Companies } from "./Companies";
 import { OngoingReview } from "./OngoingReview";
 import { ongoingReviewApi } from "./ongoingReviewApi";
 import { Skeleton } from "./LoadingSkeleton";
+import {
+  DashboardSessionProvider,
+  useDashboardResource,
+  useDashboardSession,
+} from "./dashboardSession";
 import base from "./DbacSalesDashboard.module.css";
 import styles from "./WorkbookDashboard.module.css";
 
@@ -33,6 +39,15 @@ const channels = [
 type ManagementView = "review" | "prices" | "customers" | "companies";
 
 export function DbacSalesDashboard() {
+  return (
+    <DashboardSessionProvider>
+      <DashboardContent />
+    </DashboardSessionProvider>
+  );
+}
+
+function DashboardContent() {
+  const cache = useDashboardSession();
   const { checking } = useRequireAnalyticsModule("dbac-sales");
   const [tab, setTab] = useState<"overview" | "items" | ManagementView>(
     "overview",
@@ -42,7 +57,6 @@ export function DbacSalesDashboard() {
   const [reviewSection, setReviewSection] = useState<"historical" | "ongoing">(
     "ongoing",
   );
-  const [ongoingPending, setOngoingPending] = useState<number | null>(null);
   const [customerLookup, setCustomerLookup] = useState<string | undefined>();
   const [linkingCompany, setLinkingCompany] = useState<ChannelAccount | null>(
     null,
@@ -74,14 +88,13 @@ export function DbacSalesDashboard() {
   );
   const [closedReviewPeriods, setClosedReviewPeriods] = useState<string[]>([]);
   const [reviewYear, setReviewYear] = useState<number | "all">("all");
-  const [calendar, setCalendar] = useState<FiscalCalendar | null>(null);
   const [periodKey, setPeriodKey] = useState("");
-  const [data, setData] = useState<DbacSalesResponse | null>(null);
-  const [flags, setFlags] = useState<WorkbookExclusions | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
   const [openPeriod, setOpenPeriod] = useState("");
+  const calendarResource = useDashboardResource("calendar", getFiscalCalendar, {
+    enabled: !checking,
+    ttl: Infinity,
+  });
+  const calendar = calendarResource.data;
   const period = calendar?.periods.find((p) => p.key === periodKey);
   const year = period?.year;
   const years = [...new Set(calendar?.periods.map((p) => p.year) ?? [])].sort(
@@ -92,97 +105,115 @@ export function DbacSalesDashboard() {
     if (tab !== "overview" && tab !== "items") lastManagementView.current = tab;
   }, [tab]);
 
-  useEffect(() => {
-    if (checking) return;
-    const controller = new AbortController();
-    ongoingReviewApi.list(controller.signal).then(
-      (result) => {
-        if (!controller.signal.aborted) setOngoingPending(result.pendingCount);
-      },
-      () => {
-        if (!controller.signal.aborted) setOngoingPending(null);
-      },
-    );
-    return () => controller.abort();
-  }, [checking, retry]);
+  const ongoingResource = useDashboardResource(
+    "ongoing-review",
+    ongoingReviewApi.list,
+    { enabled: !checking },
+  );
+  const ongoingPending = ongoingResource.data?.pendingCount ?? null;
+  const flagsResource = useDashboardResource(
+    "workbook-flags",
+    (signal) => getWorkbookExclusions("all", signal),
+    { enabled: !checking },
+  );
+  const flags = flagsResource.data;
+  const flagsError = flagsResource.error;
 
   useEffect(() => {
-    if (checking) return;
-    const controller = new AbortController();
-    setError("");
-    getFiscalCalendar(controller.signal)
-      .then((body) => {
-        if (controller.signal.aborted) return;
-        setCalendar(body);
-        // Start on the latest completed fiscal period.
-        const chosen =
-          body.periods.filter((p) => p.end < body.today).at(-1) ??
-          body.periods.find(
-            (p) => p.start <= body.today && p.end >= body.today,
-          );
-        if (!chosen) throw new Error("Fiscal calendar is unavailable.");
-        setPeriodKey((previous) => previous || chosen.key);
-        setOpenPeriod((previous) => previous || chosen.key);
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) {
-          setError(e.message);
-          setLoading(false);
-        }
-      });
-    return () => controller.abort();
-  }, [checking, retry]);
+    if (!calendar) return;
+    const chosen =
+      calendar.periods.filter((p) => p.end < calendar.today).at(-1) ??
+      calendar.periods.find(
+        (p) => p.start <= calendar.today && p.end >= calendar.today,
+      );
+    if (chosen) {
+      setPeriodKey((previous) => previous || chosen.key);
+      setOpenPeriod((previous) => previous || chosen.key);
+    }
+  }, [calendar]);
 
-  useEffect(() => {
-    if (checking || !period) return;
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    setData(null);
-    const filters = {
-      start: period.start,
-      end: period.end,
-      fiscalPeriod: period.key,
+  const start = period?.start ?? "";
+  const end = period?.end ?? "";
+  const fiscalPeriod = period?.key;
+  const filters = useMemo(
+    () => ({
+      start,
+      end,
+      fiscalPeriod,
       dateBasis: "sales" as const,
       invoiceValues: false,
       workbookHistory: true,
       comparison: "yoy" as const,
       source: "all" as const,
       payments: [...PAYMENT_OPTIONS],
-    };
-    getDbacSales(filters, controller.signal)
-      .then((body) => {
-        if (
-          !controller.signal.aborted &&
-          salesQuery(body.filters).toString() === salesQuery(filters).toString()
-        )
-          setData(body);
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [checking, period, retry]);
-
-  const [flagsError, setFlagsError] = useState("");
+    }),
+    [start, end, fiscalPeriod],
+  );
+  const salesKey = `sales:${salesQuery(filters)}`;
+  const loadSales = useCallback(
+    async (signal: AbortSignal) => {
+      const body = await getDbacSales(filters, signal);
+      if (
+        salesQuery(body.filters).toString() !== salesQuery(filters).toString()
+      )
+        throw new Error(
+          "Sales data did not match the selected period. Try again.",
+        );
+      return body;
+    },
+    [filters],
+  );
+  const salesResource = useDashboardResource(salesKey, loadSales, {
+    enabled: !checking && !!period,
+  });
+  const data = salesResource.data;
+  const loading = !calendar || salesResource.loading;
+  const error = calendarResource.error || salesResource.error;
+  // These panels stay subscribed for their badges. Re-entering a panel also
+  // refreshes an old saved list, without hiding it or reloading the calendar.
   useEffect(() => {
     if (checking) return;
-    const controller = new AbortController();
-    setFlags(null);
-    setFlagsError("");
-    getWorkbookExclusions("all", controller.signal)
-      .then((body) => {
-        if (!controller.signal.aborted) setFlags(body);
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setFlagsError(e.message);
-      });
-    return () => controller.abort();
-  }, [checking, retry]);
-
+    if (
+      tab === "overview" ||
+      (tab === "review" && reviewSection === "historical")
+    )
+      void cache
+        .read("workbook-flags", (signal) =>
+          getWorkbookExclusions("all", signal),
+        )
+        .catch(() => undefined);
+    if (tab === "overview" && fiscalPeriod)
+      void cache.read(salesKey, loadSales).catch(() => undefined);
+  }, [cache, checking, tab, reviewSection, fiscalPeriod, salesKey, loadSales]);
+  const mappingChanged = () =>
+    cache.invalidatePrefixes(
+      "accounts",
+      "customers:",
+      "customer-orders:",
+      "sales:",
+      "workbook-flags",
+      "ongoing-review",
+      "pricing:",
+    );
+  const companyChanged = (accountsFresh = false) =>
+    cache.invalidatePrefixes(
+      ...(accountsFresh ? ["customers:"] : ["accounts", "customers:"]),
+    );
+  const salesChanged = () =>
+    cache.invalidatePrefixes(
+      "sales:",
+      "customer-orders:",
+      "workbook-flags",
+      "ongoing-review",
+      "pricing:",
+    );
+  const customerChanged = (
+    kind: "company" | "mapping" | "order" = "mapping",
+  ) => {
+    if (kind === "company") companyChanged();
+    else if (kind === "order") salesChanged();
+    else mappingChanged();
+  };
   const selectPeriod = (key: string) => {
     setPeriodKey(key);
     setOpenPeriod(key);
@@ -353,7 +384,7 @@ export function DbacSalesDashboard() {
           <div className={styles.periodFlags}>
             <button
               className={styles.flagBadge}
-              onClick={() => setRetry((n) => n + 1)}
+              onClick={flagsResource.refresh}
             >
               Flags unavailable · Retry
             </button>
@@ -420,7 +451,7 @@ export function DbacSalesDashboard() {
         )}
         {tab === "companies" && (
           <Companies
-            onChanged={() => setRetry((value) => value + 1)}
+            onChanged={companyChanged}
             onLinkCustomers={(company) => {
               setLinkingCompany(company);
               setCustomerLookup(undefined);
@@ -430,7 +461,7 @@ export function DbacSalesDashboard() {
         )}
         {tab === "customers" && (
           <Customers
-            onChanged={() => setRetry((value) => value + 1)}
+            onChanged={customerChanged}
             preferredCompany={linkingCompany}
             onClearCompany={() => setLinkingCompany(null)}
             initialSearch={customerLookup}
@@ -440,7 +471,14 @@ export function DbacSalesDashboard() {
         {(tab === "overview" || tab === "prices") && error && (
           <div role="alert" className={styles.error}>
             {error}{" "}
-            <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
+            <button
+              onClick={() => {
+                calendarResource.refresh();
+                salesResource.refresh();
+              }}
+            >
+              Retry
+            </button>
           </div>
         )}
         {tab === "overview" && (
@@ -503,7 +541,7 @@ export function DbacSalesDashboard() {
             initialOrderId={pricingFocus.orderId}
             initialChannel={pricingFocus.channel}
             onBack={() => setTab("overview")}
-            onSaved={() => setRetry((n) => n + 1)}
+            onSaved={salesChanged}
           />
         )}
         {tab === "review" && (
@@ -529,8 +567,10 @@ export function DbacSalesDashboard() {
         )}
         {tab === "review" && reviewSection === "ongoing" && (
           <OngoingReview
-            onChanged={() => setRetry((value) => value + 1)}
-            onCountChange={setOngoingPending}
+            onChanged={(kind) => {
+              if (kind === "mapping") mappingChanged();
+              else cache.invalidatePrefixes("ongoing-review");
+            }}
             onMapCustomer={(customerId, orderNumber) => {
               setLinkingCompany(null);
               setCustomerLookup(customerId ?? orderNumber);
@@ -545,7 +585,7 @@ export function DbacSalesDashboard() {
               key={reviewOrderId}
               orderId={reviewOrderId}
               onBack={() => setReviewOrderId(null)}
-              onSaved={() => setRetry((n) => n + 1)}
+              onSaved={salesChanged}
             />
           )}
         {tab === "review" &&
@@ -621,7 +661,7 @@ export function DbacSalesDashboard() {
               {flagsError ? (
                 <div role="alert" className={styles.error}>
                   {flagsError}{" "}
-                  <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
+                  <button onClick={flagsResource.refresh}>Retry</button>
                 </div>
               ) : !flags ? (
                 <>

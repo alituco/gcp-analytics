@@ -6,6 +6,15 @@ Unclassified, Companies, Customers and Order pricing; links from sales and
 between management screens open the appropriate subsection. Returning to Flags & mapping
 retains the last subsection. One combined flags badge remains visible there.
 
+Lists share a dashboard-scoped memory cache for up to 60 seconds. Tab switches
+reuse loaded data, then refresh stale lists in the background. Company and
+customer lists load independently, while changes invalidate only affected
+resources. Leaving the dashboard clears the cache and aborts its requests.
+Financial receipts and save tokens are never cached: pricing can supply the
+first fresh receipt with the list, then fetches a fresh receipt on each later
+selection or tab revisit. Historical review reads only workbook-flag candidates,
+and pricing lists retain full-period totals without loading every item's receipt.
+
 ## Customers v1
 
 The admin-only **Companies** tab lists application companies, their channels and

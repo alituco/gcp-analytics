@@ -405,7 +405,7 @@ test("customer lookup and order management validate identifiers and keep capture
       queryRows = (sql) =>
         sql.startsWith("SELECT count(*)")
           ? [{ total: 5 }]
-          : sql.startsWith("SELECT c.entity_id")
+          : /SELECT c\.entity_id AS id/.test(sql)
             ? [mapped]
             : [];
       const result = await repo.getCustomers("", { page: 2, pageSize: 2 });
@@ -436,10 +436,22 @@ test("customer lookup and order management validate identifiers and keep capture
       assert.deepEqual(selects[1].values, [SHOP_DOMAIN, BRAND, 2, 2]);
       assert.match(
         selects[1].sql,
-        /i\.shop_domain=c\.shop_domain AND i\.customer_id=c\.entity_id/,
+        /stats\.shop_domain=c\.shop_domain AND stats\.customer_id=c\.entity_id/,
       );
       assert.match(selects[1].sql, /o\.shop_domain=i\.shop_domain/);
       assert.match(selects[1].sql, /o\.brand_id=\$2/);
+      assert.match(selects[1].sql, /o\.is_test IS NOT TRUE/);
+      assert.match(selects[1].sql, /GROUP BY i\.shop_domain,i\.customer_id/);
+      assert.match(selects[1].sql, /WITH customer_order_stats AS MATERIALIZED/);
+      assert.match(
+        selects[1].sql,
+        /coalesce\(stats\."orderCount",0\)::integer AS "orderCount"/,
+      );
+      assert.match(
+        selects[1].sql,
+        /ORDER BY stats\."lastOrderDate"::date DESC NULLS LAST,lower\(coalesce\(c\.payload->>'displayName',c\.entity_id\)\),c\.entity_id/,
+      );
+      assert(!selects[1].sql.includes("LATERAL"));
       assert.match(selects[1].sql, /LIMIT \$3 OFFSET \$4/);
       assertReadOnly();
     },
@@ -473,6 +485,10 @@ test("customer lookup and order management validate identifiers and keep capture
         ]);
       }
       assert.match(selects[1].sql, /LEFT JOIN LATERAL/);
+      assert.match(
+        selects[1].sql,
+        /coalesce\(stats\."orderCount",0\)::integer AS "orderCount"/,
+      );
       assertReadOnly();
     },
   );

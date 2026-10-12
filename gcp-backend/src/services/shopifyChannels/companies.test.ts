@@ -20,6 +20,10 @@ test("companies use existing account storage, scoped customer counts and audited
     query: async (sql: string, values?: unknown[]) => {
       calls.push({ sql, values });
       if (sql.includes("FOR UPDATE") && lockError) throw lockError;
+      if (sql.includes("AS bindings"))
+        return {
+          rows: [{ revision, accounts, bindings, overrides, resolutions: [] }],
+        };
       if (sql.includes("SELECT revision")) return { rows: [{ revision }] };
       if (sql.includes("FROM app_shopify_channels.accounts"))
         return { rows: accounts };

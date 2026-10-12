@@ -8,7 +8,9 @@ import {
   fingerprint,
   signal,
   LABELS,
+  type Account,
   type Binding,
+  type Override,
   type Channel,
   type Evidence,
   type State,
@@ -24,37 +26,45 @@ export class ChannelError extends Error {
 const MAX_ORDERS = 100000;
 type Client = Pick<PoolClient, "query">;
 export async function loadChannelState(c: Client): Promise<State> {
-  const [revision, accounts, bindings, overrides, resolutions] =
-    await Promise.all([
-      c.query(
-        "SELECT revision FROM app_shopify_channels.revisions WHERE shop_domain=$1",
-        [SHOP_DOMAIN],
-      ),
-      c.query(
-        'SELECT id,name,channel,require_review AS "requireReview",revision,source FROM app_shopify_channels.accounts WHERE shop_domain=$1 ORDER BY name',
-        [SHOP_DOMAIN],
-      ),
-      c.query(
-        'SELECT customer_id AS "customerId",account_id AS "accountId",channel,require_review AS "requireReview",accepted_signals AS "acceptedSignals",source FROM app_shopify_channels.customer_links WHERE shop_domain=$1',
-        [SHOP_DOMAIN],
-      ),
-      c.query(
-        'SELECT order_id AS "orderId",account_id AS "accountId",channel FROM app_shopify_channels.order_overrides WHERE shop_domain=$1',
-        [SHOP_DOMAIN],
-      ),
-      c.query(
-        "SELECT order_id,evidence_hash FROM app_shopify_channels.review_resolutions WHERE shop_domain=$1",
-        [SHOP_DOMAIN],
-      ),
-    ]);
+  // These collections share one live read and the caller's transaction snapshot.
+  // JSON preserves text Shopify IDs, nullable links, arrays and booleans without
+  // the five separate network roundtrips of the previous individual queries.
+  const result = await c.query<{
+    revision: number | null;
+    accounts: Account[];
+    bindings: Binding[];
+    overrides: Override[];
+    resolutions: { order_id: string; evidence_hash: string }[];
+  }>(
+    `SELECT
+      (SELECT revision FROM app_shopify_channels.revisions WHERE shop_domain=$1) AS revision,
+      coalesce((SELECT jsonb_agg(a ORDER BY a.name) FROM (
+        SELECT id::text AS id,name,channel,require_review AS "requireReview",revision,source
+        FROM app_shopify_channels.accounts WHERE shop_domain=$1
+      ) a),'[]'::jsonb) AS accounts,
+      coalesce((SELECT jsonb_agg(b) FROM (
+        SELECT customer_id::text AS "customerId",account_id::text AS "accountId",channel,
+          require_review AS "requireReview",accepted_signals AS "acceptedSignals",source
+        FROM app_shopify_channels.customer_links WHERE shop_domain=$1
+      ) b),'[]'::jsonb) AS bindings,
+      coalesce((SELECT jsonb_agg(o) FROM (
+        SELECT order_id::text AS "orderId",account_id::text AS "accountId",channel
+        FROM app_shopify_channels.order_overrides WHERE shop_domain=$1
+      ) o),'[]'::jsonb) AS overrides,
+      coalesce((SELECT jsonb_agg(r) FROM (
+        SELECT order_id::text AS order_id,evidence_hash
+        FROM app_shopify_channels.review_resolutions WHERE shop_domain=$1
+      ) r),'[]'::jsonb) AS resolutions`,
+    [SHOP_DOMAIN],
+  );
+  const { revision, accounts, bindings, overrides, resolutions } =
+    result.rows[0];
   const s: State = {
-    revision: revision.rows[0]?.revision ?? 0,
-    accounts: new Map(accounts.rows.map((a) => [a.id, a])),
-    bindings: new Map(bindings.rows.map((b) => [b.customerId, b])),
-    overrides: new Map(overrides.rows.map((o) => [o.orderId, o])),
-    resolutions: new Map(
-      resolutions.rows.map((r) => [r.order_id, r.evidence_hash]),
-    ),
+    revision: revision ?? 0,
+    accounts: new Map(accounts.map((a) => [a.id, a])),
+    bindings: new Map(bindings.map((b) => [b.customerId, b])),
+    overrides: new Map(overrides.map((o) => [o.orderId, o])),
+    resolutions: new Map(resolutions.map((r) => [r.order_id, r.evidence_hash])),
     addressAccounts: new Map(),
   };
   if (s.bindings.size) {
