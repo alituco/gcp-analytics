@@ -103,7 +103,10 @@ export function validatePricingListOptions(query: Record<string, unknown>) {
     channel = query.reviewChannel ?? "all";
   if (scope !== "all" && scope !== "missing")
     throw new ChannelError("Choose a valid pricing view.");
-  if (channel !== "all" && !BUSINESS_CHANNELS.some((value) => value === channel))
+  if (
+    channel !== "all" &&
+    !BUSINESS_CHANNELS.some((value) => value === channel)
+  )
     throw new ChannelError("Choose a valid pricing channel.");
   return {
     scope,
