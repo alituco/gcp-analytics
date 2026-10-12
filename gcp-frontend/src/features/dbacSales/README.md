@@ -74,9 +74,10 @@ changes.
 **New orders** starts October 3, 2026, the day after workbook coverage ends.
 Unmapped default E-commerce orders are flagged when original product value
 exceeds $200 before discounts, excluding shipping and tax. This uses complete
-initial product financial events, not a snapshot proxy. Existing genuine
-post-cutoff Unclassified category flags also appear, with a distinct reason.
-Amount alone never changes the sales channel. The queue is grouped by fiscal
+initial product financial events, not a snapshot proxy. Unmapped post-cutoff business, address and customer-identity hints also appear,
+with a distinct reason, while their recorded sales default to E-commerce.
+Hints and amount alone never replace an explicit customer/company mapping or
+order override. Historical classification and workbook decisions are unchanged. The queue is grouped by fiscal
 period, with Needs review and Reviewed views; clicking opens a full-page receipt,
 customer identity, products and the amount currently counted.
 

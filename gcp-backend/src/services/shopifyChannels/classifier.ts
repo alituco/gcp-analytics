@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { REVIEWED_WORKBOOK_COVERAGE } from "../dbacSales/workbookExclusions";
 import type { DbacBusinessChannel as Channel } from "../dbacSales/types";
 export type { Channel };
 export const LABELS: Record<Channel, string> = {
@@ -182,6 +183,10 @@ export function classify(e: Evidence, s: State) {
         ? "customer"
         : "account"
       : "default";
+  // After workbook coverage, hints are review prompts. Until an admin maps
+  // the customer/order, their recorded sales remain in default E-commerce.
+  const provisionalEcomm =
+    !override && !binding && e.date > REVIEWED_WORKBOOK_COVERAGE.end;
   const reasons: string[] = [];
   if (!override && !binding) {
     if (!e.identityPresent) reasons.push("identity_pending");
@@ -189,10 +194,8 @@ export function classify(e: Evidence, s: State) {
     if (wholesaleProduct) reasons.push("wholesale_product");
     if (invoicedProduct) reasons.push("invoiced_product");
     if (candidateAccounts.size) reasons.push("address_match");
-    // Order value is an ongoing review prompt, not evidence of a business
-    // category. Large ordinary retail orders keep their E-commerce sales.
     if (reasons.length) {
-      channel = "unclassified";
+      channel = provisionalEcomm ? "ecomm" : "unclassified";
       method = "suggestion";
     }
   }
@@ -218,7 +221,7 @@ export function classify(e: Evidence, s: State) {
       Date.parse(e.identityUpdated) < Date.parse(e.financialUpdated));
   if (!override && staleIdentity) {
     if (!reasons.includes("identity_pending")) reasons.push("identity_pending");
-    channel = "unclassified";
+    if (!provisionalEcomm) channel = "unclassified";
     method = "suggestion";
   }
   if (channel === "unclassified" && !reasons.length)

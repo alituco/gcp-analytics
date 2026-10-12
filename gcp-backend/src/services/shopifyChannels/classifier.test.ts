@@ -266,3 +266,39 @@ test("a newer financial snapshot cannot confirm a stale customer binding", () =>
   s.overrides.set("1", { orderId: "1", accountId: "a", channel: "fh_roasted" });
   assert.equal(classify(e, s).channel, "fh_roasted");
 });
+
+test("post-workbook unmapped hints stay flagged but count as default E-commerce", () => {
+  const s = state();
+  const address = { address1: "1 Main St", zip: "55401", countryCodeV2: "US" };
+  s.addressAccounts.set(addressKey(address)!, new Set(["a"]));
+  for (const change of [
+    { customerTags: ["CPG"] },
+    { orderTags: ["Wholesale Order"] },
+    { productTitles: ["Wholesale Coffee"] },
+    { productTitles: ["Coffee (ACH/Invoiced)"] },
+    { shipping: address },
+    { identityPresent: false },
+    { identityUpdated: null },
+  ]) {
+    const future = classify(evidence({ date: "2026-10-03", ...change }), s);
+    assert.equal(future.channel, "ecomm");
+    assert.equal(future.method, "suggestion");
+    assert.equal(future.reviewNeeded, true);
+    assert(future.reasons.length > 0);
+    assert.equal(
+      classify(evidence({ date: "2026-10-02", ...change }), s).channel,
+      "unclassified",
+    );
+  }
+  bind(s, { source: "admin" });
+  assert.equal(
+    classify(evidence({ date: "2026-10-03", orderTags: ["CPG"] }), s).channel,
+    "fh_roasted",
+  );
+  s.overrides.set("1", { orderId: "1", accountId: null, channel: "cpg" });
+  assert.equal(
+    classify(evidence({ date: "2026-10-03", identityPresent: false }), s)
+      .channel,
+    "cpg",
+  );
+});

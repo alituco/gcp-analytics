@@ -56,7 +56,7 @@ export function ongoingReviewCandidate(
     !order.is_test &&
     order.date >= ONGOING_REVIEW_START &&
     ((classification?.channel === "ecomm" &&
-      classification.method === "default" &&
+      ["default", "suggestion"].includes(classification.method) &&
       !classification.customerMapping &&
       !classification.accountId) ||
       (classification?.channel === "unclassified" &&
@@ -148,7 +148,11 @@ export function ongoingReviewState(
   const merchandiseValue = originalMerchandiseValue(order);
   const candidate = ongoingReviewCandidate(order, classification);
   const rule =
-    classification?.channel === "unclassified"
+    classification?.channel === "unclassified" ||
+    (classification?.reviewNeeded &&
+      classification.reasons.some((reason) =>
+        Object.hasOwn(REASON_LABELS, reason),
+      ))
       ? ("category_review" as const)
       : ("high_value_unmapped" as const);
   const eligible =

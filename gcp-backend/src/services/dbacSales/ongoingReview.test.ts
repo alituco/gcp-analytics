@@ -196,11 +196,11 @@ test("confirmed mapped customers, individual channel overrides and test orders d
   );
 });
 
-test("genuine post-cutoff category flags stay visible below $200 and acknowledgment never changes their channel or sales", () => {
+test("unmapped E-commerce category hints stay visible below $200 and acknowledgment never changes sales", () => {
   const order = row("25.00");
   const classification = {
     ...category(order),
-    channel: "unclassified" as const,
+    channel: "ecomm" as const,
     method: "suggestion",
     reasons: ["business_tags"],
     reviewNeeded: true,
@@ -242,8 +242,7 @@ test("genuine post-cutoff category flags stay visible below $200 and acknowledgm
   );
   assert.deepEqual(after, before);
   assert.equal(
-    after.channels!.find((channel) => channel.channel === "unclassified")!
-      .netSales,
+    after.channels!.find((channel) => channel.channel === "ecomm")!.netSales,
     25,
   );
   const incomplete = { ...order, financial_history_version: null };
