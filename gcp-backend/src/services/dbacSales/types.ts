@@ -76,6 +76,13 @@ export type DbacItemPoint = {
   comparisonNetSales: number | null;
   comparisonQuantity: number | null;
 };
+export type DbacItemChannel = {
+  channel: DbacBusinessChannel;
+  quantity: number | null;
+  netSales: number | null;
+  comparisonQuantity: number | null;
+  comparisonNetSales: number | null;
+};
 export type DbacItem = {
   id: string;
   productId: string | null;
@@ -88,6 +95,7 @@ export type DbacItem = {
   comparisonQuantity: number | null;
   comparisonNetSales: number | null;
   series: DbacItemPoint[];
+  channels?: DbacItemChannel[];
 };
 export type DbacSourcePoint = {
   date: string;

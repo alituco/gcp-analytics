@@ -89,14 +89,6 @@
   background: var(--dbac-panel);
   color: var(--dbac-text);
 }
-.itemPerformance {
-  min-height: 360px;
-  padding: 40px 0;
-}
-.itemPerformance h2 {
-  font-size: 24px;
-  font-weight: 500;
-}
 .total {
   padding: 48px 0 40px;
   display: flex;

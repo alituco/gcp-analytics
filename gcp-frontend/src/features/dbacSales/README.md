@@ -1,7 +1,7 @@
 # Shopify Sales
 
 Top navigation contains **Overview**, **Item performance** and **Flags & mapping**.
-Item performance is an empty section reserved for a later version. Flags & mapping groups
+Flags & mapping groups
 Unclassified, Companies, Customers and Order pricing; links from sales and
 between management screens open the appropriate subsection. Returning to Flags & mapping
 retains the last subsection. One combined flags badge remains visible there.
@@ -14,6 +14,24 @@ Financial receipts and save tokens are never cached: pricing can supply the
 first fresh receipt with the list, then fetches a fresh receipt on each later
 selection or tab revisit. Historical review reads only workbook-flag candidates,
 and pricing lists retain full-period totals without loading every item's receipt.
+
+## Item performance v1
+
+Item performance ranks individual product variants and custom item lines by
+signed net units in the selected fiscal period, alongside the same fiscal period
+last year. Search product name, variant or SKU; click a row to open its units
+trend and channel split, then return to the same leaderboard. Variants remain
+separate so bag sizes and pack counts are not combined. Order adjustments are
+kept out of product rankings. Missing values remain unavailable, and zero or
+negative comparison quantities do not produce misleading growth percentages.
+
+Item channel metrics reuse the channel summaries already calculated by the
+sales API and its dashboard cache; opening an item sends no extra request.
+Item money remains Shopify merchandise after discounts/reversals, excluding
+shipping, tax and order-level pricing corrections. It is labelled separately
+from Overview reporting sales. Existing inclusion decisions and workbook flags
+apply to units and product sales. No tables, migrations or Athena queries are
+added.
 
 ## Customers v1
 

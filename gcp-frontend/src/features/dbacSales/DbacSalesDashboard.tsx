@@ -12,6 +12,7 @@ import type { BusinessChannel } from "./types";
 import { CHANNEL_LABELS, type ChannelAccount } from "./channelMapping";
 import { formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
 import { SalesOverview } from "./SalesOverview";
+import { ItemPerformance } from "./ItemPerformance";
 import { OrderPricing } from "./OrderPricing";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { WorkbookOrderReview } from "./WorkbookOrderReview";
@@ -182,7 +183,7 @@ function DashboardContent() {
           getWorkbookExclusions("all", signal),
         )
         .catch(() => undefined);
-    if (tab === "overview" && fiscalPeriod)
+    if ((tab === "overview" || tab === "items") && fiscalPeriod)
       void cache.read(salesKey, loadSales).catch(() => undefined);
   }, [cache, checking, tab, reviewSection, fiscalPeriod, salesKey, loadSales]);
   const mappingChanged = () =>
@@ -298,7 +299,7 @@ function DashboardContent() {
               <option value="dunn_brothers">Dunn Brothers</option>
             </select>
           </label>
-          {tab === "overview" && (
+          {(tab === "overview" || tab === "items") && (
             <>
               <label>
                 <span>Year</span>
@@ -434,20 +435,19 @@ function DashboardContent() {
       <main
         id="dbac-panel"
         aria-busy={
-          tab === "overview"
-            ? loading
+          tab === "overview" || tab === "items"
+            ? loading && !error
             : tab === "review" && reviewSection === "historical"
               ? !flags && !flagsError
               : false
         }
       >
         {tab === "items" && (
-          <section
-            className={styles.itemPerformance}
-            aria-labelledby="item-performance-heading"
-          >
-            <h2 id="item-performance-heading">Item performance</h2>
-          </section>
+          <ItemPerformance
+            data={data}
+            loading={loading && !error}
+            periodLabel={period ? `FY${period.year} · P${period.number}` : ""}
+          />
         )}
         {tab === "companies" && (
           <Companies
@@ -468,19 +468,20 @@ function DashboardContent() {
             autoOpenCustomer={!!customerLookup}
           />
         )}
-        {(tab === "overview" || tab === "prices") && error && (
-          <div role="alert" className={styles.error}>
-            {error}{" "}
-            <button
-              onClick={() => {
-                calendarResource.refresh();
-                salesResource.refresh();
-              }}
-            >
-              Retry
-            </button>
-          </div>
-        )}
+        {(tab === "overview" || tab === "items" || tab === "prices") &&
+          error && (
+            <div role="alert" className={styles.error}>
+              {error}{" "}
+              <button
+                onClick={() => {
+                  calendarResource.refresh();
+                  salesResource.refresh();
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
         {tab === "overview" && (
           <SalesOverview
             key={periodKey}
