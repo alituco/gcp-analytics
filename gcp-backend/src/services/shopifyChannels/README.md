@@ -18,6 +18,7 @@ without orders can be linked. `GET /customer-orders?customerId=...` pages the
 customer's captured non-test orders directly, including excluded orders. Both
 use the existing admin/brand gate and bounded pagination. Identity joins use
 the shop and Shopify customer ID, never the person's name or address.
+Optional `accountId` scopes the paginated list to a current-shop company and includes all linked customer IDs, using the ID as a fallback name when the captured profile is missing, with the same access gate and existing tables.
 
 `GET/POST /api/dbac/channels/customer-order-review` previews/saves Include,
 Exclude or Default for one order. Decisions are stored in the existing

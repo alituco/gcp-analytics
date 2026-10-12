@@ -50,6 +50,21 @@ export function customerSearch(value: unknown) {
   return { kind: "text" as const, value: `%${q.replace(/[\\%_]/g, "\\$&")}%` };
 }
 
+export function customerAccountId(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    value.length > 100 ||
+    [...value].some(
+      (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+    )
+  )
+    throw new ChannelError("Choose a valid company.");
+  // Application company IDs are text (normally UUIDs), not Shopify company IDs.
+  return value.trim();
+}
+
 async function read<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
@@ -100,13 +115,34 @@ export function getCustomers(
   q: unknown,
   pagination: { page: number; pageSize: number },
   filter: unknown = "unmapped",
+  accountId?: unknown,
 ) {
   if (!["unmapped", "mapped", "all"].includes(filter as string))
     throw new ChannelError("Choose a valid customer filter.");
   const search = customerSearch(q);
+  const account = customerAccountId(accountId);
+  // A linked customer can outlive its captured profile. Keep every company link
+  // visible, using the Shopify customer ID when no profile is available.
+  const identity = account
+    ? "coalesce(c.entity_id,l.customer_id)"
+    : "c.entity_id";
+  const shop = account ? "l.shop_domain" : "c.shop_domain";
+  const from = account
+    ? `FROM app_shopify_channels.customer_links l
+      JOIN app_shopify_channels.accounts a ON a.shop_domain=l.shop_domain AND a.id=l.account_id
+      LEFT JOIN shopify_identity.customers c ON c.shop_domain=l.shop_domain AND c.entity_id=l.customer_id`
+    : customerFrom;
+  const columns = account
+    ? customerColumns.replaceAll("c.entity_id", identity)
+    : customerColumns;
+  const stats = account
+    ? orderStats
+        .replaceAll("c.shop_domain", shop)
+        .replaceAll("c.entity_id", identity)
+    : orderStats;
   const orderMatch = `EXISTS (SELECT 1 FROM shopify_identity.order_contacts i
     JOIN serving.shopify_orders o ON o.shop_domain=i.shop_domain AND o.order_id=split_part(i.entity_id,'/',5)
-    WHERE i.shop_domain=c.shop_domain AND i.customer_id=c.entity_id AND o.brand_id=$2
+    WHERE i.shop_domain=${shop} AND i.customer_id=${identity} AND o.brand_id=$2
     AND o.is_test IS NOT TRUE AND o.order_name=$4)`;
   const condition =
     search.kind === "empty"
@@ -118,7 +154,7 @@ export function getCustomers(
       : search.kind === "order"
         ? `($3::text IS NOT NULL AND ${orderMatch})`
         : search.kind === "id"
-          ? `(c.entity_id=$3 OR ${orderMatch})`
+          ? `(${identity}=$3 OR ${orderMatch})`
           : `(concat_ws(' ',c.payload->>'displayName',c.payload->>'firstName',c.payload->>'lastName',c.payload->>'email',c.payload->'defaultEmailAddress'->>'emailAddress',a.name) ILIKE $3)`;
   return read(async (client) => {
     // Count and rows share one snapshot; company links never duplicate a customer.
@@ -135,15 +171,16 @@ export function getCustomers(
                 : `#${String(search.value).split("/").at(-1)}`,
             ]
           : [SHOP_DOMAIN, BRAND, search.value];
-    const where = `WHERE c.shop_domain=$1 AND $2::text IS NOT NULL AND ${condition}`;
+    if (account) params.push(account);
+    const where = `WHERE ${shop}=$1 AND $2::text IS NOT NULL AND (${condition})${account ? ` AND l.account_id=$${params.length}` : ""}`;
     const count = await client.query<{ total: number }>(
-      `SELECT count(*)::integer AS total ${customerFrom} ${where}`,
+      `SELECT count(*)::integer AS total ${from} ${where}`,
       params,
     );
     const offset = (pagination.page - 1) * pagination.pageSize;
     const result = await client.query(
-      `SELECT ${customerColumns},stats.* ${customerFrom} ${orderStats} ${where}
-      ORDER BY stats."lastOrderDate"::date DESC NULLS LAST,lower(coalesce(c.payload->>'displayName',c.entity_id)),c.entity_id LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      `SELECT ${columns},stats.* ${from} ${stats} ${where}
+      ORDER BY stats."lastOrderDate"::date DESC NULLS LAST,lower(coalesce(c.payload->>'displayName',${identity})),${identity} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, pagination.pageSize, offset],
     );
     const total = count.rows[0].total;

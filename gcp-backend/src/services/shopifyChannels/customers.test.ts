@@ -254,6 +254,142 @@ test("customer lookup and order management validate identifiers and keep capture
   );
 
   await t.test(
+    "company filters accept application text IDs and reject ambiguous input before reading",
+    () => {
+      reset();
+      const uuid = "c3e12bb0-f5a4-4a0e-a2a7-f2b03f4e2215";
+      assert.equal(repo.customerAccountId(undefined), null);
+      assert.equal(repo.customerAccountId(uuid), uuid);
+      assert.equal(repo.customerAccountId(" company-1 "), "company-1");
+      for (const value of [
+        null,
+        1,
+        [uuid],
+        {},
+        "",
+        " ",
+        "x".repeat(101),
+        "id\u0000",
+      ])
+        assert.throws(
+          () => repo.getCustomers("", { page: 1, pageSize: 20 }, "all", value),
+          ChannelError,
+        );
+      assert.equal(calls.length, 0);
+    },
+  );
+
+  await t.test(
+    "company customer pages retain links without profiles and use the same scoped count and page",
+    async () => {
+      reset();
+      const linked = {
+        ...customer,
+        name: customer.id,
+        accountId: "company-1",
+        accountName: "Company One",
+        channel: "wholesale",
+        mapping: {
+          accountId: "company-1",
+          channel: null,
+          requireReview: false,
+        },
+      };
+      queryRows = (sql) =>
+        sql.startsWith("SELECT count(*)")
+          ? [{ total: 3 }]
+          : sql.startsWith("SELECT coalesce(c.entity_id")
+            ? [linked]
+            : [];
+      const result = await repo.getCustomers(
+        "",
+        { page: 2, pageSize: 1 },
+        "all",
+        "company-1",
+      );
+      assert.deepEqual(result, {
+        customers: [linked],
+        total: 3,
+        page: 2,
+        pageSize: 1,
+        hasMore: true,
+      });
+      const selects = calls.filter(({ sql }) => sql.startsWith("SELECT"));
+      assert.equal(selects.length, 2);
+      for (const { sql, values } of selects) {
+        assert.match(sql, /FROM app_shopify_channels\.customer_links l/);
+        assert.match(
+          sql,
+          /LEFT JOIN shopify_identity\.customers c ON c\.shop_domain=l\.shop_domain AND c\.entity_id=l\.customer_id/,
+        );
+        assert.match(
+          sql,
+          /a\.shop_domain=l\.shop_domain AND a\.id=l\.account_id/,
+        );
+        assert.match(sql, /WHERE l\.shop_domain=\$1/);
+        assert.match(sql, /AND \(TRUE\) AND l\.account_id=\$3/);
+        assert.deepEqual(values?.slice(0, 3), [
+          SHOP_DOMAIN,
+          BRAND,
+          "company-1",
+        ]);
+      }
+      assert.match(
+        selects[1].sql,
+        /coalesce\(c\.entity_id,l\.customer_id\) AS id/,
+      );
+      assert.match(
+        selects[1].sql,
+        /i\.shop_domain=l\.shop_domain AND i\.customer_id=coalesce\(c\.entity_id,l\.customer_id\)/,
+      );
+      assert.match(selects[1].sql, /LIMIT \$4 OFFSET \$5/);
+      assert.deepEqual(selects[1].values, [
+        SHOP_DOMAIN,
+        BRAND,
+        "company-1",
+        1,
+        1,
+      ]);
+      assertReadOnly();
+    },
+  );
+
+  await t.test(
+    "company scoping remains outside every search alternative and customer filter",
+    async () => {
+      for (const q of ["", "Example", customer.id, "#44596"])
+        for (const filter of ["all", "mapped", "unmapped"]) {
+          reset();
+          queryRows = (sql) =>
+            sql.startsWith("SELECT count(*)") ? [{ total: 0 }] : [];
+          const account = "company' OR 1=1 --";
+          await repo.getCustomers(
+            q,
+            { page: 1, pageSize: 20 },
+            filter,
+            account,
+          );
+          const selects = calls.filter(({ sql }) => sql.startsWith("SELECT"));
+          const accountParameter = q === "" ? 3 : q === "Example" ? 4 : 5;
+          for (const { sql, values } of selects) {
+            assert(!sql.includes(account));
+            assert.match(sql, /WHERE l\.shop_domain=\$1/);
+            assert(sql.includes(`) AND l.account_id=$${accountParameter}`));
+            assert.equal(values?.[accountParameter - 1], account);
+          }
+          if (q === customer.id) {
+            assert.match(
+              selects[0].sql,
+              /coalesce\(c\.entity_id,l\.customer_id\)=\$3 OR EXISTS/,
+            );
+            assert.equal(selects[0].values?.[3], "#17");
+          }
+          assertReadOnly();
+        }
+    },
+  );
+
+  await t.test(
     "blank search lists only unmapped customers with bounded paging and shop-qualified joins",
     async () => {
       reset();

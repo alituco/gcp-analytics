@@ -8,9 +8,165 @@ import {
   sameCompanyName,
 } from "./companyPresentation";
 import { newCompanyAssignment } from "./customerMappingPresentation";
+import {
+  customerMappingApi,
+  type CustomerListResponse,
+} from "./customerMappingApi";
 import { Skeleton, SkeletonRows } from "./LoadingSkeleton";
 import type { BusinessChannel } from "./types";
 import styles from "./Companies.module.css";
+
+function CompanyDetail({
+  account,
+  onBack,
+  onLinkCustomers,
+}: {
+  account: ChannelAccount;
+  onBack: () => void;
+  onLinkCustomers: (account: ChannelAccount) => void;
+}) {
+  const [data, setData] = useState<CustomerListResponse | null>(null);
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setData(null);
+    setError("");
+    customerMappingApi
+      .customers("", page, controller.signal, "mapped", account.id)
+      .then((result) => {
+        if (!controller.signal.aborted) setData(result);
+      })
+      .catch((caught) => {
+        if (!controller.signal.aborted)
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "Unable to load linked customers.",
+          );
+      });
+    return () => controller.abort();
+  }, [account.id, page, refresh]);
+
+  return (
+    <section className={styles.page} aria-label="Company details">
+      <button type="button" className={styles.link} onClick={onBack}>
+        ← Back to companies
+      </button>
+      <div className={`${styles.heading} ${styles.detailHeading}`}>
+        <div>
+          <h2 ref={heading} tabIndex={-1}>
+            {account.name}
+          </h2>
+          <p>{channelLabel(account.channel)}</p>
+        </div>
+        <button
+          type="button"
+          className={styles.primary}
+          onClick={() => onLinkCustomers(account)}
+        >
+          Link customers
+        </button>
+      </div>
+      <div className={styles.linkedHeading}>
+        <h3>Linked customers</h3>
+        {data ? (
+          <span>{data.total.toLocaleString()}</span>
+        ) : !error ? (
+          <Skeleton width={25} height={14} />
+        ) : null}
+      </div>
+      {error ? (
+        <div className={styles.error} role="alert">
+          {error}{" "}
+          <button
+            type="button"
+            className={styles.link}
+            onClick={() => setRefresh((value) => value + 1)}
+          >
+            Try again
+          </button>
+        </div>
+      ) : data?.total === 0 ? (
+        <p className={styles.empty}>No customers linked yet.</p>
+      ) : (
+        <div
+          className={`${styles.table} ${styles.linkedTable}`}
+          aria-busy={!data}
+        >
+          <table aria-label="Linked customers">
+            <thead>
+              <tr>
+                <th scope="col">Customer</th>
+                <th scope="col">Shopify customer ID</th>
+              </tr>
+            </thead>
+            <tbody>
+              {!data ? (
+                <SkeletonRows rows={4} columns={2} />
+              ) : (
+                data.customers.map((customer) => (
+                  <tr key={customer.id}>
+                    <td>
+                      <strong>
+                        {customer.name === customer.id
+                          ? "Name unavailable"
+                          : customer.name}
+                      </strong>
+                    </td>
+                    <td>
+                      <span className={styles.customerId}>
+                        {customer.id.replace(
+                          /^gid:\/\/shopify\/Customer\//,
+                          "",
+                        )}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+          {!data && (
+            <span className={styles.srOnly} role="status">
+              Loading linked customers…
+            </span>
+          )}
+        </div>
+      )}
+      {data && (data.hasMore || page > 1) && (
+        <div className={styles.pagination}>
+          <span>Page {page}</span>
+          <div>
+            <button
+              type="button"
+              className={styles.secondary}
+              disabled={page <= 1}
+              onClick={() => setPage((value) => value - 1)}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className={styles.secondary}
+              disabled={!data.hasMore}
+              onClick={() => setPage((value) => value + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function Companies({
   onLinkCustomers,
@@ -24,6 +180,9 @@ export function Companies({
   const [loadError, setLoadError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<ChannelAccount | null>(null);
+  const companyButtons = useRef(new Map<string, HTMLButtonElement>());
+  const lastCompanyId = useRef<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [channel, setChannel] = useState<BusinessChannel | "">("");
@@ -74,6 +233,13 @@ export function Companies({
   useEffect(() => {
     if (creating) nameInput.current?.focus();
   }, [creating]);
+
+  useEffect(() => {
+    if (!selected && lastCompanyId.current)
+      companyButtons.current
+        .get(lastCompanyId.current)
+        ?.focus({ preventScroll: true });
+  }, [selected]);
 
   const duplicate = accounts?.find((account) =>
     sameCompanyName(account.name, name),
@@ -179,6 +345,16 @@ export function Companies({
           .includes(query),
     )
     .sort((left, right) => left.name.localeCompare(right.name));
+
+  if (selected)
+    return (
+      <CompanyDetail
+        key={selected.id}
+        account={selected}
+        onBack={() => setSelected(null)}
+        onLinkCustomers={onLinkCustomers}
+      />
+    );
 
   return (
     <section className={styles.page} aria-label="Company mapping">
@@ -375,7 +551,21 @@ export function Companies({
                 visible.map((account) => (
                   <tr key={account.id}>
                     <td>
-                      <strong>{account.name}</strong>
+                      <button
+                        type="button"
+                        ref={(button) => {
+                          if (button)
+                            companyButtons.current.set(account.id, button);
+                          else companyButtons.current.delete(account.id);
+                        }}
+                        className={styles.companyName}
+                        onClick={() => {
+                          lastCompanyId.current = account.id;
+                          setSelected(account);
+                        }}
+                      >
+                        {account.name}
+                      </button>
                     </td>
                     <td>{channelLabel(account.channel)}</td>
                     <td className={styles.count}>

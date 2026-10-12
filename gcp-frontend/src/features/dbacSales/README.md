@@ -9,7 +9,10 @@ retains the last subsection. One combined flags badge remains visible there.
 ## Customers v1
 
 The admin-only **Companies** tab lists application companies, their channels and
-linked-customer counts. Search the list or create a company with a name and
+linked-customer counts. Clicking a company opens its name, channel and paginated
+list of linked customer names and Shopify IDs, with a Link customers action.
+Missing captured profiles retain their linked IDs with an unavailable name.
+Search the list or create a company with a name and
 channel. Creation performs the existing versioned preview/save internally,
 records the authenticated administrator and time, and changes no sales until a
 customer is linked. Company names are checked for duplicates after normalizing

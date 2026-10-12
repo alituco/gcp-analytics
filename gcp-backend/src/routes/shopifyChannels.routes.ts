@@ -173,7 +173,12 @@ shopifyChannelsRoutes.post(
 shopifyChannelsRoutes.get(
   "/dbac/channels/customers",
   endpoint(async (req) =>
-    getCustomers(req.query.q, customerPage(req.query), req.query.filter),
+    getCustomers(
+      req.query.q,
+      customerPage(req.query),
+      req.query.filter,
+      req.query.accountId,
+    ),
   ),
 );
 shopifyChannelsRoutes.get(

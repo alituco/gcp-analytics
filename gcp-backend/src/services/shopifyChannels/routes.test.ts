@@ -13,6 +13,7 @@ test("every category read and write requires an authenticated admin with brand a
   const actors: string[] = [];
   const workbookActors: unknown[] = [];
   const ongoingActors: unknown[] = [];
+  const customerQueries: unknown[][] = [];
   const replacements: [string, unknown][] = [
     [
       "../../repositories/dbacOngoingReview.repo",
@@ -32,7 +33,10 @@ test("every category read and write requires an authenticated admin with brand a
       {
         customerId: (v: unknown) => v,
         customerPage: () => ({ page: 1, pageSize: 20 }),
-        getCustomers: async () => ({ customers: [] }),
+        getCustomers: async (...args: unknown[]) => {
+          customerQueries.push(args);
+          return { customers: [] };
+        },
         getCustomerOrders: async () => ({ orders: [] }),
       },
     ],
@@ -151,6 +155,7 @@ test("every category read and write requires an authenticated admin with brand a
     "ongoing-order-review?orderId=123",
     "ongoing-order-review",
     "customers?q=123",
+    "customers?accountId=company-1&filter=all",
     "customer-orders?customerId=123",
     "accounts",
     "audit",
@@ -213,5 +218,9 @@ test("every category read and write requires an authenticated admin with brand a
   ]);
   assert.deepEqual(ongoingActors, [
     { id: "72", name: "Review Admin", email: "review@example.test" },
+  ]);
+  assert.deepEqual(customerQueries, [
+    ["123", { page: 1, pageSize: 20 }, undefined, undefined],
+    [undefined, { page: 1, pageSize: 20 }, "all", "company-1"],
   ]);
 });

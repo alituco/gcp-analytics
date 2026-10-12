@@ -117,9 +117,10 @@ export const customerMappingApi = {
     page: number,
     signal?: AbortSignal,
     filter: "unmapped" | "mapped" | "all" = "unmapped",
+    accountId?: string,
   ) =>
     request<CustomerListResponse>(
-      `customers?${new URLSearchParams({ q: q.trim(), page: String(page), pageSize: "20", filter })}`,
+      `customers?${new URLSearchParams({ q: q.trim(), page: String(page), pageSize: "20", filter, ...(accountId ? { accountId } : {}) })}`,
       signal,
     ),
   orders: (customerId: string, page: number, signal?: AbortSignal) =>
