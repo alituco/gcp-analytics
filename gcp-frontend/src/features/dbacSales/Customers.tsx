@@ -990,16 +990,20 @@ export function Customers({
   onChanged,
   preferredCompany,
   onClearCompany,
+  initialSearch,
+  autoOpenCustomer = false,
 }: {
   onChanged: () => void;
   preferredCompany?: ChannelAccount | null;
   onClearCompany?: () => void;
+  initialSearch?: string;
+  autoOpenCustomer?: boolean;
 }) {
   const [data, setData] = useState<CustomerListResponse | null>(null);
   const [accounts, setAccounts] = useState<ChannelAccount[]>([]);
   const [selected, setSelected] = useState<MappedCustomer | null>(null);
-  const [query, setQuery] = useState("");
-  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState(initialSearch ?? "");
+  const [search, setSearch] = useState(initialSearch ?? "");
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [filter, setFilter] = useState<"unmapped" | "mapped" | "all">(
@@ -1007,6 +1011,7 @@ export function Customers({
   );
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const autoOpened = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -1023,6 +1028,14 @@ export function Customers({
         if (!controller.signal.aborted) {
           setData(customers);
           setAccounts(companies.accounts);
+          if (
+            autoOpenCustomer &&
+            !autoOpened.current &&
+            customers.customers.length === 1
+          ) {
+            setSelected(customers.customers[0]);
+            autoOpened.current = true;
+          }
         }
       })
       .catch((caught) => {
@@ -1034,7 +1047,7 @@ export function Customers({
           );
       });
     return () => controller.abort();
-  }, [search, page, refresh, filter]);
+  }, [search, page, refresh, filter, autoOpenCustomer]);
   const changed = () => {
     setRefresh((value) => value + 1);
     onChanged();

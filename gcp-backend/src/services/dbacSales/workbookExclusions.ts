@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { invoiceFinancialHash } from "./invoiceValues";
 import { financialHistory } from "./financialHistory";
 import { salesInclusionDecision } from "./salesInclusionDecision";
+import { reportingEvidence } from "./reportingEvidence";
 
 export type WorkbookExclusion = {
   version: 1;
@@ -121,7 +122,7 @@ export function workbookReviewHash(
   classification: Classification,
 ): string {
   const reporting = {
-    ...((order.invoice_reporting as Record<string, unknown> | null) ?? {}),
+    ...((reportingEvidence(order) as Record<string, unknown> | null) ?? {}),
   };
   delete reporting.workbookReview;
   // Generic order inclusion is a separate admin decision. Resetting it restores

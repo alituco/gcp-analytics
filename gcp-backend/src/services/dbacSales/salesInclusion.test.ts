@@ -14,6 +14,26 @@ import { buildWorkbookReview } from "./workbookReview";
 import { workbookReviewState, workbookReviewHash } from "./workbookExclusions";
 const stamp = "2026-10-02T00:00:00Z";
 const actor = { id: "72", name: "Admin", email: "admin@example.com" };
+
+test("order inclusion tokens ignore awareness dismissal but remain bound to inclusion changes", () => {
+  const row = { ...order(), invoice_reporting: null };
+  const dismissed = {
+    ...row,
+    invoice_reporting: { ongoingReview: { mode: "keep_ecommerce" } },
+  };
+  assert.equal(
+    salesInclusionToken(dismissed, classification),
+    salesInclusionToken(row, classification),
+  );
+  assert.notEqual(
+    salesInclusionToken(decide(dismissed, "exclude"), classification),
+    salesInclusionToken(row, classification),
+  );
+  assert.deepEqual(
+    salesInclusionState(dismissed, classification),
+    salesInclusionState(row, classification),
+  );
+});
 const classification = {
   channel: "wholesale" as const,
   customerId: "gid://shopify/Customer/1",

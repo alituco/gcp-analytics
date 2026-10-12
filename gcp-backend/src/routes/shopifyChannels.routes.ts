@@ -35,6 +35,13 @@ import {
   getCustomers,
   getCustomerOrders,
 } from "../repositories/shopifyCustomers.repo";
+import {
+  getOngoingReview,
+  getOngoingOrderReview,
+  saveOngoingOrderReview,
+  validateOngoingOrderId,
+  validateOngoingReview,
+} from "../repositories/dbacOngoingReview.repo";
 export const shopifyChannelsRoutes = Router();
 shopifyChannelsRoutes.use(
   "/dbac/channels",
@@ -86,6 +93,25 @@ const endpoint =
       res.status(500).json({ error: "Unable to process category mapping." });
     }
   };
+shopifyChannelsRoutes.get(
+  "/dbac/channels/ongoing-review",
+  endpoint(async () => getOngoingReview()),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/ongoing-order-review",
+  endpoint(async (req) =>
+    getOngoingOrderReview(validateOngoingOrderId(req.query.orderId)),
+  ),
+);
+shopifyChannelsRoutes.post(
+  "/dbac/channels/ongoing-order-review",
+  endpoint(async (req, res) =>
+    saveOngoingOrderReview(
+      validateOngoingReview(req.body),
+      res.locals.workbookActor,
+    ),
+  ),
+);
 shopifyChannelsRoutes.get(
   "/dbac/channels/workbook-review",
   endpoint(async (req) =>

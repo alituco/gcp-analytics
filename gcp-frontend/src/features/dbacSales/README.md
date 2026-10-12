@@ -49,10 +49,11 @@ cards stay hidden. Amounts are Shopify net merchandise sales plus pricing
 adjustments and captured shipping on financial-event dates, with all payment statuses included. AOV retains its
 initial merchandise definition (shipping excluded).
 
-The Unclassified tab defaults to all workbook years, independently of the
-Overview selection, grouped by fiscal year and period. Its separate Year filter
+The Unclassified tab opens **New orders**, with a separate **Historical** section.
+Historical defaults to all workbook years, independently of the Overview
+selection, grouped by fiscal year and period. Its separate Year filter
 only offers covered years. The reviewed window is December 29, 2024 through
-October 2, 2026 inclusive; flags and the review order drawer are scoped to that
+October 2, 2026 inclusive; flags and the review pages are scoped to that
 window (and the chosen review year). Older orders use normal saved customer-ID
 mapping and explicit order overrides, without workbook absence checks. Unknown
 IDs are not assigned a made-up channel merely because they are older.
@@ -63,12 +64,31 @@ years. Opening it shows only those two periods, grouped by year and expanded,
 including an explicit empty state for a year without flags. **All periods**
 deliberately returns to the broader queue.
 
-The tab contains historical workbook flags and a button to inspect captured
-unclassified orders within the review window. The Unclassified rail links to
+Historical contains workbook flags with full-page receipts; the old
+**View unclassified orders** modal button has been removed. The Unclassified rail links to
 these flags through period-specific review links. Excluded historical
 orders are visible here for review, but are not relabelled or added to Unclassified
 sales. They remain excluded from all sales totals until the reporting decision
 changes.
+
+**New orders** starts October 3, 2026, the day after workbook coverage ends.
+Unmapped default E-commerce orders are flagged when original product value
+exceeds $200 before discounts, excluding shipping and tax. This uses complete
+initial product financial events, not a snapshot proxy. Existing genuine
+post-cutoff Unclassified category flags also appear, with a distinct reason.
+Amount alone never changes the sales channel. The queue is grouped by fiscal
+period, with Needs review and Reviewed views; clicking opens a full-page receipt,
+customer identity, products and the amount currently counted.
+
+Keep as E-commerce / Dismiss flag records an awareness-only decision for that
+order. Reopen returns it to pending; neither action changes sales, pricing or
+inclusion. Link customer to a company opens the existing customer mapping page;
+Assign this order only uses the existing versioned order-channel override.
+Authenticated actor/time/reason and decision history are retained. Meaningful
+receipt, customer or mapping changes reopen dismissal, while capture timestamps
+and ordinary payment/fulfillment updates do not. `invoice_reporting.ongoingReview`
+is independent of workbook and financial review evidence and preserved by the
+serving sync. No additional tables, migration, IAM grant or Athena scan is needed.
 
 Click a historical flag to open **Review order**: the captured customer, receipt,
 payment/cancellation status, and this order's sales contribution by fiscal period.

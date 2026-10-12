@@ -9,6 +9,7 @@ import {
 import { salesInclusionDecision } from "./salesInclusionDecision";
 import type { OrderRow } from "./summary";
 import type { DbacFilters } from "./types";
+import { reportingEvidence } from "./reportingEvidence";
 
 type Scope = Pick<DbacFilters, "workbookHistory" | "invoiceValues">;
 type Classification = Parameters<typeof historicalSalesExclusion>[1];
@@ -73,7 +74,7 @@ export function salesInclusionToken(
         updatedAt: order.updated_at,
         financial: invoiceFinancialHash(order),
         complete: financialHistory(order).complete,
-        reporting: order.invoice_reporting ?? null,
+        reporting: reportingEvidence(order),
         classification: classification ?? null,
       }),
     )

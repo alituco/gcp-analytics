@@ -55,7 +55,7 @@ function bind(s: State, extra = {}) {
     ...extra,
   });
 }
-test("ordinary retail defaults to ecomm; threshold is strictly over $150 before discounts", () => {
+test("ordinary retail stays E-commerce regardless of merchandise value", () => {
   const s = state();
   assert.equal(
     classify(evidence({ merchandiseValue: 150 }), s).channel,
@@ -64,8 +64,12 @@ test("ordinary retail defaults to ecomm; threshold is strictly over $150 before 
   assert.equal(
     classify(evidence({ merchandiseValue: 150.01, netMerchandise: 0 }), s)
       .channel,
-    "unclassified",
+    "ecomm",
   );
+  const large = classify(evidence({ merchandiseValue: 2000 }), s);
+  assert.equal(large.channel, "ecomm");
+  assert.equal(large.method, "default");
+  assert.equal(large.reviewNeeded, false);
 });
 test("missing identity is unresolved, while captured guest retail is allowed", () => {
   assert.equal(

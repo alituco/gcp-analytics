@@ -16,6 +16,7 @@ import {
 import type { OrderRow } from "../services/dbacSales/summary";
 import type { DbacFilters } from "../services/dbacSales/types";
 import { salesOrderIncluded } from "../services/dbacSales/salesInclusion";
+import { reportingEvidence } from "../services/dbacSales/reportingEvidence";
 
 export function priceReviewToken(
   order: OrderRow,
@@ -25,7 +26,7 @@ export function priceReviewToken(
     .update(
       JSON.stringify({
         financial: invoiceFinancialHash(order),
-        reporting: order.invoice_reporting ?? null,
+        reporting: reportingEvidence(order),
         channel: classification?.channel,
         customer: classification?.customerId,
       }),

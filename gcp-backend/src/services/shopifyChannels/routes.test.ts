@@ -12,7 +12,21 @@ test("every category read and write requires an authenticated admin with brand a
     calls = 0;
   const actors: string[] = [];
   const workbookActors: unknown[] = [];
+  const ongoingActors: unknown[] = [];
   const replacements: [string, unknown][] = [
+    [
+      "../../repositories/dbacOngoingReview.repo",
+      {
+        getOngoingReview: async () => ({ periods: [] }),
+        getOngoingOrderReview: async () => ({ order: {} }),
+        validateOngoingOrderId: (value: unknown) => value,
+        validateOngoingReview: (value: unknown) => value,
+        saveOngoingOrderReview: async (_value: unknown, actor: unknown) => {
+          ongoingActors.push(actor);
+          return { saved: true };
+        },
+      },
+    ],
     [
       "../../repositories/shopifyCustomers.repo",
       {
@@ -133,6 +147,9 @@ test("every category read and write requires an authenticated admin with brand a
   t.after(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/dbac/channels`;
   const paths = [
+    "ongoing-review",
+    "ongoing-order-review?orderId=123",
+    "ongoing-order-review",
     "customers?q=123",
     "customer-orders?customerId=123",
     "accounts",
@@ -157,6 +174,7 @@ test("every category read and write requires an authenticated admin with brand a
         "missing-prices",
         "order-pricing",
         "workbook-review",
+        "ongoing-order-review",
       ].includes(p)
         ? {
             method: "POST",
@@ -191,6 +209,9 @@ test("every category read and write requires an authenticated admin with brand a
   }
   assert.deepEqual(actors, ["72", "72", "72"]);
   assert.deepEqual(workbookActors, [
+    { id: "72", name: "Review Admin", email: "review@example.test" },
+  ]);
+  assert.deepEqual(ongoingActors, [
     { id: "72", name: "Review Admin", email: "review@example.test" },
   ]);
 });

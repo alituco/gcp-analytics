@@ -11,6 +11,32 @@ import { summarize } from "./summary";
 import type { OrderRow, Snapshot } from "./summary";
 import type { ReportClassification } from "./channelReporting";
 
+test("pricing tokens ignore awareness decisions while retaining financial reporting edits", () => {
+  const row = order();
+  const category: ReportClassification = { channel: "ecomm" };
+  const dismissed = {
+    ...row,
+    invoice_reporting: { ongoingReview: { mode: "keep_ecommerce" } },
+  };
+  assert.equal(
+    orderPricingToken(dismissed, category),
+    orderPricingToken(row, category),
+  );
+  assert.notEqual(
+    orderPricingToken(
+      {
+        ...dismissed,
+        invoice_reporting: {
+          ...(dismissed.invoice_reporting as object),
+          pricingDecision: { mode: "keep_discount" },
+        },
+      },
+      category,
+    ),
+    orderPricingToken(row, category),
+  );
+});
+
 const stamp = "2026-10-02T00:00:00Z";
 function event(
   id: string,

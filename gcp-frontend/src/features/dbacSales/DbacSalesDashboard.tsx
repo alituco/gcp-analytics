@@ -16,6 +16,8 @@ import { OrdersDrawer } from "./OrdersDrawer";
 import { WorkbookOrderReview } from "./WorkbookOrderReview";
 import { Customers } from "./Customers";
 import { Companies } from "./Companies";
+import { OngoingReview } from "./OngoingReview";
+import { ongoingReviewApi } from "./ongoingReviewApi";
 import { Skeleton } from "./LoadingSkeleton";
 import base from "./DbacSalesDashboard.module.css";
 import styles from "./WorkbookDashboard.module.css";
@@ -33,6 +35,11 @@ export function DbacSalesDashboard() {
   const [tab, setTab] = useState<
     "overview" | "review" | "prices" | "customers" | "companies"
   >("overview");
+  const [reviewSection, setReviewSection] = useState<"historical" | "ongoing">(
+    "ongoing",
+  );
+  const [ongoingPending, setOngoingPending] = useState<number | null>(null);
+  const [customerLookup, setCustomerLookup] = useState<string | undefined>();
   const [linkingCompany, setLinkingCompany] = useState<ChannelAccount | null>(
     null,
   );
@@ -63,7 +70,6 @@ export function DbacSalesDashboard() {
   );
   const [closedReviewPeriods, setClosedReviewPeriods] = useState<string[]>([]);
   const [reviewYear, setReviewYear] = useState<number | "all">("all");
-  const [orderScope, setOrderScope] = useState<"period" | "workbook">("period");
   const [calendar, setCalendar] = useState<FiscalCalendar | null>(null);
   const [periodKey, setPeriodKey] = useState("");
   const [data, setData] = useState<DbacSalesResponse | null>(null);
@@ -77,6 +83,20 @@ export function DbacSalesDashboard() {
   const years = [...new Set(calendar?.periods.map((p) => p.year) ?? [])].sort(
     (a, b) => b - a,
   );
+
+  useEffect(() => {
+    if (checking) return;
+    const controller = new AbortController();
+    ongoingReviewApi.list(controller.signal).then(
+      (result) => {
+        if (!controller.signal.aborted) setOngoingPending(result.pendingCount);
+      },
+      () => {
+        if (!controller.signal.aborted) setOngoingPending(null);
+      },
+    );
+    return () => controller.abort();
+  }, [checking, retry]);
 
   useEffect(() => {
     if (checking) return;
@@ -196,6 +216,8 @@ export function DbacSalesDashboard() {
         ].sort()[0]
       : flags?.coverage.end;
   const openReview = (keys?: string[]) => {
+    setReviewSection("historical");
+    setOrderChannel(null);
     setReviewOrderId(null);
     setReviewPeriodKeys(keys ?? null);
     setClosedReviewPeriods([]);
@@ -312,6 +334,7 @@ export function DbacSalesDashboard() {
             aria-current={tab === "customers" ? "page" : undefined}
             onClick={() => {
               setLinkingCompany(null);
+              setCustomerLookup(undefined);
               setTab("customers");
             }}
           >
@@ -319,10 +342,18 @@ export function DbacSalesDashboard() {
           </button>
           <button
             aria-current={tab === "review" ? "page" : undefined}
-            onClick={() => openReview()}
+            onClick={() => {
+              setOrderChannel(null);
+              setReviewSection("ongoing");
+              setTab("review");
+            }}
           >
             Unclassified
-            {flags ? <span>{flags.pendingCount} total flags</span> : null}
+            {flags &&
+            ongoingPending !== null &&
+            flags.pendingCount + ongoingPending > 0 ? (
+              <span>{flags.pendingCount + ongoingPending} flags</span>
+            ) : null}
           </button>
         </nav>
         {tab === "overview" && flagsError && (
@@ -341,7 +372,7 @@ export function DbacSalesDashboard() {
         aria-busy={
           tab === "overview"
             ? loading
-            : tab === "review"
+            : tab === "review" && reviewSection === "historical"
               ? !flags && !flagsError
               : false
         }
@@ -351,6 +382,7 @@ export function DbacSalesDashboard() {
             onChanged={() => setRetry((value) => value + 1)}
             onLinkCustomers={(company) => {
               setLinkingCompany(company);
+              setCustomerLookup(undefined);
               setTab("customers");
             }}
           />
@@ -360,6 +392,8 @@ export function DbacSalesDashboard() {
             onChanged={() => setRetry((value) => value + 1)}
             preferredCompany={linkingCompany}
             onClearCompany={() => setLinkingCompany(null)}
+            initialSearch={customerLookup}
+            autoOpenCustomer={!!customerLookup}
           />
         )}
         {error && (
@@ -376,8 +410,20 @@ export function DbacSalesDashboard() {
             selected={selectedChannel}
             onSelect={setSelectedChannel}
             onOrders={(channel) => {
-              setOrderScope("period");
-              setOrderChannel(channel);
+              if (channel === "unclassified") {
+                const matching = (flags?.periods ?? []).filter(
+                  (p) =>
+                    p.number === period?.number &&
+                    (p.year === year || p.year === (year ?? 0) - 1),
+                );
+                if (matching.some((p) => p.pendingCount > 0))
+                  openReview(matching.map((p) => p.key));
+                else {
+                  setOrderChannel(null);
+                  setReviewSection("ongoing");
+                  setTab("review");
+                }
+              } else setOrderChannel(channel);
             }}
             onReview={() =>
               openReview(
@@ -419,262 +465,281 @@ export function DbacSalesDashboard() {
             onSaved={() => setRetry((n) => n + 1)}
           />
         )}
-        {tab === "review" && reviewOrderId && (
-          <WorkbookOrderReview
-            key={reviewOrderId}
-            orderId={reviewOrderId}
-            onBack={() => setReviewOrderId(null)}
-            onSaved={() => setRetry((n) => n + 1)}
+        {tab === "review" && (
+          <div
+            className={styles.reviewSections}
+            role="group"
+            aria-label="Review sections"
+          >
+            <button
+              aria-pressed={reviewSection === "ongoing"}
+              onClick={() => setReviewSection("ongoing")}
+            >
+              New orders{ongoingPending ? <span>{ongoingPending}</span> : null}
+            </button>
+            <button
+              aria-pressed={reviewSection === "historical"}
+              onClick={() => setReviewSection("historical")}
+            >
+              Historical
+              {flags?.pendingCount ? <span>{flags.pendingCount}</span> : null}
+            </button>
+          </div>
+        )}
+        {tab === "review" && reviewSection === "ongoing" && (
+          <OngoingReview
+            onChanged={() => setRetry((value) => value + 1)}
+            onCountChange={setOngoingPending}
+            onMapCustomer={(customerId, orderNumber) => {
+              setLinkingCompany(null);
+              setCustomerLookup(customerId ?? orderNumber);
+              setTab("customers");
+            }}
           />
         )}
-        {tab === "review" && !reviewOrderId && (
-          <section
-            className={styles.review}
-            aria-label="Workbook differences by fiscal period"
-          >
-            <div className={styles.reviewHeading}>
-              <h2>
-                Unclassified
-                {reviewPeriod ? ` · P${reviewPeriod.number}` : ""}
-              </h2>
-              {reviewPeriodKeys ? (
-                <button
-                  className={styles.flagBadge}
-                  onClick={() => openReview()}
-                >
-                  All periods
-                </button>
-              ) : (
-                <label className={styles.reviewYear}>
-                  Year{" "}
-                  <select
-                    aria-label="Review year"
-                    value={reviewYear}
-                    onChange={(e) =>
-                      setReviewYear(
-                        e.target.value === "all"
-                          ? "all"
-                          : Number(e.target.value),
-                      )
-                    }
+        {tab === "review" &&
+          reviewSection === "historical" &&
+          reviewOrderId && (
+            <WorkbookOrderReview
+              key={reviewOrderId}
+              orderId={reviewOrderId}
+              onBack={() => setReviewOrderId(null)}
+              onSaved={() => setRetry((n) => n + 1)}
+            />
+          )}
+        {tab === "review" &&
+          reviewSection === "historical" &&
+          !reviewOrderId && (
+            <section
+              className={styles.review}
+              aria-label="Workbook differences by fiscal period"
+            >
+              <div className={styles.reviewHeading}>
+                <h2>
+                  Historical
+                  {reviewPeriod ? ` · P${reviewPeriod.number}` : ""}
+                </h2>
+                {reviewPeriodKeys ? (
+                  <button
+                    className={styles.flagBadge}
+                    onClick={() => openReview()}
                   >
-                    <option value="all">All workbook years</option>
-                    {reviewYears.map((y) => (
-                      <option key={y} value={y}>
-                        FY{y}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {!reviewPeriodKeys && (
-                <button
-                  className={styles.flagBadge}
-                  disabled={!data || !flags || !reviewStart || !reviewEnd}
-                  onClick={() => {
-                    setOrderScope("workbook");
-                    setOrderChannel("unclassified");
-                  }}
-                >
-                  View unclassified orders →
-                </button>
-              )}
-            </div>
-            <p>
-              {reviewPeriodKeys
-                ? `${reviewPeriods.map((p) => `FY${p.year}`).join(" & ")} · Selected period and last year only`
-                : reviewStart && reviewEnd
-                  ? `${formatDate(reviewStart)} – ${formatDate(reviewEnd)} · Workbook review only`
-                  : "Loading workbook coverage…"}
-            </p>
-            <div className={styles.reviewFilters} aria-label="Flag status">
-              <button
-                aria-pressed={reviewStatus === "pending"}
-                onClick={() => setReviewStatus("pending")}
-              >
-                Needs review{" "}
-                <span>
-                  {reviewPeriods.reduce((sum, p) => sum + p.pendingCount, 0)}
-                </span>
-              </button>
-              <button
-                aria-pressed={reviewStatus === "resolved"}
-                onClick={() => setReviewStatus("resolved")}
-              >
-                Reviewed{" "}
-                <span>
-                  {reviewPeriods.reduce((sum, p) => sum + p.resolvedCount, 0)}
-                </span>
-              </button>
-            </div>
-            {flagsError ? (
-              <div role="alert" className={styles.error}>
-                {flagsError}{" "}
-                <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
-              </div>
-            ) : !flags ? (
-              <>
-                {[1, 2, 3].map((n) => (
-                  <div className={styles.flagLoading} key={n}>
-                    <Skeleton width="100%" height={54} />
-                  </div>
-                ))}
-              </>
-            ) : (
-              reviewPeriods.map((group, index) => {
-                const visibleOrders = group.orders.filter((order) =>
-                  reviewStatus === "pending"
-                    ? order.state === "pending"
-                    : order.state !== "pending",
-                );
-                return (
-                  <Fragment key={group.key}>
-                    {(index === 0 ||
-                      reviewPeriods[index - 1].year !== group.year) && (
-                      <h3 className={styles.reviewYearTitle}>FY{group.year}</h3>
-                    )}
-                    <details
-                      key={group.key}
-                      open={
-                        reviewPeriodKeys
-                          ? !closedReviewPeriods.includes(group.key)
-                          : openPeriod === group.key
+                    All periods
+                  </button>
+                ) : (
+                  <label className={styles.reviewYear}>
+                    Year{" "}
+                    <select
+                      aria-label="Review year"
+                      value={reviewYear}
+                      onChange={(e) =>
+                        setReviewYear(
+                          e.target.value === "all"
+                            ? "all"
+                            : Number(e.target.value),
+                        )
                       }
-                      className={styles.period}
                     >
-                      <summary
-                        onClick={(e) => {
-                          e.preventDefault();
-                          if (reviewPeriodKeys) {
-                            setClosedReviewPeriods((previous) =>
-                              previous.includes(group.key)
-                                ? previous.filter((key) => key !== group.key)
-                                : [...previous, group.key],
-                            );
-                          } else
-                            setOpenPeriod(
-                              openPeriod === group.key ? "" : group.key,
-                            );
-                        }}
-                      >
-                        <strong>P{group.number}</strong>
-                        <span>
-                          {reviewStatus === "pending" && visibleOrders.length
-                            ? "⚑ "
-                            : ""}
-                          {visibleOrders.length}{" "}
-                          {reviewStatus === "pending"
-                            ? "need review"
-                            : "reviewed"}
-                        </span>
-                        <small>
-                          {formatDate(
-                            group.start < flags.coverage.start
-                              ? flags.coverage.start
-                              : group.start,
-                          )}{" "}
-                          –{" "}
-                          {formatDate(
-                            group.end > flags.coverage.end
-                              ? flags.coverage.end
-                              : group.end,
-                          )}
-                        </small>
-                      </summary>
-                      {visibleOrders.length === 0 ? (
-                        <p className={styles.empty}>
-                          {reviewStatus === "pending"
-                            ? "No orders need review."
-                            : "No reviewed orders."}
-                        </p>
-                      ) : (
-                        <ul>
-                          {visibleOrders.map((order) => (
-                            <li key={order.id}>
-                              <button
-                                type="button"
-                                className={styles.orderFlag}
-                                onClick={() => setReviewOrderId(order.id)}
-                              >
-                                <span
-                                  className={
-                                    order.state === "pending"
-                                      ? styles.flagDot
-                                      : styles.reviewedDot
-                                  }
-                                  aria-hidden="true"
-                                />
-                                <span className={styles.flagIdentity}>
-                                  <strong>
-                                    {order.number} · {order.customer}
-                                  </strong>
-                                  <small>
-                                    {
-                                      CHANNEL_LABELS[
-                                        order.channel as keyof typeof CHANNEL_LABELS
-                                      ]
-                                    }{" "}
-                                    ·{" "}
-                                    {order.state === "pending"
-                                      ? order.stale
-                                        ? "Changed since review · excluded"
-                                        : "Missing from workbook · excluded"
-                                      : order.state === "included"
-                                        ? "Approved for sales"
-                                        : "Confirmed excluded"}
-                                  </small>
-                                  {order.review &&
-                                    order.state !== "pending" && (
-                                      <small>
-                                        {order.review.actor.name ||
-                                          order.review.actor.email ||
-                                          `User ${order.review.actor.id}`}{" "}
-                                        ·{" "}
-                                        {new Date(
-                                          order.review.savedAt,
-                                        ).toLocaleString("en-US", {
-                                          timeZone: "America/Chicago",
-                                        })}{" "}
-                                        CT
-                                      </small>
-                                    )}
-                                </span>
-                                <span className={styles.reviewAction}>
-                                  {order.state === "pending"
-                                    ? "Review"
-                                    : "View decision"}{" "}
-                                  →
-                                </span>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
+                      <option value="all">All workbook years</option>
+                      {reviewYears.map((y) => (
+                        <option key={y} value={y}>
+                          FY{y}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              <p>
+                {reviewPeriodKeys
+                  ? `${reviewPeriods.map((p) => `FY${p.year}`).join(" & ")} · Selected period and last year only`
+                  : reviewStart && reviewEnd
+                    ? `${formatDate(reviewStart)} – ${formatDate(reviewEnd)} · Workbook review only`
+                    : "Loading workbook coverage…"}
+              </p>
+              <div className={styles.reviewFilters} aria-label="Flag status">
+                <button
+                  aria-pressed={reviewStatus === "pending"}
+                  onClick={() => setReviewStatus("pending")}
+                >
+                  Needs review{" "}
+                  <span>
+                    {reviewPeriods.reduce((sum, p) => sum + p.pendingCount, 0)}
+                  </span>
+                </button>
+                <button
+                  aria-pressed={reviewStatus === "resolved"}
+                  onClick={() => setReviewStatus("resolved")}
+                >
+                  Reviewed{" "}
+                  <span>
+                    {reviewPeriods.reduce((sum, p) => sum + p.resolvedCount, 0)}
+                  </span>
+                </button>
+              </div>
+              {flagsError ? (
+                <div role="alert" className={styles.error}>
+                  {flagsError}{" "}
+                  <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
+                </div>
+              ) : !flags ? (
+                <>
+                  {[1, 2, 3].map((n) => (
+                    <div className={styles.flagLoading} key={n}>
+                      <Skeleton width="100%" height={54} />
+                    </div>
+                  ))}
+                </>
+              ) : (
+                reviewPeriods.map((group, index) => {
+                  const visibleOrders = group.orders.filter((order) =>
+                    reviewStatus === "pending"
+                      ? order.state === "pending"
+                      : order.state !== "pending",
+                  );
+                  return (
+                    <Fragment key={group.key}>
+                      {(index === 0 ||
+                        reviewPeriods[index - 1].year !== group.year) && (
+                        <h3 className={styles.reviewYearTitle}>
+                          FY{group.year}
+                        </h3>
                       )}
-                    </details>
-                  </Fragment>
-                );
-              })
-            )}
-          </section>
-        )}
+                      <details
+                        key={group.key}
+                        open={
+                          reviewPeriodKeys
+                            ? !closedReviewPeriods.includes(group.key)
+                            : openPeriod === group.key
+                        }
+                        className={styles.period}
+                      >
+                        <summary
+                          onClick={(e) => {
+                            e.preventDefault();
+                            if (reviewPeriodKeys) {
+                              setClosedReviewPeriods((previous) =>
+                                previous.includes(group.key)
+                                  ? previous.filter((key) => key !== group.key)
+                                  : [...previous, group.key],
+                              );
+                            } else
+                              setOpenPeriod(
+                                openPeriod === group.key ? "" : group.key,
+                              );
+                          }}
+                        >
+                          <strong>P{group.number}</strong>
+                          <span>
+                            {reviewStatus === "pending" && visibleOrders.length
+                              ? "⚑ "
+                              : ""}
+                            {visibleOrders.length}{" "}
+                            {reviewStatus === "pending"
+                              ? "need review"
+                              : "reviewed"}
+                          </span>
+                          <small>
+                            {formatDate(
+                              group.start < flags.coverage.start
+                                ? flags.coverage.start
+                                : group.start,
+                            )}{" "}
+                            –{" "}
+                            {formatDate(
+                              group.end > flags.coverage.end
+                                ? flags.coverage.end
+                                : group.end,
+                            )}
+                          </small>
+                        </summary>
+                        {visibleOrders.length === 0 ? (
+                          <p className={styles.empty}>
+                            {reviewStatus === "pending"
+                              ? "No orders need review."
+                              : "No reviewed orders."}
+                          </p>
+                        ) : (
+                          <ul>
+                            {visibleOrders.map((order) => (
+                              <li key={order.id}>
+                                <button
+                                  type="button"
+                                  className={styles.orderFlag}
+                                  onClick={() => setReviewOrderId(order.id)}
+                                >
+                                  <span
+                                    className={
+                                      order.state === "pending"
+                                        ? styles.flagDot
+                                        : styles.reviewedDot
+                                    }
+                                    aria-hidden="true"
+                                  />
+                                  <span className={styles.flagIdentity}>
+                                    <strong>
+                                      {order.number} · {order.customer}
+                                    </strong>
+                                    <small>
+                                      {
+                                        CHANNEL_LABELS[
+                                          order.channel as keyof typeof CHANNEL_LABELS
+                                        ]
+                                      }{" "}
+                                      ·{" "}
+                                      {order.state === "pending"
+                                        ? order.stale
+                                          ? "Changed since review · excluded"
+                                          : "Missing from workbook · excluded"
+                                        : order.state === "included"
+                                          ? "Approved for sales"
+                                          : "Confirmed excluded"}
+                                    </small>
+                                    {order.review &&
+                                      order.state !== "pending" && (
+                                        <small>
+                                          {order.review.actor.name ||
+                                            order.review.actor.email ||
+                                            `User ${order.review.actor.id}`}{" "}
+                                          ·{" "}
+                                          {new Date(
+                                            order.review.savedAt,
+                                          ).toLocaleString("en-US", {
+                                            timeZone: "America/Chicago",
+                                          })}{" "}
+                                          CT
+                                        </small>
+                                      )}
+                                  </span>
+                                  <span className={styles.reviewAction}>
+                                    {order.state === "pending"
+                                      ? "Review"
+                                      : "View decision"}{" "}
+                                    →
+                                  </span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </details>
+                    </Fragment>
+                  );
+                })
+              )}
+            </section>
+          )}
       </main>
       {orderChannel !== null && data && (
         <OrdersDrawer
-          key={`${orderScope}:${reviewYear}:${reviewPeriodKeys?.join(",")}:${periodKey}:${orderChannel}`}
+          key={`${periodKey}:${orderChannel}`}
           filters={{
             ...data.filters,
             businessChannel: orderChannel,
-            ...(orderScope === "workbook" && reviewStart && reviewEnd
-              ? { start: reviewStart, end: reviewEnd, fiscalPeriod: undefined }
-              : {}),
           }}
           shopDomain={data.shopDomain}
           financialBasis={data.financialBasis}
-          onPricingOrder={
-            orderScope === "period"
-              ? (orderId) => openPricing({ orderId })
-              : undefined
-          }
+          onPricingOrder={(orderId) => openPricing({ orderId })}
           onClose={() => setOrderChannel(null)}
         />
       )}

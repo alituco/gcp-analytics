@@ -14,6 +14,7 @@ import {
 } from "./invoiceValues";
 import type { OrderRow, Snapshot } from "./summary";
 import type { DbacFilters } from "./types";
+import { reportingEvidence } from "./reportingEvidence";
 
 export function orderPricingToken(
   order: OrderRow,
@@ -23,7 +24,7 @@ export function orderPricingToken(
     .update(
       JSON.stringify({
         financial: invoiceFinancialHash(order),
-        reporting: order.invoice_reporting ?? null,
+        reporting: reportingEvidence(order),
         channel: classification?.channel,
         customer: classification?.customerId,
       }),

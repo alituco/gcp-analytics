@@ -93,6 +93,32 @@ test("missing-price saves are validated, scoped, audited atomically, and reject 
   const repo = req(
     "../../repositories/dbacMissingPrices.repo",
   ) as typeof import("../../repositories/dbacMissingPrices.repo");
+  const awarenessOnly = {
+    ...order,
+    invoice_reporting: {
+      ...(order.invoice_reporting as object),
+      ongoingReview: { mode: "keep_ecommerce" },
+    },
+  };
+  assert.equal(
+    repo.priceReviewToken(awarenessOnly, classification as never),
+    repo.priceReviewToken(order, classification as never),
+    "awareness reviews do not invalidate a missing-price review",
+  );
+  assert.notEqual(
+    repo.priceReviewToken(
+      {
+        ...awarenessOnly,
+        invoice_reporting: {
+          ...(awarenessOnly.invoice_reporting as object),
+          merchandiseResolution: { amount: "192.20" },
+        },
+      },
+      classification as never,
+    ),
+    repo.priceReviewToken(order, classification as never),
+    "real merchandise changes still invalidate the review token",
+  );
   const input = () => ({
     orderId: "123",
     amount: "192.20",

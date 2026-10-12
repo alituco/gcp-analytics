@@ -189,8 +189,8 @@ export function classify(e: Evidence, s: State) {
     if (wholesaleProduct) reasons.push("wholesale_product");
     if (invoicedProduct) reasons.push("invoiced_product");
     if (candidateAccounts.size) reasons.push("address_match");
-    if (e.merchandiseValue !== null && e.merchandiseValue > 150)
-      reasons.push("high_value_unmapped");
+    // Order value is an ongoing review prompt, not evidence of a business
+    // category. Large ordinary retail orders keep their E-commerce sales.
     if (reasons.length) {
       channel = "unclassified";
       method = "suggestion";
