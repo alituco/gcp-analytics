@@ -17,6 +17,7 @@ export const CHANNEL_COLORS: Record<BusinessChannel, string> = {
 };
 
 export type ChannelAccount = {
+  customerCount?: number;
   id: string;
   name: string;
   channel: BusinessChannel | null;

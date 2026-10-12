@@ -209,15 +209,19 @@ test("customer lookup and order management validate identifiers and keep capture
   );
 
   await t.test(
-    "search distinguishes mapped customers, exact IDs and literal text",
+    "search distinguishes empty search, exact IDs and literal text",
     () => {
       assert.deepEqual(repo.customerSearch(undefined), {
-        kind: "mapped",
+        kind: "empty",
         value: null,
       });
       assert.deepEqual(repo.customerSearch("   "), {
-        kind: "mapped",
+        kind: "empty",
         value: null,
+      });
+      assert.deepEqual(repo.customerSearch("#44596"), {
+        kind: "order",
+        value: "#44596",
       });
       assert.deepEqual(repo.customerSearch(" 17 "), {
         kind: "id",
@@ -250,7 +254,7 @@ test("customer lookup and order management validate identifiers and keep capture
   );
 
   await t.test(
-    "blank search lists only mapped customers with bounded paging and shop-qualified joins",
+    "blank search lists only unmapped customers with bounded paging and shop-qualified joins",
     async () => {
       reset();
       const mapped = {
@@ -282,7 +286,7 @@ test("customer lookup and order management validate identifiers and keep capture
       assert.equal(selects.length, 2);
       for (const { sql } of selects) {
         assert.match(sql, /WHERE c\.shop_domain=\$1/);
-        assert.match(sql, /l\.customer_id IS NOT NULL/);
+        assert.match(sql, /l\.customer_id IS NULL/);
         assert.match(
           sql,
           /l\.shop_domain=c\.shop_domain AND l\.customer_id=c\.entity_id/,
@@ -324,6 +328,7 @@ test("customer lookup and order management validate identifiers and keep capture
       );
       for (const { sql, values } of selects) {
         assert.match(sql, /c\.entity_id=\$3/);
+        assert.match(sql, /o\.order_name=\$4/);
         assert(!sql.includes("l.customer_id IS NOT NULL"));
         assert.deepEqual(values?.slice(0, 3), [
           SHOP_DOMAIN,
@@ -354,6 +359,39 @@ test("customer lookup and order management validate identifiers and keep capture
         assert.equal(values?.[2], String.raw`%A\%\_\\B' OR 1=1 --%`);
       }
       assertReadOnly();
+    },
+  );
+
+  await t.test(
+    "mapped filter and order lookup use bounded shop-qualified queries",
+    async () => {
+      reset();
+      queryRows = (sql) =>
+        sql.startsWith("SELECT count(*)") ? [{ total: 0 }] : [];
+      await repo.getCustomers("", { page: 1, pageSize: 20 }, "mapped");
+      assert(
+        calls.some(({ sql }) => sql.includes("l.customer_id IS NOT NULL")),
+      );
+      reset();
+      queryRows = (sql) =>
+        sql.startsWith("SELECT count(*)") ? [{ total: 0 }] : [];
+      await repo.getCustomers("#44596", { page: 1, pageSize: 20 });
+      const selects = calls.filter(({ sql }) =>
+        sql.includes("FROM shopify_identity.customers c"),
+      );
+      for (const { sql, values } of selects) {
+        assert.match(sql, /EXISTS/);
+        assert.match(sql, /i\.customer_id=c\.entity_id/);
+        assert.match(sql, /o\.brand_id=\$2/);
+        assert.match(sql, /o\.order_name=\$4/);
+        assert.equal(values?.[3], "#44596");
+        assert(!sql.includes("AND l.customer_id IS NULL"));
+      }
+      assertReadOnly();
+      assert.throws(
+        () => repo.getCustomers("", { page: 1, pageSize: 20 }, "invalid"),
+        ChannelError,
+      );
     },
   );
 

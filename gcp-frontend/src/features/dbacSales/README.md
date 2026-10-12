@@ -2,11 +2,21 @@
 
 ## Customers v1
 
-The admin-only **Customers** tab lists mapped customers. Search by Shopify
-customer ID, name or email to find another captured profile. **New company**
-creates an application company with a default channel; **Edit mapping** links
-a customer to a company or directly to a channel. Preview and save use the
-existing audited assignment API. Company records are not written to Shopify.
+The admin-only **Companies** tab lists application companies, their channels and
+linked-customer counts. Search the list or create a company with a name and
+channel. Creation performs the existing versioned preview/save internally,
+records the authenticated administrator and time, and changes no sales until a
+customer is linked. Company names are checked for duplicates after normalizing
+case and whitespace. Company creation does not query order history or Athena.
+Company records are not written to Shopify. Company editing, deletion and
+merging are outside this version.
+
+**Link customers** opens Customers with that company preselected. The
+**Customers** tab starts on unmapped profiles, with Mapped and All filters.
+Search all captured profiles by name, email, customer ID or order number (with
+or without `#`). **Link to company** or **Edit mapping** links the selected
+customer to a company or directly to a channel; changes require preview and
+save. A company can also be created from the linking form.
 
 Each customer has a paginated list of all captured non-test orders, including
 orders currently excluded from sales. Include/Exclude opens the order receipt,

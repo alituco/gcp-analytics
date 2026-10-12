@@ -143,10 +143,28 @@ export async function classifyOrders(ids: string[], client?: PoolClient) {
 }
 export function getChannelAccounts() {
   return read(async (c) => {
-    const s = await loadChannelState(c);
+    const [revision, accounts] = await Promise.all([
+      c.query(
+        "SELECT revision FROM app_shopify_channels.revisions WHERE shop_domain=$1",
+        [SHOP_DOMAIN],
+      ),
+      c.query(
+        `SELECT a.id,a.name,a.channel,a.require_review AS "requireReview",a.revision,a.source,
+        coalesce(l.customer_count,0)::int AS "customerCount"
+        FROM app_shopify_channels.accounts a
+        LEFT JOIN (
+          SELECT shop_domain,account_id,count(*) AS customer_count
+          FROM app_shopify_channels.customer_links
+          WHERE shop_domain=$1 AND account_id IS NOT NULL
+          GROUP BY shop_domain,account_id
+        ) l ON l.shop_domain=a.shop_domain AND l.account_id=a.id
+        WHERE a.shop_domain=$1 ORDER BY a.name,a.id`,
+        [SHOP_DOMAIN],
+      ),
+    ]);
     return {
-      revision: s.revision,
-      accounts: [...s.accounts.values()],
+      revision: revision.rows[0]?.revision ?? 0,
+      accounts: accounts.rows,
       categories: Object.entries(LABELS).map(([id, label]) => ({ id, label })),
     };
   });
@@ -258,6 +276,9 @@ export type Assignment = {
   clear?: boolean;
   reason: string;
 };
+function normalizedAccountName(name: string) {
+  return name.trim().replace(/\s+/g, " ");
+}
 export function validateAssignment(v: unknown): Assignment {
   if (!v || typeof v !== "object")
     throw new ChannelError("Choose an assignment.");
@@ -311,7 +332,7 @@ export function validateAssignment(v: unknown): Assignment {
     ...(b.channel !== undefined
       ? { channel: b.channel as Channel | null }
       : {}),
-    ...(b.name ? { name: (b.name as string).trim() } : {}),
+    ...(b.name ? { name: normalizedAccountName(b.name as string) } : {}),
     ...(b.requireReview !== undefined
       ? { requireReview: b.requireReview as boolean }
       : {}),
@@ -355,9 +376,19 @@ function proposedState(s: State, b: Assignment, evidence: Evidence[]): State {
     const previous = b.accountId ? s.accounts.get(b.accountId) : undefined;
     if (b.accountId && !previous)
       throw new ChannelError("Account does not exist.", 404);
+    const name = normalizedAccountName(b.name!);
+    if (
+      [...s.accounts.values()].some(
+        (account) =>
+          account.id !== b.accountId &&
+          normalizedAccountName(account.name).toLowerCase() ===
+            name.toLowerCase(),
+      )
+    )
+      throw new ChannelError("A company with that name already exists.", 409);
     next.accounts.set(b.accountId ?? "new", {
       id: b.accountId ?? "new",
-      name: b.name!,
+      name,
       channel: b.channel!,
       requireReview: b.requireReview ?? false,
       revision: (previous?.revision ?? 0) + 1,
@@ -443,7 +474,7 @@ function previewResult(s: State, b: Assignment, evidence: Evidence[]) {
   };
 }
 async function assignmentEvidence(c: Client, b: Assignment) {
-  if (b.target === "account") return loadEvidence(c);
+  if (b.target === "account") return b.accountId ? loadEvidence(c) : [];
   if (b.target === "order" || b.target === "acknowledge") {
     const rows = await loadEvidence(c, [b.orderId!]);
     if (!rows.length) throw new ChannelError("Order not found.", 404);
@@ -463,9 +494,34 @@ async function assignmentEvidence(c: Client, b: Assignment) {
     ids.rows.map((r) => r.id),
   );
 }
+async function assignmentState(c: Client, b: Assignment): Promise<State> {
+  if (b.target !== "account" || b.accountId) return loadChannelState(c);
+  const [revision, accounts] = await Promise.all([
+    c.query(
+      "SELECT revision FROM app_shopify_channels.revisions WHERE shop_domain=$1",
+      [SHOP_DOMAIN],
+    ),
+    c.query(
+      'SELECT id,name,channel,require_review AS "requireReview",revision,source FROM app_shopify_channels.accounts WHERE shop_domain=$1 ORDER BY name',
+      [SHOP_DOMAIN],
+    ),
+  ]);
+  return {
+    revision: revision.rows[0]?.revision ?? 0,
+    accounts: new Map(accounts.rows.map((account) => [account.id, account])),
+    bindings: new Map(),
+    overrides: new Map(),
+    resolutions: new Map(),
+    addressAccounts: new Map(),
+  };
+}
 export function previewAssignment(b: Assignment) {
   return read(async (c) =>
-    previewResult(await loadChannelState(c), b, await assignmentEvidence(c, b)),
+    previewResult(
+      await assignmentState(c, b),
+      b,
+      await assignmentEvidence(c, b),
+    ),
   );
 }
 export async function saveAssignment(
@@ -488,7 +544,7 @@ export async function saveAssignment(
       "SELECT revision FROM app_shopify_channels.revisions WHERE shop_domain=$1 FOR UPDATE",
       [SHOP_DOMAIN],
     );
-    const s = await loadChannelState(c),
+    const s = await assignmentState(c, b),
       e = await assignmentEvidence(c, b),
       preview = previewResult(s, b, e);
     if (s.revision !== expectedRevision || preview.token !== previewToken)
@@ -539,7 +595,13 @@ export async function saveAssignment(
       after = { ...next.accounts.get(b.accountId ?? "new"), id };
       await c.query(
         `INSERT INTO app_shopify_channels.accounts(shop_domain,id,name,channel,require_review,source) VALUES($1,$2,$3,$4,$5,'admin') ON CONFLICT(shop_domain,id) DO UPDATE SET name=EXCLUDED.name,channel=EXCLUDED.channel,require_review=EXCLUDED.require_review,source='admin',revision=app_shopify_channels.accounts.revision+1,updated_at=now()`,
-        [SHOP_DOMAIN, id, b.name, b.channel, b.requireReview ?? false],
+        [
+          SHOP_DOMAIN,
+          id,
+          normalizedAccountName(b.name!),
+          b.channel,
+          b.requireReview ?? false,
+        ],
       );
     } else {
       before = s.resolutions.get(b.orderId!) ?? null;

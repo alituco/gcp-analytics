@@ -45,7 +45,7 @@ export const channelApi = {
   preview: (assignment: ChannelAssignment) =>
     request<ChannelPreview>("preview", assignment),
   save: (assignment: ChannelAssignment, preview: ChannelPreview) =>
-    request<{ revision: number }>("assignments", {
+    request<{ revision: number; decision?: unknown }>("assignments", {
       ...assignment,
       expectedRevision: preview.revision,
       previewToken: preview.token,

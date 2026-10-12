@@ -112,9 +112,14 @@ async function request<T>(
   return data as T;
 }
 export const customerMappingApi = {
-  customers: (q: string, page: number, signal?: AbortSignal) =>
+  customers: (
+    q: string,
+    page: number,
+    signal?: AbortSignal,
+    filter: "unmapped" | "mapped" | "all" = "unmapped",
+  ) =>
     request<CustomerListResponse>(
-      `customers?${new URLSearchParams({ q: q.trim(), page: String(page), pageSize: "20" })}`,
+      `customers?${new URLSearchParams({ q: q.trim(), page: String(page), pageSize: "20", filter })}`,
       signal,
     ),
   orders: (customerId: string, page: number, signal?: AbortSignal) =>

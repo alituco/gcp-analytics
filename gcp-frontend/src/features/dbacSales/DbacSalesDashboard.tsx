@@ -8,13 +8,14 @@ import {
 } from "./api";
 import type { FiscalCalendar } from "./fiscalPeriods";
 import type { DbacSalesResponse, BusinessChannel } from "./types";
-import { CHANNEL_LABELS } from "./channelMapping";
+import { CHANNEL_LABELS, type ChannelAccount } from "./channelMapping";
 import { formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
 import { SalesOverview } from "./SalesOverview";
 import { OrderPricing } from "./OrderPricing";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { WorkbookOrderReview } from "./WorkbookOrderReview";
 import { Customers } from "./Customers";
+import { Companies } from "./Companies";
 import { Skeleton } from "./LoadingSkeleton";
 import base from "./DbacSalesDashboard.module.css";
 import styles from "./WorkbookDashboard.module.css";
@@ -30,8 +31,11 @@ const channels = [
 export function DbacSalesDashboard() {
   const { checking } = useRequireAnalyticsModule("dbac-sales");
   const [tab, setTab] = useState<
-    "overview" | "review" | "prices" | "customers"
+    "overview" | "review" | "prices" | "customers" | "companies"
   >("overview");
+  const [linkingCompany, setLinkingCompany] = useState<ChannelAccount | null>(
+    null,
+  );
   const [pricingFocus, setPricingFocus] = useState<{
     filter: "all" | "missing";
     orderId?: string;
@@ -299,8 +303,17 @@ export function DbacSalesDashboard() {
             Order pricing
           </button>
           <button
+            aria-current={tab === "companies" ? "page" : undefined}
+            onClick={() => setTab("companies")}
+          >
+            Companies
+          </button>
+          <button
             aria-current={tab === "customers" ? "page" : undefined}
-            onClick={() => setTab("customers")}
+            onClick={() => {
+              setLinkingCompany(null);
+              setTab("customers");
+            }}
           >
             Customers
           </button>
@@ -333,8 +346,21 @@ export function DbacSalesDashboard() {
               : false
         }
       >
+        {tab === "companies" && (
+          <Companies
+            onChanged={() => setRetry((value) => value + 1)}
+            onLinkCustomers={(company) => {
+              setLinkingCompany(company);
+              setTab("customers");
+            }}
+          />
+        )}
         {tab === "customers" && (
-          <Customers onChanged={() => setRetry((value) => value + 1)} />
+          <Customers
+            onChanged={() => setRetry((value) => value + 1)}
+            preferredCompany={linkingCompany}
+            onClearCompany={() => setLinkingCompany(null)}
+          />
         )}
         {error && (
           <div role="alert" className={styles.error}>

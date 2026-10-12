@@ -112,6 +112,11 @@ test("customer queries encode IDs and preserve search, pagination, credentials a
   );
   const query = new URL(calls[0].path, "http://local").searchParams;
   assert.equal(query.get("q"), "Brown & Co");
+  assert.equal(query.get("filter"), "unmapped");
+  await customerMappingApi.customers("#44596", 1, controller.signal, "mapped");
+  const orderSearch = new URL(calls[2].path, "http://local").searchParams;
+  assert.equal(orderSearch.get("q"), "#44596");
+  assert.equal(orderSearch.get("filter"), "mapped");
   assert.equal(query.get("page"), "2");
   assert.equal(
     new URL(calls[1].path, "http://local").searchParams.get("customerId"),

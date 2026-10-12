@@ -46,11 +46,15 @@ function Assignment({
   accounts,
   onCancel,
   onSaved,
+  onNewCompany,
+  preferredAccountId,
 }: {
   customer?: MappedCustomer;
   accounts: ChannelAccount[];
   onCancel: () => void;
-  onSaved: () => void;
+  onSaved: (companyName?: string) => void;
+  onNewCompany?: () => void;
+  preferredAccountId?: string;
 }) {
   const [kind, setKind] = useState<"company" | "channel">(
     customer?.mapping?.channel && !customer.mapping.accountId
@@ -60,6 +64,13 @@ function Assignment({
   const [accountId, setAccountId] = useState(
     customer?.mapping?.accountId ?? "",
   );
+  useEffect(() => {
+    if (preferredAccountId) {
+      setAccountId(preferredAccountId);
+      setKind("company");
+      setPreview(null);
+    }
+  }, [preferredAccountId]);
   const [channel, setChannel] = useState<BusinessChannel | "">(
     customer?.mapping?.channel ?? "",
   );
@@ -102,7 +113,7 @@ function Assignment({
     try {
       if (currentPreview) {
         await channelApi.save(assignment, currentPreview);
-        onSaved();
+        onSaved(customer ? undefined : name.trim());
       } else {
         const value = await channelApi.preview(assignment);
         setPreview({ key, value });
@@ -128,7 +139,7 @@ function Assignment({
       }}
     >
       <div className={styles.sectionHeading}>
-        <h3>{customer ? "Customer mapping" : "New company"}</h3>
+        <h3>{customer ? "Link to company" : "New company"}</h3>
         <button
           className={styles.link}
           type="button"
@@ -161,7 +172,7 @@ function Assignment({
                 setKind(event.target.value as "company" | "channel")
               }
             >
-              <option value="company">Existing company</option>
+              <option value="company">Company</option>
               <option value="channel">Channel directly</option>
             </select>
           </label>
@@ -182,6 +193,15 @@ function Assignment({
                 </option>
               ))}
             </select>
+            {onNewCompany && (
+              <button
+                type="button"
+                className={styles.link}
+                onClick={onNewCompany}
+              >
+                + Create company
+              </button>
+            )}
           </label>
         ) : (
           <label>
@@ -611,19 +631,24 @@ function CustomerDetail({
   accounts,
   onBack,
   onChanged,
-  onNewCompany,
+  preferredCompany,
 }: {
   customer: MappedCustomer;
   accounts: ChannelAccount[];
   onBack: () => void;
   onChanged: () => void;
-  onNewCompany: () => void;
+  preferredCompany?: ChannelAccount | null;
 }) {
   const [data, setData] = useState<CustomerOrdersResponse | null>(null);
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
-  const [editing, setEditing] = useState(!customer.mapping);
+  const [editing, setEditing] = useState(
+    !customer.mapping || !!preferredCompany,
+  );
+  const [preferredConsumed, setPreferredConsumed] = useState(false);
+  const [creatingCompany, setCreatingCompany] = useState(false);
+  const [createdCompanyName, setCreatedCompanyName] = useState<string>();
   const [review, setReview] = useState<{
     orderId: string;
     mode: CustomerOrderMode;
@@ -679,9 +704,12 @@ function CustomerDetail({
         </div>
         <button
           className={styles.secondary}
-          onClick={() => setEditing((value) => !value)}
+          onClick={() => {
+            setCreatingCompany(false);
+            setEditing((value) => !value);
+          }}
         >
-          Edit mapping
+          {current.mapping ? "Edit mapping" : "Link to company"}
         </button>
       </div>
       <div className={styles.mappingSummary}>
@@ -707,20 +735,38 @@ function CustomerDetail({
       )}
       {editing && (
         <>
-          <Assignment
-            key={`${current.id}:${current.accountId}:${current.channel}:${current.mapping?.requireReview}`}
-            customer={current}
-            accounts={accounts}
-            onCancel={() => setEditing(false)}
-            onSaved={() => {
-              setEditing(false);
-              setSuccess("Customer mapping saved.");
-              changed();
-            }}
-          />
-          <button className={styles.link} onClick={onNewCompany}>
-            + Create a company
-          </button>
+          {creatingCompany && (
+            <Assignment
+              accounts={accounts}
+              onCancel={() => setCreatingCompany(false)}
+              onSaved={(name) => {
+                setCreatedCompanyName(name);
+                setCreatingCompany(false);
+                setSuccess("Company created. Save the customer link below.");
+                onChanged();
+              }}
+            />
+          )}
+          <div hidden={creatingCompany}>
+            <Assignment
+              key={`${current.id}:${current.accountId}:${current.channel}:${current.mapping?.requireReview}`}
+              customer={current}
+              accounts={accounts}
+              onNewCompany={() => setCreatingCompany(true)}
+              preferredAccountId={
+                accounts.find((account) => account.name === createdCompanyName)
+                  ?.id ?? (preferredConsumed ? undefined : preferredCompany?.id)
+              }
+              onCancel={() => setEditing(false)}
+              onSaved={() => {
+                setEditing(false);
+                setCreatedCompanyName(undefined);
+                setPreferredConsumed(true);
+                setSuccess("Customer mapping saved.");
+                changed();
+              }}
+            />
+          </div>
         </>
       )}
       <div className={styles.sectionHeading}>
@@ -940,7 +986,15 @@ function Pagination({
   );
 }
 
-export function Customers({ onChanged }: { onChanged: () => void }) {
+export function Customers({
+  onChanged,
+  preferredCompany,
+  onClearCompany,
+}: {
+  onChanged: () => void;
+  preferredCompany?: ChannelAccount | null;
+  onClearCompany?: () => void;
+}) {
   const [data, setData] = useState<CustomerListResponse | null>(null);
   const [accounts, setAccounts] = useState<ChannelAccount[]>([]);
   const [selected, setSelected] = useState<MappedCustomer | null>(null);
@@ -948,7 +1002,9 @@ export function Customers({ onChanged }: { onChanged: () => void }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
-  const [newCompany, setNewCompany] = useState(false);
+  const [filter, setFilter] = useState<"unmapped" | "mapped" | "all">(
+    "unmapped",
+  );
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -960,7 +1016,7 @@ export function Customers({ onChanged }: { onChanged: () => void }) {
     setData(null);
     setError("");
     Promise.all([
-      customerMappingApi.customers(search, page, controller.signal),
+      customerMappingApi.customers(search, page, controller.signal, filter),
       channelApi.accounts(controller.signal),
     ])
       .then(([customers, companies]) => {
@@ -978,7 +1034,7 @@ export function Customers({ onChanged }: { onChanged: () => void }) {
           );
       });
     return () => controller.abort();
-  }, [search, page, refresh]);
+  }, [search, page, refresh, filter]);
   const changed = () => {
     setRefresh((value) => value + 1);
     onChanged();
@@ -992,41 +1048,63 @@ export function Customers({ onChanged }: { onChanged: () => void }) {
           </h2>
           <p>Link a customer once. Review individual orders when needed.</p>
         </div>
-        <button
-          className={styles.secondary}
-          onClick={() => setNewCompany(true)}
-        >
-          + New company
-        </button>
       </div>
       {success && (
         <p className={styles.success} role="status">
           ✓ {success}
         </p>
       )}
-      {newCompany ? (
-        <Assignment
-          accounts={accounts}
-          onCancel={() => setNewCompany(false)}
-          onSaved={() => {
-            setNewCompany(false);
-            setSuccess(
-              "Company created. It is now available in the company selector.",
-            );
-            changed();
-          }}
-        />
-      ) : selected ? (
+      {preferredCompany && (
+        <div className={styles.linkingCompany} role="status">
+          <span>
+            Linking customers to <strong>{preferredCompany.name}</strong> ·{" "}
+            {channelLabel(preferredCompany.channel)}
+          </span>
+          <button
+            type="button"
+            className={styles.link}
+            onClick={onClearCompany}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+      {selected ? (
         <CustomerDetail
           key={selected.id}
           customer={selected}
           accounts={accounts}
           onBack={() => setSelected(null)}
           onChanged={changed}
-          onNewCompany={() => setNewCompany(true)}
+          preferredCompany={preferredCompany}
         />
       ) : (
         <>
+          <div
+            className={styles.filters}
+            role="group"
+            aria-label="Customer filter"
+          >
+            {(["unmapped", "mapped", "all"] as const).map((value) => (
+              <button
+                key={value}
+                className={styles.secondary}
+                aria-pressed={filter === value}
+                onClick={() => {
+                  setFilter(value);
+                  setPage(1);
+                  setQuery("");
+                  setSearch("");
+                }}
+              >
+                {value === "unmapped"
+                  ? "Unmapped"
+                  : value === "mapped"
+                    ? "Mapped"
+                    : "All customers"}
+              </button>
+            ))}
+          </div>
           <form
             className={styles.search}
             onSubmit={(event) => {
@@ -1036,14 +1114,14 @@ export function Customers({ onChanged }: { onChanged: () => void }) {
             }}
           >
             <label htmlFor="shopify-customer-search">
-              Customer ID, name or email
+              Name, email, customer ID or order number
             </label>
             <div>
               <input
                 id="shopify-customer-search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search captured Shopify customers"
+                placeholder="Search customers or an order, e.g. #44596"
               />
               <button className={styles.primary}>Search</button>
               {search && (
@@ -1063,8 +1141,12 @@ export function Customers({ onChanged }: { onChanged: () => void }) {
           </form>
           <p className={styles.muted}>
             {search
-              ? "Matching captured customers"
-              : "Mapped customers · search to find another customer"}
+              ? "Search results · all captured customers"
+              : filter === "unmapped"
+                ? "Customers ready to link"
+                : filter === "mapped"
+                  ? "Mapped customers"
+                  : "All captured customers"}
           </p>
           {error ? (
             <p role="alert" className={styles.error}>
@@ -1120,7 +1202,9 @@ export function Customers({ onChanged }: { onChanged: () => void }) {
                               setSuccess("");
                             }}
                           >
-                            View customer →
+                            {customer.mapping
+                              ? "View customer →"
+                              : "Link to company →"}
                           </button>
                         </td>
                       </tr>
@@ -1130,8 +1214,8 @@ export function Customers({ onChanged }: { onChanged: () => void }) {
               </div>
               {!data.customers.length && (
                 <p className={styles.empty}>
-                  No customers found. Search by the Shopify customer ID, name or
-                  email.
+                  No customers found. Search by name, email, customer ID or
+                  order number.
                 </p>
               )}
               <Pagination

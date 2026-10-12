@@ -42,7 +42,8 @@ export function customerSearch(value: unknown) {
   const q = (value as string | undefined)?.trim() ?? "";
   if (q.length > 200)
     throw new ChannelError("Keep the search under 200 characters.");
-  if (!q) return { kind: "mapped" as const, value: null };
+  if (!q) return { kind: "empty" as const, value: null };
+  if (/^#\d{1,25}$/.test(q)) return { kind: "order" as const, value: q };
   if (/^\d+$/.test(q) || q.startsWith("gid:"))
     return { kind: "id" as const, value: customerId(q) };
   if (q.length < 2) throw new ChannelError("Enter at least two characters.");
@@ -98,20 +99,42 @@ const customerOrderFrom = `FROM shopify_identity.order_contacts i JOIN serving.s
 export function getCustomers(
   q: unknown,
   pagination: { page: number; pageSize: number },
+  filter: unknown = "unmapped",
 ) {
+  if (!["unmapped", "mapped", "all"].includes(filter as string))
+    throw new ChannelError("Choose a valid customer filter.");
   const search = customerSearch(q);
+  const orderMatch = `EXISTS (SELECT 1 FROM shopify_identity.order_contacts i
+    JOIN serving.shopify_orders o ON o.shop_domain=i.shop_domain AND o.order_id=split_part(i.entity_id,'/',5)
+    WHERE i.shop_domain=c.shop_domain AND i.customer_id=c.entity_id AND o.brand_id=$2
+    AND o.is_test IS NOT TRUE AND o.order_name=$4)`;
   const condition =
-    search.kind === "mapped"
-      ? "l.customer_id IS NOT NULL"
-      : search.kind === "id"
-        ? "c.entity_id=$3"
-        : `(concat_ws(' ',c.payload->>'displayName',c.payload->>'firstName',c.payload->>'lastName',c.payload->>'email',c.payload->'defaultEmailAddress'->>'emailAddress',a.name) ILIKE $3)`;
+    search.kind === "empty"
+      ? filter === "all"
+        ? "TRUE"
+        : filter === "mapped"
+          ? "l.customer_id IS NOT NULL"
+          : "l.customer_id IS NULL"
+      : search.kind === "order"
+        ? `($3::text IS NOT NULL AND ${orderMatch})`
+        : search.kind === "id"
+          ? `(c.entity_id=$3 OR ${orderMatch})`
+          : `(concat_ws(' ',c.payload->>'displayName',c.payload->>'firstName',c.payload->>'lastName',c.payload->>'email',c.payload->'defaultEmailAddress'->>'emailAddress',a.name) ILIKE $3)`;
   return read(async (client) => {
     // Count and rows share one snapshot; company links never duplicate a customer.
     const params =
-      search.kind === "mapped"
+      search.kind === "empty"
         ? [SHOP_DOMAIN, BRAND]
-        : [SHOP_DOMAIN, BRAND, search.value];
+        : search.kind === "id" || search.kind === "order"
+          ? [
+              SHOP_DOMAIN,
+              BRAND,
+              search.value,
+              search.kind === "order"
+                ? search.value
+                : `#${String(search.value).split("/").at(-1)}`,
+            ]
+          : [SHOP_DOMAIN, BRAND, search.value];
     const where = `WHERE c.shop_domain=$1 AND $2::text IS NOT NULL AND ${condition}`;
     const count = await client.query<{ total: number }>(
       `SELECT count(*)::integer AS total ${customerFrom} ${where}`,
@@ -120,7 +143,7 @@ export function getCustomers(
     const offset = (pagination.page - 1) * pagination.pageSize;
     const result = await client.query(
       `SELECT ${customerColumns},stats.* ${customerFrom} ${orderStats} ${where}
-      ORDER BY lower(coalesce(c.payload->>'displayName',c.entity_id)),c.entity_id LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      ORDER BY stats."lastOrderDate"::date DESC NULLS LAST,lower(coalesce(c.payload->>'displayName',c.entity_id)),c.entity_id LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, pagination.pageSize, offset],
     );
     const total = count.rows[0].total;
