@@ -39,9 +39,14 @@
 .tabs {
   display: flex;
   gap: 28px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
   border-bottom: 1px solid var(--dbac-border);
 }
 .tabs button {
+  flex: 0 0 auto;
+  white-space: nowrap;
   padding: 15px 0;
   background: none;
   border: 0;
@@ -61,6 +66,28 @@
   border-radius: 8px;
   background: var(--dbac-panel);
   color: var(--dbac-muted);
+}
+.managementTabs {
+  display: flex;
+  gap: 8px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--dbac-border);
+}
+.managementTabs button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dbac-muted);
+  font-size: 13px;
+}
+.managementTabs button[aria-current] {
+  background: var(--dbac-panel);
+  color: var(--dbac-text);
 }
 .total {
   padding: 48px 0 40px;
@@ -534,4 +561,32 @@
   font-size: 18px;
   padding: 24px 0 8px;
   color: var(--dbac-text);
+}
+
+.reviewSections {
+  display: flex;
+  gap: 8px;
+  margin: 26px 0 8px;
+}
+.reviewSections button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--dbac-border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dbac-muted);
+  font: inherit;
+  font-size: 13px;
+}
+.reviewSections button[aria-pressed="true"] {
+  color: var(--dbac-accent);
+  border-color: var(--dbac-accent);
+}
+.reviewSections span {
+  font-size: 11px;
+  background: var(--dbac-panel);
+  padding: 2px 6px;
+  border-radius: 4px;
 }

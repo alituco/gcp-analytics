@@ -64,6 +64,27 @@ export type OrderPricingResponse = {
   channelSales: Record<string, number | null>;
   orders: PricingOrder[];
 };
+export type PricingOrderSummary = Pick<
+  PricingOrder,
+  | "id"
+  | "number"
+  | "date"
+  | "customer"
+  | "customerId"
+  | "accountName"
+  | "channel"
+  | "currency"
+  | "financialComplete"
+  | "missingPrice"
+  | "needsOriginalPrice"
+  | "pricingStale"
+  | "activeMode"
+  | "defaultMode"
+  | "currentSales"
+>;
+export type OrderPricingListResponse = Omit<OrderPricingResponse, "orders"> & {
+  orders: PricingOrderSummary[];
+};
 export class PricingError extends Error {
   constructor(
     message: string,
@@ -92,6 +113,76 @@ export async function getOrderPricing(
   if (!body || !Array.isArray(body.orders))
     throw new Error("Unable to read the order prices. Please reload.");
   return body as OrderPricingResponse;
+}
+
+export async function getOrderPricingList(
+  filters: DbacFilters,
+  signal: AbortSignal,
+  initial?: {
+    scope: "all" | "missing";
+    channel: BusinessChannel | "all";
+    orderId?: string;
+  },
+): Promise<OrderPricingListResponse & { initialOrder?: PricingOrder }> {
+  const params = salesQuery(filters);
+  if (initial) {
+    params.set("prefetch", "true");
+    params.set("reviewScope", initial.scope);
+    params.set("reviewChannel", initial.channel);
+    if (initial.orderId) params.set("focusOrderId", initial.orderId);
+  }
+  const response = await fetch(
+    `/api/dbac/channels/order-pricing-list?${params}`,
+    { credentials: "include", signal },
+  );
+  const body = await response.json().catch(() => null);
+  if (!response.ok)
+    throw new PricingError(
+      typeof body?.error === "string"
+        ? body.error
+        : "Unable to load order prices.",
+      response.status,
+    );
+  if (!body || !Array.isArray(body.orders))
+    throw new Error("Unable to read the order prices. Please reload.");
+  if (
+    body.initialOrder &&
+    (!Array.isArray(body.initialOrder.items) ||
+      typeof body.initialOrder.expectedToken !== "string" ||
+      !body.orders.some(
+        (order: PricingOrderSummary) => order.id === body.initialOrder.id,
+      ))
+  )
+    throw new Error("Unable to read this order's receipt. Please reload.");
+  return body as OrderPricingListResponse & { initialOrder?: PricingOrder };
+}
+
+export async function getOrderPricingOrder(
+  filters: DbacFilters,
+  orderId: string,
+  signal: AbortSignal,
+): Promise<PricingOrder> {
+  const params = salesQuery(filters);
+  params.set("orderId", orderId);
+  const response = await fetch(
+    `/api/dbac/channels/order-pricing-order?${params}`,
+    { credentials: "include", signal },
+  );
+  const body = await response.json().catch(() => null);
+  if (!response.ok)
+    throw new PricingError(
+      typeof body?.error === "string"
+        ? body.error
+        : "Unable to load this order's receipt.",
+      response.status,
+    );
+  if (
+    body?.order?.id !== orderId ||
+    !Array.isArray(body.order.items) ||
+    typeof body.order.expectedToken !== "string"
+  )
+    throw new Error("Unable to read this order's receipt. Please reload.");
+  return body.order as PricingOrder;
 }
 export async function saveOrderPricing(
   order: PricingOrder,

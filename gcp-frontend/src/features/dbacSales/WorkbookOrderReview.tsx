@@ -74,6 +74,7 @@ function Decision({
     !saving &&
     !loading &&
     !conflict &&
+    !data.activeManualOverride &&
     reasonText.length >= 3 &&
     reasonText.length <= 500 &&
     (mode !== "include" || data.canInclude);
@@ -160,6 +161,12 @@ function Decision({
         <p className={styles.warning}>
           The order changed after its last review. It is excluded again until
           reviewed.
+        </p>
+      )}
+      {data.activeManualOverride && (
+        <p className={styles.warning}>
+          This order has a saved Include/Exclude decision in Customers. Update
+          it there; workbook review cannot replace it.
         </p>
       )}
       <section
@@ -338,7 +345,9 @@ function Decision({
             </span>
           </div>
           <fieldset
-            disabled={saving || loading || conflict}
+            disabled={
+              saving || loading || conflict || data.activeManualOverride
+            }
             className={styles.choices}
           >
             <legend className={styles.srOnly}>Order decision</legend>

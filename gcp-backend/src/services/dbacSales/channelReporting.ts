@@ -48,20 +48,22 @@ export function summarizeChannels(
   classifications: ReadonlyMap<string, ReportClassification>,
 ): DbacSalesResponse {
   const all = summarize(snapshot, filters);
+  const channelSummaries = BUSINESS_CHANNELS.map((channel) => ({
+    channel,
+    summary: summarize(
+      channelSnapshot(snapshot, classifications, channel),
+      filters,
+    ),
+  }));
   const response =
     !filters.businessChannel || filters.businessChannel === "all"
       ? all
-      : summarize(
-          channelSnapshot(snapshot, classifications, filters.businessChannel),
-          filters,
-        );
+      : channelSummaries.find(
+          ({ channel }) => channel === filters.businessChannel,
+        )!.summary;
   const share = (value: number | null, total: number | null | undefined) =>
     value !== null && total != null && total > 0 ? value / total : null;
-  const channels = BUSINESS_CHANNELS.map((channel) => {
-    const summary = summarize(
-      channelSnapshot(snapshot, classifications, channel),
-      filters,
-    );
+  const channels = channelSummaries.map(({ channel, summary }) => {
     return {
       channel,
       label: LABELS[channel],
@@ -107,8 +109,75 @@ export function summarizeChannels(
       })),
     };
   });
+  const itemChannels = channelSummaries.map(({ channel, summary }) => {
+    const currentCovered =
+      !!summary.coverage.firstOrderDate &&
+      !!summary.coverage.lastOrderDate &&
+      summary.coverage.firstOrderDate <= filters.start &&
+      summary.coverage.lastOrderDate >= filters.end;
+    const currentComplete = summary.coverage.financialComplete !== false;
+    // All channel amounts share the response's currency. An empty channel can
+    // report a known zero, but missing or mixed currencies cannot become zero.
+    const moneyAvailable =
+      response.currency !== null &&
+      (summary.currency === response.currency ||
+        (summary.currency === null &&
+          summary.current.netSales === 0 &&
+          summary.capabilities.itemNetSales));
+    return {
+      channel,
+      items: new Map(summary.items.map((item) => [item.id, item])),
+      moneyAvailable,
+      absentQuantity:
+        currentCovered && currentComplete && summary.current.quantity !== null
+          ? 0
+          : null,
+      absentNetSales:
+        currentCovered &&
+        currentComplete &&
+        moneyAvailable &&
+        summary.capabilities.itemNetSales &&
+        summary.current.netSales !== null
+          ? 0
+          : null,
+      absentComparisonQuantity:
+        summary.coverage.itemComparisonAvailable &&
+        summary.items.every((item) => item.comparisonQuantity !== null)
+          ? 0
+          : null,
+      absentComparisonNetSales:
+        summary.coverage.itemComparisonAvailable &&
+        moneyAvailable &&
+        summary.items.every((item) => item.comparisonNetSales !== null)
+          ? 0
+          : null,
+    };
+  });
   return {
     ...response,
+    items: response.items.map((item) => ({
+      ...item,
+      channels: itemChannels.map((split) => {
+        const value = split.items.get(item.id);
+        return {
+          channel: split.channel,
+          quantity: value ? value.quantity : split.absentQuantity,
+          netSales: split.moneyAvailable
+            ? value
+              ? value.netSales
+              : split.absentNetSales
+            : null,
+          comparisonQuantity: value
+            ? value.comparisonQuantity
+            : split.absentComparisonQuantity,
+          comparisonNetSales: split.moneyAvailable
+            ? value
+              ? value.comparisonNetSales
+              : split.absentComparisonNetSales
+            : null,
+        };
+      }),
+    })),
     channels,
     capabilities: { ...response.capabilities, channelMapping: true },
   };

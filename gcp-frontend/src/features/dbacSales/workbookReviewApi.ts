@@ -51,6 +51,7 @@ export type WorkbookOrderReviewData = {
   };
   state: "pending" | "included" | "excluded";
   stale: boolean;
+  activeManualOverride?: boolean;
   defaultMode: "exclude";
   expectedToken: string;
   canInclude: boolean;

@@ -55,7 +55,7 @@ function bind(s: State, extra = {}) {
     ...extra,
   });
 }
-test("ordinary retail defaults to ecomm; threshold is strictly over $150 before discounts", () => {
+test("ordinary retail stays E-commerce regardless of merchandise value", () => {
   const s = state();
   assert.equal(
     classify(evidence({ merchandiseValue: 150 }), s).channel,
@@ -64,8 +64,12 @@ test("ordinary retail defaults to ecomm; threshold is strictly over $150 before 
   assert.equal(
     classify(evidence({ merchandiseValue: 150.01, netMerchandise: 0 }), s)
       .channel,
-    "unclassified",
+    "ecomm",
   );
+  const large = classify(evidence({ merchandiseValue: 2000 }), s);
+  assert.equal(large.channel, "ecomm");
+  assert.equal(large.method, "default");
+  assert.equal(large.reviewNeeded, false);
 });
 test("missing identity is unresolved, while captured guest retail is allowed", () => {
   assert.equal(
@@ -261,4 +265,40 @@ test("a newer financial snapshot cannot confirm a stale customer binding", () =>
   assert(classify(e, s).reasons.includes("identity_pending"));
   s.overrides.set("1", { orderId: "1", accountId: "a", channel: "fh_roasted" });
   assert.equal(classify(e, s).channel, "fh_roasted");
+});
+
+test("post-workbook unmapped hints stay flagged but count as default E-commerce", () => {
+  const s = state();
+  const address = { address1: "1 Main St", zip: "55401", countryCodeV2: "US" };
+  s.addressAccounts.set(addressKey(address)!, new Set(["a"]));
+  for (const change of [
+    { customerTags: ["CPG"] },
+    { orderTags: ["Wholesale Order"] },
+    { productTitles: ["Wholesale Coffee"] },
+    { productTitles: ["Coffee (ACH/Invoiced)"] },
+    { shipping: address },
+    { identityPresent: false },
+    { identityUpdated: null },
+  ]) {
+    const future = classify(evidence({ date: "2026-10-03", ...change }), s);
+    assert.equal(future.channel, "ecomm");
+    assert.equal(future.method, "suggestion");
+    assert.equal(future.reviewNeeded, true);
+    assert(future.reasons.length > 0);
+    assert.equal(
+      classify(evidence({ date: "2026-10-02", ...change }), s).channel,
+      "unclassified",
+    );
+  }
+  bind(s, { source: "admin" });
+  assert.equal(
+    classify(evidence({ date: "2026-10-03", orderTags: ["CPG"] }), s).channel,
+    "fh_roasted",
+  );
+  s.overrides.set("1", { orderId: "1", accountId: null, channel: "cpg" });
+  assert.equal(
+    classify(evidence({ date: "2026-10-03", identityPresent: false }), s)
+      .channel,
+    "cpg",
+  );
 });

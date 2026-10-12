@@ -20,6 +20,10 @@ import {
 } from "../repositories/dbacMissingPrices.repo";
 import {
   getOrderPricing,
+  getOrderPricingList,
+  getOrderPricingOrder,
+  validatePricingOrderId,
+  validatePricingListOptions,
   saveOrderPricing,
   validateOrderPricing,
 } from "../repositories/dbacOrderPricing.repo";
@@ -29,6 +33,19 @@ import {
   validateWorkbookOrderId,
   validateWorkbookReview,
 } from "../repositories/dbacWorkbookReview.repo";
+import {
+  customerId,
+  customerPage,
+  getCustomers,
+  getCustomerOrders,
+} from "../repositories/shopifyCustomers.repo";
+import {
+  getOngoingReview,
+  getOngoingOrderReview,
+  saveOngoingOrderReview,
+  validateOngoingOrderId,
+  validateOngoingReview,
+} from "../repositories/dbacOngoingReview.repo";
 export const shopifyChannelsRoutes = Router();
 shopifyChannelsRoutes.use(
   "/dbac/channels",
@@ -81,6 +98,25 @@ const endpoint =
     }
   };
 shopifyChannelsRoutes.get(
+  "/dbac/channels/ongoing-review",
+  endpoint(async () => getOngoingReview()),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/ongoing-order-review",
+  endpoint(async (req) =>
+    getOngoingOrderReview(validateOngoingOrderId(req.query.orderId)),
+  ),
+);
+shopifyChannelsRoutes.post(
+  "/dbac/channels/ongoing-order-review",
+  endpoint(async (req, res) =>
+    saveOngoingOrderReview(
+      validateOngoingReview(req.body),
+      res.locals.workbookActor,
+    ),
+  ),
+);
+shopifyChannelsRoutes.get(
   "/dbac/channels/workbook-review",
   endpoint(async (req) =>
     getWorkbookReview(validateWorkbookOrderId(req.query.orderId)),
@@ -94,6 +130,33 @@ shopifyChannelsRoutes.post(
       res.locals.workbookActor,
     ),
   ),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/order-pricing-list",
+  endpoint(async (req) => {
+    let filters;
+    try {
+      filters = parseFilters(req.query);
+    } catch (error) {
+      throw new ChannelError((error as Error).message);
+    }
+    return getOrderPricingList(filters, validatePricingListOptions(req.query));
+  }),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/order-pricing-order",
+  endpoint(async (req) => {
+    let filters;
+    try {
+      filters = parseFilters(req.query);
+    } catch (error) {
+      throw new ChannelError((error as Error).message);
+    }
+    return getOrderPricingOrder(
+      filters,
+      validatePricingOrderId(req.query.orderId),
+    );
+  }),
 );
 shopifyChannelsRoutes.get(
   "/dbac/channels/order-pricing",
@@ -135,6 +198,26 @@ shopifyChannelsRoutes.post(
     saveMissingPrice(
       validatePriceResolution(req.body),
       res.locals.channelActor,
+    ),
+  ),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/customers",
+  endpoint(async (req) =>
+    getCustomers(
+      req.query.q,
+      customerPage(req.query),
+      req.query.filter,
+      req.query.accountId,
+    ),
+  ),
+);
+shopifyChannelsRoutes.get(
+  "/dbac/channels/customer-orders",
+  endpoint(async (req) =>
+    getCustomerOrders(
+      customerId(req.query.customerId),
+      customerPage(req.query),
     ),
   ),
 );

@@ -25,11 +25,8 @@ import type {
 } from "./types";
 
 import { invoicePolicy, merchandiseEventAdjustment } from "./invoiceValues";
-import {
-  workbookExclusion,
-  historicalSalesExclusion,
-} from "./workbookExclusions";
 import { invoiceDateEvidence, reportingDate } from "./reportingDates";
+import { salesOrderIncluded } from "./salesInclusion";
 
 type Period = { start: string; end: string };
 type Event = {
@@ -214,14 +211,10 @@ function eligible(
   filters: DbacFilters,
 ): boolean {
   return (
-    !order.is_test &&
-    !(
-      filters.invoiceValues &&
-      workbookExclusion(order, snapshot.invoiceChannels?.get(order.id))
-    ) &&
-    !(
-      filters.workbookHistory &&
-      historicalSalesExclusion(order, snapshot.invoiceChannels?.get(order.id))
+    salesOrderIncluded(
+      order,
+      snapshot.invoiceChannels?.get(order.id),
+      filters,
     ) &&
     filters.payments.includes(payment(order)) &&
     (filters.source === "all" || source(order, snapshot) === filters.source)

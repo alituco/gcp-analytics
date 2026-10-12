@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  getOrderPricing,
+  getOrderPricingList,
+  getOrderPricingOrder,
   PricingError,
   saveOrderPricing,
-  type OrderPricingResponse,
+  type OrderPricingListResponse,
   type PricingMode,
   type PricingOrder,
 } from "./pricingApi";
@@ -21,6 +22,7 @@ import type { BusinessChannel, DbacFilters } from "./types";
 import { formatDate, formatMoney, salesQuery } from "./utils";
 import { Skeleton } from "./LoadingSkeleton";
 import styles from "./OrderPricing.module.css";
+import { useDashboardResource } from "./dashboardSession";
 
 type Props = {
   filters: DbacFilters;
@@ -42,7 +44,7 @@ function OrderReceipt({
   onSaving,
 }: {
   order: PricingOrder;
-  data: OrderPricingResponse;
+  data: OrderPricingListResponse;
   filters: DbacFilters;
   periodLabel: string;
   onSaved: () => void;
@@ -521,41 +523,52 @@ export function OrderPricing({
   onBack,
   onSaved,
 }: Props) {
-  const [data, setData] = useState<OrderPricingResponse | null>(null);
-  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState<"all" | "missing">(initialFilter);
   const [channel, setChannel] = useState<BusinessChannel | "all">(
     initialChannel,
   );
   const [selected, setSelected] = useState(initialOrderId ?? "");
-  const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState("");
+  const [receipt, setReceipt] = useState<PricingOrder | null>(null);
+  const [receiptError, setReceiptError] = useState("");
+  const initialReceipt = useRef<{ key: string; order: PricingOrder } | null>(
+    null,
+  );
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const heading = useRef<HTMLHeadingElement>(null);
   const key = salesQuery(filters).toString();
+  const { data, error, refresh, stale } =
+    useDashboardResource<OrderPricingListResponse>(
+      `pricing:${key}`,
+      async (signal) => {
+        const { initialOrder, ...list } = await getOrderPricingList(
+          filters,
+          signal,
+          {
+            scope,
+            channel,
+            orderId: selected || initialOrderId,
+          },
+        );
+        // Cache summaries only; hand this freshly fetched receipt to the active
+        // view, without retaining its save token in the shared cache.
+        if (initialOrder && mounted.current && !signal.aborted)
+          initialReceipt.current = { key, order: initialOrder };
+        return list;
+      },
+    );
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "auto" });
     heading.current?.focus({ preventScroll: true });
   }, [key]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setData(null);
-    setError("");
-    getOrderPricing(filters, controller.signal)
-      .then((body) => {
-        if (!controller.signal.aborted) setData(body);
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted)
-          setError(
-            caught instanceof Error ? caught.message : "Unable to load orders.",
-          );
-      });
-    return () => controller.abort();
-    // The serialized key includes every filter.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, retry]);
   const orders = (data?.orders ?? []).filter(
     (order) =>
       (scope === "all" || order.missingPrice) &&
@@ -566,6 +579,39 @@ export function OrderPricing({
   );
   const order =
     orders.find((candidate) => candidate.id === selected) ?? orders[0];
+  const orderId = order?.id;
+  useEffect(() => {
+    const controller = new AbortController();
+    setReceipt(null);
+    setReceiptError("");
+    if (stale) return () => controller.abort();
+    const prefetched = initialReceipt.current;
+    initialReceipt.current = null;
+    if (prefetched?.key === key && prefetched.order.id === orderId) {
+      setReceipt(prefetched.order);
+      return () => controller.abort();
+    }
+    if (orderId)
+      getOrderPricingOrder(filters, orderId, controller.signal)
+        .then((body) => {
+          if (!controller.signal.aborted) setReceipt(body);
+        })
+        .catch((caught) => {
+          if (!controller.signal.aborted)
+            setReceiptError(
+              caught instanceof Error
+                ? caught.message
+                : "Unable to load this order's receipt.",
+            );
+        });
+    return () => controller.abort();
+    // The serialized key captures filters; a refreshed list rechecks the receipt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, orderId, data, stale]);
+
+  const reload = () => {
+    refresh();
+  };
   return (
     <section className={styles.page} aria-label="Order pricing">
       <button className={styles.back} onClick={onBack} disabled={saving}>
@@ -587,10 +633,7 @@ export function OrderPricing({
       {error ? (
         <p className={styles.warning} role="alert">
           {error}{" "}
-          <button
-            className={styles.textButton}
-            onClick={() => setRetry((n) => n + 1)}
-          >
+          <button className={styles.textButton} onClick={reload}>
             Reload
           </button>
         </p>
@@ -706,23 +749,34 @@ export function OrderPricing({
               ))}
             </div>
           </aside>
-          {order ? (
+          {order && receiptError ? (
+            <div className={styles.empty} role="alert">
+              <p>{receiptError}</p>
+              <button className={styles.textButton} onClick={reload}>
+                Reload
+              </button>
+            </div>
+          ) : order && receipt?.id === order.id ? (
             <OrderReceipt
-              key={`${retry}:${order.id}:${order.expectedToken}`}
-              order={order}
+              key={`${receipt.id}:${receipt.expectedToken}`}
+              order={receipt}
               data={data}
               filters={filters}
               periodLabel={periodLabel}
               onSaving={setSaving}
-              onReload={() => setRetry((n) => n + 1)}
+              onReload={reload}
               onSaved={() => {
                 setSuccess(`${order.number} saved. Sales updated.`);
                 setSelected(order.id);
                 if (scope === "missing") setScope("all");
-                setRetry((n) => n + 1);
                 onSaved();
               }}
             />
+          ) : order ? (
+            <div className={styles.loading} aria-label="Loading order receipt">
+              <Skeleton width="100%" height={100} />
+              <Skeleton width="100%" height={340} />
+            </div>
           ) : (
             <div className={styles.empty}>
               <h3>No orders to review</h3>

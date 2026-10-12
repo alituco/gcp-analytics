@@ -4,6 +4,8 @@ import { validDate } from "./filters";
 import { createHash } from "node:crypto";
 import { invoiceFinancialHash } from "./invoiceValues";
 import { financialHistory } from "./financialHistory";
+import { salesInclusionDecision } from "./salesInclusionDecision";
+import { reportingEvidence } from "./reportingEvidence";
 
 export type WorkbookExclusion = {
   version: 1;
@@ -120,9 +122,12 @@ export function workbookReviewHash(
   classification: Classification,
 ): string {
   const reporting = {
-    ...((order.invoice_reporting as Record<string, unknown> | null) ?? {}),
+    ...((reportingEvidence(order) as Record<string, unknown> | null) ?? {}),
   };
   delete reporting.workbookReview;
+  // Generic order inclusion is a separate admin decision. Resetting it restores
+  // the original reviewed policy without making that review artificially stale.
+  delete reporting.salesInclusion;
   return createHash("sha256")
     .update(
       JSON.stringify({
@@ -191,6 +196,17 @@ export function workbookReviewState(
   order: OrderRow,
   classification: Classification,
 ) {
+  const manual = salesInclusionDecision(order);
+  if (manual && historicalWorkbookFlag(order))
+    return {
+      state:
+        manual.mode === "include"
+          ? ("included" as const)
+          : ("excluded" as const),
+      stale: false,
+      review: manual,
+      activeManualOverride: true,
+    };
   const review = workbookReview(order, classification);
   return {
     state:
@@ -203,6 +219,7 @@ export function workbookReviewState(
       !!(order.invoice_reporting as { workbookReview?: unknown } | null)
         ?.workbookReview && !review,
     review,
+    activeManualOverride: false,
   };
 }
 export function historicalSalesExclusion(

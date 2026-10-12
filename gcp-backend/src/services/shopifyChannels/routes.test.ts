@@ -12,7 +12,37 @@ test("every category read and write requires an authenticated admin with brand a
     calls = 0;
   const actors: string[] = [];
   const workbookActors: unknown[] = [];
+  const ongoingActors: unknown[] = [];
+  const customerQueries: unknown[][] = [];
+  const pricingOrderIds: unknown[] = [];
+  const pricingListOptions: unknown[] = [];
+  let pricingLists = 0;
   const replacements: [string, unknown][] = [
+    [
+      "../../repositories/dbacOngoingReview.repo",
+      {
+        getOngoingReview: async () => ({ periods: [] }),
+        getOngoingOrderReview: async () => ({ order: {} }),
+        validateOngoingOrderId: (value: unknown) => value,
+        validateOngoingReview: (value: unknown) => value,
+        saveOngoingOrderReview: async (_value: unknown, actor: unknown) => {
+          ongoingActors.push(actor);
+          return { saved: true };
+        },
+      },
+    ],
+    [
+      "../../repositories/shopifyCustomers.repo",
+      {
+        customerId: (v: unknown) => v,
+        customerPage: () => ({ page: 1, pageSize: 20 }),
+        getCustomers: async (...args: unknown[]) => {
+          customerQueries.push(args);
+          return { customers: [] };
+        },
+        getCustomerOrders: async () => ({ orders: [] }),
+      },
+    ],
     [
       "../../repositories/dbacWorkbookReview.repo",
       {
@@ -29,6 +59,24 @@ test("every category read and write requires an authenticated admin with brand a
       "../../repositories/dbacOrderPricing.repo",
       {
         getOrderPricing: async () => ({ orders: [] }),
+        validatePricingListOptions: (query: Record<string, unknown>) =>
+          query.prefetch === "true"
+            ? {
+                scope: query.reviewScope,
+                channel: query.reviewChannel,
+                orderId: query.focusOrderId,
+              }
+            : undefined,
+        getOrderPricingList: async (_filters: unknown, initial: unknown) => {
+          pricingLists++;
+          pricingListOptions.push(initial);
+          return { orders: [] };
+        },
+        validatePricingOrderId: (v: unknown) => v,
+        getOrderPricingOrder: async (_filters: unknown, orderId: unknown) => {
+          pricingOrderIds.push(orderId);
+          return { order: {} };
+        },
         validateOrderPricing: (v: unknown) => v,
         saveOrderPricing: async (_v: unknown, actor: string) => {
           actors.push(actor);
@@ -124,6 +172,12 @@ test("every category read and write requires an authenticated admin with brand a
   t.after(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/dbac/channels`;
   const paths = [
+    "ongoing-review",
+    "ongoing-order-review?orderId=123",
+    "ongoing-order-review",
+    "customers?q=123",
+    "customers?accountId=company-1&filter=all",
+    "customer-orders?customerId=123",
     "accounts",
     "audit",
     "review",
@@ -133,6 +187,9 @@ test("every category read and write requires an authenticated admin with brand a
     "missing-prices?start=2026-09-01&end=2026-09-30",
     "missing-prices",
     "order-pricing?start=2026-09-01&end=2026-09-30",
+    "order-pricing-list?start=2026-09-01&end=2026-09-30",
+    "order-pricing-list?start=2026-09-01&end=2026-09-30&prefetch=true&reviewScope=missing&reviewChannel=fh_roasted&focusOrderId=123",
+    "order-pricing-order?start=2026-09-01&end=2026-09-30&orderId=123",
     "order-pricing",
     "workbook-review?orderId=123",
     "workbook-review",
@@ -146,6 +203,7 @@ test("every category read and write requires an authenticated admin with brand a
         "missing-prices",
         "order-pricing",
         "workbook-review",
+        "ongoing-order-review",
       ].includes(p)
         ? {
             method: "POST",
@@ -172,6 +230,8 @@ test("every category read and write requires an authenticated admin with brand a
     for (const p of paths) assert.equal((await call(p)).status, 403);
   }
   assert.equal(calls, 0);
+  assert.deepEqual(pricingOrderIds, []);
+  assert.equal(pricingLists, 0);
   capability = true;
   for (const p of paths) {
     const result = await call(p);
@@ -181,5 +241,18 @@ test("every category read and write requires an authenticated admin with brand a
   assert.deepEqual(actors, ["72", "72", "72"]);
   assert.deepEqual(workbookActors, [
     { id: "72", name: "Review Admin", email: "review@example.test" },
+  ]);
+  assert.deepEqual(ongoingActors, [
+    { id: "72", name: "Review Admin", email: "review@example.test" },
+  ]);
+  assert.deepEqual(customerQueries, [
+    ["123", { page: 1, pageSize: 20 }, undefined, undefined],
+    [undefined, { page: 1, pageSize: 20 }, "all", "company-1"],
+  ]);
+  assert.deepEqual(pricingOrderIds, ["123"]);
+  assert.equal(pricingLists, 2);
+  assert.deepEqual(pricingListOptions, [
+    undefined,
+    { scope: "missing", channel: "fh_roasted", orderId: "123" },
   ]);
 });
