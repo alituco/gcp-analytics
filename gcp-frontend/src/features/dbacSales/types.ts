@@ -23,6 +23,7 @@ export type DbacFilters = {
   workbookHistory?: boolean;
   invoiceValues?: boolean;
   fiscalPeriod?: string;
+  fiscalHorizon?: "period" | "quarter" | "year";
   dateBasis?: "invoice" | "sales";
   businessChannel?: "all" | BusinessChannel;
   start: string;
@@ -38,6 +39,8 @@ export type DbacTotals = {
   invoiceSales?: number | null;
   invoiceFreight?: number | null;
   invoiceAdjustment?: number | null;
+  invoiceAdjustmentAdded?: number | null;
+  invoiceAdjustmentReversed?: number | null;
   missingInvoiceOrders?: number;
   missingFreightOrders?: number;
   grossSales: number | null;
@@ -129,6 +132,8 @@ export type DbacSourceSummary = {
   invoiceSales?: number | null;
   invoiceFreight?: number | null;
   invoiceAdjustment?: number | null;
+  invoiceAdjustmentAdded?: number | null;
+  invoiceAdjustmentReversed?: number | null;
   missingInvoiceOrders?: number;
   missingFreightOrders?: number;
   shipping?: number | null;
@@ -136,6 +141,8 @@ export type DbacSourceSummary = {
   share: number | null;
   comparisonNetSales: number | null;
   comparisonInvoiceAdjustment?: number | null;
+  comparisonInvoiceAdjustmentAdded?: number | null;
+  comparisonInvoiceAdjustmentReversed?: number | null;
   comparisonMissingInvoiceOrders?: number;
   comparisonInvoiceSales?: number | null;
   comparisonInvoiceFreight?: number | null;
@@ -209,6 +216,8 @@ export type DbacOrder = {
   invoiceSales?: number | null;
   invoiceFreight?: number | null;
   invoiceAdjustment?: number | null;
+  invoiceAdjustmentAdded?: number | null;
+  invoiceAdjustmentReversed?: number | null;
   missingInvoiceOrders?: number;
   missingFreightOrders?: number;
   totalSales: number | null;

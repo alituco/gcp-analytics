@@ -235,6 +235,33 @@
 .tableSection tfoot td {
   font-weight: 600;
 }
+.pricingAdjustment {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  line-height: 1.4;
+}
+.pricingAdjustment small {
+  color: var(--dbac-muted);
+  font-size: 11px;
+}
+.pricingAdjustment .pricingReversed {
+  color: var(--danger, #ff6b72);
+}
+.pricingReview {
+  color: var(--dbac-accent);
+  font-size: 11px;
+}
+.pricingAdjustment:hover .pricingReview {
+  text-decoration: underline;
+}
 .footnote {
   font-size: 11px;
   color: var(--dbac-muted);

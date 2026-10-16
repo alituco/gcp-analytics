@@ -55,6 +55,23 @@ test("requests forward authentication, cancellation, filters and server-side ord
       "draft_orders",
     );
   }
+
+  const quarterFilters: DbacFilters = {
+    ...filters,
+    start: "2026-07-06",
+    end: "2026-10-04",
+    fiscalPeriod: "2026-P8",
+    fiscalHorizon: "quarter",
+  };
+  await getDbacSales(quarterFilters, controller.signal);
+  await getDbacOrders(quarterFilters, 1, controller.signal);
+  for (const call of calls.slice(6)) {
+    const params = new URL(call.path, "http://local.invalid").searchParams;
+    assert.equal(params.get("start"), "2026-07-06");
+    assert.equal(params.get("end"), "2026-10-04");
+    assert.equal(params.get("fiscalPeriod"), "2026-P8");
+    assert.equal(params.get("fiscalHorizon"), "quarter");
+  }
 });
 
 test("API failures preserve a readable error without silently replacing totals", async (context) => {
