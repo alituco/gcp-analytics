@@ -167,12 +167,22 @@ lineage, and writes month-partitioned Iceberg tables:
 - `rusty_items_materialized_v1`
 - one configured `rusty_validation_store_day_v*` aggregate
 
-The daily incremental run merges a rolling 35-day window. Checks and items run
-in parallel, followed by the store-day aggregate. Stable merge keys are:
+The daily incremental run merges a rolling 35-day window. Checks finish first;
+the item stage checks complete winning snapshots, reconciles their item
+occurrences, and validates both facts before publishing the store-day
+aggregate. Stable merge keys are:
 
 - checks: `(brand_key, store_id, business_date, check_key)`
 - items: `(brand_key, store_id, business_date, item_key)`
 - aggregate: `(brand_key, store_id, business_date)`
+
+The October 2026 item-identity repair gives current-packet item keys a
+deterministic occurrence suffix, preserving separate entries even when Plum
+reuses `uniqueID` and journal number within a check. Complete check snapshots
+atomically retire obsolete item identities; missing or partial snapshots do
+not authorize deletion. Row counts, unique keys, quantities and sales amounts
+are checked before publishing refreshed validation totals. This changes only
+the configured Silver materialization, not source views or either Neon path.
 
 See the [materializer operations guide](../../infra/rusty-silver-materialization/README.md)
 for bootstrap, backfill, IAM, and validation behavior.

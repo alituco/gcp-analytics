@@ -14,6 +14,9 @@ from materialization_sql import (  # noqa: E402
     date_text,
     items_bootstrap_sql,
     items_merge_sql,
+    items_normalized_source_sql,
+    items_source_preflight_sql,
+    items_validation_sql,
 )
 
 
@@ -52,7 +55,50 @@ class MaterializationSqlTests(unittest.TestCase):
                 "CAST(current_timestamp AS timestamp(3)) AS materialized_at",
                 sql,
             )
-            self.assertNotIn("raw_json", sql)
+        # Raw JSON may be read to distinguish item occurrences, but is never
+        # included in the physical table's final projection.
+        self.assertNotIn("raw_json", checks)
+        self.assertNotIn("raw_json", items.rsplit("SELECT", 1)[1])
+
+    def test_item_source_contract_is_shared_and_guarded(self) -> None:
+        normalized = items_normalized_source_sql(
+            config(), "2026-10-12", "2026-10-15"
+        )
+        self.assertIn("row_number() OVER", normalized)
+        self.assertIn("COALESCE(_identity_raw_json, '')", normalized)
+        self.assertIn("'|occurrence-v1:'", normalized)
+        self.assertNotIn("SELECT DISTINCT", normalized)
+        self.assertIn(normalized, items_bootstrap_sql(
+            config(), "2026-10-12", "2026-10-15"
+        ))
+        self.assertIn(normalized, items_validation_sql(
+            config(), "2026-10-12", "2026-10-15"
+        ))
+        preflight = items_source_preflight_sql(
+            config(), "2026-10-12", "2026-10-15"
+        )
+        self.assertIn("checks.item_count <> COALESCE(items.item_rows, 0)", preflight)
+        self.assertIn("checks.source_s3_uri = items.source_s3_uri", preflight)
+        self.assertIn("captured.source_s3_uri = checks.source_s3_uri", preflight)
+        self.assertIn("captured.item_count = checks.item_count", preflight)
+        self.assertIn("source_dataset = 'plum_current_packets' OR _occurrence = 1", preflight)
+        # Each expensive view occurs once: Athena inlines CTE references.
+        self.assertEqual(preflight.count("FROM gcp_silver.rusty_items_clean_v6"), 1)
+        self.assertEqual(preflight.count("FROM gcp_silver.rusty_checks_clean_v6"), 1)
+        merge = items_merge_sql(config(), "2026-10-12", "2026-10-15")
+        self.assertIn("WHEN MATCHED AND source._delete THEN DELETE", merge)
+        self.assertIn("WHEN NOT MATCHED AND NOT source._delete THEN INSERT", merge)
+        self.assertIn("GROUP BY 1, 2, 3, 4", merge)
+        self.assertIn("FULL OUTER JOIN existing_item_keys", merge)
+        self.assertIn("_expected_item_rows = _actual_item_rows", merge)
+        self.assertIn("COALESCE(_snapshot_metadata_valid, false)", merge)
+        self.assertIn("COALESCE(_materialized_snapshot_matches, false)", merge)
+        self.assertNotIn("CROSS JOIN item_preflight", merge)
+        self.assertNotIn("UNION ALL", merge)
+        self.assertNotIn("NOT EXISTS", merge)
+        self.assertEqual(merge.count("FROM gcp_silver.rusty_items_clean_v6"), 1)
+        self.assertEqual(merge.count("FROM gcp_silver.rusty_checks_clean_v6"), 1)
+        self.assertIn("quantity_matches", items_validation_sql(config(), "2026-10-12", "2026-10-15"))
 
     def test_incremental_merges_use_stable_keys_and_date_window(self) -> None:
         checks = checks_merge_sql(

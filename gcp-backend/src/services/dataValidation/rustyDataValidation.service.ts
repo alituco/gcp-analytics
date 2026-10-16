@@ -175,6 +175,7 @@ type CacheEntry = {
 
 let cached: CacheEntry | null = null;
 let inFlight: Promise<RustyDataValidationResponse> | null = null;
+let inFlightRefresh = false;
 
 function athenaTableName(value: string): string {
   const normalized = value.trim().toLowerCase();
@@ -354,6 +355,7 @@ function toValidationMetric(
 
 async function fetchAthenaStoreDays(
   endDate: string,
+  refresh = false,
 ): Promise<AthenaStoreDay[]> {
   const sql = `
 SELECT
@@ -374,7 +376,10 @@ WHERE brand_key = '${BRAND_KEY}'
 ORDER BY 1, 2
   `.trim();
 
-  const rows = await runAthenaQuery(sql, { timeoutMs: ATHENA_TIMEOUT_MS });
+  const rows = await runAthenaQuery(sql, {
+    timeoutMs: ATHENA_TIMEOUT_MS,
+    ...(refresh ? { cacheTtlSeconds: 0 } : {}),
+  });
   return rows.map((row) => ({
     storeId: normalizedStoreId(row.store_id),
     businessDate: String(row.business_date ?? ""),
@@ -762,10 +767,12 @@ export function buildResponse(
   };
 }
 
-async function loadRustyDataValidation(): Promise<RustyDataValidationResponse> {
+async function loadRustyDataValidation(
+  refresh = false,
+): Promise<RustyDataValidationResponse> {
   const endDate = dataValidationEndDate();
   const [athenaRows, comparisonRows, excludedRows] = await Promise.all([
-    fetchAthenaStoreDays(endDate),
+    fetchAthenaStoreDays(endDate, refresh),
     fetchNeonComparisonStoreDays(endDate),
     fetchExcludedNeonStoreDays(endDate),
   ]);
@@ -782,9 +789,16 @@ export async function getRustyDataValidation(input?: {
   if (!input?.refresh && cached && cached.expiresAt > Date.now()) {
     return cached.value;
   }
-  if (inFlight) return inFlight;
+  if (inFlight) {
+    if (!input?.refresh || inFlightRefresh) return inFlight;
+    // A normal load can still return Athena's cached rows. An explicit refresh
+    // waits for that request, then coalesces onto a fresh uncached load.
+    await inFlight.catch(() => undefined);
+    return getRustyDataValidation({ refresh: true });
+  }
 
-  inFlight = loadRustyDataValidation()
+  inFlightRefresh = input?.refresh === true;
+  inFlight = loadRustyDataValidation(inFlightRefresh)
     .then((value) => {
       cached = {
         expiresAt:
@@ -798,6 +812,7 @@ export async function getRustyDataValidation(input?: {
     })
     .finally(() => {
       inFlight = null;
+      inFlightRefresh = false;
     });
   return inFlight;
 }
