@@ -32,3 +32,42 @@ export function dashboardSales(
     return null;
   return (Math.round(sales * 100) + Math.round((recovery ?? 0) * 100)) / 100;
 }
+
+type PricingAdjustmentEvidence = {
+  invoiceAdjustment?: number | null;
+  currentAdjustment?: number | null;
+  invoiceAdjustmentAdded?: number | null;
+  invoiceAdjustmentReversed?: number | null;
+};
+
+/** Net amounts cannot reveal returns that cancelled a recovery on the same day. */
+export function pricingAdjustmentBreakdown(
+  row: PricingAdjustmentEvidence | null | undefined,
+): { added: number; reversed: number; net: number } | null {
+  const net =
+    row?.invoiceAdjustment !== undefined
+      ? row.invoiceAdjustment
+      : row?.currentAdjustment;
+  const added = row?.invoiceAdjustmentAdded;
+  const reversed = row?.invoiceAdjustmentReversed;
+  if (
+    typeof net !== "number" ||
+    !Number.isFinite(net) ||
+    typeof added !== "number" ||
+    !Number.isFinite(added) ||
+    added < 0 ||
+    typeof reversed !== "number" ||
+    !Number.isFinite(reversed) ||
+    reversed < 0
+  )
+    return null;
+  const netCents = Math.round(net * 100);
+  const addedCents = Math.round(added * 100);
+  const reversedCents = Math.round(reversed * 100);
+  if (addedCents - reversedCents !== netCents) return null;
+  return {
+    added: addedCents / 100,
+    reversed: reversedCents / 100,
+    net: netCents / 100,
+  };
+}

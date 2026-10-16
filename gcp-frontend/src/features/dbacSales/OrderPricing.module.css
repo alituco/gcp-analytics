@@ -198,6 +198,23 @@
   margin-bottom: 18px;
   border-bottom: 1px solid var(--dbac-border);
 }
+.orderStatus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 12px 0 0;
+  color: var(--dbac-muted);
+  font-size: 12px;
+}
+.orderStatus p {
+  margin: 0;
+}
+.cancelledStatus {
+  color: var(--dbac-text);
+}
+.cancelledStatus strong {
+  font-weight: 500;
+}
 .currentSummary > div {
   display: flex;
   align-items: baseline;

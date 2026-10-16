@@ -1,4 +1,9 @@
-import type { DbacBusinessChannel, DbacFilters, DbacPayment } from "./types";
+import type {
+  DbacBusinessChannel,
+  DbacFilters,
+  DbacFiscalHorizon,
+  DbacPayment,
+} from "./types";
 import {
   fiscalComparison,
   type FiscalPeriod,
@@ -92,6 +97,15 @@ export function parseFilters(query: Record<string, unknown>): DbacFilters {
   )
     throw new Error("Choose a valid fiscal period.");
   if (
+    query.fiscalHorizon !== undefined &&
+    query.fiscalHorizon !== "period" &&
+    query.fiscalHorizon !== "quarter" &&
+    query.fiscalHorizon !== "year"
+  )
+    throw new Error("Choose a valid fiscal horizon: period, quarter or year.");
+  if (query.fiscalHorizon !== undefined && query.fiscalPeriod === undefined)
+    throw new Error("Choose a fiscal period for the fiscal horizon.");
+  if (
     query.dateBasis !== undefined &&
     query.dateBasis !== "invoice" &&
     query.dateBasis !== "sales"
@@ -133,6 +147,9 @@ export function parseFilters(query: Record<string, unknown>): DbacFilters {
     ...(query.invoiceValues === "true" ? { invoiceValues: true } : {}),
     ...(query.fiscalPeriod !== undefined
       ? { fiscalPeriod: query.fiscalPeriod as string }
+      : {}),
+    ...(query.fiscalHorizon !== undefined
+      ? { fiscalHorizon: query.fiscalHorizon as DbacFiscalHorizon }
       : {}),
     ...(query.dateBasis !== undefined
       ? { dateBasis: query.dateBasis as "invoice" | "sales" }

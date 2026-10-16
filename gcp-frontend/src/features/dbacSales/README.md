@@ -13,7 +13,30 @@ resources. Leaving the dashboard clears the cache and aborts its requests.
 Financial receipts and save tokens are never cached: pricing can supply the
 first fresh receipt with the list, then fetches a fresh receipt on each later
 selection or tab revisit. Historical review reads only workbook-flag candidates,
-and pricing lists retain full-period totals without loading every item's receipt.
+and pricing lists retain the selected reporting range without loading every item's receipt.
+
+## Fiscal range picker
+
+The header follows the supplied Range segmented-control HTML: stacked Brand and
+Year fields, **Period / QTD / YTD** pills, and a contextual Period or Quarter
+selector. Period starts on the current fiscal period. QTD groups P1–P3, P4–P6,
+P7–P9 or P10–P12; YTD starts at P1. All dates come from the brand's fiscal
+calendar. Current scopes stop at today in Central Time, while completed quarters
+and historical years include their full dates. Future choices are disabled.
+
+Last year's comparison starts on the first day of the same fiscal period,
+quarter or year and uses the same inclusive elapsed day count, capped at the
+target's end. Completed scopes compare complete fiscal scopes, including their
+actual 52/53-week lengths. The summary below the tabs shows both date ranges and
+day counts.
+Overview, channels, Item performance, CSV exports, order lists and pricing
+drilldowns preserve the selected scope. Historical flag links include the
+constituent periods for both years. Missing calendar evidence remains unavailable.
+
+Quarter/year requests include `fiscalHorizon=quarter|year` alongside the selected
+`fiscalPeriod` anchor; both participate in request and cache identity, even when
+PTD and QTD initially have identical dates. The local preview uses the branch's
+backend on port 4001 so the extended filter is evaluated by the matching code.
 
 ## Item performance v1
 
@@ -84,6 +107,23 @@ controls, previous-period controls, theoretical margin and generic attention
 cards stay hidden. Amounts are Shopify net merchandise sales plus pricing
 adjustments and captured shipping on financial-event dates, with all payment statuses included. AOV retains its
 initial merchandise definition (shipping excluded).
+
+By channel shows **Shipping** immediately before **Sales incl. shipping**.
+Shipping is the recorded customer charge net of shipping reversals; external
+freight costs are excluded. The footer and CSV include shipping totals, and
+unavailable shipping remains unavailable instead of becoming zero.
+
+When a pricing adjustment includes reversed value, its table cell shows the
+net amount with cents, the amount added and the amount reversed. **Review
+reversals** opens that channel's orders with recorded reversed pricing value,
+preserving the selected reporting range and opening a qualifying order rather
+than the newest unrelated order. Pricing receipts retain captured cancellation
+status and the amount currently counted in sales. Returns and price edits can
+reverse reporting value even when
+Shopify's recorded merchandise reversal is $0. The channel CSV keeps the net
+Pricing adjustment and adds separate positive-magnitude Added/Reversed columns;
+missing breakdown evidence stays blank. Existing sales totals and captured
+Shopify reversal amounts retain their definitions.
 
 The Unclassified tab opens **New orders**, with a separate **Historical** section.
 Historical defaults to all workbook years, independently of the Overview

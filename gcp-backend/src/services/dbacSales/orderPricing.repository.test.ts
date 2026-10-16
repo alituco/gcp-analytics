@@ -344,6 +344,7 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     sourceFiltering: false,
     financialAccounting: true,
     invoiceReportingAvailable: true,
+    invoiceChannels: classifications,
     classifications,
   };
   const reads: {
@@ -565,12 +566,111 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
   await expectPrefetch({ reviewScope: "missing", reviewChannel: "cpg" });
   await expectPrefetch({ focusOrderId: "999" }, unprefetched.orders[0].id);
   await expectPrefetch({ focusOrderId: "124" }, unprefetched.orders[0].id);
+  const beforeReversed = snapshot;
+  const cancelled = row("44996", true);
+  const cancelledHistory = cancelled.financial_history as {
+    events: Record<string, unknown>[];
+  };
+  const initial = {
+    ...cancelledHistory.events[0],
+    total_amount: "0.00",
+    discount_before_tax: "179.98",
+  };
+  cancelled.cancelled_at = "2026-09-10T18:00:00Z";
+  cancelled.financial_history = {
+    ...cancelledHistory,
+    event_count: 2,
+    agreement_count: 2,
+    events: [
+      initial,
+      {
+        ...initial,
+        sale_id: "gid://shopify/ProductSale/449962",
+        agreement_id: "gid://shopify/OrderAgreement/449962",
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        discount_before_tax: "-179.98",
+        quantity: -1,
+      },
+    ],
+  };
+  const later = { ...row("45015", true), date: "2026-09-12" };
+  const unknown = {
+    ...row("45020", true),
+    date: "2026-09-09",
+    financial_history: null,
+    discounts: "20.00",
+  };
+  const negative = { ...row("45016", true), date: "2026-09-11" };
+  const negativeHistory = negative.financial_history as {
+    events: Record<string, unknown>[];
+  };
+  negative.financial_history = {
+    ...negativeHistory,
+    event_count: 2,
+    agreement_count: 2,
+    events: [
+      ...negativeHistory.events,
+      {
+        ...negativeHistory.events[0],
+        sale_id: "gid://shopify/ProductSale/450162",
+        agreement_id: "gid://shopify/OrderAgreement/450162",
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        total_amount: "-100.00",
+        discount_before_tax: "0.00",
+        quantity: -1,
+      },
+    ],
+  };
+  for (const id of ["44996", "45015", "45020"])
+    classifications.set(id, { channel: "fh_roasted" });
+  classifications.set("45016", { channel: "cpg" });
+  snapshot = { ...snapshot, orders: [cancelled, later, unknown, negative] };
+  const reversalList = await repo.getOrderPricingList(filters);
+  const cancelledSummary = reversalList.orders.find(
+    (order) => order.id === "44996",
+  )!;
+  assert.equal(cancelledSummary.currentSales, 0);
+  assert.equal(cancelledSummary.invoiceAdjustmentAdded, 179.98);
+  assert.equal(cancelledSummary.invoiceAdjustmentReversed, 179.98);
+  assert.equal(
+    reversalList.orders.find((order) => order.id === "45020")!
+      .invoiceAdjustmentReversed,
+    null,
+  );
+  assert.equal(
+    reversalList.orders.find((order) => order.id === "45016")!.currentSales,
+    -20,
+  );
+  assert.equal(
+    reversalList.orders.find((order) => order.id === "45016")!
+      .invoiceAdjustmentReversed,
+    0,
+  );
+  await expectPrefetch({}, "45015");
+  await expectPrefetch({ reviewScope: "reversed" }, "44996");
+  await expectPrefetch(
+    {
+      reviewScope: "reversed",
+      reviewChannel: "fh_roasted",
+      focusOrderId: "45015",
+    },
+    "44996",
+  );
+  await expectPrefetch({ reviewScope: "reversed", reviewChannel: "cpg" });
+  snapshot = { ...snapshot, orders: [later, unknown, negative] };
+  await expectPrefetch({ reviewScope: "reversed" });
+  snapshot = beforeReversed;
+  for (const id of ["44996", "45015", "45016", "45020"])
+    classifications.delete(id);
   for (const query of [
     { prefetch: false },
     { prefetch: "false" },
     { prefetch: ["true"] },
     { reviewScope: "discounted" },
     { reviewScope: ["missing"] },
+    { reviewScope: ["reversed"] },
     { reviewChannel: "unknown" },
     { reviewChannel: ["cpg"] },
     { focusOrderId: "123 OR 1=1" },

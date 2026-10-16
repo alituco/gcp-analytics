@@ -5,11 +5,21 @@ import {
   datedPricePreview,
   defaultPriceExplanation,
   orderPricePreview,
+  matchesPricingReviewScope,
   parseMerchandiseAmount,
   priceDifference,
+  pricingCancellationDate,
+  pricingReversalActionLabel,
+  pricingReversalEvents,
+  pricingReversalExplanation,
+  pricingReviewLabel,
   totalPricePreview,
 } from "./pricingPresentation";
-import type { PricingOrder } from "./pricingApi";
+import type {
+  PricingAdjustmentReversalEvent,
+  PricingOrder,
+  PricingOrderSummary,
+} from "./pricingApi";
 
 const order = {
   defaultMode: "restore_discount",
@@ -192,4 +202,145 @@ test("manual date preview replaces only the saved merchandise adjustment on its 
     ),
     true,
   );
+});
+
+test("reversed review selects captured positive reversals rather than negative net sales", () => {
+  for (const invoiceAdjustmentReversed of [
+    undefined,
+    null,
+    0,
+    -1,
+    NaN,
+    Infinity,
+  ])
+    assert.equal(
+      matchesPricingReviewScope(
+        { missingPrice: false, invoiceAdjustmentReversed },
+        "reversed",
+      ),
+      false,
+    );
+  assert.equal(
+    matchesPricingReviewScope(
+      { missingPrice: false, invoiceAdjustmentReversed: 179.98 },
+      "reversed",
+    ),
+    true,
+  );
+  assert.equal(
+    matchesPricingReviewScope(
+      { missingPrice: true, invoiceAdjustmentReversed: 0 },
+      "missing",
+    ),
+    true,
+  );
+  assert.equal(
+    matchesPricingReviewScope(
+      { missingPrice: false, invoiceAdjustmentReversed: null },
+      "all",
+    ),
+    true,
+  );
+});
+
+test("reversed list labels do not imply recovered amounts remain fully restored", () => {
+  const summary = {
+    defaultMode: "restore_discount",
+    activeMode: "default",
+    currency: "USD",
+    missingPrice: false,
+    pricingStale: false,
+    currentSales: 0,
+  } as PricingOrderSummary;
+  assert.equal(
+    pricingReviewLabel({ ...summary, invoiceAdjustmentReversed: 179.98 }),
+    "$179.98 reversed",
+  );
+  assert.equal(
+    pricingReviewLabel({ ...summary, invoiceAdjustmentReversed: 0 }),
+    "Full discount restored",
+  );
+  assert.equal(
+    pricingReviewLabel({
+      ...summary,
+      invoiceAdjustmentReversed: null,
+      missingPrice: true,
+    }),
+    "Missing original price",
+  );
+});
+
+const returned: PricingAdjustmentReversalEvent = {
+  date: "2026-10-13",
+  amount: 179.98,
+  action: "RETURN",
+  reason: null,
+  quantity: -2,
+  title: "Captured coffee",
+  saleId: "sale-1",
+};
+
+test("reversal provenance distinguishes product returns from edits without inferring cash refunds", () => {
+  const receipt = {
+    currency: "USD",
+    invoiceAdjustmentReversalEvents: [returned],
+  };
+  assert.equal(
+    pricingReversalExplanation(receipt),
+    "Product returns reversed $179.98 of previously added value.",
+  );
+  assert.equal(
+    pricingReversalExplanation({
+      ...receipt,
+      invoiceAdjustmentReversalEvents: [{ ...returned, action: "UPDATE" }],
+    }),
+    "Order edits reversed $179.98 of previously added value.",
+  );
+  assert.equal(
+    pricingReversalExplanation({
+      ...receipt,
+      invoiceAdjustmentReversalEvents: [
+        returned,
+        { ...returned, amount: 20.01, action: "UPDATE" },
+      ],
+    }),
+    "Product returns and order edits reversed $199.99 of previously added value.",
+  );
+  assert.equal(pricingReversalActionLabel("RETURN"), "Product return");
+  assert.equal(pricingReversalActionLabel("UPDATE"), "Order edit");
+  assert.equal(pricingReversalActionLabel("UNKNOWN"), "Pricing adjustment");
+  assert.doesNotMatch(pricingReversalExplanation(receipt)!, /refund/i);
+});
+
+test("legacy, missing and invalid reversal evidence cannot invent a cause", () => {
+  for (const invoiceAdjustmentReversalEvents of [undefined, null, []]) {
+    assert.deepEqual(
+      pricingReversalEvents({ invoiceAdjustmentReversalEvents }),
+      [],
+    );
+    assert.equal(
+      pricingReversalExplanation({
+        currency: "USD",
+        invoiceAdjustmentReversalEvents,
+      }),
+      null,
+    );
+  }
+  assert.deepEqual(
+    pricingReversalEvents({
+      invoiceAdjustmentReversalEvents: [
+        { ...returned, amount: -179.98 },
+        { ...returned, amount: NaN },
+        { ...returned, date: "invalid" },
+      ],
+    }),
+    [],
+  );
+});
+
+test("cancellation timestamps use the captured Chicago date across UTC midnight", () => {
+  assert.equal(pricingCancellationDate("2026-10-14T02:00:00Z"), "2026-10-13");
+  assert.equal(pricingCancellationDate("2026-10-13"), "2026-10-13");
+  assert.equal(pricingCancellationDate(null), null);
+  assert.equal(pricingCancellationDate("invalid"), null);
 });

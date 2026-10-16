@@ -101,7 +101,7 @@ export function validatePricingListOptions(query: Record<string, unknown>) {
     throw new ChannelError("Choose a valid pricing view.");
   const scope = query.reviewScope ?? "all",
     channel = query.reviewChannel ?? "all";
-  if (scope !== "all" && scope !== "missing")
+  if (scope !== "all" && scope !== "missing" && scope !== "reversed")
     throw new ChannelError("Choose a valid pricing view.");
   if (
     channel !== "all" &&
@@ -143,7 +143,11 @@ export async function getOrderPricingList(
   if (!initial) return list;
   const choices = list.orders.filter(
     (row) =>
-      (initial.scope === "all" || row.missingPrice) &&
+      (initial.scope === "all" ||
+        (initial.scope === "missing"
+          ? row.missingPrice
+          : row.invoiceAdjustmentReversed != null &&
+            row.invoiceAdjustmentReversed > 0)) &&
       (initial.channel === "all" || row.channel === initial.channel),
   );
   const first = choices.find((row) => row.id === initial.orderId) ?? choices[0];

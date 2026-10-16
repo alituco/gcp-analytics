@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dashboardSales } from "./fhSalesPresentation";
+import {
+  dashboardSales,
+  pricingAdjustmentBreakdown,
+} from "./fhSalesPresentation";
 
 test("FH recovery restores P8 merchandise without inventing external freight", () => {
   const row = {
@@ -50,4 +53,97 @@ test("zero-priced goods are not estimated and incomplete financial history stays
   assert.equal(dashboardSales({ netSales: 10, shipping: null }), null);
   assert.equal(dashboardSales(undefined), null);
   assert.equal(dashboardSales({ netSales: 10, shipping: 0 }, true), null);
+});
+
+test("FH same-period returns stay visible in the adjustment breakdown without changing net sales", () => {
+  const row = {
+    netSales: 0,
+    shipping: 0,
+    invoiceAdjustment: 4043.83,
+    invoiceAdjustmentAdded: 4223.81,
+    invoiceAdjustmentReversed: 179.98,
+  };
+  assert.deepEqual(pricingAdjustmentBreakdown(row), {
+    added: 4223.81,
+    reversed: 179.98,
+    net: 4043.83,
+  });
+  assert.equal(dashboardSales(row), 4043.83);
+  assert.deepEqual(
+    pricingAdjustmentBreakdown({
+      ...row,
+      invoiceAdjustment: 0,
+      invoiceAdjustmentAdded: 179.98,
+    }),
+    {
+      added: 179.98,
+      reversed: 179.98,
+      net: 0,
+    },
+  );
+});
+
+test("return-only windows and saved receipts preserve signed net adjustments", () => {
+  assert.deepEqual(
+    pricingAdjustmentBreakdown({
+      currentAdjustment: -179.98,
+      invoiceAdjustmentAdded: 0,
+      invoiceAdjustmentReversed: 179.98,
+    }),
+    {
+      added: 0,
+      reversed: 179.98,
+      net: -179.98,
+    },
+  );
+  assert.deepEqual(
+    pricingAdjustmentBreakdown({
+      currentAdjustment: 0,
+      invoiceAdjustmentAdded: 0,
+      invoiceAdjustmentReversed: 0,
+    }),
+    {
+      added: 0,
+      reversed: 0,
+      net: 0,
+    },
+  );
+});
+
+test("missing, inconsistent and invalid breakdowns cannot invent recovery or hide reductions", () => {
+  for (const row of [
+    undefined,
+    { invoiceAdjustment: 4043.83 },
+    {
+      invoiceAdjustment: 4043.83,
+      invoiceAdjustmentAdded: null,
+      invoiceAdjustmentReversed: 179.98,
+    },
+    {
+      invoiceAdjustment: null,
+      invoiceAdjustmentAdded: 4223.81,
+      invoiceAdjustmentReversed: 179.98,
+    },
+    {
+      invoiceAdjustment: 4223.81,
+      invoiceAdjustmentAdded: 4223.81,
+      invoiceAdjustmentReversed: 179.98,
+    },
+    {
+      invoiceAdjustment: 4043.83,
+      invoiceAdjustmentAdded: 4223.81,
+      invoiceAdjustmentReversed: -179.98,
+    },
+    {
+      invoiceAdjustment: Number.NaN,
+      invoiceAdjustmentAdded: 4223.81,
+      invoiceAdjustmentReversed: 179.98,
+    },
+    {
+      invoiceAdjustment: 4043.83,
+      invoiceAdjustmentAdded: Number.POSITIVE_INFINITY,
+      invoiceAdjustmentReversed: 179.98,
+    },
+  ])
+    assert.equal(pricingAdjustmentBreakdown(row), null);
 });
