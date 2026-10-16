@@ -108,13 +108,24 @@ Writes lock the per-shop revision, revalidate evidence in a repeatable-read tran
 Admin-only `GET /api/dbac/channels/order-pricing-list` returns period/channel
 totals and lightweight order summaries without receipts or save tokens. It uses
 the existing date, fiscal period, source and payment filters. Optional
-`prefetch=true` also returns one fresh `initialOrder`: `reviewScope=all|missing`
+`prefetch=true` also returns one fresh `initialOrder`: `reviewScope=all|missing|reversed`
 and `reviewChannel=all|ecomm|wholesale|fh_roasted|cpg|unclassified` select the
 initial receipt, and optional numeric `focusOrderId` prefers that order when it
 matches. Otherwise, the first matching order opens. These options do not change
 list totals; an empty selection requires no item-label query. Only the selected
 order's labels are read separately; its amounts and token use the same fresh
 financial snapshot as the list.
+
+The `reversed` scope matches only a positive `invoiceAdjustmentReversed` in the
+selected reporting window, including fully cancelled orders whose net adjustment
+is zero. It never infers a reversal from negative net sales or unavailable data.
+Summary rows retain `invoiceAdjustmentAdded/Reversed` so clients use the same
+filter. Full pricing receipts expose captured `cancelledAt`, `paymentStatus` and
+`fulfillmentStatus`, plus `invoiceAdjustmentReversalEvents`: the negative product
+pricing contributions with their date, positive amount, action, agreement reason,
+quantity, item title and sale ID. This distinguishes a product `RETURN` from an
+`UPDATE` price edit; cancellation status remains separate evidence. Unknown
+financial history returns a null event list. Receipt previews and saves are unchanged.
 
 `GET /api/dbac/channels/order-pricing-order` accepts the same report filters and
 a numeric `orderId`, returning one fresh receipt and its save token. The original

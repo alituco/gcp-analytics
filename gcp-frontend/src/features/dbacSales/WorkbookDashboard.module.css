@@ -4,10 +4,10 @@
 .heading {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-end;
   flex-wrap: wrap;
   gap: 24px;
-  padding: 12px 0 28px;
+  padding: 12px 0 0;
 }
 .heading h1 {
   font-size: 28px;
@@ -372,6 +372,7 @@
 }
 
 .toolbar {
+  margin-top: 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;

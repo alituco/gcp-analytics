@@ -345,16 +345,24 @@ function periodData(
     quantity = 0,
     duties = 0,
     fees = 0,
-    invoiceAdjustment = 0;
+    invoiceAdjustment = 0,
+    invoiceAdjustmentAdded = 0,
+    invoiceAdjustmentReversed = 0;
+  // Retain both directions before signed events cancel in the net adjustment.
+  // A zero-net Shopify return can still reverse restored invoice merchandise.
+  const addInvoiceAdjustment = (amount: number) => {
+    invoiceAdjustment += amount;
+    if (amount >= 0) invoiceAdjustmentAdded += amount;
+    else invoiceAdjustmentReversed -= amount;
+  };
   for (const { order, event: e } of events) {
     if (e.lineType === "GIFT_CARD") continue; // Gift-card sales are liabilities, excluded by Shopify sales reports.
     const beforeTax = e.total - e.tax;
     total += e.total;
     tax += e.tax;
     if (e.lineType === "PRODUCT") {
-      invoiceAdjustment += merchandiseEventAdjustment(
-        context.invoicePolicies.get(order.id)!,
-        e,
+      addInvoiceAdjustment(
+        merchandiseEventAdjustment(context.invoicePolicies.get(order.id)!, e),
       );
       quantity += signedQuantity(e);
       net += beforeTax;
@@ -382,7 +390,7 @@ function periodData(
       policy.merchandiseDate &&
       within(policy.merchandiseDate, period)
     )
-      invoiceAdjustment += cents(policy.merchandiseResolution.amount)!;
+      addInvoiceAdjustment(cents(policy.merchandiseResolution.amount)!);
     if (policy.missingMerchandise) missingInvoiceOrders++;
     if (policy.record) {
       if (within(policy.record.freightDate, period))
@@ -435,6 +443,8 @@ function periodData(
         ? null
         : money(net + invoiceAdjustment),
       invoiceAdjustment: money(invoiceAdjustment),
+      invoiceAdjustmentAdded: money(invoiceAdjustmentAdded),
+      invoiceAdjustmentReversed: money(invoiceAdjustmentReversed),
       invoiceFreight: missingFreightOrders ? null : money(invoiceFreight),
       missingInvoiceOrders,
       missingFreightOrders,
@@ -743,6 +753,12 @@ export function summarizeFinancialHistory(
         invoiceAdjustment: current.missing.length
           ? null
           : now.totals.invoiceAdjustment,
+        invoiceAdjustmentAdded: current.missing.length
+          ? null
+          : now.totals.invoiceAdjustmentAdded,
+        invoiceAdjustmentReversed: current.missing.length
+          ? null
+          : now.totals.invoiceAdjustmentReversed,
         missingInvoiceOrders: now.totals.missingInvoiceOrders,
         missingFreightOrders: now.totals.missingFreightOrders,
         aov: current.missing.length ? null : now.totals.aov,
@@ -755,6 +771,12 @@ export function summarizeFinancialHistory(
         comparisonInvoiceSales: comparable ? earlier.totals.invoiceSales : null,
         comparisonInvoiceAdjustment: comparable
           ? earlier.totals.invoiceAdjustment
+          : null,
+        comparisonInvoiceAdjustmentAdded: comparable
+          ? earlier.totals.invoiceAdjustmentAdded
+          : null,
+        comparisonInvoiceAdjustmentReversed: comparable
+          ? earlier.totals.invoiceAdjustmentReversed
           : null,
         comparisonMissingInvoiceOrders: comparable
           ? earlier.totals.missingInvoiceOrders
@@ -940,6 +962,8 @@ export function summarizeFinancialOrders(
         invoiceSales: contribution.invoiceSales,
         invoiceFreight: contribution.invoiceFreight,
         invoiceAdjustment: contribution.invoiceAdjustment,
+        invoiceAdjustmentAdded: contribution.invoiceAdjustmentAdded,
+        invoiceAdjustmentReversed: contribution.invoiceAdjustmentReversed,
         missingInvoiceOrders: contribution.missingInvoiceOrders,
         missingFreightOrders: contribution.missingFreightOrders,
         grossSales: contribution.grossSales,

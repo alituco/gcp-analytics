@@ -7,15 +7,19 @@ import {
   type OrderPricingListResponse,
   type PricingMode,
   type PricingOrder,
+  type PricingReviewScope,
 } from "./pricingApi";
 import {
   changedOutsidePeriod,
   datedPricePreview,
   defaultPriceExplanation,
   orderPricePreview,
+  matchesPricingReviewScope,
   parseMerchandiseAmount,
   priceDifference,
   PRICING_CHANNEL_LABELS,
+  pricingCancellationDate,
+  pricingReviewLabel,
   totalPricePreview,
 } from "./pricingPresentation";
 import type { BusinessChannel, DbacFilters } from "./types";
@@ -23,11 +27,12 @@ import { formatDate, formatMoney, salesQuery } from "./utils";
 import { Skeleton } from "./LoadingSkeleton";
 import styles from "./OrderPricing.module.css";
 import { useDashboardResource } from "./dashboardSession";
+import { pricingAdjustmentBreakdown } from "./fhSalesPresentation";
 
 type Props = {
   filters: DbacFilters;
   periodLabel: string;
-  initialFilter?: "all" | "missing";
+  initialFilter?: PricingReviewScope;
   initialOrderId?: string;
   initialChannel?: BusinessChannel | "all";
   onBack: () => void;
@@ -88,6 +93,8 @@ function OrderReceipt({
           preview,
           Math.round((order.netMerchandise + order.shipping) * 100) / 100,
         );
+  const currentAdjustmentBreakdown = pricingAdjustmentBreakdown(order);
+  const cancelledDate = pricingCancellationDate(order.cancelledAt);
   const outside =
     dirty &&
     changedOutsidePeriod(order, mode, amount, filters.start, filters.end);
@@ -171,6 +178,29 @@ function OrderReceipt({
           Open in Shopify ↗
         </a>
       </div>
+      {(cancelledDate || order.paymentStatus || order.fulfillmentStatus) && (
+        <section
+          className={styles.orderStatus}
+          aria-label="Captured order status"
+        >
+          {cancelledDate && (
+            <p className={styles.cancelledStatus}>
+              <strong>Cancelled</strong> · {formatDate(cancelledDate)} · CT
+            </p>
+          )}
+          {order.paymentStatus && (
+            <p>
+              Payment: {order.paymentStatus.replaceAll("_", " ").toLowerCase()}
+            </p>
+          )}
+          {order.fulfillmentStatus && (
+            <p>
+              Fulfillment:{" "}
+              {order.fulfillmentStatus.replaceAll("_", " ").toLowerCase()}
+            </p>
+          )}
+        </section>
+      )}
       <div className={styles.currentSummary} data-shipping-only={shippingOnly}>
         <div>
           <span>Currently counted in sales · {periodLabel}</span>
@@ -185,11 +215,14 @@ function OrderReceipt({
           </p>
         ) : (
           <p>
-            {order.missingPrice
-              ? "Product price not confirmed"
-              : order.activeMode === "default"
-                ? `Default: ${defaultLabel.toLowerCase()}`
-                : "Saved price decision"}
+            {currentAdjustmentBreakdown &&
+            currentAdjustmentBreakdown.reversed > 0
+              ? pricingReviewLabel(order)
+              : order.missingPrice
+                ? "Product price not confirmed"
+                : order.activeMode === "default"
+                  ? `Default: ${defaultLabel.toLowerCase()}`
+                  : "Saved price decision"}
           </p>
         )}
       </div>
@@ -524,7 +557,7 @@ export function OrderPricing({
   onSaved,
 }: Props) {
   const [search, setSearch] = useState("");
-  const [scope, setScope] = useState<"all" | "missing">(initialFilter);
+  const [scope, setScope] = useState<PricingReviewScope>(initialFilter);
   const [channel, setChannel] = useState<BusinessChannel | "all">(
     initialChannel,
   );
@@ -571,7 +604,7 @@ export function OrderPricing({
   }, [key]);
   const orders = (data?.orders ?? []).filter(
     (order) =>
-      (scope === "all" || order.missingPrice) &&
+      matchesPricingReviewScope(order, scope) &&
       (channel === "all" || order.channel === channel) &&
       `${order.number} ${order.customer}`
         .toLowerCase()
@@ -659,22 +692,25 @@ export function OrderPricing({
                 Show
                 <select
                   value={scope}
-                  onChange={(event) =>
-                    setScope(event.target.value as "all" | "missing")
-                  }
+                  onChange={(event) => {
+                    setScope(event.target.value as PricingReviewScope);
+                    setSelected("");
+                  }}
                   disabled={saving}
                 >
                   <option value="all">Discounts & missing prices</option>
                   <option value="missing">Missing prices only</option>
+                  <option value="reversed">Reversed pricing only</option>
                 </select>
               </label>
               <label>
                 Channel
                 <select
                   value={channel}
-                  onChange={(event) =>
-                    setChannel(event.target.value as BusinessChannel | "all")
-                  }
+                  onChange={(event) => {
+                    setChannel(event.target.value as BusinessChannel | "all");
+                    setSelected("");
+                  }}
                   disabled={saving}
                 >
                   <option value="all">All channels</option>
@@ -702,6 +738,11 @@ export function OrderPricing({
                 {orders.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.number} · {item.customer}
+                    {item.invoiceAdjustmentReversed != null &&
+                    Number.isFinite(item.invoiceAdjustmentReversed) &&
+                    item.invoiceAdjustmentReversed > 0
+                      ? ` · ${pricingReviewLabel(item)}`
+                      : ""}
                   </option>
                 ))}
               </select>
@@ -735,15 +776,7 @@ export function OrderPricing({
                         : ""
                     }
                   >
-                    {item.pricingStale
-                      ? "Decision needs review"
-                      : item.missingPrice
-                        ? "Missing original price"
-                        : item.activeMode !== "default"
-                          ? "Saved override"
-                          : item.defaultMode === "restore_discount"
-                            ? "Full discount restored"
-                            : "Discount deducted"}
+                    {pricingReviewLabel(item)}
                   </small>
                 </button>
               ))}
@@ -783,7 +816,9 @@ export function OrderPricing({
               <p>
                 {search
                   ? "Try another order number or customer."
-                  : "No discounted or missing-price orders match these filters."}
+                  : scope === "reversed"
+                    ? "No reversed pricing adjustments match these filters."
+                    : "No discounted or missing-price orders match these filters."}
               </p>
             </div>
           )}

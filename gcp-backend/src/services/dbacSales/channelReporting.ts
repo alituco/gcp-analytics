@@ -76,6 +76,8 @@ export function summarizeChannels(
       invoiceSales: summary.current.invoiceSales,
       invoiceFreight: summary.current.invoiceFreight,
       invoiceAdjustment: summary.current.invoiceAdjustment,
+      invoiceAdjustmentAdded: summary.current.invoiceAdjustmentAdded,
+      invoiceAdjustmentReversed: summary.current.invoiceAdjustmentReversed,
       missingInvoiceOrders: summary.current.missingInvoiceOrders,
       missingFreightOrders: summary.current.missingFreightOrders,
       aov: summary.current.aov,
@@ -85,6 +87,14 @@ export function summarizeChannels(
       comparisonInvoiceSales: summary.comparison?.invoiceSales ?? null,
       comparisonInvoiceAdjustment:
         summary.comparison?.invoiceAdjustment ?? null,
+      comparisonInvoiceAdjustmentAdded:
+        summary.financialBasis === "sales_events"
+          ? (summary.comparison?.invoiceAdjustmentAdded ?? null)
+          : undefined,
+      comparisonInvoiceAdjustmentReversed:
+        summary.financialBasis === "sales_events"
+          ? (summary.comparison?.invoiceAdjustmentReversed ?? null)
+          : undefined,
       comparisonMissingInvoiceOrders: summary.comparison?.missingInvoiceOrders,
       comparisonInvoiceFreight: summary.comparison?.invoiceFreight ?? null,
       comparisonShare: share(

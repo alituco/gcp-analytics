@@ -172,13 +172,21 @@ function review(
           "activeMode",
           "defaultMode",
           "currentSales",
+          "invoiceAdjustmentAdded",
+          "invoiceAdjustmentReversed",
         ].map((field) => [field, receipt[field as keyof typeof receipt]]),
       ),
     ),
     "The receipt-free list must preserve eligibility, amounts and pricing defaults",
   );
   for (const row of list.orders)
-    for (const key of ["expectedToken", "items", "impactDates", "options"])
+    for (const key of [
+      "expectedToken",
+      "items",
+      "impactDates",
+      "options",
+      "invoiceAdjustmentReversalEvents",
+    ])
       assert(!Object.hasOwn(row, key), `The list must not include ${key}`);
   return {
     ...full,
@@ -220,6 +228,70 @@ test("fully-discounted FH automatic recovery can be explicitly kept or reset wit
   const kept = decision(row, "keep_discount");
   assert.equal(review(kept).periodSales, 0);
   assert.equal(review(defaultPricingOrder(kept)).periodSales, 100);
+});
+
+test("cancelled fully-discounted pricing receipts retain both same-day adjustment directions", () => {
+  const row = order([
+    event("1", "2026-09-10", "0.00", "179.98"),
+    event("2", "2026-09-10", "0.00", "-179.98", {
+      action_type: "RETURN",
+      agreement_reason: "REFUND",
+      quantity: -1,
+    }),
+  ]);
+  row.cancelled_at = "2026-09-10T18:00:00Z";
+  row.payment_status = "REFUNDED";
+  row.fulfillment_status = "RESTOCKED";
+  const receipt = review(row).orders[0];
+  assert.equal(receipt.invoiceAdjustmentAdded, 179.98);
+  assert.equal(receipt.invoiceAdjustmentReversed, 179.98);
+  assert.equal(receipt.currentAdjustment, 0);
+  assert.equal(receipt.currentSales, 0);
+  assert.equal(receipt.impactDates[0].current, 0);
+  assert.equal(receipt.options.default, 0);
+  assert.equal(receipt.cancelledAt, "2026-09-10T18:00:00Z");
+  assert.equal(receipt.paymentStatus, "REFUNDED");
+  assert.equal(receipt.fulfillmentStatus, "RESTOCKED");
+  assert.deepEqual(receipt.invoiceAdjustmentReversalEvents, [
+    {
+      saleId: "gid://shopify/ProductSale/2",
+      date: "2026-09-10",
+      amount: 179.98,
+      action: "RETURN",
+      reason: "REFUND",
+      quantity: -1,
+      title: "Coffee · 5 lb",
+    },
+  ]);
+});
+
+test("pricing reversal provenance distinguishes order edits and respects the selected event dates", () => {
+  const row = order([
+    event("1", "2026-09-10", "0.00", "100.00"),
+    event("2", "2026-09-11", "0.00", "-20.00", {
+      action_type: "UPDATE",
+      agreement_reason: "ORDER_EDIT",
+      quantity: -1,
+    }),
+  ]);
+  const receipt = review(row).orders[0];
+  assert.equal(receipt.cancelledAt, null);
+  assert.equal(receipt.invoiceAdjustmentReversalEvents![0].action, "UPDATE");
+  assert.equal(
+    receipt.invoiceAdjustmentReversalEvents![0].reason,
+    "ORDER_EDIT",
+  );
+  assert.equal(receipt.invoiceAdjustmentReversalEvents![0].amount, 20);
+  const firstDay = review(row, "fh_roasted", "2026-09-10", "2026-09-10")
+    .orders[0];
+  assert.equal(firstDay.invoiceAdjustmentReversed, 0);
+  assert.deepEqual(firstDay.invoiceAdjustmentReversalEvents, []);
+  const incomplete = review({
+    ...row,
+    financial_history: null,
+    discounts: "100.00",
+  }).orders[0];
+  assert.equal(incomplete.invoiceAdjustmentReversalEvents, null);
 });
 
 test("restoring discounts uses signed product changes on their own dates, never shipping discounts or tax", () => {
@@ -270,6 +342,8 @@ test("missing original price supports confirmed zero and nonzero, clears missing
   assert.equal(review(row).orders[0].options.default, 29.05);
   const resolved = decision(row, "manual_amount", "192.20");
   assert.equal(review(resolved).periodSales, 221.25);
+  assert.equal(review(resolved).orders[0].invoiceAdjustmentAdded, 192.2);
+  assert.equal(review(resolved).orders[0].invoiceAdjustmentReversed, 0);
   assert.equal(review(resolved).orders[0].missingPrice, false);
   assert.equal(review(resolved).orders[0].needsOriginalPrice, true);
   assert.equal(

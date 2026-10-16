@@ -61,6 +61,14 @@ test("categories partition sales exactly without changing original calculations 
     result = summarizeChannels(snapshot, filters, classifications);
   assert.deepEqual(result.current, old.current);
   assert.deepEqual(result.comparison, old.comparison);
+  assert.equal(result.current.invoiceAdjustmentAdded, undefined);
+  assert.equal(result.current.invoiceAdjustmentReversed, undefined);
+  for (const row of [...result.sources, ...result.channels!]) {
+    assert.equal(row.invoiceAdjustmentAdded, undefined);
+    assert.equal(row.invoiceAdjustmentReversed, undefined);
+    assert.equal(row.comparisonInvoiceAdjustmentAdded, undefined);
+    assert.equal(row.comparisonInvoiceAdjustmentReversed, undefined);
+  }
   assert.equal(
     result.channels!.reduce((n, c) => n + c.netSales!, 0),
     result.current.netSales,

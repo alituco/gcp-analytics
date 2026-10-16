@@ -199,11 +199,37 @@ export function buildOrderPricingReview(
       ),
       originalDiscount = initial.reduce((total, e) => total + e.discount, 0);
     const resolved = policy.merchandiseResolution;
+    const invoiceAdjustmentReversalEvents =
+      row.invoiceAdjustmentReversed == null
+        ? null
+        : (includeReceipts ? h.events : []).flatMap((event) => {
+            const amount = merchandiseEventAdjustment(policy, event);
+            if (amount >= 0 || !within(event.date, filters)) return [];
+            const line = lines.get(`${order.id}:${event.lineId}`);
+            return [
+              {
+                saleId: event.id,
+                date: event.date,
+                amount: money(-amount),
+                action: event.action,
+                reason: event.reason,
+                quantity: event.quantity,
+                title: line
+                  ? [line.title ?? "Item", line.variant_title]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "Item details unavailable",
+              },
+            ];
+          });
     return [
       {
         id: row.id,
         number: row.name,
         date: row.date,
+        cancelledAt: order.cancelled_at ?? null,
+        paymentStatus: order.payment_status ?? null,
+        fulfillmentStatus: order.fulfillment_status ?? null,
         customer:
           c?.customerName?.trim() ||
           c?.accountName?.trim() ||
@@ -243,6 +269,9 @@ export function buildOrderPricingReview(
         discounts: row.discounts,
         reversals: row.refunds,
         currentAdjustment: row.invoiceAdjustment ?? null,
+        invoiceAdjustmentAdded: row.invoiceAdjustmentAdded,
+        invoiceAdjustmentReversed: row.invoiceAdjustmentReversed,
+        invoiceAdjustmentReversalEvents,
         currentSales: contribution(row),
         options: {
           default: option("default"),
@@ -303,6 +332,8 @@ export function buildOrderPricingList(
       activeMode: order.activeMode,
       defaultMode: order.defaultMode,
       currentSales: order.currentSales,
+      invoiceAdjustmentAdded: order.invoiceAdjustmentAdded,
+      invoiceAdjustmentReversed: order.invoiceAdjustmentReversed,
     })),
   };
 }
