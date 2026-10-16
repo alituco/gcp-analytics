@@ -1,0 +1,7 @@
+{
+  "description": "Sanitized regression: distinct zero-priced occurrences share uniqueID and jn but have different child references.",
+  "items": [
+    {"uniqueID": "4439~0", "jn": 0, "qty": 1, "price": 0, "amount": 0, "cjn": "[11,12,13]"},
+    {"uniqueID": "4439~0", "jn": 0, "qty": 1, "price": 0, "amount": 0, "cjn": "[15,16,17]"}
+  ]
+}
