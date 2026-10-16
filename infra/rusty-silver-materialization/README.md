@@ -231,9 +231,13 @@ contract and the existing production aggregate version.
 
 After successful publication, an authenticated request to
 `GET /api/admin/data-validation/rusty?refresh=true` refreshes the application's
-six-hour report cache. This is the existing UI Refresh action; it does not
-invoke ingestion. Cache is per backend process, so verify the serving response
-and freshness if the deployment has multiple workers.
+six-hour report cache and explicitly bypasses the separate Athena query cache.
+This is the existing UI Refresh action; it does not invoke ingestion. The
+backend refresh fix must be deployed separately from this Lambda package.
+Older application versions bypass only the outer cache and can continue
+showing pre-backfill results for the configured `ATHENA_CACHE_TTL_SECONDS`.
+Cache is per backend process, so verify the serving response and freshness if
+the deployment has multiple workers.
 
 ## Application reader
 

@@ -92,6 +92,8 @@ jobs:
       - run: npm run typecheck
       - name: Daily sales dashboard/report parity tests
         run: npm run test:daily-sales-report-parity
+      - name: Rusty validation refresh and Athena cache tests
+        run: node --import tsx --test src/services/dataValidation/rustyDataValidation.test.ts src/services/athena/athena.service.test.ts
       - name: Dunn hot/cold analysis tests
         run: npm run test:dunn-hot-cold
       - name: DBAC sales and source metadata tests
