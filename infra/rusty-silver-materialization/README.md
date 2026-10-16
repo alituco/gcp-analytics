@@ -249,6 +249,12 @@ add only the v2 aggregate table ARN.
 
 ## Local tests
 
+The `rusty-silver-materialization` GitHub CI job runs the same regression suite
+and syntax checks on pull requests and dev/prod pushes. Fixtures include the
+repeated native ID from October 12, distinct and identical occurrences,
+changed/empty/partial snapshots, snapshot source changes, and quantity-only
+mismatches. The suite does not access AWS.
+
 ```bash
 python3 -m unittest discover -s tests -v
 python3 -m py_compile src/materialization_sql.py src/handler.py
