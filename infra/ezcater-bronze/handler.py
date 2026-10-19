@@ -37,13 +37,12 @@ def statements(cutoff, brand="rusty_taco"):
     validation = validation.replace(f"FROM {RAW}\n",
         f"FROM {RAW} WHERE brand_key = '{brand}' AND ({captured} <= from_iso8601_timestamp('{cutoff.replace(' ', 'T')}Z') OR {captured} IS NULL)\n")
     ids = ", ".join("'" + uuid + "'" for uuid, mapped in CATERER_BRANDS.items() if mapped == brand)
-    validation = validation.replace("SELECT\n  (SELECT count(*) FROM webhook_physical)",
-        "SELECT\n"
-        f"  (SELECT count(*) FROM raw_source WHERE coalesce(caterer_id, '') NOT IN ({ids})) AS unknown_brand_rows,\n"
-        "  (SELECT count(*) FROM raw_source WHERE captured_at_utc IS NULL) AS invalid_capture_rows,\n"
-        "  (SELECT count(*) FROM raw_source WHERE coalesce(trim(notification_id), '') = '' OR coalesce(trim(order_id), '') = '' OR coalesce(trim(request_order_id), '') = '') AS empty_id_rows,\n"
-        "  (SELECT count(*) FROM raw_source WHERE source_webhook_s3_key IS NULL) AS missing_webhook_paths,\n"
-        "  (SELECT count(*) FROM webhook_physical)")
+    # Keep source validation in the same aggregate as the source row counts.
+    # Athena inlines CTE references, so separate scalar subqueries repeat the
+    # entire sanitized projection and its historical webhook listing.
+    if validation.count("__ALLOWED_CATERER_IDS__") != 1:
+        raise ValueError("Expected exactly one validation caterer allowlist")
+    validation = validation.replace("__ALLOWED_CATERER_IDS__", ids)
     preflight = validation.replace(f"SELECT *\n  FROM {TARGET} WHERE {predicate}",
         "SELECT *, CAST(NULL AS timestamp) AS ingested_at_utc FROM raw_source")
     template = (SQL_DIR / "006_merge_new_snapshots.sql").read_text().replace("gcp_raw.rusty_ezcater_", "gcp_raw.ezcater_")

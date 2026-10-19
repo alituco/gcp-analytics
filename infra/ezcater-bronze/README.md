@@ -1,5 +1,108 @@
 # ezCater Bronze order snapshots
 
+## Validation request reduction — October 19, 2026
+
+The daily reconciliation now combines related checks into aggregate scans
+instead of evaluating dozens of independent scalar subqueries. This reduces
+repeated reads of the sanitized details view and its underlying historical
+webhook partitions. It retains all 41 validation columns, their order and
+meaning, including malformed input, caterer allowlists, duplicate key groups,
+raw/Bronze event sets, exact source lineage, array counts, and monetary parsing.
+Item and fee checks use independent BIGINT array reductions within the same
+physical details scan. Empty inputs still return one aggregate row with zero
+error counts and nullable informational aggregates.
+
+Full-history coverage and existing brand/capture-cutoff rules remain in effect.
+Late arrivals and backfills in old detail-date partitions continue to be
+checked. The insert-only merge, customer projection/validation, source views,
+Bronze schema, operational state format and retry/resume behavior retain their
+deployed contracts. This change creates no AWS resources; it updates code for
+`gcp-ezcater-raw-to-bronze` in account `377790490017`, `us-west-1` using its
+existing execution role and permissions. The schedule remains daily at 05:30
+America/Phoenix with its existing two retries and one-hour event age.
+
+The runtime files in this directory were recovered from the saved multi-brand
+source and verified byte-for-byte against the deployed Lambda before editing.
+The package is self-contained: `handler.py`, `customer_data.py`,
+`caterer_map.py`, and SQL `006`/`007`. Other SQL files describe earlier catalog
+setup and migrations; deploying this optimization does not execute them.
+
+Run local checks before building or deploying:
+
+```sh
+python3 -m unittest discover -s infra/ezcater-bronze/tests -v
+```
+
+The parity suite also executes frozen deployed SQL and optimized SQL on
+synthetic fixtures. Install `requirements-tests.txt` into a development virtual
+environment, then run the same unittest command with that environment's Python.
+Lambda has no additional dependencies.
+
+`verify_validation.py` runs only aggregate SELECTs, comparing the frozen
+deployed package with the candidate at each brand's last successful cutoff.
+It verifies every output column, checks all error gates, and records existing
+Athena execution plans/scan counts. It also asserts that generated pending,
+merge and customer-validation statements have not changed. Verification
+requires permission to submit/read Athena queries; it incurs normal query
+and S3 request charges. It does not invoke ingestion or modify its state.
+
+Keep downloaded deployed files, a read-only state snapshot, generated ZIPs and
+verification reports outside the checkout:
+
+```sh
+python3 infra/ezcater-bronze/verify_validation.py \
+  --baseline /path/to/downloaded/deployed \
+  --state /path/to/saved-state.json \
+  --output /path/to/new-verification-directory
+python3 infra/ezcater-bronze/deploy.py build --output /path/to/new-lambda.zip
+python3 infra/ezcater-bronze/deploy.py deploy --artifact /path/to/new-lambda.zip
+```
+
+The last command is a read-only deployment plan. A code deployment uses
+`--apply --expected-sha256 <current-hash> --expected-revision <current-revision>
+--backup-dir /path/to/new-rollback-directory` after explicit authorization.
+The tool verifies the account/region, original code hash/revision, idle
+ingestion state, terminal stored Athena queries, and schedule delivery/retry
+window. It saves the original ZIP before updating only Lambda code, then
+checks the deployed hash and configuration. Run serialized with every other
+operator; state checks do not replace a distributed writer lock.
+
+Rollback uses `deploy.py deploy --artifact /path/to/original-lambda.zip` with
+`--apply`, the current hash/revision and a fresh backup directory, under the
+same idle and schedule-window checks. Finish any running ingestion first. The existing
+persisted exact SQL/query IDs remain compatible across either code version.
+Do not restore an older operational state object: that could discard a run's
+progress. No backfill or table migration is required for either deployment.
+
+Expected savings concern ezCater S3 requests, especially repeated listings of
+empty projected hourly prefixes. Confirm the physical scan reduction from
+the recorded Athena plans, then compare subsequent daily Cost Explorer
+`Amazon Simple Storage Service` / `ListBucket` charges. Execution-plan counts
+are not an exact request bill; dollar savings depend on workload and other
+S3 users. Source objects and historical coverage are retained.
+
+Pre-deployment verification passed 37 local tests, including eight behavioral
+SQL parity fixtures and five deployment-guard tests. All 41 output columns
+matched in live preflight and post-merge validation comparisons for each of
+Rusty, Dunn and MOOYAH at their October 19 successful cutoffs. Across those six
+comparisons, scanned bytes fell from 719,465,768 to 119,165,209 (83.4%).
+Webhook-table scans in the two rewritten stages fell from 43 to 8 per brand;
+including unchanged pending/merge queries, a normal run with new snapshots
+is expected to use 10 rather than 45 webhook scans (77.8% reduction).
+
+The verified package was deployed October 19 with code SHA256
+`WP3jajiJGOuBLOpz6uj9+7+SPI/RHOiqwdu0a5Q3f6o=` and revision
+`40b8de27-206e-42f4-9c6f-4a64a5f0d28f`. The code-only deployment verified the
+existing runtime configuration and enabled schedule were preserved. Local
+aggregate verification reports and immutable rollback ZIPs are under
+`scratch/ezcater-validation-cost/2026-10-19/` in this worktree; they are ignored
+by Git.
+
+The deployed Lambda then passed `{"mode":"dry_run"}` under its existing
+execution role for all three brands, with zero validation errors and zero
+inserted rows. It validated 1,293 Rusty, 315 Dunn and 975 MOOYAH source
+snapshots; 98 pending snapshots remain for normal scheduled ingestion.
+
 ## Current shared deployment — September 10, 2026
 
 The existing Bronze Lambda now runs against the shared `gcp_raw.ezcater_*`
