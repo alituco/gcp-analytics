@@ -8,63 +8,53 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import boto3
+from customer_data import merge_sql, validation_sql
+from caterer_map import CATERER_BRANDS
 
 ACCOUNT = "377790490017"
 REGION = "us-west-1"
 BUCKET = "gcp-lake-dev"
 STATE_KEY = "operational/ezcater/bronze-ingestion/state.json"
 WORKGROUP = "ETL_Workgroup"
-SOURCE = "gcp_raw.rusty_ezcater_order_details_sanitized_v1"
+SOURCE = "gcp_raw.ezcater_order_details_sanitized_v1"
+RAW = "gcp_raw.ezcater_order_details_raw_v1"
+BRANDS = ("rusty_taco", "dunn_brothers", "mooyah")
 TARGET = "gcp_bronze.ezcater_order_snapshots_v1"
 SQL_DIR = Path(__file__).parent / "sql"
 
 
-def statements(cutoff):
-    # Never interpolate caller-controlled SQL. Cutoff must be our stored UTC format.
+def statements(cutoff, brand="rusty_taco"):
     datetime.strptime(cutoff, "%Y-%m-%d %H:%M:%S.%f")
-    predicate = f"captured_at_utc <= TIMESTAMP '{cutoff}'"
-    validation = (SQL_DIR / "007_validate.sql").read_text()
-    validation = validation.replace(
-        f"SELECT *\n  FROM {SOURCE}",
-        f"SELECT *\n  FROM {SOURCE} WHERE {predicate} OR captured_at_utc IS NULL",
-    )
-    # Bound physical details to the same capture cutoff. Malformed dates remain
-    # visible so they fail validation rather than silently disappearing.
+    if brand not in BRANDS:
+        raise ValueError("Unexpected brand")
+    predicate = f"brand_key = '{brand}' AND (captured_at_utc <= TIMESTAMP '{cutoff}' OR captured_at_utc IS NULL)"
+    validation = (SQL_DIR / "007_validate.sql").read_text().replace("gcp_raw.rusty_ezcater_", "gcp_raw.ezcater_")
+    for table in (SOURCE, TARGET):
+        validation = validation.replace(f"SELECT *\n  FROM {table}", f"SELECT *\n  FROM {table} WHERE {predicate}")
+    for table in ("gcp_raw.ezcater_webhook_raw_v1", "gcp_raw.ezcater_webhook_events_v1"):
+        validation = validation.replace(f"FROM {table}\n", f"FROM {table} WHERE brand_key = '{brand}'\n")
     captured = "TRY(from_iso8601_timestamp(json_extract_scalar(TRY(json_parse(raw_line)), '$.captured_at_utc')))"
-    validation = validation.replace(
-        "FROM gcp_raw.rusty_ezcater_order_details_raw_v1\n",
-        "FROM gcp_raw.rusty_ezcater_order_details_raw_v1\n"
-        f"  WHERE {captured} <= from_iso8601_timestamp('{cutoff.replace(' ', 'T')}Z') OR {captured} IS NULL\n",
-    )
-    validation = validation.replace(
-        f"SELECT *\n  FROM {TARGET}",
-        f"SELECT *\n  FROM {TARGET} WHERE {predicate} OR captured_at_utc IS NULL",
-    )
-    # These must be checked on source BEFORE insertion, and again after it.
-    validation = validation.replace(
-        "SELECT\n  (SELECT count(*) FROM webhook_physical)",
+    validation = validation.replace(f"FROM {RAW}\n",
+        f"FROM {RAW} WHERE brand_key = '{brand}' AND ({captured} <= from_iso8601_timestamp('{cutoff.replace(' ', 'T')}Z') OR {captured} IS NULL)\n")
+    ids = ", ".join("'" + uuid + "'" for uuid, mapped in CATERER_BRANDS.items() if mapped == brand)
+    validation = validation.replace("SELECT\n  (SELECT count(*) FROM webhook_physical)",
         "SELECT\n"
-        "  (SELECT count(*) FROM raw_source WHERE lower(trim(coalesce(store_name, ''))) <> 'rusty taco') AS unknown_brand_rows,\n"
+        f"  (SELECT count(*) FROM raw_source WHERE coalesce(caterer_id, '') NOT IN ({ids})) AS unknown_brand_rows,\n"
         "  (SELECT count(*) FROM raw_source WHERE captured_at_utc IS NULL) AS invalid_capture_rows,\n"
         "  (SELECT count(*) FROM raw_source WHERE coalesce(trim(notification_id), '') = '' OR coalesce(trim(order_id), '') = '' OR coalesce(trim(request_order_id), '') = '') AS empty_id_rows,\n"
         "  (SELECT count(*) FROM raw_source WHERE source_webhook_s3_key IS NULL) AS missing_webhook_paths,\n"
-        "  (SELECT count(*) FROM webhook_physical)",
-    )
-    preflight = validation.replace(
-        f"SELECT *\n  FROM {TARGET} WHERE {predicate} OR captured_at_utc IS NULL",
-        "SELECT *, CAST(NULL AS timestamp) AS ingested_at_utc FROM raw_source",
-    )
-    merge = (SQL_DIR / "006_merge_new_snapshots.sql").read_text().replace(
-        f"FROM {SOURCE} AS source",
-        f"FROM {SOURCE} AS source WHERE {predicate}\n"
-        "      AND lower(trim(store_name)) = 'rusty taco'",
-    )
-    pending = (
-        f"SELECT count(*) AS pending_rows FROM {SOURCE} s "
-        f"WHERE {predicate} AND NOT EXISTS (SELECT 1 FROM {TARGET} b "
-        "WHERE b.brand_key = s.brand_key AND b.notification_id = s.notification_id)"
-    )
-    return {"preflight": preflight, "pending": pending, "merge": merge, "validate": validation}
+        "  (SELECT count(*) FROM webhook_physical)")
+    preflight = validation.replace(f"SELECT *\n  FROM {TARGET} WHERE {predicate}",
+        "SELECT *, CAST(NULL AS timestamp) AS ingested_at_utc FROM raw_source")
+    template = (SQL_DIR / "006_merge_new_snapshots.sql").read_text().replace("gcp_raw.rusty_ezcater_", "gcp_raw.ezcater_")
+    merge = merge_sql(template, SOURCE, RAW).replace(") AS source\n  )",
+        f") AS source WHERE brand_key = '{brand}' AND captured_at_utc <= TIMESTAMP '{cutoff}'\n"
+        f"      AND caterer_id IN ({ids})\n  )")
+    pending = (f"SELECT count(*) AS pending_rows FROM {SOURCE} s WHERE {predicate} "
+        f"AND NOT EXISTS (SELECT 1 FROM {TARGET} b WHERE b.brand_key = s.brand_key AND b.notification_id = s.notification_id)")
+    customer_validation = validation_sql(TARGET, RAW, cutoff) + f" AND b.brand_key = '{brand}'"
+    return {"preflight": preflight, "pending": pending, "merge": merge, "validate": validation,
+            "customer_validate": customer_validation}
 
 
 def validate_counts(row):
@@ -93,10 +83,14 @@ class Runner:
         self.s3 = s3 or boto3.client("s3", region_name=REGION)
         self.athena = athena or boto3.client("athena", region_name=REGION)
         self.state = None
+        self.root_state = None
+        self.brand = None
 
     def save(self):
+        if self.root_state is not None:
+            self.root_state["brands"][self.brand] = self.state
         self.s3.put_object(Bucket=BUCKET, Key=STATE_KEY,
-                           Body=json.dumps(self.state).encode(), ContentType="application/json")
+                           Body=json.dumps(self.root_state if self.root_state is not None else self.state).encode(), ContentType="application/json")
 
     def query(self, stage, sql):
         job = self.state["queries"].get(stage)
@@ -141,10 +135,32 @@ class Runner:
         if mode not in ("ingest", "dry_run") or set(event) - {"mode"}:
             raise ValueError('Accepted input: {"mode":"ingest"} or {"mode":"dry_run"}')
         existing = self.s3.list_objects_v2(Bucket=BUCKET, Prefix=STATE_KEY, MaxKeys=1)
+        saved = None
         if any(obj["Key"] == STATE_KEY for obj in existing.get("Contents", [])):
-            self.state = json.loads(self.s3.get_object(Bucket=BUCKET, Key=STATE_KEY)["Body"].read())
-        else:
-            self.state = None
+            saved = json.loads(self.s3.get_object(Bucket=BUCKET, Key=STATE_KEY)["Body"].read())
+        if saved and saved.get("pipeline_version") != 2 and saved.get("status") == "running":
+            raise ValueError("Finish the legacy ingestion run before upgrading")
+        self.root_state = saved if saved and saved.get("pipeline_version") == 2 else {"pipeline_version": 2, "brands": {}}
+        self.root_state["status"] = "running"
+        results, failures = {}, {}
+        for brand in BRANDS:
+            self.brand = brand
+            self.state = self.root_state["brands"].get(brand)
+            try:
+                results[brand] = self.run_one(mode, brand)
+            except Exception as error:
+                failures[brand] = type(error).__name__
+                print(json.dumps({"brand": brand, "error_type": type(error).__name__}))
+        self.root_state["status"] = "failed" if failures else "succeeded"
+        self.root_state["last_results"] = results
+        self.root_state["last_failures"] = failures
+        self.save()
+        if failures:
+            raise RuntimeError("Brand ingestion failed; healthy brands completed: " + json.dumps(failures))
+        return {"status": "succeeded", "brands": results,
+                "inserted_rows": sum(result["inserted_rows"] for result in results.values())}
+
+    def run_one(self, mode, brand):
         if self.state and self.state["status"] == "running":
             if mode != self.state["mode"]:
                 raise ValueError("An unfinished run exists; resume with its original mode")
@@ -155,7 +171,7 @@ class Runner:
                 "queries": {},
             }
             self.save()
-        sql = statements(self.state["cutoff"])
+        sql = statements(self.state["cutoff"], brand)
         preflight = self.query("preflight", sql["preflight"])
         try:
             validate_counts(preflight)
@@ -172,13 +188,17 @@ class Runner:
             verification = self.query("validate", sql["validate"])
             try:
                 validate_counts(verification)
+                customer_verification = self.query("customer_validate", sql["customer_validate"])
+                if any(int(value or 0) != 0 for value in customer_verification.values()):
+                    raise ValueError("Customer validation failed: " + json.dumps(customer_verification))
+                verification.update(customer_verification)
             except ValueError:
                 self.state["status"] = "failed"
                 self.save()
                 raise
         else:
             verification = preflight
-        result = {"run_id": self.state["run_id"], "mode": mode, "cutoff_utc": self.state["cutoff"],
+        result = {"brand_key": brand, "run_id": self.state["run_id"], "mode": mode, "cutoff_utc": self.state["cutoff"],
                   "pending_rows": pending, "inserted_rows": inserted, "validation": verification,
                   "query_ids": {k: v["id"] for k, v in self.state["queries"].items()},
                   "bytes_scanned": sum(v.get("bytes_scanned", 0) for v in self.state["queries"].values())}

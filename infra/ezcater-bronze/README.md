@@ -1,7 +1,121 @@
 # ezCater Bronze order snapshots
 
+## Current shared deployment — September 10, 2026
+
+The existing Bronze Lambda now runs against the shared `gcp_raw.ezcater_*`
+objects for Rusty, Dunn and MOOYAH. Its existing role plus
+`ezcater-bronze-multibrand-access` were verified. No further runtime-role changes
+were required. The function includes `caterer_map.py` from `../ezcater-webhook/`.
+Only checked-in caterer UUIDs mapped to the queried brand pass validation;
+store-name text is no longer the brand validation criterion.
+
+Each brand has its own cutoff, queries and results within the existing
+`operational/ezcater/bronze-ingestion/state.json` object (`pipeline_version=2`).
+No new operational folders/state objects were created. A brand failure is saved
+and reported after the other brands have been attempted; retry resumes pending
+queries and insert-only merges avoid duplicating completed snapshots. Finish a
+running legacy-format run before upgrading. Existing schedule and input remain
+daily 05:30 America/Phoenix with `{"mode":"ingest"}`. Run serialized; there is
+still no reserved concurrency or distributed lock.
+
+First shared ingest passed: Rusty run `e854a855-e7b7-423a-a54f-007c199319ef`
+inserted 2 snapshots, reaching 179, with zero errors including customer validation.
+Dunn run `2d978d0b-3c47-4b0f-8a75-5251f14730f0` and MOOYAH run
+`927dbcde-5d13-415b-83ab-a9cd3b92d538` passed with zero source/target rows,
+as expected with no subscriptions added. Local tests: 24 Bronze plus 6 webhook.
+
+The neutral-storage cutover completed September 10. The final table
+`gcp_bronze.ezcater_order_snapshots_v1` now points to
+`s3://gcp-lake-dev/bronze/ezcater/order_snapshots_v1/`.
+The candidate received 19 missing snapshots; full-column comparison of all 179
+rows showed zero missing/extra rows and zero duplicate keys, preserving original
+timestamps and customer fields. Validation query:
+`b7b2fe01-722a-4598-a360-b87705edfd65`.
+
+The original table was retained as
+`gcp_bronze.ezcater_order_snapshots_legacy_20260910`, still at its old physical
+location. No raw or old Bronze objects were deleted. The daily schedule was
+paused during cutover and restored ENABLED with its original configuration.
+Local guarded cutover and reports:
+`/private/tmp/ezcater-shared-cutover.mG7O2D/`.
+Rollback after new ingestion must reconcile newer snapshots first; do not simply
+switch to a stale legacy copy. Serialize all writers and preserve source lineage.
+
+The shared `/prod/ezcater` callback passed live signature verification and the
+existing subscriber was moved to it, preserving all 360 Rusty subscriptions.
+Dunn/MOOYAH subscriptions were authorized September 10; progress and final
+reconciliation are recorded in the webhook README and local operator artifacts.
+
+Post-cutover runtime verification passed under the existing Bronze role:
+16 pending Rusty snapshots were inserted, reaching 195 snapshots / 95 orders.
+All source/target, monetary, item, lineage and customer-field validation errors
+were zero. A second invocation inserted zero rows and retained 195 snapshots,
+zero duplicate keys and zero customer mismatches. Dunn/MOOYAH ran successfully
+with zero source rows at verification time (no real events had arrived yet).
+Reports: `/private/tmp/ezcater-subscriptions.a3oemz/bronze-after-cutover.json`
+and `bronze-repeat.json`. The current schedule remains daily 05:30
+America/Phoenix, enabled, with the original scheduler role and Lambda target.
+
+The following sections retain the migration and original deployment history.
+
+## Shared multi-brand preparation — September 10, 2026
+
+The additive SQL in `shared-sql/` has been executed in account 377790490017,
+us-west-1, using ETL_Workgroup. Created:
+
+- `gcp_raw.ezcater_webhook_raw_v1`
+- `gcp_raw.ezcater_order_details_raw_v1`
+- `gcp_raw.ezcater_webhook_events_v1`
+- `gcp_raw.ezcater_order_details_sanitized_v1`
+- `gcp_bronze.ezcater_order_snapshots_multibrand_candidate_v1`
+
+The candidate stores Parquet/ZSTD Iceberg data and metadata under
+`s3://gcp-lake-dev/bronze/ezcater/order_snapshots_v1/`. It is NOT yet the live
+ingestion target. Raw tables project the three brand directories
+`rusty_taco`, `dunn_brothers`, and `mooyah`, separately scoping webhook
+date/hour paths and order-details date paths. No raw objects were moved.
+Views are logical projections and create no duplicate S3 data.
+
+Validation query `680947a5-be1d-42fb-8d11-71d140f54fc3` succeeded:
+160 live rows, 160 candidate rows, zero missing/extra full rows, zero duplicate
+candidate keys, and zero differences between legacy and shared Rusty sanitized
+rows. This includes nested fields and original ingestion timestamps.
+The copy scanned 97,601 bytes; the comparison scanned 4,500,442 bytes.
+Normal Athena billing minimums apply; the candidate adds a small duplicate
+storage footprint during migration.
+
+Blocking IAM work is in `../../docs/ezcater-multibrand-boss-request.md`:
+the new webhook execution role is absent and the existing Bronze role has not
+received its shared-brand supplement. CLI DescribeSecret was denied; the AWS
+administrator must confirm secret encryption/key-policy compatibility.
+No secret values were read or changed.
+
+At this initial shared-resource preparation stage, no new webhook Lambda, API
+integration switch, ingestion code deployment, table rename, scheduler change,
+or new subscription was made. The subsequent customer-field deployment below
+updates the existing Rusty ingestion Lambda only.
+Existing Rusty ingestion remains live with its existing daily schedule/retries.
+No SQS, DLQ, operational folders, release archives, or S3 configuration were added.
+
+After IAM is ready, implement/test brand routing and brand-aware ingestion before
+cutover. Pause scheduled ingestion and verify no write query is active; catch up
+the candidate using event keys and rerun full reconciliation before switching
+the final table. The candidate can become stale while the old pipeline runs.
+Do not rerun the one-time CTAS against an existing table/location. Keep the old
+table/data for rollback; no old-resource cleanup is authorized by these scripts.
+The current rollback is simply to leave all consumers on the unchanged old
+resources. Dunn and MOOYAH subscriptions require separate approval.
+
+Run local contracts with:
+
+```sh
+python3 -m unittest discover -s infra/ezcater-bronze/tests -v
+```
+
+The following sections describe the still-active Rusty pipeline.
+
 This package catalogs the Rusty Taco ezCater GraphQL landing objects and
-materializes a sanitized, event-grain Bronze Iceberg table.
+materializes an event-grain Bronze Iceberg table, including customer details.
 
 ## Data flow
 
@@ -13,6 +127,7 @@ ezCater webhook
   -> gcp_raw.rusty_ezcater_order_details_raw_v1
   -> exact source-key lineage join
   -> gcp_raw.rusty_ezcater_order_details_sanitized_v1
+  -> join original Raw details by exact S3 path and payload hash for customer fields
   -> gcp_bronze.ezcater_order_snapshots_v1
 ```
 
@@ -44,29 +159,99 @@ date-level placeholder and is retained solely as a labeled fallback.
 snapshot was captured. It must not be used to reconstruct the historical
 lifecycle state for a backfilled event.
 
-## Privacy boundary
+## Customer data (September 10, 2026)
+
+Applied and verified in both the live table and multi-brand candidate: 160
+existing snapshots backfilled in each, zero customer-field mismatches, zero
+duplicate/missing source joins, and no changes to any of the 51 original
+columns or original row counts. Original Iceberg snapshot IDs were
+`5846154037279994923` (live) and `3732289663068358340` (candidate).
+
+Evidence:
+
+- Synthetic Athena projection test (populated, null, empty, repeated item UUIDs,
+  leading-zero postal codes): `f265638d-0d5b-4110-b087-ae0e64b7e5e8` passed.
+- Candidate backfill: `b9eb3d9e-d30d-475f-8207-04e6cc24d457`, updated 160.
+- Candidate customer validation: `ae2e9c65-9a60-4692-b8e5-d768495e1cae`, all zero.
+- Candidate original-column parity: `25bafa9e-04d5-4ae5-be52-74c7f62b6d84`, all zero differences.
+- Live backfill: `8544bb5a-fd65-479d-9853-c472ba8c2c28`, updated 160.
+- Live customer validation: `4ee1e244-e205-442b-8144-4e11f619a5de`, all zero.
+- Live original-column parity: `62595732-85a3-4586-b0a7-c56b1bec9db2`, all zero differences.
+- Athena EXPLAIN of exact runtime MERGE: `8dbc7f61-f04a-48c6-8227-768d8ab3e20c`, succeeded.
+- Deployed Lambda revision: `27e03764-329d-4fa9-b99f-fb10440fdf85`, update successful.
+- Lambda dry run: `7e116bed-a804-4ead-864c-69b05bdaf60d`, succeeded under the
+  existing role; 177 valid source snapshots / 87 orders, 17 pending, zero errors.
+
+Local tests: 22 passed. After CLI reauthentication, both live ingestion tests
+passed under the existing execution role:
+
+- Run `90d07c99-e19b-4a3c-9847-805b32c4abb8` inserted all 17 pending snapshots.
+  Live Bronze now contains 177 snapshots / 87 distinct orders. MERGE query:
+  `b38bac85-95da-435d-b2e5-c74c93ceea81`; customer validation:
+  `6b2b8cd3-0e17-43a6-b2bf-98ba865ae26f`. All validation error counters were zero.
+- Repeat run `6bd3d4bd-7c87-4412-87f8-6c05615cfb8f` found zero pending and
+  inserted zero rows. All validation counters remained zero, including customer
+  field equality and duplicate checks. Customer validation query:
+  `fd0a3716-576e-44b0-8027-fb7d19477360`.
+- Aggregate coverage query `3a46d9f8-68ae-43d4-b538-6011f24cd360`: 16 snapshots
+  have customer full names, 165 have event-contact names/phones, 161 have delivery
+  street addresses, 177 have tax street addresses, 114 have nonempty delivery
+  instructions, and 18 have nonempty item labels/notes/instructions. These are
+  snapshot counts, not unique customers. Missing optional values match Raw;
+  a populated projection version does not imply every optional field is present.
+
+The daily 05:30 America/Phoenix schedule remains enabled and uses the deployed
+customer-aware implementation. No IAM change was needed for this extension.
+The migration candidate remains at 160 snapshots; it is not a live ingestion
+target and still needs its planned catch-up before the shared-pipeline cutover.
+Local rollback ZIP, SQL and aggregate reports are under
+`/private/tmp/ezcater-customer-backfill.UtL6bM/`. No customer values were returned
+in test results. The saved ingest/repeat results document successful new-event
+insertion, customer validation under the role, and rerun behavior.
 
 The GraphQL response contains customer names, phone numbers, delivery and tax
-addresses, delivery instructions, and free-text order instructions. Those
-values stay in the existing Raw S3 object and are not copied into ordinary
-Bronze.
+addresses, delivery instructions, and free-text item instructions. Following
+the approved requirements change, Bronze now retains these fields in structured
+columns alongside the existing financial and item columns.
 
-The sanitized Raw view and Bronze table omit:
+| Bronze column | Saved GraphQL source |
+| --- | --- |
+| `customer` | `orderCustomer`: first, full, and last names |
+| `event_contact` | `event.contact`: contact name and phone |
+| `delivery_address` | `event.address`: address/name, postal code, delivery instructions |
+| `taxable_address` | `taxableAddress`: address/name, postal code, delivery instructions |
+| `customer_provided_event_name` | `event.customerProvidedName` |
+| `item_instructions` | Ordered array of item UUID, labelFor, noteToCaterer, specialInstructions |
+| `tableware_special_instructions` | `catererCart.tableware.specialInstructions` |
+| `customer_data_version` | `1` once this projection has populated the snapshot |
 
-- customer and event-contact objects;
-- delivery and taxable addresses;
-- customer-provided labels;
-- item notes and special instructions;
-- tableware special instructions;
-- the full GraphQL response.
+Optional missing fields remain NULL and empty strings/lists remain empty. Version
+1 distinguishes a processed snapshot with absent optional values from a row
+awaiting backfill. Phone numbers/postal codes are strings to preserve formatting
+and leading zeroes. Item notes preserve the original array order, including
+repeated or absent item UUIDs. Existing `order_items` financial fields are unchanged.
+No customer email/customer ID is invented; those fields were not in the saved query.
 
-Items, customizations, fees/discounts, and tableware choices are retained as
-typed nested columns after the unsafe free-text fields are removed. Exact money
-values use ezCater's `subunitsV2` field and are stored as signed `BIGINT` cents.
-The lossless Raw object remains reachable through the lineage columns when an
-authorized investigation needs it. The sanitized view is a transformation aid,
-not an authorization boundary; ordinary analytical readers should receive
-access to Bronze without receiving access to the underlying Raw S3 prefix.
+Both existing sanitized Raw views continue to exclude customer fields. The
+ingestion code joins the existing Raw table directly by source-file path, SHA256,
+notification ID, and order ID. This prevents backfilling an old snapshot from a
+different event or today's order state and uses the role's existing Raw access.
+Views are not IAM security boundaries: readers with Bronze access can now read
+the added customer columns. No grants are broadened by this change. A sanitized
+Silver projection for general reporting remains separate future work.
+
+`customer_data.py` is the shared projection for bootstrap, insert-only ingestion,
+backfill, and null-safe comparison. The one-time backfill updates only these
+eight columns on existing snapshots with a NULL version; it never inserts events
+or changes original timestamps, hashes, IDs, items, or financial amounts. Routine
+ingestion remains insert-only. Raw payloads stay intact, and no ezCater API
+requests, subscriptions, or new S3 prefixes are needed for this backfill.
+
+Customer validation returns only aggregate counters, never customer values.
+Each ingest fails validation if any eligible Bronze row lacks a matching Raw
+source, has an unpopulated version, differs from the saved customer fields, or
+has a duplicate source join. Full-source scans increase Athena scan bytes as
+history grows; these sources remain small at current volume.
 
 ## Bootstrap and catch-up
 
@@ -76,9 +261,25 @@ Run these statements in order:
 2. `sql/002_create_order_details_raw_table.sql`
 3. `sql/003_create_webhook_events_view.sql`
 4. `sql/004_create_sanitized_view.sql`
-5. `sql/005_bootstrap_bronze.sql`
-6. `sql/006_merge_new_snapshots.sql`
+5. Render the bootstrap with `python3 infra/ezcater-bronze/customer_data.py bootstrap`.
+6. Render the merge with `python3 infra/ezcater-bronze/customer_data.py merge`.
 7. `sql/007_validate.sql`
+8. Render customer validation with `python3 infra/ezcater-bronze/customer_data.py validate`.
+
+Execute the rendered SQL through ETL_Workgroup. The files `005` and `006` are
+base templates; running them directly omits the customer extension. For the
+shared source and neutral location, render with `--shared`; candidate operations
+also take `--target gcp_bronze.ezcater_order_snapshots_multibrand_candidate_v1`.
+
+For existing tables, save original Iceberg snapshot IDs and the Lambda ZIP
+locally, ensure no ingestion is active, then run the `alter`, `backfill`, and
+`validate` rendered operations. Apply/verify on the candidate first, then live.
+Skip existing columns when reapplying ALTER (the `alter_sql` helper accepts the
+current column names). Backfill is rerun-safe. Compare all original columns to
+their pre-migration Iceberg snapshots and require unchanged counts/values before
+deploying. Keep original metadata/data for rollback; do not expire snapshots
+during this validation period. Rolling back the Lambda alone does not remove
+the customer fields/data; coordinate any data reversal separately.
 
 The bootstrap is a CTAS operation and must only be run when the target table
 and S3 location do not exist. The merge is intentionally rerun-safe and catches
@@ -122,8 +323,8 @@ unsupported. Other manual writers must also remain stopped during runs.
 
 Invoke synchronously with `{"mode":"dry_run"}` for source validation and pending
 counts, or `{"mode":"ingest"}` for preflight, insert-only MERGE, and reconciliation.
-Dry runs write operational state, but do not modify Bronze. No automatic retry
-or schedule is configured by this package. A timed-out query remains recorded:
+Dry runs write operational state, but do not modify Bronze. Scheduler retries
+are described above; the runner does not create schedules. A timed-out query remains recorded:
 invoke again with the same mode to resume its query IDs instead of submitting
 a duplicate write. A completed/failed run starts a fresh run on next invocation.
 
@@ -148,7 +349,8 @@ unexpected caterer names rather than assigning another brand to Rusty. This is
 not a multi-brand ingestion implementation. Full-history scans cost more as
 history grows; add bounded ingestion and periodic reconciliation before scaling.
 
-Package `handler.py`, `sql/006_merge_new_snapshots.sql`, and
+Package `handler.py`, `customer_data.py`, `caterer_map.py` (from the webhook
+package), `sql/006_merge_new_snapshots.sql`, and
 `sql/007_validate.sql` into a ZIP; verify CLI account and region before uploading
 and updating the function. Keep ZIPs outside Git. Existing Glue objects/table
 must be bootstrapped first. Run tests with:
@@ -180,6 +382,8 @@ The validation statement must report:
   when present;
 - the received-date partition agrees with the source object path;
 - no duplicate Bronze event keys.
+- customer fields match the exact original Raw snapshot, with no missing
+  customer projection versions or duplicate customer-source joins.
 
 Order totals must not be summed across the entire Bronze table for reporting,
 because one order can appear in several event snapshots. A future Silver

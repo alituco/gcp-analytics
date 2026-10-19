@@ -8,6 +8,8 @@ from unittest.mock import Mock
 
 # boto3 is provided by Lambda. These tests use injected clients, no AWS access.
 sys.modules.setdefault("boto3", types.ModuleType("boto3"))
+sys.path.insert(0, str(Path(__file__).parents[1]))
+sys.path.insert(0, str(Path(__file__).parents[2] / 'ezcater-webhook'))
 spec = importlib.util.spec_from_file_location("ezcater_handler", Path(__file__).parents[1] / "handler.py")
 handler = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(handler)
@@ -31,11 +33,30 @@ class HandlerTests(unittest.TestCase):
     def test_preflight_checks_source_and_merge_uses_same_cutoff(self):
         sql = handler.statements("2026-09-09 17:00:00.000000")
         self.assertIn("bronze AS (\n  SELECT *, CAST(NULL AS timestamp) AS ingested_at_utc FROM raw_source", sql["preflight"])
-        self.assertIn("WHERE captured_at_utc <= TIMESTAMP '2026-09-09 17:00:00.000000'", sql["merge"])
-        self.assertIn("lower(trim(store_name)) = 'rusty taco'", sql["merge"])
+        self.assertIn("brand_key = 'rusty_taco' AND captured_at_utc <= TIMESTAMP '2026-09-09 17:00:00.000000'", sql["merge"])
+        self.assertIn("caterer_id IN (", sql["merge"])
+        self.assertNotIn('gcp_raw.rusty_ezcater_', sql['merge'])
         self.assertIn("OR captured_at_utc IS NULL", sql["preflight"])
         with self.assertRaises(ValueError):
             handler.statements("invalid'; DROP TABLE x")
+
+    def test_each_brand_has_independent_source_target_and_customer_filters(self):
+        for brand in handler.BRANDS:
+            sql = handler.statements('2026-09-09 17:00:00.000000', brand)
+            for statement in sql.values():
+                self.assertIn("brand_key = '" + brand + "'", statement)
+            self.assertIn("b.brand_key = '" + brand + "'", sql['customer_validate'])
+        with self.assertRaises(ValueError):
+            handler.statements('2026-09-09 17:00:00.000000', 'unknown')
+
+    def test_one_brand_failure_does_not_skip_healthy_brands(self):
+        runner = handler.Runner(Mock(), s3=Mock(), athena=Mock())
+        runner.s3.list_objects_v2.return_value = {}
+        runner.run_one = Mock(side_effect=[ValueError('bad source'), {'inserted_rows':0}, {'inserted_rows':2}])
+        with self.assertRaises(RuntimeError):
+            runner.run({'mode':'ingest'})
+        self.assertEqual(runner.run_one.call_count,3)
+        self.assertEqual(set(runner.root_state['last_results']), {'dunn_brothers','mooyah'})
 
     def runner(self):
         runner = handler.Runner(Mock(), s3=Mock(), athena=Mock())
