@@ -5,13 +5,41 @@
 
 .scope {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
+  flex-direction: column;
+  gap: 5px;
   margin: 0;
   color: var(--dbac-muted);
   font-size: 13px;
   line-height: 1.6;
+}
+
+.heading,
+.ranges {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.range,
+.comparison {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.comparison {
+  gap: 16px;
+}
+
+.meta,
+.separator {
+  font-size: 12px;
+}
+
+.dates {
+  color: var(--dbac-text);
 }
 
 .scope strong {

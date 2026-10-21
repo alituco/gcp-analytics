@@ -354,6 +354,30 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     options?: { includeItems?: boolean; orderId?: string };
   }[] = [];
   const itemReads: { sql: string; values?: unknown[] }[] = [];
+  const auditReads: OrderRow[] = [];
+  const auditMetadata = (order: OrderRow) => ({
+    pricingSavedBy: {
+      id: "72",
+      name: "Pricing Admin",
+      email: "pricing@example.test",
+    },
+    pricingSavedAt: stamp,
+    pricingHistory: [
+      {
+        id: `audit-${order.id}`,
+        actor: {
+          id: "72",
+          name: "Pricing Admin",
+          email: "pricing@example.test",
+        },
+        savedAt: stamp,
+        source: `Reviewed ${order.name}`,
+        before: { mode: "keep_discount" },
+        after: { mode: "default" },
+      },
+    ],
+    pricingHistoryHasMore: false,
+  });
   class ChannelError extends Error {
     constructor(
       message: string,
@@ -382,6 +406,15 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
       },
     ],
     ["../../repositories/shopifyChannels.repo", { ChannelError }],
+    [
+      "../../repositories/dbacOrderPricingAudit.repo",
+      {
+        readOrderPricingAudit: async (order: OrderRow) => {
+          auditReads.push(order);
+          return auditMetadata(order);
+        },
+      },
+    ],
     [
       "../../repositories/dbacSales.repo",
       {
@@ -465,6 +498,11 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     assert(!Object.hasOwn(list.orders[0], key));
   assert(!Object.hasOwn(list, "initialOrder"));
   assert.equal(itemReads.length, 0);
+  assert.equal(
+    auditReads.length,
+    0,
+    "Unprefetched list must not read selected-order history",
+  );
 
   const baseSnapshot = snapshot;
   const missing = row("126", true);
@@ -522,6 +560,7 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     id?: string,
   ) => {
     const count = itemReads.length;
+    const auditCount = auditReads.length;
     const expectedList = buildOrderPricingList(
       snapshot,
       classifications,
@@ -539,12 +578,18 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     if (!id) {
       assert(!Object.hasOwn(result, "initialOrder"));
       assert.equal(itemReads.length, count);
+      assert.equal(auditReads.length, auditCount);
       return;
     }
     assert("initialOrder" in result);
-    assert.deepEqual(
-      result.initialOrder,
-      completeWorkspace.orders.find((order) => order.id === id),
+    assert.deepEqual(result.initialOrder, {
+      ...completeWorkspace.orders.find((order) => order.id === id),
+      ...auditMetadata(snapshot.orders.find((order) => order.id === id)!),
+    });
+    assert.equal(auditReads.length, auditCount + 1);
+    assert.equal(
+      auditReads.at(-1),
+      snapshot.orders.find((order) => order.id === id),
     );
     assert.equal(itemReads.length, count + 1);
     const queryRead = itemReads.at(-1)!;
@@ -694,7 +739,10 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     withCategories: true,
     options: { orderId: "123" },
   });
-  assert.deepEqual(detail, { filters: selected, order: expected.orders[0] });
+  assert.deepEqual(detail, {
+    filters: selected,
+    order: { ...expected.orders[0], ...auditMetadata(discounted) },
+  });
   assert.equal(detail.order.items[0].title, "Coffee · 5 lb");
   assert.match(detail.order.expectedToken, /^[a-f0-9]{64}$/);
   assert.deepEqual(await repo.getOrderPricingOrder(filters, "123"), detail);

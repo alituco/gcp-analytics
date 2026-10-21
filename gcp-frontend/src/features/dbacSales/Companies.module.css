@@ -202,6 +202,33 @@
   font-variant-numeric: tabular-nums;
   user-select: text;
 }
+.linkedTable th:last-child {
+  width: 100px;
+}
+.linkedTable .customerActions {
+  text-align: right;
+  white-space: nowrap;
+}
+.unlink {
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: #efb14c;
+  cursor: pointer;
+  font-size: 12px !important;
+}
+.unlink:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.unlinkPanel {
+  margin-top: 26px;
+}
+.unlinkPanel > h3 {
+  font-size: 16px;
+  font-weight: 500;
+  margin: 0;
+}
 .pagination {
   display: flex;
   align-items: center;

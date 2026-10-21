@@ -6,6 +6,7 @@ import {
   fiscalReportingRange,
   fiscalScopeLabel,
   matchingFiscalPeriod,
+  reportingThrough,
   type FiscalCalendar,
   type FiscalPeriod,
 } from "./fiscalPeriods";
@@ -18,13 +19,13 @@ const period: FiscalPeriod = {
   end: "2026-09-06",
 };
 
-test("period selections cap only open periods and recognize exact custom period dates", () => {
+test("period selections cap at the last completed date and recognize exact custom period dates", () => {
   assert.deepEqual(fiscalRange(period, "2026-10-07"), {
     start: period.start,
     end: period.end,
     fiscalPeriod: period.key,
   });
-  assert.equal(fiscalRange(period, "2026-08-12").end, "2026-08-12");
+  assert.equal(fiscalRange(period, "2026-08-12")!.end, "2026-08-12");
   assert.equal(matchingFiscalPeriod([period], period)?.key, "2026-P8");
   assert.equal(
     matchingFiscalPeriod([period], { start: "2026-08-11", end: period.end }),
@@ -34,7 +35,7 @@ test("period selections cap only open periods and recognize exact custom period 
 
 test("current PTD requests include only elapsed fiscal days in their query and cache key", () => {
   const filters = {
-    ...fiscalRange(period, "2026-08-12"),
+    ...fiscalRange(period, "2026-08-12")!,
     comparison: "yoy" as const,
     source: "all" as const,
     payments: [],
@@ -53,14 +54,15 @@ test("current PTD requests include only elapsed fiscal days in their query and c
   );
 });
 
-test("PTD includes its first day and completed and future periods keep valid full ranges", () => {
+test("PTD includes completed days and rejects periods with no completed day", () => {
   assert.deepEqual(fiscalRange(period, period.start), {
     start: period.start,
     end: period.start,
     fiscalPeriod: period.key,
   });
-  for (const today of ["2026-08-09", period.end, "2026-09-07"]) {
-    assert.deepEqual(fiscalRange(period, today), {
+  assert.equal(fiscalRange(period, "2026-08-09"), null);
+  for (const through of [period.end, "2026-09-07"]) {
+    assert.deepEqual(fiscalRange(period, through), {
       start: period.start,
       end: period.end,
       fiscalPeriod: period.key,
@@ -114,18 +116,18 @@ const calendar: FiscalCalendar = {
 };
 const currentPeriod = calendar.periods.find((p) => p.key === "2026-P10")!;
 
-test("QTD and YTD start on actual fiscal boundaries and stop at the business date", () => {
+test("QTD and YTD start on actual fiscal boundaries and stop at yesterday", () => {
   const quarter = fiscalReportingRange(currentPeriod, calendar, "quarter");
   assert.deepEqual(quarter, {
     start: "2026-10-05",
-    end: "2026-10-16",
+    end: "2026-10-15",
     fiscalPeriod: "2026-P10",
     fiscalHorizon: "quarter",
   });
   const year = fiscalReportingRange(currentPeriod, calendar, "year");
   assert.deepEqual(year, {
     start: "2026-01-05",
-    end: "2026-10-16",
+    end: "2026-10-15",
     fiscalPeriod: "2026-P10",
     fiscalHorizon: "year",
   });
@@ -208,4 +210,68 @@ test("identical PTD and QTD dates keep independent request and cache identities"
   const qtd = salesQuery({ ...filters, ...quarterRange });
   assert.notEqual(ptd.toString(), qtd.toString());
   assert.equal(qtd.get("fiscalHorizon"), "quarter");
+});
+
+test("October 20 reports end October 19 across period, quarter, year and query identity", () => {
+  const at = {
+    ...calendar,
+    today: "2026-10-20",
+    reportingThrough: "2026-10-19",
+  };
+  assert.equal(reportingThrough(at), "2026-10-19");
+  for (const horizon of ["period", "quarter", "year"] as const) {
+    const range = fiscalReportingRange(currentPeriod, at, horizon)!;
+    assert.equal(range.end, "2026-10-19");
+    const query = salesQuery({
+      ...range,
+      comparison: "yoy",
+      source: "all",
+      payments: [],
+    });
+    assert.equal(query.get("end"), "2026-10-19");
+    assert.notEqual(
+      query.toString(),
+      salesQuery({
+        ...range,
+        end: "2026-10-20",
+        comparison: "yoy",
+        source: "all",
+        payments: [],
+      }).toString(),
+    );
+  }
+});
+
+test("yesterday fallback crosses month, year and daylight saving boundaries by calendar day", () => {
+  for (const [today, expected] of [
+    ["2026-01-01", "2025-12-31"],
+    ["2026-03-01", "2026-02-28"],
+    ["2026-03-09", "2026-03-08"],
+    ["2026-11-02", "2026-11-01"],
+  ])
+    assert.equal(reportingThrough({ today }), expected);
+});
+
+test("first day of a new period has no PTD yet while its preceding period remains complete", () => {
+  const firstDay = {
+    ...calendar,
+    today: "2026-10-05",
+    reportingThrough: "2026-10-04",
+  };
+  assert.equal(fiscalReportingRange(currentPeriod, firstDay, "period"), null);
+  assert.equal(fiscalReportingRange(currentPeriod, firstDay, "quarter"), null);
+  const previous = firstDay.periods.find((p) => p.key === "2026-P9")!;
+  assert.equal(
+    fiscalReportingRange(previous, firstDay, "period")!.end,
+    "2026-10-04",
+  );
+  const year = fiscalReportingRange(currentPeriod, firstDay, "year")!;
+  assert.equal(year.end, "2026-10-04");
+  const firstYearDay = {
+    ...calendar,
+    today: "2026-01-05",
+    reportingThrough: "2026-01-04",
+  };
+  const firstPeriod = firstYearDay.periods.find((p) => p.key === "2026-P1")!;
+  assert.equal(fiscalReportingRange(firstPeriod, firstYearDay, "year"), null);
 });

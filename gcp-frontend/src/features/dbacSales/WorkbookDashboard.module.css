@@ -248,14 +248,24 @@
 .reviewFilters span {
   margin-left: 8px;
 }
+.flagColumns,
+.orderFlag {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) minmax(170px, 0.8fr) 110px;
+  align-items: center;
+  gap: 14px;
+}
+.flagColumns {
+  color: var(--dbac-muted);
+  font-size: 11px;
+  padding: 10px 24px;
+  border-top: 1px solid var(--dbac-border);
+}
 .orderFlag {
   width: 100%;
   border: 0;
   background: transparent;
   color: var(--dbac-text);
-  display: flex;
-  align-items: center;
-  gap: 14px;
   padding: 18px 24px;
   text-align: left;
 }
@@ -274,6 +284,21 @@
 }
 .flagIdentity strong {
   overflow-wrap: anywhere;
+}
+.flagReason {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.flagReason .reasonLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .reviewAction {
   color: var(--dbac-accent);
@@ -363,11 +388,27 @@
   }
   .orderFlag {
     padding: 16px 0;
-    flex-wrap: wrap;
+    grid-template-columns: 7px minmax(0, 1fr) auto;
+  }
+  .flagColumns {
+    display: none;
+  }
+  .flagReason {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+  .flagReason .reasonLabel {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    clip-path: none;
+    font-size: 10px;
   }
   .reviewAction {
-    width: 100%;
-    padding-left: 21px;
+    grid-column: 3;
+    grid-row: 1;
+    font-size: 11px;
   }
 }
 

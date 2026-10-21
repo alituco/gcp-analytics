@@ -128,6 +128,9 @@ export function workbookReviewHash(
   // Generic order inclusion is a separate admin decision. Resetting it restores
   // the original reviewed policy without making that review artificially stale.
   delete reporting.salesInclusion;
+  // Correcting shipping is a separate financial decision, not a retraction
+  // of the administrator's decision to include or exclude this order.
+  delete reporting.shippingDecision;
   return createHash("sha256")
     .update(
       JSON.stringify({

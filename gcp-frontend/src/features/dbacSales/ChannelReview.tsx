@@ -3,6 +3,7 @@ import { channelApi } from "./channelApi";
 import {
   CHANNELS,
   auditDescription,
+  auditActor,
   type ChannelAuditEvent,
   CHANNEL_LABELS,
   channelLabel,
@@ -289,7 +290,8 @@ export function ChannelReview({ onChanged }: { onChanged: () => void }) {
           {history.map((e) => (
             <p key={e.id}>
               <time>{new Date(e.createdAt).toLocaleString()}</time> ·{" "}
-              {auditDescription(e)} · {e.reason} <small>By {e.actor}</small>
+              {auditDescription(e)} · {e.reason}{" "}
+              <small>Changed by {auditActor(e)}</small>
             </p>
           ))}
         </div>

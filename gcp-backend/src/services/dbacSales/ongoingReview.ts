@@ -3,7 +3,10 @@ import { financialHistory } from "./financialHistory";
 import { invoiceFinancialHash } from "./invoiceValues";
 import { REVIEWED_WORKBOOK_COVERAGE } from "./workbookExclusions";
 import type { WorkbookReviewActor } from "./workbookExclusions";
-import type { Classification } from "../shopifyChannels/classifier";
+import {
+  BUSINESS_TAGS,
+  type Classification,
+} from "../shopifyChannels/classifier";
 import type { OrderRow } from "./summary";
 
 export const ONGOING_REVIEW_START = new Date(
@@ -65,12 +68,53 @@ export function ongoingReviewCandidate(
   );
 }
 
-/** Capture timestamps and global mapping revisions do not reopen acknowledgments. */
-export function ongoingReviewHash(
+/** Match JSONB's key order so hashes from existing database reads stay valid. */
+function jsonbValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(jsonbValue);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .sort(
+        ([a], [b]) =>
+          Buffer.byteLength(a) - Buffer.byteLength(b) ||
+          Buffer.compare(Buffer.from(a), Buffer.from(b)),
+      )
+      .map(([key, entry]) => [key, jsonbValue(entry)]),
+  );
+}
+function orderedRecord(value: unknown, keys: string[]) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const entries = Object.entries(value as Record<string, unknown>);
+  return Object.fromEntries([
+    ...keys.flatMap((key) => entries.filter(([name]) => name === key)),
+    ...entries.filter(([name]) => !keys.includes(name)),
+  ]);
+}
+function reviewEvidenceHash(
   order: OrderRow,
   classification: Classification | undefined,
+  legacyExclusion = false,
 ): string {
   const reporting = ongoingReporting(order);
+  // Early atomic exclusions hashed this insertion order before JSONB reordered
+  // the decision. Recognize those saved dismissals without changing any values.
+  const inclusion = legacyExclusion
+    ? orderedRecord(reporting.salesInclusion, [
+        "version",
+        "brand",
+        "shopDomain",
+        "orderId",
+        "mode",
+        "actor",
+        "reason",
+        "savedAt",
+      ])
+    : jsonbValue(reporting.salesInclusion ?? null);
+  if (legacyExclusion && inclusion && typeof inclusion === "object")
+    (inclusion as Record<string, unknown>).actor = orderedRecord(
+      (inclusion as Record<string, unknown>).actor,
+      ["id", "name", "email"],
+    );
   return createHash("sha256")
     .update(
       JSON.stringify({
@@ -81,9 +125,20 @@ export function ongoingReviewHash(
         test: order.is_test === true,
         complete: financialHistory(order).complete,
         financial: invoiceFinancialHash(order),
-        pricing: reporting.pricingDecision ?? null,
-        merchandise: reporting.merchandiseResolution ?? null,
-        inclusion: reporting.salesInclusion ?? null,
+        pricing: legacyExclusion
+          ? (reporting.pricingDecision ?? null)
+          : jsonbValue(reporting.pricingDecision ?? null),
+        merchandise: legacyExclusion
+          ? (reporting.merchandiseResolution ?? null)
+          : jsonbValue(reporting.merchandiseResolution ?? null),
+        ...(reporting.shippingDecision
+          ? {
+              shipping: legacyExclusion
+                ? reporting.shippingDecision
+                : jsonbValue(reporting.shippingDecision),
+            }
+          : {}),
+        inclusion: inclusion ?? null,
         customer: classification?.customerId ?? null,
         name: classification?.customerName ?? null,
         company: classification?.company ?? null,
@@ -101,6 +156,13 @@ export function ongoingReviewHash(
       }),
     )
     .digest("hex");
+}
+/** Ignore capture timestamps/global revisions and survive JSONB key reordering. */
+export function ongoingReviewHash(
+  order: OrderRow,
+  classification: Classification | undefined,
+): string {
+  return reviewEvidenceHash(order, classification);
 }
 
 function savedDecision(order: OrderRow): OngoingReviewRecord | null {
@@ -141,6 +203,45 @@ const REASON_LABELS: Record<string, string> = {
   unmapped_customer: "Customer has no confirmed channel",
 };
 
+export type OngoingReviewReason = { code: string; label: string };
+function reviewReasons(
+  classification: Classification | undefined,
+  highValueUnmapped: boolean,
+  categoryReview: boolean,
+): OngoingReviewReason[] {
+  const details: OngoingReviewReason[] = [];
+  for (const code of new Set(classification?.reasons ?? [])) {
+    if (code === "business_tags") {
+      const tags: OngoingReviewReason[] = [];
+      for (const [source, values] of [
+        ["Customer", classification?.customerTags ?? []],
+        ["Order", classification?.orderTags ?? []],
+      ] as const)
+        for (const tag of new Set(values))
+          if (BUSINESS_TAGS.includes(tag.toLowerCase()))
+            tags.push({ code, label: `${source} tag: ${tag}` });
+      details.push(
+        ...(tags.length ? tags : [{ code, label: "Business tag found" }]),
+      );
+    } else
+      details.push({
+        code,
+        label:
+          code === "missing_invoice_amount"
+            ? "Invoice amount may be missing"
+            : (REASON_LABELS[code] ?? "Channel needs review"),
+      });
+  }
+  if (highValueUnmapped)
+    details.push({
+      code: "high_value_unmapped",
+      label: "No customer mapping · products over $200",
+    });
+  if (!details.length && categoryReview)
+    details.push({ code: "unmapped_customer", label: "Channel needs review" });
+  return details;
+}
+
 export function ongoingReviewState(
   order: OrderRow,
   classification: Classification | undefined,
@@ -160,11 +261,19 @@ export function ongoingReviewState(
     (rule === "category_review" ||
       (merchandiseValue !== null &&
         merchandiseValue > ONGOING_MERCHANDISE_THRESHOLD));
+  const highValueUnmapped =
+    candidate &&
+    !classification?.customerMapping &&
+    !classification?.accountId &&
+    merchandiseValue !== null &&
+    merchandiseValue > ONGOING_MERCHANDISE_THRESHOLD;
   const saved = savedDecision(order);
   const decision =
     eligible &&
     saved?.mode === "dismiss" &&
-    saved.evidenceHash === ongoingReviewHash(order, classification)
+    (saved.evidenceHash === ongoingReviewHash(order, classification) ||
+      (ongoingReporting(order).salesInclusion != null &&
+        saved.evidenceHash === reviewEvidenceHash(order, classification, true)))
       ? (saved as OngoingReviewDecision)
       : null;
   return {
@@ -180,6 +289,11 @@ export function ongoingReviewState(
             .find(Boolean) ?? "Channel needs review")
         : "No mapping · merchandise over $200",
     reasons: classification?.reasons ?? [],
+    reasonDetails: reviewReasons(
+      classification,
+      highValueUnmapped,
+      rule === "category_review",
+    ),
     state: decision ? ("reviewed" as const) : ("pending" as const),
     decision,
     stale: saved?.mode === "dismiss" && !decision,

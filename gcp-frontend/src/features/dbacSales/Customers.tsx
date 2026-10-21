@@ -1,24 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { channelApi } from "./channelApi";
+import { CustomerOrderRouting } from "./CustomerOrderRouting";
 import {
   CHANNEL_LABELS,
+  auditActor,
   channelLabel,
   type ChannelAccount,
   type ChannelAssignment,
   type ChannelAuditEvent,
   type ChannelPreview,
 } from "./channelMapping";
-import {
-  customerMappingApi,
-  CustomerMappingError,
-  type CustomerOrderMode,
-  type CustomerOrderReviewData,
-  type MappedCustomer,
-} from "./customerMappingApi";
+import { customerMappingApi, type MappedCustomer } from "./customerMappingApi";
 import {
   customerAssignment,
-  customerOrderImpact,
   newCompanyAssignment,
+  removeCustomerAssignment,
 } from "./customerMappingPresentation";
 import { reviewActor } from "./workbookReviewPresentation";
 import { formatDate, formatMoney } from "./utils";
@@ -41,13 +37,14 @@ const savedTime = (value: string) =>
     timeZone: "America/Chicago",
   }).format(new Date(value));
 
-function Assignment({
+export function CustomerMappingForm({
   customer,
   accounts,
   onCancel,
   onSaved,
   onNewCompany,
   preferredAccountId,
+  removing = false,
 }: {
   customer?: MappedCustomer;
   accounts: ChannelAccount[];
@@ -55,6 +52,7 @@ function Assignment({
   onSaved: (companyName?: string) => void;
   onNewCompany?: () => void;
   preferredAccountId?: string;
+  removing?: boolean;
 }) {
   const [kind, setKind] = useState<"company" | "channel">(
     customer?.mapping?.channel && !customer.mapping.accountId
@@ -88,13 +86,15 @@ function Assignment({
   const selectedAccount =
     accounts.find((account) => account.id === accountId) ?? null;
   const assignment: ChannelAssignment = customer
-    ? customerAssignment(
-        customer,
-        kind === "company" ? selectedAccount : null,
-        channel,
-        review,
-        reason,
-      )
+    ? removing
+      ? removeCustomerAssignment(customer, reason)
+      : customerAssignment(
+          customer,
+          kind === "company" ? selectedAccount : null,
+          channel,
+          review,
+          reason,
+        )
     : newCompanyAssignment(name, channel as BusinessChannel, reason);
   const key = JSON.stringify(assignment);
   const currentPreview = preview?.key === key ? preview.value : null;
@@ -102,9 +102,11 @@ function Assignment({
     reason.trim().length >= 3 &&
     reason.trim().length <= 500 &&
     (customer
-      ? kind === "company"
-        ? !!selectedAccount
-        : !!channel
+      ? removing
+        ? !!customer.mapping
+        : kind === "company"
+          ? !!selectedAccount
+          : !!channel
       : name.trim().length > 0 && !!channel);
   const run = async () => {
     if (!valid || busy) return;
@@ -131,15 +133,27 @@ function Assignment({
   };
   return (
     <form
-      className={styles.mapping}
-      aria-label={customer ? "Link customer" : "Create company"}
+      className={`${styles.page} ${styles.mapping}`}
+      aria-label={
+        removing
+          ? "Remove customer mapping"
+          : customer
+            ? "Link customer"
+            : "Create company"
+      }
       onSubmit={(event) => {
         event.preventDefault();
         void run();
       }}
     >
       <div className={styles.sectionHeading}>
-        <h3>{customer ? "Link to company" : "New company"}</h3>
+        <h3>
+          {removing
+            ? "Remove customer mapping"
+            : customer
+              ? "Link to company"
+              : "New company"}
+        </h3>
         <button
           className={styles.link}
           type="button"
@@ -162,7 +176,7 @@ function Assignment({
             />
           </label>
         )}
-        {customer && (
+        {customer && !removing && (
           <label>
             Link to
             <select
@@ -177,7 +191,7 @@ function Assignment({
             </select>
           </label>
         )}
-        {customer && kind === "company" ? (
+        {removing ? null : customer && kind === "company" ? (
           <label>
             Company
             <select
@@ -230,11 +244,15 @@ function Assignment({
             onChange={(event) => setReason(event.target.value)}
             minLength={3}
             maxLength={500}
-            placeholder="e.g. Confirmed company for this customer"
+            placeholder={
+              removing
+                ? "Why remove this customer’s mapping?"
+                : "e.g. Confirmed company for this customer"
+            }
             required
           />
         </label>
-        {customer?.mapping?.requireReview && (
+        {!removing && customer?.mapping?.requireReview && (
           <label className={styles.checkbox}>
             <input
               type="checkbox"
@@ -247,11 +265,13 @@ function Assignment({
       </fieldset>
       {customer && (
         <p className={styles.muted}>
-          {kind === "company" && selectedAccount?.requireReview
-            ? "This company requires individual order review."
-            : review
-              ? "This customer requires individual order review."
-              : "Existing and future orders follow this mapping."}{" "}
+          {removing
+            ? `This customer will no longer be linked to ${customer.accountName || "a saved channel"}. Existing and future orders return to automatic classification.`
+            : kind === "company" && selectedAccount?.requireReview
+              ? "This company requires individual order review."
+              : review
+                ? "This customer requires individual order review."
+                : "Existing and future orders follow this mapping."}{" "}
           Saved order exclusions and historical workbook flags stay in place.
         </p>
       )}
@@ -260,7 +280,8 @@ function Assignment({
           <h4>{customer ? "Before you save" : "Company ready to create"}</h4>
           <p>
             {currentPreview.affectedOrders} existing orders affected ·{" "}
-            {currentPreview.preservedOverrides} order mappings preserved
+            {currentPreview.preservedOverrides} individual order assignments
+            kept
           </p>
           {currentPreview.moves.length > 0 && (
             <table>
@@ -269,7 +290,7 @@ function Assignment({
                   <th>From</th>
                   <th>To</th>
                   <th>Orders</th>
-                  <th>Merchandise</th>
+                  <th>Products before discounts</th>
                 </tr>
               </thead>
               <tbody>
@@ -285,7 +306,9 @@ function Assignment({
             </table>
           )}
           <p className={styles.muted}>
-            Sales recalculate using the selected channel’s pricing rules.
+            {removing
+              ? "The preview shows each order’s automatic channel after removal. Product values are before discounts; sales recalculate using each channel’s pricing rules."
+              : "Sales recalculate using the selected channel’s pricing rules."}
           </p>
         </section>
       )}
@@ -309,320 +332,16 @@ function Assignment({
             ? "Working…"
             : currentPreview
               ? customer
-                ? "Save mapping"
+                ? removing
+                  ? "Save removal"
+                  : "Save mapping"
                 : "Create company"
-              : "Preview changes"}
+              : removing
+                ? "Preview removal"
+                : "Preview changes"}
         </button>
       </div>
     </form>
-  );
-}
-
-function CustomerOrderReview({
-  orderId,
-  initialMode,
-  onBack,
-  onSaved,
-}: {
-  orderId: string;
-  initialMode: CustomerOrderMode;
-  onBack: () => void;
-  onSaved: () => void;
-}) {
-  const [data, setData] = useState<CustomerOrderReviewData | null>(null);
-  const [mode, setMode] = useState<CustomerOrderMode>(initialMode);
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [conflict, setConflict] = useState(false);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    customerMappingApi
-      .review(orderId, controller.signal)
-      .then((body) => {
-        if (!controller.signal.aborted) {
-          setData(body);
-          setLoading(false);
-          setConflict(false);
-          setError("");
-        }
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted) {
-          setError(
-            caught instanceof Error ? caught.message : "Unable to load order.",
-          );
-          setLoading(false);
-        }
-      });
-    return () => controller.abort();
-  }, [orderId, retry]);
-  if (!data)
-    return (
-      <section>
-        <button className={styles.back} onClick={onBack}>
-          ← Back to customer
-        </button>
-        {error ? (
-          <p className={styles.error} role="alert">
-            {error}{" "}
-            <button
-              className={styles.link}
-              onClick={() => setRetry((value) => value + 1)}
-            >
-              Reload
-            </button>
-          </p>
-        ) : (
-          <Skeleton width="100%" height={240} />
-        )}
-      </section>
-    );
-  const { order } = data;
-  const ready =
-    !loading &&
-    !saving &&
-    !conflict &&
-    reason.trim().length >= 3 &&
-    reason.trim().length <= 500 &&
-    !(mode === "default" && data.mode === "default") &&
-    (mode !== "include" || data.canInclude);
-  const change = mode !== data.mode;
-  return (
-    <section
-      className={styles.orderReview}
-      aria-label={`Review ${order.number}`}
-    >
-      <button className={styles.back} disabled={saving} onClick={onBack}>
-        ← Back to customer
-      </button>
-      <div className={styles.sectionHeading}>
-        <div>
-          <h2>{order.number}</h2>
-          <p>
-            {order.customer} · {channelLabel(order.channel)} ·{" "}
-            {formatDate(order.date)}
-          </p>
-        </div>
-        <a href={order.shopifyUrl} target="_blank" rel="noreferrer">
-          Open in Shopify ↗
-        </a>
-      </div>
-      <div className={styles.counted}>
-        <span>Currently counted</span>
-        <strong>{money(order.currentSales, order.currency)}</strong>
-        <small>
-          {data.state === "included" ? "Included" : "Excluded"}
-          {data.mode === "default" ? " · default" : " · saved override"}
-        </small>
-      </div>
-      <div className={styles.reviewColumns}>
-        <section className={styles.receipt} aria-label="Order receipt">
-          <h3>Receipt</h3>
-          <div className={styles.receiptItems}>
-            {order.items.map((item) => (
-              <div key={item.id}>
-                <span>
-                  {item.title}
-                  <small>
-                    Qty {item.quantity ?? "—"} · Original{" "}
-                    {money(item.gross, order.currency)} · Discount{" "}
-                    {money(item.discount, order.currency)}
-                  </small>
-                </span>
-                <strong>{money(item.net, order.currency)}</strong>
-              </div>
-            ))}
-          </div>
-          <dl>
-            <div>
-              <dt>Merchandise after discounts & reversals</dt>
-              <dd>{money(order.netMerchandise, order.currency)}</dd>
-            </div>
-            <div>
-              <dt>Reporting adjustment</dt>
-              <dd>{money(order.currentAdjustment, order.currency)}</dd>
-            </div>
-            <div>
-              <dt>Shipping</dt>
-              <dd>{money(order.shipping, order.currency)}</dd>
-            </div>
-          </dl>
-          <p className={styles.muted}>Shipping included · tax excluded</p>
-          {order.missingPrice && (
-            <p className={styles.error}>
-              Original merchandise price is missing. Only known amounts can be
-              counted.
-            </p>
-          )}
-        </section>
-        <form
-          className={styles.orderDecision}
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (!ready) return;
-            setSaving(true);
-            setError("");
-            try {
-              await customerMappingApi.saveReview(data, mode, reason);
-              onSaved();
-            } catch (caught) {
-              setError(
-                caught instanceof Error
-                  ? caught.message
-                  : "Unable to save decision.",
-              );
-              setConflict(
-                caught instanceof CustomerMappingError && caught.status === 409,
-              );
-            } finally {
-              setSaving(false);
-            }
-          }}
-        >
-          <h3>Count this order?</h3>
-          <fieldset
-            disabled={loading || saving || conflict}
-            className={styles.choices}
-          >
-            {(["include", "exclude", "default"] as const).map((option) => (
-              <label key={option} data-selected={mode === option}>
-                <input
-                  type="radio"
-                  name="customer-order-decision"
-                  checked={mode === option}
-                  onChange={() => setMode(option)}
-                  disabled={option === "include" && !data.canInclude}
-                />
-                <span>
-                  <strong>
-                    {option === "include"
-                      ? "Include"
-                      : option === "exclude"
-                        ? "Exclude"
-                        : "Use default"}
-                  </strong>
-                  <small>
-                    {option === "include"
-                      ? "Count this order in its assigned channel"
-                      : option === "exclude"
-                        ? "$0 counted · keep this exception"
-                        : data.defaultReason === "workbook_exclusion"
-                          ? "Excluded by the historical workbook flag"
-                          : "Automatically count this customer’s orders"}
-                  </small>
-                </span>
-                {option === data.mode && <em>Current</em>}
-              </label>
-            ))}
-          </fieldset>
-          {!data.canInclude && (
-            <p className={styles.error}>
-              Complete financial history is required before including this
-              order.
-            </p>
-          )}
-          <section className={styles.preview} aria-label="Order impact preview">
-            <h4>{change ? "Preview before saving" : "Current impact"}</h4>
-            <p>This order’s contribution to {channelLabel(order.channel)}</p>
-            <table>
-              <thead>
-                <tr>
-                  <th>Period</th>
-                  <th>Now</th>
-                  <th>After save</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.impacts.map((period) => {
-                  const impact = customerOrderImpact(period, mode);
-                  return (
-                    <tr key={period.key}>
-                      <td>
-                        FY{period.year} P{period.number}
-                        <small>
-                          {impact.delta === null
-                            ? "Unknown change"
-                            : `${impact.delta > 0 ? "+" : ""}${money(impact.delta, order.currency)}`}
-                          {impact.orderDelta !== 0
-                            ? ` · ${impact.orderDelta > 0 ? "+" : ""}${impact.orderDelta} order${Math.abs(impact.orderDelta) === 1 ? "" : "s"}`
-                            : ""}
-                        </small>
-                      </td>
-                      <td>{money(period.current, order.currency)}</td>
-                      <td>{money(impact.sales, order.currency)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <p className={styles.muted}>
-              Changes apply to this order only, including its returns. The
-              customer mapping stays the same.
-            </p>
-          </section>
-          <label className={styles.reason}>
-            Reason
-            <input
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              minLength={3}
-              maxLength={500}
-              required
-              disabled={saving || conflict || loading}
-              placeholder="Why include or exclude this order?"
-            />
-          </label>
-          {error && (
-            <p className={styles.error} role="alert">
-              {error}{" "}
-              {conflict && (
-                <button
-                  type="button"
-                  className={styles.link}
-                  onClick={() => setRetry((value) => value + 1)}
-                >
-                  Reload order
-                </button>
-              )}
-            </p>
-          )}
-          <div className={styles.actions}>
-            <span>Nothing changes until you save.</span>
-            <button className={styles.primary} disabled={!ready} type="submit">
-              {saving ? "Saving…" : "Save decision"}
-            </button>
-          </div>
-        </form>
-      </div>
-      <details className={styles.history}>
-        <summary>Decision history</summary>
-        {data.history.length ? (
-          [...data.history]
-            .sort((a, b) => a.savedAt.localeCompare(b.savedAt))
-            .map((event) => (
-              <div key={event.id}>
-                <strong>
-                  {event.mode === "default"
-                    ? "Returned to default"
-                    : event.mode === "include"
-                      ? "Included"
-                      : "Excluded"}
-                </strong>
-                <span>{event.reason}</span>
-                <small>
-                  {reviewActor(event.actor)} · {savedTime(event.savedAt)} CT
-                </small>
-              </div>
-            ))
-        ) : (
-          <p>No saved decisions. Default applies.</p>
-        )}
-      </details>
-    </section>
   );
 }
 
@@ -652,12 +371,12 @@ function CustomerDetail({
   const [editing, setEditing] = useState(
     !customer.mapping || !!preferredCompany,
   );
+  const [removing, setRemoving] = useState(false);
   const [preferredConsumed, setPreferredConsumed] = useState(false);
   const [creatingCompany, setCreatingCompany] = useState(false);
   const [createdCompanyName, setCreatedCompanyName] = useState<string>();
   const [review, setReview] = useState<{
     orderId: string;
-    mode: CustomerOrderMode;
   } | null>(null);
   const [historyError, setHistoryError] = useState("");
   const error = ordersError || historyError;
@@ -671,13 +390,12 @@ function CustomerDetail({
   };
   if (review)
     return (
-      <CustomerOrderReview
+      <CustomerOrderRouting
         orderId={review.orderId}
-        initialMode={review.mode}
         onBack={() => setReview(null)}
         onSaved={() => {
           setReview(null);
-          setSuccess("Order decision saved.");
+          setSuccess("Order sales updated.");
           changed("order");
         }}
       />
@@ -693,15 +411,30 @@ function CustomerDetail({
           <p>{current.email || current.company || "Shopify customer"}</p>
           <small>Customer ID {shortId(current.id)}</small>
         </div>
-        <button
-          className={styles.secondary}
-          onClick={() => {
-            setCreatingCompany(false);
-            setEditing((value) => !value);
-          }}
-        >
-          {current.mapping ? "Edit mapping" : "Link to company"}
-        </button>
+        <div className={styles.mappingActions}>
+          <button
+            className={styles.secondary}
+            onClick={() => {
+              setCreatingCompany(false);
+              setRemoving(false);
+              setEditing((value) => removing || !value);
+            }}
+          >
+            {current.mapping ? "Edit mapping" : "Link to company"}
+          </button>
+          {current.mapping && (
+            <button
+              className={styles.removeMapping}
+              onClick={() => {
+                setCreatingCompany(false);
+                setRemoving(true);
+                setEditing(true);
+              }}
+            >
+              Remove mapping
+            </button>
+          )}
+        </div>
       </div>
       <div className={styles.mappingSummary}>
         <div>
@@ -728,7 +461,7 @@ function CustomerDetail({
       {editing && accountsReady && (
         <>
           {creatingCompany && (
-            <Assignment
+            <CustomerMappingForm
               accounts={accounts}
               onCancel={() => setCreatingCompany(false)}
               onSaved={(name) => {
@@ -740,21 +473,32 @@ function CustomerDetail({
             />
           )}
           <div hidden={creatingCompany}>
-            <Assignment
-              key={`${current.id}:${current.accountId}:${current.channel}:${current.mapping?.requireReview}`}
+            <CustomerMappingForm
+              key={`${current.id}:${current.accountId}:${current.channel}:${current.mapping?.requireReview}:${removing}`}
               customer={current}
               accounts={accounts}
-              onNewCompany={() => setCreatingCompany(true)}
+              removing={removing}
+              onNewCompany={
+                removing ? undefined : () => setCreatingCompany(true)
+              }
               preferredAccountId={
                 accounts.find((account) => account.name === createdCompanyName)
                   ?.id ?? (preferredConsumed ? undefined : preferredCompany?.id)
               }
-              onCancel={() => setEditing(false)}
+              onCancel={() => {
+                setEditing(false);
+                setRemoving(false);
+              }}
               onSaved={() => {
                 setEditing(false);
+                setRemoving(false);
                 setCreatedCompanyName(undefined);
                 setPreferredConsumed(true);
-                setSuccess("Customer mapping saved.");
+                setSuccess(
+                  removing
+                    ? "Customer mapping removed."
+                    : "Customer mapping saved.",
+                );
                 changed();
               }}
             />
@@ -821,10 +565,10 @@ function CustomerDetail({
                         }
                       >
                         {order.state === "included"
-                          ? "Included"
+                          ? "Counted"
                           : order.state === "pending"
                             ? "Needs review"
-                            : "Excluded"}
+                            : "Not counted"}
                       </span>
                       <small>
                         {order.reviewSource === "workbook"
@@ -846,36 +590,10 @@ function CustomerDetail({
                       <div className={styles.orderActions}>
                         <button
                           className={styles.link}
-                          onClick={() =>
-                            setReview({ orderId: order.id, mode: "include" })
-                          }
-                        >
-                          Include
-                        </button>
-                        <button
-                          className={styles.link}
-                          onClick={() =>
-                            setReview({ orderId: order.id, mode: "exclude" })
-                          }
-                        >
-                          Exclude
-                        </button>
-                        <button
-                          className={styles.link}
                           aria-label={`Review ${order.number}`}
-                          onClick={() =>
-                            setReview({
-                              orderId: order.id,
-                              mode:
-                                order.reviewSource === "order"
-                                  ? order.state === "included"
-                                    ? "include"
-                                    : "exclude"
-                                  : "default",
-                            })
-                          }
+                          onClick={() => setReview({ orderId: order.id })}
                         >
-                          Details
+                          Review sales
                         </button>
                       </div>
                     </td>
@@ -902,7 +620,7 @@ function CustomerDetail({
         onToggle={async (event) => {
           if (event.currentTarget.open && history === null) {
             try {
-              const result = await channelApi.audit();
+              const result = await channelApi.audit(undefined, current.id);
               setHistory(
                 result.events.filter(
                   (item) =>
@@ -928,12 +646,18 @@ function CustomerDetail({
             <div key={item.id}>
               <strong>
                 {item.action === "customer"
-                  ? "Customer mapping updated"
-                  : item.action}
+                  ? item.after
+                    ? "Customer mapping updated"
+                    : "Customer mapping removed"
+                  : item.action === "customer_order_routing"
+                    ? "Order sales destination updated"
+                    : item.action === "order_shipping"
+                      ? "Order shipping updated"
+                      : item.action}
               </strong>
               <span>{item.reason}</span>
               <small>
-                {item.actor} · {savedTime(item.createdAt)} CT
+                Changed by {auditActor(item)} · {savedTime(item.createdAt)} CT
               </small>
             </div>
           ))

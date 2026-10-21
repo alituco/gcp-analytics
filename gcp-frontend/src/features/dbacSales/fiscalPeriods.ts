@@ -1,3 +1,7 @@
+import { shiftDays } from "./utils";
+
+export const REPORTING_TIMEZONE = "America/Phoenix";
+
 export type FiscalPeriod = {
   key: string;
   year: number;
@@ -5,13 +9,25 @@ export type FiscalPeriod = {
   start: string;
   end: string;
 };
-export type FiscalCalendar = { periods: FiscalPeriod[]; today: string };
+export type FiscalCalendar = {
+  periods: FiscalPeriod[];
+  today: string;
+  reportingThrough?: string;
+  reportingTimezone?: string;
+};
 export type FiscalHorizon = "period" | "quarter" | "year";
 
-export function fiscalRange(period: FiscalPeriod, today: string) {
+export function reportingThrough(
+  calendar: Pick<FiscalCalendar, "today" | "reportingThrough">,
+) {
+  return calendar.reportingThrough ?? shiftDays(calendar.today, -1);
+}
+
+export function fiscalRange(period: FiscalPeriod, through: string) {
+  if (period.start > through) return null;
   return {
     start: period.start,
-    end: period.start <= today && today < period.end ? today : period.end,
+    end: through < period.end ? through : period.end,
     fiscalPeriod: period.key,
   };
 }
@@ -56,15 +72,17 @@ export function fiscalReportingRange(
 ) {
   const periods = fiscalHorizonPeriods(period, calendar.periods, horizon);
   if (!periods) return null;
+  const range = fiscalRange(
+    {
+      ...period,
+      start: periods[0].start,
+      end: periods[periods.length - 1].end,
+    },
+    reportingThrough(calendar),
+  );
+  if (!range) return null;
   return {
-    ...fiscalRange(
-      {
-        ...period,
-        start: periods[0].start,
-        end: periods[periods.length - 1].end,
-      },
-      calendar.today,
-    ),
+    ...range,
     ...(horizon !== "period" ? { fiscalHorizon: horizon } : {}),
   };
 }

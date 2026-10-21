@@ -1,7 +1,8 @@
-import type {
-  FiscalCalendar,
-  FiscalHorizon,
-  FiscalPeriod,
+import {
+  reportingThrough,
+  type FiscalCalendar,
+  type FiscalHorizon,
+  type FiscalPeriod,
 } from "./fiscalPeriods";
 import styles from "./FiscalRangePicker.module.css";
 
@@ -51,7 +52,7 @@ export function FiscalRangePicker({
   showRange,
   flaggedPeriodKeys = [],
 }: FiscalRangePickerProps) {
-  const today = calendar?.today ?? "";
+  const today = calendar ? reportingThrough(calendar) : "";
   const years = [
     ...new Set(
       calendar?.periods

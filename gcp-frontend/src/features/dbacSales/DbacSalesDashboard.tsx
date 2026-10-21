@@ -10,21 +10,30 @@ import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsMod
 import { getDbacSales, getFiscalCalendar, getWorkbookExclusions } from "./api";
 import type { BusinessChannel } from "./types";
 import { CHANNEL_LABELS, type ChannelAccount } from "./channelMapping";
-import { formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
+import {
+  formatDate,
+  PAYMENT_OPTIONS,
+  salesQuery,
+  todayInTimezone,
+} from "./utils";
 import {
   fiscalHorizonPeriods,
   fiscalReportingRange,
   fiscalScopeLabel,
+  reportingThrough,
+  REPORTING_TIMEZONE,
   type FiscalHorizon,
 } from "./fiscalPeriods";
 import { FiscalRangePicker } from "./FiscalRangePicker";
 import { FiscalRangeSummary } from "./FiscalRangeSummary";
+import { historicalFlagReasons } from "./flagReasonPresentation";
 import { SalesOverview } from "./SalesOverview";
 import { ItemPerformance } from "./ItemPerformance";
 import { OrderPricing } from "./OrderPricing";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { WorkbookOrderReview } from "./WorkbookOrderReview";
 import { Customers } from "./Customers";
+import { OrderLookup } from "./OrderLookup";
 import { Companies } from "./Companies";
 import { OngoingReview } from "./OngoingReview";
 import { ongoingReviewApi } from "./ongoingReviewApi";
@@ -45,7 +54,12 @@ const channels = [
   "unclassified",
 ] as const;
 
-type ManagementView = "review" | "prices" | "customers" | "companies";
+type ManagementView =
+  | "review"
+  | "prices"
+  | "customers"
+  | "companies"
+  | "lookup";
 
 export function DbacSalesDashboard() {
   return (
@@ -102,9 +116,13 @@ function DashboardContent() {
   const [periodKey, setPeriodKey] = useState("");
   const [horizon, setHorizon] = useState<FiscalHorizon>("period");
   const [openPeriod, setOpenPeriod] = useState("");
-  const calendarResource = useDashboardResource("calendar", getFiscalCalendar, {
-    enabled: !checking,
-  });
+  const calendarResource = useDashboardResource(
+    `calendar:${REPORTING_TIMEZONE}:${todayInTimezone(new Date(), REPORTING_TIMEZONE)}`,
+    getFiscalCalendar,
+    {
+      enabled: !checking,
+    },
+  );
   const calendar = calendarResource.data;
   const period = calendar?.periods.find((p) => p.key === periodKey);
   const year = period?.year;
@@ -129,10 +147,10 @@ function DashboardContent() {
 
   useEffect(() => {
     if (!calendar) return;
+    const through = reportingThrough(calendar);
     const chosen =
-      calendar.periods.find(
-        (p) => p.start <= calendar.today && p.end >= calendar.today,
-      ) ?? calendar.periods.filter((p) => p.end < calendar.today).at(-1);
+      calendar.periods.find((p) => p.start <= through && p.end >= through) ??
+      calendar.periods.filter((p) => p.end < through).at(-1);
     if (chosen) {
       setPeriodKey((previous) => previous || chosen.key);
       setOpenPeriod((previous) => previous || chosen.key);
@@ -426,7 +444,13 @@ function DashboardContent() {
               setTab("review");
             }}
           >
-            Unclassified
+            Order review
+          </button>
+          <button
+            aria-current={tab === "lookup" ? "page" : undefined}
+            onClick={() => setTab("lookup")}
+          >
+            Order lookup
           </button>
           <button
             aria-current={tab === "companies" ? "page" : undefined}
@@ -473,6 +497,7 @@ function DashboardContent() {
         {tab === "companies" && (
           <Companies
             onChanged={companyChanged}
+            onMappingChanged={mappingChanged}
             onLinkCustomers={(company) => {
               setLinkingCompany(company);
               setCustomerLookup(undefined);
@@ -480,6 +505,7 @@ function DashboardContent() {
             }}
           />
         )}
+        {tab === "lookup" && <OrderLookup onChanged={salesChanged} />}
         {tab === "customers" && (
           <Customers
             onChanged={customerChanged}
@@ -760,67 +786,86 @@ function DashboardContent() {
                               : "No reviewed orders."}
                           </p>
                         ) : (
-                          <ul>
-                            {visibleOrders.map((order) => (
-                              <li key={order.id}>
-                                <button
-                                  type="button"
-                                  className={styles.orderFlag}
-                                  onClick={() => setReviewOrderId(order.id)}
-                                >
-                                  <span
-                                    className={
-                                      order.state === "pending"
-                                        ? styles.flagDot
-                                        : styles.reviewedDot
-                                    }
-                                    aria-hidden="true"
-                                  />
-                                  <span className={styles.flagIdentity}>
-                                    <strong>
-                                      {order.number} · {order.customer}
-                                    </strong>
-                                    <small>
-                                      {
-                                        CHANNEL_LABELS[
-                                          order.channel as keyof typeof CHANNEL_LABELS
-                                        ]
-                                      }{" "}
-                                      ·{" "}
-                                      {order.state === "pending"
-                                        ? order.stale
-                                          ? "Changed since review · excluded"
-                                          : "Missing from workbook · excluded"
-                                        : order.state === "included"
-                                          ? "Approved for sales"
-                                          : "Confirmed excluded"}
-                                    </small>
-                                    {order.review &&
-                                      order.state !== "pending" && (
-                                        <small>
-                                          {order.review.actor.name ||
-                                            order.review.actor.email ||
-                                            `User ${order.review.actor.id}`}{" "}
-                                          ·{" "}
-                                          {new Date(
-                                            order.review.savedAt,
-                                          ).toLocaleString("en-US", {
-                                            timeZone: "America/Chicago",
-                                          })}{" "}
-                                          CT
-                                        </small>
+                          <>
+                            <div
+                              className={styles.flagColumns}
+                              aria-hidden="true"
+                            >
+                              <span />
+                              <span>Order</span>
+                              <span>Reason</span>
+                              <span />
+                            </div>
+                            <ul>
+                              {visibleOrders.map((order) => (
+                                <li key={order.id}>
+                                  <button
+                                    type="button"
+                                    className={styles.orderFlag}
+                                    onClick={() => setReviewOrderId(order.id)}
+                                  >
+                                    <span
+                                      className={
+                                        order.state === "pending"
+                                          ? styles.flagDot
+                                          : styles.reviewedDot
+                                      }
+                                      aria-hidden="true"
+                                    />
+                                    <span className={styles.flagIdentity}>
+                                      <strong>
+                                        {order.number} · {order.customer}
+                                      </strong>
+                                      <small>
+                                        {
+                                          CHANNEL_LABELS[
+                                            order.channel as keyof typeof CHANNEL_LABELS
+                                          ]
+                                        }{" "}
+                                        ·{" "}
+                                        {order.state === "pending"
+                                          ? "Excluded from sales"
+                                          : order.state === "included"
+                                            ? "Approved for sales"
+                                            : "Confirmed excluded"}
+                                      </small>
+                                      {order.review &&
+                                        order.state !== "pending" && (
+                                          <small>
+                                            {order.review.actor.name ||
+                                              order.review.actor.email ||
+                                              `User ${order.review.actor.id}`}{" "}
+                                            ·{" "}
+                                            {new Date(
+                                              order.review.savedAt,
+                                            ).toLocaleString("en-US", {
+                                              timeZone: "America/Chicago",
+                                            })}{" "}
+                                            CT
+                                          </small>
+                                        )}
+                                    </span>
+                                    <span className={styles.flagReason}>
+                                      <small className={styles.reasonLabel}>
+                                        Reason
+                                      </small>
+                                      {historicalFlagReasons(order).map(
+                                        (reason) => (
+                                          <span key={reason}>{reason}</span>
+                                        ),
                                       )}
-                                  </span>
-                                  <span className={styles.reviewAction}>
-                                    {order.state === "pending"
-                                      ? "Review"
-                                      : "View decision"}{" "}
-                                    →
-                                  </span>
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
+                                    </span>
+                                    <span className={styles.reviewAction}>
+                                      {order.state === "pending"
+                                        ? "Review"
+                                        : "View decision"}{" "}
+                                      →
+                                    </span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          </>
                         )}
                       </details>
                     </Fragment>

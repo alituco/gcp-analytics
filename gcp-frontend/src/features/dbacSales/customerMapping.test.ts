@@ -4,6 +4,7 @@ import {
   customerAssignment,
   customerOrderImpact,
   newCompanyAssignment,
+  removeCustomerAssignment,
 } from "./customerMappingPresentation";
 import {
   customerMappingApi,
@@ -58,6 +59,22 @@ test("new companies automatically classify orders by default", () => {
       reason: "Confirmed",
     },
   );
+});
+test("removing a customer mapping clears only the authoritative customer link", () => {
+  const customer = {
+    id: "gid://shopify/Customer/123",
+    accountId: "company-1",
+    channel: "fh_roasted",
+    mapping: { accountId: "company-1", channel: null, requireReview: true },
+  } as MappedCustomer;
+  const before = structuredClone(customer);
+  assert.deepEqual(removeCustomerAssignment(customer, " Wrong company "), {
+    target: "customer",
+    customerId: "gid://shopify/Customer/123",
+    clear: true,
+    reason: "Wrong company",
+  });
+  assert.deepEqual(customer, before);
 });
 test("default order impact preserves historical exclusions while explicit include can add a zero-dollar order", () => {
   const period = {
