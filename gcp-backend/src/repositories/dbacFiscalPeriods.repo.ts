@@ -1,6 +1,11 @@
 import { pool } from "../config/db";
 import type { PoolClient } from "pg";
-import { BRAND, TIMEZONE } from "../services/dbacSales/filters";
+import { BRAND } from "../services/dbacSales/filters";
+import {
+  REPORTING_CUTOFF_TIMEZONE,
+  reportingToday,
+  reportingThrough,
+} from "../services/dbacSales/reportingCutoff";
 import type { FiscalPeriod } from "../services/dbacSales/fiscalPeriods";
 
 // Use the existing brand calendar without changing the DSR's comparison policy.
@@ -33,15 +38,11 @@ export async function readDbacFiscalPeriods(
 }
 
 export async function getDbacFiscalPeriods() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const part = (type: string) => parts.find((p) => p.type === type)!.value;
+  const now = new Date();
   return {
     periods: await readDbacFiscalPeriods(),
-    today: `${part("year")}-${part("month")}-${part("day")}`,
+    today: reportingToday(now),
+    reportingThrough: reportingThrough(now),
+    reportingTimezone: REPORTING_CUTOFF_TIMEZONE,
   };
 }

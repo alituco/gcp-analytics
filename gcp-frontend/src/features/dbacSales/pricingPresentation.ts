@@ -1,5 +1,6 @@
 import type {
   PricingAdjustmentReversalEvent,
+  PricingHistoryDecision,
   PricingMode,
   PricingOrder,
   PricingOrderSummary,
@@ -7,6 +8,43 @@ import type {
 } from "./pricingApi";
 import type { BusinessChannel } from "./types";
 import { formatMoney } from "./utils";
+import { REPORTING_TIMEZONE } from "./fiscalPeriods";
+
+export function pricingDecisionLabel(
+  decision: PricingHistoryDecision | null | undefined,
+  currency: string | null,
+): string {
+  if (!decision) return "Decision unavailable";
+  if (decision.mode === "manual_amount") {
+    const amount =
+      typeof decision.amount === "string"
+        ? parseMerchandiseAmount(decision.amount)
+        : null;
+    return amount === null
+      ? "Confirmed product price (amount unavailable)"
+      : `Product price: ${formatMoney(amount, decision.currency || currency)}`;
+  }
+  if (decision.mode === "keep_discount") return "Keep discount";
+  if (decision.mode === "restore_discount") return "Add discount back";
+  return decision.mode === "default"
+    ? "Automatic pricing"
+    : "Decision unavailable";
+}
+
+export function pricingSavedTime(value: string): string {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone: REPORTING_TIMEZONE,
+        timeZoneName: "short",
+      }).format(date)
+    : "Time unavailable";
+}
 
 export const PRICING_CHANNEL_LABELS: Record<BusinessChannel, string> = {
   ecomm: "E-commerce",

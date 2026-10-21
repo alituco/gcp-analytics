@@ -588,17 +588,17 @@ export function SalesOverview({
           </table>
         </div>
         <p className={styles.footnote}>
-          Shipping reflects customer charges net of shipping reversals; external
-          freight costs are excluded. Historical workbook exclusions remain
-          flagged under Unclassified.
+          Shipping includes saved shipping corrections and recorded shipping
+          reversals. Carrier costs are excluded. Historical workbook exclusions
+          remain flagged under Order review → Historical.
         </p>
         <details className={styles.ruleNote}>
           <summary>Pricing rules</summary>
           <p>
             Fully discounted FH Roasted merchandise uses its recorded original
             value. Partial discounts and returns are retained. Missing original
-            prices are flagged, never estimated. Only Shopify shipping is
-            included; external freight is not added.
+            prices are flagged, never estimated. Shipping uses Shopify charges
+            unless an order has a saved shipping correction.
           </p>
           <p>
             Saved order decisions replace the default. Price adjustments are

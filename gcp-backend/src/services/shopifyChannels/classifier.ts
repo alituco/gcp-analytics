@@ -9,6 +9,15 @@ export const LABELS: Record<Channel, string> = {
   cpg: "CPG",
   unclassified: "Unclassified",
 };
+export const BUSINESS_TAGS = [
+  "cpg",
+  "wholesale",
+  "wholesale order",
+  "dbac",
+  "eri",
+  "franchisee",
+  "sodexo",
+];
 export type Account = {
   id: string;
   name: string;
@@ -153,17 +162,7 @@ export function classify(e: Evidence, s: State) {
   const fromTags = tagSuggestion(e);
   const suggestedChannel = fromTags ?? fromAddress ?? null;
   const tags = [...e.customerTags, ...e.orderTags].map((t) => t.toLowerCase());
-  const businessTags = tags.some((t) =>
-    [
-      "cpg",
-      "wholesale",
-      "wholesale order",
-      "dbac",
-      "eri",
-      "franchisee",
-      "sodexo",
-    ].includes(t),
-  );
+  const businessTags = tags.some((t) => BUSINESS_TAGS.includes(t));
   const wholesaleProduct = e.productTitles.some((t) =>
     /\bwholesale\b/i.test(t),
   );

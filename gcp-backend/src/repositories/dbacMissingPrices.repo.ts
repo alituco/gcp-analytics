@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { pool } from "../config/db";
 import { readSnapshot } from "./dbacSales.repo";
+import { capReportingFilters } from "../services/dbacSales/reportingCutoff";
 import { classifyOrders, ChannelError } from "./shopifyChannels.repo";
 import { BRAND, SHOP_DOMAIN } from "../services/dbacSales/filters";
 import { financialHistory } from "../services/dbacSales/financialHistory";
@@ -74,6 +75,7 @@ function canResolve(order: OrderRow) {
   );
 }
 export async function getMissingPrices(filters: DbacFilters) {
+  filters = capReportingFilters(filters);
   const snapshot = await readSnapshot(filters, true, true);
   if (!snapshot.classifications || !snapshot.invoiceReportingAvailable)
     throw new ChannelError(

@@ -23,6 +23,17 @@ export function customerAssignment(
     reason: reason.trim(),
   };
 }
+export function removeCustomerAssignment(
+  customer: MappedCustomer,
+  reason: string,
+): ChannelAssignment {
+  return {
+    target: "customer",
+    customerId: customer.id,
+    clear: true,
+    reason: reason.trim(),
+  };
+}
 export function newCompanyAssignment(
   name: string,
   channel: BusinessChannel,

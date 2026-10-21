@@ -17,6 +17,10 @@ import {
   type ItemRow,
 } from "../services/dbacSales/summary";
 import type { DbacFilters } from "../services/dbacSales/types";
+import {
+  capReportingFilters,
+  reportingThrough,
+} from "../services/dbacSales/reportingCutoff";
 import type { ReportClassification } from "../services/dbacSales/channelReporting";
 import { classifyOrders } from "./shopifyChannels.repo";
 import { readDbacFiscalPeriods } from "./dbacFiscalPeriods.repo";
@@ -344,6 +348,7 @@ export async function readSnapshot(
   }
 }
 export async function getDbacSales(filters: DbacFilters) {
+  filters = capReportingFilters(filters);
   const snapshot = await readSnapshot(filters, false, true);
   if (snapshot.classifications)
     return summarizeChannels(snapshot, filters, snapshot.classifications);
@@ -356,6 +361,7 @@ export async function getDbacSales(filters: DbacFilters) {
 
 export async function getDbacWorkbookExclusions(year: number | "all" = "all") {
   const coverage = REVIEWED_WORKBOOK_COVERAGE;
+  const through = reportingThrough();
   const client = await pool.connect();
   let periods: Awaited<ReturnType<typeof readDbacFiscalPeriods>>;
   let orders: OrderRow[];
@@ -370,7 +376,8 @@ export async function getDbacWorkbookExclusions(year: number | "all" = "all") {
       (p) =>
         (year === "all" || p.year === year) &&
         p.end >= coverage.start &&
-        p.start <= coverage.end,
+        p.start <= coverage.end &&
+        p.start <= through,
     );
     if (!periods.length) {
       await client.query("COMMIT");
@@ -418,10 +425,11 @@ export async function getDbacWorkbookExclusions(year: number | "all" = "all") {
       );
     const start =
       periods[0].start < coverage.start ? coverage.start : periods[0].start;
-    const end =
+    const coverageEnd =
       periods[periods.length - 1].end > coverage.end
         ? coverage.end
         : periods[periods.length - 1].end;
+    const end = coverageEnd > through ? through : coverageEnd;
     const candidates = await client.query<OrderRow>(
       `SELECT ${snapshotOrderFields(columns).join(",")} FROM serving.shopify_orders
        WHERE brand_id=$1 AND shop_domain=$2 AND order_date BETWEEN $3::date AND $4::date
@@ -525,6 +533,7 @@ export async function getDbacOrders(
   pageSize: number,
   q = "",
 ) {
+  filters = capReportingFilters(filters);
   const snapshot = await readSnapshot(filters, true, true);
   return snapshot.classifications
     ? summarizeChannelOrders(

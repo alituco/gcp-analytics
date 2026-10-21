@@ -100,11 +100,27 @@
   font-size: 20px;
   color: var(--dbac-muted);
 }
+.orderColumns,
 .orderRow {
-  display: flex;
-  width: 100%;
-  align-items: center;
+  display: grid;
+  grid-template-columns:
+    minmax(160px, 1.1fr) minmax(190px, 1.1fr) minmax(110px, 0.65fr)
+    minmax(110px, 0.65fr) 65px;
   gap: 22px;
+  align-items: center;
+}
+.orderColumns {
+  border-top: 1px solid var(--dbac-border);
+  padding: 12px;
+  font-size: 10px;
+  color: var(--dbac-muted);
+}
+.orderColumns > span:nth-child(3),
+.orderColumns > span:nth-child(4) {
+  text-align: right;
+}
+.orderRow {
+  width: 100%;
   border: 0;
   border-top: 1px solid var(--dbac-border);
   background: transparent;
@@ -116,8 +132,8 @@
   background: var(--dbac-panel);
 }
 .orderIdentity {
-  flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .orderRow strong {
   display: block;
@@ -130,13 +146,23 @@
   color: var(--dbac-muted);
   font-size: 11px;
 }
-.rowAmounts {
-  display: flex;
-  gap: 30px;
+.rowAmount {
   text-align: right;
 }
-.rowAmounts > span {
-  min-width: 145px;
+.rowReason {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.orderRow .mobileLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .openOrder {
   color: var(--dbac-accent);
@@ -204,6 +230,13 @@
 .reviewed {
   border-radius: 5px;
   padding: 5px 9px;
+}
+.excluded {
+  border-radius: 5px;
+  padding: 5px 9px;
+  color: var(--dbac-text);
+  background: var(--dbac-panel);
+  border: 1px solid var(--dbac-border);
 }
 .pending {
   color: #efb14c;
@@ -335,6 +368,24 @@
   color: var(--dbac-muted);
   line-height: 1.6;
   margin: 12px 0 18px;
+}
+.reasonDetails {
+  margin: 18px 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.reasonDetails h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dbac-muted);
+}
+.reasonDetails ul {
+  padding-left: 18px;
+  margin: 0;
+}
+.reasonDetails li + li {
+  margin-top: 5px;
 }
 .mappingAction {
   width: 100%;
@@ -485,6 +536,29 @@
   font-size: 11px;
   margin: 8px 0 0;
 }
+.exclusionPeriod {
+  margin-top: 12px;
+}
+.exclusionPeriod table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+}
+.exclusionPeriod th,
+.exclusionPeriod td {
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--dbac-border);
+  text-align: right;
+  font-size: 11px;
+  font-weight: 400;
+}
+.exclusionPeriod th {
+  color: var(--dbac-muted);
+}
+.exclusionPeriod th:first-child,
+.exclusionPeriod td:first-child {
+  text-align: left;
+}
 .assignment > .textButton {
   display: block;
   margin: 8px auto 0;
@@ -516,11 +590,30 @@
   .columns {
     grid-template-columns: minmax(0, 1fr);
   }
-  .rowAmounts {
-    gap: 20px;
+}
+@media (max-width: 850px) {
+  .orderColumns {
+    display: none;
   }
-  .rowAmounts > span {
-    min-width: 105px;
+  .orderRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 65px;
+    gap: 16px;
+    padding: 16px 8px;
+  }
+  .orderIdentity,
+  .rowReason {
+    grid-column: 1 / -1;
+  }
+  .rowAmount {
+    text-align: left;
+  }
+  .orderRow .mobileLabel {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    margin: 0 0 5px;
+    font-size: 10px;
   }
 }
 @media (max-width: 600px) {
@@ -531,26 +624,6 @@
   }
   .cutoff {
     width: 100%;
-  }
-  .orderRow {
-    flex-wrap: wrap;
-    gap: 16px;
-    padding: 16px 8px;
-  }
-  .orderIdentity {
-    flex-basis: 100%;
-  }
-  .rowAmounts {
-    flex: 1;
-    justify-content: space-between;
-    text-align: left;
-    gap: 12px;
-  }
-  .rowAmounts > span {
-    min-width: 0;
-  }
-  .rowAmounts small {
-    font-size: 9px;
   }
   .periodCount {
     gap: 12px;

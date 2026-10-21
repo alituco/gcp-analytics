@@ -135,8 +135,8 @@ export function reviewReason(reason: string): string {
     conflicting_evidence: "Category signals conflict",
     conflicting_channel: "Category signals conflict",
     account_requires_review: "Account needs order-by-order review",
-    high_value: "Merchandise over $150",
-    high_value_unmapped: "Merchandise over $150",
+    high_value: "Products over $200 before discounts",
+    high_value_unmapped: "Products over $200 before discounts",
     address_match: "Possible account address match",
     customer_requires_review: "Customer needs order-by-order review",
   };
@@ -149,6 +149,11 @@ export function reviewReason(reason: string): string {
 export type ChannelAuditEvent = {
   id: string;
   actor: string;
+  actorDetails?: {
+    id: string;
+    name: string | null;
+    email: string | null;
+  };
   action: string;
   reason: string;
   createdAt: string;
@@ -165,6 +170,12 @@ export type ChannelAuditEvent = {
     channel?: BusinessChannel | null;
   } | null;
 };
+export function auditActor(event: ChannelAuditEvent): string {
+  const name = event.actorDetails?.name?.trim();
+  const email = event.actorDetails?.email?.trim();
+  if (name && email) return `${name} (${email})`;
+  return name || email || event.actor || "Unknown account";
+}
 export function auditDescription(event: ChannelAuditEvent): string {
   const decision = event.after ?? event.before;
   const target =

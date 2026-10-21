@@ -183,6 +183,7 @@ export function invoicePolicy(
   order: OrderRow,
   events: EventEvidence[],
   isFh: boolean,
+  hasShippingDecision = false,
 ) {
   const hasFreightEvidence =
     (order.invoice_reporting as { freight?: unknown } | null)?.freight !==
@@ -252,6 +253,7 @@ export function invoicePolicy(
     // A real shipping sale/return establishes a net amount; a discounted list
     // shipping rate is not an external invoice charge or proof of free freight.
     capturedFreight:
+      hasShippingDecision ||
       !isFh ||
       (!hasFreightEvidence &&
         (zeroValue ||
