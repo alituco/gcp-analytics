@@ -4,6 +4,7 @@ import type { WorkbookReviewActor } from "./workbookReviewApi";
 export type OngoingReviewState = "pending" | "reviewed";
 export type OngoingReviewMode = "dismiss" | "reopen";
 export type OngoingReviewRule = "high_value_unmapped" | "category_review";
+export type OngoingReviewReasonDetail = { code: string; label: string };
 export type OngoingReviewDecision = {
   reason: string;
   actor: WorkbookReviewActor;
@@ -22,6 +23,10 @@ export type OngoingReviewOrder = {
   rule?: OngoingReviewRule;
   why?: string;
   reasons?: string[];
+  reasonDetails?: OngoingReviewReasonDetail[];
+  financialComplete?: boolean;
+  stale?: boolean;
+  inclusionState?: "included" | "excluded";
   decision: OngoingReviewDecision | null;
 };
 export type OngoingReviewPeriod = {
@@ -75,15 +80,22 @@ export type OngoingOrderReviewData = {
   rule?: OngoingReviewRule;
   why?: string;
   reasons?: string[];
+  reasonDetails?: OngoingReviewReasonDetail[];
   eligible: boolean;
   canMapCustomer?: boolean;
   stale?: boolean;
   reason?: string | null;
   decision: OngoingReviewDecision | null;
   expectedToken: string;
+  salesInclusion?: {
+    state: "included" | "excluded";
+    mode: "default" | "include" | "exclude";
+    decision: OngoingReviewDecision | null;
+  };
   history: (OngoingReviewDecision & {
     id: string;
     mode: OngoingReviewMode;
+    salesAction?: "exclude" | "restore" | null;
   })[];
   historyHasMore?: boolean;
 };

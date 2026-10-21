@@ -15,6 +15,7 @@ import {
 import type { OrderRow, Snapshot } from "./summary";
 import type { DbacFilters } from "./types";
 import { reportingEvidence } from "./reportingEvidence";
+import { shippingOverride } from "./shippingDecision";
 
 export function orderPricingToken(
   order: OrderRow,
@@ -81,8 +82,14 @@ export function buildOrderPricingReview(
       h = financialHistory(order);
     const c = classifications.get(order.id);
     const isFh = c?.channel === "fh_roasted";
-    const policy = invoicePolicy(order, h.events, isFh);
-    const defaults = invoicePolicy(defaultPricingOrder(order), h.events, isFh);
+    const shipping = shippingOverride(order, h.events);
+    const policy = invoicePolicy(order, h.events, isFh, !!shipping.decision);
+    const defaults = invoicePolicy(
+      defaultPricingOrder(order),
+      h.events,
+      isFh,
+      !!shipping.decision,
+    );
     const raw = order.invoice_reporting as Record<string, unknown> | null;
     const saved = orderPricingDecision(order);
     const hasSaved = !!(raw?.pricingDecision || raw?.merchandiseResolution);
@@ -131,6 +138,16 @@ export function buildOrderPricingReview(
       point.defaultAdjustment += merchandiseEventAdjustment(defaults, event);
       if (event.lineType === "PRODUCT") point.restore += event.discount;
       byDate.set(event.date, point);
+    }
+    if (includeReceipts && shipping.adjustment !== 0) {
+      const point = byDate.get(shipping.initialDate) ?? {
+        base: 0,
+        adjustment: 0,
+        defaultAdjustment: 0,
+        restore: 0,
+      };
+      point.base += shipping.adjustment;
+      byDate.set(shipping.initialDate, point);
     }
     if (policy.merchandiseResolution && manualDate && byDate.has(manualDate))
       byDate.get(manualDate)!.adjustment += Math.round(

@@ -14,6 +14,7 @@ test("every category read and write requires an authenticated admin with brand a
   const workbookActors: unknown[] = [];
   const ongoingActors: unknown[] = [];
   const customerQueries: unknown[][] = [];
+  const auditCustomerIds: unknown[] = [];
   const pricingOrderIds: unknown[] = [];
   const pricingListOptions: unknown[] = [];
   let pricingLists = 0;
@@ -129,7 +130,11 @@ test("every category read and write requires an authenticated admin with brand a
           calls++;
           return { accounts: [] };
         },
-        getChannelAudit: async () => [],
+        validateAuditCustomerId: (value: unknown) => value,
+        getChannelAudit: async (customerId: unknown) => {
+          auditCustomerIds.push(customerId);
+          return [];
+        },
         getChannelReview: async () => ({ groups: [] }),
         lookupChannelOrder: async () => ({ orders: [] }),
         previewAssignment: async () => ({ token: "preview" }),
@@ -180,6 +185,7 @@ test("every category read and write requires an authenticated admin with brand a
     "customer-orders?customerId=123",
     "accounts",
     "audit",
+    "audit?customerId=gid%3A%2F%2Fshopify%2FCustomer%2F17",
     "review",
     "lookup",
     "preview",
@@ -250,6 +256,7 @@ test("every category read and write requires an authenticated admin with brand a
     [undefined, { page: 1, pageSize: 20 }, "all", "company-1"],
   ]);
   assert.deepEqual(pricingOrderIds, ["123"]);
+  assert.deepEqual(auditCustomerIds, [undefined, "gid://shopify/Customer/17"]);
   assert.equal(pricingLists, 2);
   assert.deepEqual(pricingListOptions, [
     undefined,

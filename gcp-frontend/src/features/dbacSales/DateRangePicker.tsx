@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { DbacFilters } from "./types";
 import {
   fiscalRange,
+  reportingThrough,
+  REPORTING_TIMEZONE,
   type FiscalCalendar,
   type FiscalPeriod,
 } from "./fiscalPeriods";
@@ -26,7 +28,8 @@ function FiscalPeriodPanel({
   onApply: (period: FiscalPeriod) => void;
   onClose: () => void;
 }) {
-  const { periods, today } = calendar;
+  const { periods } = calendar;
+  const today = reportingThrough(calendar);
   const initial =
     periods.find(
       (period) => period.key === range.fiscalPeriod && period.start <= today,
@@ -56,7 +59,7 @@ function FiscalPeriodPanel({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        onApply(selected);
+        if (selectedRange) onApply(selected);
       }}
     >
       <div className={styles.rangeInputs}>
@@ -112,14 +115,19 @@ function FiscalPeriodPanel({
         </label>
       </div>
       <p className={styles.rangeHint}>
-        {formatDate(selectedRange.start)} – {formatDate(selectedRange.end)}
-        {selectedRange.end !== selected.end ? " · Period to date" : ""}
+        {selectedRange
+          ? `${formatDate(selectedRange.start)} – ${formatDate(selectedRange.end)}${selectedRange.end !== selected.end ? " · Period to date" : ""}`
+          : "No completed days in this period yet."}
       </p>
       <div className={styles.rangeActions}>
         <button type="button" className={styles.textButton} onClick={onClose}>
           Cancel
         </button>
-        <button type="submit" className={styles.rangeApply}>
+        <button
+          type="submit"
+          className={styles.rangeApply}
+          disabled={!selectedRange}
+        >
           Apply period
         </button>
       </div>
@@ -163,16 +171,19 @@ function DateRangePanel({
   const startRef = useRef<HTMLInputElement>(null);
   const calendarRef = useRef<HTMLTableElement>(null);
   const focusCalendar = useRef(false);
-  const today = todayInTimezone();
+  const today = todayInTimezone(new Date(), REPORTING_TIMEZONE);
+  const through = calendar ? reportingThrough(calendar) : shiftDays(today, -1);
   const valid = validDateRange(draft.start, draft.end);
   const span = (Date.parse(draft.end) - Date.parse(draft.start)) / 86_400_000;
   const error = !valid
     ? !draft.start || !draft.end
       ? "Choose a start and end date."
       : "Start date must be on or before end date."
-    : span > 3660
-      ? "Choose a range of 10 years or less."
-      : "";
+    : draft.end > through
+      ? `Choose dates through ${formatDate(through)}. Today is excluded.`
+      : span > 3660
+        ? "Choose a range of 10 years or less."
+        : "";
   const monthLabel = new Intl.DateTimeFormat("en-US", {
     month: "long",
     year: "numeric",
@@ -291,6 +302,7 @@ function DateRangePanel({
                   <input
                     ref={field === "start" ? startRef : undefined}
                     type="date"
+                    max={through}
                     required
                     value={draft[field]}
                     aria-describedby={`${id}-hint`}
@@ -370,6 +382,7 @@ function DateRangePanel({
                             tabIndex={date === focusedDay ? 0 : -1}
                             aria-label={formatDate(date)}
                             aria-current={date === today ? "date" : undefined}
+                            disabled={date > through}
                             onClick={() => chooseDay(date)}
                             onKeyDown={(event) => calendarKey(event, date)}
                           >

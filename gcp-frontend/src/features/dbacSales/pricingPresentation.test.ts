@@ -8,11 +8,13 @@ import {
   matchesPricingReviewScope,
   parseMerchandiseAmount,
   priceDifference,
+  pricingDecisionLabel,
   pricingCancellationDate,
   pricingReversalActionLabel,
   pricingReversalEvents,
   pricingReversalExplanation,
   pricingReviewLabel,
+  pricingSavedTime,
   totalPricePreview,
 } from "./pricingPresentation";
 import type {
@@ -40,6 +42,46 @@ const order = {
     },
   ],
 } as PricingOrder;
+
+test("pricing audit labels preserve confirmed zero amounts and distinguish resets from saved discounts", () => {
+  assert.equal(
+    pricingDecisionLabel({ mode: "manual_amount", amount: "100.00" }, "USD"),
+    "Product price: $100.00",
+  );
+  assert.equal(
+    pricingDecisionLabel({ mode: "manual_amount", amount: "0.00" }, "USD"),
+    "Product price: $0.00",
+  );
+  assert.equal(
+    pricingDecisionLabel({ mode: "manual_amount" }, "USD"),
+    "Confirmed product price (amount unavailable)",
+  );
+  assert.equal(
+    pricingDecisionLabel({ mode: "default" }, "USD"),
+    "Automatic pricing",
+  );
+  assert.equal(
+    pricingDecisionLabel({ mode: "keep_discount" }, "USD"),
+    "Keep discount",
+  );
+  assert.equal(
+    pricingDecisionLabel({ mode: "restore_discount" }, "USD"),
+    "Add discount back",
+  );
+  assert.equal(
+    pricingDecisionLabel({ mode: "unavailable" }, "USD"),
+    "Decision unavailable",
+  );
+  assert.equal(pricingDecisionLabel(null, "USD"), "Decision unavailable");
+});
+
+test("pricing save timestamps use the Phoenix calendar day with an explicit timezone", () => {
+  const saved = pricingSavedTime("2026-10-21T05:39:28.614Z");
+  assert.match(saved, /Oct 20, 2026/);
+  assert.match(saved, /10:39 PM/);
+  assert.match(saved, /MST/);
+  assert.equal(pricingSavedTime("invalid"), "Time unavailable");
+});
 
 test("backend option amounts are authoritative; current and default can differ", () => {
   const saved = { ...order, currentSales: 15.37 };

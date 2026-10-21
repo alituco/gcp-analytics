@@ -17,9 +17,11 @@ import {
   matchesPricingReviewScope,
   parseMerchandiseAmount,
   priceDifference,
+  pricingDecisionLabel,
   PRICING_CHANNEL_LABELS,
   pricingCancellationDate,
   pricingReviewLabel,
+  pricingSavedTime,
   totalPricePreview,
 } from "./pricingPresentation";
 import type { BusinessChannel, DbacFilters } from "./types";
@@ -28,6 +30,7 @@ import { Skeleton } from "./LoadingSkeleton";
 import styles from "./OrderPricing.module.css";
 import { useDashboardResource } from "./dashboardSession";
 import { pricingAdjustmentBreakdown } from "./fhSalesPresentation";
+import { reviewActor } from "./workbookReviewPresentation";
 
 type Props = {
   filters: DbacFilters;
@@ -38,6 +41,63 @@ type Props = {
   onBack: () => void;
   onSaved: () => void;
 };
+
+function PricingHistory({ order }: { order: PricingOrder }) {
+  const source = order.savedSource ?? order.pricingHistory?.[0]?.source;
+  return (
+    <section className={styles.pricingHistory} aria-label="Pricing history">
+      {order.pricingSavedBy && (
+        <p className={styles.savedBy}>
+          Saved by {reviewActor(order.pricingSavedBy)}
+          {order.pricingSavedAt && (
+            <>
+              {" · "}
+              <time dateTime={order.pricingSavedAt}>
+                {pricingSavedTime(order.pricingSavedAt)}
+              </time>
+            </>
+          )}
+        </p>
+      )}
+      {source && <p className={styles.savedSource}>Source: {source}</p>}
+      <details>
+        <summary>Pricing history</summary>
+        {order.pricingHistory?.length ? (
+          <ol>
+            {order.pricingHistory.map((event) => (
+              <li key={event.id}>
+                <strong>
+                  {event.after?.mode === "default"
+                    ? "Reset to automatic pricing"
+                    : pricingDecisionLabel(event.after, order.currency)}
+                </strong>
+                <p>
+                  Previous: {pricingDecisionLabel(event.before, order.currency)}
+                </p>
+                {event.source && <p>Source: {event.source}</p>}
+                <small>
+                  {reviewActor(event.actor)} ·{" "}
+                  <time dateTime={event.savedAt}>
+                    {pricingSavedTime(event.savedAt)}
+                  </time>
+                </small>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p>
+            {order.pricingHistory
+              ? "No saved pricing changes."
+              : "Pricing history unavailable. Reload this order."}
+          </p>
+        )}
+        {order.pricingHistoryHasMore && (
+          <p>Showing the most recent pricing changes.</p>
+        )}
+      </details>
+    </section>
+  );
+}
 
 function OrderReceipt({
   order,
@@ -457,7 +517,7 @@ function OrderReceipt({
               <dd>{money(adjustment)}</dd>
             </div>
             <div>
-              <dt>+ Shopify shipping</dt>
+              <dt>+ Shipping counted in sales</dt>
               <dd>{money(order.shipping)}</dd>
             </div>
             <div className={styles.equationTotal}>
@@ -515,7 +575,6 @@ function OrderReceipt({
               </table>
             </div>
           )}
-          {order.savedSource && <p>Saved source: {order.savedSource}</p>}
         </details>
         {!order.canEdit && (
           <p className={styles.warning}>
@@ -543,6 +602,7 @@ function OrderReceipt({
           </button>
         </div>
       </form>
+      <PricingHistory order={order} />
     </article>
   );
 }

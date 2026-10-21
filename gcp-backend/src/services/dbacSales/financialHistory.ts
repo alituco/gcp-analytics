@@ -27,6 +27,7 @@ import type {
 import { invoicePolicy, merchandiseEventAdjustment } from "./invoiceValues";
 import { invoiceDateEvidence, reportingDate } from "./reportingDates";
 import { salesOrderIncluded } from "./salesInclusion";
+import { shippingOverride } from "./shippingDecision";
 
 type Period = { start: string; end: string };
 type Event = {
@@ -53,6 +54,7 @@ type Context = {
   currency: string | null;
   moneyAvailable: boolean;
   invoicePolicies: Map<string, ReturnType<typeof invoicePolicy>>;
+  shippingPolicies: Map<string, ReturnType<typeof shippingOverride>>;
 };
 type Contribution = {
   order: OrderRow;
@@ -242,9 +244,20 @@ function buildContext(snapshot: Snapshot, filters: DbacFilters): Context {
   const orders = snapshot.orders.filter((order) =>
     eligible(order, snapshot, filters),
   );
+  const shippingPolicies = new Map<
+    string,
+    ReturnType<typeof shippingOverride>
+  >();
   const histories = new Map(
     orders.map((order) => {
       const history = financialHistory(order);
+      const shipping = shippingOverride(order, history.events);
+      shippingPolicies.set(
+        order.id,
+        filters.dateBasis === "invoice"
+          ? { ...shipping, initialDate: reportingDate(order, "invoice") }
+          : shipping,
+      );
       // Project dates for reporting only. Never rewrite Shopify's saved ledger.
       // Subsequent edits and reversals retain the dates they actually occurred.
       if (filters.dateBasis === "invoice")
@@ -274,6 +287,7 @@ function buildContext(snapshot: Snapshot, filters: DbacFilters): Context {
     snapshot,
     orders,
     histories,
+    shippingPolicies,
     invoicePolicies: new Map(
       orders.map((order) => [
         order.id,
@@ -282,6 +296,7 @@ function buildContext(snapshot: Snapshot, filters: DbacFilters): Context {
           histories.get(order.id)!.events,
           snapshot.invoiceReportingAvailable === true &&
             snapshot.invoiceChannels?.get(order.id)?.channel === "fh_roasted",
+          !!shippingPolicies.get(order.id)?.decision,
         ),
       ]),
     ),
@@ -327,10 +342,14 @@ function periodData(
     );
     const invoiceDate = context.invoicePolicies.get(order.id)?.record
       ?.freightDate;
+    const shippingDate = context.shippingPolicies.get(order.id)?.initialDate;
     if (
       entries.length ||
       within(reportingDate(order, context.dateBasis), period) ||
-      (invoiceDate && within(invoiceDate, period))
+      (invoiceDate && within(invoiceDate, period)) ||
+      (shippingDate &&
+        context.shippingPolicies.get(order.id)?.decision &&
+        within(shippingDate, period))
     )
       activity.push(order);
     for (const event of entries) events.push({ order, event });
@@ -385,6 +404,13 @@ function periodData(
     missingFreightOrders = 0;
   for (const order of activity) {
     const policy = context.invoicePolicies.get(order.id)!;
+    const shippingPolicy = context.shippingPolicies.get(order.id)!;
+    const shippingAdjustment =
+      shippingPolicy.decision && within(shippingPolicy.initialDate, period)
+        ? shippingPolicy.adjustment
+        : 0;
+    shipping += shippingAdjustment;
+    total += shippingAdjustment;
     if (
       policy.merchandiseResolution &&
       policy.merchandiseDate &&
@@ -392,7 +418,17 @@ function periodData(
     )
       addInvoiceAdjustment(cents(policy.merchandiseResolution.amount)!);
     if (policy.missingMerchandise) missingInvoiceOrders++;
-    if (policy.record) {
+    if (shippingPolicy.decision) {
+      invoiceFreight +=
+        context.histories
+          .get(order.id)!
+          .events.filter(
+            (event) =>
+              event.lineType === "SHIPPING" && within(event.date, period),
+          )
+          .reduce((sum, event) => sum + event.total - event.tax, 0) +
+        shippingAdjustment;
+    } else if (policy.record) {
       if (within(policy.record.freightDate, period))
         invoiceFreight += cents(policy.record.freight)!;
     } else if (policy.capturedFreight) {

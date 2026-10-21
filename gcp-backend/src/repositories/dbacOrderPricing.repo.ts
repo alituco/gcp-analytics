@@ -20,6 +20,8 @@ import { salesOrderIncluded } from "../services/dbacSales/salesInclusion";
 import type { OrderRow, ItemRow } from "../services/dbacSales/summary";
 import type { DbacFilters } from "../services/dbacSales/types";
 import { BUSINESS_CHANNELS } from "../services/dbacSales/filters";
+import { capReportingFilters } from "../services/dbacSales/reportingCutoff";
+import { readOrderPricingAudit } from "./dbacOrderPricingAudit.repo";
 
 export function validateOrderPricing(body: unknown) {
   const b = body as Record<string, unknown> | null;
@@ -65,13 +67,7 @@ export function validateOrderPricing(body: unknown) {
 }
 
 export async function getOrderPricing(filters: DbacFilters) {
-  const selected = {
-    ...filters,
-    dateBasis: "sales" as const,
-    businessChannel: "all" as const,
-    workbookHistory: true,
-    invoiceValues: false,
-  };
+  const selected = pricingFilters(filters);
   const snapshot = await readSnapshot(selected, true, true);
   if (
     !snapshot.classifications ||
@@ -87,7 +83,7 @@ export async function getOrderPricing(filters: DbacFilters) {
 
 function pricingFilters(filters: DbacFilters) {
   return {
-    ...filters,
+    ...capReportingFilters(filters),
     dateBasis: "sales" as const,
     businessChannel: "all" as const,
     workbookHistory: true,
@@ -167,7 +163,15 @@ export async function getOrderPricingList(
     snapshot.classifications,
     selected,
   ).orders[0];
-  return { ...list, initialOrder };
+  return {
+    ...list,
+    initialOrder: {
+      ...initialOrder,
+      ...(await readOrderPricingAudit(
+        snapshot.orders.find((order) => order.id === first.id)!,
+      )),
+    },
+  };
 }
 
 export function validatePricingOrderId(value: unknown): string {
@@ -201,7 +205,15 @@ export async function getOrderPricingOrder(
       "This order is no longer available for pricing review. Reload the list.",
       404,
     );
-  return { filters: selected, order };
+  return {
+    filters: selected,
+    order: {
+      ...order,
+      ...(await readOrderPricingAudit(
+        snapshot.orders.find((original) => original.id === orderId)!,
+      )),
+    },
+  };
 }
 
 export async function saveOrderPricing(

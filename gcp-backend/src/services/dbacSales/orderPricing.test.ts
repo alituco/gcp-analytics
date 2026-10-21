@@ -11,6 +11,11 @@ import { parseFilters } from "./filters";
 import { summarize } from "./summary";
 import type { OrderRow, Snapshot } from "./summary";
 import type { ReportClassification } from "./channelReporting";
+import { financialHistory } from "./financialHistory";
+import {
+  initialShippingEvidence,
+  type ShippingDecision,
+} from "./shippingDecision";
 
 test("pricing tokens ignore awareness decisions while retaining financial reporting edits", () => {
   const row = order();
@@ -104,6 +109,29 @@ function decision(row: OrderRow, mode: string, amount?: string): OrderRow {
         savedAt: stamp,
         financialHash: invoiceFinancialHash(row),
       },
+    },
+  };
+}
+function shippingDecision(row: OrderRow, amount: string): OrderRow {
+  const value: ShippingDecision = {
+    version: 1,
+    orderId: row.id,
+    currency: row.currency!,
+    amount,
+    initialEvidenceHash: initialShippingEvidence(
+      row,
+      financialHistory(row).events,
+    ).initialEvidenceHash,
+    reason: "Confirmed initial customer shipping charge",
+    source: "Customer invoice",
+    actor: { id: "72", name: "Admin", email: "admin@example.test" },
+    savedAt: stamp,
+  };
+  return {
+    ...row,
+    invoice_reporting: {
+      ...((row.invoice_reporting as object | null) ?? {}),
+      shippingDecision: value,
     },
   };
 }
@@ -228,6 +256,85 @@ test("fully-discounted FH automatic recovery can be explicitly kept or reset wit
   const kept = decision(row, "keep_discount");
   assert.equal(review(kept).periodSales, 0);
   assert.equal(review(defaultPricingOrder(kept)).periodSales, 100);
+});
+
+test("merchandise pricing previews retain one initial shipping adjustment and later shipping reversals on their own dates", () => {
+  const row = shippingDecision(
+    order([
+      event("1", "2026-09-10", "80.00", "20.00"),
+      event("2", "2026-09-10", "5.00", "0.00", {
+        line_type: "SHIPPING",
+        line_item_id: null,
+      }),
+      event("3", "2026-09-10", "5.00", "0.00", {
+        line_type: "SHIPPING",
+        line_item_id: null,
+      }),
+      event("4", "2026-10-01", "-4.00", "0.00", {
+        line_type: "SHIPPING",
+        line_item_id: null,
+        agreement_reason: "REFUND",
+        action_type: "RETURN",
+        quantity: null,
+      }),
+    ]),
+    "15.00",
+  );
+  const september = review(row, "wholesale");
+  assert.equal(september.orders[0].shipping, 15);
+  assert.equal(september.orders[0].currentSales, 95);
+  assert.equal(september.periodSales, 95);
+  assert.deepEqual(september.orders[0].options, {
+    default: 95,
+    keep_discount: 95,
+    restore_discount: 115,
+  });
+  assert.deepEqual(
+    september.orders[0].impactDates.map(
+      ({ date, current, keep_discount, restore_discount }) => ({
+        date,
+        current,
+        keep_discount,
+        restore_discount,
+      }),
+    ),
+    [
+      {
+        date: "2026-09-10",
+        current: 95,
+        keep_discount: 95,
+        restore_discount: 115,
+      },
+      {
+        date: "2026-10-01",
+        current: -4,
+        keep_discount: -4,
+        restore_discount: -4,
+      },
+    ],
+  );
+  const october = review(row, "wholesale", "2026-10-01", "2026-10-02");
+  assert.equal(october.orders[0].shipping, -4);
+  assert.deepEqual(october.orders[0].options, {
+    default: -4,
+    keep_discount: -4,
+    restore_discount: -4,
+  });
+  const restored = shippingDecision(decision(row, "restore_discount"), "15.00");
+  const reset = defaultPricingOrder(restored);
+  assert.deepEqual(
+    (reset.invoice_reporting as Record<string, unknown>).shippingDecision,
+    (restored.invoice_reporting as Record<string, unknown>).shippingDecision,
+  );
+  assert.equal(review(restored, "wholesale").orders[0].currentSales, 115);
+  assert.equal(review(reset, "wholesale").orders[0].currentSales, 95);
+  const freeShipping = review(shippingDecision(row, "0.00"), "wholesale");
+  assert.deepEqual(freeShipping.orders[0].options, {
+    default: 80,
+    keep_discount: 80,
+    restore_discount: 100,
+  });
+  assert.equal(freeShipping.orders[0].shipping, 0);
 });
 
 test("cancelled fully-discounted pricing receipts retain both same-day adjustment directions", () => {

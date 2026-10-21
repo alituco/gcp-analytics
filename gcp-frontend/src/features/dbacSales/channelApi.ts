@@ -50,6 +50,10 @@ export const channelApi = {
       expectedRevision: preview.revision,
       previewToken: preview.token,
     }),
-  audit: (signal?: AbortSignal) =>
-    request<{ events: ChannelAuditEvent[] }>("audit", undefined, signal),
+  audit: (signal?: AbortSignal, customerId?: string) =>
+    request<{ events: ChannelAuditEvent[] }>(
+      `audit${customerId ? `?${new URLSearchParams({ customerId })}` : ""}`,
+      undefined,
+      signal,
+    ),
 };

@@ -5,6 +5,7 @@ import { canReadDbacSales } from "../services/dbacSales/access";
 import {
   getChannelAccounts,
   getChannelAudit,
+  validateAuditCustomerId,
   getChannelReview,
   lookupChannelOrder,
   previewAssignment,
@@ -13,6 +14,7 @@ import {
   ChannelError,
 } from "../repositories/shopifyChannels.repo";
 import { parseFilters, parsePagination } from "../services/dbacSales/filters";
+import { ReportingCutoffError } from "../services/dbacSales/reportingCutoff";
 import {
   getMissingPrices,
   saveMissingPrice,
@@ -87,7 +89,7 @@ const endpoint =
     try {
       res.json(await fn(req, res));
     } catch (e) {
-      if (e instanceof ChannelError) {
+      if (e instanceof ChannelError || e instanceof ReportingCutoffError) {
         res.status(e.status).json({ error: e.message });
         return;
       }
@@ -227,7 +229,11 @@ shopifyChannelsRoutes.get(
 );
 shopifyChannelsRoutes.get(
   "/dbac/channels/audit",
-  endpoint(async () => ({ events: await getChannelAudit() })),
+  endpoint(async (req) => ({
+    events: await getChannelAudit(
+      validateAuditCustomerId(req.query.customerId),
+    ),
+  })),
 );
 shopifyChannelsRoutes.get(
   "/dbac/channels/lookup",

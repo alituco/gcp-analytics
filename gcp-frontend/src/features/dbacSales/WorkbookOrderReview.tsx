@@ -609,7 +609,7 @@ export function WorkbookOrderReview({
   return (
     <section className={styles.page} aria-label="Review workbook order">
       <button className={styles.back} disabled={saving} onClick={onBack}>
-        ← Back to Unclassified
+        ← Back to Historical
       </button>
       <h1 ref={heading} tabIndex={-1}>
         Review order
