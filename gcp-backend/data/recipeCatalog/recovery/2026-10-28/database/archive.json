@@ -9,7 +9,8 @@
   "privateReleaseTag": "recipe-catalog-staging-recovery-2026-10-28",
   "contents": "Complete recipe_catalog schema table data, migrations 0057-0064, live schema metadata, actor identity mapping; excludes public auth secrets and connection settings",
   "verification": "See restore-verification.json for full offline replay result",
-  "privateReleaseUrl": "https://github.com/alituco/gcp-analytics/releases/tag/untagged-a10296db74475da4937c",
+  "privateReleaseUrl": "https://github.com/alituco/gcp-analytics/releases/tag/untagged-5f4206005a7c97f816f0",
   "remoteDownloadVerifiedAtUTC": "2026-10-28T17:32:36.929525+00:00",
-  "remoteDownloadSha256": "d68312bd3f467286a540255bf102a7b2a76acd17922464c9ab9854f020d57032"
+  "remoteDownloadSha256": "d68312bd3f467286a540255bf102a7b2a76acd17922464c9ab9854f020d57032",
+  "privateReleaseId": 426978893
 }
