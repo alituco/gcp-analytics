@@ -73,12 +73,14 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
         const payload = (await response.json()) as {
           user?: {
             role?: string;
+            accessProfile?: string;
             accessibleBrands?: unknown;
             capabilities?: unknown;
           };
         };
         return {
           role: payload.user?.role,
+          accessProfile: payload.user?.accessProfile,
           accessibleBrands: Array.isArray(payload.user?.accessibleBrands)
             ? payload.user.accessibleBrands.map((value) => String(value))
             : [],

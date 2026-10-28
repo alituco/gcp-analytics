@@ -36,6 +36,7 @@ export function useRequireAnalyticsModule(
     }
     return getAnalyticsModuleAccess(moduleId, {
       role: auth.user?.role,
+      accessProfile: auth.user?.accessProfile,
       accessibleBrands: auth.accessibleBrands,
       capabilities: auth.capabilities,
       selectedBrand: auth.selectedBrand,
@@ -43,6 +44,7 @@ export function useRequireAnalyticsModule(
     });
   }, [
     auth.user?.role,
+    auth.user?.accessProfile,
     auth.accessibleBrands,
     auth.capabilities,
     auth.selectedBrand,

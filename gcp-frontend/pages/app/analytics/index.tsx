@@ -195,6 +195,7 @@ const AnalyticsHome = () => {
     useRequireAuth();
   const accessContext = {
     role: user?.role,
+    accessProfile: user?.accessProfile,
     accessibleBrands,
     capabilities,
     selectedBrand,

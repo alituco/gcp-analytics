@@ -17,7 +17,7 @@ async function authorize(req: Request, res: Response) {
   if (!auth) return false;
   if (!canReadDbacSales(auth)) {
     res.status(403).json({
-      error: "Administrator and Dunn Brothers analytics access required.",
+      error: "Explicit DBAC sales read access required.",
     });
     return false;
   }

@@ -89,13 +89,13 @@ added.
 
 ## Customers v1
 
-The admin-only **Companies** tab lists application companies, their channels and
+The **Companies** tab, available to DBAC managers, lists application companies, their channels and
 linked-customer counts. Clicking a company opens its name, channel and paginated
 list of linked customer names and Shopify IDs, with a Link customers action.
 Missing captured profiles retain their linked IDs with an unavailable name.
 Search the list or create a company with a name and
 channel. Creation performs the existing versioned preview/save internally,
-records the authenticated administrator and time, and changes no sales until a
+records the authenticated saving account and time, and changes no sales until a
 customer is linked. Company names are checked for duplicates after normalizing
 case and whitespace. Company creation does not query order history or Athena.
 Company records are not written to Shopify. Company editing, deletion and
@@ -235,7 +235,7 @@ serving sync. No additional tables, migration, IAM grant or Athena scan is neede
 
 Click a historical flag to open **Review order**: the captured customer, receipt,
 payment/cancellation status, and this order's sales contribution by fiscal period.
-Admins can **Keep excluded**, **Include** in its confirmed customer category, or
+DBAC managers can **Keep excluded**, **Include** in its confirmed customer category, or
 **Reopen review**, with a required reason. The preview also shows order-count
 changes, even for $0 sales. The **Reviewed** view and each order's decision history
 retain who decided, when, and why. Saving affects only that order's reporting;
@@ -262,7 +262,7 @@ partial discounts deducted; only fully discounted FH Roasted merchandise with a
 recorded original value is automatically restored. Missing original prices stay
 flagged while known amounts, such as shipping, remain counted.
 
-Admins can keep a discount, restore product discounts, enter a verified missing
+DBAC managers can keep a discount, restore product discounts, enter a verified missing
 merchandise total, or reset to the default. Unsaved changes preview the order,
 channel and all-channel period totals, with dated impacts for activity outside
 the selected period. Returns remain signed and shipping discounts are never
@@ -276,8 +276,8 @@ Phoenix time with an explicit MST label; financial activity dates remain Central
 History is read from the existing audit records, including legacy missing-price
 confirmations, and does not change the order's sales calculation.
 
-`GET/POST /api/dbac/channels/order-pricing` uses the existing admin/Dunn access
-gate, `invoice_reporting` JSON and audit/revision tables. Financial fingerprints
+`GET/POST /api/dbac/channels/order-pricing` requires explicit DBAC read access
+for reads and manage access for saves, using the existing `invoice_reporting` JSON and audit/revision tables. Financial fingerprints
 invalidate stale decisions; optimistic tokens prevent saving over changed data.
 Historical workbook exclusions remain excluded. No new schema or IAM permissions
 are required.
@@ -293,7 +293,26 @@ info panel explains the exclusions; there is no automatic exclusion of future
 orders or change to the underlying customer mapping. See the backend's
 [reviewed workbook exclusion workflow](../../../../gcp-backend/src/services/dbacSales/README.md).
 
-The **Shopify Sales** module implements the approved local sales prototype with authenticated, captured Shopify data. Its canonical route is `/app/analytics/shopify-sales`; `/app/analytics/dbac-sales` remains a compatible alias of the same authenticated page. Dunn Brothers is currently the only supported brand. Internal module IDs and `/api/dbac/*` endpoints remain stable. It appears under **Analytics → Beta Features** in development, staging and production for administrators with Dunn Brothers access and `analytics.read`. It follows the existing admin beta registry pattern (`beta: true`, `adminOnly: true`, Dunn stage `ready`), without requiring the separate `features.preview` capability. The authenticated page and `useRequireAnalyticsModule("dbac-sales")` share the module gate, and both backend endpoints independently enforce the same administrator, brand and capability restrictions.
+The **Shopify Sales** module uses captured Shopify data at
+`/app/analytics/shopify-sales`; `/app/analytics/dbac-sales` remains an alias.
+Internal module IDs and `/api/dbac/*` endpoints remain stable. It appears under
+Analytics only with explicit `dbac.sales.read` or `dbac.sales.manage` access,
+independently of restaurant brands and administrator status. It is not in the
+Beta group. Backend routes independently enforce read/manage access.
+
+Accounts with `accessProfile: "dbac_reporting"` see only the existing Dunn Daily,
+Weekly and Hourly dashboards plus Shopify Sales. The Weekly store drilldown
+remains available. Their restaurant data still uses the existing store
+permissions; no dashboard stores or sales data are changed. With no Shopify
+grant, the profile stays restricted to the three restaurant dashboards.
+
+Readers can view reports, items and orders and export reporting data. Management
+tabs, correction links, price editing and mapping loaders are not mounted
+without `dbac.sales.manage`. A Shopify-only reporting account can open the
+module without being assigned a restaurant brand. See the backend
+[access and account setup](../../../../gcp-backend/src/services/dbacSales/README.md#access-and-account-setup)
+for the migration and later account assignment. No accounts are assigned by this
+change.
 
 Overview follows `scratch/dbac_frontend/drive-download-20261001T204445Z-1-001/DunnSalesApp.dc.html`: a sales hero above Channel mix and By channel on the left, with a sticky Channels rail on the right. Items follows the later `modified.html` prototype. The dashboard fills the available app content width. Its visible header places the Shopify Sales title at the top left and keeps a Brand selector visible with Dunn Brothers as its single available option, above the Overview/Items tabs. Its header, chart, summaries and tables share the page background and alignment, with whitespace and dividers separating sections instead of rounded card frames. The desktop rail shares the page background without a surrounding card or vertical divider; on smaller screens it becomes a full-width section. Items uses the same continuous page layout. The four hero summaries are Orders, AOV, Discounts and Sales reversals. A compact, initially collapsed Sales breakdown adds gross, discounts, reversals, net, shipping, taxes, any other charges and total sales. The current chart line turns green/red/neutral with the aggregate comparison and shows a dotted comparison average. Hover or keyboard inspection updates the hero's amount/date and reveals the comparison line. Timeframe controls sit below the chart. The nine-column channel table sorts and exports CSV; rail rows include real sparklines and comparison pills. Missing financial or comparison evidence remains unavailable instead of becoming zero.
 
@@ -349,6 +368,10 @@ Items includes every dynamic item/variant in the API result, including variants 
 
 View orders opens the prototype's 960px desktop drawer (full width on mobile), with server pagination and order-number search across the filtered result. It shares all date/source/payment filters; source-table links can open just that source's orders. Event-mode columns show each order's contributions to period gross, discounts, reversals, net, shipping, tax and total, alongside current statuses and Shopify links. Placed date remains a CT calendar date. Earlier orders with activity in the selected dates are identified below that date; they can make the drawer's record count differ from Overview's placed-order count. Missing ledgers show History incomplete with unavailable amounts, rather than snapshot money or zero. CSV explicitly exports the visible page and the same period contributions, adds placed-in-period and history-completeness columns, preserves missing and signed values, and neutralizes spreadsheet formulas. Snapshot mode retains its legacy subtotal/refunded columns. Escape, backdrop, keyboard focus trapping and focus restoration are supported. Fetches include credentials and an AbortController; response keys protect against stale search/page results. No customer contact information is requested or displayed.
 
+The orders drawer uses one keyboard-focusable area for vertical and horizontal
+table scrolling. Column headings stay visible while rows scroll, and the search
+and pagination controls stay fixed. Channel drilldowns share this drawer.
+
 Loading states mirror the active tab: Overview has placeholders for the sales amount, comparison, date, chart, four metrics, five-row channel rail, channel mix and channel table; Items has summary, product selector, metric toggle and paired-bar placeholders. Known navigation and date/payment controls remain usable while data loads. The orders drawer retains its headers and shows skeleton cells, count and pagination summary during fetches, search and page changes. A single screen-reader status announces each load, decorative placeholders are hidden from assistive technology, and reduced-motion preferences disable the animation.
 
 The module calls `/api/dbac/sales` and `/api/dbac/orders` through the existing application proxy. It has no sample-data fallback, new chart dependency or direct database access. It uses the application CSS color tokens and inherited Poppins font, with responsive SVG charts and tables.
@@ -378,7 +401,7 @@ and Draft-created orders). Other and Source unavailable remain readable but
 noninteractive; they do not fall back to an All-orders drawer. The general
 View orders action continues to open the currently selected scope.
 
-## Business categories and admin review
+## Business categories and management review
 
 The original HTML's five channels (E-commerce, Wholesale, FH Roasted, CPG and
 Unclassified) appear in the right-hand rail, Channel mix and By channel table.
@@ -389,7 +412,7 @@ View orders, independently of creation source and payment. As in the HTML,
 all five channel rows remain visible: unselected mix entries dim and the selected
 table row highlights. The table/CSV footer totals all displayed channels; a row
 opens that channel's orders while View orders keeps the selected scope.
-Unclassified has an amber marker and an inline Fix mapping action opening admin
+Unclassified has an amber marker and an inline Fix mapping action opening management
 review. The page retains the app theme and Poppins font, visible brand/date
 controls and the previously approved removal of theoretical margin and Needs
 attention. When mapping is unavailable, the source breakdown is retained.
@@ -398,10 +421,10 @@ The order drawer and CSV include category/account. Channel CSVs contain the
 full breakdown for the active dates, source and payment filters. The default view preserves Shopify sales amounts. The separate Invoice values
 basis below recovers eligible FH merchandise and uses recorded freight.
 
-**Needs review** is an admin tab. It groups flagged customers across all captured
+**Needs review** requires DBAC manage access. It groups flagged customers across all captured
 dates, with order lookup outside the selected reporting dates. Opening an order
 shows its real customer ID, company, shipping/billing evidence, tags and products.
-Admins can assign a customer to an account/default category, choose E-commerce,
+DBAC managers can assign a customer to an account/default category, choose E-commerce,
 override one order, clear a decision, or acknowledge/reopen a financial flag.
 Mixed-channel accounts default the editor to an individual-order decision.
 Confirmed customer categories take precedence over Shopify tags, including new
@@ -414,9 +437,9 @@ reason and the current preview, with stale changes rejected by the server.
 Manage accounts supports new accounts, renaming and default-category/review
 settings. Mapping history lists recent recorded decisions. The queue uses
 loading placeholders, an empty state, error messages, pagination and responsive
-layouts; dialogs support keyboard focus trapping and Escape. All endpoints share
-the existing administrator + Dunn Brothers + analytics access gate, including in
-production beta. Contact evidence is available only within this admin workflow.
+layouts; dialogs support keyboard focus trapping and Escape. All endpoints require explicit DBAC read access; changes and POST previews
+require manage access. Contact evidence is returned only by permission-checked
+review endpoints.
 
 [Backend setup and rollout](../../../../gcp-backend/src/services/shopifyChannels/README.md)
 describes the separate child database, migrations, workbook customer seed and

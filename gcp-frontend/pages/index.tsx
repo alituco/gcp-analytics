@@ -1,12 +1,16 @@
 import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
+import {
+  getAuthLandingPath,
+  selectAuthenticationBrand,
+  type AuthLandingUser,
+} from "@/src/lib/auth/authLanding";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import React, { useEffect, useState } from "react";
 import { Form } from "react-bootstrap";
 
 const Page = () => {
-  const DAILY_SALES_ROUTE = "/app/analytics/daily-sales";
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [err, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -21,7 +25,7 @@ const Page = () => {
   const router = useRouter();
 
   const ensureSelectedBrand = async () => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined") return {};
     const existing = localStorage.getItem("selectedBrand");
 
     try {
@@ -29,30 +33,24 @@ const Page = () => {
         method: "GET",
         credentials: "include",
       });
-      if (!meRes.ok) return;
+      if (!meRes.ok) return {};
 
       const payload = (await meRes.json().catch(() => ({}))) as {
-        user?: { accessibleBrands?: unknown };
+        user?: AuthLandingUser;
       };
-      const brands = Array.isArray(payload?.user?.accessibleBrands)
-        ? payload.user.accessibleBrands
-            .map((b) => String(b ?? "").trim())
-            .filter(Boolean)
-        : [];
-      if (existing && brands.includes(existing)) return;
-      if (brands.length > 0) {
-        localStorage.setItem("selectedBrand", brands[0]);
-      } else {
-        localStorage.removeItem("selectedBrand");
-      }
+      const user = payload.user ?? {};
+      const selectedBrand = selectAuthenticationBrand(user, existing);
+      if (selectedBrand) localStorage.setItem("selectedBrand", selectedBrand);
+      else localStorage.removeItem("selectedBrand");
+      return user;
     } catch {
-      // ignore
+      return {};
     }
   };
 
   const routeToDailySales = async () => {
-    await ensureSelectedBrand();
-    router.push(DAILY_SALES_ROUTE);
+    const user = await ensureSelectedBrand();
+    router.push(getAuthLandingPath(user));
   };
 
   const changeHandler = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -71,22 +69,19 @@ const Page = () => {
           credentials: "include",
         });
         const payload = (await res.json().catch(() => ({}))) as {
-          user?: { accessibleBrands?: unknown };
+          user?: AuthLandingUser;
         };
 
         if (!cancelled && res.ok) {
-          const selectedBrand = localStorage.getItem("selectedBrand");
-          if (!selectedBrand) {
-            const brands = Array.isArray(payload?.user?.accessibleBrands)
-              ? payload.user.accessibleBrands
-                  .map((b) => String(b ?? "").trim())
-                  .filter(Boolean)
-              : [];
-            if (brands.length > 0) {
-              localStorage.setItem("selectedBrand", brands[0]);
-            }
-          }
-          router.replace(DAILY_SALES_ROUTE);
+          const user = payload.user ?? {};
+          const selectedBrand = selectAuthenticationBrand(
+            user,
+            localStorage.getItem("selectedBrand"),
+          );
+          if (selectedBrand)
+            localStorage.setItem("selectedBrand", selectedBrand);
+          else localStorage.removeItem("selectedBrand");
+          router.replace(getAuthLandingPath(user));
           return;
         }
       } catch {
@@ -99,7 +94,7 @@ const Page = () => {
     return () => {
       cancelled = true;
     };
-  }, [DAILY_SALES_ROUTE, router]);
+  }, [router]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

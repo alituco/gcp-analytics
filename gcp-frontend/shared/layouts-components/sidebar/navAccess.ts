@@ -1,6 +1,7 @@
 import type { AnalyticsModuleId } from "@/src/config/analyticsRegistry";
 import {
   getAnalyticsModuleAccess,
+  isDbacReportingProfile,
   type ModuleAccessContext,
 } from "@/src/lib/auth/moduleAccess";
 
@@ -37,6 +38,13 @@ export function filterMenuItemsForAccess(
   context: ModuleAccessContext,
 ): MenuItem[] {
   return items.flatMap((item) => {
+    if (
+      isDbacReportingProfile(context) &&
+      item.path &&
+      !item.moduleId &&
+      item.path !== "/app/analytics"
+    )
+      return [];
     if (item.adminOnly && context.role !== "admin") return [];
     if (!hasMenuCapabilities(item, context.capabilities)) return [];
 

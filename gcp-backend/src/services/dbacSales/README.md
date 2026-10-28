@@ -3,12 +3,41 @@
 The frontend is named **Shopify Sales** at `/app/analytics/shopify-sales`. Existing
 DBAC endpoint names remain unchanged for compatibility.
 
-Authenticated, administrator-only `GET /dbac/sales` and `GET /dbac/orders` read
-existing Neon `serving.shopify_orders` and `serving.shopify_order_items`. Access
-also requires Dunn Brothers brand access and `analytics.read`. Shopify orders
-are scoped to `dunn_brothers` / `dunn-brothers-coffee.myshopify.com`; cafe store
-access is not a Shopify authorization mapping. Reporting performs no Athena
-queries, database writes or additional runtime permission requests.
+Authenticated `GET /dbac/sales` and `GET /dbac/orders` require explicit
+`dbac.sales.read` access. `dbac.sales.manage` includes read access and permits
+pricing, mapping and review changes. Administrator status, Dunn brand access
+and restaurant assignments do not grant Shopify access. Shopify orders remain
+scoped to `dunn_brothers` / `dunn-brothers-coffee.myshopify.com`. Reporting reads
+existing `serving.shopify_orders` and `serving.shopify_order_items`, with no
+Athena queries or reporting writes.
+
+## Access and account setup
+
+Migration `0065_dbac_access.sql` adds `public.dbac_access_grants` and
+`public.users.access_profile`. It seeds no users or grants. Each active account
+needs an explicit `read` or `manage` grant. Internal administrators keep their
+normal application access, but also need a grant to open Shopify Sales.
+
+For a DBAC reporting account, use a non-admin account with
+`access_profile = 'dbac_reporting'` and assign its Shopify grant in the same
+transaction. This profile allows only the existing Dunn Daily, Weekly and
+Hourly dashboards, the Weekly store drilldown, and Shopify Sales. The account
+can still open its account page and log out. Its restaurant brands and stores
+come from the existing franchisee/store permissions; this feature creates no
+stores and adds no restaurant access. A reporting account without restaurant
+access can use Shopify without assigning a restaurant brand.
+
+The profile and Shopify grant are separate: deleting a grant revokes Shopify
+access while retaining the three-dashboard restriction. Do not reset the
+profile when revoking Shopify. A grant on a standard non-admin account does
+not enable Shopify; account setup must explicitly select the reporting profile.
+Missing grant tables fail closed. Authentication rechecks active status,
+profile and grants on each request, so revocation applies to existing sessions.
+
+Apply the migration before assigning accounts. Deploying with no grants means
+no account, including administrators, can open Shopify Sales. No email-based
+allowlist or automatic grants are provided. The implementation has not assigned
+any production accounts or changed restaurant permissions.
 
 Both routes accept inclusive `start`/`end` dates, `comparison=prior|yoy`,
 `source=all|shop|subscriptions|draft_orders`, and comma-separated `payments`. Omitted payment
@@ -138,9 +167,9 @@ summaries use `comparisonInvoiceAdjustment`; missing original-price counts are
 exposed as `missingInvoiceOrders` and `comparisonMissingInvoiceOrders` so a
 known recovered subtotal can remain visible with a flag.
 
-The missing-price view uses the admin-only
+The missing-price view uses the permission-checked
 `GET/POST /api/dbac/channels/missing-prices` endpoints. It lists only unresolved
-FH prices in the selected fiscal period. An admin supplies the confirmed
+FH prices in the selected fiscal period. A DBAC manager supplies the confirmed
 merchandise total (excluding shipping and tax) and a source reference. Explicit
 zero is allowed. The decision is stored as `invoice_reporting.merchandiseResolution`
 in the existing order row and audited in the existing channel audit/revision
@@ -204,7 +233,7 @@ freight import and exclusion decisions are child-database only.
 ### Reviewed workbook exclusions
 
 The simplified UI fixes invoice values, freight and fiscal LY, and displays only
-Wholesale, FH Roasted and CPG. Administrator-only
+Wholesale, FH Roasted and CPG. Permission-checked
 `GET /dbac/workbook-exclusions?year=all` (also the default without `year`) lists
 saved, currently valid exclusions across the reviewed workbook range,
 **December 29, 2024–October 2, 2026**, inclusive. An optional `year=YYYY`
@@ -212,7 +241,7 @@ restricts the result to that fiscal year independently of Overview. The response
 includes `coverage: { start, end }` and only fiscal periods overlapping coverage,
 with their original calendar boundaries. It returns the order/customer identifiers,
 mapped account name, category, Shopify order date and workbook cutoff; no contact
-addresses or credentials. It has the same brand/module authorization and
+addresses or credentials. It requires the same explicit DBAC read access and
 no-store policy as sales. This is a read-only view with no assignment controls
 or new-customer flags, and no further financial changes.
 
@@ -288,7 +317,7 @@ independent selections.
 ### Fiscal periods
 
 `GET /dbac/fiscal-periods` reads Dunn Brothers rows from the existing
-`public.fiscal_periods` calendar, with the same admin/brand/module authorization
+`public.fiscal_periods` calendar, with the same explicit DBAC read access
 and no-store response policy as sales. It returns the fiscal year, period number,
 inclusive dates and today's Central Time date. No schema or DSR changes are needed.
 

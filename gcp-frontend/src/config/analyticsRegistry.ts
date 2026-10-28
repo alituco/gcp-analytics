@@ -22,6 +22,8 @@ export type AnalyticsBrandAvailability = Readonly<
 
 export type AnalyticsCapability =
   | "analytics.read"
+  | "dbac.sales.read"
+  | "dbac.sales.manage"
   | "data_validation.admin"
   | "dunn.lto.export"
   | "dunn.lto.manage"
@@ -42,6 +44,7 @@ export type AnalyticsEntry = {
   showOnHome?: boolean;
   adminOnly?: boolean;
   beta?: boolean;
+  accessScope?: "capability";
   brandAvailability: AnalyticsBrandAvailability;
   requiredCapability?: AnalyticsCapability;
   requiredAnyCapabilities?: readonly AnalyticsCapability[];
@@ -79,11 +82,10 @@ export const ANALYTICS_REGISTRY = [
     description: "Shopify sales, order sources and product comparisons",
     href: "/app/analytics/shopify-sales",
     status: "ready",
-    category: "admin",
-    adminOnly: true,
-    beta: true,
+    category: "analytics",
+    accessScope: "capability",
     brandAvailability: DUNN_READY,
-    requiredCapability: "analytics.read",
+    requiredAnyCapabilities: ["dbac.sales.read", "dbac.sales.manage"],
   },
   {
     id: "ezcater-connection",

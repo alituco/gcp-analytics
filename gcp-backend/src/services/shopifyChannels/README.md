@@ -1,6 +1,6 @@
 # Shopify business categories
 
-Admin-only category mapping for the existing Shopify Sales beta. Ordinary retail falls into **E-commerce**; approved business buyers map to **Wholesale**, **FH Roasted**, or **CPG**. **Unclassified** contains orders requiring a decision. These categories are independent of Shopify creation sources (Shop, Subscriptions, Draft-created). All sales, discounts, reversals, date attribution and payment calculations continue to use the existing financial reporting service.
+Permission-controlled category mapping for Shopify Sales. Reads require `dbac.sales.read`; changes and POST previews require `dbac.sales.manage`. Role and Dunn restaurant access do not grant Shopify access. See [account setup](../dbacSales/README.md#access-and-account-setup). Ordinary retail falls into **E-commerce**; approved business buyers map to **Wholesale**, **FH Roasted**, or **CPG**. **Unclassified** contains orders requiring a decision. These categories are independent of Shopify creation sources (Shop, Subscriptions, Draft-created). All sales, discounts, reversals, date attribution and payment calculations continue to use the existing financial reporting service.
 
 ## Customer mapping v1
 
@@ -16,7 +16,7 @@ explicitly.
 all captured profiles by exact numeric/GID customer ID, name or email. Profiles
 without orders can be linked. `GET /customer-orders?customerId=...` pages the
 customer's captured non-test orders directly, including excluded orders. Both
-use the existing admin/brand gate and bounded pagination. Identity joins use
+require explicit DBAC read access and use bounded pagination. Identity joins use
 the shop and Shopify customer ID, never the person's name or address.
 Optional `accountId` scopes the paginated list to a current-shop company and includes all linked customer IDs, using the ID as a fallback name when the captured profile is missing, with the same access gate and existing tables.
 
@@ -48,7 +48,7 @@ Unmapped business tags, wholesale/invoiced products, matching known addresses, o
 
 Zero-priced invoiced merchandise retains its category and carries a separate missing-invoice-amount flag. Fully discounted goods with recoverable original prices are not the same issue. Acknowledging a financial flag does not manufacture revenue, and changed evidence reopens it. Unclassified orders cannot be hidden by acknowledging their flags. No guarantee that tags/value rules discover every future business buyer is made.
 
-The review queue groups customers (guest orders separately), across all captured dates, with priority for high-value and financial/conflict issues. It reads current retained evidence each time; no additional classification scheduler or backfill is needed. Existing identity and financial ingestion must remain current. Current mappings apply retrospectively and to upcoming orders; every change is previewed with affected historical counts and preserved overrides. The global order-number lookup resolves a captured order to its actual customer ID outside the current report date selection. Admins can create/edit accounts, assign customers, override individual orders, remove assignments, acknowledge/reopen financial flags and inspect the audit history.
+The review queue groups customers (guest orders separately), across all captured dates, with priority for high-value and financial/conflict issues. It reads current retained evidence each time; no additional classification scheduler or backfill is needed. Existing identity and financial ingestion must remain current. Current mappings apply retrospectively and to upcoming orders; every change is previewed with affected historical counts and preserved overrides. The global order-number lookup resolves a captured order to its actual customer ID outside the current report date selection. DBAC managers can create/edit accounts, assign customers, override individual orders, remove assignments, acknowledge/reopen financial flags and inspect the audit history.
 
 ## Schema and rollout
 
@@ -92,20 +92,20 @@ queries are involved. The source and target env files are parsed independently.
 Artifacts contain private order evidence and must remain outside Git with mode 0600. A pre-write `.backup.json` records prior target values and inserted keys;
 the `.applied.json` records successful completion. Check actor identities against
 both databases before applying, and retain the previous production frontend and
-backend image digests. Validate fiscal-period/channel totals and admin-only
+backend image digests. Validate fiscal-period/channel totals and explicit read/manage
 access after deployment. Roll back application images separately from database
 decisions; any data reversal must compare current rows to the promoted snapshot
 and preserve subsequent edits and audit provenance. Leave additive schemas in
 place. A fresh workbook import is not a substitute for this transfer: it omits
 later approved mappings and order reviews.
 
-`/api/dbac/channels/{accounts,review,lookup,audit}` are authenticated reads. `POST /preview` evaluates an assignment; `POST /assignments` requires that exact preview token and mapping revision. Both enforce administrator, Dunn Brothers brand and analytics access. The actor is taken from the authenticated database user. No PII is logged; names, company/address and tag evidence is returned only by admin review endpoints. Financial reporting responses contain category/account labels, not contact profiles.
+`/api/dbac/channels/{accounts,review,lookup,audit}` are authenticated reads. `POST /preview` evaluates an assignment; `POST /assignments` requires that exact preview token and mapping revision. Reads require `dbac.sales.read`; both POST endpoints require `dbac.sales.manage`. The actor is taken from the authenticated database user. No PII is logged; names, company/address and tag evidence is returned only by permission-checked review endpoints. Financial reporting responses contain category/account labels, not contact profiles.
 
 Writes lock the per-shop revision, revalidate evidence in a repeatable-read transaction, preserve order overrides, and commit the decision and audit record together. Stale/concurrent/replayed saves return 409 and require a fresh preview. Reports read financial facts and classifications in one read-only repeatable-read snapshot. Missing category coverage becomes Unclassified, never discarded money. All five category totals partition the original financial report. Queue reads are bounded to 100,000 orders, return explicit limit errors, and paginate customer groups (at most 100 displayed orders per group; lookup can reach older exceptions).
 
 ### Order pricing reads
 
-Admin-only `GET /api/dbac/channels/order-pricing-list` returns period/channel
+Permission-checked `GET /api/dbac/channels/order-pricing-list` returns period/channel
 totals and lightweight order summaries without receipts or save tokens. It uses
 the existing date, fiscal period, source and payment filters. Optional
 `prefetch=true` also returns one fresh `initialOrder`: `reviewScope=all|missing|reversed`
@@ -130,7 +130,7 @@ financial history returns a null event list. Receipt previews and saves are unch
 `GET /api/dbac/channels/order-pricing-order` accepts the same report filters and
 a numeric `orderId`, returning one fresh receipt and its save token. The original
 full `GET /order-pricing` and `POST /order-pricing` remain compatible. All reads
-retain the admin/brand/analytics gate and `Cache-Control: no-store`; the backend
+require explicit DBAC read access and retain `Cache-Control: no-store`; the backend
 does not cache financial evidence or save tokens. Saves still revalidate current
 evidence and commit the decision and audit together. No new schema is required.
 

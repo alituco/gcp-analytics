@@ -15,7 +15,5 @@ function ShopifySalesPage() {
 
 export default createAuthenticatedPage(ShopifySalesPage, {
   moduleId: "dbac-sales",
-  moduleBrand: "dunn_brothers",
-  auth: { requiredCapability: "analytics.read" },
   displayName: "ShopifySalesPage",
 });
