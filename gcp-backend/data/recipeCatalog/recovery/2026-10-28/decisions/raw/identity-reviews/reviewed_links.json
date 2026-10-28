@@ -1,0 +1,1288 @@
+[
+  {
+    "ingredientId": "1010",
+    "ingredient": "Bun Hamburger Gluten Free Iw",
+    "supplier": "Ben E. Keith",
+    "sku": "394634",
+    "sourcePack": "24 x 3.2 OZ",
+    "costingPack": "24 x 1 EA",
+    "reason": "Individually wrapped gluten-free hamburger buns, 24 x 3.2 oz.",
+    "rows": 1120,
+    "stores": 32,
+    "descriptions": [
+      "BUN HAMBURGER GLUTEN FREE IW 4 IN / BUN HAMBURGER 4 IN GF"
+    ]
+  },
+  {
+    "ingredientId": "1010",
+    "ingredient": "Bun Hamburger Gluten Free Iw",
+    "supplier": "Gordon Food Service",
+    "sku": "213531",
+    "sourcePack": "24 x 3.2 OZ",
+    "costingPack": "24 x 1 EA",
+    "reason": "Individually wrapped gluten-free hamburger buns, 24 x 3.2 oz.",
+    "rows": 441,
+    "stores": 17,
+    "descriptions": [
+      "BUN HAMBURGER GLUTEN FREE IW 4 IN / BUN HAMB CLSC IW"
+    ]
+  },
+  {
+    "ingredientId": "1010",
+    "ingredient": "Bun Hamburger Gluten Free Iw",
+    "supplier": "Shamrock Foods",
+    "sku": "3114851",
+    "sourcePack": "1 x 24 PK",
+    "costingPack": "24 x 1 EA",
+    "reason": "Individually wrapped gluten-free hamburger buns, 24 x 3.2 oz.",
+    "rows": 243,
+    "stores": 6,
+    "descriptions": [
+      "BUN HAMBURGER GLUTEN FREE IW 4 IN / BUN, HAMBURGER CLASC 4\" IW GF",
+      "BUN HAMBURGER GLUTEN FREE IW 4 IN / BUN, HAMBURGER RND 4\" SLI GF BKD IW FZN"
+    ]
+  },
+  {
+    "ingredientId": "1011",
+    "ingredient": "Buttermilk Fresh 1%",
+    "supplier": "Ben E. Keith",
+    "sku": "156970",
+    "sourcePack": "9 x .5 GAL",
+    "costingPack": null,
+    "reason": "Cultured low-fat 1% buttermilk; excludes whole and 1.5% variants.",
+    "rows": 512,
+    "stores": 21,
+    "descriptions": [
+      "BUTTERMILK CULTURED LOW FAT / MILK BUTTERMILK CULTURED 1% LF"
+    ]
+  },
+  {
+    "ingredientId": "1011",
+    "ingredient": "Buttermilk Fresh 1%",
+    "supplier": "Gordon Food Service",
+    "sku": "449131",
+    "sourcePack": "12 x 1 QT",
+    "costingPack": null,
+    "reason": "Cultured low-fat 1% buttermilk; excludes whole and 1.5% variants.",
+    "rows": 131,
+    "stores": 9,
+    "descriptions": [
+      "BUTTERMILK LOW FAT / BUTTERMILK 1%"
+    ]
+  },
+  {
+    "ingredientId": "1011",
+    "ingredient": "Buttermilk Fresh 1%",
+    "supplier": "Gordon Food Service",
+    "sku": "245522",
+    "sourcePack": "9 x 0.5 GA",
+    "costingPack": null,
+    "reason": "Cultured low-fat 1% buttermilk; excludes whole and 1.5% variants.",
+    "rows": 3,
+    "stores": 1,
+    "descriptions": [
+      "BUTTERMILK JUG / BUTTERMILK 1%"
+    ]
+  },
+  {
+    "ingredientId": "1011",
+    "ingredient": "Buttermilk Fresh 1%",
+    "supplier": "Shamrock Foods",
+    "sku": "0094561",
+    "sourcePack": "2 x .5 GL",
+    "costingPack": null,
+    "reason": "Cultured low-fat 1% buttermilk; excludes whole and 1.5% variants.",
+    "rows": 168,
+    "stores": 6,
+    "descriptions": [
+      "BUTTERMILK LOW FAT / BUTTERMILK, 1% LF"
+    ]
+  },
+  {
+    "ingredientId": "1011",
+    "ingredient": "Buttermilk Fresh 1%",
+    "supplier": "Shamrock Foods",
+    "sku": "4783481",
+    "sourcePack": "6 x .5 GL",
+    "costingPack": null,
+    "reason": "Cultured low-fat 1% buttermilk; excludes whole and 1.5% variants.",
+    "rows": 6,
+    "stores": 4,
+    "descriptions": [
+      "BUTTERMILK LOW FAT / BUTTERMILK, 1% LF"
+    ]
+  },
+  {
+    "ingredientId": "1013",
+    "ingredient": "Cheese Amer 120 Sli Yel",
+    "supplier": "Ben E. Keith",
+    "sku": "735025",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "reason": "Yellow American cheese, 120 slices per 5 lb; brands may differ.",
+    "rows": 658,
+    "stores": 28,
+    "descriptions": [
+      "CHEESE AMERICAN 120 SLICE .67 OZ / CHEESE AMERICAN SLICED 120 CT"
+    ]
+  },
+  {
+    "ingredientId": "1013",
+    "ingredient": "Cheese Amer 120 Sli Yel",
+    "supplier": "Ben E. Keith",
+    "sku": "196010",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "reason": "Yellow American cheese, 120 slices per 5 lb; brands may differ.",
+    "rows": 1048,
+    "stores": 31,
+    "descriptions": [
+      "CHEESE AMERICAN 120 SLICE / CHEESE AMERICAN SLICED 120 CT"
+    ]
+  },
+  {
+    "ingredientId": "1013",
+    "ingredient": "Cheese Amer 120 Sli Yel",
+    "supplier": "Gordon Food Service",
+    "sku": "164216",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "reason": "Yellow American cheese, 120 slices per 5 lb; brands may differ.",
+    "rows": 637,
+    "stores": 17,
+    "descriptions": [
+      "CHEESE AMERICAN 120 SLICE / CHEESE AMER YEL 120CT SLCD",
+      "CHEESE AMERICAN YELLOW 120 SLICE / CHEESE AMER YEL 120CT SLCD",
+      "UNKNOWN / CHEESE AMER YEL 120CT SLCD"
+    ]
+  },
+  {
+    "ingredientId": "1013",
+    "ingredient": "Cheese Amer 120 Sli Yel",
+    "supplier": "Gordon Food Service",
+    "sku": "392312",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "reason": "Yellow American cheese, 120 slices per 5 lb; brands may differ.",
+    "rows": 406,
+    "stores": 10,
+    "descriptions": [
+      "CHEESE AMERICAN 120 SLICE / CHEESE AMER 120CT SLCD"
+    ]
+  },
+  {
+    "ingredientId": "1013",
+    "ingredient": "Cheese Amer 120 Sli Yel",
+    "supplier": "Shamrock Foods",
+    "sku": "3311501",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "reason": "Yellow American cheese, 120 slices per 5 lb; brands may differ.",
+    "rows": 395,
+    "stores": 6,
+    "descriptions": [
+      "CHEESE AMERICAN EZ PEEL 120 SLICE / CHEESE, AMER YLW SLI 120CT"
+    ]
+  },
+  {
+    "ingredientId": "1015",
+    "ingredient": "Cheese Pepper Jack Sli .75 Oz",
+    "supplier": "Ben E. Keith",
+    "sku": "196004",
+    "sourcePack": "6 x 24 OZ",
+    "costingPack": null,
+    "reason": "Sliced pepper jack, nominal 0.75 oz; excludes the 0.73 oz listing.",
+    "rows": 548,
+    "stores": 14,
+    "descriptions": [
+      "CHEESE PEPPER JACK SLICED .75 OZ / CHEESE PEPPER JACK SLICE"
+    ]
+  },
+  {
+    "ingredientId": "1015",
+    "ingredient": "Cheese Pepper Jack Sli .75 Oz",
+    "supplier": "Ben E. Keith",
+    "sku": "196025",
+    "sourcePack": "6 x 2.5 LB",
+    "costingPack": null,
+    "reason": "Sliced pepper jack, nominal 0.75 oz; excludes the 0.73 oz listing.",
+    "rows": 398,
+    "stores": 17,
+    "descriptions": [
+      "CHEESE PEPPER JACK SLICED 14488 / CHEESE PEPPER JACK SL .75 OZ"
+    ]
+  },
+  {
+    "ingredientId": "1015",
+    "ingredient": "Cheese Pepper Jack Sli .75 Oz",
+    "supplier": "Shamrock Foods",
+    "sku": "4470791",
+    "sourcePack": "4 x 2.5 LB",
+    "costingPack": null,
+    "reason": "Sliced pepper jack, nominal 0.75 oz; excludes the 0.73 oz listing.",
+    "rows": 279,
+    "stores": 6,
+    "descriptions": [
+      "CHEESE NATURAL PEPPER JACK SLICED .75 OZ / CHEESE, PEPPER JACK NATRL SLI .75Z",
+      "CHEESE NATURAL PEPPER JACK SLICED .75 OZ / CHEESE, PEPR JACK SLI .75Z REFRIG",
+      "CHEESE NATURAL PEPPER JACK SLICED .75 OZ / CHEESE, PEPR JACK SLI .75Z USA VAC PACK"
+    ]
+  },
+  {
+    "ingredientId": "1019",
+    "ingredient": "Chocolate Flk",
+    "supplier": "Gordon Food Service",
+    "sku": "212779",
+    "sourcePack": "2 x 4 LB",
+    "costingPack": null,
+    "reason": "Milk chocolate flakes, frozen topping, priced by weight.",
+    "rows": 23,
+    "stores": 5,
+    "descriptions": [
+      "TOPPING MILK CHOCOLATE FLAKES FROZEN / TOPPING CHOC FLK"
+    ]
+  },
+  {
+    "ingredientId": "1019",
+    "ingredient": "Chocolate Flk",
+    "supplier": "Shamrock Foods",
+    "sku": "0033107",
+    "sourcePack": "2 x 4 LB",
+    "costingPack": null,
+    "reason": "Milk chocolate flakes, frozen topping, priced by weight.",
+    "rows": 73,
+    "stores": 6,
+    "descriptions": [
+      "TOPPING MILK CHOCOLATE FLAKES FROZEN / CHOCOLATE, FLK BAG 4 LB"
+    ]
+  },
+  {
+    "ingredientId": "1027",
+    "ingredient": "COFFEE, INSTANT CLASSIC",
+    "supplier": "Ben E. Keith",
+    "sku": "137559",
+    "sourcePack": "6 x 8 OZ",
+    "costingPack": null,
+    "reason": "Instant classic-roast coffee, not liquid coffee concentrate.",
+    "rows": 16,
+    "stores": 9,
+    "descriptions": [
+      "COFFEE INST / COFFEE INSTANT CLASSIC ROAST"
+    ]
+  },
+  {
+    "ingredientId": "1037",
+    "ingredient": "DOUGH BALL POTATO 2.4 OZ MOOYAH BURGER",
+    "supplier": "Ben E. Keith",
+    "sku": "191382",
+    "sourcePack": "240 x 2.4 OZ",
+    "costingPack": "240 x 1 EA",
+    "reason": "Turano 97615 potato dough balls, 240 pieces at 2.4 oz; excludes baked buns.",
+    "rows": 2013,
+    "stores": 32,
+    "descriptions": [
+      "DOUGH BUN HAMBURGER POTATO BALL 2.4 OZ / DOUGH BUN POTATO 2.4 OZ"
+    ]
+  },
+  {
+    "ingredientId": "1037",
+    "ingredient": "DOUGH BALL POTATO 2.4 OZ MOOYAH BURGER",
+    "supplier": "Gordon Food Service",
+    "sku": "431739",
+    "sourcePack": "240 x 2.4 OZ",
+    "costingPack": "240 x 1 EA",
+    "reason": "Turano 97615 potato dough balls, 240 pieces at 2.4 oz; excludes baked buns.",
+    "rows": 1204,
+    "stores": 16,
+    "descriptions": [
+      "DOUGH BUN HAMBURGER POTATO BALL 2.4 OZ / DOUGH BALL POTATO"
+    ]
+  },
+  {
+    "ingredientId": "1037",
+    "ingredient": "DOUGH BALL POTATO 2.4 OZ MOOYAH BURGER",
+    "supplier": "Shamrock Foods",
+    "sku": "5068151",
+    "sourcePack": "240 x 2.4 OZ",
+    "costingPack": "240 x 1 EA",
+    "reason": "Turano 97615 potato dough balls, 240 pieces at 2.4 oz; excludes baked buns.",
+    "rows": 459,
+    "stores": 6,
+    "descriptions": [
+      "DOUGH BUN HAMBURGER POTATO BALL 2.4 OZ / DOUGH, POTATO 2.4Z"
+    ]
+  },
+  {
+    "ingredientId": "1044",
+    "ingredient": "Flour H&R All Purpose",
+    "supplier": "Ben E. Keith",
+    "sku": "119164",
+    "sourcePack": "1 x 25 LB",
+    "costingPack": null,
+    "reason": "Hotel-and-restaurant all-purpose flour; excludes cake flour.",
+    "rows": 850,
+    "stores": 29,
+    "descriptions": [
+      "FLOUR HOTEL AND RESTAURANT / FLOUR HOTEL & RESTAURANT"
+    ]
+  },
+  {
+    "ingredientId": "1044",
+    "ingredient": "Flour H&R All Purpose",
+    "supplier": "Gordon Food Service",
+    "sku": "227528",
+    "sourcePack": "2 x 25 LB",
+    "costingPack": null,
+    "reason": "Hotel-and-restaurant all-purpose flour; excludes cake flour.",
+    "rows": 288,
+    "stores": 16,
+    "descriptions": [
+      "FLOUR AP H&R / FLOUR HR A/P",
+      "UNKNOWN / FLOUR HR A/P"
+    ]
+  },
+  {
+    "ingredientId": "1044",
+    "ingredient": "Flour H&R All Purpose",
+    "supplier": "Shamrock Foods",
+    "sku": "3712371",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "reason": "Hotel-and-restaurant all-purpose flour; excludes cake flour.",
+    "rows": 18,
+    "stores": 1,
+    "descriptions": [
+      "FLOUR AP H&R / FLOUR, AP H&R"
+    ]
+  },
+  {
+    "ingredientId": "1044",
+    "ingredient": "Flour H&R All Purpose",
+    "supplier": "Shamrock Foods",
+    "sku": "3713691",
+    "sourcePack": "1 x 25 LB",
+    "costingPack": null,
+    "reason": "Hotel-and-restaurant all-purpose flour; excludes cake flour.",
+    "rows": 43,
+    "stores": 1,
+    "descriptions": [
+      "UNKNOWN / FLOUR, AP H&R"
+    ]
+  },
+  {
+    "ingredientId": "1047",
+    "ingredient": "Frank All-Beef 5X1 7",
+    "supplier": "Ben E. Keith",
+    "sku": "191383",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "reason": "All-beef skinless 7-inch 5-to-1-pound franks; excludes other sizes.",
+    "rows": 334,
+    "stores": 24,
+    "descriptions": [
+      "HOT DOG ALL BEEF SKINLESS 7 IN 5/1 / FRANK ALL BEEF 5/1 7 IN"
+    ]
+  },
+  {
+    "ingredientId": "1047",
+    "ingredient": "Frank All-Beef 5X1 7",
+    "supplier": "Ben E. Keith",
+    "sku": "195310",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "reason": "All-beef skinless 7-inch 5-to-1-pound franks; excludes other sizes.",
+    "rows": 41,
+    "stores": 10,
+    "descriptions": [
+      "HOT DOG ALL BEEF SKINLESS 7 IN 5/1 / FRANK ALL BEEF 5/1 7 IN"
+    ]
+  },
+  {
+    "ingredientId": "1047",
+    "ingredient": "Frank All-Beef 5X1 7",
+    "supplier": "Gordon Food Service",
+    "sku": "768661",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "reason": "All-beef skinless 7-inch 5-to-1-pound franks; excludes other sizes.",
+    "rows": 372,
+    "stores": 16,
+    "descriptions": [
+      "HOT DOG ALL BEEF SKINLESS 7 IN 5/1 / FRANKS BEEF KOSHER 5/#"
+    ]
+  },
+  {
+    "ingredientId": "1047",
+    "ingredient": "Frank All-Beef 5X1 7",
+    "supplier": "Shamrock Foods",
+    "sku": "2382581",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "reason": "All-beef skinless 7-inch 5-to-1-pound franks; excludes other sizes.",
+    "rows": 114,
+    "stores": 6,
+    "descriptions": [
+      "HOT DOG ALL BEEF SKINLESS 7 IN 5/1 / FRANK, BEEF 5X1 7\" SKNLS CKD VAC PACK RE",
+      "HOT DOG ALL BEEF SKINLESS 7 IN 5/1 / FRANK, BEEF 5X1 7\" SKNLS VAC PK"
+    ]
+  },
+  {
+    "ingredientId": "1052",
+    "ingredient": "Ice Cream Mix Sftsr Van 10%",
+    "supplier": "Ben E. Keith",
+    "sku": "191258",
+    "sourcePack": "2 x 2.5 GAL",
+    "costingPack": null,
+    "reason": "Saputo 1011848 vanilla soft-serve mix; no weight/volume density assumed.",
+    "rows": 2001,
+    "stores": 32,
+    "descriptions": [
+      "ICE CREAM MIX SOFT SERVE VANILLA / ICE CREAM MIX VANILLA 10%"
+    ]
+  },
+  {
+    "ingredientId": "1052",
+    "ingredient": "Ice Cream Mix Sftsr Van 10%",
+    "supplier": "Gordon Food Service",
+    "sku": "441631",
+    "sourcePack": "2 x 2.5 GA",
+    "costingPack": null,
+    "reason": "Saputo 1011848 vanilla soft-serve mix; no weight/volume density assumed.",
+    "rows": 1214,
+    "stores": 17,
+    "descriptions": [
+      "ICE CREAM MIX SOFT SERVE VANILLA / SOFT SRV MIX VAN"
+    ]
+  },
+  {
+    "ingredientId": "1052",
+    "ingredient": "Ice Cream Mix Sftsr Van 10%",
+    "supplier": "Shamrock Foods",
+    "sku": "5068241",
+    "sourcePack": "2 x 2.5 GL",
+    "costingPack": null,
+    "reason": "Saputo 1011848 vanilla soft-serve mix; no weight/volume density assumed.",
+    "rows": 446,
+    "stores": 6,
+    "descriptions": [
+      "ICE CREAM MIX SOFT SERVE VANILLA / ICE CREAM MIX, VANILLA SOFT SERVE"
+    ]
+  },
+  {
+    "ingredientId": "1062",
+    "ingredient": "Lettuce Iceberg Premium Pltizd",
+    "supplier": "Ben E. Keith",
+    "sku": "138201",
+    "sourcePack": "1 x 24 CT",
+    "costingPack": null,
+    "reason": "Whole premium iceberg lettuce, 24 heads; excludes chopped lettuce.",
+    "rows": 781,
+    "stores": 14,
+    "descriptions": [
+      "LETTUCE ICEBERG PREMIUM 24 CT / LETTUCE ICEBERG PREM PALLETIZD"
+    ]
+  },
+  {
+    "ingredientId": "1062",
+    "ingredient": "Lettuce Iceberg Premium Pltizd",
+    "supplier": "Ben E. Keith",
+    "sku": "106006",
+    "sourcePack": "1 x 24 CT",
+    "costingPack": null,
+    "reason": "Whole premium iceberg lettuce, 24 heads; excludes chopped lettuce.",
+    "rows": 885,
+    "stores": 16,
+    "descriptions": [
+      "LETTUCE ICEBERG PREMIUM W/ LINER 24 CT / LETTUCE ICEBERG PREM PALLETIZD"
+    ]
+  },
+  {
+    "ingredientId": "1062",
+    "ingredient": "Lettuce Iceberg Premium Pltizd",
+    "supplier": "Gordon Food Service",
+    "sku": "198633",
+    "sourcePack": "24 x 1 EA",
+    "costingPack": null,
+    "reason": "Whole premium iceberg lettuce, 24 heads; excludes chopped lettuce.",
+    "rows": 868,
+    "stores": 15,
+    "descriptions": [
+      "LETTUCE ICEBERG PREMIUM 24 CT / LETTUCE ICEBERG PREM"
+    ]
+  },
+  {
+    "ingredientId": "1062",
+    "ingredient": "Lettuce Iceberg Premium Pltizd",
+    "supplier": "Shamrock Foods",
+    "sku": "1908481",
+    "sourcePack": "1 x 24 PK",
+    "costingPack": "24 x 1 EA",
+    "reason": "Whole premium iceberg lettuce, 24 heads; excludes chopped lettuce.",
+    "rows": 219,
+    "stores": 6,
+    "descriptions": [
+      "LETTUCE ICEBERG PREMIUM W/ LINER 24 CT / LETTUCE, ICEBERG PREM LINER"
+    ]
+  },
+  {
+    "ingredientId": "1076",
+    "ingredient": "Mushroom Medium Fresh",
+    "supplier": "Ben E. Keith",
+    "sku": "140003",
+    "sourcePack": "1 x 10 LB",
+    "costingPack": null,
+    "reason": "Fresh whole medium white mushrooms; excludes sliced and canned.",
+    "rows": 783,
+    "stores": 25,
+    "descriptions": [
+      "MUSHROOM WHITE MED / MUSHROOM WHITE MEDIUM"
+    ]
+  },
+  {
+    "ingredientId": "1076",
+    "ingredient": "Mushroom Medium Fresh",
+    "supplier": "Ben E. Keith",
+    "sku": "209306",
+    "sourcePack": "1 x 10 LB",
+    "costingPack": null,
+    "reason": "Fresh whole medium white mushrooms; excludes sliced and canned.",
+    "rows": 2,
+    "stores": 2,
+    "descriptions": [
+      "UNKNOWN / MUSHROOM WHITE MEDIUM PANDA"
+    ]
+  },
+  {
+    "ingredientId": "1076",
+    "ingredient": "Mushroom Medium Fresh",
+    "supplier": "Gordon Food Service",
+    "sku": "198684",
+    "sourcePack": "1 x 10 LB",
+    "costingPack": null,
+    "reason": "Fresh whole medium white mushrooms; excludes sliced and canned.",
+    "rows": 294,
+    "stores": 5,
+    "descriptions": [
+      "MUSHROOM MED 220-280 CT / MUSHROOM MED",
+      "UNKNOWN / MUSHROOM MED"
+    ]
+  },
+  {
+    "ingredientId": "1076",
+    "ingredient": "Mushroom Medium Fresh",
+    "supplier": "Shamrock Foods",
+    "sku": "1907601",
+    "sourcePack": "1 x 10 LB",
+    "costingPack": null,
+    "reason": "Fresh whole medium white mushrooms; excludes sliced and canned.",
+    "rows": 63,
+    "stores": 4,
+    "descriptions": [
+      "MUSHROOM WHITE MED / MUSHROOM, WHT MED"
+    ]
+  },
+  {
+    "ingredientId": "1080",
+    "ingredient": "Onion Yellow Jumbo Bag",
+    "supplier": "Ben E. Keith",
+    "sku": "155012",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "reason": "Whole yellow jumbo onions; excludes red onions and prepared onions.",
+    "rows": 41,
+    "stores": 9,
+    "descriptions": [
+      "ONION YELLOW JUMBO / ONION YELLOW JUMBO #1 BAG"
+    ]
+  },
+  {
+    "ingredientId": "1080",
+    "ingredient": "Onion Yellow Jumbo Bag",
+    "supplier": "Ben E. Keith",
+    "sku": "206340",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "reason": "Whole yellow jumbo onions; excludes red onions and prepared onions.",
+    "rows": 105,
+    "stores": 2,
+    "descriptions": [
+      "ONION YELLOW JUMBO / ONION YELLOW JUMBO"
+    ]
+  },
+  {
+    "ingredientId": "1080",
+    "ingredient": "Onion Yellow Jumbo Bag",
+    "supplier": "Shamrock Foods",
+    "sku": "4708531",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "reason": "Whole yellow jumbo onions; excludes red onions and prepared onions.",
+    "rows": 267,
+    "stores": 6,
+    "descriptions": [
+      "ONION YELLOW JUMBO / ONION, YLW JMBO 50LB",
+      "ONION YELLOW JUMBO / ONION, YLW WHL JMBO 50LB REFRIG FRSH"
+    ]
+  },
+  {
+    "ingredientId": "1089",
+    "ingredient": "Pepper Jalapeno Sli",
+    "supplier": "Ben E. Keith",
+    "sku": "110417",
+    "sourcePack": "6 x #10 CAN",
+    "costingPack": null,
+    "reason": "Sliced jalapenos; no drained-weight or gallon-to-weight assumption.",
+    "rows": 897,
+    "stores": 32,
+    "descriptions": [
+      "PEPPER JALAPENO NACHO SLICED / PEPPER JALAPENO NACHO SLICED"
+    ]
+  },
+  {
+    "ingredientId": "1089",
+    "ingredient": "Pepper Jalapeno Sli",
+    "supplier": "Gordon Food Service",
+    "sku": "489220",
+    "sourcePack": "4 x 1 GA",
+    "costingPack": null,
+    "reason": "Sliced jalapenos; no drained-weight or gallon-to-weight assumption.",
+    "rows": 248,
+    "stores": 14,
+    "descriptions": [
+      "PEPPER JALAPENO SLICED / PEPPERS JALAP SLCD"
+    ]
+  },
+  {
+    "ingredientId": "1089",
+    "ingredient": "Pepper Jalapeno Sli",
+    "supplier": "Shamrock Foods",
+    "sku": "2097871",
+    "sourcePack": "6 x 10 CN",
+    "costingPack": null,
+    "reason": "Sliced jalapenos; no drained-weight or gallon-to-weight assumption.",
+    "rows": 9,
+    "stores": 2,
+    "descriptions": [
+      "PEPPER JALAPENO NACHO SLICED / PEPPER, JALAPENO NACHO SLI"
+    ]
+  },
+  {
+    "ingredientId": "1093",
+    "ingredient": "POTATO, WHL FRESH SUN SUPREME",
+    "supplier": "Ben E. Keith",
+    "sku": "209304",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "reason": "Fresh whole russet/chipping potatoes used as an ingredient-equivalence estimate; brand/grade suitability awaits Operations.",
+    "rows": 36,
+    "stores": 4,
+    "descriptions": [
+      "POTATO CHIPPER 8 OZ UP / POTATO IDAHO CHIPPER 8 OZ UP"
+    ]
+  },
+  {
+    "ingredientId": "1093",
+    "ingredient": "POTATO, WHL FRESH SUN SUPREME",
+    "supplier": "Ben E. Keith",
+    "sku": "191771",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "reason": "Fresh whole russet/chipping potatoes used as an ingredient-equivalence estimate; brand/grade suitability awaits Operations.",
+    "rows": 2021,
+    "stores": 31,
+    "descriptions": [
+      "POTATO RUSSET BAG / POTATO 50 LB BAG IDAHO"
+    ]
+  },
+  {
+    "ingredientId": "1093",
+    "ingredient": "POTATO, WHL FRESH SUN SUPREME",
+    "supplier": "Gordon Food Service",
+    "sku": "436994",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "reason": "Fresh whole russet/chipping potatoes used as an ingredient-equivalence estimate; brand/grade suitability awaits Operations.",
+    "rows": 1094,
+    "stores": 16,
+    "descriptions": [
+      "POTATO WHOLE / POTATO WHL"
+    ]
+  },
+  {
+    "ingredientId": "1093",
+    "ingredient": "POTATO, WHL FRESH SUN SUPREME",
+    "supplier": "Shamrock Foods",
+    "sku": "5068981",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "reason": "Fresh whole russet/chipping potatoes used as an ingredient-equivalence estimate; brand/grade suitability awaits Operations.",
+    "rows": 472,
+    "stores": 6,
+    "descriptions": [
+      "POTATO RUSSET #2 6-10 OZ / POTATO, RUSSET #2 6-10Z PAPER BAG"
+    ]
+  },
+  {
+    "ingredientId": "1095",
+    "ingredient": "Relish Swt Grn Pkt",
+    "supplier": "Ben E. Keith",
+    "sku": "674107",
+    "sourcePack": "200 x 9 GRM",
+    "costingPack": "200 x 1 EA",
+    "reason": "Single-serving sweet relish packets, 200 x 9 g; excludes bulk relish.",
+    "rows": 7,
+    "stores": 3,
+    "descriptions": [
+      "RELISH SWEET / RELISH PC SWEET"
+    ]
+  },
+  {
+    "ingredientId": "1095",
+    "ingredient": "Relish Swt Grn Pkt",
+    "supplier": "Gordon Food Service",
+    "sku": "187216",
+    "sourcePack": "200 x 9 GR",
+    "costingPack": "200 x 1 EA",
+    "reason": "Single-serving sweet relish packets, 200 x 9 g; excludes bulk relish.",
+    "rows": 5,
+    "stores": 3,
+    "descriptions": [
+      "UNKNOWN / RELISH SWT PKT"
+    ]
+  },
+  {
+    "ingredientId": "1104",
+    "ingredient": "SEASONING, MOOYAH",
+    "supplier": "Ben E. Keith",
+    "sku": "206295",
+    "sourcePack": "1 x 15 LB",
+    "costingPack": null,
+    "reason": "Burger-and-fry seasoning in 15 lb cases; excludes sweet-potato seasoning.",
+    "rows": 698,
+    "stores": 33,
+    "descriptions": [
+      "SEASONING BURGER AND FRY / SEASONING BURGER & FRY"
+    ]
+  },
+  {
+    "ingredientId": "1104",
+    "ingredient": "SEASONING, MOOYAH",
+    "supplier": "Gordon Food Service",
+    "sku": "543178",
+    "sourcePack": "1 x 15 LB",
+    "costingPack": null,
+    "reason": "Burger-and-fry seasoning in 15 lb cases; excludes sweet-potato seasoning.",
+    "rows": 336,
+    "stores": 16,
+    "descriptions": [
+      "SEASONING BURGER AND FRY / SEASONING BRGR FRY"
+    ]
+  },
+  {
+    "ingredientId": "1104",
+    "ingredient": "SEASONING, MOOYAH",
+    "supplier": "Gordon Food Service",
+    "sku": "525897",
+    "sourcePack": "1 x 15 LB",
+    "costingPack": null,
+    "reason": "Burger-and-fry seasoning in 15 lb cases; excludes sweet-potato seasoning.",
+    "rows": 15,
+    "stores": 2,
+    "descriptions": [
+      "SEASONING BURGER AND FRY / SEASONING BRGR FRY"
+    ]
+  },
+  {
+    "ingredientId": "1104",
+    "ingredient": "SEASONING, MOOYAH",
+    "supplier": "Shamrock Foods",
+    "sku": "0022310",
+    "sourcePack": "1 x 15 LB",
+    "costingPack": null,
+    "reason": "Burger-and-fry seasoning in 15 lb cases; excludes sweet-potato seasoning.",
+    "rows": 154,
+    "stores": 6,
+    "descriptions": [
+      "SEASONING BURGER AND FRY / SEASONING, BURGER & FRY 15LB MOOYAH"
+    ]
+  },
+  {
+    "ingredientId": "1113",
+    "ingredient": "Sugar Granulated Xfine Cane",
+    "supplier": "Ben E. Keith",
+    "sku": "780002",
+    "sourcePack": "1 x 25 LB",
+    "costingPack": null,
+    "reason": "Extra-fine granulated cane sugar; excludes explicit beet sugar and packets.",
+    "rows": 534,
+    "stores": 24,
+    "descriptions": [
+      "SUGAR XFINE / SUGAR GRANULATED EX FINE 25 LB"
+    ]
+  },
+  {
+    "ingredientId": "1113",
+    "ingredient": "Sugar Granulated Xfine Cane",
+    "supplier": "Ben E. Keith",
+    "sku": "780046",
+    "sourcePack": "1 x 25 LB",
+    "costingPack": null,
+    "reason": "Extra-fine granulated cane sugar; excludes explicit beet sugar and packets.",
+    "rows": 149,
+    "stores": 4,
+    "descriptions": [
+      "SUGAR XFINE / SUGAR GRANULATED EXTRA FINE"
+    ]
+  },
+  {
+    "ingredientId": "1113",
+    "ingredient": "Sugar Granulated Xfine Cane",
+    "supplier": "Gordon Food Service",
+    "sku": "563191",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "reason": "Extra-fine granulated cane sugar; excludes explicit beet sugar and packets.",
+    "rows": 43,
+    "stores": 5,
+    "descriptions": [
+      "SUGAR CANE / SUGAR CANE XFINE GRANUL"
+    ]
+  },
+  {
+    "ingredientId": "1113",
+    "ingredient": "Sugar Granulated Xfine Cane",
+    "supplier": "Shamrock Foods",
+    "sku": "1735361",
+    "sourcePack": "1 x 25 LB",
+    "costingPack": null,
+    "reason": "Extra-fine granulated cane sugar; excludes explicit beet sugar and packets.",
+    "rows": 2,
+    "stores": 2,
+    "descriptions": [
+      "SUGAR CANE XFINE / SUGAR, GRANLTD CANE"
+    ]
+  },
+  {
+    "ingredientId": "1118",
+    "ingredient": "Syrup Cherry Coke Bib",
+    "supplier": "Ben E. Keith",
+    "sku": "787020",
+    "sourcePack": "1 x 5 GAL",
+    "costingPack": null,
+    "reason": "Cherry Coca-Cola fountain syrup BIB, not ready-to-drink soda.",
+    "rows": 163,
+    "stores": 20,
+    "descriptions": [
+      "SODA SYRUP CHERRY COCA COLA BIB / SYRUP COKE CHERRY BIB"
+    ]
+  },
+  {
+    "ingredientId": "1118",
+    "ingredient": "Syrup Cherry Coke Bib",
+    "supplier": "Gordon Food Service",
+    "sku": "175331",
+    "sourcePack": "1 x 2.5 GA",
+    "costingPack": null,
+    "reason": "Cherry Coca-Cola fountain syrup BIB, not ready-to-drink soda.",
+    "rows": 105,
+    "stores": 5,
+    "descriptions": [
+      "SODA SYRUP CHERRY COCA COLA BIB / SYRUP BIB COKE CHERRY"
+    ]
+  },
+  {
+    "ingredientId": "1118",
+    "ingredient": "Syrup Cherry Coke Bib",
+    "supplier": "Gordon Food Service",
+    "sku": "325384",
+    "sourcePack": "1 x 5 GA",
+    "costingPack": null,
+    "reason": "Cherry Coca-Cola fountain syrup BIB, not ready-to-drink soda.",
+    "rows": 17,
+    "stores": 3,
+    "descriptions": [
+      "SODA SYRUP CHERRY COCA COLA BIB / SYRUP BIB COKE CHERRY",
+      "UNKNOWN / SYRUP BIB COKE CHERRY"
+    ]
+  },
+  {
+    "ingredientId": "1118",
+    "ingredient": "Syrup Cherry Coke Bib",
+    "supplier": "Shamrock Foods",
+    "sku": "1959751",
+    "sourcePack": "1 x 5 GL",
+    "costingPack": null,
+    "reason": "Cherry Coca-Cola fountain syrup BIB, not ready-to-drink soda.",
+    "rows": 52,
+    "stores": 6,
+    "descriptions": [
+      "SODA SYRUP CHERRY COCA COLA BIB / SYRUP, SODA CHERRY COKE BIB"
+    ]
+  },
+  {
+    "ingredientId": "1122",
+    "ingredient": "Syrup Coke Zero Sugar 5X1 Bib",
+    "supplier": "Ben E. Keith",
+    "sku": "903579",
+    "sourcePack": "1 x 2.5 GAL",
+    "costingPack": null,
+    "reason": "Coke Zero Sugar syrup BIB; explicit 5.25:1 listing held separately.",
+    "rows": 640,
+    "stores": 31,
+    "descriptions": [
+      "SODA SYRUP COCA COLA ZERO SUGAR BIB / SYRUP COKE ZERO SUGAR BIB"
+    ]
+  },
+  {
+    "ingredientId": "1122",
+    "ingredient": "Syrup Coke Zero Sugar 5X1 Bib",
+    "supplier": "Gordon Food Service",
+    "sku": "740382",
+    "sourcePack": "1 x 2.5 GA",
+    "costingPack": null,
+    "reason": "Coke Zero Sugar syrup BIB; explicit 5.25:1 listing held separately.",
+    "rows": 140,
+    "stores": 10,
+    "descriptions": [
+      "SODA SYRUP COCA COLA ZERO SUGAR BIB / SYRUP BIB COKE ZERO"
+    ]
+  },
+  {
+    "ingredientId": "1122",
+    "ingredient": "Syrup Coke Zero Sugar 5X1 Bib",
+    "supplier": "Gordon Food Service",
+    "sku": "732880",
+    "sourcePack": "1 x 5 GA",
+    "costingPack": null,
+    "reason": "Coke Zero Sugar syrup BIB; explicit 5.25:1 listing held separately.",
+    "rows": 54,
+    "stores": 4,
+    "descriptions": [
+      "SODA SYRUP COCA COLA ZERO SUGAR BIB / SYRUP BIB COKE ZERO"
+    ]
+  },
+  {
+    "ingredientId": "1122",
+    "ingredient": "Syrup Coke Zero Sugar 5X1 Bib",
+    "supplier": "Shamrock Foods",
+    "sku": "2544801",
+    "sourcePack": "1 x 2.5 GL",
+    "costingPack": null,
+    "reason": "Coke Zero Sugar syrup BIB; explicit 5.25:1 listing held separately.",
+    "rows": 46,
+    "stores": 3,
+    "descriptions": [
+      "SODA SYRUP COCA COLA ZERO SUGAR BIB / SYRUP, COKE ZERO SUGAR BIB"
+    ]
+  },
+  {
+    "ingredientId": "1129",
+    "ingredient": "SYRUP, MINT GREEN",
+    "supplier": "Ben E. Keith",
+    "sku": "121238",
+    "sourcePack": "4 x 1 LTR",
+    "costingPack": null,
+    "reason": "Monin green mint syrup M-FR021F.",
+    "rows": 93,
+    "stores": 20,
+    "descriptions": [
+      "UNKNOWN / SYRUP MINT GREEN"
+    ]
+  },
+  {
+    "ingredientId": "1129",
+    "ingredient": "SYRUP, MINT GREEN",
+    "supplier": "Gordon Food Service",
+    "sku": "639144",
+    "sourcePack": "4 x 1 LT",
+    "costingPack": null,
+    "reason": "Monin green mint syrup M-FR021F.",
+    "rows": 78,
+    "stores": 15,
+    "descriptions": [
+      "SYRUP MINT GREEN / SYRUP MINT GRN MONIN 4-1LTR",
+      "UNKNOWN / SYRUP MINT GRN MONIN 4-1LTR"
+    ]
+  },
+  {
+    "ingredientId": "1129",
+    "ingredient": "SYRUP, MINT GREEN",
+    "supplier": "Shamrock Foods",
+    "sku": "4937181",
+    "sourcePack": "4 x 1 LT",
+    "costingPack": null,
+    "reason": "Monin green mint syrup M-FR021F.",
+    "rows": 42,
+    "stores": 6,
+    "descriptions": [
+      "UNKNOWN / SYRUP, MINT GREEN"
+    ]
+  },
+  {
+    "ingredientId": "1135",
+    "ingredient": "Tomato 2 Layer 5X5 Fresh",
+    "supplier": "Ben E. Keith",
+    "sku": "210033",
+    "sourcePack": "1 x 20 LB",
+    "costingPack": null,
+    "reason": "Fresh 5x5 two-layer tomatoes; excludes 4x5, 5x6 and Roma. Only the 50-count case supplies an each price.",
+    "rows": 1788,
+    "stores": 31,
+    "descriptions": [
+      "TOMATO 5X5 2 LYR / TOMATO 5 X 5 2 LAYER"
+    ]
+  },
+  {
+    "ingredientId": "1135",
+    "ingredient": "Tomato 2 Layer 5X5 Fresh",
+    "supplier": "Shamrock Foods",
+    "sku": "4865241",
+    "sourcePack": "1 x 50 PK",
+    "costingPack": "50 x 1 EA",
+    "reason": "Fresh 5x5 two-layer tomatoes; excludes 4x5, 5x6 and Roma. Only the 50-count case supplies an each price.",
+    "rows": 235,
+    "stores": 6,
+    "descriptions": [
+      "TOMATO 5X5 2 LYR / TOMATO, 2 LAYER REFRIG FRSH",
+      "TOMATO 5X5 2 LYR / TOMATO, RED 5X5 2 LAYER"
+    ]
+  },
+  {
+    "ingredientId": "1143",
+    "ingredient": "Water Purified",
+    "supplier": "Ben E. Keith",
+    "sku": "178002",
+    "sourcePack": "32 x 16.9 OZ",
+    "costingPack": "32 x 1 EA",
+    "reason": "Purified water in 16.9 oz bottles; excludes spring water and bulk containers.",
+    "rows": 243,
+    "stores": 16,
+    "descriptions": [
+      "WATER PLASTIC / WATER DASANI PURIFIED"
+    ]
+  },
+  {
+    "ingredientId": "1143",
+    "ingredient": "Water Purified",
+    "supplier": "Ben E. Keith",
+    "sku": "630142",
+    "sourcePack": "24 x 16.9 OZ",
+    "costingPack": "24 x 1 EA",
+    "reason": "Purified water in 16.9 oz bottles; excludes spring water and bulk containers.",
+    "rows": 101,
+    "stores": 8,
+    "descriptions": [
+      "WATER PURIFIED / WATER DRINKING PURIFIED"
+    ]
+  },
+  {
+    "ingredientId": "1145",
+    "ingredient": "Grilled Chicken Breast",
+    "supplier": "Ben E. Keith",
+    "sku": "194225",
+    "sourcePack": "2 x 5 LB",
+    "costingPack": null,
+    "reason": "Cooked chicken breast fillet with grill marks; excludes breaded chicken.",
+    "rows": 1,
+    "stores": 1,
+    "descriptions": [
+      "CHICKEN BREAST FILLET W/ GRILL MARKS 4 OZ / CHICKEN BREAST FILLET CKD 4 OZ"
+    ]
+  },
+  {
+    "ingredientId": "1149",
+    "ingredient": "Cup, Plastic Clr 20oz",
+    "supplier": "Gordon Food Service",
+    "sku": "266519",
+    "sourcePack": "12 x 60 1N",
+    "costingPack": "720 x 1 EA",
+    "reason": "Clear 20 oz cold-drink cups; source sleeve counts explicitly multiplied.",
+    "rows": 281,
+    "stores": 12,
+    "descriptions": [
+      "CUP PLASTIC COLD 20 OZ CLEAR / CUP PLAS CLD 20Z CLR"
+    ]
+  },
+  {
+    "ingredientId": "1149",
+    "ingredient": "Cup, Plastic Clr 20oz",
+    "supplier": "Shamrock Foods",
+    "sku": "0003125",
+    "sourcePack": "12 x 50 PK",
+    "costingPack": "600 x 1 EA",
+    "reason": "Clear 20 oz cold-drink cups; source sleeve counts explicitly multiplied.",
+    "rows": 11,
+    "stores": 2,
+    "descriptions": [
+      "CUP COLD PLASTIC 20 OZ CLEAR / CUP, COLD RPET PLS 20Z CLR"
+    ]
+  },
+  {
+    "ingredientId": "1001",
+    "ingredient": "Applesauce Natural 3.9 Oz",
+    "supplier": "Ben E. Keith",
+    "sku": "190572",
+    "sourcePack": "72 x 3.9 OZ",
+    "costingPack": "72 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 107,
+    "stores": 23,
+    "descriptions": [
+      "APPLESAUCE NATURAL CUP 3.9 OZ / APPLESAUCE NATURAL 3.9 OZ"
+    ]
+  },
+  {
+    "ingredientId": "1038",
+    "ingredient": "Dough Cookie Choc Chip",
+    "supplier": "Ben E. Keith",
+    "sku": "104065",
+    "sourcePack": "213 x 1.5 OZ",
+    "costingPack": "213 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 32,
+    "stores": 1,
+    "descriptions": [
+      "DOUGH COOKIE CHOCOLATE CHIP GOURMET / DOUGH COOKIE CHOC CHIP GOURMET"
+    ]
+  },
+  {
+    "ingredientId": "1038",
+    "ingredient": "Dough Cookie Choc Chip",
+    "supplier": "Gordon Food Service",
+    "sku": "923686",
+    "sourcePack": "213 x 1.5 OZ",
+    "costingPack": "213 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 56,
+    "stores": 4,
+    "descriptions": [
+      "DOUGH COOKIE CHOCOLATE CHIP GOURMET / 213-1.5Z COOKIE DOUGH CHO/CHIP-50011"
+    ]
+  },
+  {
+    "ingredientId": "1075",
+    "ingredient": "Milk Choc 1% Uht Tetra",
+    "supplier": "Ben E. Keith",
+    "sku": "100565",
+    "sourcePack": "24 x 8 OZ",
+    "costingPack": "24 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 602,
+    "stores": 28,
+    "descriptions": [
+      "MILK LOW FAT CHOCOLATE PLASTIC / MILK CHOCOLATE 1% 1/2 PINTS UH"
+    ]
+  },
+  {
+    "ingredientId": "1075",
+    "ingredient": "Milk Choc 1% Uht Tetra",
+    "supplier": "Ben E. Keith",
+    "sku": "284080",
+    "sourcePack": "18 x 8 OZ",
+    "costingPack": "18 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 47,
+    "stores": 3,
+    "descriptions": [
+      "MILK ORGANIC REDUCED FAT CHOCOLATE ASEPTIC / MILK CHOCOLATE 1% ORGANIC"
+    ]
+  },
+  {
+    "ingredientId": "1087",
+    "ingredient": "Patty Veg Blk Bean Veg Burger",
+    "supplier": "Ben E. Keith",
+    "sku": "190815",
+    "sourcePack": "48 x 3.3 OZ",
+    "costingPack": "48 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 826,
+    "stores": 32,
+    "descriptions": [
+      "VEGGIE BLACK BEAN PATTY 3.3 OZ / MEATLESS BLK BEAN BURGER 3.3OZ"
+    ]
+  },
+  {
+    "ingredientId": "1087",
+    "ingredient": "Patty Veg Blk Bean Veg Burger",
+    "supplier": "Shamrock Foods",
+    "sku": "3326581",
+    "sourcePack": "48 x 3.3 OZ",
+    "costingPack": "48 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 198,
+    "stores": 6,
+    "descriptions": [
+      "VEGGIE BLACK BEAN PATTY 3.3 OZ / BURGER, VEGAN BLK BEAN"
+    ]
+  },
+  {
+    "ingredientId": "1132",
+    "ingredient": "Tea Iced Bag Cls Blend",
+    "supplier": "Ben E. Keith",
+    "sku": "640558",
+    "sourcePack": "32 x 2.75 OZ",
+    "costingPack": "32 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 472,
+    "stores": 31,
+    "descriptions": [
+      "TEA ICED BLEND CLASSIC / TEA GOLD PEAK CLASSIC BLEND"
+    ]
+  },
+  {
+    "ingredientId": "1132",
+    "ingredient": "Tea Iced Bag Cls Blend",
+    "supplier": "Shamrock Foods",
+    "sku": "3020701",
+    "sourcePack": "32 x 2.75 OZ",
+    "costingPack": "32 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 24,
+    "stores": 4,
+    "descriptions": [
+      "TEA ICED BLEND CLASSIC / TEA BAG, CLASC BLND BREWED"
+    ]
+  },
+  {
+    "ingredientId": "1140",
+    "ingredient": "Turkey Burger Prem Dark Meat",
+    "supplier": "Ben E. Keith",
+    "sku": "191570",
+    "sourcePack": "30 x 5.33 OZ",
+    "costingPack": "30 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 1397,
+    "stores": 32,
+    "descriptions": [
+      "TURKEY PATTY DARK 5.33 OZ / TURKEY BURGER 5.33 OZ"
+    ]
+  },
+  {
+    "ingredientId": "1140",
+    "ingredient": "Turkey Burger Prem Dark Meat",
+    "supplier": "Gordon Food Service",
+    "sku": "440880",
+    "sourcePack": "30 x 5.33 OZ",
+    "costingPack": "30 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 680,
+    "stores": 15,
+    "descriptions": [
+      "TURKEY PATTY DARK 5.33 OZ / TURKEY BRGR DK PREM"
+    ]
+  },
+  {
+    "ingredientId": "1140",
+    "ingredient": "Turkey Burger Prem Dark Meat",
+    "supplier": "Shamrock Foods",
+    "sku": "5068161",
+    "sourcePack": "30 x 5.33 OZ",
+    "costingPack": "30 x 1 EA",
+    "reason": "Existing accepted product; individual pieces explicitly counted in the source pack.",
+    "rows": 328,
+    "stores": 6,
+    "descriptions": [
+      "TURKEY PATTY DARK 5.33 OZ / TURKEY, BURGER DARK MEAT 5.33Z"
+    ]
+  }
+]

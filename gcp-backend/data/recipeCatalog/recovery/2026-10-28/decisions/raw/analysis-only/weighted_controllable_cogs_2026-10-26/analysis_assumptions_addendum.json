@@ -1,0 +1,2532 @@
+[
+  {
+    "id": "meal-assembly-name-role-aliases-v1",
+    "category": "Analysis-only POS recipe alias",
+    "plainEnglish": "For this scenario only, map an observed child choice to a unique exact normalized menu-recipe name with compatible role/size context. This is not an authoritative exported crosswalk or prior user confirmation.",
+    "valueunit": "153 proposed receipt POS/name \u2192 canonical recipe aliases",
+    "targets": "Actual Rockwall receipt child selections",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only scenario",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/build_meal_assembly.py",
+        "pointer": "alias_candidate"
+      },
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/"
+      }
+    ]
+  },
+  {
+    "id": "meal-assembly-included-default-replacement-v1",
+    "category": "Analysis-only meal assembly",
+    "plainEnglish": "For Classic Combo, the three source kids meals and the Big Deal side, replace the explicitly included default potato and fountain cost only when the observed direct side/drink selection is uniquely mapped and fully priced. Then add that selected recipe once.",
+    "valueunit": "Source meal component cost offset followed by selected recipe cost; replacement requires matching signed extended quantity",
+    "targets": "#936/#75/#77/#79; #1005 side only",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only replacement rule",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/build_meal_assembly.py",
+        "pointer": "run/DEFAULT_MEALS replacement"
+      }
+    ]
+  },
+  {
+    "id": "meal-assembly-nominal-builtin-support-v1",
+    "category": "Analysis-only modifier assembly",
+    "plainEnglish": "Do not add a normal selected child on top of a base already containing its component identities. Exact quantity matches are covered; differing nominal portions are flagged and the existing root estimate is retained. Explicit Extra items remain separately charged when priced.",
+    "valueunit": "Avoid base/build double count; no new portion inferred",
+    "targets": "Built-in burger/modifier descendants",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only scope decision",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/build_meal_assembly.py",
+        "pointer": "run/walk/same_support"
+      }
+    ]
+  },
+  {
+    "id": "meal-assembly-weighted-fountain-once-v1",
+    "category": "Analysis-only beverage assembly",
+    "plainEnglish": "Use the already accepted whole-drink weighted fountain allowance once, and retain actual flavor descendants as context instead of charging both the weighted mix and another whole named flavor.",
+    "valueunit": "One reviewed weighted fountain serving per observed drink",
+    "targets": "#112/#115/#119 and meal defaults #2030/#2032",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Analysis approximation; exact flavor mix not repriced",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/build_meal_assembly.py",
+        "pointer": "run/walk/fountain"
+      }
+    ]
+  },
+  {
+    "id": "meal-assembly-signed-refund-standard-usage-v1",
+    "category": "Analysis-only standard usage",
+    "plainEnglish": "Reverse recipe standard usage on a negative refund quantity to align with net sales. This does not assume refunded food was physically recovered or avoided.",
+    "valueunit": "Signed net recipe quantities",
+    "targets": "Refunded Rockwall receipt items",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/build_meal_assembly.py",
+        "pointer": "charge"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-221-to-220-26aa0b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 221 Shredded Lettuce to menu recipe 220 Shredded Lettuce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "15939 observed choice rows; signed quantity 16044",
+    "targets": "POS 221 \u2192 recipe 220",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/0"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-223-to-222-ac61e3",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 223 Tomatoes to menu recipe 222 Tomatoes. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "15493 observed choice rows; signed quantity 15607",
+    "targets": "POS 223 \u2192 recipe 222",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/1"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-345-to-112-33d629",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 345 Regular Drink to menu recipe 112 Regular Drink. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "13292 observed choice rows; signed quantity 13380",
+    "targets": "POS 345 \u2192 recipe 112",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/2"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-341-to-81-215574",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 341 Personal Fries to menu recipe 81 Personal Fries. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "13221 observed choice rows; signed quantity 13295",
+    "targets": "POS 341 \u2192 recipe 81",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/3"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-246-to-245-af574f",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 246 Mayo to menu recipe 245 Mayo. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "6144 observed choice rows; signed quantity 6138",
+    "targets": "POS 246 \u2192 recipe 245",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/4"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-754-to-220-26aa0b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 754 Shredded Lettuce to menu recipe 220 Shredded Lettuce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "5634 observed choice rows; signed quantity 6237",
+    "targets": "POS 754 \u2192 recipe 220",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/5"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-755-to-222-ac61e3",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 755 Tomatoes to menu recipe 222 Tomatoes. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "4842 observed choice rows; signed quantity 5336",
+    "targets": "POS 755 \u2192 recipe 222",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/6"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-327-to-326-26de84",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 327 Kids Fries to menu recipe 326 Kids Fries. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "4498 observed choice rows; signed quantity 4683",
+    "targets": "POS 327 \u2192 recipe 326",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/7"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-235-to-234-df0307",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 235 Fried Onion Strings to menu recipe 234 Fried Onion Strings. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "4414 observed choice rows; signed quantity 4406",
+    "targets": "POS 235 \u2192 recipe 234",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/8"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-225-to-224-ebec0b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 225 Pickles to menu recipe 224 Pickles. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "4237 observed choice rows; signed quantity 4264",
+    "targets": "POS 225 \u2192 recipe 224",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/9"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-342-to-88-187dbf",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 342 Personal Sweet Fries to menu recipe 88 Personal Sweet Fries. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "3747 observed choice rows; signed quantity 3761",
+    "targets": "POS 342 \u2192 recipe 88",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/10"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-229-to-228-dd5edb",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 229 Onions to menu recipe 228 Onions. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "3315 observed choice rows; signed quantity 3337",
+    "targets": "POS 229 \u2192 recipe 228",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/11"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-231-to-230-014738",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 231 Grilled Onions to menu recipe 230 Grilled Onions. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "3311 observed choice rows; signed quantity 3327",
+    "targets": "POS 231 \u2192 recipe 230",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/12"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-244-to-243-4ec510",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 244 Mustard to menu recipe 243 Mustard. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "3180 observed choice rows; signed quantity 3191",
+    "targets": "POS 244 \u2192 recipe 243",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/13"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-242-to-241-33bb60",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 242 Ketchup to menu recipe 241 Ketchup. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "3027 observed choice rows; signed quantity 3057",
+    "targets": "POS 242 \u2192 recipe 241",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/14"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1145-to-207-d22c09",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1145 Avocado to menu recipe 207 Avocado. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "2902 observed choice rows; signed quantity 2927",
+    "targets": "POS 1145 \u2192 recipe 207",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/15"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-227-to-226-032c29",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 227 Jalapenos to menu recipe 226 Jalapenos. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "2873 observed choice rows; signed quantity 2866",
+    "targets": "POS 227 \u2192 recipe 226",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/16"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-254-to-253-62f2bb",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 254 BBQ Sauce to menu recipe 253 BBQ Sauce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "2705 observed choice rows; signed quantity 2732",
+    "targets": "POS 254 \u2192 recipe 253",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/17"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-799-to-224-ebec0b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 799 Pickles to menu recipe 224 Pickles. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "2516 observed choice rows; signed quantity 2665",
+    "targets": "POS 799 \u2192 recipe 224",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/18"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-334-to-119-a19542",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 334 Kids Drink to menu recipe 119 Kids Drink. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "2455 observed choice rows; signed quantity 2519",
+    "targets": "POS 334 \u2192 recipe 119",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/19"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-269-to-268-1f4c7f",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 269 Oreo to menu recipe 268 Oreo. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "2436 observed choice rows; signed quantity 2485",
+    "targets": "POS 269 \u2192 recipe 268",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/20"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-212-to-211-909b61",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 212 Sauteed Mushrooms to menu recipe 211 Sauteed Mushrooms. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "2224 observed choice rows; signed quantity 2227",
+    "targets": "POS 212 \u2192 recipe 211",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/21"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-857-to-145-1d7c88",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 857 Little Moo Shake to menu recipe 145 Little Moo Shake. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "2198 observed choice rows; signed quantity 2210",
+    "targets": "POS 857 \u2192 recipe 145",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/22"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1220-to-112-33d629",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1220 Regular Drink to menu recipe 112 Regular Drink. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "2117 observed choice rows; signed quantity 2145",
+    "targets": "POS 1220 \u2192 recipe 112",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/23"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1216-to-81-215574",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1216 Personal Fries to menu recipe 81 Personal Fries. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1820 observed choice rows; signed quantity 1842",
+    "targets": "POS 1216 \u2192 recipe 81",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/24"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-250-to-249-b693f8",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 250 Cholula to menu recipe 249 Cholula. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1645 observed choice rows; signed quantity 1650",
+    "targets": "POS 250 \u2192 recipe 249",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/25"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-261-to-260-a61c25",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 261 Chocolate to menu recipe 260 Chocolate. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1500 observed choice rows; signed quantity 1511",
+    "targets": "POS 261 \u2192 recipe 260",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/26"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-761-to-234-df0307",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 761 Fried Onion Strings to menu recipe 234 Fried Onion Strings. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1455 observed choice rows; signed quantity 1521",
+    "targets": "POS 761 \u2192 recipe 234",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/27"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-858-to-147-0bcc7e",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 858 Big Moo Shake to menu recipe 147 Big Moo Shake. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1355 observed choice rows; signed quantity 1353",
+    "targets": "POS 858 \u2192 recipe 147",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/28"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-248-to-247-d64517",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 248 Ranch to menu recipe 247 Ranch. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1311 observed choice rows; signed quantity 1436",
+    "targets": "POS 248 \u2192 recipe 247",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/29"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-797-to-220-26aa0b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 797 Shredded Lettuce to menu recipe 220 Shredded Lettuce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1276 observed choice rows; signed quantity 1331",
+    "targets": "POS 797 \u2192 recipe 220",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/30"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1001-to-42-b886e7",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1001 MOOYAH Cheeseburger to menu recipe 42 MOOYAH Cheeseburger. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1260 observed choice rows; signed quantity 1324",
+    "targets": "POS 1001 \u2192 recipe 42",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/31"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-766-to-245-af574f",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 766 Mayo to menu recipe 245 Mayo. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1202 observed choice rows; signed quantity 1261",
+    "targets": "POS 766 \u2192 recipe 245",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/32"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-807-to-241-33bb60",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 807 Ketchup to menu recipe 241 Ketchup. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1154 observed choice rows; signed quantity 1209",
+    "targets": "POS 807 \u2192 recipe 241",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/33"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-315-to-241-33bb60",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 315 Ketchup to menu recipe 241 Ketchup. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1151 observed choice rows; signed quantity 1190",
+    "targets": "POS 315 \u2192 recipe 241",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/34"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-801-to-228-dd5edb",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 801 Onions to menu recipe 228 Onions. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1144 observed choice rows; signed quantity 1214",
+    "targets": "POS 801 \u2192 recipe 228",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/35"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-256-to-255-e77e32",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 256 Spicy Ranch to menu recipe 255 Spicy Ranch. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1133 observed choice rows; signed quantity 1174",
+    "targets": "POS 256 \u2192 recipe 255",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/36"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-203-to-202-cecb69",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 203 Green Chile Queso to menu recipe 202 Green Chile Queso. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1116 observed choice rows; signed quantity 1119",
+    "targets": "POS 203 \u2192 recipe 202",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/37"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-686-to-685-b575c0",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 686 Personal Make it Loaded to menu recipe 685 Personal Make it Loaded. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1062 observed choice rows; signed quantity 1073",
+    "targets": "POS 686 \u2192 recipe 685",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/38"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-798-to-222-ac61e3",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 798 Tomatoes to menu recipe 222 Tomatoes. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1060 observed choice rows; signed quantity 1113",
+    "targets": "POS 798 \u2192 recipe 222",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/39"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-808-to-243-4ec510",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 808 Mustard to menu recipe 243 Mustard. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1044 observed choice rows; signed quantity 1091",
+    "targets": "POS 808 \u2192 recipe 243",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/40"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-809-to-245-af574f",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 809 Mayo to menu recipe 245 Mayo. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1022 observed choice rows; signed quantity 1058",
+    "targets": "POS 809 \u2192 recipe 245",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/41"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-273-to-272-8b08b7",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 273 Strawberry to menu recipe 272 Strawberry. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1020 observed choice rows; signed quantity 1025",
+    "targets": "POS 273 \u2192 recipe 272",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/42"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-336-to-145-1d7c88",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 336 Little Moo Shake to menu recipe 145 Little Moo Shake. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1002 observed choice rows; signed quantity 1025",
+    "targets": "POS 336 \u2192 recipe 145",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/43"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-337-to-121-5c6999",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 337 Apple Juice to menu recipe 121 Apple Juice. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "899 observed choice rows; signed quantity 954",
+    "targets": "POS 337 \u2192 recipe 121",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/44"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-802-to-230-014738",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 802 Grilled Onions to menu recipe 230 Grilled Onions. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "879 observed choice rows; signed quantity 931",
+    "targets": "POS 802 \u2192 recipe 230",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/45"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-263-to-262-05dcae",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 263 Vanilla to menu recipe 262 Vanilla. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "860 observed choice rows; signed quantity 867",
+    "targets": "POS 263 \u2192 recipe 262",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/46"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-757-to-226-032c29",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 757 Jalapenos to menu recipe 226 Jalapenos. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "843 observed choice rows; signed quantity 871",
+    "targets": "POS 757 \u2192 recipe 226",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/47"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-859-to-115-1c10ff",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 859 Large Drink to menu recipe 115 Large Drink. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "842 observed choice rows; signed quantity 847",
+    "targets": "POS 859 \u2192 recipe 115",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/48"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-271-to-270-b3b8d8",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 271 Reese's PB Cup to menu recipe 270 Reese's PB Cup. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "842 observed choice rows; signed quantity 850",
+    "targets": "POS 271 \u2192 recipe 270",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/49"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-267-to-266-056140",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 267 Mint Chocolate Chip to menu recipe 266 Mint Chocolate Chip. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "826 observed choice rows; signed quantity 834",
+    "targets": "POS 267 \u2192 recipe 266",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/50"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-306-to-220-26aa0b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 306 Shredded Lettuce to menu recipe 220 Shredded Lettuce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "812 observed choice rows; signed quantity 824",
+    "targets": "POS 306 \u2192 recipe 220",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/51"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-696-to-202-cecb69",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 696 Green Chile Queso to menu recipe 202 Green Chile Queso. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "798 observed choice rows; signed quantity 802",
+    "targets": "POS 696 \u2192 recipe 202",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/52"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-770-to-253-62f2bb",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 770 BBQ Sauce to menu recipe 253 BBQ Sauce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "774 observed choice rows; signed quantity 820",
+    "targets": "POS 770 \u2192 recipe 253",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/53"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-776-to-268-1f4c7f",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 776 Oreo to menu recipe 268 Oreo. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "761 observed choice rows; signed quantity 797",
+    "targets": "POS 776 \u2192 recipe 268",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/54"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-265-to-264-b14023",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 265 Cookie Dough to menu recipe 264 Cookie Dough. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "749 observed choice rows; signed quantity 755",
+    "targets": "POS 265 \u2192 recipe 264",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/55"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-926-to-213-9161fc",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 926 Extra Beef Patty to menu recipe 213 Extra Beef Patty. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "732 observed choice rows; signed quantity 759",
+    "targets": "POS 926 \u2192 recipe 213",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/56"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-311-to-224-ebec0b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 311 Pickles to menu recipe 224 Pickles. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "715 observed choice rows; signed quantity 732",
+    "targets": "POS 311 \u2192 recipe 224",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/57"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-759-to-230-014738",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 759 Grilled Onions to menu recipe 230 Grilled Onions. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "696 observed choice rows; signed quantity 745",
+    "targets": "POS 759 \u2192 recipe 230",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/58"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-800-to-226-032c29",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 800 Jalapenos to menu recipe 226 Jalapenos. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "694 observed choice rows; signed quantity 734",
+    "targets": "POS 800 \u2192 recipe 226",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/59"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-747-to-202-cecb69",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 747 Green Chile Queso to menu recipe 202 Green Chile Queso. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "684 observed choice rows; signed quantity 701",
+    "targets": "POS 747 \u2192 recipe 202",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/60"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-697-to-226-032c29",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 697 Jalapenos to menu recipe 226 Jalapenos. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "663 observed choice rows; signed quantity 662",
+    "targets": "POS 697 \u2192 recipe 226",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/61"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-329-to-328-7a0d1a",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 329 Kids Sweet Fries to menu recipe 328 Kids Sweet Fries. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "611 observed choice rows; signed quantity 619",
+    "targets": "POS 329 \u2192 recipe 328",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/62"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-750-to-211-909b61",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 750 Sauteed Mushrooms to menu recipe 211 Sauteed Mushrooms. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "601 observed choice rows; signed quantity 639",
+    "targets": "POS 750 \u2192 recipe 211",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/63"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-310-to-222-ac61e3",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 310 Tomatoes to menu recipe 222 Tomatoes. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "592 observed choice rows; signed quantity 604",
+    "targets": "POS 310 \u2192 recipe 222",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/64"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-343-to-94-970455",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 343 Personal Chips to menu recipe 94 Personal Chips. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "576 observed choice rows; signed quantity 585",
+    "targets": "POS 343 \u2192 recipe 94",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/65"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-748-to-207-d22c09",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 748 Avocado to menu recipe 207 Avocado. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "519 observed choice rows; signed quantity 558",
+    "targets": "POS 748 \u2192 recipe 207",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/66"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1217-to-88-187dbf",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1217 Personal Sweet Fries to menu recipe 88 Personal Sweet Fries. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "517 observed choice rows; signed quantity 526",
+    "targets": "POS 1217 \u2192 recipe 88",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/67"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-335-to-123-5b113d",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 335 Chocolate Milk to menu recipe 123 Chocolate Milk. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "501 observed choice rows; signed quantity 528",
+    "targets": "POS 335 \u2192 recipe 123",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/68"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-320-to-245-af574f",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 320 Mayo to menu recipe 245 Mayo. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "412 observed choice rows; signed quantity 419",
+    "targets": "POS 320 \u2192 recipe 245",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/69"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-758-to-228-dd5edb",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 758 Onions to menu recipe 228 Onions. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "407 observed choice rows; signed quantity 430",
+    "targets": "POS 758 \u2192 recipe 228",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/70"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-321-to-243-4ec510",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 321 Mustard to menu recipe 243 Mustard. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "388 observed choice rows; signed quantity 390",
+    "targets": "POS 321 \u2192 recipe 243",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/71"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-773-to-260-a61c25",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 773 Chocolate to menu recipe 260 Chocolate. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "382 observed choice rows; signed quantity 400",
+    "targets": "POS 773 \u2192 recipe 260",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/72"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-332-to-110-46e729",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 332 Apple Sauce to menu recipe 110 Apple Sauce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "349 observed choice rows; signed quantity 362",
+    "targets": "POS 332 \u2192 recipe 110",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/73"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-275-to-274-b0e1f0",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 275 Coffee to menu recipe 274 Coffee. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "345 observed choice rows; signed quantity 347",
+    "targets": "POS 275 \u2192 recipe 274",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/74"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1146-to-230-014738",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1146 Grilled Onions to menu recipe 230 Grilled Onions. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "327 observed choice rows; signed quantity 332",
+    "targets": "POS 1146 \u2192 recipe 230",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/75"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-768-to-249-b693f8",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 768 Cholula to menu recipe 249 Cholula. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "315 observed choice rows; signed quantity 329",
+    "targets": "POS 768 \u2192 recipe 249",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/76"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-305-to-228-dd5edb",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 305 Onions to menu recipe 228 Onions. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "304 observed choice rows; signed quantity 304",
+    "targets": "POS 305 \u2192 recipe 228",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/77"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-777-to-270-b3b8d8",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 777 Reese's PB Cup to menu recipe 270 Reese's PB Cup. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "301 observed choice rows; signed quantity 305",
+    "targets": "POS 777 \u2192 recipe 270",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/78"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-974-to-973-7c3fe3",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 974 Grilled Jalapenos to menu recipe 973 Grilled Jalapenos. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "284 observed choice rows; signed quantity 285",
+    "targets": "POS 974 \u2192 recipe 973",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/79"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1003-to-86-393fef",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1003 Family Fries to menu recipe 86 Family Fries. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "281 observed choice rows; signed quantity 297",
+    "targets": "POS 1003 \u2192 recipe 86",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/80"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-813-to-253-62f2bb",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 813 BBQ Sauce to menu recipe 253 BBQ Sauce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "272 observed choice rows; signed quantity 284",
+    "targets": "POS 813 \u2192 recipe 253",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/81"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-778-to-272-8b08b7",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 778 Strawberry to menu recipe 272 Strawberry. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "263 observed choice rows; signed quantity 270",
+    "targets": "POS 778 \u2192 recipe 272",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/82"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-775-to-266-056140",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 775 Mint Chocolate Chip to menu recipe 266 Mint Chocolate Chip. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "261 observed choice rows; signed quantity 265",
+    "targets": "POS 775 \u2192 recipe 266",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/83"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-756-to-224-ebec0b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 756 Pickles to menu recipe 224 Pickles. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "249 observed choice rows; signed quantity 275",
+    "targets": "POS 756 \u2192 recipe 224",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/84"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-774-to-262-05dcae",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 774 Vanilla to menu recipe 262 Vanilla. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "248 observed choice rows; signed quantity 258",
+    "targets": "POS 774 \u2192 recipe 262",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/85"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-771-to-255-e77e32",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 771 Spicy Ranch to menu recipe 255 Spicy Ranch. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "242 observed choice rows; signed quantity 252",
+    "targets": "POS 771 \u2192 recipe 255",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/86"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-836-to-264-b14023",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 836 Cookie Dough to menu recipe 264 Cookie Dough. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "219 observed choice rows; signed quantity 225",
+    "targets": "POS 836 \u2192 recipe 264",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/87"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-810-to-247-d64517",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 810 Ranch to menu recipe 247 Ranch. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "219 observed choice rows; signed quantity 227",
+    "targets": "POS 810 \u2192 recipe 247",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/88"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1223-to-1222-9f2b51",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1223 Campfire Sauce to menu recipe 1222 Campfire Sauce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "204 observed choice rows; signed quantity 204",
+    "targets": "POS 1223 \u2192 recipe 1222",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/89"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-331-to-330-cf5f2a",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 331 Kids Chips to menu recipe 330 Kids Chips. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "202 observed choice rows; signed quantity 209",
+    "targets": "POS 331 \u2192 recipe 330",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/90"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-237-to-236-588112",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 237 Relish to menu recipe 236 Relish. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "200 observed choice rows; signed quantity 201",
+    "targets": "POS 237 \u2192 recipe 236",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/91"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-765-to-243-4ec510",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 765 Mustard to menu recipe 243 Mustard. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "192 observed choice rows; signed quantity 215",
+    "targets": "POS 765 \u2192 recipe 243",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/92"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-324-to-247-d64517",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 324 Ranch to menu recipe 247 Ranch. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "187 observed choice rows; signed quantity 192",
+    "targets": "POS 324 \u2192 recipe 247",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/93"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-814-to-255-e77e32",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 814 Spicy Ranch to menu recipe 255 Spicy Ranch. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "184 observed choice rows; signed quantity 190",
+    "targets": "POS 814 \u2192 recipe 255",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/94"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1147-to-234-df0307",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1147 Fried Onion Strings to menu recipe 234 Fried Onion Strings. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "178 observed choice rows; signed quantity 181",
+    "targets": "POS 1147 \u2192 recipe 234",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/95"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-691-to-690-9209f2",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 691 Shareable Make it Loaded to menu recipe 690 Shareable Make it Loaded. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "134 observed choice rows; signed quantity 134",
+    "targets": "POS 691 \u2192 recipe 690",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/96"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-346-to-117-c2832b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 346 Bottled Water to menu recipe 117 Bottled Water. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "134 observed choice rows; signed quantity 135",
+    "targets": "POS 346 \u2192 recipe 117",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/97"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-779-to-274-b0e1f0",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 779 Coffee to menu recipe 274 Coffee. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "131 observed choice rows; signed quantity 133",
+    "targets": "POS 779 \u2192 recipe 274",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/98"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-318-to-253-62f2bb",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 318 BBQ Sauce to menu recipe 253 BBQ Sauce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "126 observed choice rows; signed quantity 130",
+    "targets": "POS 318 \u2192 recipe 253",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/99"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-764-to-241-33bb60",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 764 Ketchup to menu recipe 241 Ketchup. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "104 observed choice rows; signed quantity 107",
+    "targets": "POS 764 \u2192 recipe 241",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/100"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1218-to-94-970455",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1218 Personal Chips to menu recipe 94 Personal Chips. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "102 observed choice rows; signed quantity 108",
+    "targets": "POS 1218 \u2192 recipe 94",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/101"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-733-to-732-b94eb7",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 733 Fountain Dr. Pepper to menu recipe 732 Fountain Dr. Pepper. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "95 observed choice rows; signed quantity 100",
+    "targets": "POS 733 \u2192 recipe 732",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/102"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-927-to-215-694a5f",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 927 Extra Turkey Patty to menu recipe 215 Extra Turkey Patty. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "84 observed choice rows; signed quantity 85",
+    "targets": "POS 927 \u2192 recipe 215",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/103"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-735-to-734-7858a3",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 735 Fountain Lemonade to menu recipe 734 Fountain Lemonade. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "82 observed choice rows; signed quantity 90",
+    "targets": "POS 735 \u2192 recipe 734",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/104"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-767-to-247-d64517",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 767 Ranch to menu recipe 247 Ranch. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "81 observed choice rows; signed quantity 83",
+    "targets": "POS 767 \u2192 recipe 247",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/105"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-819-to-268-1f4c7f",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 819 Oreo to menu recipe 268 Oreo. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "81 observed choice rows; signed quantity 82",
+    "targets": "POS 819 \u2192 recipe 268",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/106"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-731-to-730-51e7e4",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 731 Fountain Sprite to menu recipe 730 Fountain Sprite. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "74 observed choice rows; signed quantity 75",
+    "targets": "POS 731 \u2192 recipe 730",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/107"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-727-to-726-2562bb",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 727 Fountain Diet Coke to menu recipe 726 Fountain Diet Coke. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "67 observed choice rows; signed quantity 69",
+    "targets": "POS 727 \u2192 recipe 726",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/108"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1153-to-81-215574",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1153 Personal Fries to menu recipe 81 Personal Fries. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "66 observed choice rows; signed quantity 66",
+    "targets": "POS 1153 \u2192 recipe 81",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/109"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-729-to-728-707fe3",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 729 Fountain Coke Zero to menu recipe 728 Fountain Coke Zero. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "65 observed choice rows; signed quantity 70",
+    "targets": "POS 729 \u2192 recipe 728",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/110"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-811-to-249-b693f8",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 811 Cholula to menu recipe 249 Cholula. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "58 observed choice rows; signed quantity 62",
+    "targets": "POS 811 \u2192 recipe 249",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/111"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-835-to-690-9209f2",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 835 Shareable Make it Loaded to menu recipe 690 Shareable Make it Loaded. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "56 observed choice rows; signed quantity 57",
+    "targets": "POS 835 \u2192 recipe 690",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/112"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-725-to-724-e1a05b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 725 Fountain Coke to menu recipe 724 Fountain Coke. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "55 observed choice rows; signed quantity 58",
+    "targets": "POS 725 \u2192 recipe 724",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/113"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-837-to-264-b14023",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 837 Cookie Dough to menu recipe 264 Cookie Dough. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "54 observed choice rows; signed quantity 54",
+    "targets": "POS 837 \u2192 recipe 264",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/114"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-823-to-276-da2c69",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 823 Choc Flakes to menu recipe 276 Choc Flakes. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "50 observed choice rows; signed quantity 51",
+    "targets": "POS 823 \u2192 recipe 276",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/115"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-762-to-236-588112",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 762 Relish to menu recipe 236 Relish. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "47 observed choice rows; signed quantity 47",
+    "targets": "POS 762 \u2192 recipe 236",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/116"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-820-to-270-b3b8d8",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 820 Reese's PB Cup to menu recipe 270 Reese's PB Cup. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "46 observed choice rows; signed quantity 46",
+    "targets": "POS 820 \u2192 recipe 270",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/117"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-277-to-276-da2c69",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 277 Choc Flakes to menu recipe 276 Choc Flakes. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "39 observed choice rows; signed quantity 40",
+    "targets": "POS 277 \u2192 recipe 276",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/118"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1418-to-145-1d7c88",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1418 Little Moo Shake to menu recipe 145 Little Moo Shake. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "37 observed choice rows; signed quantity 37",
+    "targets": "POS 1418 \u2192 recipe 145",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/119"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-904-to-903-f9446b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 904 Fountain Sweet Tea to menu recipe 903 Fountain Sweet Tea. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "34 observed choice rows; signed quantity 35",
+    "targets": "POS 904 \u2192 recipe 903",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/120"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1004-to-92-2814b2",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1004 Family Sweet Fries to menu recipe 92 Family Sweet Fries. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "34 observed choice rows; signed quantity 34",
+    "targets": "POS 1004 \u2192 recipe 92",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/121"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-816-to-260-a61c25",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 816 Chocolate to menu recipe 260 Chocolate. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "31 observed choice rows; signed quantity 32",
+    "targets": "POS 816 \u2192 recipe 260",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/122"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1174-to-1173-fd9c18",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1174 Diablo Sauce to menu recipe 1173 Diablo Sauce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "31 observed choice rows; signed quantity 31",
+    "targets": "POS 1174 \u2192 recipe 1173",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/123"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-638-to-149-45823e",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 638 Cookie to menu recipe 149 Cookie. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "29 observed choice rows; signed quantity 467",
+    "targets": "POS 638 \u2192 recipe 149",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/124"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-634-to-241-33bb60",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 634 Ketchup to menu recipe 241 Ketchup. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "29 observed choice rows; signed quantity 467",
+    "targets": "POS 634 \u2192 recipe 241",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/125"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-630-to-243-4ec510",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 630 Mustard to menu recipe 243 Mustard. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "29 observed choice rows; signed quantity 467",
+    "targets": "POS 630 \u2192 recipe 243",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/126"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-637-to-94-970455",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 637 Personal Chips to menu recipe 94 Personal Chips. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "29 observed choice rows; signed quantity 467",
+    "targets": "POS 637 \u2192 recipe 94",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/127"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-737-to-736-bf9d27",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 737 Fountain Strawberry Dragonfruit to menu recipe 736 Fountain Strawberry Dragonfruit. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "28 observed choice rows; signed quantity 29",
+    "targets": "POS 737 \u2192 recipe 736",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/128"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-619-to-220-26aa0b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 619 Shredded Lettuce to menu recipe 220 Shredded Lettuce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "28 observed choice rows; signed quantity 459",
+    "targets": "POS 619 \u2192 recipe 220",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/129"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-620-to-222-ac61e3",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 620 Tomatoes to menu recipe 222 Tomatoes. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "28 observed choice rows; signed quantity 459",
+    "targets": "POS 620 \u2192 recipe 222",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/130"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-622-to-226-032c29",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 622 Jalapenos to menu recipe 226 Jalapenos. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "26 observed choice rows; signed quantity 457",
+    "targets": "POS 622 \u2192 recipe 226",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/131"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-628-to-245-af574f",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 628 Mayo to menu recipe 245 Mayo. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "26 observed choice rows; signed quantity 457",
+    "targets": "POS 628 \u2192 recipe 245",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/132"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-615-to-224-ebec0b",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 615 Pickles to menu recipe 224 Pickles. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "26 observed choice rows; signed quantity 457",
+    "targets": "POS 615 \u2192 recipe 224",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/133"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-616-to-228-dd5edb",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 616 Onions to menu recipe 228 Onions. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "25 observed choice rows; signed quantity 433",
+    "targets": "POS 616 \u2192 recipe 228",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/134"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1419-to-147-0bcc7e",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1419 Big Moo Shake to menu recipe 147 Big Moo Shake. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "25 observed choice rows; signed quantity 25",
+    "targets": "POS 1419 \u2192 recipe 147",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/135"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1462-to-1461-3730e2",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1462 Extra Smashed Chicken Patty to menu recipe 1461 Extra Smashed Chicken Patty. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "25 observed choice rows; signed quantity 25",
+    "targets": "POS 1462 \u2192 recipe 1461",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/136"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-739-to-738-6f7f8e",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 739 Fountain Farmer's Punch to menu recipe 738 Fountain Farmer's Punch. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "23 observed choice rows; signed quantity 30",
+    "targets": "POS 739 \u2192 recipe 738",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/137"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-902-to-901-95c3d2",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 902 Fountain Iced Tea to menu recipe 901 Fountain Iced Tea. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "21 observed choice rows; signed quantity 21",
+    "targets": "POS 902 \u2192 recipe 901",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/138"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-490-to-489-e12a05",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 490 Double Green Chile Queso to menu recipe 489 Double Green Chile Queso. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "15 observed choice rows; signed quantity 15",
+    "targets": "POS 490 \u2192 recipe 489",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/139"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1489-to-1222-9f2b51",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1489 Campfire Sauce to menu recipe 1222 Campfire Sauce. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "15 observed choice rows; signed quantity 15",
+    "targets": "POS 1489 \u2192 recipe 1222",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/140"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-821-to-272-8b08b7",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 821 Strawberry to menu recipe 272 Strawberry. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "13 observed choice rows; signed quantity 13",
+    "targets": "POS 821 \u2192 recipe 272",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/141"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-822-to-274-b0e1f0",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 822 Coffee to menu recipe 274 Coffee. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "12 observed choice rows; signed quantity 12",
+    "targets": "POS 822 \u2192 recipe 274",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/142"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-804-to-234-df0307",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 804 Fried Onion Strings to menu recipe 234 Fried Onion Strings. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "12 observed choice rows; signed quantity 12",
+    "targets": "POS 804 \u2192 recipe 234",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/143"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-928-to-217-c4c5c4",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 928 Extra Vegan Patty to menu recipe 217 Extra Vegan Patty. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "12 observed choice rows; signed quantity 12",
+    "targets": "POS 928 \u2192 recipe 217",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/144"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-818-to-266-056140",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 818 Mint Chocolate Chip to menu recipe 266 Mint Chocolate Chip. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "11 observed choice rows; signed quantity 11",
+    "targets": "POS 818 \u2192 recipe 266",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/145"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1417-to-115-1c10ff",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1417 Large Drink to menu recipe 115 Large Drink. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "9 observed choice rows; signed quantity 11",
+    "targets": "POS 1417 \u2192 recipe 115",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/146"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-898-to-897-541e4d",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 898 Fountain Vitamin Water to menu recipe 897 Fountain Vitamin Water. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "6 observed choice rows; signed quantity 6",
+    "targets": "POS 898 \u2192 recipe 897",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/147"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-896-to-895-7c95f3",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 896 Fountain Cherry Coke to menu recipe 895 Fountain Cherry Coke. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "4 observed choice rows; signed quantity 4",
+    "targets": "POS 896 \u2192 recipe 895",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/148"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-934-to-202-cecb69",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 934 Green Chile Queso to menu recipe 202 Green Chile Queso. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "3 observed choice rows; signed quantity 3",
+    "targets": "POS 934 \u2192 recipe 202",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/149"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1477-to-1461-3730e2",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1477 Extra Smashed Chicken Patty to menu recipe 1461 Extra Smashed Chicken Patty. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "3 observed choice rows; signed quantity 3",
+    "targets": "POS 1477 \u2192 recipe 1461",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/150"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-1154-to-88-187dbf",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 1154 Personal Sweet Fries to menu recipe 88 Personal Sweet Fries. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "2 observed choice rows; signed quantity 2",
+    "targets": "POS 1154 \u2192 recipe 88",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/151"
+      }
+    ]
+  },
+  {
+    "id": "meal-alias-805-to-236-588112",
+    "category": "Proposed receipt-recipe alias",
+    "plainEnglish": "For analysis only, map receipt choice 805 Relish to menu recipe 236 Relish. This uses a unique normalized name and observed parent context, not an exported authoritative crosswalk.",
+    "valueunit": "1 observed choice rows; signed quantity 1",
+    "targets": "POS 805 \u2192 recipe 236",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Proposed analysis-only mapping; not prior confirmation",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/proposed_receipt_recipe_aliases.json",
+        "pointer": "/152"
+      }
+    ]
+  }
+]

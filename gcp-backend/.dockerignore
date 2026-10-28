@@ -12,6 +12,7 @@ scratch
 
 .env
 .env.*
+staging.env
 *.local
 
 .git

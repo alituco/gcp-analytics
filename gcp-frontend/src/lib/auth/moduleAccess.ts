@@ -15,6 +15,7 @@ export type ModuleAccessContext = {
   role?: string;
   accessibleBrands: readonly string[];
   capabilities: readonly string[];
+  recipeCatalogBrands?: readonly string[];
   selectedBrand?: string | null;
   releaseChannel?: ReleaseChannel;
   brandOverride?: AnalyticsBrand;
@@ -40,7 +41,7 @@ export const EMPTY_MODULE_ACCESS_CONTEXT: ModuleAccessContext = {
 
 export const LOCAL_PREVIEW_ACCESS_CONTEXT: ModuleAccessContext = {
   role: "admin",
-  accessibleBrands: ["rusty_taco", "dunn_brothers"],
+  accessibleBrands: ["rusty_taco", "dunn_brothers", "mooyah"],
   capabilities: [
     "analytics.read",
     "data_validation.admin",
@@ -103,6 +104,22 @@ function hasRequiredCapabilities(
   );
 }
 
+function hasModuleBrandPermission(
+  entry: AnalyticsEntry,
+  brand: AnalyticsBrand,
+  context: ModuleAccessContext,
+): boolean {
+  if (context.role === "admin") return true;
+  if (entry.adminOnlyBrands?.includes(brand)) return false;
+  if (entry.recipeCatalogGrantBrands?.includes(brand)) {
+    return (
+      context.role === "viewer" &&
+      context.recipeCatalogBrands?.includes(brand) === true
+    );
+  }
+  return true;
+}
+
 export function getModuleAvailableBrands(
   entry: AnalyticsEntry,
   context: ModuleAccessContext,
@@ -113,6 +130,7 @@ export function getModuleAvailableBrands(
 
   return context.accessibleBrands
     .filter(isAnalyticsBrand)
+    .filter((brand) => hasModuleBrandPermission(entry, brand, context))
     .filter((brand) =>
       isModuleStageVisible(
         entry.brandAvailability[brand],
@@ -163,6 +181,8 @@ export function getAnalyticsModuleAccess(
 
   if (
     ((entry.adminOnly || entry.beta) && context.role !== "admin") ||
+    (preferredBrand !== null &&
+      !hasModuleBrandPermission(entry, preferredBrand, context)) ||
     !hasRequiredCapabilities(entry, context.capabilities)
   ) {
     return {

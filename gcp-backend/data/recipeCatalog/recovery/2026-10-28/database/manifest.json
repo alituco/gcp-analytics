@@ -1,0 +1,682 @@
+{
+  "format": "recipe-catalog-jsonl-v1",
+  "createdAt": "2026-10-28T17:25:46.813Z",
+  "serverVersion": "17.11 (11592b3)",
+  "transactionSnapshot": "5677059:5677059:",
+  "schema": "recipe_catalog",
+  "tables": [
+    {
+      "name": "access_grants",
+      "columns": [
+        "user_id",
+        "brand_key",
+        "granted_by",
+        "granted_at"
+      ],
+      "primaryKey": [
+        "user_id",
+        "brand_key"
+      ],
+      "count": 2,
+      "file": "tables/access_grants.jsonl.gz",
+      "sha256": "e38d2bf073d44325d63c1266bd0d328435b99da0b51fd1f515875b1faa616b6c",
+      "compressedSha256": "823d14254ca2a3a1bd06dc908d788ce5f0e4c36afc3351a4f94fce90b1c79123",
+      "bytes": 211,
+      "compressedBytes": 132
+    },
+    {
+      "name": "cost_runs",
+      "columns": [
+        "id",
+        "brand_key",
+        "definition_import_id",
+        "content_sha256",
+        "artifact_sha256",
+        "calculation_version",
+        "purchase_start",
+        "purchase_end",
+        "source_files",
+        "source_snapshot",
+        "created_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 1,
+      "file": "tables/cost_runs.jsonl.gz",
+      "sha256": "36d37c62c6eb61f4f178a14793edcd2018bcecef891e0af5e44dc79407cb62f8",
+      "compressedSha256": "9c119fee4f44eacdbcb65f190d00fa3bb356c8d0c401603acfaf8ea7985e3c24",
+      "bytes": 56932077,
+      "compressedBytes": 2057114
+    },
+    {
+      "name": "imports",
+      "columns": [
+        "id",
+        "brand_key",
+        "source_system",
+        "content_sha256",
+        "status",
+        "source_files",
+        "source_snapshot",
+        "counts",
+        "created_at",
+        "completed_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 2,
+      "file": "tables/imports.jsonl.gz",
+      "sha256": "fc88b362743a1488bfb4b90cc114fcfd6df22e666ce94e15ebb174ce1708941f",
+      "compressedSha256": "f374678f759916df2d472941913163be30d5fe5f25b1db20c91f486b6d7e712d",
+      "bytes": 13686808,
+      "compressedBytes": 1114375
+    },
+    {
+      "name": "ingredient_products",
+      "columns": [
+        "brand_key",
+        "ingredient_id",
+        "product_id",
+        "mapping_status",
+        "source_data",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "brand_key",
+        "ingredient_id",
+        "product_id"
+      ],
+      "count": 269,
+      "file": "tables/ingredient_products.jsonl.gz",
+      "sha256": "debf5850b5d22eaeb8d216e76e0fc51c93e4bc186b3cbad2c296b23bae4444d6",
+      "compressedSha256": "5dbe7dfe0aed584859458607dabc3db1e0b53b08730e2c459fcf14a9fde75a9f",
+      "bytes": 2471415,
+      "compressedBytes": 100841
+    },
+    {
+      "name": "ingredients",
+      "columns": [
+        "id",
+        "brand_key",
+        "name",
+        "category",
+        "base_unit",
+        "source_import_id",
+        "source_data",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 742,
+      "file": "tables/ingredients.jsonl.gz",
+      "sha256": "65461f7f6fa33308246bc7466ac328c3885844392d41034fffd7c0bbad2687fa",
+      "compressedSha256": "4e6596061bde633033d0a43734acdc11c4359be4882a33f06991f4f1d0379c76",
+      "bytes": 1225092,
+      "compressedBytes": 147456
+    },
+    {
+      "name": "pos_catalog_imports",
+      "columns": [
+        "id",
+        "brand_key",
+        "source_system",
+        "store_id",
+        "source_version",
+        "recipe_source_system",
+        "inspection_status",
+        "captured_at",
+        "content_sha256",
+        "source_files",
+        "source_snapshot",
+        "status",
+        "created_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 1,
+      "file": "tables/pos_catalog_imports.jsonl.gz",
+      "sha256": "cea4f941377a15829260f5b0bf1a3c64ee98e04c913f6643aed157e150d879c1",
+      "compressedSha256": "f170e6cffddf164286c71e5768fe448b2fb7e600bf79687acd0a0d0f3a4b6229",
+      "bytes": 710906,
+      "compressedBytes": 49406
+    },
+    {
+      "name": "pos_catalog_items",
+      "columns": [
+        "id",
+        "brand_key",
+        "import_id",
+        "pos_id",
+        "name",
+        "item_type",
+        "role",
+        "size",
+        "context_key",
+        "parent_pos_id",
+        "group_id",
+        "identity_hold",
+        "observed_from",
+        "observed_through",
+        "observation_evidence",
+        "raw_data"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 488,
+      "file": "tables/pos_catalog_items.jsonl.gz",
+      "sha256": "212f2cd984c43e668a2831d32c7ddd698bebd65d3c0a6501bf8ad116935db2e5",
+      "compressedSha256": "0e13074d4596cf5eccd2791d3569f825223da15c4a557565d580f7140a835124",
+      "bytes": 773488,
+      "compressedBytes": 67998
+    },
+    {
+      "name": "pos_receipt_choices",
+      "columns": [
+        "id",
+        "brand_key",
+        "import_id",
+        "group_id",
+        "pos_catalog_import_id",
+        "catalog_item_id",
+        "business_date",
+        "check_id",
+        "journal",
+        "parent_journal",
+        "pos_id",
+        "name",
+        "role",
+        "context_key",
+        "signed_quantity",
+        "source_line_key"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 50853,
+      "file": "tables/pos_receipt_choices.jsonl.gz",
+      "sha256": "50a21afb27b5c96fe5836ee59b91177b5fbe86ccfba4d460be543d77ef49c014",
+      "compressedSha256": "2e4d02fc32fba239d3f19d3658c8a12745618683358774e154dba07424391943",
+      "bytes": 28663799,
+      "compressedBytes": 4279833
+    },
+    {
+      "name": "pos_receipt_groups",
+      "columns": [
+        "id",
+        "brand_key",
+        "import_id",
+        "pos_catalog_import_id",
+        "catalog_item_id",
+        "business_date",
+        "check_id",
+        "root_journal",
+        "root_pos_id",
+        "root_name",
+        "root_role",
+        "root_context_key",
+        "signed_quantity",
+        "net_sales_cents",
+        "source_line_key",
+        "ignored_context_rows"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 65857,
+      "file": "tables/pos_receipt_groups.jsonl.gz",
+      "sha256": "8bd189f96ce782e143ecbc91e61fbf751596d445a38d2f0cc11f900623e41899",
+      "compressedSha256": "f82bd596239742d648d6e95a8685dea9a42e157ec391b189331f2607300a7e9d",
+      "bytes": 37052160,
+      "compressedBytes": 3972426
+    },
+    {
+      "name": "pos_receipt_imports",
+      "columns": [
+        "id",
+        "brand_key",
+        "source_system",
+        "store_id",
+        "store_name",
+        "source_version",
+        "receipt_version",
+        "pos_catalog_import_id",
+        "catalog_sha256",
+        "content_sha256",
+        "source_files",
+        "date_start",
+        "date_end",
+        "partial_dates",
+        "reconciliation",
+        "nonfood_exclusions",
+        "group_count",
+        "choice_count",
+        "status",
+        "created_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 1,
+      "file": "tables/pos_receipt_imports.jsonl.gz",
+      "sha256": "a2eadf33f88af6beebb92dba1586a92dcdfa40906ca3113052157a297640f4d0",
+      "compressedSha256": "7d14cf3f44138b9f0ed2ed042751412fecdc734f2806c2d28d4d1247d9774d0f",
+      "bytes": 2114,
+      "compressedBytes": 1019
+    },
+    {
+      "name": "pos_recipe_mapping_history",
+      "columns": [
+        "id",
+        "brand_key",
+        "item_id",
+        "recipe_id",
+        "definition_import_id",
+        "decision",
+        "method",
+        "scope_basis",
+        "review_source_sha256",
+        "evidence",
+        "notes",
+        "reviewed_by",
+        "reviewed_at",
+        "version"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 488,
+      "file": "tables/pos_recipe_mapping_history.jsonl.gz",
+      "sha256": "b4747cdca74034cb7acc6d58f1628509e94decb03a4a5c2bc8465ef6befa219c",
+      "compressedSha256": "5fad152f5e4d76306eecdf4ec0f97491947e8f62fa8e62ca0b04b563366baf25",
+      "bytes": 1009642,
+      "compressedBytes": 41097
+    },
+    {
+      "name": "pos_recipe_mappings",
+      "columns": [
+        "brand_key",
+        "item_id",
+        "recipe_id",
+        "definition_import_id",
+        "decision",
+        "method",
+        "scope_basis",
+        "review_source_sha256",
+        "evidence",
+        "notes",
+        "reviewed_by",
+        "reviewed_at",
+        "version"
+      ],
+      "primaryKey": [
+        "brand_key",
+        "item_id"
+      ],
+      "count": 488,
+      "file": "tables/pos_recipe_mappings.jsonl.gz",
+      "sha256": "0e3641a15b6a35f7170ec8afbab4e30cb52fe1991742bc73d2e467d3334c8688",
+      "compressedSha256": "c10bce5d774753bfd4b8a4321a21c3ebe90e766b6a4e203d322ef9208e95af2e",
+      "bytes": 1004382,
+      "compressedBytes": 55515
+    },
+    {
+      "name": "product_match_review_history",
+      "columns": [
+        "id",
+        "brand_key",
+        "ingredient_id",
+        "product_id",
+        "decision",
+        "notes",
+        "reviewed_by",
+        "reviewed_at",
+        "version"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 98,
+      "file": "tables/product_match_review_history.jsonl.gz",
+      "sha256": "9642aea9851ce6884f27fc7b63ca605c606dfb89249527c06df2657b9cd81f97",
+      "compressedSha256": "0f65fa2a9e4e7768e01cded7f2b35fdce5006f59274a297a18bda1f206c10c33",
+      "bytes": 25564,
+      "compressedBytes": 4240
+    },
+    {
+      "name": "product_match_reviews",
+      "columns": [
+        "brand_key",
+        "ingredient_id",
+        "product_id",
+        "decision",
+        "notes",
+        "reviewed_by",
+        "reviewed_at",
+        "version"
+      ],
+      "primaryKey": [
+        "brand_key",
+        "ingredient_id",
+        "product_id"
+      ],
+      "count": 98,
+      "file": "tables/product_match_reviews.jsonl.gz",
+      "sha256": "276662cbe2565c44d3e725606bd7fe74ae7957a7051f87d0386c1878e7be8814",
+      "compressedSha256": "c5e6c736ee59a1d40c6d2602efe04404b3491c56db01afdf8c10abd4fd4440c1",
+      "bytes": 24588,
+      "compressedBytes": 3950
+    },
+    {
+      "name": "products",
+      "columns": [
+        "id",
+        "brand_key",
+        "supplier",
+        "sku",
+        "name",
+        "pack",
+        "source_data",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 269,
+      "file": "tables/products.jsonl.gz",
+      "sha256": "72e602eb75f27abffc309a2de3420f85e433f51afdd37f0d0c8465907a642975",
+      "compressedSha256": "d41670983b23202fa48fe126a623cc28961e033bdcb56f5f74bcde5b565e3743",
+      "bytes": 2472569,
+      "compressedBytes": 113840
+    },
+    {
+      "name": "purchase_imports",
+      "columns": [
+        "id",
+        "brand_key",
+        "source_file",
+        "source_sha256",
+        "catalog_sha256",
+        "parser_version",
+        "year",
+        "source_start",
+        "source_end",
+        "row_count",
+        "counts",
+        "status",
+        "created_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 7,
+      "file": "tables/purchase_imports.jsonl.gz",
+      "sha256": "db60ec5801e16ea29c0ad5f08c736d06f729859bfb73e4e1ef6a391cb1f2a90e",
+      "compressedSha256": "e5078e8fe973ee56b638f90472c7bb3d5ac2c27bedc13d59aeba2e4c08c67bfb",
+      "bytes": 4972,
+      "compressedBytes": 1198
+    },
+    {
+      "name": "purchase_observations",
+      "columns": [
+        "id",
+        "brand_key",
+        "import_id",
+        "source_row",
+        "purchase_date",
+        "product_id",
+        "supplier",
+        "dc",
+        "sku",
+        "store_id",
+        "pack",
+        "pack_key",
+        "order_uom",
+        "spend",
+        "cases",
+        "reported_case_price",
+        "status",
+        "raw_data"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 845443,
+      "file": "tables/purchase_observations.jsonl.gz",
+      "sha256": "5f8eb6b7621a9476400eee361695db093a152d28136f9cbfe8191f965af40aba",
+      "compressedSha256": "7f70a235299dea82509c0b49c8a02d92c95da3b95a2eb0c50addc767103b5980",
+      "bytes": 1138801586,
+      "compressedBytes": 168320234
+    },
+    {
+      "name": "recipe_components",
+      "columns": [
+        "id",
+        "brand_key",
+        "recipe_id",
+        "position",
+        "source_ordinal",
+        "ingredient_id",
+        "sub_recipe_id",
+        "quantity",
+        "quantity_raw",
+        "unit_raw",
+        "source_import_id",
+        "source_data",
+        "retired_at",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 9378,
+      "file": "tables/recipe_components.jsonl.gz",
+      "sha256": "7b472993acb845ce5928c1561976da41b5a425e74bffcc64f1e2dc7eda2bb0ce",
+      "compressedSha256": "873f2e9d5b9d4ad27f1e508cbea00ce7cfedb2efac18b6f06b41019a04ac7010",
+      "bytes": 10553882,
+      "compressedBytes": 1452724
+    },
+    {
+      "name": "recipe_cost_lines",
+      "columns": [
+        "id",
+        "brand_key",
+        "recipe_cost_id",
+        "position",
+        "source_position",
+        "component_id",
+        "ingredient_id",
+        "component_recipe_id",
+        "product_id",
+        "description",
+        "quantity",
+        "unit",
+        "unit_cost",
+        "cost",
+        "known_subtotal",
+        "status",
+        "supplier",
+        "product_skus",
+        "source_data"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 17584,
+      "file": "tables/recipe_cost_lines.jsonl.gz",
+      "sha256": "5e33e697eb7272f4ab5ff198527f38c4f4070e55ac8b18f2431e4454971ec44c",
+      "compressedSha256": "bb249e28415cc900333316df9e244519e74cc07e9993d22bb48eea5f07b2ef99",
+      "bytes": 44029305,
+      "compressedBytes": 5750646
+    },
+    {
+      "name": "recipe_costs",
+      "columns": [
+        "id",
+        "brand_key",
+        "run_id",
+        "recipe_id",
+        "location_id",
+        "location_name",
+        "status",
+        "basis",
+        "currency",
+        "total_cost",
+        "known_subtotal",
+        "purchase_start",
+        "purchase_end",
+        "assumptions",
+        "issues",
+        "operations_approval",
+        "source_data"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 7889,
+      "file": "tables/recipe_costs.jsonl.gz",
+      "sha256": "9daf15ac8299b0c2141e679200982bcfe57285fa8b474ec36ae8b63f55c2514a",
+      "compressedSha256": "ca628cb9bd03929c53fa9d59b9a9c14d703f5dc11725c689fec48866c0378d59",
+      "bytes": 29269726,
+      "compressedBytes": 2760033
+    },
+    {
+      "name": "recipes",
+      "columns": [
+        "id",
+        "brand_key",
+        "kind",
+        "name",
+        "category",
+        "description",
+        "source_import_id",
+        "source_data",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 2101,
+      "file": "tables/recipes.jsonl.gz",
+      "sha256": "41e2cbe9822534aacdfe0c3741815eaecaf0822d85d79e9dec98703b2d0437b9",
+      "compressedSha256": "8bda63aac5bf248683ad7740c43fb2ff3cdb8035419b24fa51b66bb10ca17a13",
+      "bytes": 4279564,
+      "compressedBytes": 455065
+    },
+    {
+      "name": "source_mappings",
+      "columns": [
+        "id",
+        "brand_key",
+        "source_system",
+        "entity_kind",
+        "external_id",
+        "recipe_id",
+        "ingredient_id",
+        "component_id",
+        "last_import_id",
+        "source_data",
+        "created_at",
+        "updated_at"
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "count": 12221,
+      "file": "tables/source_mappings.jsonl.gz",
+      "sha256": "8a9c6581cf1d1fa58850373cc4dfa17df5f256e46c53ab11ec472a36b376c23a",
+      "compressedSha256": "be3368c854d582a8e0672aa6bb68d7a875021ed37c83a4203d24063719652aca",
+      "bytes": 16125661,
+      "compressedBytes": 2133547
+    }
+  ],
+  "migrations": [
+    {
+      "file": "migrations/0057_recipe_catalog.sql",
+      "sha256": "66541b6e39ab9cb1dad724734d7f117d4ecfb2a1e4b6006d60a433ef47361fc0"
+    },
+    {
+      "file": "migrations/0058_recipe_catalog_access.sql",
+      "sha256": "f962a73f75c17fb77ce97ddab7f5ea352794fc9b537a64125f24aaaf2845fb85"
+    },
+    {
+      "file": "migrations/0059_recipe_catalog_products.sql",
+      "sha256": "ee115c692d664bdf6149968bdf13a3f6c56ce6cff1c026ea8dbe6f9a80f60e23"
+    },
+    {
+      "file": "migrations/0060_recipe_catalog_costs.sql",
+      "sha256": "2a4b7522ecc18a44b004f28f8af2034f685253f808ddb2e6c67eef58bd942d8c"
+    },
+    {
+      "file": "migrations/0061_recipe_catalog_purchase_history.sql",
+      "sha256": "c2ddec6ac1e02938dd68183235f04b90e3cfe263b7eb2f5417c854d5a01f22fc"
+    },
+    {
+      "file": "migrations/0062_recipe_catalog_product_reviews.sql",
+      "sha256": "4e6f1aa07a571a03a368c264284eb416899032f9e5fd5d0a5c78f2d7a2d0dc60"
+    },
+    {
+      "file": "migrations/0063_recipe_catalog_pos_mappings.sql",
+      "sha256": "e72dba750c9042035df5419f7d5dc96fae522805222add4889ebda21ff2f2bb0"
+    },
+    {
+      "file": "migrations/0064_recipe_catalog_pos_receipts.sql",
+      "sha256": "1dc10604570932f071a246b8ade2d455f9961ffebc6a863640698508fad5d58d"
+    }
+  ],
+  "auxiliary": [
+    {
+      "file": "schema-metadata.json",
+      "sha256": "eb7b0cc043c42bc188f8732f64610e9a2296de861e1bbd79c85fefad80a9088e"
+    },
+    {
+      "file": "actors.json",
+      "sha256": "d8c5f54afa06c65372615396816632a65664f45741095b7837ed1518418e6f89"
+    },
+    {
+      "file": "brands.json",
+      "sha256": "af2e8761cae312dfce511b026f63ceae03e9774f1a4918aafe22d11b68dd04a5"
+    }
+  ],
+  "restoreOrder": [
+    "access_grants",
+    "imports",
+    "cost_runs",
+    "ingredients",
+    "pos_catalog_imports",
+    "pos_catalog_items",
+    "pos_receipt_imports",
+    "pos_receipt_groups",
+    "pos_receipt_choices",
+    "products",
+    "ingredient_products",
+    "product_match_review_history",
+    "product_match_reviews",
+    "purchase_imports",
+    "purchase_observations",
+    "recipes",
+    "pos_recipe_mapping_history",
+    "pos_recipe_mappings",
+    "recipe_components",
+    "recipe_costs",
+    "recipe_cost_lines",
+    "source_mappings"
+  ],
+  "totalRows": 1014280,
+  "totalCompressedBytes": 192882689,
+  "exclusions": [
+    "public.users passwords/hashes/tokens and other auth rows",
+    "database connection settings and credentials",
+    "unrelated public schemas and unrelated business data",
+    "original external source files; imported snapshots/raw rows ARE included"
+  ]
+}

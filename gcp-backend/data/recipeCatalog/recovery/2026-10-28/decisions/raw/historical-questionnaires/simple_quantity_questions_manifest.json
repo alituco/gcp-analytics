@@ -1,0 +1,566 @@
+{
+  "createdAtUTC": "2026-10-19T20:58:50.004241+00:00",
+  "sheets": 1,
+  "columns": [
+    "Recipe",
+    "Ingredient / prep row",
+    "Quantity shown",
+    "Question",
+    "Ops answer"
+  ],
+  "questions": 34,
+  "newApprovals": 0,
+  "databaseCalls": 0,
+  "sourceSHA256": "993f040f263a655ce9732ba2c7b33f4d7b1771cb332e6b87e65fbb25b4a316ff",
+  "preservedAnswers": 0,
+  "sourceRows": [
+    {
+      "sheetRow": 2,
+      "topic": "PAN-01",
+      "sourceRow": 241,
+      "source": {
+        "Master ID": "51",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Mushroom Swiss Burger",
+        "Child ID": "2046",
+        "Child Item Name": "FRIED ONION STRINGS",
+        "Quantity": "1",
+        "Recipe Unit": "1/3 PAN",
+        "Item Type": "PREP"
+      },
+      "question": "How much fried onion goes on one burger? Give oz or grams."
+    },
+    {
+      "sheetRow": 3,
+      "topic": "PAN-01",
+      "sourceRow": 422,
+      "source": {
+        "Master ID": "1175",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Fried Onion Strings Side",
+        "Child ID": "2046",
+        "Child Item Name": "FRIED ONION STRINGS",
+        "Quantity": "7",
+        "Recipe Unit": "1/3 PAN",
+        "Item Type": "PREP"
+      },
+      "question": "How much fried onion goes in one side? Give oz or grams."
+    },
+    {
+      "sheetRow": 4,
+      "topic": "PAN-02",
+      "sourceRow": 729,
+      "source": {
+        "Master ID": "64",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "The Low Cal",
+        "Child ID": "2007",
+        "Child Item Name": "LETTUCE - ICEBURGER CUPS",
+        "Quantity": "1",
+        "Recipe Unit": "1/3 PAN",
+        "Item Type": "PREP"
+      },
+      "question": "How much lettuce makes one burger wrap: leaves, heads or grams?"
+    },
+    {
+      "sheetRow": 5,
+      "topic": "HOTEL-01",
+      "sourceRow": 26,
+      "source": {
+        "Master ID": "94",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Personal Chips",
+        "Child ID": "2049",
+        "Child Item Name": "HOUSE-MADE CHIPS - COOK",
+        "Quantity": "7",
+        "Recipe Unit": "HOTEL PAN",
+        "Item Type": "PREP"
+      },
+      "question": "How much chips is one Personal Chips serving? Give oz or grams."
+    },
+    {
+      "sheetRow": 6,
+      "topic": "HOTEL-01",
+      "sourceRow": 27,
+      "source": {
+        "Master ID": "96",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Shareable Chips",
+        "Child ID": "2049",
+        "Child Item Name": "HOUSE-MADE CHIPS - COOK",
+        "Quantity": "14",
+        "Recipe Unit": "HOTEL PAN",
+        "Item Type": "PREP"
+      },
+      "question": "How much chips is one Shareable Chips serving? Give oz or grams."
+    },
+    {
+      "sheetRow": 7,
+      "topic": "HOTEL-01",
+      "sourceRow": 644,
+      "source": {
+        "Master ID": "330",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Kids Chips",
+        "Child ID": "2049",
+        "Child Item Name": "HOUSE-MADE CHIPS - COOK",
+        "Quantity": "1",
+        "Recipe Unit": "HOTEL PAN",
+        "Item Type": "PREP"
+      },
+      "question": "How much chips is one Kids Chips serving? Give oz or grams."
+    },
+    {
+      "sheetRow": 8,
+      "topic": "HOTEL-01",
+      "sourceRow": 571,
+      "source": {
+        "Master ID": "1209",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "LTO Campfire Burger - Bacon Cheeseburger",
+        "Child ID": "2049",
+        "Child Item Name": "HOUSE-MADE CHIPS - COOK",
+        "Quantity": "2",
+        "Recipe Unit": "HOTEL PAN",
+        "Item Type": "PREP"
+      },
+      "question": "How much chips goes on one Campfire burger? Give oz or grams."
+    },
+    {
+      "sheetRow": 9,
+      "topic": "HOTEL-02",
+      "sourceRow": 642,
+      "source": {
+        "Master ID": "326",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Kids Fries",
+        "Child ID": "2028",
+        "Child Item Name": "FRIES - PAR COOKED",
+        "Quantity": "2",
+        "Recipe Unit": "HOTEL PAN",
+        "Item Type": "PREP"
+      },
+      "question": "How much potato is used for one Kids Fries serving? Give the raw potato oz or grams."
+    },
+    {
+      "sheetRow": 10,
+      "topic": "BOTTLE-01",
+      "sourceRow": 289,
+      "source": {
+        "Master ID": "166",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "The Turcali Club",
+        "Child ID": "2044",
+        "Child Item Name": "SPICY RANCH BOTTLE - LINE",
+        "Quantity": "1",
+        "Recipe Unit": "BOTTLE",
+        "Item Type": "PREP"
+      },
+      "question": "How much spicy ranch goes on one burger? Give fl oz or grams."
+    },
+    {
+      "sheetRow": 11,
+      "topic": "BOTTLE-01",
+      "sourceRow": 632,
+      "source": {
+        "Master ID": "255",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Spicy Ranch",
+        "Child ID": "2044",
+        "Child Item Name": "SPICY RANCH BOTTLE - LINE",
+        "Quantity": "1",
+        "Recipe Unit": "BOTTLE",
+        "Item Type": "PREP"
+      },
+      "question": "How much spicy ranch is one sauce serving? Give fl oz or grams."
+    },
+    {
+      "sheetRow": 12,
+      "topic": "BOTTLE-01",
+      "sourceRow": 434,
+      "source": {
+        "Master ID": "1165",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Well D'Onion Loaded Fries",
+        "Child ID": "2044",
+        "Child Item Name": "SPICY RANCH BOTTLE - LINE",
+        "Quantity": "0.0625",
+        "Recipe Unit": "BOTTLE",
+        "Item Type": "PREP"
+      },
+      "question": "How much spicy ranch goes on one serving of these loaded fries? Give fl oz or grams."
+    },
+    {
+      "sheetRow": 13,
+      "topic": "BOTTLE-02",
+      "sourceRow": 530,
+      "source": {
+        "Master ID": "1173",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Diablo Sauce",
+        "Child ID": "2059",
+        "Child Item Name": "Diablo Sauce Bottle - LINE",
+        "Quantity": "1",
+        "Recipe Unit": "BOTTLE",
+        "Item Type": "PREP"
+      },
+      "question": "How much Diablo sauce is one serving? Give fl oz or grams."
+    },
+    {
+      "sheetRow": 14,
+      "topic": "BATCH-01",
+      "sourceRow": 480,
+      "source": {
+        "Master ID": "1162",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Tractor (Regular)",
+        "Child ID": "2035",
+        "Child Item Name": "TRACTOR - FARMERS PUNCH",
+        "Quantity": "5.55",
+        "Recipe Unit": "BATCH",
+        "Item Type": "PREP"
+      },
+      "question": "What does this BATCH amount mean here? Give fl oz and say concentrate or mixed drink."
+    },
+    {
+      "sheetRow": 15,
+      "topic": "BATCH-01",
+      "sourceRow": 493,
+      "source": {
+        "Master ID": "2030",
+        "Master Item Type": "PREP",
+        "Master Item Name": "FOUNTAIN DRINK - REGULAR",
+        "Child ID": "2035",
+        "Child Item Name": "TRACTOR - FARMERS PUNCH",
+        "Quantity": "0.123",
+        "Recipe Unit": "BATCH",
+        "Item Type": "PREP"
+      },
+      "question": "What does this BATCH amount mean here? Give fl oz and say concentrate or mixed drink."
+    },
+    {
+      "sheetRow": 16,
+      "topic": "BATCH-02",
+      "sourceRow": 520,
+      "source": {
+        "Master ID": "1162",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Tractor (Regular)",
+        "Child ID": "2036",
+        "Child Item Name": "TRACTOR - STRAWBERRY DRAGONFRUIT",
+        "Quantity": "14.45",
+        "Recipe Unit": "BATCH",
+        "Item Type": "PREP"
+      },
+      "question": "What does this BATCH amount mean here? Give fl oz and say concentrate or mixed drink."
+    },
+    {
+      "sheetRow": 17,
+      "topic": "BATCH-02",
+      "sourceRow": 495,
+      "source": {
+        "Master ID": "2030",
+        "Master Item Type": "PREP",
+        "Master Item Name": "FOUNTAIN DRINK - REGULAR",
+        "Child ID": "2036",
+        "Child Item Name": "TRACTOR - STRAWBERRY DRAGONFRUIT",
+        "Quantity": "0.3174",
+        "Recipe Unit": "BATCH",
+        "Item Type": "PREP"
+      },
+      "question": "What does this BATCH amount mean here? Give fl oz and say concentrate or mixed drink."
+    },
+    {
+      "sheetRow": 18,
+      "topic": "BATCH-03",
+      "sourceRow": 494,
+      "source": {
+        "Master ID": "2030",
+        "Master Item Type": "PREP",
+        "Master Item Name": "FOUNTAIN DRINK - REGULAR",
+        "Child ID": "2058",
+        "Child Item Name": "TRACTOR - LEMONADE",
+        "Quantity": "0.3033",
+        "Recipe Unit": "BATCH",
+        "Item Type": "PREP"
+      },
+      "question": "What does this BATCH amount mean here? Give fl oz and say concentrate or mixed drink."
+    },
+    {
+      "sheetRow": 19,
+      "topic": "TEA-01",
+      "sourceRow": 87,
+      "source": {
+        "Master ID": "2033",
+        "Master Item Type": "PREP",
+        "Master Item Name": "SWEET TEA",
+        "Child ID": "1132",
+        "Child Item Name": "Tea Iced Bag Cls Blend",
+        "Quantity": "2.75",
+        "Recipe Unit": "ea",
+        "Item Type": "INGR"
+      },
+      "question": "Does 2.75 ea mean one 2.75-oz tea bag, or 2.75 bags?"
+    },
+    {
+      "sheetRow": 20,
+      "topic": "TEA-01",
+      "sourceRow": 87,
+      "source": {
+        "Master ID": "2033",
+        "Master Item Type": "PREP",
+        "Master Item Name": "SWEET TEA",
+        "Child ID": "1132",
+        "Child Item Name": "Tea Iced Bag Cls Blend",
+        "Quantity": "2.75",
+        "Recipe Unit": "ea",
+        "Item Type": "INGR"
+      },
+      "question": "How many gallons of tea does this tea recipe make?"
+    },
+    {
+      "sheetRow": 21,
+      "topic": "TEA-01",
+      "sourceRow": 432,
+      "source": {
+        "Master ID": "581",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Catering Sweet Tea Gallon",
+        "Child ID": "2033",
+        "Child Item Name": "SWEET TEA",
+        "Quantity": "128",
+        "Recipe Unit": "BATCH",
+        "Item Type": "PREP"
+      },
+      "question": "Does 128 BATCH mean 128 fl oz of brewed tea (one gallon)? If not, what amount?"
+    },
+    {
+      "sheetRow": 22,
+      "topic": "TEA-01",
+      "sourceRow": 902,
+      "source": {
+        "Master ID": "903",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Fountain Sweet Tea",
+        "Child ID": "2033",
+        "Child Item Name": "SWEET TEA",
+        "Quantity": "16",
+        "Recipe Unit": "BATCH",
+        "Item Type": "PREP"
+      },
+      "question": "What does this BATCH amount mean in fl oz of brewed tea?"
+    },
+    {
+      "sheetRow": 23,
+      "topic": "TEA-02",
+      "sourceRow": 86,
+      "source": {
+        "Master ID": "2034",
+        "Master Item Type": "PREP",
+        "Master Item Name": "UNSWEET TEA",
+        "Child ID": "1132",
+        "Child Item Name": "Tea Iced Bag Cls Blend",
+        "Quantity": "2.75",
+        "Recipe Unit": "ea",
+        "Item Type": "INGR"
+      },
+      "question": "Does 2.75 ea mean one 2.75-oz tea bag, or 2.75 bags?"
+    },
+    {
+      "sheetRow": 24,
+      "topic": "TEA-02",
+      "sourceRow": 86,
+      "source": {
+        "Master ID": "2034",
+        "Master Item Type": "PREP",
+        "Master Item Name": "UNSWEET TEA",
+        "Child ID": "1132",
+        "Child Item Name": "Tea Iced Bag Cls Blend",
+        "Quantity": "2.75",
+        "Recipe Unit": "ea",
+        "Item Type": "INGR"
+      },
+      "question": "How many gallons of tea does this tea recipe make?"
+    },
+    {
+      "sheetRow": 25,
+      "topic": "TEA-02",
+      "sourceRow": 17,
+      "source": {
+        "Master ID": "994",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Catering Unsweet Tea Gallon",
+        "Child ID": "2034",
+        "Child Item Name": "UNSWEET TEA",
+        "Quantity": "128",
+        "Recipe Unit": "BATCH",
+        "Item Type": "PREP"
+      },
+      "question": "Does 128 BATCH mean 128 fl oz of brewed tea (one gallon)? If not, what amount?"
+    },
+    {
+      "sheetRow": 26,
+      "topic": "TEA-02",
+      "sourceRow": 481,
+      "source": {
+        "Master ID": "1196",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Fountain Unsweet Tea",
+        "Child ID": "2034",
+        "Child Item Name": "UNSWEET TEA",
+        "Quantity": "30",
+        "Recipe Unit": "BATCH",
+        "Item Type": "PREP"
+      },
+      "question": "What does this BATCH amount mean in fl oz of brewed tea?"
+    },
+    {
+      "sheetRow": 27,
+      "topic": "BATCH-04",
+      "sourceRow": 582,
+      "source": {
+        "Master ID": "1209",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "LTO Campfire Burger - Bacon Cheeseburger",
+        "Child ID": "2060",
+        "Child Item Name": "Campfire Sauce",
+        "Quantity": "1",
+        "Recipe Unit": "Batch",
+        "Item Type": "PREP"
+      },
+      "question": "How much Campfire sauce goes on one burger? Give fl oz or grams."
+    },
+    {
+      "sheetRow": 28,
+      "topic": "BATCH-04",
+      "sourceRow": 581,
+      "source": {
+        "Master ID": "1222",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Campfire Sauce",
+        "Child ID": "2060",
+        "Child Item Name": "Campfire Sauce",
+        "Quantity": "2",
+        "Recipe Unit": "Batch",
+        "Item Type": "PREP"
+      },
+      "question": "How much Campfire sauce is one sauce serving? Give fl oz or grams."
+    },
+    {
+      "sheetRow": 29,
+      "topic": "PACK-01",
+      "sourceRow": 247,
+      "source": {
+        "Master ID": "53",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "The Best Quesonario",
+        "Child ID": "1089",
+        "Child Item Name": "Pepper Jalapeno Sli",
+        "Quantity": "0.8",
+        "Recipe Unit": "oz",
+        "Item Type": "INGR"
+      },
+      "question": "Is this jalapeno weight measured after draining the liquid?"
+    },
+    {
+      "sheetRow": 30,
+      "topic": "PACK-02",
+      "sourceRow": 260,
+      "source": {
+        "Master ID": "59",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "The Paleo",
+        "Child ID": "1090",
+        "Child Item Name": "Pickle Sli Dill Ko 1/4 Ref",
+        "Quantity": "0.35",
+        "Recipe Unit": "oz",
+        "Item Type": "INGR"
+      },
+      "question": "Is this pickle weight measured after draining the liquid?"
+    },
+    {
+      "sheetRow": 31,
+      "topic": "PACK-03",
+      "sourceRow": 326,
+      "source": {
+        "Master ID": "164",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "The Hamburdog",
+        "Child ID": "1056",
+        "Child Item Name": "Ketchup Fcy Jug",
+        "Quantity": "1",
+        "Recipe Unit": "fl oz",
+        "Item Type": "INGR"
+      },
+      "question": "Is this ketchup portion one fluid ounce (volume) or one ounce by weight?"
+    },
+    {
+      "sheetRow": 32,
+      "topic": "SHAKE-01",
+      "sourceRow": 88,
+      "source": {
+        "Master ID": "2039",
+        "Master Item Type": "PREP",
+        "Master Item Name": "LITTLE MOO SHAKE",
+        "Child ID": "1052",
+        "Child Item Name": "Ice Cream Mix Sftsr Van 10%",
+        "Quantity": "8",
+        "Recipe Unit": "oz",
+        "Item Type": "INGR"
+      },
+      "question": "Is this 8 oz of mix weighed for one Little Moo shake?"
+    },
+    {
+      "sheetRow": 33,
+      "topic": "SHAKE-01",
+      "sourceRow": 89,
+      "source": {
+        "Master ID": "2040",
+        "Master Item Type": "PREP",
+        "Master Item Name": "BIG MOO SHAKE",
+        "Child ID": "1052",
+        "Child Item Name": "Ice Cream Mix Sftsr Van 10%",
+        "Quantity": "10",
+        "Recipe Unit": "oz",
+        "Item Type": "INGR"
+      },
+      "question": "Is this 10 oz of mix weighed for one Big Moo shake?"
+    },
+    {
+      "sheetRow": 34,
+      "topic": "SHAKE-01",
+      "sourceRow": 636,
+      "source": {
+        "Master ID": "262",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Vanilla",
+        "Child ID": "1052",
+        "Child Item Name": "Ice Cream Mix Sftsr Van 10%",
+        "Quantity": "2",
+        "Recipe Unit": "oz",
+        "Item Type": "INGR"
+      },
+      "question": "Is this 2 oz of mix added on top of the Little/Big Moo base amount, or already included?"
+    },
+    {
+      "sheetRow": 35,
+      "topic": "SHAKE-02",
+      "sourceRow": 562,
+      "source": {
+        "Master ID": "1040",
+        "Master Item Type": "MENUITEM",
+        "Master Item Name": "Packs Little Moos",
+        "Child ID": "1052",
+        "Child Item Name": "Ice Cream Mix Sftsr Van 10%",
+        "Quantity": "10",
+        "Recipe Unit": "oz",
+        "Item Type": "INGR"
+      },
+      "question": "Is 10 oz correct for one Little Moo in this pack? The regular Little Moo prep lists 8 oz."
+    }
+  ],
+  "outputSHA256": {
+    "mooyah_quantity_questions_simple.xlsx": "4f0b500dfa752b1eafa2f2397e5acdc437ecdbc8474511f26aa4b4a6bcac4768",
+    "mooyah_quantity_questions_simple.csv": "f0c1ca7f3b4ca731e4a0fec75f9b509817d0d4d69d1c8e06abea0388f895c99d"
+  }
+}

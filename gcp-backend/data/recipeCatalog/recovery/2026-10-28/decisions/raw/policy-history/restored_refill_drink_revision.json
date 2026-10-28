@@ -1,0 +1,16 @@
+{
+  "acceptedAt": "2026-10-26",
+  "userInstruction": "oh, nevermind just use that then",
+  "scope": "Restore the 24-fl-oz regular-drink allowance including refills after explaining its Ops origin",
+  "supersededPolicyFile": "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.superseded.v4-one-cup.json",
+  "supersededSourceRows": {
+    "regular-tractor-20-fl-oz-one-cup-v1": "regular-tractor-24-fl-oz-restored-v2",
+    "named-tractor-734-regular-20-fl-oz-one-cup-v1": "named-tractor-734-regular-24-fl-oz-restored-v2",
+    "named-tractor-736-regular-20-fl-oz-one-cup-v1": "named-tractor-736-regular-24-fl-oz-restored-v2",
+    "named-tractor-738-regular-20-fl-oz-one-cup-v1": "named-tractor-738-regular-24-fl-oz-restored-v2",
+    "composite-fountain-2030-one-cup-v2": "composite-fountain-2030-refill-restored-v3",
+    "fountain-parent-2030-one-cup-v2": "fountain-parent-2030-refill-restored-v3"
+  },
+  "previousMathSnapshot": "scratch/cogs/mooyah/restored_drink_allowance_2026-10-26/before_register.json",
+  "original24FlOzSnapshot": "scratch/cogs/mooyah/one_cup_drinks_2026-10-26/before_register.json"
+}

@@ -1,0 +1,2 @@
+# Recovery snapshots and decisions retain the exact bytes recorded by their manifests.
+gcp-backend/data/recipeCatalog/recovery/**

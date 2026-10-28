@@ -1,0 +1,26 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadAnyConnectorWebhookSecret",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "arn:aws:secretsmanager:us-east-1:377790490017:secret:anyconnector/webhook/secret-??????"
+    },
+    {
+      "Sid": "WriteChecksLandingAndQuarantine",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": [
+        "arn:aws:s3:::gcp-lake-dev/raw/landing/mooyah/*",
+        "arn:aws:s3:::gcp-lake-dev/raw/landing/quarantine/anyconnector/checks/*"
+      ]
+    },
+    {
+      "Sid": "WriteOwnLogs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:us-east-1:377790490017:log-group:/aws/lambda/anyconnector-checks-webhook:*"
+    }
+  ]
+}

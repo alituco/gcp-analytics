@@ -7,6 +7,8 @@ const BACKEND_ORIGIN =
   process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://localhost:4000";
 
 const nextConfig = {
+  // Keep concurrent local previews from overwriting one another's build cache.
+  distDir: (!isProd && process.env.RECIPE_PREVIEW_DIST_DIR) || ".next",
   // Option A: do NOT use static export. This allows runtime/authenticated pages.
   // output: "export",
   reactStrictMode: false,

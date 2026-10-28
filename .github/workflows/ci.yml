@@ -65,6 +65,8 @@ jobs:
         run: npm run test:dunn-hot-cold
       - name: DBAC sales tests
         run: npm run test:dbac-sales
+      - name: Recipe catalog and access tests
+        run: npm run test:recipe-catalog
       - run: npm run build
 
   backend:
@@ -90,6 +92,8 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      - name: Recipe catalog and access tests
+        run: npm run test:recipe-catalog
       - name: Daily sales dashboard/report parity tests
         run: npm run test:daily-sales-report-parity
       - name: Rusty validation refresh and Athena cache tests

@@ -1,0 +1,6 @@
+﻿Recipe ID,Recipe Name,Store ID,Recipe Cost USD Unchanged,Accepted Product Rules,Accepted Portion Rules,Required Description Review IDs,Cleared Flag IDs,Reviewed At UTC,Operations Approval
+2053,RANCH BOTTLE - LINE,145,1.512396,buttermilk-1011-one-percent-1135169-v1,ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1,product-743c9cb92b50eae7b33b|product-c53081b714756a1dc378,F00445,2026-10-15T23:33:49.576362Z,Pending
+2053,RANCH BOTTLE - LINE,164,1.609184,buttermilk-1011-one-percent-7242056-v1,ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1,product-32473974b8956f7dfe70|product-c53081b714756a1dc378,F00767,2026-10-15T23:33:49.576362Z,Pending
+2044,SPICY RANCH BOTTLE - LINE,145,2.459323,buttermilk-1011-one-percent-1135169-v1,ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1,product-576ef38a2d8a8226510d|product-743c9cb92b50eae7b33b|product-c53081b714756a1dc378,F00445,2026-10-15T23:33:49.576362Z,Pending
+2046,FRIED ONION STRINGS,201,3.188083,buttermilk-1011-one-percent-8965881-v1,,product-decb3a8d2da3d4512e18,F01233,2026-10-15T23:33:49.576362Z,Pending
+2046,FRIED ONION STRINGS,204,3.161761,buttermilk-1011-one-percent-8965881-v1,,product-decb3a8d2da3d4512e18,F01351,2026-10-15T23:33:49.576362Z,Pending

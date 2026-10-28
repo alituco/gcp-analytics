@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-10-23",
+  "operationsApproval": "Pending",
+  "scope": "Two reviewed historical supplier identities for ingredient 1008. Recipe quantities and saved cost estimates are unchanged.",
+  "matches": [
+    {
+      "id": "beef-1008-bek-205265-plymouth-upc-pack-v1",
+      "ingredientSourceId": "1008",
+      "supplier": "Ben E. Keith",
+      "sku": "205265",
+      "anchorSku": "7495800",
+      "manufacturer": "PLYMOUTH BEEF",
+      "upc": "00810081104203",
+      "packQuantity": "108",
+      "packSize": "3.8 OZ",
+      "mpn": "9038PKC25C",
+      "anchorMpn": "9038PKC-25-CB",
+      "allowedReviewReasons": ["manufacturer_or_mpn_not_verified"],
+      "reason": "The historical and current product share a valid UPC, manufacturer and exact 108 x 3.8 oz pack. The specific MPN variation is accepted for this pair only. All 972 historical rows have the same identity and pack; 967 positive case purchases are eligible before import checks."
+    },
+    {
+      "id": "beef-1008-shamrock-0035889-fresh-colorado-v1",
+      "ingredientSourceId": "1008",
+      "supplier": "Shamrock Foods",
+      "sku": "0035889",
+      "anchorSku": "7495229",
+      "manufacturer": "COLORADO PREMIUM FOODS",
+      "upc": "10885023813403",
+      "packQuantity": "128",
+      "packSize": "3.8 OZ",
+      "mpn": "81340",
+      "anchorMpn": "81340",
+      "requiredState": "fresh",
+      "allowedReviewReasons": ["contradictory_product_state"],
+      "reason": "Match the refrigerated historical product to the compatible fresh Sysco product using the same valid UPC, manufacturer, MPN and exact pack. The frozen sibling is not a matching anchor. All 460 historical rows have the same identity and pack; 445 positive case purchases are eligible before import checks."
+    }
+  ]
+}

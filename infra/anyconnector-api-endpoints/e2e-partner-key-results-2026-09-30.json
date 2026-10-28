@@ -1,0 +1,2095 @@
+{
+  "run_id": "e2e-358458580fe342d38f36de81a5495f6a",
+  "started_at_utc": "2026-09-30T23:37:47.946006+00:00",
+  "finished_at_utc": "2026-09-30T23:38:35.377654+00:00",
+  "preflight": {
+    "account": "377790490017",
+    "bucket": "gcp-lake-dev",
+    "bucket_notifications": {},
+    "functions": [
+      {
+        "function": "anyconnector-checks-webhook",
+        "code_sha256": "lmFGymEJtUW7Y5HjZBiCBPy+m5jbmdZ1uvslrRb+1iE="
+      },
+      {
+        "function": "anyconnector-operations-webhook",
+        "code_sha256": "dqWSCrxoS7iDBYkypEY7B1cDiHsT059y0k2+ibBb6Uo="
+      }
+    ]
+  },
+  "scope": "Synthetic HTTP-to-S3 intake using vendor-documented shapes, static partner keys and HMAC; empty records; no downstream analytics or throughput test",
+  "passed": true,
+  "results": [
+    {
+      "endpoint": "mooyah_checks",
+      "url": "https://asj9xj079d.execute-api.us-east-1.amazonaws.com/anyconnector/mooyah/tld",
+      "requests": 37,
+      "passed": true,
+      "cases": [
+        {
+          "case": "bad_signature",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad signature"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "missing_headers",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "missing auth headers"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_key",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad key id"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "stale",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "stale timestamp"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_timestamp",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "bad timestamp"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "tampered_body",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad signature"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_partner",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad partner key"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "empty_partner",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad partner key"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "mixed_auth",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "ambiguous auth headers"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "checks_json",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "ok",
+              "s3Key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-checks_json.json",
+              "messageId": "e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-checks_json"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-checks_json.json",
+          "wire_sha256": "c2f5c99036cc43aa307b1b33372d749fefac8e7d89c7e01b5f301b2f31303cdd",
+          "bytes": 351,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "checks_gzip",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "ok",
+              "s3Key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-checks_gzip.json.gz",
+              "messageId": "e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-checks_gzip"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-checks_gzip.json.gz",
+          "wire_sha256": "60e9127d1dce34d0a5b3cd5c97fe005087b6f6b241dfc715b5631a751395f229",
+          "bytes": 244,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "checks_hash_id",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "ok",
+              "s3Key": "raw/landing/mooyah/2026-09-30/99887582ec37c94ef238b5fe5792cabfa337653a85f09b239a0717f488b4082a.json",
+              "messageId": "99887582ec37c94ef238b5fe5792cabfa337653a85f09b239a0717f488b4082a"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/2026-09-30/99887582ec37c94ef238b5fe5792cabfa337653a85f09b239a0717f488b4082a.json",
+          "wire_sha256": "99887582ec37c94ef238b5fe5792cabfa337653a85f09b239a0717f488b4082a",
+          "bytes": 357,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "partner_wrapped",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "ok",
+              "s3Key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-partner_wrapped.json",
+              "messageId": "e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-partner_wrapped"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-partner_wrapped.json",
+          "wire_sha256": "669e9d26f7370e07fd1592ca4180c0a9fa0081f18772317be33361a92f8ff417",
+          "bytes": 359,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "partner_unwrapped",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "ok",
+              "s3Key": "raw/landing/mooyah/2026-09-30/377dab9d7e5470b9d5119cc81b8fb893b13f85ba407c40449b4e2f65f7137b91.json",
+              "messageId": "377dab9d7e5470b9d5119cc81b8fb893b13f85ba407c40449b4e2f65f7137b91",
+              "warning": "missing_client_name"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/2026-09-30/377dab9d7e5470b9d5119cc81b8fb893b13f85ba407c40449b4e2f65f7137b91.json",
+          "wire_sha256": "377dab9d7e5470b9d5119cc81b8fb893b13f85ba407c40449b4e2f65f7137b91",
+          "bytes": 265,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "partner_unwrapped_gzip",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "ok",
+              "s3Key": "raw/landing/mooyah/2026-09-30/7d61062fb470220f2a4de5fac2bec5b4072109723aa1a65ab31a76756ed3ce96.json.gz",
+              "messageId": "7d61062fb470220f2a4de5fac2bec5b4072109723aa1a65ab31a76756ed3ce96",
+              "warning": "missing_client_name"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/2026-09-30/7d61062fb470220f2a4de5fac2bec5b4072109723aa1a65ab31a76756ed3ce96.json.gz",
+          "wire_sha256": "7d61062fb470220f2a4de5fac2bec5b4072109723aa1a65ab31a76756ed3ce96",
+          "bytes": 193,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "hmac_unwrapped",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "ok",
+              "s3Key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-hmac_unwrapped.json",
+              "messageId": "e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-hmac_unwrapped",
+              "warning": "missing_client_name"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-hmac_unwrapped.json",
+          "wire_sha256": "fdf35d9b8ec321c4a4d1f464c7a637c629911a38284297752020f2bb10aa64af",
+          "bytes": 259,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "invalid_checks_shape",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "invalid_payload",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-invalid_checks_shape.json",
+              "messageId": "e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-invalid_checks_shape",
+              "warning": "missing_client_name"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-invalid_checks_shape.json",
+          "wire_sha256": "37c23e3ee2e5f357fca93b4792ab733cce95906e1072c4d0d3aae049fa82bef3",
+          "bytes": 283,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "explicit_wrong_type",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "unknown_packet_type",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-explicit_wrong_type.json",
+              "messageId": "e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-explicit_wrong_type",
+              "warning": "missing_client_name"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-explicit_wrong_type.json",
+          "wire_sha256": "a24a817b7c38c983ac6de6b80b26912bb7368bc90d36e38569e3cc74d17241bb",
+          "bytes": 294,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "unknown_packet",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "unknown_packet_type",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-unknown_packet.json",
+              "messageId": "e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-unknown_packet"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-unknown_packet.json",
+          "wire_sha256": "14c5e03d8367726c5decb802f58b8f7f86379e3ffb6725df56e7d1acf13d813d",
+          "bytes": 359,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "wrong_dataset",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "unknown_packet_type",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-wrong_dataset.json",
+              "messageId": "e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-wrong_dataset"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-wrong_dataset.json",
+          "wire_sha256": "6e3ce84e60396e7d0ab9fa860d2e9c5eecb87a2c857caa05b993e2e2b556f7a2",
+          "bytes": 356,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "wrong_brand",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "brand_mismatch",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/brand_mismatch/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-wrong_brand.json",
+              "messageId": "e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-wrong_brand"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/brand_mismatch/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-wrong_brand.json",
+          "wire_sha256": "33e5f87eb5ede1be0f0f19ee7ef192cf1f9ce57828d6824b6193646a6cbdd6dc",
+          "bytes": 354,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "malformed_json",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "invalid_payload",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-malformed_json.json",
+              "messageId": "e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-malformed_json"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-malformed_json.json",
+          "wire_sha256": "12084af0e4371fd8ec8ceb5b18fe934305c700f93a470776235e8269f4999dec",
+          "bytes": 356,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "malformed_gzip",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "invalid_payload",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-malformed_gzip.json.gz",
+              "messageId": "e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-malformed_gzip"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-malformed_gzip.json.gz",
+          "wire_sha256": "4d8e8c89e79bd124ccba13ad0bf74d00985421743e12680d84de516356023c72",
+          "bytes": 80,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        }
+      ],
+      "objects": [
+        {
+          "key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-checks_json.json",
+          "case": "checks_json",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "OwMyuH40Clwrv6F4XWKT11doqWA.8blB"
+        },
+        {
+          "key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-checks_gzip.json.gz",
+          "case": "checks_gzip",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "ra5_LbxxU3LtXM9C3iqC9EScms37HxAI"
+        },
+        {
+          "key": "raw/landing/mooyah/2026-09-30/99887582ec37c94ef238b5fe5792cabfa337653a85f09b239a0717f488b4082a.json",
+          "case": "checks_hash_id",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "huUZNUDYm86UC3UczO431DgPPKi8W0vV"
+        },
+        {
+          "key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-partner_wrapped.json",
+          "case": "partner_wrapped",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "nXofsPAhvAjsFMwPTaq2TXzF95NeMaoX"
+        },
+        {
+          "key": "raw/landing/mooyah/2026-09-30/377dab9d7e5470b9d5119cc81b8fb893b13f85ba407c40449b4e2f65f7137b91.json",
+          "case": "partner_unwrapped",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "JleQJoVRRkIKM7pN6fJsiHGjliDFqDJ0"
+        },
+        {
+          "key": "raw/landing/mooyah/2026-09-30/7d61062fb470220f2a4de5fac2bec5b4072109723aa1a65ab31a76756ed3ce96.json.gz",
+          "case": "partner_unwrapped_gzip",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "7ycfh3D3GE64ARyYF5apbY9Hi5dFmd8."
+        },
+        {
+          "key": "raw/landing/mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-hmac_unwrapped.json",
+          "case": "hmac_unwrapped",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "qlXun.2xXVO.yufR87Tiw9hMjY1K0htd"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-invalid_checks_shape.json",
+          "case": "invalid_checks_shape",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "0En6OdQPLqjCE_3EnJTH.0gm2D.ZeKiA"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-explicit_wrong_type.json",
+          "case": "explicit_wrong_type",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "AJlUmo5kFgCw_Q0XPrrmTcV2zLbAsmMK"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-unknown_packet.json",
+          "case": "unknown_packet",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "gOqSHQ0tEnFPaxHKZT29y9J0H9x7jU4s"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-wrong_dataset.json",
+          "case": "wrong_dataset",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "cdLx9uDASXbf9XvjICq0P2LIlDE4CDpa"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/brand_mismatch/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-wrong_brand.json",
+          "case": "wrong_brand",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "L_ymvJBPH6j69YdUQlhHm6hFY04pvxGa"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-malformed_json.json",
+          "case": "malformed_json",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "ZmsbRlA_w6fdQOvuKNoWtzr5e9OHBSpp"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-358458580fe342d38f36de81a5495f6a-mooyah_checks-malformed_gzip.json.gz",
+          "case": "malformed_gzip",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "Iy_RyQWmjuAS2.cNji70dIRzjr_IyZI8"
+        }
+      ]
+    },
+    {
+      "endpoint": "mooyah_operations",
+      "url": "https://asj9xj079d.execute-api.us-east-1.amazonaws.com/anyconnector/mooyah/operations",
+      "requests": 41,
+      "passed": true,
+      "cases": [
+        {
+          "case": "bad_signature",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad signature"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "missing_headers",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "missing auth headers"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_key",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad key id"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "stale",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "stale timestamp"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_timestamp",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "bad timestamp"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "tampered_body",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad signature"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_partner",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad partner key"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "empty_partner",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad partner key"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "mixed_auth",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "ambiguous auth headers"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "inventory",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "9f70fcb72f5df28f679def030748a908bdd1d3f6845e49a55651fd93f0d14c13"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/operational/inventory/received_date=2026-09-30/9f70fcb72f5df28f679def030748a908bdd1d3f6845e49a55651fd93f0d14c13.json",
+          "wire_sha256": "9f70fcb72f5df28f679def030748a908bdd1d3f6845e49a55651fd93f0d14c13",
+          "bytes": 365,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "invoices",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "8d5142f40e878a0e37cf517e9d19aa577b13db11b199e115ed703a86bde6eadf"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/operational/invoices/received_date=2026-09-30/8d5142f40e878a0e37cf517e9d19aa577b13db11b199e115ed703a86bde6eadf.json",
+          "wire_sha256": "8d5142f40e878a0e37cf517e9d19aa577b13db11b199e115ed703a86bde6eadf",
+          "bytes": 361,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "credit_memos",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "9d023a19b87445aa1a31d124fb71a6c0805dee9d0a5bac8cd4b5270119673d88"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/operational/credit_memos/received_date=2026-09-30/9d023a19b87445aa1a31d124fb71a6c0805dee9d0a5bac8cd4b5270119673d88.json",
+          "wire_sha256": "9d023a19b87445aa1a31d124fb71a6c0805dee9d0a5bac8cd4b5270119673d88",
+          "bytes": 368,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "transfers",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "d91023c69241bf5fe24b9aadd58d2cb0f3b1b0efdf036d223118fb21f8275664"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/operational/transfers/received_date=2026-09-30/d91023c69241bf5fe24b9aadd58d2cb0f3b1b0efdf036d223118fb21f8275664.json",
+          "wire_sha256": "d91023c69241bf5fe24b9aadd58d2cb0f3b1b0efdf036d223118fb21f8275664",
+          "bytes": 364,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "payroll",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "c5b969ace3f2ab6cdd62a444d424dec57c73f2c86a8e5525f259bc8ba16b8c29"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/operational/payroll/received_date=2026-09-30/c5b969ace3f2ab6cdd62a444d424dec57c73f2c86a8e5525f259bc8ba16b8c29.json",
+          "wire_sha256": "c5b969ace3f2ab6cdd62a444d424dec57c73f2c86a8e5525f259bc8ba16b8c29",
+          "bytes": 359,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "schedules",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "1e7ae1a955b8befeee450cc48f4e74ca5af558db4a4a728698754a4bed0b1d6c"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/operational/schedules/received_date=2026-09-30/1e7ae1a955b8befeee450cc48f4e74ca5af558db4a4a728698754a4bed0b1d6c.json",
+          "wire_sha256": "1e7ae1a955b8befeee450cc48f4e74ca5af558db4a4a728698754a4bed0b1d6c",
+          "bytes": 364,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "inventory_gzip",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "6bbe588a609e091c035370994e04cb5ea1f2075951cb14917318a61dc77ddfb8"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/operational/inventory/received_date=2026-09-30/6bbe588a609e091c035370994e04cb5ea1f2075951cb14917318a61dc77ddfb8.json.gz",
+          "wire_sha256": "db5d69da38e6d868ba47adc80a1ac5065e26f1f401a62fcc6758f31713929151",
+          "bytes": 256,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "legacy_hmac_inventory",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "a030a97c4444ae99c09dde33113a125bf89fd7edc5ea25be5bb9a4e261a85e60"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/operational/inventory/received_date=2026-09-30/a030a97c4444ae99c09dde33113a125bf89fd7edc5ea25be5bb9a4e261a85e60.json",
+          "wire_sha256": "a030a97c4444ae99c09dde33113a125bf89fd7edc5ea25be5bb9a4e261a85e60",
+          "bytes": 389,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "legacy_hmac_credit_memo",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "95be2644daee4345890d9c0723d08d71ee5772547a843a0e468ccec2c03e837b"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/operational/credit_memos/received_date=2026-09-30/95be2644daee4345890d9c0723d08d71ee5772547a843a0e468ccec2c03e837b.json",
+          "wire_sha256": "95be2644daee4345890d9c0723d08d71ee5772547a843a0e468ccec2c03e837b",
+          "bytes": 395,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "legacy_hmac_gzip",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "c0398349a34d213e755aa387821237715db1aa905fc0d2f64efe0f54b57e4a77"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/operational/inventory/received_date=2026-09-30/c0398349a34d213e755aa387821237715db1aa905fc0d2f64efe0f54b57e4a77.json.gz",
+          "wire_sha256": "3ffe5c766569bcc0a1ea8c37339a5cf4e9c0efb57962f6863ec0582b03bc45b2",
+          "bytes": 252,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "unconfigured_client",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "brand_mismatch",
+              "receiptId": "ae4c0313c6013b0ab54e118ee18867ae75649191ec08263c021be94a81b80d71"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/ae4c0313c6013b0ab54e118ee18867ae75649191ec08263c021be94a81b80d71.json",
+          "wire_sha256": "ae4c0313c6013b0ab54e118ee18867ae75649191ec08263c021be94a81b80d71",
+          "bytes": 383,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "unknown_packet",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "unknown_packet_type",
+              "receiptId": "89801858224406fdccf7ee3be419bf0948755f746c761a34661211aa40a82d25"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/89801858224406fdccf7ee3be419bf0948755f746c761a34661211aa40a82d25.json",
+          "wire_sha256": "89801858224406fdccf7ee3be419bf0948755f746c761a34661211aa40a82d25",
+          "bytes": 376,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "wrong_dataset",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "unknown_packet_type",
+              "receiptId": "716a1780017b357874153974f16ebcf47c47e399c0716915ff362eb06346a5d6"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/716a1780017b357874153974f16ebcf47c47e399c0716915ff362eb06346a5d6.json",
+          "wire_sha256": "716a1780017b357874153974f16ebcf47c47e399c0716915ff362eb06346a5d6",
+          "bytes": 372,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "wrong_brand",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "brand_mismatch",
+              "receiptId": "09863bc39612cce63837a10c2e1f64fe4df2bc248abec8b2d589d63fa295f947"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/09863bc39612cce63837a10c2e1f64fe4df2bc248abec8b2d589d63fa295f947.json",
+          "wire_sha256": "09863bc39612cce63837a10c2e1f64fe4df2bc248abec8b2d589d63fa295f947",
+          "bytes": 372,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "malformed_json",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "invalid_payload",
+              "receiptId": "3c4b75016255ef29ec21bde9968fc1b62323cfb8d4677f295d7f883d359ba96c"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/3c4b75016255ef29ec21bde9968fc1b62323cfb8d4677f295d7f883d359ba96c.json",
+          "wire_sha256": "3c4b75016255ef29ec21bde9968fc1b62323cfb8d4677f295d7f883d359ba96c",
+          "bytes": 374,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "malformed_gzip",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "invalid_payload",
+              "receiptId": "a25bc47c54606fba960fe22a1384b4898c576ded77da157d7ac42497c371cdc2"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/a25bc47c54606fba960fe22a1384b4898c576ded77da157d7ac42497c371cdc2.json.gz",
+          "wire_sha256": "a25bc47c54606fba960fe22a1384b4898c576ded77da157d7ac42497c371cdc2",
+          "bytes": 84,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        }
+      ],
+      "objects": [
+        {
+          "key": "raw/landing/mooyah/operational/inventory/received_date=2026-09-30/9f70fcb72f5df28f679def030748a908bdd1d3f6845e49a55651fd93f0d14c13.json",
+          "case": "inventory",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "qfA_eHUb3R._RNlejwRgPt_iMKiVul7W"
+        },
+        {
+          "key": "raw/landing/mooyah/operational/invoices/received_date=2026-09-30/8d5142f40e878a0e37cf517e9d19aa577b13db11b199e115ed703a86bde6eadf.json",
+          "case": "invoices",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "H4swKX1VATJFbJLXRW7j6JVWHYOhuZId"
+        },
+        {
+          "key": "raw/landing/mooyah/operational/credit_memos/received_date=2026-09-30/9d023a19b87445aa1a31d124fb71a6c0805dee9d0a5bac8cd4b5270119673d88.json",
+          "case": "credit_memos",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "5EeTjFb1VQYcE0.kuiGf1HaRZIqC2zu3"
+        },
+        {
+          "key": "raw/landing/mooyah/operational/transfers/received_date=2026-09-30/d91023c69241bf5fe24b9aadd58d2cb0f3b1b0efdf036d223118fb21f8275664.json",
+          "case": "transfers",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "oLwNL4hb7QFOmwKkdd5o8PhIVQHMUjKY"
+        },
+        {
+          "key": "raw/landing/mooyah/operational/payroll/received_date=2026-09-30/c5b969ace3f2ab6cdd62a444d424dec57c73f2c86a8e5525f259bc8ba16b8c29.json",
+          "case": "payroll",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "gj4Xt1zzLuj9Wb16XGOiG3vNC5o2c8BL"
+        },
+        {
+          "key": "raw/landing/mooyah/operational/schedules/received_date=2026-09-30/1e7ae1a955b8befeee450cc48f4e74ca5af558db4a4a728698754a4bed0b1d6c.json",
+          "case": "schedules",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "6t1jM4PseRSd7krswEwjvaI6IKW7lHe."
+        },
+        {
+          "key": "raw/landing/mooyah/operational/inventory/received_date=2026-09-30/6bbe588a609e091c035370994e04cb5ea1f2075951cb14917318a61dc77ddfb8.json.gz",
+          "case": "inventory_gzip",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "37C79ZDpz.PEnJqQKduEjlJgthDj319S"
+        },
+        {
+          "key": "raw/landing/mooyah/operational/inventory/received_date=2026-09-30/a030a97c4444ae99c09dde33113a125bf89fd7edc5ea25be5bb9a4e261a85e60.json",
+          "case": "legacy_hmac_inventory",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "HWld_ViWlx9k.H0.8bUd6rHdNTeT2Jm7"
+        },
+        {
+          "key": "raw/landing/mooyah/operational/credit_memos/received_date=2026-09-30/95be2644daee4345890d9c0723d08d71ee5772547a843a0e468ccec2c03e837b.json",
+          "case": "legacy_hmac_credit_memo",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "pmiMPmbaRVzfyxznv.Jr.LNf9dxunQmG"
+        },
+        {
+          "key": "raw/landing/mooyah/operational/inventory/received_date=2026-09-30/c0398349a34d213e755aa387821237715db1aa905fc0d2f64efe0f54b57e4a77.json.gz",
+          "case": "legacy_hmac_gzip",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "L5VkDBee64NZDFf5XRo8e25feLZahtrb"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/ae4c0313c6013b0ab54e118ee18867ae75649191ec08263c021be94a81b80d71.json",
+          "case": "unconfigured_client",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "sKU5Gr.oHXUGSy.trPXGts_r_CUkWINM"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/89801858224406fdccf7ee3be419bf0948755f746c761a34661211aa40a82d25.json",
+          "case": "unknown_packet",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "w3eHdclPQcKVMLGEVIMAZNg31in.fHqW"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/716a1780017b357874153974f16ebcf47c47e399c0716915ff362eb06346a5d6.json",
+          "case": "wrong_dataset",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "Rvam8Wt62FMUuxLxx9afhmvIuwfJxyn0"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/09863bc39612cce63837a10c2e1f64fe4df2bc248abec8b2d589d63fa295f947.json",
+          "case": "wrong_brand",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "lczBSDPyTLblSuU_PBb2YQxwu01MaJng"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/3c4b75016255ef29ec21bde9968fc1b62323cfb8d4677f295d7f883d359ba96c.json",
+          "case": "malformed_json",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "WUkggJ5ex.pjVIpZoXP.1_NNRw93GMLe"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/a25bc47c54606fba960fe22a1384b4898c576ded77da157d7ac42497c371cdc2.json.gz",
+          "case": "malformed_gzip",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "Ywnpx1RldxBW68JC9IiLYRWzlp4LhlTa"
+        }
+      ]
+    },
+    {
+      "endpoint": "dunn_operations",
+      "url": "https://ibfimmdkz3.execute-api.us-east-1.amazonaws.com/prod/anyconnector/dunn_brothers/operations",
+      "requests": 41,
+      "passed": true,
+      "cases": [
+        {
+          "case": "bad_signature",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad signature"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "missing_headers",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "missing auth headers"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_key",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad key id"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "stale",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "stale timestamp"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_timestamp",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "bad timestamp"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "tampered_body",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad signature"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_partner",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad partner key"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "empty_partner",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad partner key"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "mixed_auth",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "ambiguous auth headers"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "inventory",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "64e6ff0498f5425f3e47568a007c184d867790951b95ae395701bc83745e037f"
+            }
+          },
+          "s3_key": "raw/landing/dunn_brothers/operational/inventory/received_date=2026-09-30/64e6ff0498f5425f3e47568a007c184d867790951b95ae395701bc83745e037f.json",
+          "wire_sha256": "64e6ff0498f5425f3e47568a007c184d867790951b95ae395701bc83745e037f",
+          "bytes": 358,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "invoices",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "5bf998bb1e4d5ba09ef7c4fa76502d46740fbc08a55b1ed255ecf23202e71be3"
+            }
+          },
+          "s3_key": "raw/landing/dunn_brothers/operational/invoices/received_date=2026-09-30/5bf998bb1e4d5ba09ef7c4fa76502d46740fbc08a55b1ed255ecf23202e71be3.json",
+          "wire_sha256": "5bf998bb1e4d5ba09ef7c4fa76502d46740fbc08a55b1ed255ecf23202e71be3",
+          "bytes": 354,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "credit_memos",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "0191730584041cc5e34eca173187be14b532831d450b358dd4ffb68b98707dee"
+            }
+          },
+          "s3_key": "raw/landing/dunn_brothers/operational/credit_memos/received_date=2026-09-30/0191730584041cc5e34eca173187be14b532831d450b358dd4ffb68b98707dee.json",
+          "wire_sha256": "0191730584041cc5e34eca173187be14b532831d450b358dd4ffb68b98707dee",
+          "bytes": 361,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "transfers",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "37d20e515c84f98980c438abf1e6be374e450ce68b8632fb1831c0d88c3f8bc2"
+            }
+          },
+          "s3_key": "raw/landing/dunn_brothers/operational/transfers/received_date=2026-09-30/37d20e515c84f98980c438abf1e6be374e450ce68b8632fb1831c0d88c3f8bc2.json",
+          "wire_sha256": "37d20e515c84f98980c438abf1e6be374e450ce68b8632fb1831c0d88c3f8bc2",
+          "bytes": 357,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "payroll",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "04c9a27adb9dac1d0d48b42ae796381d4b9a4c9f4712b64b8b6ee06dc88e41d8"
+            }
+          },
+          "s3_key": "raw/landing/dunn_brothers/operational/payroll/received_date=2026-09-30/04c9a27adb9dac1d0d48b42ae796381d4b9a4c9f4712b64b8b6ee06dc88e41d8.json",
+          "wire_sha256": "04c9a27adb9dac1d0d48b42ae796381d4b9a4c9f4712b64b8b6ee06dc88e41d8",
+          "bytes": 352,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "schedules",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "d7d44c70bb2b710dbd5831b6ed0fdb67ebd7eb9c40f91464d4927548f7a7e425"
+            }
+          },
+          "s3_key": "raw/landing/dunn_brothers/operational/schedules/received_date=2026-09-30/d7d44c70bb2b710dbd5831b6ed0fdb67ebd7eb9c40f91464d4927548f7a7e425.json",
+          "wire_sha256": "d7d44c70bb2b710dbd5831b6ed0fdb67ebd7eb9c40f91464d4927548f7a7e425",
+          "bytes": 357,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "inventory_gzip",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "35ab62ebd745a584ad739671a1b35f188c8b843c97314cff3a1e7c6e98baa0c7"
+            }
+          },
+          "s3_key": "raw/landing/dunn_brothers/operational/inventory/received_date=2026-09-30/35ab62ebd745a584ad739671a1b35f188c8b843c97314cff3a1e7c6e98baa0c7.json.gz",
+          "wire_sha256": "70f3dda5100d23baf1c959d4bbde059a7c0b0a515ce8ede231137b44b844084d",
+          "bytes": 246,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "legacy_hmac_inventory",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "ce550ade0f2f87df349310fb876b7fafddc3649344517b430708e77531f9feab"
+            }
+          },
+          "s3_key": "raw/landing/dunn_brothers/operational/inventory/received_date=2026-09-30/ce550ade0f2f87df349310fb876b7fafddc3649344517b430708e77531f9feab.json",
+          "wire_sha256": "ce550ade0f2f87df349310fb876b7fafddc3649344517b430708e77531f9feab",
+          "bytes": 382,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "legacy_hmac_credit_memo",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "5aacdc3d5733f5f2a4a992883c50405eeb3a85c2b2f0a5b807f4593a7c98a524"
+            }
+          },
+          "s3_key": "raw/landing/dunn_brothers/operational/credit_memos/received_date=2026-09-30/5aacdc3d5733f5f2a4a992883c50405eeb3a85c2b2f0a5b807f4593a7c98a524.json",
+          "wire_sha256": "5aacdc3d5733f5f2a4a992883c50405eeb3a85c2b2f0a5b807f4593a7c98a524",
+          "bytes": 388,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "legacy_hmac_gzip",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "cbc22f5fb58debac764ce9370fd43e305c0f064fa6bca62618ce0f33aa4f2d36"
+            }
+          },
+          "s3_key": "raw/landing/dunn_brothers/operational/inventory/received_date=2026-09-30/cbc22f5fb58debac764ce9370fd43e305c0f064fa6bca62618ce0f33aa4f2d36.json.gz",
+          "wire_sha256": "539bf2cb785d382d9b5562d78bcc97f93f71b7e7875d88f21ca8160c6ac88c8b",
+          "bytes": 248,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "unconfigured_client",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "brand_mismatch",
+              "receiptId": "e31e31f4df7a0a2f3dcc52311c00803658da2f72dc7fe6f22e2a110db3958152"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/e31e31f4df7a0a2f3dcc52311c00803658da2f72dc7fe6f22e2a110db3958152.json",
+          "wire_sha256": "e31e31f4df7a0a2f3dcc52311c00803658da2f72dc7fe6f22e2a110db3958152",
+          "bytes": 379,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "unknown_packet",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "unknown_packet_type",
+              "receiptId": "2eef65912139e25af082ddf5578a6639a5b26304ce9c2abcf6ba1041587488e5"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/2eef65912139e25af082ddf5578a6639a5b26304ce9c2abcf6ba1041587488e5.json",
+          "wire_sha256": "2eef65912139e25af082ddf5578a6639a5b26304ce9c2abcf6ba1041587488e5",
+          "bytes": 369,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "wrong_dataset",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "unknown_packet_type",
+              "receiptId": "ffca2c8ac27e3058145258ff97b143a3f459387325b7ca468876ae3a99c368f7"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/ffca2c8ac27e3058145258ff97b143a3f459387325b7ca468876ae3a99c368f7.json",
+          "wire_sha256": "ffca2c8ac27e3058145258ff97b143a3f459387325b7ca468876ae3a99c368f7",
+          "bytes": 365,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "wrong_brand",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "brand_mismatch",
+              "receiptId": "ea7d4e7054d149729ce193ea54c32b81f690ba806b5799fc831881dedb4bf88c"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/ea7d4e7054d149729ce193ea54c32b81f690ba806b5799fc831881dedb4bf88c.json",
+          "wire_sha256": "ea7d4e7054d149729ce193ea54c32b81f690ba806b5799fc831881dedb4bf88c",
+          "bytes": 365,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "malformed_json",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "invalid_payload",
+              "receiptId": "aac5dd461840c592809bbf233451ca5e662c4cd181a20e1483b0713fcc042220"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/aac5dd461840c592809bbf233451ca5e662c4cd181a20e1483b0713fcc042220.json",
+          "wire_sha256": "aac5dd461840c592809bbf233451ca5e662c4cd181a20e1483b0713fcc042220",
+          "bytes": 367,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "malformed_gzip",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "invalid_payload",
+              "receiptId": "0c994c2025211a00a2a7cabc7b7c2f9bbffe48768f63203be88f7669c9f8f7bd"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/0c994c2025211a00a2a7cabc7b7c2f9bbffe48768f63203be88f7669c9f8f7bd.json.gz",
+          "wire_sha256": "0c994c2025211a00a2a7cabc7b7c2f9bbffe48768f63203be88f7669c9f8f7bd",
+          "bytes": 82,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        }
+      ],
+      "objects": [
+        {
+          "key": "raw/landing/dunn_brothers/operational/inventory/received_date=2026-09-30/64e6ff0498f5425f3e47568a007c184d867790951b95ae395701bc83745e037f.json",
+          "case": "inventory",
+          "brand": "dunn_brothers",
+          "quarantine": false,
+          "version_id": "vA2T39KyN6Zk1R7yGxxfRrwl1oNO0w_Q"
+        },
+        {
+          "key": "raw/landing/dunn_brothers/operational/invoices/received_date=2026-09-30/5bf998bb1e4d5ba09ef7c4fa76502d46740fbc08a55b1ed255ecf23202e71be3.json",
+          "case": "invoices",
+          "brand": "dunn_brothers",
+          "quarantine": false,
+          "version_id": "VR7yoDVQJ8n1o.F30l3Tj7CzPS5NVikK"
+        },
+        {
+          "key": "raw/landing/dunn_brothers/operational/credit_memos/received_date=2026-09-30/0191730584041cc5e34eca173187be14b532831d450b358dd4ffb68b98707dee.json",
+          "case": "credit_memos",
+          "brand": "dunn_brothers",
+          "quarantine": false,
+          "version_id": "kMKERmQnkEToTge_4mMt1QO8G4LBWRg3"
+        },
+        {
+          "key": "raw/landing/dunn_brothers/operational/transfers/received_date=2026-09-30/37d20e515c84f98980c438abf1e6be374e450ce68b8632fb1831c0d88c3f8bc2.json",
+          "case": "transfers",
+          "brand": "dunn_brothers",
+          "quarantine": false,
+          "version_id": "Q1g68lf_JByojgliPgi.BaQ2EBIa8i0m"
+        },
+        {
+          "key": "raw/landing/dunn_brothers/operational/payroll/received_date=2026-09-30/04c9a27adb9dac1d0d48b42ae796381d4b9a4c9f4712b64b8b6ee06dc88e41d8.json",
+          "case": "payroll",
+          "brand": "dunn_brothers",
+          "quarantine": false,
+          "version_id": "EHLIYcSlEV9Ag1hysEo0R.oGbAjWr9r6"
+        },
+        {
+          "key": "raw/landing/dunn_brothers/operational/schedules/received_date=2026-09-30/d7d44c70bb2b710dbd5831b6ed0fdb67ebd7eb9c40f91464d4927548f7a7e425.json",
+          "case": "schedules",
+          "brand": "dunn_brothers",
+          "quarantine": false,
+          "version_id": "wmv06__TOndYEz9za32zg7vnhp40EnvZ"
+        },
+        {
+          "key": "raw/landing/dunn_brothers/operational/inventory/received_date=2026-09-30/35ab62ebd745a584ad739671a1b35f188c8b843c97314cff3a1e7c6e98baa0c7.json.gz",
+          "case": "inventory_gzip",
+          "brand": "dunn_brothers",
+          "quarantine": false,
+          "version_id": "0U4Zhb1TotHoPJNFrkTrvCaxVv_MPWs6"
+        },
+        {
+          "key": "raw/landing/dunn_brothers/operational/inventory/received_date=2026-09-30/ce550ade0f2f87df349310fb876b7fafddc3649344517b430708e77531f9feab.json",
+          "case": "legacy_hmac_inventory",
+          "brand": "dunn_brothers",
+          "quarantine": false,
+          "version_id": "4sHCuWHgJ2htHuq1bF.VEsAZdJFGcwth"
+        },
+        {
+          "key": "raw/landing/dunn_brothers/operational/credit_memos/received_date=2026-09-30/5aacdc3d5733f5f2a4a992883c50405eeb3a85c2b2f0a5b807f4593a7c98a524.json",
+          "case": "legacy_hmac_credit_memo",
+          "brand": "dunn_brothers",
+          "quarantine": false,
+          "version_id": "l90ojdppr2cPfHldmxJUlECeE5rAowMH"
+        },
+        {
+          "key": "raw/landing/dunn_brothers/operational/inventory/received_date=2026-09-30/cbc22f5fb58debac764ce9370fd43e305c0f064fa6bca62618ce0f33aa4f2d36.json.gz",
+          "case": "legacy_hmac_gzip",
+          "brand": "dunn_brothers",
+          "quarantine": false,
+          "version_id": "QeDzdZBq8HXPVdLaSBIRkxsMHSnza27w"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/e31e31f4df7a0a2f3dcc52311c00803658da2f72dc7fe6f22e2a110db3958152.json",
+          "case": "unconfigured_client",
+          "brand": "dunn_brothers",
+          "quarantine": true,
+          "version_id": "Tz4RaNUWlJZXKWm.3bGkVo5TGyCPDM.a"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/2eef65912139e25af082ddf5578a6639a5b26304ce9c2abcf6ba1041587488e5.json",
+          "case": "unknown_packet",
+          "brand": "dunn_brothers",
+          "quarantine": true,
+          "version_id": "tCaeY10kujXNFbxvAsMJ95lBqeN0mN.9"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/ffca2c8ac27e3058145258ff97b143a3f459387325b7ca468876ae3a99c368f7.json",
+          "case": "wrong_dataset",
+          "brand": "dunn_brothers",
+          "quarantine": true,
+          "version_id": "Ofi4Pe35IJPefmK8a3uZqZFKwEDipOO5"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/ea7d4e7054d149729ce193ea54c32b81f690ba806b5799fc831881dedb4bf88c.json",
+          "case": "wrong_brand",
+          "brand": "dunn_brothers",
+          "quarantine": true,
+          "version_id": "bnlH53syDikcu1WCet6h8niJjry8.Lu8"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/aac5dd461840c592809bbf233451ca5e662c4cd181a20e1483b0713fcc042220.json",
+          "case": "malformed_json",
+          "brand": "dunn_brothers",
+          "quarantine": true,
+          "version_id": "QwtJAU.DkIXfQJNl6Sbgz_OV2VYEsyOk"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/0c994c2025211a00a2a7cabc7b7c2f9bbffe48768f63203be88f7669c9f8f7bd.json.gz",
+          "case": "malformed_gzip",
+          "brand": "dunn_brothers",
+          "quarantine": true,
+          "version_id": "_Ehbzk8V.Np1VYqCrT0iEBK6qrDzpDqF"
+        }
+      ]
+    },
+    {
+      "endpoint": "rusty_operations",
+      "url": "https://08hr3yvkm0.execute-api.us-east-1.amazonaws.com/prod/anyconnector/rusty_taco/operations",
+      "requests": 41,
+      "passed": true,
+      "cases": [
+        {
+          "case": "bad_signature",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad signature"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "missing_headers",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "missing auth headers"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_key",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad key id"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "stale",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "stale timestamp"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_timestamp",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "bad timestamp"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "tampered_body",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad signature"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_partner",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad partner key"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "empty_partner",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad partner key"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "mixed_auth",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "ambiguous auth headers"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "inventory",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "50616ae3aefcb764569e08ab75d9dadbe18742a78e295f0a3db17309889d40f7"
+            }
+          },
+          "s3_key": "raw/landing/rusty_taco/operational/inventory/received_date=2026-09-30/50616ae3aefcb764569e08ab75d9dadbe18742a78e295f0a3db17309889d40f7.json",
+          "wire_sha256": "50616ae3aefcb764569e08ab75d9dadbe18742a78e295f0a3db17309889d40f7",
+          "bytes": 366,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "invoices",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "681a4f5aedf93e42204d43b5a4c159311eb2db0deb5625de4446486f3ffc2851"
+            }
+          },
+          "s3_key": "raw/landing/rusty_taco/operational/invoices/received_date=2026-09-30/681a4f5aedf93e42204d43b5a4c159311eb2db0deb5625de4446486f3ffc2851.json",
+          "wire_sha256": "681a4f5aedf93e42204d43b5a4c159311eb2db0deb5625de4446486f3ffc2851",
+          "bytes": 362,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "credit_memos",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "307527a92685a7fad9f56688fc7fe274f0afc380f3ede147ab0afdc2c2068b8c"
+            }
+          },
+          "s3_key": "raw/landing/rusty_taco/operational/credit_memos/received_date=2026-09-30/307527a92685a7fad9f56688fc7fe274f0afc380f3ede147ab0afdc2c2068b8c.json",
+          "wire_sha256": "307527a92685a7fad9f56688fc7fe274f0afc380f3ede147ab0afdc2c2068b8c",
+          "bytes": 369,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "transfers",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "f6473fc984245c4a69a6f2c2b558d95b9976981fe47dab0a8ebc8fd1b98f2236"
+            }
+          },
+          "s3_key": "raw/landing/rusty_taco/operational/transfers/received_date=2026-09-30/f6473fc984245c4a69a6f2c2b558d95b9976981fe47dab0a8ebc8fd1b98f2236.json",
+          "wire_sha256": "f6473fc984245c4a69a6f2c2b558d95b9976981fe47dab0a8ebc8fd1b98f2236",
+          "bytes": 365,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "payroll",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "8fe3cd9ff76998bef6ad7fe502ec8cc2a98988a177693149d092beb17f380877"
+            }
+          },
+          "s3_key": "raw/landing/rusty_taco/operational/payroll/received_date=2026-09-30/8fe3cd9ff76998bef6ad7fe502ec8cc2a98988a177693149d092beb17f380877.json",
+          "wire_sha256": "8fe3cd9ff76998bef6ad7fe502ec8cc2a98988a177693149d092beb17f380877",
+          "bytes": 360,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "schedules",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "b0b1cd3f7a57e12d8e4142185bcccaf6e5e31366b50cb84155586a80c1d4a204"
+            }
+          },
+          "s3_key": "raw/landing/rusty_taco/operational/schedules/received_date=2026-09-30/b0b1cd3f7a57e12d8e4142185bcccaf6e5e31366b50cb84155586a80c1d4a204.json",
+          "wire_sha256": "b0b1cd3f7a57e12d8e4142185bcccaf6e5e31366b50cb84155586a80c1d4a204",
+          "bytes": 365,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "inventory_gzip",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "17c9bb8b7132d2f89c69fac94580e1078c298db2e506c9b124930de41e8b0a39"
+            }
+          },
+          "s3_key": "raw/landing/rusty_taco/operational/inventory/received_date=2026-09-30/17c9bb8b7132d2f89c69fac94580e1078c298db2e506c9b124930de41e8b0a39.json.gz",
+          "wire_sha256": "40845ed6de186ce2e41799c551b7f37840e62b136d8ae338a0ff47f4fa30889c",
+          "bytes": 251,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "legacy_hmac_inventory",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "60e80c00fbfafabfdb2acbba332931d5ec2d858d4548b4682042c0bfc2de54c7"
+            }
+          },
+          "s3_key": "raw/landing/rusty_taco/operational/inventory/received_date=2026-09-30/60e80c00fbfafabfdb2acbba332931d5ec2d858d4548b4682042c0bfc2de54c7.json",
+          "wire_sha256": "60e80c00fbfafabfdb2acbba332931d5ec2d858d4548b4682042c0bfc2de54c7",
+          "bytes": 390,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "legacy_hmac_credit_memo",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "1a7cc4d1def2dd6ea84191b405c35aa3d7b2bc6f2e8f1b83ae9a93fb92a2edf9"
+            }
+          },
+          "s3_key": "raw/landing/rusty_taco/operational/credit_memos/received_date=2026-09-30/1a7cc4d1def2dd6ea84191b405c35aa3d7b2bc6f2e8f1b83ae9a93fb92a2edf9.json",
+          "wire_sha256": "1a7cc4d1def2dd6ea84191b405c35aa3d7b2bc6f2e8f1b83ae9a93fb92a2edf9",
+          "bytes": 396,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "legacy_hmac_gzip",
+          "passed": true,
+          "authentication": "hmac",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "stored",
+              "receiptId": "c1e363ceb8f5fc828f12a9ed70df7074882f3b0e20d3d511e307e796d42dbb11"
+            }
+          },
+          "s3_key": "raw/landing/rusty_taco/operational/inventory/received_date=2026-09-30/c1e363ceb8f5fc828f12a9ed70df7074882f3b0e20d3d511e307e796d42dbb11.json.gz",
+          "wire_sha256": "400077c74c7c2ff7b0bb7ba32ba4efdad528d63b34ed67e1d2131c36e791becb",
+          "bytes": 254,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "unconfigured_client",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "brand_mismatch",
+              "receiptId": "0d1519a120b4134c9b0c9306b530fcc1b76e7a4b0b698102d42e8c75c5bbeac8"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/0d1519a120b4134c9b0c9306b530fcc1b76e7a4b0b698102d42e8c75c5bbeac8.json",
+          "wire_sha256": "0d1519a120b4134c9b0c9306b530fcc1b76e7a4b0b698102d42e8c75c5bbeac8",
+          "bytes": 381,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "unknown_packet",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "unknown_packet_type",
+              "receiptId": "cf89fec0bfc04140e94be2b7c34eeab8472d8b473afa03370a027c8b849583ee"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/cf89fec0bfc04140e94be2b7c34eeab8472d8b473afa03370a027c8b849583ee.json",
+          "wire_sha256": "cf89fec0bfc04140e94be2b7c34eeab8472d8b473afa03370a027c8b849583ee",
+          "bytes": 377,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "wrong_dataset",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "unknown_packet_type",
+              "receiptId": "037d943ba9fb5f674ebfa8933d4c4669ec896e486c163908c0be5746858472c8"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/037d943ba9fb5f674ebfa8933d4c4669ec896e486c163908c0be5746858472c8.json",
+          "wire_sha256": "037d943ba9fb5f674ebfa8933d4c4669ec896e486c163908c0be5746858472c8",
+          "bytes": 373,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "wrong_brand",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "brand_mismatch",
+              "receiptId": "137a51e72bcad9d4d32ba415d69e1c188308349d77438a978cb77a5ae02cc4c3"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/137a51e72bcad9d4d32ba415d69e1c188308349d77438a978cb77a5ae02cc4c3.json",
+          "wire_sha256": "137a51e72bcad9d4d32ba415d69e1c188308349d77438a978cb77a5ae02cc4c3",
+          "bytes": 367,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "malformed_json",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "invalid_payload",
+              "receiptId": "0bdf7fbc98fed77b68066e4e73cbdff07d0216f333d3a013c1dfdeaafc599420"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/0bdf7fbc98fed77b68066e4e73cbdff07d0216f333d3a013c1dfdeaafc599420.json",
+          "wire_sha256": "0bdf7fbc98fed77b68066e4e73cbdff07d0216f333d3a013c1dfdeaafc599420",
+          "bytes": 375,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "malformed_gzip",
+          "passed": true,
+          "authentication": "partner-key",
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "invalid_payload",
+              "receiptId": "a7dab79bdd69c2cf9b4d1654729381487cc651c11688cc6e6911139991094c9c"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/a7dab79bdd69c2cf9b4d1654729381487cc651c11688cc6e6911139991094c9c.json.gz",
+          "wire_sha256": "a7dab79bdd69c2cf9b4d1654729381487cc651c11688cc6e6911139991094c9c",
+          "bytes": 83,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        }
+      ],
+      "objects": [
+        {
+          "key": "raw/landing/rusty_taco/operational/inventory/received_date=2026-09-30/50616ae3aefcb764569e08ab75d9dadbe18742a78e295f0a3db17309889d40f7.json",
+          "case": "inventory",
+          "brand": "rusty_taco",
+          "quarantine": false,
+          "version_id": "m86mN5c1NCNNbxqjI4y8EKPgbH_fxRaw"
+        },
+        {
+          "key": "raw/landing/rusty_taco/operational/invoices/received_date=2026-09-30/681a4f5aedf93e42204d43b5a4c159311eb2db0deb5625de4446486f3ffc2851.json",
+          "case": "invoices",
+          "brand": "rusty_taco",
+          "quarantine": false,
+          "version_id": "ZTRVUqlq.AsWWUqr4LNvUaBegZMnRbuM"
+        },
+        {
+          "key": "raw/landing/rusty_taco/operational/credit_memos/received_date=2026-09-30/307527a92685a7fad9f56688fc7fe274f0afc380f3ede147ab0afdc2c2068b8c.json",
+          "case": "credit_memos",
+          "brand": "rusty_taco",
+          "quarantine": false,
+          "version_id": "GBsMn3WRjJnoCrNNQHBc9H.kK6RNdWVy"
+        },
+        {
+          "key": "raw/landing/rusty_taco/operational/transfers/received_date=2026-09-30/f6473fc984245c4a69a6f2c2b558d95b9976981fe47dab0a8ebc8fd1b98f2236.json",
+          "case": "transfers",
+          "brand": "rusty_taco",
+          "quarantine": false,
+          "version_id": "1vykCkHs9czZfwRA3G0Jm9mJVLYSDLnx"
+        },
+        {
+          "key": "raw/landing/rusty_taco/operational/payroll/received_date=2026-09-30/8fe3cd9ff76998bef6ad7fe502ec8cc2a98988a177693149d092beb17f380877.json",
+          "case": "payroll",
+          "brand": "rusty_taco",
+          "quarantine": false,
+          "version_id": "uf.szVgHjq1sy1hGM4NxtzUL.tn71tsI"
+        },
+        {
+          "key": "raw/landing/rusty_taco/operational/schedules/received_date=2026-09-30/b0b1cd3f7a57e12d8e4142185bcccaf6e5e31366b50cb84155586a80c1d4a204.json",
+          "case": "schedules",
+          "brand": "rusty_taco",
+          "quarantine": false,
+          "version_id": "qYx5ppxZ6FAICK58gNgOYrQaI3sV36aw"
+        },
+        {
+          "key": "raw/landing/rusty_taco/operational/inventory/received_date=2026-09-30/17c9bb8b7132d2f89c69fac94580e1078c298db2e506c9b124930de41e8b0a39.json.gz",
+          "case": "inventory_gzip",
+          "brand": "rusty_taco",
+          "quarantine": false,
+          "version_id": "6uwvWbEtSt0hsz2vvxPktOdT0AIbcgk4"
+        },
+        {
+          "key": "raw/landing/rusty_taco/operational/inventory/received_date=2026-09-30/60e80c00fbfafabfdb2acbba332931d5ec2d858d4548b4682042c0bfc2de54c7.json",
+          "case": "legacy_hmac_inventory",
+          "brand": "rusty_taco",
+          "quarantine": false,
+          "version_id": "WWltP2xcqJ5BTGEk.cjTDzbEncfEXF__"
+        },
+        {
+          "key": "raw/landing/rusty_taco/operational/credit_memos/received_date=2026-09-30/1a7cc4d1def2dd6ea84191b405c35aa3d7b2bc6f2e8f1b83ae9a93fb92a2edf9.json",
+          "case": "legacy_hmac_credit_memo",
+          "brand": "rusty_taco",
+          "quarantine": false,
+          "version_id": "rpfRzpyj7a0eiYheWFnEmd_kjSwMGF25"
+        },
+        {
+          "key": "raw/landing/rusty_taco/operational/inventory/received_date=2026-09-30/c1e363ceb8f5fc828f12a9ed70df7074882f3b0e20d3d511e307e796d42dbb11.json.gz",
+          "case": "legacy_hmac_gzip",
+          "brand": "rusty_taco",
+          "quarantine": false,
+          "version_id": "527Kxn87ovt_CA.dwjL8im7cPsERQaC8"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/0d1519a120b4134c9b0c9306b530fcc1b76e7a4b0b698102d42e8c75c5bbeac8.json",
+          "case": "unconfigured_client",
+          "brand": "rusty_taco",
+          "quarantine": true,
+          "version_id": "ZmBNLo7.CuNPzxqSzlL2iMK4SLP.SZkW"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/cf89fec0bfc04140e94be2b7c34eeab8472d8b473afa03370a027c8b849583ee.json",
+          "case": "unknown_packet",
+          "brand": "rusty_taco",
+          "quarantine": true,
+          "version_id": "GsAkhDgnKhyaaUWutLuzT4YLvi_YQbLh"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/unknown_packet_type/received_date=2026-09-30/037d943ba9fb5f674ebfa8933d4c4669ec896e486c163908c0be5746858472c8.json",
+          "case": "wrong_dataset",
+          "brand": "rusty_taco",
+          "quarantine": true,
+          "version_id": "sjjOEjhsrPoNjI5bhWtFMqQGG7ChSE0l"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/brand_mismatch/received_date=2026-09-30/137a51e72bcad9d4d32ba415d69e1c188308349d77438a978cb77a5ae02cc4c3.json",
+          "case": "wrong_brand",
+          "brand": "rusty_taco",
+          "quarantine": true,
+          "version_id": "nwFWyYYPUq9Zij4liVl5elv282XBVWha"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/0bdf7fbc98fed77b68066e4e73cbdff07d0216f333d3a013c1dfdeaafc599420.json",
+          "case": "malformed_json",
+          "brand": "rusty_taco",
+          "quarantine": true,
+          "version_id": "GS3Yw76Q2AaRqwtnEIpPXFkhc5cD13eo"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/operational/invalid_payload/received_date=2026-09-30/a7dab79bdd69c2cf9b4d1654729381487cc651c11688cc6e6911139991094c9c.json.gz",
+          "case": "malformed_gzip",
+          "brand": "rusty_taco",
+          "quarantine": true,
+          "version_id": "xq.w3u5kEr56i0kB1AUo.jzxm4zBHJ.2"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "cases_passed": 98,
+    "cases_failed": 0,
+    "http_requests": 160,
+    "test_objects_retained": 62
+  },
+  "deployment_and_cloudwatch_review": {
+    "scope": "Exact deployed source and both Lambda groups within test window; no raw logs persisted",
+    "functions": [
+      {
+        "function": "anyconnector-checks-webhook",
+        "active": true,
+        "deployed_source_matches": true,
+        "code_sha256": "lmFGymEJtUW7Y5HjZBiCBPy+m5jbmdZ1uvslrRb+1iE=",
+        "events_reviewed": 149,
+        "outcomes": {
+          "unauthorized": 9,
+          "ok": 7,
+          "duplicate": 14,
+          "quarantined": 7
+        },
+        "expected_outcomes_match": true,
+        "sensitive_markers_found": false
+      },
+      {
+        "function": "anyconnector-operations-webhook",
+        "active": true,
+        "deployed_source_matches": true,
+        "code_sha256": "dqWSCrxoS7iDBYkypEY7B1cDiHsT059y0k2+ibBb6Uo=",
+        "events_reviewed": 495,
+        "outcomes": {
+          "unauthorized": 27,
+          "stored": 30,
+          "duplicate": 48,
+          "quarantined": 18
+        },
+        "expected_outcomes_match": true,
+        "sensitive_markers_found": false
+      }
+    ]
+  }
+}

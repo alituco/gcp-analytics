@@ -1,0 +1,177 @@
+[
+  {
+    "number": 36,
+    "id": "recipe-component:6c1c8e42-3496-874a-a6c2-223bc9907bff",
+    "question": "After draining the liquid, how many ounces by weight of jalapeños are left in one 1-gallon container? Please confirm for each supplier item you use."
+  },
+  {
+    "number": 37,
+    "id": "recipe-component:736f979b-5c80-883b-9c21-cda4448e42cb",
+    "question": "The purchased ketchup jug is labelled 114 oz. Is that weight or fluid volume, and how many fluid ounces of ketchup does one jug hold?"
+  },
+  {
+    "number": 38,
+    "id": "recipe-component:0148eebf-895c-8a87-b060-cbbaa54c7c74",
+    "question": "After draining the liquid, how many ounces by weight of jalapeños are left in one 1-gallon container? Please confirm for each supplier item you use."
+  },
+  {
+    "number": 39,
+    "id": "recipe-component:5bab1995-d632-8e68-9126-96bd48e8a3e0",
+    "question": "How many fluid ounces of prepared ranch are served for one Housemade Ranch item? The recipe sheet calls this 1 BATCH."
+  },
+  {
+    "number": 40,
+    "id": "recipe-component:76f1f27b-ca13-8ae7-9e43-d6bd64bd9113",
+    "question": "After draining the liquid, how many ounces by weight of jalapeños are left in one 1-gallon container? Please confirm for each supplier item you use."
+  },
+  {
+    "number": 41,
+    "id": "recipe-component:e39a2d7f-7947-8e2c-ac3a-3be3c8b3c2e7",
+    "question": "The purchased ketchup jug is labelled 114 oz. Is that weight or fluid volume, and how many fluid ounces of ketchup does one jug hold?"
+  },
+  {
+    "number": 42,
+    "id": "recipe-component:2d98c1af-41de-8dea-bddc-a0981d6faed3",
+    "question": "The purchased ketchup jug is labelled 114 oz. Is that weight or fluid volume, and how many fluid ounces of ketchup does one jug hold?"
+  },
+  {
+    "number": 43,
+    "id": "recipe-component:f605359c-f3b1-8df4-9d5e-b41feac06f8f",
+    "question": "With Kids Chicken Tenders, is the drink one 12-ounce cup? About how many fluid ounces of beverage are used after allowing for ice and any refills?"
+  },
+  {
+    "number": 44,
+    "id": "recipe-component:8d5e15f8-55a5-878e-aedc-5db9dde68627",
+    "question": "For a Kids Drink, is the serving one 12-ounce cup? About how many fluid ounces of beverage are used after allowing for ice and any refills?"
+  },
+  {
+    "number": 45,
+    "id": "recipe-component:f125ee5f-9b71-82a6-b5f6-3926a92e51a6",
+    "question": "With Kids Grilled Cheese, is the drink one 12-ounce cup? About how many fluid ounces of beverage are used after allowing for ice and any refills?"
+  },
+  {
+    "number": 46,
+    "id": "recipe-component:99ac5452-f704-8e58-b973-69510654544b",
+    "question": "With Kids Hot Dog, is the drink one 12-ounce cup? About how many fluid ounces of beverage are used after allowing for ice and any refills?"
+  },
+  {
+    "number": 47,
+    "id": "recipe-component:365b7a22-d333-8ea1-bc4a-5c528a10401e",
+    "question": "Does the Little Moo Shake use 8 ounces of vanilla mix by weight or 8 fluid ounces? How many pounds of mix are in one purchased 2.5-gallon container?"
+  },
+  {
+    "number": 48,
+    "id": "recipe-component:a223cccf-8e52-8932-b5a5-4cda2370cbe4",
+    "question": "How many fluid ounces of Campfire Sauce go on one LTO Campfire Burger? The recipe sheet lists 1 BATCH."
+  },
+  {
+    "number": 49,
+    "id": "recipe-component:35a0e19f-6128-88d7-a365-6fc80ffadb26",
+    "question": "For one Large Drink, about how many fluid ounces of beverage are used after allowing for ice and any refills? We currently count 32 fluid ounces."
+  },
+  {
+    "number": 50,
+    "id": "recipe-component:9c37dea6-c662-8371-a8c5-24e646fb7f70",
+    "question": "How much vanilla mix is used to make one 14-ounce Little Moo Shake? Please give the amount and say whether it is measured by weight or fluid volume."
+  },
+  {
+    "number": 51,
+    "id": "recipe-component:86302cb3-a4d8-8f44-99a6-aa8cf88813ed",
+    "question": "Which green mint syrup brand and item code are used for Mint Chocolate Chip? Is 0.75 fluid ounces of that syrup the correct amount per serving?"
+  },
+  {
+    "number": 52,
+    "id": "recipe-component:4b879b42-0ad9-880c-85ff-e835af5bcfc5",
+    "question": "Does the Pickled Jalapenos prep use 106 ounces by weight of drained peppers? How many ounces by weight are left after draining one 1-gallon container of each supplier item?"
+  },
+  {
+    "number": 53,
+    "id": "recipe-component:31407fbb-f3a7-8ec2-95ef-0c7835d02cb4",
+    "question": "How much vanilla mix is used for one Packs Little Moos serving? Please confirm whether the listed 10 oz means ounces by weight or fluid ounces."
+  },
+  {
+    "number": 54,
+    "id": "recipe-component:3f75715d-f3f6-86e1-a821-727f68bd542b",
+    "question": "How many 20-ounce cups are included in one Packs Regular Fountain Drinks item?"
+  },
+  {
+    "number": 55,
+    "id": "recipe-component:74a6be3e-546b-81d3-b015-19d868c2f9ec",
+    "question": "How many fluid ounces of prepared ranch go into one Ranch Bottle - Line? How many fluid ounces does the full Sauces - Ranch prep recipe make?"
+  },
+  {
+    "number": 56,
+    "id": "recipe-component:7d36958d-ce46-8451-98c8-c741148b8cec",
+    "question": "For a Ranch (2oz) order, is the serving 2 fluid ounces of prepared ranch? The recipe sheet lists 2 BATCH."
+  },
+  {
+    "number": 57,
+    "id": "recipe-component:d2beedbc-2381-8982-83a5-82d4521ceddd",
+    "question": "How many fluid ounces of prepared ranch are served for one Ranch item? The recipe sheet lists 1.5 BATCH."
+  },
+  {
+    "number": 58,
+    "id": "recipe-component:e247464a-e56d-8f94-a8b1-78b692634c9d",
+    "question": "Which flavours can customers choose for a Regular Drink, and roughly what percentage choose each flavour? We use these shares to calculate an average drink cost."
+  },
+  {
+    "number": 59,
+    "id": "recipe-component:bb32ab69-b08b-8b6f-9b4d-9cb58b49f542",
+    "question": "How many fluid ounces of prepared ranch are added to one Spicy Ranch Bottle - Line? The recipe sheet lists the ranch amount as 8 BATCH."
+  },
+  {
+    "number": 60,
+    "id": "recipe-component:c8ff19c9-5152-8371-a32b-4b4b152b233f",
+    "question": "When one Spicy Ranch item is ordered, how many fluid ounces are served? Does 1 BOTTLE in the recipe mean a condiment portion or the whole prep bottle?"
+  },
+  {
+    "number": 61,
+    "id": "recipe-component:47f46a1e-6c0a-8a4e-87f6-3588e1e18ec8",
+    "question": "Which Farmers Punch concentrate item and case size are you using? Please share a recent invoice or the price per case or carton so we can check the purchase price."
+  },
+  {
+    "number": 62,
+    "id": "recipe-component:22b07926-c9d8-8b6b-9c9e-142f544c7b09",
+    "question": "For large Tractor drinks, roughly what percentage of orders are Farmers Punch? We need the share of flavour choices to calculate an average drink cost."
+  },
+  {
+    "number": 63,
+    "id": "recipe-component:63a268cf-639a-84cb-9c57-9ab1740bba11",
+    "question": "For large Tractor drinks, roughly what percentage of orders are Strawberry Dragonfruit? We need the share of flavour choices to calculate an average drink cost."
+  },
+  {
+    "number": 64,
+    "id": "recipe-component:3e568410-ac4f-8123-912a-1bac585d95b5",
+    "question": "Does the Tractor Lemonade prep use one whole 32-fluid-ounce carton of concentrate? How many gallons of finished lemonade does that carton make after adding water?"
+  },
+  {
+    "number": 65,
+    "id": "recipe-component:1b7d37f5-e0c4-8c60-85f0-3d0c6a0c0385",
+    "question": "For regular Tractor drinks, roughly what percentage of orders are Farmers Punch? We need the share of flavour choices to calculate an average drink cost."
+  },
+  {
+    "number": 66,
+    "id": "recipe-component:1a8dec04-731a-8baf-b496-fc777bc43760",
+    "question": "For regular Tractor drinks, roughly what percentage of orders are Strawberry Dragonfruit? We need the share of flavour choices to calculate an average drink cost."
+  },
+  {
+    "number": 67,
+    "id": "recipe-component:fc61b1e3-9fb3-85cb-9f5c-bab6990f2237",
+    "question": "After draining the liquid, how many ounces by weight of jalapeños are left in one 1-gallon container? Please confirm for each supplier item you use."
+  },
+  {
+    "number": 68,
+    "id": "recipe-component:a1bd7dcb-1907-8458-9e9d-4f52e4ef3ab3",
+    "question": "After draining the liquid, how many ounces by weight of jalapeños are left in one 1-gallon container? Please confirm for each supplier item you use."
+  },
+  {
+    "number": 69,
+    "id": "recipe-component:c89fc4e5-5c9a-80d3-98c7-defc09a98c32",
+    "question": "After draining the liquid, how many ounces by weight of jalapeños are left in one 1-gallon container? Please confirm for each supplier item you use."
+  },
+  {
+    "number": 70,
+    "id": "recipe-component:13aa379c-f5c1-871d-86e6-9f288a56acff",
+    "question": "After draining the liquid, how many ounces by weight of jalapeños are left in one 1-gallon container? Please confirm for each supplier item you use."
+  }
+]

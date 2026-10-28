@@ -1,0 +1,134 @@
+[
+  {
+    "ingredient": "Jalapeños: drained weight",
+    "exampleNumber": 4,
+    "sourceNumbers": [4,8,10,14,17,20,21,36,38,40,67,68,69,70,71,76,77,79,81,82,83],
+    "question": "After draining a 1-gallon container of jalapeños, how many pounds of peppers are left? Please note any differences by brand."
+  },
+  {
+    "ingredient": "Pickled jalapeños: prep amount",
+    "exampleNumber": 52,
+    "sourceNumbers": [52],
+    "question": "Does one batch use 106 oz of drained jalapeños?"
+  },
+  {
+    "ingredient": "Ketchup: weight or liquid volume",
+    "exampleNumber": 41,
+    "sourceNumbers": [9,13,16,37,41,42,74,75,78,80],
+    "question": "Does 114 oz on the ketchup pack mean weight or liquid volume? If weight, how much does 1 fluid ounce of ketchup weigh?"
+  },
+  {
+    "ingredient": "Spicy ranch: serving amount",
+    "exampleNumber": 2,
+    "sourceNumbers": [1,2,60,72,73,90,91,92,101,102],
+    "question": "How many fluid ounces of spicy ranch go on one Avocado Ranch Burger? The sheet says 1 BOTTLE."
+  },
+  {
+    "ingredient": "Spicy ranch: prep bottle",
+    "exampleNumber": 59,
+    "sourceNumbers": [59,104],
+    "question": "How many fluid ounces of ranch go into one spicy-ranch bottle, and how many fluid ounces does the finished bottle hold?"
+  },
+  {
+    "ingredient": "Creamy mustard: serving amount",
+    "exampleNumber": 86,
+    "sourceNumbers": [19,86,87],
+    "question": "How many fluid ounces of creamy mustard go on one Patty Melt? The sheet says 1 BOTTLE."
+  },
+  {
+    "ingredient": "Ranch: serving amounts",
+    "exampleNumber": 88,
+    "sourceNumbers": [39,56,57,84,85,88,89],
+    "question": "How many fluid ounces of ranch go on one Ranch Hand burger? The sheet says 1 BATCH."
+  },
+  {
+    "ingredient": "Ranch: full prep and bottle",
+    "exampleNumber": 55,
+    "sourceNumbers": [55],
+    "question": "How many fluid ounces does the full ranch prep make, and how many fluid ounces go into one ranch bottle?"
+  },
+  {
+    "ingredient": "Vanilla mix: weight or liquid volume",
+    "exampleNumber": 3,
+    "sourceNumbers": [3,47,103],
+    "question": "Does 10 oz of vanilla mix mean weight or liquid volume? How many pounds of mix are in a 2.5-gallon container, excluding packaging?"
+  },
+  {
+    "ingredient": "Vanilla mix: amount per shake",
+    "exampleNumber": 5,
+    "sourceNumbers": [5,50,53],
+    "question": "How much vanilla mix goes into one 20-ounce Big Moo Shake? Please give fluid ounces or ounces by weight."
+  },
+  {
+    "ingredient": "Campfire sauce: serving amounts",
+    "exampleNumber": 48,
+    "sourceNumbers": [6,48],
+    "question": "How many fluid ounces of Campfire Sauce go on one Campfire Burger? The sheet says 1 BATCH."
+  },
+  {
+    "ingredient": "Hickory smoke syrup: product and price",
+    "exampleNumber": 7,
+    "sourceNumbers": [7],
+    "question": "Which hickory smoke syrup do we buy? Please share the brand, supplier, item code, pack size and a recent invoice."
+  },
+  {
+    "ingredient": "Catering lemonade: correct prep",
+    "exampleNumber": 11,
+    "sourceNumbers": [11],
+    "question": "Which lemonade prep should this use, and how much makes one gallon? The sheet currently shows unsweet tea."
+  },
+  {
+    "ingredient": "Sweet and unsweet tea: batch and serving sizes",
+    "exampleNumber": 34,
+    "sourceNumbers": [12,15,33,34,35],
+    "question": "For tea, does BATCH mean fluid ounces? How many gallons does a full prep make? Please note any differences between sweet and unsweet tea."
+  },
+  {
+    "ingredient": "Kids drink: cup size",
+    "exampleNumber": 44,
+    "sourceNumbers": [18,43,44,45,46,49],
+    "question": "Is the kids drink served in a 12-ounce cup?"
+  },
+  {
+    "ingredient": "Drink packs: cup counts and sizes",
+    "exampleNumber": 23,
+    "sourceNumbers": [23,54],
+    "question": "How many fountain drinks come with one Dude Perfect Pack, and what size are the cups?"
+  },
+  {
+    "ingredient": "Fountain recipes: Tractor amounts and flavour choices",
+    "exampleNumber": 30,
+    "sourceNumbers": [24,25,26,27,28,29,30,31,32,58],
+    "question": "Does BATCH mean fluid ounces of Tractor concentrate or prepared drink? Are these averages across customer choices? What percentage chooses each flavour, by cup size?"
+  },
+  {
+    "ingredient": "Tractor drinks: flavour choices and refill amounts",
+    "exampleNumber": 95,
+    "sourceNumbers": [62,63,65,66,93,94,95,96,97,98,99,100],
+    "question": "Does BATCH mean fluid ounces of prepared drink, averaged across customer flavour choices? What percentage chooses each flavour by cup size, and do refills differ?"
+  },
+  {
+    "ingredient": "Farmers Punch concentrate: product and price",
+    "exampleNumber": 61,
+    "sourceNumbers": [61],
+    "question": "Can you share a recent Farmers Punch concentrate invoice showing the supplier, item code, case size and price?"
+  },
+  {
+    "ingredient": "Tractor lemonade: prep yield",
+    "exampleNumber": 64,
+    "sourceNumbers": [64],
+    "question": "Does this prep use the full 32-fluid-ounce concentrate carton? How many gallons of lemonade does it make after adding water?"
+  },
+  {
+    "ingredient": "Mint syrup: amount and product",
+    "exampleNumber": 51,
+    "sourceNumbers": [51],
+    "question": "Does one Mint Chocolate Chip shake use 0.75 fluid ounces of mint syrup? Which brand, supplier and item code do we buy?"
+  },
+  {
+    "ingredient": "Green chile queso: burger portion",
+    "exampleNumber": 22,
+    "sourceNumbers": [22],
+    "question": "How many ounces by weight of green chile queso go on one Double Green Chile Queso burger? The sheet says 4 × 1/6 PAN."
+  }
+]

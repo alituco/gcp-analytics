@@ -8,6 +8,7 @@ import {
 } from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
 import { buildRequestAuthContext } from "../services/auth/authorization.service";
+import { getUserRecipeCatalogBrands } from "../repositories/recipeCatalogAccess.repo";
 
 type AuthedRequest = Request & {
   auth?: {
@@ -120,6 +121,7 @@ export async function me(req: Request, res: Response) {
   const authz = await buildRequestAuthContext(userId);
   if (!authz) return res.status(404).json({ error: "user not found" });
   const { user } = authz;
+  const catalogBrands = await getUserRecipeCatalogBrands(user.id);
   const organization = user.franchisee_id
     ? await getFranchiseeNameById(user.franchisee_id)
     : null;
@@ -133,8 +135,16 @@ export async function me(req: Request, res: Response) {
       franchisee_id: user.franchisee_id,
       organization,
       display_name: displayName,
-      accessibleBrands: authz.accessibleBrands,
-      capabilities: authz.capabilities,
+      accessibleBrands: [
+        ...new Set([...authz.accessibleBrands, ...catalogBrands]),
+      ],
+      recipeCatalogBrands: catalogBrands,
+      capabilities: [
+        ...new Set([
+          ...authz.capabilities,
+          ...(catalogBrands.length ? ["analytics.read"] : []),
+        ]),
+      ],
     },
   });
 }
@@ -151,6 +161,7 @@ export async function getBrands(req: Request, res: Response) {
   if (!userId) return res.status(401).json({ error: "unauthorized" });
 
   const brands = await getUserAccessibleBrands(userId);
+  const catalogBrands = await getUserRecipeCatalogBrands(userId);
 
-  return res.json({ brands });
+  return res.json({ brands: [...new Set([...brands, ...catalogBrands])] });
 }

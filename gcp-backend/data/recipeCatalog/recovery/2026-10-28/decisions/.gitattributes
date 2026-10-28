@@ -1,0 +1,2 @@
+# Preserve original evidence bytes, including CSV CRLFs and BOMs.
+raw/** -text -whitespace

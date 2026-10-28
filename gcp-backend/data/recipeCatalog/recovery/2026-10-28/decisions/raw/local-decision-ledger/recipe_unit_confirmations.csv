@@ -1,0 +1,2 @@
+﻿id,recipeId,recipeName,ingredientId,ingredientDescription,supplier,supplierSku,recipeQuantity,recipeUnit,meaning,catalogCaseCount,sourceReportingFactor,resolvedFlag,confirmedBy,confirmedAt,operationsApproval,scope
+apple-sauce-110-one-cup-v1,110,Apple Sauce,1001,Applesauce Natural 3.9 Oz,Sysco,5561626,1,ea,1 individual 3.9-oz cup,72,72,reporting_factor_review,User instruction in conversation,2026-10-15T18:34:57Z,Pending,Confirms the recipe serving unit only; purchase prices and Operations approval remain separate

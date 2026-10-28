@@ -4,6 +4,7 @@ import { useRouter } from "next/router";
 import React, { Fragment, useEffect, useState } from "react";
 import { Card, Col } from "react-bootstrap";
 import { withBase } from "@/src/lib/api/client";
+import { getBrandLandingPage } from "@/src/lib/auth/brandSelection";
 
 const BrandData: Record<string, { name: string; logo: string; color: string }> =
   {
@@ -17,9 +18,10 @@ const BrandData: Record<string, { name: string; logo: string; color: string }> =
       logo: "/assets/images/brand-logos/dunn-brothers.png",
       color: "#2a9d8f",
     },
+    mooyah: { name: "MOOYAH", logo: "", color: "#c62828" },
   };
 
-const ENABLED_BRANDS = new Set(["rusty_taco", "dunn_brothers"]);
+const ENABLED_BRANDS = new Set(["rusty_taco", "dunn_brothers", "mooyah"]);
 
 const formatBrandName = (brandKey: string) =>
   brandKey
@@ -75,7 +77,7 @@ const BrandSelectPage = () => {
         if (enabledBrands.length === 1 && accessibleBrands.length === 1) {
           console.log("✅ Auto-selecting single brand:", enabledBrands[0]);
           localStorage.setItem("selectedBrand", enabledBrands[0]);
-          router.replace("/app/analytics/daily-sales");
+          router.replace(getBrandLandingPage(enabledBrands[0]));
           return;
         }
 
@@ -98,7 +100,7 @@ const BrandSelectPage = () => {
 
   const selectBrand = (brandKey: string) => {
     localStorage.setItem("selectedBrand", brandKey);
-    router.push("/app/analytics/daily-sales");
+    router.push(getBrandLandingPage(brandKey));
   };
 
   useEffect(() => {

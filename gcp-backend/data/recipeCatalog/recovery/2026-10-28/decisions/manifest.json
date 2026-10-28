@@ -1,0 +1,2422 @@
+{
+  "schemaVersion": 1,
+  "capturedAtUTC": "2026-10-28T17:19:35.163420+00:00",
+  "brandKey": "mooyah",
+  "sourceRepositoryRoot": "/Users/alialtaraif/Developer/gcp-analytics",
+  "purpose": "Preserve saved local human decisions and question lineage before staging expiry; no archive file is automatically applied.",
+  "bytePreservation": "Original bytes copied without CSV, JSON, BOM, whitespace or newline normalization; identical content has one copy and multiple sourcePaths.",
+  "files": [
+    {
+      "path": "raw/accepted-estimates/assumptions.json",
+      "sha256": "43a227f143ad510a39adb8860233d815694cf392335a144ebc72c4a0083bccfc",
+      "bytes": 42571,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_costs_2026-10-22/assumptions.json"
+      ],
+      "classification": "historical_estimate_application_evidence",
+      "scope": "Research and scoped user-accepted estimate provenance for the October 22 application; acceptance is not a new Ops confirmation. Current rules supersede this snapshot where changed.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "schemaVersion",
+        "dateLocal",
+        "timeZone",
+        "operationsApproval",
+        "scope",
+        "authorization",
+        "research",
+        "rules"
+      ]
+    },
+    {
+      "path": "raw/accepted-estimates/assumptions_for_review.csv",
+      "sha256": "c2dd4181c74995155e281564e222fb1ecce97be4b8c3cee3b029d8f9490a5e60",
+      "bytes": 2730,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_costs_2026-10-22/assumptions_for_review.csv"
+      ],
+      "classification": "historical_estimate_application_evidence",
+      "scope": "Research and scoped user-accepted estimate provenance for the October 22 application; acceptance is not a new Ops confirmation. Current rules supersede this snapshot where changed.",
+      "rows": 5,
+      "columns": [
+        "Rule ID",
+        "Assumption",
+        "Status",
+        "Evidence strength",
+        "Source URLs",
+        "Remaining question"
+      ]
+    },
+    {
+      "path": "raw/accepted-estimates/product_links_restoration_provenance.json",
+      "sha256": "dc028b0d12475c36a3ea80cd1a62b247a41ed71e50feaff89bb91eb5c1d47086",
+      "bytes": 12784,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_costs_2026-10-22/product_links_restoration_provenance.json"
+      ],
+      "classification": "historical_estimate_application_evidence",
+      "scope": "Research and scoped user-accepted estimate provenance for the October 22 application; acceptance is not a new Ops confirmation. Current rules supersede this snapshot where changed.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "schemaVersion",
+        "brandKey",
+        "restorationDateLocal",
+        "timeZone",
+        "operationsApproval",
+        "newMappingDecisions",
+        "baselineArtifact",
+        "restoration"
+      ]
+    },
+    {
+      "path": "raw/analysis-only/cogs_after_sku_review_2026-10-27/analysis_assumptions_addendum.json",
+      "sha256": "f5717237026a1d8a972c8a48acac59ca5f441921130c6d0982bb40a08b3de083",
+      "bytes": 117254,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/cogs_after_sku_review_2026-10-27/analysis_assumptions_addendum.json"
+      ],
+      "classification": "analysis_only_not_ops_approved",
+      "scope": "Analysis/scenario assumptions or proposed choices only. Any applied=true is local analysis usage, not evidence of production application or human/Ops approval.",
+      "jsonType": "list",
+      "records": 158
+    },
+    {
+      "path": "raw/analysis-only/rough_approval_scenario_2026-10-19/proposed_assumptions_for_operations.csv",
+      "sha256": "4bee74d5d26d653bbcbad874da3246de9200aa7dc033540fed41707497a686e4",
+      "bytes": 2831,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/rough_approval_scenario_2026-10-19/proposed_assumptions_for_operations.csv"
+      ],
+      "classification": "analysis_only_not_ops_approved",
+      "scope": "Analysis/scenario assumptions or proposed choices only. Any applied=true is local analysis usage, not evidence of production application or human/Ops approval.",
+      "rows": 7,
+      "columns": [
+        "Rule ID",
+        "Strength",
+        "Assumption",
+        "Evidence",
+        "Limit",
+        "New approval"
+      ]
+    },
+    {
+      "path": "raw/analysis-only/weighted_controllable_cogs_2026-10-26/analysis_assumptions_addendum.json",
+      "sha256": "7f9ed1a57d13b4d38d7ffcb507fc481690e7470c94488257352d2b6fcc142080",
+      "bytes": 118024,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/analysis_assumptions_addendum.json"
+      ],
+      "classification": "analysis_only_not_ops_approved",
+      "scope": "Analysis/scenario assumptions or proposed choices only. Any applied=true is local analysis usage, not evidence of production application or human/Ops approval.",
+      "jsonType": "list",
+      "records": 158
+    },
+    {
+      "path": "raw/analysis-only/weighted_controllable_cogs_2026-10-26/analysis_corrections_addendum.json",
+      "sha256": "fbe01238819c11757cfabfcc316649d06113c5c020061990d2ba67d661e2a7bf",
+      "bytes": 4299,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/analysis_corrections_addendum.json"
+      ],
+      "classification": "analysis_only_not_ops_approved",
+      "scope": "Analysis/scenario assumptions or proposed choices only. Any applied=true is local analysis usage, not evidence of production application or human/Ops approval.",
+      "jsonType": "list",
+      "records": 5
+    },
+    {
+      "path": "raw/analysis-only/weighted_controllable_cogs_2026-10-26/explicit_cup_costs_already_in_recipe.json",
+      "sha256": "aa9ee1f929d753e858481c5c8b685b301a895912b7c4b40a472550ce5dc905b0",
+      "bytes": 899,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/explicit_cup_costs_already_in_recipe.json"
+      ],
+      "classification": "analysis_only_not_ops_approved",
+      "scope": "Analysis/scenario assumptions or proposed choices only. Any applied=true is local analysis usage, not evidence of production application or human/Ops approval.",
+      "jsonType": "list",
+      "records": 2
+    },
+    {
+      "path": "raw/analysis-only/weighted_controllable_cogs_2026-10-26/included_default_component_offsets.json",
+      "sha256": "983a91abbdd220ef222135be4fa43ff3303235ac749c4dc1e96cae070e8daff3",
+      "bytes": 2642,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/included_default_component_offsets.json"
+      ],
+      "classification": "analysis_only_not_ops_approved",
+      "scope": "Analysis/scenario assumptions or proposed choices only. Any applied=true is local analysis usage, not evidence of production application or human/Ops approval.",
+      "jsonType": "list",
+      "records": 9
+    },
+    {
+      "path": "raw/analysis-only/weighted_controllable_cogs_2026-10-26/packaging_assumptions_review.json",
+      "sha256": "938d2309a462b99c744d6589a36d8b3eaf8a0d8c2aee2a14d30810cfa849428f",
+      "bytes": 6088,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/packaging_assumptions_review.json",
+        "scratch/cogs/mooyah/cogs_after_sku_review_2026-10-27/packaging_assumptions_review.json"
+      ],
+      "classification": "analysis_only_not_ops_approved",
+      "scope": "Analysis/scenario assumptions or proposed choices only. Any applied=true is local analysis usage, not evidence of production application or human/Ops approval.",
+      "jsonType": "list",
+      "records": 17
+    },
+    {
+      "path": "raw/assumption-reviews/mooyah_assumptions_reviewed(2).csv",
+      "sha256": "0eb03cb02ce0f6212cf8b686250022bb6b0659687318bb68bb551e51bed0ec67",
+      "bytes": 4830026,
+      "sourcePaths": [
+        "/Users/alialtaraif/Downloads/mooyah_assumptions_reviewed(2).csv"
+      ],
+      "classification": "saved_user_review",
+      "scope": "Saved review decisions and notes; Keep does not by itself establish Ops approval or runtime application. Revision (3) includes every reviewed decision from revision (2).",
+      "rows": 2041,
+      "columns": [
+        "Item",
+        "What we use",
+        "Amount",
+        "Recipe amount",
+        "Original recipe amount",
+        "Purchase pack (source)",
+        "Pack used for costing",
+        "Average purchase case price",
+        "Unit price used",
+        "Item cost in recipe (USD)",
+        "Whole recipe cost (USD)",
+        "Latest included purchase",
+        "Price cutoff",
+        "Status",
+        "Used?",
+        "Your review",
+        "Your notes",
+        "Type",
+        "Details",
+        "Sources",
+        "Date",
+        "ID"
+      ],
+      "decisionCounts": {
+        "Your review": {
+          "Ask Ops": 19,
+          "Keep": 269,
+          "Not reviewed": 1753
+        }
+      }
+    },
+    {
+      "path": "raw/assumption-reviews/mooyah_assumptions_reviewed(3).csv",
+      "sha256": "06ee70aa641c876a708046ce64d57bf2bb8851b683712915beea903b15340c7b",
+      "bytes": 4859446,
+      "sourcePaths": [
+        "/Users/alialtaraif/Downloads/mooyah_assumptions_reviewed(3).csv",
+        "scratch/cogs/mooyah_assumptions_reviewed(3).csv"
+      ],
+      "classification": "saved_user_review",
+      "scope": "Saved review decisions and notes; Keep does not by itself establish Ops approval or runtime application. Revision (3) includes every reviewed decision from revision (2).",
+      "rows": 2054,
+      "columns": [
+        "Item",
+        "What we use",
+        "Amount",
+        "Recipe amount",
+        "Original recipe amount",
+        "Purchase pack (source)",
+        "Pack used for costing",
+        "Average purchase case price",
+        "Unit price used",
+        "Item cost in recipe (USD)",
+        "Whole recipe cost (USD)",
+        "Latest included purchase",
+        "Price cutoff",
+        "Status",
+        "Used?",
+        "Your review",
+        "Your notes",
+        "Type",
+        "Details",
+        "Sources",
+        "Date",
+        "ID"
+      ],
+      "decisionCounts": {
+        "Your review": {
+          "Ask Ops": 104,
+          "Keep": 793,
+          "Not reviewed": 1157
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T212659055930Z.csv",
+      "sha256": "3e7961b013af897cbe56ea27f3d7e1b76629217fe44d6ef8e1af4d20c21e1b73",
+      "bytes": 18889,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T212659055930Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 88,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 88
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T212659055930Z.json",
+      "sha256": "933760339f8bb1f3e0454926ccea66ae53ba41864a620a6a81157c05f8cae23a",
+      "bytes": 65153,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T212659055930Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T212729114154Z.csv",
+      "sha256": "f35895b174c74bbb2ce75045397d0e487189edae3f4abf66ae715f7ec75b3ea2",
+      "bytes": 12929,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T212729114154Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 58,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 58
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T212729114154Z.json",
+      "sha256": "7a18a8b5f532be045d6560e19af3ddf55e22a6e3e7eb78cde32047a5403298b7",
+      "bytes": 56962,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T212729114154Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "excludedKnownOrGeneralQuestions",
+        "reviewedLeaderboardItems",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T212945113638Z.csv",
+      "sha256": "2536b3bc7d0d30ef5749b3669df0dccb69edef0886d8dbc1cc8e9053ec24a8d9",
+      "bytes": 12463,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T212945113638Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 56,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 56
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T212945113638Z.json",
+      "sha256": "7b3c27e5b2b2b7155f816c132ab5478d9234a044610ee56d7627c70fe0aae1ea",
+      "bytes": 56408,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T212945113638Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "excludedKnownOrGeneralQuestions",
+        "reviewedLeaderboardItems",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T213730296069Z.csv",
+      "sha256": "618c83e51e1595169244e2c9a360fed4e1a83b47d11035dff6cbea45ee5dfaf6",
+      "bytes": 12054,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T213730296069Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 54,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 54
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T213730296069Z.json",
+      "sha256": "d1d605f7f4282e0dce918350911996df281b23f49b56f84101bb8d40ee9f2dc6",
+      "bytes": 55858,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T213730296069Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "excludedKnownOrGeneralQuestions",
+        "reviewedLeaderboardItems",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T214534557186Z.csv",
+      "sha256": "8bd04a66cc49de5f5db3e92ee81a3f13bd6307a3fa47ba6d03c99055628e4a71",
+      "bytes": 9813,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T214534557186Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 44,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 44
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T214534557186Z.json",
+      "sha256": "05743ab650ede06ac8bb0474dcae794e3b13ac7fe26c7fa33a50236a4855f7f0",
+      "bytes": 54660,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T214534557186Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "userConfirmationRuleIds",
+        "excludedKnownOrGeneralQuestions",
+        "reviewedLeaderboardItems",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T214609978352Z.csv",
+      "sha256": "35f0b9e9f9ca77510d4423e0b4f0e796b656b226a1a73a1e00268ee3d8c5239b",
+      "bytes": 9547,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T214609978352Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 43,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 43
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T214609978352Z.json",
+      "sha256": "d19b6be7d76dc83f1fb5892737ecfbfc10341f5d96c306cd8e6932c0a9c7489b",
+      "bytes": 54786,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T214609978352Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "userConfirmationRuleIds",
+        "excludedKnownOrGeneralQuestions",
+        "reviewedLeaderboardItems",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T214750288872Z.csv",
+      "sha256": "406db284d86e3e9e2098e5d6a66c10839482808595a4cecc76f480c0697e7372",
+      "bytes": 8952,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T214750288872Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 41,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 41
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T214750288872Z.json",
+      "sha256": "bb8a2d828681040d70585d0f8c11309c9fc6a7850b2a83064f88dae406acd690",
+      "bytes": 54197,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T214750288872Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "userConfirmationRuleIds",
+        "excludedKnownOrGeneralQuestions",
+        "reviewedLeaderboardItems",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T214852743884Z.csv",
+      "sha256": "c2164cf8a04cd6ff655cff43412af43b2325eb200cfbd66d08d0643a1e65cc25",
+      "bytes": 8881,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T214852743884Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 41,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 41
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T214852743884Z.json",
+      "sha256": "9b4f5a4b4cc7a2b8d80296a94c9afd25c788a4a80a43bfe245bb337392f5b186",
+      "bytes": 54126,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T214852743884Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "userConfirmationRuleIds",
+        "excludedKnownOrGeneralQuestions",
+        "reviewedLeaderboardItems",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T215238105490Z.csv",
+      "sha256": "ee42b09eb3bdf08c3f42ce43d33306e2655c1cff85fbfe1a33e200856f5cc7e8",
+      "bytes": 5751,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T215238105490Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 26,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 26
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T215238105490Z.json",
+      "sha256": "8e5f0105646c1277efa5f1400888ba4cef7200b7bd44846332ba6acc583630b1",
+      "bytes": 55714,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T215238105490Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "userConfirmationRuleIds",
+        "excludedKnownOrGeneralQuestions",
+        "reviewedLeaderboardItems",
+        "deferredComboRecipeIds",
+        "deferredScope",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T215620402042Z.csv",
+      "sha256": "9a92d5ab2ec529c857a670df68906284a0e63b0ea61dd2128976b58973d7c6d6",
+      "bytes": 5555,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T215620402042Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 26,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 26
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T215620402042Z.json",
+      "sha256": "f6060dfdec07294eb317752cca95f5994a73c7b87e728ff0911c55c03b9f2167",
+      "bytes": 55426,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T215620402042Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "userConfirmationRuleIds",
+        "excludedKnownOrGeneralQuestions",
+        "reviewedLeaderboardItems",
+        "deferredComboRecipeIds",
+        "deferredScope",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T215953330152Z.csv",
+      "sha256": "3c324193161724acfba0cc7b5393163a2df0e9c9e3e03f6bad552460e50dfcdb",
+      "bytes": 5000,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T215953330152Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 23,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 23
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T215953330152Z.json",
+      "sha256": "d219f049e1355844b588c59743586138592547c6faba174b46dd937ba1eb3bf5",
+      "bytes": 56716,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T215953330152Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "userConfirmationRuleIds",
+        "excludedKnownOrGeneralQuestions",
+        "supplierDataFollowups",
+        "reviewedLeaderboardItems",
+        "deferredComboRecipeIds",
+        "deferredScope",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T220141869937Z.csv",
+      "sha256": "c3ba4a579f4ea7d79cb71f3f981d9a1bc12473fbf01b3308f90019db75caf2f4",
+      "bytes": 4650,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T220141869937Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 21,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 21
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T220141869937Z.json",
+      "sha256": "8a368fe8cb0717e3a14547bd6df7e0f971a76422a5d8b6ace3f41ca54be0eceb",
+      "bytes": 57622,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T220141869937Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "userConfirmationRuleIds",
+        "excludedKnownOrGeneralQuestions",
+        "supplierDataFollowups",
+        "reviewedLeaderboardItems",
+        "deferredComboRecipeIds",
+        "deferredScope",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T221122646973Z.csv",
+      "sha256": "6a6b14bad1909cb5c88e174d37818590da8cc0a403afa263032c9371ea0fb92c",
+      "bytes": 2917,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T221122646973Z.csv"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "rows": 15,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 15
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/backups/top30-before-cleanup-20261019T221122646973Z.json",
+      "sha256": "8cf7a09f7a5d185976a6883b0caa5b34c674abc8085ac2c752d1905094e2444a",
+      "bytes": 57978,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/questionnaire_backups/top30-before-cleanup-20261019T221122646973Z.json"
+      ],
+      "classification": "historical_questionnaire_backup",
+      "scope": "Original before-cleanup questionnaire or generation manifest. All backed-up CSV Ops answer cells are blank; manifests may cite already-recorded user decisions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "userConfirmationRuleIds",
+        "excludedKnownOrGeneralQuestions",
+        "supplierDataFollowups",
+        "reviewedLeaderboardItems",
+        "deferredComboRecipeIds",
+        "deferredScope",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/confirm_existing_estimates.csv",
+      "sha256": "6702859dc6bb5df634de7e3fad577c591695ddd1e8ea3ab4416c741e0130a4c0",
+      "bytes": 3688,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/confirm_existing_estimates.csv"
+      ],
+      "classification": "historical_questionnaire",
+      "scope": "Earlier unanswered question/context template; retained for lineage, not proof of approval. The original downloaded eight-answer sheet is preserved separately.",
+      "rows": 7,
+      "columns": [
+        "Question ID",
+        "Priority",
+        "Topic",
+        "Prep / item",
+        "What the export says",
+        "Question for Operations",
+        "Current assumption (if any)",
+        "Answer / correction",
+        "Answered by",
+        "Answer date",
+        "Status",
+        "Affected recipe IDs",
+        "Source rows"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/confirm_existing_estimates_with_context.csv",
+      "sha256": "eb412ec3bb2a813c4149fdde7e595815023cd534f2f12c93886e76b271c896f7",
+      "bytes": 4191,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/confirm_existing_estimates_with_context.csv"
+      ],
+      "classification": "historical_questionnaire",
+      "scope": "Earlier unanswered question/context template; retained for lineage, not proof of approval. The original downloaded eight-answer sheet is preserved separately.",
+      "rows": 7,
+      "columns": [
+        "Question ID",
+        "Priority",
+        "Topic",
+        "Prep / item",
+        "Open recipe context",
+        "Example recipes",
+        "What the export says",
+        "Question for Operations",
+        "Current assumption (if any)",
+        "Answer / correction",
+        "Answered by",
+        "Answer date",
+        "Status",
+        "Affected recipe IDs",
+        "Source rows"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/mooyah_quantity_questions_simple.csv",
+      "sha256": "f0c1ca7f3b4ca731e4a0fec75f9b509817d0d4d69d1c8e06abea0388f895c99d",
+      "bytes": 4787,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/mooyah_quantity_questions_simple.csv"
+      ],
+      "classification": "historical_questionnaire",
+      "scope": "Earlier unanswered question/context template; retained for lineage, not proof of approval. The original downloaded eight-answer sheet is preserved separately.",
+      "rows": 34,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 34
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/mooyah_top_30_questions.csv",
+      "sha256": "27f1afb6dfb5e03ee915e6d59977a7af587f505c84f537ba6ff1a9246ed85c73",
+      "bytes": 2341,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/mooyah_top_30_questions.csv"
+      ],
+      "classification": "historical_questionnaire",
+      "scope": "Earlier unanswered question/context template; retained for lineage, not proof of approval. The original downloaded eight-answer sheet is preserved separately.",
+      "rows": 15,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 15
+        }
+      }
+    },
+    {
+      "path": "raw/historical-questionnaires/operations_questions.csv",
+      "sha256": "1d798d6e7319b5e3e07af889f0b37b9c5ee600023484782fd6a807bde8424b0d",
+      "bytes": 15081,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/operations_questions.csv"
+      ],
+      "classification": "historical_questionnaire",
+      "scope": "Earlier unanswered question/context template; retained for lineage, not proof of approval. The original downloaded eight-answer sheet is preserved separately.",
+      "rows": 27,
+      "columns": [
+        "Question ID",
+        "Priority",
+        "Topic",
+        "Prep / item",
+        "What the export says",
+        "Question for Operations",
+        "Current assumption (if any)",
+        "Answer / correction",
+        "Answered by",
+        "Answer date",
+        "Status",
+        "Affected recipe IDs",
+        "Source rows"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/operations_questions_with_context.csv",
+      "sha256": "17457477929ff5302dd30fa6dad0e4c0bbe7743f116154b06c786ae6cbf9cbc3",
+      "bytes": 17070,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/operations_questions_with_context.csv"
+      ],
+      "classification": "historical_questionnaire",
+      "scope": "Earlier unanswered question/context template; retained for lineage, not proof of approval. The original downloaded eight-answer sheet is preserved separately.",
+      "rows": 27,
+      "columns": [
+        "Question ID",
+        "Priority",
+        "Topic",
+        "Prep / item",
+        "Open recipe context",
+        "Example recipes",
+        "What the export says",
+        "Question for Operations",
+        "Current assumption (if any)",
+        "Answer / correction",
+        "Answered by",
+        "Answer date",
+        "Status",
+        "Affected recipe IDs",
+        "Source rows"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/simple_quantity_questions_manifest.json",
+      "sha256": "afe8e6e4a482422035befb347921d250884bc5bf9efdf5bb0be53a7d17903a73",
+      "bytes": 17065,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/simple_quantity_questions_manifest.json"
+      ],
+      "classification": "historical_questionnaire",
+      "scope": "Earlier unanswered question/context template; retained for lineage, not proof of approval. The original downloaded eight-answer sheet is preserved separately.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "sheets",
+        "columns",
+        "questions",
+        "newApprovals",
+        "databaseCalls",
+        "sourceSHA256",
+        "preservedAnswers",
+        "sourceRows",
+        "outputSHA256"
+      ]
+    },
+    {
+      "path": "raw/historical-questionnaires/top_30_questions_manifest.json",
+      "sha256": "6fa13460ed4da793905c7409ad3fbe836adee42fe60a673d33659c535370c09f",
+      "bytes": 57402,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/operations_questions_2026-10-19/top_30_questions_manifest.json"
+      ],
+      "classification": "historical_questionnaire",
+      "scope": "Earlier unanswered question/context template; retained for lineage, not proof of approval. The original downloaded eight-answer sheet is preserved separately.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "createdAtUTC",
+        "questionCount",
+        "top30",
+        "columns",
+        "sourceSHA256",
+        "outputSHA256",
+        "sourceAndQuestionEvidence",
+        "userConfirmationRuleIds",
+        "excludedKnownOrGeneralQuestions",
+        "supplierDataFollowups",
+        "reviewedLeaderboardItems",
+        "deferredComboRecipeIds",
+        "deferredScope",
+        "top30ItemsWithUnresolvedQuestions",
+        "newApprovals",
+        "databaseCalls",
+        "meaning",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/identity-reviews/identity_review_audit.json",
+      "sha256": "d13d16b225f1c897db542650dd0db8aaf547e08a874a6cf37bb833e05d991c81",
+      "bytes": 71907,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/beef_history_fix_2026-10-23/identity_review_audit.json"
+      ],
+      "classification": "historical_source_identity_review",
+      "scope": "Beef product/store identity evidence and scoped historical matching decisions; not a universal supplier/SKU substitution approval.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "review",
+        "reviewFile",
+        "acceptedLinks",
+        "operationsApproval",
+        "scope",
+        "sourceFilesModified",
+        "databaseCalls"
+      ]
+    },
+    {
+      "path": "raw/identity-reviews/jalapeno_8426330_identity_review.json",
+      "sha256": "9853255523e50235d1d3549638c9044d435bfe5ae2b1362151392cf3461ec9db",
+      "bytes": 55548,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_application_audit_2026-10-25/jalapeno_8426330_identity_review.json"
+      ],
+      "classification": "historical_source_identity_review",
+      "scope": "Jalapeno supplier/SKU and source-identity evidence; explicit unresolved drained-weight assumptions are retained as assumptions.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "auditDate",
+        "acceptedRule",
+        "sourceReferences",
+        "acceptedReviewedEvidence",
+        "current2026IdentityGroups",
+        "current2026SampleRows",
+        "conflictCause",
+        "positive2026CaseRows",
+        "narrowRecoveryScope"
+      ]
+    },
+    {
+      "path": "raw/identity-reviews/reviewed_links.json",
+      "sha256": "1439d84f92334c760510306ee72365e27be27baac12498ff35ec14bdd84956ab",
+      "bytes": 37902,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/reviewed_links.json"
+      ],
+      "classification": "historical_source_identity_review",
+      "scope": "Reviewed supplier/SKU, source pack, costing pack, description and inclusion/exclusion reasons. Current linked records and saved reviews are preserved separately from the database.",
+      "jsonType": "list",
+      "records": 91
+    },
+    {
+      "path": "raw/local-decision-ledger/accepted_ingredient_mappings.csv",
+      "sha256": "33e4ebeed16a7a9a89af96d0377bcde0ccb2d46b9cede40deac0489d8737a3da",
+      "bytes": 14353,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/accepted_ingredient_mappings.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 7,
+      "columns": [
+        "Mapping ID",
+        "Ingredient ID",
+        "Recipe Description",
+        "Supplier SKU",
+        "Purchase Descriptions",
+        "Purchase Pack",
+        "Cost Rule",
+        "Unit Question",
+        "Purchase Source Rows",
+        "Locations",
+        "Assumptions",
+        "Accepted By",
+        "Accepted At UTC",
+        "Operations Approval"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/accepted_prep_input_checks.csv",
+      "sha256": "ab5b732793f8d2c6eef193d640a0ce0f412e9f56a96138de8f95032e55b29fd9",
+      "bytes": 1213,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/accepted_prep_input_checks.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 5,
+      "columns": [
+        "Recipe ID",
+        "Recipe Name",
+        "Store ID",
+        "Recipe Cost USD Unchanged",
+        "Accepted Product Rules",
+        "Accepted Portion Rules",
+        "Required Description Review IDs",
+        "Cleared Flag IDs",
+        "Reviewed At UTC",
+        "Operations Approval"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/adopted_patty_count_estimates.csv",
+      "sha256": "039554564cfd236148a571fd6291b782f52c1ba6271cbfc85ff6b2dbf15c91e2",
+      "bytes": 16703,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/adopted_patty_count_estimates.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 10,
+      "columns": [
+        "Rule ID",
+        "Menu Recipe ID",
+        "Recipe Name",
+        "Store ID",
+        "Recipe Description",
+        "Purchase Descriptions",
+        "Purchase Packs",
+        "SKUs",
+        "Original Recipe Weight Oz",
+        "Adopted Patty Count",
+        "Purchase Spend USD",
+        "Purchased Patty Count",
+        "Original Cost USD",
+        "Adopted Cost USD",
+        "Cost Change USD",
+        "Purchase Source Rows",
+        "Assumptions",
+        "Accepted At UTC",
+        "Operations Approval"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/adopted_portion_estimates.csv",
+      "sha256": "3a36f3cc24402ed918d834a020fa4de43e9bec0c9eff4a10c256a87261f67f79",
+      "bytes": 9762,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/adopted_portion_estimates.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 6,
+      "columns": [
+        "Rule ID",
+        "Prep ID",
+        "Menu Recipe ID",
+        "Adopted Portion",
+        "Assumptions",
+        "Sources",
+        "Accepted At UTC",
+        "Operations Approval"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/adopted_unit_conversions.csv",
+      "sha256": "0738065184d9c84a5edcc5fd74bbf926b6f829b28943925d23c830e39d7dc4d0",
+      "bytes": 3758,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/adopted_unit_conversions.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 1,
+      "columns": [
+        "Rule ID",
+        "Ingredient ID",
+        "Ingredient Description",
+        "Supplier",
+        "Supplier SKU",
+        "Product Mapping Decision ID",
+        "Decision",
+        "Adopted Density kg/L",
+        "Reference Density Range kg/L",
+        "Purchase Pack JSON",
+        "Recipe Unit Meaning",
+        "Direct Recipe Portions JSON",
+        "Dependent Menu Recipe IDs",
+        "Formula",
+        "Example JSON",
+        "Assumptions",
+        "Sources JSON",
+        "Accepted By",
+        "Accepted At UTC",
+        "Operations Approval",
+        "Operations Question",
+        "Calculation State"
+      ],
+      "decisionCounts": {
+        "Decision": {
+          "Accept generic liquid-mix density for provisional recipe estimates": 1
+        }
+      }
+    },
+    {
+      "path": "raw/local-decision-ledger/assumption_applications.json",
+      "sha256": "3ba9bd34599d78eb7d86787d1f534502695303235dfce3ff3c0bb031ce1b1b87",
+      "bytes": 2477,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/assumption_applications.json"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "schemaVersion",
+        "brandKey",
+        "applicationDateLocal",
+        "timeZone",
+        "calculationVersion",
+        "operationsApproval",
+        "applicationStatus",
+        "databaseUpdated",
+        "productionUpdated",
+        "originalDecisionLedger",
+        "originalDecisionLedgerPreserved",
+        "appliedAssumptionIds",
+        "assumptionLedger",
+        "reviewCsv",
+        "costArtifact",
+        "costArtifactSha256",
+        "changeCsv",
+        "availabilityCsv",
+        "newlyCompleteRecipeLocationSnapshots",
+        "scopeLimits",
+        "databasePreflight",
+        "databaseImportAudit",
+        "databaseCostRunId",
+        "databaseImportedAt",
+        "productArtifact"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/backups/local-confirmations-before-jalapeno-20261019T234040152042Z.json",
+      "sha256": "eb3a21eda49e2d4d5607f6ede3ac7063e625a03c97634bb43d73b5b88d306dea",
+      "bytes": 89606,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/operations_review_backups/local-confirmations-before-jalapeno-20261019T234040152042Z.json"
+      ],
+      "classification": "historical_decision_backup",
+      "scope": "Immutable earlier local confirmations/product identity review/research. Superseded values are retained as evidence, never reapplied automatically.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "schemaVersion",
+        "estimatePolicy",
+        "recipeUnitConfirmations",
+        "recipeQuantityInferences",
+        "estimateReviewDecisions",
+        "portionInferences",
+        "operationsReviewMarkers",
+        "productEvidenceConfirmations",
+        "pattyCountInferences",
+        "datedPriceReviewDecisions",
+        "inheritedRecipeReview",
+        "datedMappingReview",
+        "prepInputReview",
+        "ingredientMappingReview",
+        "ingredientConversionInferences",
+        "recoveryReview",
+        "shakeFlavorPortionConfirmations"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/backups/local-confirmations-before-shake-flavour-20261019T213730164525Z.json",
+      "sha256": "5077ec814d17f7381460cc0e1ab2435cacbaa1625adf86d6599fce4a5e6c6d70",
+      "bytes": 84847,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/operations_review_backups/local-confirmations-before-shake-flavour-20261019T213730164525Z.json"
+      ],
+      "classification": "historical_decision_backup",
+      "scope": "Immutable earlier local confirmations/product identity review/research. Superseded values are retained as evidence, never reapplied automatically.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "schemaVersion",
+        "estimatePolicy",
+        "recipeUnitConfirmations",
+        "recipeQuantityInferences",
+        "estimateReviewDecisions",
+        "portionInferences",
+        "operationsReviewMarkers",
+        "productEvidenceConfirmations",
+        "pattyCountInferences",
+        "datedPriceReviewDecisions",
+        "inheritedRecipeReview",
+        "datedMappingReview",
+        "prepInputReview",
+        "ingredientMappingReview",
+        "ingredientConversionInferences",
+        "recoveryReview"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/backups/product-reviews-20261015T170142549550Z-4c7ad7249af43a3b6bb4.csv",
+      "sha256": "096736c8d88a65a9cdfadb26c9b9c312e0848d4545df997764a5bde3e8efd6d8",
+      "bytes": 254158,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/operations_review_backups/product-reviews-20261015T170142549550Z-4c7ad7249af43a3b6bb4.csv"
+      ],
+      "classification": "historical_decision_backup",
+      "scope": "Immutable earlier local confirmations/product identity review/research. Superseded values are retained as evidence, never reapplied automatically.",
+      "rows": 46,
+      "columns": [
+        "Review ID",
+        "Ingredient ID",
+        "Ingredient Description",
+        "Supplier",
+        "Supplier SKU",
+        "Catalog Descriptions",
+        "Purchase Descriptions",
+        "Decision",
+        "Reviewed At UTC",
+        "Captured At UTC",
+        "Operations Approval",
+        "Catalog Pack Facts JSON",
+        "Purchase Pack Facts JSON",
+        "Other Concerns",
+        "Catalog Sources",
+        "Purchase Sources",
+        "Affected Recipes JSON",
+        "Store IDs",
+        "Price Periods"
+      ],
+      "decisionCounts": {
+        "Decision": {
+          "same": 46
+        }
+      }
+    },
+    {
+      "path": "raw/local-decision-ledger/backups/product-reviews-20261015T170142549550Z-4c7ad7249af43a3b6bb4.json",
+      "sha256": "32859b0d8e7d778dba92e040960aa8f355eb9c71232e77e5c750b2440978ce0a",
+      "bytes": 379065,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/operations_review_backups/product-reviews-20261015T170142549550Z-4c7ad7249af43a3b6bb4.json"
+      ],
+      "classification": "historical_decision_backup",
+      "scope": "Immutable earlier local confirmations/product identity review/research. Superseded values are retained as evidence, never reapplied automatically.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "schemaVersion",
+        "snapshotId",
+        "capturedAt",
+        "contentHash",
+        "catalogHash",
+        "reviewedCount",
+        "totalCount",
+        "sameCount",
+        "differentCount",
+        "operationsApproval",
+        "reviewScope",
+        "reviews"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/backups/supplier-pack-research-before-jalapeno-20261019T234040152042Z.csv",
+      "sha256": "79b089a7609e48ff0c2a89849d94df5af0656d272f0bb1ff386d08e3ff8e8faa",
+      "bytes": 1959,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/operations_review_backups/supplier-pack-research-before-jalapeno-20261019T234040152042Z.csv"
+      ],
+      "classification": "historical_decision_backup",
+      "scope": "Immutable earlier local confirmations/product identity review/research. Superseded values are retained as evidence, never reapplied automatically.",
+      "rows": 3,
+      "columns": [
+        "Ingredient ID",
+        "Ingredient",
+        "Sysco SKU",
+        "Purchasing brand",
+        "Purchasing pack",
+        "Evidence match",
+        "Published yield",
+        "Published serving size",
+        "Proposed usable oz per container",
+        "Proposed usable oz per case",
+        "Status",
+        "Source",
+        "Notes",
+        "Operations approval"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/backups/supplier-pack-research-before-pickle-proposal-20261019T235250079212Z.csv",
+      "sha256": "01dffd38eb053a70d856edce87e51c9bf492b859d961c8b4bcaff175f271ad10",
+      "bytes": 2409,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/operations_review_backups/supplier-pack-research-before-pickle-proposal-20261019T235250079212Z.csv"
+      ],
+      "classification": "historical_decision_backup",
+      "scope": "Immutable earlier local confirmations/product identity review/research. Superseded values are retained as evidence, never reapplied automatically.",
+      "rows": 3,
+      "columns": [
+        "Ingredient ID",
+        "Ingredient",
+        "Sysco SKU",
+        "Purchasing brand",
+        "Purchasing pack",
+        "Evidence match",
+        "Published yield",
+        "Published serving size",
+        "Proposed usable oz per container",
+        "Proposed usable oz per case",
+        "Status",
+        "Source",
+        "Notes",
+        "Operations approval",
+        "Local decision",
+        "Accepted at UTC",
+        "Canonical rule ID"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/inherited_recipe_checks.csv",
+      "sha256": "2158fc30a02883a142f495e1dd7924bdd419e36e84d7b37a8cab8ee9915af6ca",
+      "bytes": 4398,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/inherited_recipe_checks.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 20,
+      "columns": [
+        "Recipe ID",
+        "Recipe Name",
+        "Store ID",
+        "Recipe Cost USD Unchanged",
+        "Accepted Product Rules",
+        "Accepted Portion Rules",
+        "Required Description Review IDs",
+        "Cleared Flag IDs",
+        "Reviewed At UTC",
+        "Operations Approval"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/local_recipe_confirmations.json",
+      "sha256": "29bf266fcdda2ca25f7c9d6ffe4ea2941615571ec4ee154f837f0c86c073b476",
+      "bytes": 95502,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "schemaVersion",
+        "estimatePolicy",
+        "recipeUnitConfirmations",
+        "recipeQuantityInferences",
+        "estimateReviewDecisions",
+        "portionInferences",
+        "operationsReviewMarkers",
+        "productEvidenceConfirmations",
+        "pattyCountInferences",
+        "datedPriceReviewDecisions",
+        "inheritedRecipeReview",
+        "datedMappingReview",
+        "prepInputReview",
+        "ingredientMappingReview",
+        "ingredientConversionInferences",
+        "recoveryReview",
+        "shakeFlavorPortionConfirmations",
+        "ingredientPackConversionInferences"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/prep_quantity_inferences.csv",
+      "sha256": "a8c33de8cee85fbe95130fab3c3f369b64a9c93bc4ec22f81f6c7c6c827d328b",
+      "bytes": 1445,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/prep_quantity_inferences.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 1,
+      "columns": [
+        "id",
+        "prepId",
+        "prepName",
+        "ingredientId",
+        "ingredientDescription",
+        "supplier",
+        "supplierSku",
+        "manufacturerCode",
+        "sourceRecipeQuantity",
+        "sourceRecipeUnit",
+        "inferredQuantity",
+        "inferredUnit",
+        "bagWeightOz",
+        "caseBagCount",
+        "decision",
+        "acceptedBy",
+        "acceptedAt",
+        "operationsApproval",
+        "quantityEvidence",
+        "brewVolumeGallons",
+        "brewVolumeStatus",
+        "scope",
+        "brewVolumeSources"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/product_evidence_confirmations.csv",
+      "sha256": "7b467642080d605c9a6e29345b7c2c03789f3255bb2a4ced63049a389791c6e5",
+      "bytes": 637352,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/product_evidence_confirmations.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 1358,
+      "columns": [
+        "Rule ID",
+        "Recipe Type",
+        "Recipe ID",
+        "Recipe Name",
+        "Store ID",
+        "Ingredient ID",
+        "Recipe Description",
+        "Purchase Description",
+        "SKU",
+        "Case Count",
+        "Case Weight Lb",
+        "Case Volume Fl Oz",
+        "Purchase Pack",
+        "Resolved Identity Check",
+        "Decision Note",
+        "Ingredient Cost USD",
+        "Recipe Cost USD Unchanged",
+        "Purchase Source Rows",
+        "Cleared Flag IDs",
+        "Remaining Checks",
+        "Accepted At UTC",
+        "Operations Approval"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/recipe_unit_confirmations.csv",
+      "sha256": "b4634fb093de16b3c7cb74ed8e1d7e7d9917dcac733c369b4b34764f1114c48a",
+      "bytes": 523,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/recipe_unit_confirmations.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 1,
+      "columns": [
+        "id",
+        "recipeId",
+        "recipeName",
+        "ingredientId",
+        "ingredientDescription",
+        "supplier",
+        "supplierSku",
+        "recipeQuantity",
+        "recipeUnit",
+        "meaning",
+        "catalogCaseCount",
+        "sourceReportingFactor",
+        "resolvedFlag",
+        "confirmedBy",
+        "confirmedAt",
+        "operationsApproval",
+        "scope"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/recovered_evidence.csv",
+      "sha256": "e4d957df7fd60cdb93b759762ea612bbb705675e053afb691ffa41ef1ef79753",
+      "bytes": 21801,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/recovered_evidence.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 52,
+      "columns": [
+        "Recovery ID",
+        "Kind",
+        "Recipe Type",
+        "Recipe ID",
+        "Recipe Name",
+        "Store ID",
+        "Recipe Total USD",
+        "Recovered Component USD",
+        "Price Reports",
+        "Finding",
+        "Sources",
+        "Accepted By",
+        "Accepted At UTC",
+        "Operations Approval"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/resolved_decisions_2026-10-20.csv",
+      "sha256": "307774274e18a8775a0c96cde35e7578866cac3db5c84cc9b13840c501774289",
+      "bytes": 305875,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/resolved_decisions_2026-10-20.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 196,
+      "columns": [
+        "Category",
+        "Item",
+        "Recipe / prep",
+        "Ingredient ID",
+        "Supplier",
+        "SKU",
+        "Recipe description",
+        "Purchasing description",
+        "What we accepted",
+        "Accepted quantity / conversion",
+        "Basis / evidence",
+        "Scope / still unresolved",
+        "Locations",
+        "Accepted at",
+        "Operations approval",
+        "Record ID",
+        "Source record"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/supplier_pack_research_2026-10-19.csv",
+      "sha256": "616f723b269438868d971b619292ddcefe87d193aee5d021e3374bb312e63ac3",
+      "bytes": 2797,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/supplier_pack_research_2026-10-19.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 3,
+      "columns": [
+        "Ingredient ID",
+        "Ingredient",
+        "Sysco SKU",
+        "Purchasing brand",
+        "Purchasing pack",
+        "Evidence match",
+        "Published yield",
+        "Published serving size",
+        "Proposed usable oz per container",
+        "Proposed usable oz per case",
+        "Status",
+        "Source",
+        "Notes",
+        "Operations approval",
+        "Local decision",
+        "Accepted at UTC",
+        "Canonical rule ID"
+      ]
+    },
+    {
+      "path": "raw/local-decision-ledger/supported_dated_mapping_checks.csv",
+      "sha256": "099795f9ffbad046f3beb0edd9d64d5a2db306fe0df76f45c809184920097af7",
+      "bytes": 698,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/supported_dated_mapping_checks.csv"
+      ],
+      "classification": "saved_historical_decision_ledger",
+      "scope": "Saved user decisions, their scoped estimates and evidence. Historical operationsApproval=Pending and scope limits remain intact; current runtime rules and database records decide what is active now.",
+      "rows": 3,
+      "columns": [
+        "Recipe ID",
+        "Recipe Name",
+        "Store ID",
+        "Recipe Cost USD Unchanged",
+        "Accepted Product Rules",
+        "Accepted Portion Rules",
+        "Required Description Review IDs",
+        "Cleared Flag IDs",
+        "Reviewed At UTC",
+        "Operations Approval"
+      ]
+    },
+    {
+      "path": "raw/operations/ask_ops_source_rows.json",
+      "sha256": "dbac3827e2e000cf72cab6dffffd51b73d0c8f1165dcb73091ddbc02855f549a",
+      "bytes": 474445,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/ops_questions_from_review_2026-10-26/ask_ops_source_rows.json"
+      ],
+      "classification": "unanswered_question_evidence",
+      "scope": "Question wording and source-ID lineage for the 104 Ask Ops rows consolidated to 22 current questions; this is not an answer ledger.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "sourcePath",
+        "sourceSha256",
+        "sourceCount",
+        "askOpsCount",
+        "rows"
+      ]
+    },
+    {
+      "path": "raw/operations/grouped_questions.json",
+      "sha256": "b15a3f8733c638dca610c4fb1f842553fa773246aacf77009122eb351d54ad61",
+      "bytes": 5586,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/ops_questions_from_review_2026-10-26/grouped_questions.json"
+      ],
+      "classification": "unanswered_question_evidence",
+      "scope": "Question wording and source-ID lineage for the 104 Ask Ops rows consolidated to 22 current questions; this is not an answer ledger.",
+      "jsonType": "list",
+      "records": 22
+    },
+    {
+      "path": "raw/operations/mooyah_ask_ops_questions.csv",
+      "sha256": "4fc23eb1ed05b75ef68d627e9e53dedfe9bb4d303a208a1aff8e1eb87f16c179",
+      "bytes": 4322,
+      "sourcePaths": [
+        "scratch/cogs/mooyah_ask_ops_questions.csv"
+      ],
+      "classification": "unanswered_questionnaire",
+      "scope": "Current 22 grouped questions. All 22 Ops answer cells are blank; no answer is inferred.",
+      "rows": 22,
+      "columns": [
+        "No.",
+        "Example recipe",
+        "Ingredient / prep",
+        "Quantity shown",
+        "Question for Ops",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 0,
+          "blank": 22
+        }
+      }
+    },
+    {
+      "path": "raw/operations/mooyah_ops_questions - mooyah_top_30_questions.csv.csv",
+      "sha256": "2bed3ad99faa5b636936e81294779cdaa1136f359ab5b1d19756e547b7926730",
+      "bytes": 1417,
+      "sourcePaths": [
+        "/Users/alialtaraif/Downloads/mooyah_ops_questions - mooyah_top_30_questions.csv.csv"
+      ],
+      "classification": "specific_ops_answer_source",
+      "scope": "Original eight supplied Ops answers. Runtime application is bounded by rules/recipes/opsRecipeConfirmations.v1.json; no blanket recipe approval.",
+      "rows": 8,
+      "columns": [
+        "Recipe",
+        "Ingredient / prep row",
+        "Quantity shown",
+        "Question",
+        "Ops answer"
+      ],
+      "decisionCounts": {
+        "Ops answer": {
+          "answered": 8,
+          "blank": 0
+        }
+      }
+    },
+    {
+      "path": "raw/operations/question_source_map.json",
+      "sha256": "59e7a095cb8545d046e06a15b5ff9fc64e94a557e6368c7d630bef90e0e5227e",
+      "bytes": 84175,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/ops_questions_from_review_2026-10-26/question_source_map.json"
+      ],
+      "classification": "unanswered_question_evidence",
+      "scope": "Question wording and source-ID lineage for the 104 Ask Ops rows consolidated to 22 current questions; this is not an answer ledger.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "sourcePath",
+        "sourceSha256",
+        "outputPath",
+        "displayMode",
+        "quantityBasis",
+        "questionCount",
+        "originalQuestionCount",
+        "rows",
+        "originalQuestions"
+      ]
+    },
+    {
+      "path": "raw/operations/questions_part_1.json",
+      "sha256": "83da0512243565a144aeb0480a508069baaf6592050a688e70e8f6b5ab6d582d",
+      "bytes": 9113,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/ops_questions_from_review_2026-10-26/questions_part_1.json"
+      ],
+      "classification": "unanswered_question_evidence",
+      "scope": "Question wording and source-ID lineage for the 104 Ask Ops rows consolidated to 22 current questions; this is not an answer ledger.",
+      "jsonType": "list",
+      "records": 35
+    },
+    {
+      "path": "raw/operations/questions_part_2.json",
+      "sha256": "04e5d048f9417c725051f8643b254ed8c9b7fab53f30e27636145a616d39b3bb",
+      "bytes": 8911,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/ops_questions_from_review_2026-10-26/questions_part_2.json"
+      ],
+      "classification": "unanswered_question_evidence",
+      "scope": "Question wording and source-ID lineage for the 104 Ask Ops rows consolidated to 22 current questions; this is not an answer ledger.",
+      "jsonType": "list",
+      "records": 35
+    },
+    {
+      "path": "raw/operations/questions_part_3.json",
+      "sha256": "03de8c18f44bd20ab3c991e3f98e1d3e45c75394627200627f78e14a716ce886",
+      "bytes": 8805,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/ops_questions_from_review_2026-10-26/questions_part_3.json"
+      ],
+      "classification": "unanswered_question_evidence",
+      "scope": "Question wording and source-ID lineage for the 104 Ask Ops rows consolidated to 22 current questions; this is not an answer ledger.",
+      "jsonType": "list",
+      "records": 34
+    },
+    {
+      "path": "raw/operations/remaining_ops_questions.txt",
+      "sha256": "373f8875bcc7041d4b4aa31988733a12345f8317e2022502cd57613c68319d45",
+      "bytes": 1886,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/ops_confirmations_2026-10-23/remaining_ops_questions.txt"
+      ],
+      "classification": "historical_unanswered_questions",
+      "scope": "Historical follow-up questions. Its 2025-only price statement and intermediate drink-formula context are historical; current runtime policy and the latest questionnaire take precedence."
+    },
+    {
+      "path": "raw/policy-history/current_cogs_scope.json",
+      "sha256": "378a7c9a71c2452090f4e63c3b6f892bb3e02044c3cd3964c7dab7cb14a2246f",
+      "bytes": 939,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_register_2026-10-26/current_cogs_scope.json"
+      ],
+      "classification": "policy_math_and_scope_evidence",
+      "scope": "Saved reasoning, user instructions and scoped arithmetic. Current versioned backend rule JSON is authoritative for execution; these raw notes do not broaden confirmations.",
+      "jsonType": "list",
+      "records": 1
+    },
+    {
+      "path": "raw/policy-history/decision.json",
+      "sha256": "34d4184b72207a7ff266faccf7ca143f2e243579b58d4abad92b6b57299ba0d5",
+      "bytes": 1043,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/price_basis_alignment_2026-10-23/decision.json"
+      ],
+      "classification": "superseded_policy_evidence",
+      "scope": "Historical 2025-only/December 31 cutoff decision; superseded by the current latest-eligible-purchases-across-active-years policy. Missing inputs still must not become complete totals.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "decisionDate",
+        "requestedBy",
+        "purchaseYear",
+        "summary",
+        "method",
+        "excluded",
+        "missing",
+        "display",
+        "definitions",
+        "databaseWrites"
+      ]
+    },
+    {
+      "path": "raw/policy-history/methodology_assumptions.json",
+      "sha256": "e87100654acb365d50dd69540f1dcbfe9221fed07401f7355778f43cbf652929",
+      "bytes": 165368,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_register_2026-10-26/methodology_assumptions.json"
+      ],
+      "classification": "policy_math_and_scope_evidence",
+      "scope": "Saved reasoning, user instructions and scoped arithmetic. Current versioned backend rule JSON is authoritative for execution; these raw notes do not broaden confirmations.",
+      "jsonType": "list",
+      "records": 172
+    },
+    {
+      "path": "raw/policy-history/one_cup_drink_assumptions.json",
+      "sha256": "84d4ea7bb35ef9b75720945970262084c2ef4bf0b32bc1f1b3054244630e5b27",
+      "bytes": 7272,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_register_2026-10-26/one_cup_drink_assumptions.json"
+      ],
+      "classification": "superseded_policy_evidence",
+      "scope": "The temporary one-20-fl-oz-cup policy was reversed later on October 26; raw useNow=Current describes that historical snapshot only. Do not restore as the current policy.",
+      "jsonType": "list",
+      "records": 6
+    },
+    {
+      "path": "raw/policy-history/one_cup_drink_revision.json",
+      "sha256": "1be4a11399fe443f77584e7f719ea3ae7e595cdf280d1a16e5e4452f6d7ae332",
+      "bytes": 2116,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_register_2026-10-26/one_cup_drink_revision.json"
+      ],
+      "classification": "superseded_policy_evidence",
+      "scope": "The temporary one-20-fl-oz-cup policy was reversed later on October 26; raw useNow=Current describes that historical snapshot only. Do not restore as the current policy.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "acceptedAt",
+        "userInstruction",
+        "scope",
+        "supersededPolicyFile",
+        "supersededSourceRows",
+        "oldReviewAndMathSnapshot"
+      ]
+    },
+    {
+      "path": "raw/policy-history/restored_refill_drink_assumptions.json",
+      "sha256": "b22d1215f507552579344fefc1fe63c295ace172fb6fca6e31df4f8de73c204e",
+      "bytes": 7606,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_register_2026-10-26/restored_refill_drink_assumptions.json"
+      ],
+      "classification": "policy_math_and_scope_evidence",
+      "scope": "Saved reasoning, user instructions and scoped arithmetic. Current versioned backend rule JSON is authoritative for execution; these raw notes do not broaden confirmations.",
+      "jsonType": "list",
+      "records": 6
+    },
+    {
+      "path": "raw/policy-history/restored_refill_drink_revision.json",
+      "sha256": "aae6680ef6baff6d874ae54d7d5961238b5a9ed9af5f8b846a8d124d60319933",
+      "bytes": 1115,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_register_2026-10-26/restored_refill_drink_revision.json"
+      ],
+      "classification": "policy_math_and_scope_evidence",
+      "scope": "Saved reasoning, user instructions and scoped arithmetic. Current versioned backend rule JSON is authoritative for execution; these raw notes do not broaden confirmations.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "acceptedAt",
+        "userInstruction",
+        "scope",
+        "supersededPolicyFile",
+        "supersededSourceRows",
+        "previousMathSnapshot",
+        "original24FlOzSnapshot"
+      ]
+    },
+    {
+      "path": "raw/policy-history/shared_pan_assumptions.json",
+      "sha256": "b69899ff837b2b1212e58dc7fba68a2704a213afe000c57fc362ebc2b50288d6",
+      "bytes": 14219,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_register_2026-10-26/shared_pan_assumptions.json"
+      ],
+      "classification": "policy_math_and_scope_evidence",
+      "scope": "Saved reasoning, user instructions and scoped arithmetic. Current versioned backend rule JSON is authoritative for execution; these raw notes do not broaden confirmations.",
+      "jsonType": "list",
+      "records": 4
+    },
+    {
+      "path": "raw/policy-history/source_whole_prep_allocations.json",
+      "sha256": "052d2fcef56191cfbd28c3bc8ebaaa66b275a5cbb169bebcdfa327cf4d42b9af",
+      "bytes": 1577,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_register_2026-10-26/source_whole_prep_allocations.json"
+      ],
+      "classification": "policy_math_and_scope_evidence",
+      "scope": "Saved reasoning, user instructions and scoped arithmetic. Current versioned backend rule JSON is authoritative for execution; these raw notes do not broaden confirmations.",
+      "jsonType": "list",
+      "records": 1
+    },
+    {
+      "path": "raw/policy-history/standard_unit_conversion_inventory.json",
+      "sha256": "9c6d0c6a62b2160d508da9eba1b4fc4c168570b24b839f56df9692422ddbd0b8",
+      "bytes": 19471,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/assumption_register_2026-10-26/standard_unit_conversion_inventory.json"
+      ],
+      "classification": "policy_math_and_scope_evidence",
+      "scope": "Saved reasoning, user instructions and scoped arithmetic. Current versioned backend rule JSON is authoritative for execution; these raw notes do not broaden confirmations.",
+      "jsonType": "list",
+      "records": 19
+    },
+    {
+      "path": "raw/pos-mapping-review/mooyah_plum_recipe_matches_reviewed.csv",
+      "sha256": "d764ab7a80ca5539ac0dfc024322cb7c521d1149f9eab6a0cae686b8b87f480c",
+      "bytes": 193831,
+      "sourcePaths": [
+        "/Users/alialtaraif/Downloads/mooyah_plum_recipe_matches_reviewed.csv",
+        "scratch/cogs/mooyah/plum_recipe_mapping_2026-10-27/browser_export_unreviewed.csv"
+      ],
+      "classification": "unreviewed_candidate_export",
+      "scope": "Despite its filename, all 488 rows say Not reviewed. No human POS mapping approval is inferred. Applied POS mapping decisions are in the database recovery extract.",
+      "rows": 488,
+      "columns": [
+        "Brand",
+        "Source system",
+        "Store ID",
+        "Source version",
+        "Recipe source system",
+        "Catalog hash",
+        "Review ID",
+        "POS ID",
+        "Item",
+        "Role",
+        "Context",
+        "Parent POS ID",
+        "Recipe ID",
+        "Recipe",
+        "Evidence",
+        "Current mapping",
+        "Method",
+        "Your review",
+        "Your notes",
+        "Expected version",
+        "Observed from",
+        "Observed through",
+        "Identity hold",
+        "Exception",
+        "Receipt rows",
+        "Signed quantity",
+        "Scope basis"
+      ],
+      "decisionCounts": {
+        "Your review": {
+          "Not reviewed": 488
+        }
+      }
+    },
+    {
+      "path": "raw/pos-mapping-review/plum_recipe_matches.csv",
+      "sha256": "afb6682ecabe72f0ccb779c1d9547a4c96de69903a4030a7c98ebf0196037feb",
+      "bytes": 193831,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/plum_recipe_mapping_2026-10-27/plum_recipe_matches.csv"
+      ],
+      "classification": "unreviewed_candidate_export",
+      "scope": "Candidate review export, all rows not reviewed; source aliases are combined where bytes match. Do not import as blanket accepted mappings.",
+      "rows": 488,
+      "columns": [
+        "Brand",
+        "Source system",
+        "Store ID",
+        "Source version",
+        "Recipe source system",
+        "Catalog hash",
+        "Review ID",
+        "POS ID",
+        "Item",
+        "Role",
+        "Context",
+        "Parent POS ID",
+        "Recipe ID",
+        "Recipe",
+        "Evidence",
+        "Current mapping",
+        "Method",
+        "Your review",
+        "Your notes",
+        "Expected version",
+        "Observed from",
+        "Observed through",
+        "Identity hold",
+        "Exception",
+        "Receipt rows",
+        "Signed quantity",
+        "Scope basis"
+      ],
+      "decisionCounts": {
+        "Your review": {
+          "Not reviewed": 488
+        }
+      }
+    },
+    {
+      "path": "raw/sku-reviews/mooyah_sku_matches_reviewed(1).csv",
+      "sha256": "f061c9a852bf00058ae83601f00ffd7097f1bd5e7fd11ac954aab7bc0056e88d",
+      "bytes": 976323,
+      "sourcePaths": [
+        "/Users/alialtaraif/Downloads/mooyah_sku_matches_reviewed(1).csv",
+        "scratch/cogs/mooyah/sku_review_application_2026-10-27/source_reviewed.csv"
+      ],
+      "classification": "saved_product_identity_review",
+      "scope": "Specific ingredient/supplier/SKU identity decisions only; not recipe, yield, portion, price or general Ops approval.",
+      "rows": 269,
+      "columns": [
+        "Ingredient",
+        "Ingredient number",
+        "Purchased product",
+        "Supplier",
+        "SKU",
+        "Purchase pack",
+        "Catalog pack",
+        "Manufacturer",
+        "Brand",
+        "Evidence type",
+        "Evidence",
+        "Source conflicts",
+        "Evidence details",
+        "What is still assumed",
+        "Evidence sources",
+        "Evidence records",
+        "Your review",
+        "Your notes",
+        "Latest purchase",
+        "Catalog product name",
+        "Source references",
+        "Purchase examples",
+        "Ingredient ID",
+        "Product ID",
+        "Match ID",
+        "Saved review version",
+        "Reviewed at",
+        "Reviewed by"
+      ],
+      "decisionCounts": {
+        "Your review": {
+          "Good match": 98,
+          "Not reviewed": 171
+        }
+      }
+    },
+    {
+      "path": "raw/sku-reviews/mooyah_sku_matches_reviewed.csv",
+      "sha256": "00c0cf0789d23770301f4234d68d873e9b4e77597045467f7544952c18f499d8",
+      "bytes": 629484,
+      "sourcePaths": [
+        "/Users/alialtaraif/Downloads/mooyah_sku_matches_reviewed.csv"
+      ],
+      "classification": "saved_product_identity_review",
+      "scope": "Specific ingredient/supplier/SKU identity decisions only; not recipe, yield, portion, price or general Ops approval.",
+      "rows": 269,
+      "columns": [
+        "Ingredient",
+        "Ingredient number",
+        "Purchased product",
+        "Supplier",
+        "SKU",
+        "Purchase pack",
+        "Catalog pack",
+        "Manufacturer",
+        "Brand",
+        "Match basis",
+        "Why linked",
+        "Your review",
+        "Your notes",
+        "Latest purchase",
+        "Catalog product name",
+        "Source references",
+        "Purchase examples",
+        "Ingredient ID",
+        "Product ID",
+        "Match ID",
+        "Saved review version",
+        "Reviewed at",
+        "Reviewed by"
+      ],
+      "decisionCounts": {
+        "Your review": {
+          "Good match": 1,
+          "Not reviewed": 268
+        }
+      }
+    },
+    {
+      "path": "raw/sku-reviews/review_input.json",
+      "sha256": "57e900e4fd5c914fcf9fbc34eba2754baa153c44ccdc8ada0ca05ba38ffbcdba",
+      "bytes": 119165,
+      "sourcePaths": [
+        "scratch/cogs/mooyah/sku_review_application_2026-10-27/review_input.json"
+      ],
+      "classification": "saved_product_identity_review",
+      "scope": "Normalized import input retains source SHA256, reviewer attribution, ingredient/product UUIDs, expected versions, and 98 good versus 171 not_reviewed decisions. Current applied state is in the database recovery extract.",
+      "jsonType": "dict",
+      "topLevelKeys": [
+        "brandKey",
+        "capturedAt",
+        "sourceFile",
+        "sourceSha256",
+        "reviewerEmail",
+        "rows"
+      ]
+    }
+  ],
+  "repositoryAuthorityReferences": [
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/rules/drinks/fountainDrinkContentLinks.v1.json",
+      "sha256": "0c7384797c60cde1930989cc48b3c4f42ca19306a07ebb7197b9391873b8e81c",
+      "bytes": 1724,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/rules/drinks/tractorServingEstimate.v1.json",
+      "sha256": "7849aed8d3564569563e6d4f09ad8564cfd4811a6afbc1b1e057922be31a9bcd",
+      "bytes": 18824,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/rules/purchases/approvedPurchaseConversions.v1.json",
+      "sha256": "0a297667f78939e9a0cfac4fea3bab292487c08880bc40b57ac0881697811232",
+      "bytes": 6237,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/rules/purchases/scopedPattyCountEstimates.v1.json",
+      "sha256": "1a5ab67f93049f93de3e73dc46e3419ec2f4cde315f4b5e3d46179b5589cf17d",
+      "bytes": 7227,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/rules/recipes/acceptedRecipeAssumptions.v1.json",
+      "sha256": "8852d2f217c162261bed000ed9761556e308bd8c23b3092b1bef8fc3539db5bd",
+      "bytes": 5824,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/rules/recipes/acceptedRecipeUnitEstimates.v1.json",
+      "sha256": "af2fe1487bfc851dc609842ecdf0a418ca2f21598ca902eeb47c48a1ca0b08b0",
+      "bytes": 1497,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json",
+      "sha256": "ab9224fec56e0af8494d3f4a5f9b83b1f79ec7eb4aed389d9473fd166a7dec3b",
+      "bytes": 7334,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only.",
+      "preReleaseFormattingSha256": "e404a431e6158da28b8ca1bb7918888648aac8730f9dd8fb590ef8bbe235d099"
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/rules/recipes/panPortionEstimates.v1.json",
+      "sha256": "528c8e8883d67ede912265206a4945f0288d397948f09f4726f037001e5c5d0d",
+      "bytes": 4235,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/rules/recipes/sourceWholePrepAllocations.v1.json",
+      "sha256": "c1f37a1e2233abe3161d1fe5fe63278cfb98f15e9d9395d3f868b99f5a162259",
+      "bytes": 1611,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/rules/recipes/toppingPortionEstimates.v1.json",
+      "sha256": "56c43331aa351388a0ab3a70657247151535239f1d4ad444e6238ddcddbd542a",
+      "bytes": 19411,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/archive/relocations.json",
+      "sha256": "5ccfd30a837dc689646a7038039d07267cf37edecd653e77da0341efaa30903e",
+      "bytes": 22238,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only.",
+      "preReleaseFormattingSha256": "cf762b93e123ed29ed93d1f567a6cd8cce6e182a49428d27e5cd0cebf6ca47ef"
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/archive/tractorServingEstimate.superseded.v3.json",
+      "sha256": "9d35193f6aed5cbb2158a54e844187c5b67700525025e357b256f8376f02d057",
+      "bytes": 15179,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    },
+    {
+      "path": "gcp-backend/src/services/recipeCatalog/archive/tractorServingEstimate.superseded.v4-one-cup.json",
+      "sha256": "40129745582a177e1896dc0acf5bd9ad1d679fc28e532aaddda233501c62bb06",
+      "bytes": 16227,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    },
+    {
+      "path": "gcp-backend/src/scripts/mooyah_historical_identity_reviews.json",
+      "sha256": "f54152be04ce2f6b220e57bf2140eba80f52a165fd325fef97e7f373696fa3c3",
+      "bytes": 1793,
+      "role": "Current runtime authority if in rules; archived files and relocations are historical only."
+    }
+  ],
+  "examinedUnreviewedTemplatesNotCopied": [
+    {
+      "sourcePath": "/Users/alialtaraif/Downloads/mooyah_assumptions_reviewed.csv",
+      "sha256": "dd33792a79cebee058fa24898fbaa1881f8e7602d5e328d7b182bd164db2ab20",
+      "bytes": 1421214,
+      "rows": 584,
+      "reason": "All review decisions are Not reviewed and notes blank; no human decisions. Later original reviewed exports retain the decision evidence without adding duplicate unreviewed templates."
+    },
+    {
+      "sourcePath": "/Users/alialtaraif/Downloads/mooyah_assumptions_reviewed(1).csv",
+      "sha256": "e78ba5ec91dd06caffbc7294649c695ae6b01a579a6a1c41799e721d1d9ac74d",
+      "bytes": 3082394,
+      "rows": 2037,
+      "reason": "All review decisions are Not reviewed and notes blank; no human decisions. Later original reviewed exports retain the decision evidence without adding duplicate unreviewed templates."
+    }
+  ],
+  "limits": [
+    "No inference from browser-local unsaved selections or missing answers.",
+    "Current database application state is maintained by the separate database recovery extract.",
+    "Question/workbook/report generation outputs and runtime logs are not evidence of new approvals.",
+    "Raw source filenames and historical JSON prose can say Current or applied; classification and current runtime/database authority distinguish superseded policy and analysis-only use."
+  ],
+  "repositoryReferencesRefreshedAtUTC": "2026-10-28T17:25:25.666577+00:00"
+}

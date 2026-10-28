@@ -38,11 +38,13 @@ export function useRequireAnalyticsModule(
       role: auth.user?.role,
       accessibleBrands: auth.accessibleBrands,
       capabilities: auth.capabilities,
+      recipeCatalogBrands: auth.user?.recipeCatalogBrands,
       selectedBrand: auth.selectedBrand,
       brandOverride,
     });
   }, [
     auth.user?.role,
+    auth.user?.recipeCatalogBrands,
     auth.accessibleBrands,
     auth.capabilities,
     auth.selectedBrand,
