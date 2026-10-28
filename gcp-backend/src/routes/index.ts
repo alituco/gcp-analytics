@@ -13,6 +13,7 @@ import { ezcaterOverviewRoutes } from "./ezcaterOverview.routes";
 import { dbacSalesRoutes } from "./dbacSales.routes";
 import { shopifyChannelsRoutes } from "./shopifyChannels.routes";
 import { shopifyCustomerOrderReviewRoutes } from "./shopifyCustomerOrderReview.routes";
+import { recipeCatalogRoutes } from "./recipeCatalog.routes";
 
 export const routes = Router();
 
@@ -30,3 +31,4 @@ routes.use(ezcaterOverviewRoutes);
 routes.use(dbacSalesRoutes);
 routes.use(shopifyChannelsRoutes);
 routes.use(shopifyCustomerOrderReviewRoutes);
+routes.use(recipeCatalogRoutes);

@@ -2,8 +2,151 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { getAnalyticsModuleAccess } from "./moduleAccess";
+import { ANALYTICS_REGISTRY } from "@/src/config/analyticsRegistry";
+import { getBrandLandingPage } from "./brandSelection";
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
+
+test("Mooyah admin recipe navigation uses its normalized catalog without exposing other modules", () => {
+  for (const releaseChannel of [
+    "development",
+    "staging",
+    "production",
+  ] as const) {
+    const context = {
+      role: "admin",
+      accessibleBrands: ["mooyah"],
+      capabilities: ["analytics.read"],
+      selectedBrand: "mooyah",
+      brandOverride: "mooyah" as const,
+      releaseChannel,
+    };
+    const access = getAnalyticsModuleAccess("reciprofity-recipes", context);
+    assert.equal(access.allowed, true);
+    assert.equal(
+      access.href,
+      "/app/analytics/reciprofity-recipes?brand=mooyah",
+    );
+    assert.deepEqual(access.availableBrands, ["mooyah"]);
+    for (const entry of ANALYTICS_REGISTRY) {
+      if (entry.id === "reciprofity-recipes") continue;
+      assert.equal(
+        getAnalyticsModuleAccess(entry, context).allowed,
+        false,
+        entry.id,
+      );
+    }
+    for (const overrides of [
+      { role: "viewer" },
+      { accessibleBrands: ["dunn_brothers"] },
+      { capabilities: [] },
+    ]) {
+      assert.equal(
+        getAnalyticsModuleAccess("reciprofity-recipes", {
+          ...context,
+          ...overrides,
+        }).allowed,
+        false,
+      );
+    }
+  }
+});
+
+test("explicit Mooyah catalog viewers can read only the recipe module", () => {
+  for (const releaseChannel of [
+    "development",
+    "staging",
+    "production",
+  ] as const) {
+    const context = {
+      role: "viewer",
+      accessibleBrands: ["mooyah"],
+      recipeCatalogBrands: ["mooyah"],
+      capabilities: ["analytics.read"],
+      selectedBrand: "mooyah",
+      releaseChannel,
+    };
+    for (const entry of ANALYTICS_REGISTRY) {
+      assert.equal(
+        getAnalyticsModuleAccess(entry, context).allowed,
+        entry.id === "reciprofity-recipes",
+        entry.id,
+      );
+    }
+    const access = getAnalyticsModuleAccess("reciprofity-recipes", context);
+    assert.equal(access.activeBrand, "mooyah");
+    assert.equal(access.href, getBrandLandingPage("mooyah"));
+    assert.deepEqual(access.availableBrands, ["mooyah"]);
+
+    for (const overrides of [
+      { recipeCatalogBrands: undefined },
+      { recipeCatalogBrands: [] },
+      { recipeCatalogBrands: ["dunn_brothers"] },
+      { accessibleBrands: [] },
+      { capabilities: [] },
+      { role: undefined },
+      { role: "manager" },
+      { brandOverride: "dunn_brothers" as const },
+      { brandOverride: "rusty_taco" as const },
+    ]) {
+      assert.equal(
+        getAnalyticsModuleAccess("reciprofity-recipes", {
+          ...context,
+          ...overrides,
+        }).allowed,
+        false,
+        JSON.stringify(overrides),
+      );
+    }
+  }
+});
+
+test("catalog grants do not bypass administrator module or brand restrictions", () => {
+  const context = {
+    role: "viewer",
+    accessibleBrands: ["mooyah"],
+    recipeCatalogBrands: ["mooyah"],
+    capabilities: ["analytics.read", "features.preview"],
+    selectedBrand: "mooyah",
+    releaseChannel: "staging" as const,
+  };
+  const recipeModule = ANALYTICS_REGISTRY.find(
+    (entry) => entry.id === "reciprofity-recipes",
+  )!;
+  for (const restriction of [
+    { adminOnly: true },
+    { beta: true },
+    { adminOnlyBrands: ["mooyah"] as const },
+  ]) {
+    assert.equal(
+      getAnalyticsModuleAccess({ ...recipeModule, ...restriction }, context)
+        .allowed,
+      false,
+    );
+  }
+});
+
+test("adding Mooyah leaves Dunn recipe viewer access and default landing unchanged", () => {
+  const access = getAnalyticsModuleAccess("reciprofity-recipes", {
+    role: "viewer",
+    accessibleBrands: ["dunn_brothers", "mooyah"],
+    capabilities: ["analytics.read"],
+    selectedBrand: "dunn_brothers",
+    releaseChannel: "production",
+  });
+  assert.equal(access.allowed, true);
+  assert.equal(access.href, "/app/analytics/reciprofity-recipes");
+  assert.deepEqual(access.availableBrands, ["dunn_brothers"]);
+  assert.equal(
+    getBrandLandingPage("mooyah"),
+    "/app/analytics/reciprofity-recipes?brand=mooyah",
+  );
+  assert.equal(
+    getBrandLandingPage("dunn_brothers"),
+    "/app/analytics/daily-sales",
+  );
+  assert.equal(getBrandLandingPage("rusty_taco"), "/app/analytics/daily-sales");
+});
 
 test("Shopify Sales beta is available to Dunn analytics administrators in every environment", () => {
   const base = {

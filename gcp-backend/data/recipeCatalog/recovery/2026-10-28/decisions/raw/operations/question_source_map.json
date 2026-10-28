@@ -1,0 +1,2126 @@
+{
+  "sourcePath": "/Users/alialtaraif/Developer/gcp-analytics/scratch/cogs/mooyah_assumptions_reviewed(3).csv",
+  "sourceSha256": "06ee70aa641c876a708046ce64d57bf2bb8851b683712915beea903b15340c7b",
+  "outputPath": "/Users/alialtaraif/Developer/gcp-analytics/scratch/cogs/mooyah_ask_ops_questions.csv",
+  "displayMode": "One example recipe per question; full affected recipes and original questions retained here.",
+  "quantityBasis": "Original recipe amount from the reviewed source; no costing conversions applied.",
+  "questionCount": 22,
+  "originalQuestionCount": 104,
+  "rows": [
+    {
+      "number": 1,
+      "ingredient": "Jalapeños: drained weight",
+      "recipes": [
+        "Best Quesonario Loaded Fries",
+        "Catering Beef Burger Bar",
+        "Catering Hot Dog Bar",
+        "Catering Turkey Burger Bar",
+        "Catering Vegan Burger Bar",
+        "Double Diablo Combo",
+        "Double Diablo Loaded Fries",
+        "Grilled Jalapenos",
+        "Hamburdog Loaded Fries",
+        "Jalapenos",
+        "The Best Quesonario",
+        "The Best Quesonario Combo",
+        "The Diablo Dog",
+        "The Diablo Dog Combo",
+        "The Double Diablo",
+        "The Gluten Free",
+        "The Gluten Free Combo",
+        "The Hamburdog",
+        "The Hamburdog Combo",
+        "The Keto",
+        "The Keto Combo"
+      ],
+      "displayedRecipes": "Best Quesonario Loaded Fries",
+      "exampleSourceNumber": 4,
+      "exampleSourceId": "recipe-component:581bd645-d22d-8b0f-87bb-fce9f09332b9",
+      "quantityShown": "0.8 oz",
+      "question": "After draining a 1-gallon container of jalapeños, how many pounds of peppers are left? Please note any differences by brand.",
+      "originalQuestionNumbers": [
+        4,
+        8,
+        10,
+        14,
+        17,
+        20,
+        21,
+        36,
+        38,
+        40,
+        67,
+        68,
+        69,
+        70,
+        71,
+        76,
+        77,
+        79,
+        81,
+        82,
+        83
+      ],
+      "sourceIds": [
+        "recipe-component:581bd645-d22d-8b0f-87bb-fce9f09332b9",
+        "recipe-component:63a709d8-4f1a-8cd2-bbf7-b6405afcf76c",
+        "recipe-component:944a0a8a-6db3-8cf1-8941-adb8c5636ea7",
+        "recipe-component:3bc0f8e9-7ae1-86ba-9174-b3d2290f9b02",
+        "recipe-component:f5ccbfd6-c7a6-849d-8db6-770f590c789f",
+        "recipe-component:6ece005e-b35c-84c4-a302-4c4b942f4d77",
+        "recipe-component:ddb5949b-1499-8a62-a579-b1c70b933133",
+        "recipe-component:6c1c8e42-3496-874a-a6c2-223bc9907bff",
+        "recipe-component:0148eebf-895c-8a87-b060-cbbaa54c7c74",
+        "recipe-component:76f1f27b-ca13-8ae7-9e43-d6bd64bd9113",
+        "recipe-component:fc61b1e3-9fb3-85cb-9f5c-bab6990f2237",
+        "recipe-component:a1bd7dcb-1907-8458-9e9d-4f52e4ef3ab3",
+        "recipe-component:c89fc4e5-5c9a-80d3-98c7-defc09a98c32",
+        "recipe-component:13aa379c-f5c1-871d-86e6-9f288a56acff",
+        "recipe-component:c478897b-c5e7-8191-a3d6-7ac4db13ba05",
+        "recipe-component:f66a44c2-8faf-8411-bdb9-644499b4bbe7",
+        "recipe-component:d9bed696-3ed1-842f-8cc2-98d065747b2b",
+        "recipe-component:54db5e68-f5d5-86e4-91a9-82c1db22e10e",
+        "recipe-component:99bb929a-fe8d-8d8d-aaaa-ad00c92782f3",
+        "recipe-component:08718eac-1d60-893b-83f1-6265c0e52ffa",
+        "recipe-component:e86908cf-cde3-8d8d-a155-17192a38c92c"
+      ],
+      "sourceRows": [
+        1207,
+        1250,
+        1276,
+        1299,
+        1322,
+        1369,
+        1375,
+        1471,
+        1483,
+        1493,
+        1665,
+        1672,
+        1680,
+        1687,
+        1694,
+        1728,
+        1734,
+        1742,
+        1750,
+        1769,
+        1775
+      ],
+      "originalNotes": [
+        {
+          "sourceId": "recipe-component:581bd645-d22d-8b0f-87bb-fce9f09332b9",
+          "note": "How much oz is in one GA?"
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "ingredient": "Pickled jalapeños: prep amount",
+      "recipes": [
+        "Pickled jalapeños (prep)"
+      ],
+      "displayedRecipes": "Pickled jalapeños (prep)",
+      "exampleSourceNumber": 52,
+      "exampleSourceId": "recipe-component:4b879b42-0ad9-880c-85ff-e835af5bcfc5",
+      "quantityShown": "106 oz",
+      "question": "Does one batch use 106 oz of drained jalapeños?",
+      "originalQuestionNumbers": [
+        52
+      ],
+      "sourceIds": [
+        "recipe-component:4b879b42-0ad9-880c-85ff-e835af5bcfc5"
+      ],
+      "sourceRows": [
+        1579
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 3,
+      "ingredient": "Ketchup: weight or liquid volume",
+      "recipes": [
+        "Catering Hot Dog Bar",
+        "Catering Turkey Burger Bar",
+        "Catering Vegan Burger Bar",
+        "Hamburdog Loaded Fries",
+        "Ketchup bottle (prep)",
+        "Ketchup",
+        "The Full Count",
+        "The Full Count Combo",
+        "The Hamburdog",
+        "The Hamburdog Combo"
+      ],
+      "displayedRecipes": "Ketchup bottle (prep)",
+      "exampleSourceNumber": 41,
+      "exampleSourceId": "recipe-component:e39a2d7f-7947-8e2c-ac3a-3be3c8b3c2e7",
+      "quantityShown": "19 fl oz",
+      "question": "Does 114 oz on the ketchup pack mean weight or liquid volume? If weight, how much does 1 fluid ounce of ketchup weigh?",
+      "originalQuestionNumbers": [
+        9,
+        13,
+        16,
+        37,
+        41,
+        42,
+        74,
+        75,
+        78,
+        80
+      ],
+      "sourceIds": [
+        "recipe-component:42deb10d-8a89-8039-aa13-b2780575afb9",
+        "recipe-component:c114ff87-1888-84f7-a5c0-648bb8b790c2",
+        "recipe-component:7e861b14-36e9-8ab0-8215-c7983991add8",
+        "recipe-component:736f979b-5c80-883b-9c21-cda4448e42cb",
+        "recipe-component:e39a2d7f-7947-8e2c-ac3a-3be3c8b3c2e7",
+        "recipe-component:2d98c1af-41de-8dea-bddc-a0981d6faed3",
+        "recipe-component:c53c6c07-e037-8329-9c1a-33adc483a1d4",
+        "recipe-component:8631708f-f58d-8a51-822c-c75bfa6a3d8c",
+        "recipe-component:18a9c61e-f164-8c95-81dd-2f547c399e5c",
+        "recipe-component:0064055c-f716-8f85-8260-b6a40e089e06"
+      ],
+      "sourceRows": [
+        1271,
+        1294,
+        1316,
+        1482,
+        1494,
+        1495,
+        1711,
+        1719,
+        1741,
+        1749
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 4,
+      "ingredient": "Spicy ranch: serving amount",
+      "recipes": [
+        "Avocado Ranch Burger Combo",
+        "Avocado Ranch Burger",
+        "Spicy Ranch",
+        "The Farmer's Favorite",
+        "The Farmer's Favorite Combo",
+        "The Turcali Club",
+        "The Turcali Club Combo",
+        "The Well D'Onion Combo",
+        "Turkey Burger Club",
+        "Turkey Burger Club Combo"
+      ],
+      "displayedRecipes": "Avocado Ranch Burger",
+      "exampleSourceNumber": 2,
+      "exampleSourceId": "recipe-component:e418c6ce-18dc-89d5-89e2-15a21e1ccc56",
+      "quantityShown": "1 BOTTLE",
+      "question": "How many fluid ounces of spicy ranch go on one Avocado Ranch Burger? The sheet says 1 BOTTLE.",
+      "originalQuestionNumbers": [
+        1,
+        2,
+        60,
+        72,
+        73,
+        90,
+        91,
+        92,
+        101,
+        102
+      ],
+      "sourceIds": [
+        "recipe-component:a9d0003e-1c86-85cf-84cc-2f74bc7d74df",
+        "recipe-component:e418c6ce-18dc-89d5-89e2-15a21e1ccc56",
+        "recipe-component:c8ff19c9-5152-8371-a32b-4b4b152b233f",
+        "recipe-component:7797a935-7f73-816e-b346-acdd25c13d8f",
+        "recipe-component:1031ec36-9b2c-8fd9-8db9-841defbc4605",
+        "recipe-component:34917c58-a849-8ffa-bac8-3823eefa4b72",
+        "recipe-component:f0d9ac79-5cfc-8a1f-bbe3-d005c4e9d421",
+        "recipe-component:4cf558b2-07c5-8665-bdc0-a7c0d66b32a0",
+        "recipe-component:c6715c02-3f48-8e7d-8fbe-15541215e475",
+        "recipe-component:75c8be10-e572-84ef-a540-6ad00e2e0054"
+      ],
+      "sourceRows": [
+        1089,
+        1096,
+        1639,
+        1699,
+        1705,
+        1867,
+        1874,
+        1920,
+        1948,
+        1955
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 5,
+      "ingredient": "Spicy ranch: prep bottle",
+      "recipes": [
+        "Spicy ranch bottle (prep)",
+        "Well D'Onion Loaded Fries"
+      ],
+      "displayedRecipes": "Spicy ranch bottle (prep)",
+      "exampleSourceNumber": 59,
+      "exampleSourceId": "recipe-component:bb32ab69-b08b-8b6f-9b4d-9cb58b49f542",
+      "quantityShown": "8 BATCH",
+      "question": "How many fluid ounces of ranch go into one spicy-ranch bottle, and how many fluid ounces does the finished bottle hold?",
+      "originalQuestionNumbers": [
+        59,
+        104
+      ],
+      "sourceIds": [
+        "recipe-component:bb32ab69-b08b-8b6f-9b4d-9cb58b49f542",
+        "recipe-component:9497be7f-e836-8062-ae2b-afde8bf1b6d0"
+      ],
+      "sourceRows": [
+        1608,
+        1967
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 6,
+      "ingredient": "Creamy mustard: serving amount",
+      "recipes": [
+        "Creamy Mustard",
+        "The Patty Melt",
+        "The Patty Melt Combo"
+      ],
+      "displayedRecipes": "The Patty Melt",
+      "exampleSourceNumber": 86,
+      "exampleSourceId": "recipe-component:15ac88dd-3dd9-8a6d-89b1-35b9ae17340e",
+      "quantityShown": "1 BOTTLE",
+      "question": "How many fluid ounces of creamy mustard go on one Patty Melt? The sheet says 1 BOTTLE.",
+      "originalQuestionNumbers": [
+        19,
+        86,
+        87
+      ],
+      "sourceIds": [
+        "recipe-component:f157a8dd-cf57-8510-a85f-4bd2442e72ed",
+        "recipe-component:15ac88dd-3dd9-8a6d-89b1-35b9ae17340e",
+        "recipe-component:ce2e4326-9f8f-8d86-84e2-c660643d7212"
+      ],
+      "sourceRows": [
+        1353,
+        1846,
+        1852
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 7,
+      "ingredient": "Ranch: serving amounts",
+      "recipes": [
+        "Housemade Ranch",
+        "Ranch (2oz)",
+        "Ranch",
+        "The Meatless Beast",
+        "The Meatless Beast Combo",
+        "The Ranch Hand",
+        "The Ranch Hand Combo"
+      ],
+      "displayedRecipes": "The Ranch Hand",
+      "exampleSourceNumber": 88,
+      "exampleSourceId": "recipe-component:831672b2-d01d-8174-8714-ac7f697579aa",
+      "quantityShown": "1 BATCH",
+      "question": "How many fluid ounces of ranch go on one Ranch Hand burger? The sheet says 1 BATCH.",
+      "originalQuestionNumbers": [
+        39,
+        56,
+        57,
+        84,
+        85,
+        88,
+        89
+      ],
+      "sourceIds": [
+        "recipe-component:5bab1995-d632-8e68-9126-96bd48e8a3e0",
+        "recipe-component:7d36958d-ce46-8451-98c8-c741148b8cec",
+        "recipe-component:d2beedbc-2381-8982-83a5-82d4521ceddd",
+        "recipe-component:c6345942-49c2-89cd-a083-aac525240b84",
+        "recipe-component:6f85f92a-eaf6-87cd-a99b-796f17aff65a",
+        "recipe-component:831672b2-d01d-8174-8714-ac7f697579aa",
+        "recipe-component:7caee4d7-485b-8057-b679-47586c73d874"
+      ],
+      "sourceRows": [
+        1485,
+        1593,
+        1594,
+        1815,
+        1823,
+        1856,
+        1861
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 8,
+      "ingredient": "Ranch: full prep and bottle",
+      "recipes": [
+        "Ranch bottle (prep)"
+      ],
+      "displayedRecipes": "Ranch bottle (prep)",
+      "exampleSourceNumber": 55,
+      "exampleSourceId": "recipe-component:74a6be3e-546b-81d3-b015-19d868c2f9ec",
+      "quantityShown": "16 BATCH",
+      "question": "How many fluid ounces does the full ranch prep make, and how many fluid ounces go into one ranch bottle?",
+      "originalQuestionNumbers": [
+        55
+      ],
+      "sourceIds": [
+        "recipe-component:74a6be3e-546b-81d3-b015-19d868c2f9ec"
+      ],
+      "sourceRows": [
+        1592
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 9,
+      "ingredient": "Vanilla mix: weight or liquid volume",
+      "recipes": [
+        "Big Moo Shake (prep)",
+        "Little Moo Shake (prep)",
+        "Vanilla"
+      ],
+      "displayedRecipes": "Big Moo Shake (prep)",
+      "exampleSourceNumber": 3,
+      "exampleSourceId": "recipe-component:6e55e5d9-a2ba-82b8-bac4-022de80dfc69",
+      "quantityShown": "10 oz",
+      "question": "Does 10 oz of vanilla mix mean weight or liquid volume? How many pounds of mix are in a 2.5-gallon container, excluding packaging?",
+      "originalQuestionNumbers": [
+        3,
+        47,
+        103
+      ],
+      "sourceIds": [
+        "recipe-component:6e55e5d9-a2ba-82b8-bac4-022de80dfc69",
+        "recipe-component:365b7a22-d333-8ea1-bc4a-5c528a10401e",
+        "recipe-component:b0fe4996-0bf1-85df-88f4-ae94acfe0507"
+      ],
+      "sourceRows": [
+        1102,
+        1518,
+        1960
+      ],
+      "originalNotes": [
+        {
+          "sourceId": "recipe-component:365b7a22-d333-8ea1-bc4a-5c528a10401e",
+          "note": "whats 8oz in gallons"
+        }
+      ]
+    },
+    {
+      "number": 10,
+      "ingredient": "Vanilla mix: amount per shake",
+      "recipes": [
+        "Big Moo Shake",
+        "Little Moo Shake",
+        "Packs Little Moos"
+      ],
+      "displayedRecipes": "Big Moo Shake",
+      "exampleSourceNumber": 5,
+      "exampleSourceId": "recipe-component:ceaec2b2-06cf-8135-a725-17f42d04f6d3",
+      "quantityShown": "1 20 OZ SHAKE",
+      "question": "How much vanilla mix goes into one 20-ounce Big Moo Shake? Please give fluid ounces or ounces by weight.",
+      "originalQuestionNumbers": [
+        5,
+        50,
+        53
+      ],
+      "sourceIds": [
+        "recipe-component:ceaec2b2-06cf-8135-a725-17f42d04f6d3",
+        "recipe-component:9c37dea6-c662-8371-a8c5-24e646fb7f70",
+        "recipe-component:31407fbb-f3a7-8ec2-95ef-0c7835d02cb4"
+      ],
+      "sourceRows": [
+        1217,
+        1532,
+        1581
+      ],
+      "originalNotes": [
+        {
+          "sourceId": "recipe-component:ceaec2b2-06cf-8135-a725-17f42d04f6d3",
+          "note": "how much is 20 oz in fl oz"
+        },
+        {
+          "sourceId": "recipe-component:9c37dea6-c662-8371-a8c5-24e646fb7f70",
+          "note": "odd cost"
+        }
+      ]
+    },
+    {
+      "number": 11,
+      "ingredient": "Campfire sauce: serving amounts",
+      "recipes": [
+        "Campfire Sauce",
+        "LTO Campfire Burger - Bacon Cheeseburger"
+      ],
+      "displayedRecipes": "LTO Campfire Burger - Bacon Cheeseburger",
+      "exampleSourceNumber": 48,
+      "exampleSourceId": "recipe-component:a223cccf-8e52-8932-b5a5-4cda2370cbe4",
+      "quantityShown": "1 Batch",
+      "question": "How many fluid ounces of Campfire Sauce go on one Campfire Burger? The sheet says 1 BATCH.",
+      "originalQuestionNumbers": [
+        6,
+        48
+      ],
+      "sourceIds": [
+        "recipe-component:c117ab6c-db0c-857f-9053-511f083f59cf",
+        "recipe-component:a223cccf-8e52-8932-b5a5-4cda2370cbe4"
+      ],
+      "sourceRows": [
+        1224,
+        1521
+      ],
+      "originalNotes": [
+        {
+          "sourceId": "recipe-component:a223cccf-8e52-8932-b5a5-4cda2370cbe4",
+          "note": "whats 1 batch of campfire sauce"
+        }
+      ]
+    },
+    {
+      "number": 12,
+      "ingredient": "Hickory smoke syrup: product and price",
+      "recipes": [
+        "Campfire Sauce"
+      ],
+      "displayedRecipes": "Campfire Sauce",
+      "exampleSourceNumber": 7,
+      "exampleSourceId": "recipe-component:75eeb956-2fde-8dde-9cff-0d931aa50197",
+      "quantityShown": "59.1471 ml",
+      "question": "Which hickory smoke syrup do we buy? Please share the brand, supplier, item code, pack size and a recent invoice.",
+      "originalQuestionNumbers": [
+        7
+      ],
+      "sourceIds": [
+        "recipe-component:75eeb956-2fde-8dde-9cff-0d931aa50197"
+      ],
+      "sourceRows": [
+        1226
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 13,
+      "ingredient": "Catering lemonade: correct prep",
+      "recipes": [
+        "Catering Lemonade Gallon"
+      ],
+      "displayedRecipes": "Catering Lemonade Gallon",
+      "exampleSourceNumber": 11,
+      "exampleSourceId": "recipe-component:c4222e52-c792-8a69-aaf3-d61484394c0b",
+      "quantityShown": "128 BATCH",
+      "question": "Which lemonade prep should this use, and how much makes one gallon? The sheet currently shows unsweet tea.",
+      "originalQuestionNumbers": [
+        11
+      ],
+      "sourceIds": [
+        "recipe-component:c4222e52-c792-8a69-aaf3-d61484394c0b"
+      ],
+      "sourceRows": [
+        1280
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 14,
+      "ingredient": "Sweet and unsweet tea: batch and serving sizes",
+      "recipes": [
+        "Catering Sweet Tea Gallon",
+        "Catering Unsweet Tea Gallon",
+        "Fountain Iced Tea",
+        "Fountain Sweet Tea",
+        "Fountain Unsweet Tea"
+      ],
+      "displayedRecipes": "Fountain Sweet Tea",
+      "exampleSourceNumber": 34,
+      "exampleSourceId": "recipe-component:d5308fd1-46a8-82fa-8b3e-53f436491c5e",
+      "quantityShown": "16 BATCH",
+      "question": "For tea, does BATCH mean fluid ounces? How many gallons does a full prep make? Please note any differences between sweet and unsweet tea.",
+      "originalQuestionNumbers": [
+        12,
+        15,
+        33,
+        34,
+        35
+      ],
+      "sourceIds": [
+        "recipe-component:62868755-2ac6-8cbc-8f6c-485317a6cdbc",
+        "recipe-component:c2637f50-3a30-8986-ae97-2c8b84392875",
+        "recipe-component:8aa527fe-0a3a-8f06-9c66-bc994eee6712",
+        "recipe-component:d5308fd1-46a8-82fa-8b3e-53f436491c5e",
+        "recipe-component:52573f7d-b1c1-8025-bb46-7bcdebae2b8d"
+      ],
+      "sourceRows": [
+        1281,
+        1304,
+        1436,
+        1442,
+        1443
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 15,
+      "ingredient": "Kids drink: cup size",
+      "recipes": [
+        "Classic Combo",
+        "Kids Chicken Tenders",
+        "Kids Drink",
+        "Kids Grilled Cheese",
+        "Kids Hot Dog",
+        "Large Drink"
+      ],
+      "displayedRecipes": "Kids Drink",
+      "exampleSourceNumber": 44,
+      "exampleSourceId": "recipe-component:8d5e15f8-55a5-878e-aedc-5db9dde68627",
+      "quantityShown": "1 12 OZ FOUNTAIN",
+      "question": "Is the kids drink served in a 12-ounce cup?",
+      "originalQuestionNumbers": [
+        18,
+        43,
+        44,
+        45,
+        46,
+        49
+      ],
+      "sourceIds": [
+        "recipe-component:7c0ce39b-b34e-8469-8a39-8d4215561c41",
+        "recipe-component:f605359c-f3b1-8df4-9d5e-b41feac06f8f",
+        "recipe-component:8d5e15f8-55a5-878e-aedc-5db9dde68627",
+        "recipe-component:f125ee5f-9b71-82a6-b5f6-3926a92e51a6",
+        "recipe-component:99ac5452-f704-8e58-b973-69510654544b",
+        "recipe-component:35a0e19f-6128-88d7-a365-6fc80ffadb26"
+      ],
+      "sourceRows": [
+        1346,
+        1497,
+        1500,
+        1504,
+        1507,
+        1531
+      ],
+      "originalNotes": [
+        {
+          "sourceId": "recipe-component:f605359c-f3b1-8df4-9d5e-b41feac06f8f",
+          "note": "Odd cost"
+        },
+        {
+          "sourceId": "recipe-component:8d5e15f8-55a5-878e-aedc-5db9dde68627",
+          "note": "odd cost"
+        },
+        {
+          "sourceId": "recipe-component:f125ee5f-9b71-82a6-b5f6-3926a92e51a6",
+          "note": "odd cost"
+        },
+        {
+          "sourceId": "recipe-component:99ac5452-f704-8e58-b973-69510654544b",
+          "note": "odd cost"
+        },
+        {
+          "sourceId": "recipe-component:35a0e19f-6128-88d7-a365-6fc80ffadb26",
+          "note": "odd cost"
+        }
+      ]
+    },
+    {
+      "number": 16,
+      "ingredient": "Drink packs: cup counts and sizes",
+      "recipes": [
+        "Dude Perfect Pack (Fountain)",
+        "Packs Regular Fountain Drinks"
+      ],
+      "displayedRecipes": "Dude Perfect Pack (Fountain)",
+      "exampleSourceNumber": 23,
+      "exampleSourceId": "recipe-component:83ccc8a8-9793-8c8d-9349-96b72d7dd2e4",
+      "quantityShown": "1 20 OZ FOUNTAIN",
+      "question": "How many fountain drinks come with one Dude Perfect Pack, and what size are the cups?",
+      "originalQuestionNumbers": [
+        23,
+        54
+      ],
+      "sourceIds": [
+        "recipe-component:83ccc8a8-9793-8c8d-9349-96b72d7dd2e4",
+        "recipe-component:3f75715d-f3f6-86e1-a821-727f68bd542b"
+      ],
+      "sourceRows": [
+        1379,
+        1582
+      ],
+      "originalNotes": [
+        {
+          "sourceId": "recipe-component:3f75715d-f3f6-86e1-a821-727f68bd542b",
+          "note": "odd cost"
+        }
+      ]
+    },
+    {
+      "number": 17,
+      "ingredient": "Fountain recipes: Tractor amounts and flavour choices",
+      "recipes": [
+        "Kids fountain drink (prep)",
+        "Large fountain drink (prep)",
+        "Regular fountain drink (prep)",
+        "Regular Drink"
+      ],
+      "displayedRecipes": "Regular fountain drink (prep)",
+      "exampleSourceNumber": 30,
+      "exampleSourceId": "recipe-component:6058d64f-0419-8bae-89ea-ce706aebbbc9",
+      "quantityShown": "0.123 BATCH",
+      "question": "Does BATCH mean fluid ounces of Tractor concentrate or prepared drink? Are these averages across customer choices? What percentage chooses each flavour, by cup size?",
+      "originalQuestionNumbers": [
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        58
+      ],
+      "sourceIds": [
+        "recipe-component:67cfcdff-7476-8aac-b0f4-45a8ee14bc5b",
+        "recipe-component:25e58deb-ee8f-8726-95c3-86e5bbdc42cb",
+        "recipe-component:b10af84a-e08b-84a1-9d0d-43806b322488",
+        "recipe-component:7738f504-3b13-8601-a3fc-f16d6bac44e4",
+        "recipe-component:67763a7d-9616-8560-812a-887c59a8d437",
+        "recipe-component:320a889b-8c1d-831d-8b02-3145a48aa6ab",
+        "recipe-component:6058d64f-0419-8bae-89ea-ce706aebbbc9",
+        "recipe-component:e539bfe2-2f53-8822-aa0d-2b9a0f688371",
+        "recipe-component:8de153ab-e62c-83de-814f-1ad9347c6253",
+        "recipe-component:e247464a-e56d-8f94-a8b1-78b692634c9d"
+      ],
+      "sourceRows": [
+        1392,
+        1393,
+        1394,
+        1404,
+        1405,
+        1406,
+        1416,
+        1417,
+        1418,
+        1597
+      ],
+      "originalNotes": [
+        {
+          "sourceId": "recipe-component:e247464a-e56d-8f94-a8b1-78b692634c9d",
+          "note": "odd cost"
+        }
+      ]
+    },
+    {
+      "number": 18,
+      "ingredient": "Tractor drinks: flavour choices and refill amounts",
+      "recipes": [
+        "Large Tractor drink (prep)",
+        "Regular Tractor drink (prep)",
+        "Tractor (Large)",
+        "Tractor (Regular)",
+        "Tractor Refill (Large)",
+        "Tractor Refill (Regular)"
+      ],
+      "displayedRecipes": "Tractor (Regular)",
+      "exampleSourceNumber": 95,
+      "exampleSourceId": "recipe-component:0acc3f80-857a-842b-8351-effeafc69158",
+      "quantityShown": "5.55 BATCH",
+      "question": "Does BATCH mean fluid ounces of prepared drink, averaged across customer flavour choices? What percentage chooses each flavour by cup size, and do refills differ?",
+      "originalQuestionNumbers": [
+        62,
+        63,
+        65,
+        66,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100
+      ],
+      "sourceIds": [
+        "recipe-component:22b07926-c9d8-8b6b-9c9e-142f544c7b09",
+        "recipe-component:63a268cf-639a-84cb-9c57-9ab1740bba11",
+        "recipe-component:1b7d37f5-e0c4-8c60-85f0-3d0c6a0c0385",
+        "recipe-component:1a8dec04-731a-8baf-b496-fc777bc43760",
+        "recipe-component:0e1a2395-fe00-8a35-b484-135b868dba2e",
+        "recipe-component:af529709-7b29-86cc-8ec1-d76c74c771ac",
+        "recipe-component:0acc3f80-857a-842b-8351-effeafc69158",
+        "recipe-component:19b52597-65e7-8230-aad7-4d5eb1b28413",
+        "recipe-component:1d6101f2-d6a6-8cab-8889-0d75d793ee07",
+        "recipe-component:8e440433-1dcb-8234-9fb3-e8f8d7d6f1d8",
+        "recipe-component:7d0245a8-dbe5-8142-bce7-454752be8990",
+        "recipe-component:bb953310-13a3-88a9-a5ed-b2576858bdaa"
+      ],
+      "sourceRows": [
+        1643,
+        1644,
+        1646,
+        1647,
+        1922,
+        1923,
+        1924,
+        1925,
+        1926,
+        1927,
+        1928,
+        1929
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 19,
+      "ingredient": "Farmers Punch concentrate: product and price",
+      "recipes": [
+        "Tractor Farmers Punch (prep)"
+      ],
+      "displayedRecipes": "Tractor Farmers Punch (prep)",
+      "exampleSourceNumber": 61,
+      "exampleSourceId": "recipe-component:47f46a1e-6c0a-8a4e-87f6-3588e1e18ec8",
+      "quantityShown": "32 fl oz",
+      "question": "Can you share a recent Farmers Punch concentrate invoice showing the supplier, item code, case size and price?",
+      "originalQuestionNumbers": [
+        61
+      ],
+      "sourceIds": [
+        "recipe-component:47f46a1e-6c0a-8a4e-87f6-3588e1e18ec8"
+      ],
+      "sourceRows": [
+        1642
+      ],
+      "originalNotes": [
+        {
+          "sourceId": "recipe-component:47f46a1e-6c0a-8a4e-87f6-3588e1e18ec8",
+          "note": "odd price"
+        }
+      ]
+    },
+    {
+      "number": 20,
+      "ingredient": "Tractor lemonade: prep yield",
+      "recipes": [
+        "Tractor Lemonade (prep)"
+      ],
+      "displayedRecipes": "Tractor Lemonade (prep)",
+      "exampleSourceNumber": 64,
+      "exampleSourceId": "recipe-component:3e568410-ac4f-8123-912a-1bac585d95b5",
+      "quantityShown": "32 oz",
+      "question": "Does this prep use the full 32-fluid-ounce concentrate carton? How many gallons of lemonade does it make after adding water?",
+      "originalQuestionNumbers": [
+        64
+      ],
+      "sourceIds": [
+        "recipe-component:3e568410-ac4f-8123-912a-1bac585d95b5"
+      ],
+      "sourceRows": [
+        1645
+      ],
+      "originalNotes": []
+    },
+    {
+      "number": 21,
+      "ingredient": "Mint syrup: amount and product",
+      "recipes": [
+        "Mint Chocolate Chip"
+      ],
+      "displayedRecipes": "Mint Chocolate Chip",
+      "exampleSourceNumber": 51,
+      "exampleSourceId": "recipe-component:86302cb3-a4d8-8f44-99a6-aa8cf88813ed",
+      "quantityShown": "0.75 fl oz",
+      "question": "Does one Mint Chocolate Chip shake use 0.75 fluid ounces of mint syrup? Which brand, supplier and item code do we buy?",
+      "originalQuestionNumbers": [
+        51
+      ],
+      "sourceIds": [
+        "recipe-component:86302cb3-a4d8-8f44-99a6-aa8cf88813ed"
+      ],
+      "sourceRows": [
+        1544
+      ],
+      "originalNotes": [
+        {
+          "sourceId": "recipe-component:86302cb3-a4d8-8f44-99a6-aa8cf88813ed",
+          "note": "probably keep"
+        }
+      ]
+    },
+    {
+      "number": 22,
+      "ingredient": "Green chile queso: burger portion",
+      "recipes": [
+        "Double Green Chile Queso"
+      ],
+      "displayedRecipes": "Double Green Chile Queso",
+      "exampleSourceNumber": 22,
+      "exampleSourceId": "recipe-component:c450ee73-e628-8c9c-a3db-1cf6c62bce50",
+      "quantityShown": "4 × 1/6 PAN",
+      "question": "How many ounces by weight of green chile queso go on one Double Green Chile Queso burger? The sheet says 4 × 1/6 PAN.",
+      "originalQuestionNumbers": [
+        22
+      ],
+      "sourceIds": [
+        "recipe-component:c450ee73-e628-8c9c-a3db-1cf6c62bce50"
+      ],
+      "sourceRows": [
+        1377
+      ],
+      "originalNotes": []
+    }
+  ],
+  "originalQuestions": [
+    {
+      "number": 1,
+      "sourceId": "recipe-component:a9d0003e-1c86-85cf-84cc-2f74bc7d74df",
+      "sourceRow": 1089,
+      "sourceItem": "Avocado Ranch BUrger Combo → SPICY RANCH BOTTLE - LINE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "Avocado Ranch Burger Combo",
+      "ingredient": "Spicy ranch",
+      "question": "How many fluid ounces of spicy ranch go on one Avocado Ranch Burger Combo? The sheet says 1 BOTTLE, and we currently use 1 fluid ounce."
+    },
+    {
+      "number": 2,
+      "sourceId": "recipe-component:e418c6ce-18dc-89d5-89e2-15a21e1ccc56",
+      "sourceRow": 1096,
+      "sourceItem": "Avocado Ranch Burger → SPICY RANCH BOTTLE - LINE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "Avocado Ranch Burger",
+      "ingredient": "Spicy ranch",
+      "question": "How many fluid ounces of spicy ranch go on one Avocado Ranch Burger? The sheet says 1 BOTTLE, and we currently use 1 fluid ounce."
+    },
+    {
+      "number": 3,
+      "sourceId": "recipe-component:6e55e5d9-a2ba-82b8-bac4-022de80dfc69",
+      "sourceRow": 1102,
+      "sourceItem": "BIG MOO SHAKE → Vanilla ice cream mix",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "10 oz",
+      "recipe": "Big Moo Shake (prep)",
+      "ingredient": "Vanilla ice cream mix",
+      "question": "Are the Big Moo Shake’s 10 ounces of vanilla mix measured by weight or fluid volume? If by weight, how much does one 2.5-gallon container of mix weigh, excluding packaging?"
+    },
+    {
+      "number": 4,
+      "sourceId": "recipe-component:581bd645-d22d-8b0f-87bb-fce9f09332b9",
+      "sourceRow": 1207,
+      "sourceItem": "Best Quesonario Loaded Fries → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "How much oz is in one GA?",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "Best Quesonario Loaded Fries",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 5,
+      "sourceId": "recipe-component:ceaec2b2-06cf-8135-a725-17f42d04f6d3",
+      "sourceRow": 1217,
+      "sourceItem": "Big Moo Shake → BIG MOO SHAKE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "how much is 20 oz in fl oz",
+      "originalRecipeAmount": "1 20 OZ SHAKE",
+      "recipe": "Big Moo Shake",
+      "ingredient": "Big Moo Shake prep",
+      "question": "How much vanilla mix is used to make one 20-ounce Big Moo Shake? Please give the amount in fluid ounces or ounces by weight."
+    },
+    {
+      "number": 6,
+      "sourceId": "recipe-component:c117ab6c-db0c-857f-9053-511f083f59cf",
+      "sourceRow": 1224,
+      "sourceItem": "Campfire Sauce → Campfire Sauce",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "2 Batch",
+      "recipe": "Campfire Sauce",
+      "ingredient": "Campfire Sauce",
+      "question": "How many fluid ounces of Campfire Sauce are in one customer portion? The sheet calls the portion 2 BATCH."
+    },
+    {
+      "number": 7,
+      "sourceId": "recipe-component:75eeb956-2fde-8dde-9cff-0d931aa50197",
+      "sourceRow": 1226,
+      "sourceItem": "Campfire Sauce → SYRUP FLVR HCKRY SMOKE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "59.1471 ml",
+      "recipe": "Campfire Sauce",
+      "ingredient": "Hickory smoke syrup",
+      "question": "Which hickory smoke syrup is used in Campfire Sauce? Please provide the brand, supplier, item code, pack size and a recent purchase price."
+    },
+    {
+      "number": 8,
+      "sourceId": "recipe-component:63a709d8-4f1a-8cd2-bbf7-b6405afcf76c",
+      "sourceRow": 1250,
+      "sourceItem": "Catering Beef Burger Bar → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "Catering Beef Burger Bar",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 9,
+      "sourceId": "recipe-component:42deb10d-8a89-8039-aa13-b2780575afb9",
+      "sourceRow": 1271,
+      "sourceItem": "Catering Hot Dog Bar → Ketchup Fcy Jug",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1.25 fl oz",
+      "recipe": "Catering Hot Dog Bar",
+      "ingredient": "Ketchup",
+      "question": "The ketchup pack says 114 oz. Is that weight or liquid volume? If it is weight, how much does 1 fluid ounce of this ketchup weigh?"
+    },
+    {
+      "number": 10,
+      "sourceId": "recipe-component:944a0a8a-6db3-8cf1-8941-adb8c5636ea7",
+      "sourceRow": 1276,
+      "sourceItem": "Catering Hot Dog Bar → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "Catering Hot Dog Bar",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 11,
+      "sourceId": "recipe-component:c4222e52-c792-8a69-aaf3-d61484394c0b",
+      "sourceRow": 1280,
+      "sourceItem": "Catering Lemonade Gallon → UNSWEET TEA",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "128 BATCH",
+      "recipe": "Catering Lemonade Gallon",
+      "ingredient": "Unsweet tea",
+      "question": "Which prep should Catering Lemonade Gallon use? How much is needed for one filled gallon? The sheet currently links it to unsweet tea."
+    },
+    {
+      "number": 12,
+      "sourceId": "recipe-component:62868755-2ac6-8cbc-8f6c-485317a6cdbc",
+      "sourceRow": 1281,
+      "sourceItem": "Catering Sweet Tea Gallon → SWEET TEA",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "128 BATCH",
+      "recipe": "Catering Sweet Tea Gallon",
+      "ingredient": "Sweet tea",
+      "question": "How many gallons does the full SWEET TEA prep make? Also, does the catering recipe’s 128 BATCH mean one gallon of finished sweet tea?"
+    },
+    {
+      "number": 13,
+      "sourceId": "recipe-component:c114ff87-1888-84f7-a5c0-648bb8b790c2",
+      "sourceRow": 1294,
+      "sourceItem": "Catering Turkey Burger Bar → Ketchup Fcy Jug",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1.25 fl oz",
+      "recipe": "Catering Turkey Burger Bar",
+      "ingredient": "Ketchup",
+      "question": "The ketchup pack says 114 oz. Is that weight or liquid volume? If it is weight, how much does 1 fluid ounce of this ketchup weigh?"
+    },
+    {
+      "number": 14,
+      "sourceId": "recipe-component:3bc0f8e9-7ae1-86ba-9174-b3d2290f9b02",
+      "sourceRow": 1299,
+      "sourceItem": "Catering Turkey Burger Bar → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "Catering Turkey Burger Bar",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 15,
+      "sourceId": "recipe-component:c2637f50-3a30-8986-ae97-2c8b84392875",
+      "sourceRow": 1304,
+      "sourceItem": "Catering Unsweet Tea Gallon → UNSWEET TEA",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "128 BATCH",
+      "recipe": "Catering Unsweet Tea Gallon",
+      "ingredient": "Unsweet tea",
+      "question": "How many gallons does the full UNSWEET TEA prep make? Also, does the catering recipe’s 128 BATCH mean one gallon of finished unsweet tea?"
+    },
+    {
+      "number": 16,
+      "sourceId": "recipe-component:7e861b14-36e9-8ab0-8215-c7983991add8",
+      "sourceRow": 1316,
+      "sourceItem": "Catering Vegan Burger Bar → Ketchup Fcy Jug",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1.25 fl oz",
+      "recipe": "Catering Vegan Burger Bar",
+      "ingredient": "Ketchup",
+      "question": "The ketchup pack says 114 oz. Is that weight or liquid volume? If it is weight, how much does 1 fluid ounce of this ketchup weigh?"
+    },
+    {
+      "number": 17,
+      "sourceId": "recipe-component:f5ccbfd6-c7a6-849d-8db6-770f590c789f",
+      "sourceRow": 1322,
+      "sourceItem": "Catering Vegan Burger Bar → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "Catering Vegan Burger Bar",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 18,
+      "sourceId": "recipe-component:7c0ce39b-b34e-8469-8a39-8d4215561c41",
+      "sourceRow": 1346,
+      "sourceItem": "Classic Combo → FOUNTAIN DRINK - REGULAR",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 20 OZ FOUNTAIN",
+      "recipe": "Classic Combo",
+      "ingredient": "Regular fountain drink",
+      "question": "For one Classic Combo drink, is 24 fluid ounces of beverage a reasonable average including refills? If not, what amount should we use?"
+    },
+    {
+      "number": 19,
+      "sourceId": "recipe-component:f157a8dd-cf57-8510-a85f-4bd2442e72ed",
+      "sourceRow": 1353,
+      "sourceItem": "Creamy Mustard → SAUCES - CREAMY MUSTARD SAUCE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "Creamy Mustard",
+      "ingredient": "Creamy mustard sauce",
+      "question": "Does 1 BOTTLE for the Creamy Mustard menu item mean a full prep bottle or one customer serving? Please give the weight or fluid volume served."
+    },
+    {
+      "number": 20,
+      "sourceId": "recipe-component:6ece005e-b35c-84c4-a302-4c4b942f4d77",
+      "sourceRow": 1369,
+      "sourceItem": "Double Diablo Combo → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "Double Diablo Combo",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 21,
+      "sourceId": "recipe-component:ddb5949b-1499-8a62-a579-b1c70b933133",
+      "sourceRow": 1375,
+      "sourceItem": "Double Diablo Loaded Fries → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "Double Diablo Loaded Fries",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 22,
+      "sourceId": "recipe-component:c450ee73-e628-8c9c-a3db-1cf6c62bce50",
+      "sourceRow": 1377,
+      "sourceItem": "Double Green Chile Queso → GREEN CHILE QUESO",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "4 × 1/6 PAN",
+      "recipe": "Double Green Chile Queso",
+      "ingredient": "Green chile queso",
+      "question": "How many ounces by weight of prepared green chile queso go on one Double Green Chile Queso? We currently use 2 ounces for the listed 4 × 1/6 PAN."
+    },
+    {
+      "number": 23,
+      "sourceId": "recipe-component:83ccc8a8-9793-8c8d-9349-96b72d7dd2e4",
+      "sourceRow": 1379,
+      "sourceItem": "Dude Perfect Pack (Fountain) → FOUNTAIN DRINK - REGULAR",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 20 OZ FOUNTAIN",
+      "recipe": "Dude Perfect Pack (Fountain)",
+      "ingredient": "Regular fountain drink",
+      "question": "How many fountain drinks are included in one Dude Perfect Pack, and what size are the cups? We currently cost one regular drink with 24 fluid ounces including refills."
+    },
+    {
+      "number": 24,
+      "sourceId": "recipe-component:67cfcdff-7476-8aac-b0f4-45a8ee14bc5b",
+      "sourceRow": 1392,
+      "sourceItem": "FOUNTAIN DRINK - KIDS → TRACTOR - FARMERS PUNCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.073 BATCH",
+      "recipe": "Kids fountain drink (prep)",
+      "ingredient": "Tractor Farmers Punch",
+      "question": "The kids fountain recipe lists 0.073 BATCH of Farmers Punch. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+    },
+    {
+      "number": 25,
+      "sourceId": "recipe-component:25e58deb-ee8f-8726-95c3-86e5bbdc42cb",
+      "sourceRow": 1393,
+      "sourceItem": "FOUNTAIN DRINK - KIDS → TRACTOR - LEMONADE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.1838 BATCH",
+      "recipe": "Kids fountain drink (prep)",
+      "ingredient": "Tractor Lemonade",
+      "question": "The kids fountain recipe lists 0.1838 BATCH of Lemonade. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+    },
+    {
+      "number": 26,
+      "sourceId": "recipe-component:b10af84a-e08b-84a1-9d0d-43806b322488",
+      "sourceRow": 1394,
+      "sourceItem": "FOUNTAIN DRINK - KIDS → TRACTOR - STRAWBERRY DRAGONFRUIT",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.1924 BATCH",
+      "recipe": "Kids fountain drink (prep)",
+      "ingredient": "Tractor Strawberry Dragonfruit",
+      "question": "The kids fountain recipe lists 0.1924 BATCH of Strawberry Dragonfruit. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+    },
+    {
+      "number": 27,
+      "sourceId": "recipe-component:7738f504-3b13-8601-a3fc-f16d6bac44e4",
+      "sourceRow": 1404,
+      "sourceItem": "FOUNTAIN DRINK - LARGE → TRACTOR - FARMERS PUNCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.1976 BATCH",
+      "recipe": "Large fountain drink (prep)",
+      "ingredient": "Tractor Farmers Punch",
+      "question": "The large fountain recipe lists 0.1976 BATCH of Farmers Punch. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+    },
+    {
+      "number": 28,
+      "sourceId": "recipe-component:67763a7d-9616-8560-812a-887c59a8d437",
+      "sourceRow": 1405,
+      "sourceItem": "FOUNTAIN DRINK - LARGE → TRACTOR - LEMONADE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.4871 BATCH",
+      "recipe": "Large fountain drink (prep)",
+      "ingredient": "Tractor Lemonade",
+      "question": "The large fountain recipe lists 0.4871 BATCH of Lemonade. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+    },
+    {
+      "number": 29,
+      "sourceId": "recipe-component:320a889b-8c1d-831d-8b02-3145a48aa6ab",
+      "sourceRow": 1406,
+      "sourceItem": "FOUNTAIN DRINK - LARGE → TRACTOR - STRAWBERRY DRAGONFRUIT",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.5098 BATCH",
+      "recipe": "Large fountain drink (prep)",
+      "ingredient": "Tractor Strawberry Dragonfruit",
+      "question": "The large fountain recipe lists 0.5098 BATCH of Strawberry Dragonfruit. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+    },
+    {
+      "number": 30,
+      "sourceId": "recipe-component:6058d64f-0419-8bae-89ea-ce706aebbbc9",
+      "sourceRow": 1416,
+      "sourceItem": "FOUNTAIN DRINK - REGULAR → TRACTOR - FARMERS PUNCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.123 BATCH",
+      "recipe": "Regular fountain drink (prep)",
+      "ingredient": "Tractor Farmers Punch",
+      "question": "The regular fountain recipe lists 0.123 BATCH of Farmers Punch. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+    },
+    {
+      "number": 31,
+      "sourceId": "recipe-component:e539bfe2-2f53-8822-aa0d-2b9a0f688371",
+      "sourceRow": 1417,
+      "sourceItem": "FOUNTAIN DRINK - REGULAR → TRACTOR - LEMONADE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.3033 BATCH",
+      "recipe": "Regular fountain drink (prep)",
+      "ingredient": "Tractor Lemonade",
+      "question": "The regular fountain recipe lists 0.3033 BATCH of Lemonade. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+    },
+    {
+      "number": 32,
+      "sourceId": "recipe-component:8de153ab-e62c-83de-814f-1ad9347c6253",
+      "sourceRow": 1418,
+      "sourceItem": "FOUNTAIN DRINK - REGULAR → TRACTOR - STRAWBERRY DRAGONFRUIT",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.3174 BATCH",
+      "recipe": "Regular fountain drink (prep)",
+      "ingredient": "Tractor Strawberry Dragonfruit",
+      "question": "The regular fountain recipe lists 0.3174 BATCH of Strawberry Dragonfruit. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+    },
+    {
+      "number": 33,
+      "sourceId": "recipe-component:8aa527fe-0a3a-8f06-9c66-bc994eee6712",
+      "sourceRow": 1436,
+      "sourceItem": "Fountain Iced Tea → UNSWEET TEA",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "30 BATCH",
+      "recipe": "Fountain Iced Tea",
+      "ingredient": "Unsweet tea",
+      "question": "How many fluid ounces of prepared unsweet tea go into one Fountain Iced Tea, and how many gallons does the full tea prep make? The sheet currently says 30 BATCH."
+    },
+    {
+      "number": 34,
+      "sourceId": "recipe-component:d5308fd1-46a8-82fa-8b3e-53f436491c5e",
+      "sourceRow": 1442,
+      "sourceItem": "Fountain Sweet Tea → SWEET TEA",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "16 BATCH",
+      "recipe": "Fountain Sweet Tea",
+      "ingredient": "Sweet tea",
+      "question": "How many fluid ounces of prepared sweet tea go into one Fountain Sweet Tea, and how many gallons does the full tea prep make? The sheet currently says 16 BATCH."
+    },
+    {
+      "number": 35,
+      "sourceId": "recipe-component:52573f7d-b1c1-8025-bb46-7bcdebae2b8d",
+      "sourceRow": 1443,
+      "sourceItem": "Fountain Unsweet Tea → UNSWEET TEA",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "30 BATCH",
+      "recipe": "Fountain Unsweet Tea",
+      "ingredient": "Unsweet tea",
+      "question": "How many fluid ounces of prepared unsweet tea go into one Fountain Unsweet Tea, and how many gallons does the full tea prep make? The sheet currently says 30 BATCH."
+    },
+    {
+      "number": 36,
+      "sourceId": "recipe-component:6c1c8e42-3496-874a-a6c2-223bc9907bff",
+      "sourceRow": 1471,
+      "sourceItem": "Grilled Jalapenos → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 oz",
+      "recipe": "Grilled Jalapenos",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 37,
+      "sourceId": "recipe-component:736f979b-5c80-883b-9c21-cda4448e42cb",
+      "sourceRow": 1482,
+      "sourceItem": "Hamburdog Loaded Fries → Ketchup Fcy Jug",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1.25 fl oz",
+      "recipe": "Hamburdog Loaded Fries",
+      "ingredient": "Ketchup",
+      "question": "The ketchup pack says 114 oz. Is that weight or liquid volume? If it is weight, how much does 1 fluid ounce of this ketchup weigh?"
+    },
+    {
+      "number": 38,
+      "sourceId": "recipe-component:0148eebf-895c-8a87-b060-cbbaa54c7c74",
+      "sourceRow": 1483,
+      "sourceItem": "Hamburdog Loaded Fries → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "Hamburdog Loaded Fries",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 39,
+      "sourceId": "recipe-component:5bab1995-d632-8e68-9126-96bd48e8a3e0",
+      "sourceRow": 1485,
+      "sourceItem": "Housemade Ranch → SAUCES - RANCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BATCH",
+      "recipe": "Housemade Ranch",
+      "ingredient": "Ranch",
+      "question": "How many fluid ounces of prepared ranch are served for one Housemade Ranch item? The recipe sheet calls this 1 BATCH."
+    },
+    {
+      "number": 40,
+      "sourceId": "recipe-component:76f1f27b-ca13-8ae7-9e43-d6bd64bd9113",
+      "sourceRow": 1493,
+      "sourceItem": "Jalapenos → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "Jalapenos",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 41,
+      "sourceId": "recipe-component:e39a2d7f-7947-8e2c-ac3a-3be3c8b3c2e7",
+      "sourceRow": 1494,
+      "sourceItem": "KETCHUP BOTTLE - LIN → Ketchup Fcy Jug",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "19 fl oz",
+      "recipe": "Ketchup bottle (prep)",
+      "ingredient": "Ketchup",
+      "question": "The ketchup pack says 114 oz. Is that weight or liquid volume? If it is weight, how much does 1 fluid ounce of this ketchup weigh?"
+    },
+    {
+      "number": 42,
+      "sourceId": "recipe-component:2d98c1af-41de-8dea-bddc-a0981d6faed3",
+      "sourceRow": 1495,
+      "sourceItem": "Ketchup → Ketchup Fcy Jug",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 fl oz",
+      "recipe": "Ketchup",
+      "ingredient": "Ketchup",
+      "question": "The ketchup pack says 114 oz. Is that weight or liquid volume? If it is weight, how much does 1 fluid ounce of this ketchup weigh?"
+    },
+    {
+      "number": 43,
+      "sourceId": "recipe-component:f605359c-f3b1-8df4-9d5e-b41feac06f8f",
+      "sourceRow": 1497,
+      "sourceItem": "Kids Chicken Tenders → FOUNTAIN DRINK - KIDS",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "Odd cost",
+      "originalRecipeAmount": "1 12 OZ FOUNTAIN",
+      "recipe": "Kids Chicken Tenders",
+      "ingredient": "Kids fountain drink",
+      "question": "With Kids Chicken Tenders, is the drink one 12-ounce cup? About how many fluid ounces of beverage are used after allowing for ice and any refills?"
+    },
+    {
+      "number": 44,
+      "sourceId": "recipe-component:8d5e15f8-55a5-878e-aedc-5db9dde68627",
+      "sourceRow": 1500,
+      "sourceItem": "Kids Drink → FOUNTAIN DRINK - KIDS",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "odd cost",
+      "originalRecipeAmount": "1 12 OZ FOUNTAIN",
+      "recipe": "Kids Drink",
+      "ingredient": "Kids fountain drink",
+      "question": "For a Kids Drink, is the serving one 12-ounce cup? About how many fluid ounces of beverage are used after allowing for ice and any refills?"
+    },
+    {
+      "number": 45,
+      "sourceId": "recipe-component:f125ee5f-9b71-82a6-b5f6-3926a92e51a6",
+      "sourceRow": 1504,
+      "sourceItem": "Kids Grilled Cheese → FOUNTAIN DRINK - KIDS",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "odd cost",
+      "originalRecipeAmount": "1 12 OZ FOUNTAIN",
+      "recipe": "Kids Grilled Cheese",
+      "ingredient": "Kids fountain drink",
+      "question": "With Kids Grilled Cheese, is the drink one 12-ounce cup? About how many fluid ounces of beverage are used after allowing for ice and any refills?"
+    },
+    {
+      "number": 46,
+      "sourceId": "recipe-component:99ac5452-f704-8e58-b973-69510654544b",
+      "sourceRow": 1507,
+      "sourceItem": "Kids Hot Dog → FOUNTAIN DRINK - KIDS",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "odd cost",
+      "originalRecipeAmount": "1 12 OZ FOUNTAIN",
+      "recipe": "Kids Hot Dog",
+      "ingredient": "Kids fountain drink",
+      "question": "With Kids Hot Dog, is the drink one 12-ounce cup? About how many fluid ounces of beverage are used after allowing for ice and any refills?"
+    },
+    {
+      "number": 47,
+      "sourceId": "recipe-component:365b7a22-d333-8ea1-bc4a-5c528a10401e",
+      "sourceRow": 1518,
+      "sourceItem": "LITTLE MOO SHAKE → Vanilla ice cream mix",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "whats 8oz in gallons",
+      "originalRecipeAmount": "8 oz",
+      "recipe": "Little Moo Shake (prep)",
+      "ingredient": "Vanilla ice cream mix",
+      "question": "Does the Little Moo Shake use 8 ounces of vanilla mix by weight or 8 fluid ounces? How many pounds of mix are in one purchased 2.5-gallon container?"
+    },
+    {
+      "number": 48,
+      "sourceId": "recipe-component:a223cccf-8e52-8932-b5a5-4cda2370cbe4",
+      "sourceRow": 1521,
+      "sourceItem": "LTO Campfire Burger - Bacon Cheeseburger → Campfire Sauce",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "whats 1 batch of campfire sauce",
+      "originalRecipeAmount": "1 Batch",
+      "recipe": "LTO Campfire Burger - Bacon Cheeseburger",
+      "ingredient": "Campfire Sauce",
+      "question": "How many fluid ounces of Campfire Sauce go on one LTO Campfire Burger? The recipe sheet lists 1 BATCH."
+    },
+    {
+      "number": 49,
+      "sourceId": "recipe-component:35a0e19f-6128-88d7-a365-6fc80ffadb26",
+      "sourceRow": 1531,
+      "sourceItem": "Large Drink → FOUNTAIN DRINK - LARGE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "odd cost",
+      "originalRecipeAmount": "",
+      "recipe": "Large Drink",
+      "ingredient": "Large fountain drink",
+      "question": "For one Large Drink, about how many fluid ounces of beverage are used after allowing for ice and any refills? We currently count 32 fluid ounces."
+    },
+    {
+      "number": 50,
+      "sourceId": "recipe-component:9c37dea6-c662-8371-a8c5-24e646fb7f70",
+      "sourceRow": 1532,
+      "sourceItem": "Little Moo Shake → LITTLE MOO SHAKE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "odd cost",
+      "originalRecipeAmount": "1 14 OZ SHAKE",
+      "recipe": "Little Moo Shake",
+      "ingredient": "Little Moo Shake prep",
+      "question": "How much vanilla mix is used to make one 14-ounce Little Moo Shake? Please give the amount and say whether it is measured by weight or fluid volume."
+    },
+    {
+      "number": 51,
+      "sourceId": "recipe-component:86302cb3-a4d8-8f44-99a6-aa8cf88813ed",
+      "sourceRow": 1544,
+      "sourceItem": "Mint Chocolate Chip → SYRUP, MINT GREEN",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "probably keep",
+      "originalRecipeAmount": "0.75 fl oz",
+      "recipe": "Mint Chocolate Chip",
+      "ingredient": "Mint syrup",
+      "question": "Is 0.75 fluid ounces of mint syrup the correct amount for one Mint Chocolate Chip shake? Which syrup brand and item code do you use?"
+    },
+    {
+      "number": 52,
+      "sourceId": "recipe-component:4b879b42-0ad9-880c-85ff-e835af5bcfc5",
+      "sourceRow": 1579,
+      "sourceItem": "PICKLED JALAPENOS - PREPPED → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "106 oz",
+      "recipe": "Pickled jalapeños (prep)",
+      "ingredient": "Jalapeños",
+      "question": "Does the Pickled Jalapenos prep use 106 ounces by weight of drained peppers? After draining one 1-gallon container, how many pounds of peppers are left?"
+    },
+    {
+      "number": 53,
+      "sourceId": "recipe-component:31407fbb-f3a7-8ec2-95ef-0c7835d02cb4",
+      "sourceRow": 1581,
+      "sourceItem": "Packs Little Moos → Vanilla ice cream mix",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "10 oz",
+      "recipe": "Packs Little Moos",
+      "ingredient": "Vanilla ice cream mix",
+      "question": "How much vanilla mix is used for one Packs Little Moos serving? Please confirm whether the listed 10 oz means ounces by weight or fluid ounces."
+    },
+    {
+      "number": 54,
+      "sourceId": "recipe-component:3f75715d-f3f6-86e1-a821-727f68bd542b",
+      "sourceRow": 1582,
+      "sourceItem": "Packs Regular Fountain Drinks → FOUNTAIN DRINK - REGULAR",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "odd cost",
+      "originalRecipeAmount": "1 20 OZ FOUNTAIN",
+      "recipe": "Packs Regular Fountain Drinks",
+      "ingredient": "Regular fountain drink",
+      "question": "How many 20-ounce cups are included in one Packs Regular Fountain Drinks item?"
+    },
+    {
+      "number": 55,
+      "sourceId": "recipe-component:74a6be3e-546b-81d3-b015-19d868c2f9ec",
+      "sourceRow": 1592,
+      "sourceItem": "RANCH BOTTLE - LINE → SAUCES - RANCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "16 BATCH",
+      "recipe": "Ranch bottle (prep)",
+      "ingredient": "Ranch",
+      "question": "How many fluid ounces of prepared ranch go into one Ranch Bottle - Line? How many fluid ounces does the full Sauces - Ranch prep recipe make?"
+    },
+    {
+      "number": 56,
+      "sourceId": "recipe-component:7d36958d-ce46-8451-98c8-c741148b8cec",
+      "sourceRow": 1593,
+      "sourceItem": "Ranch (2oz) → SAUCES - RANCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "2 BATCH",
+      "recipe": "Ranch (2oz)",
+      "ingredient": "Ranch",
+      "question": "For a Ranch (2oz) order, is the serving 2 fluid ounces of prepared ranch? The recipe sheet lists 2 BATCH."
+    },
+    {
+      "number": 57,
+      "sourceId": "recipe-component:d2beedbc-2381-8982-83a5-82d4521ceddd",
+      "sourceRow": 1594,
+      "sourceItem": "Ranch → SAUCES - RANCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1.5 BATCH",
+      "recipe": "Ranch",
+      "ingredient": "Ranch",
+      "question": "How many fluid ounces of prepared ranch are served for one Ranch item? The recipe sheet lists 1.5 BATCH."
+    },
+    {
+      "number": 58,
+      "sourceId": "recipe-component:e247464a-e56d-8f94-a8b1-78b692634c9d",
+      "sourceRow": 1597,
+      "sourceItem": "Regular Drink → FOUNTAIN DRINK - REGULAR",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "odd cost",
+      "originalRecipeAmount": "",
+      "recipe": "Regular Drink",
+      "ingredient": "Regular fountain drink",
+      "question": "Which flavours can customers choose for a Regular Drink, and roughly what percentage choose each flavour? We use these shares to calculate an average drink cost."
+    },
+    {
+      "number": 59,
+      "sourceId": "recipe-component:bb32ab69-b08b-8b6f-9b4d-9cb58b49f542",
+      "sourceRow": 1608,
+      "sourceItem": "SPICY RANCH BOTTLE - LINE → SAUCES - RANCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "8 BATCH",
+      "recipe": "Spicy ranch bottle (prep)",
+      "ingredient": "Ranch",
+      "question": "How many fluid ounces of prepared ranch are added to one Spicy Ranch Bottle - Line? The recipe sheet lists the ranch amount as 8 BATCH."
+    },
+    {
+      "number": 60,
+      "sourceId": "recipe-component:c8ff19c9-5152-8371-a32b-4b4b152b233f",
+      "sourceRow": 1639,
+      "sourceItem": "Spicy Ranch → SPICY RANCH BOTTLE - LINE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "Spicy Ranch",
+      "ingredient": "Spicy ranch",
+      "question": "When one Spicy Ranch item is ordered, how many fluid ounces are served? Does 1 BOTTLE in the recipe mean a condiment portion or the whole prep bottle?"
+    },
+    {
+      "number": 61,
+      "sourceId": "recipe-component:47f46a1e-6c0a-8a4e-87f6-3588e1e18ec8",
+      "sourceRow": 1642,
+      "sourceItem": "TRACTOR - FARMERS PUNCH → Juice Conc Punch Farmers",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "odd price",
+      "originalRecipeAmount": "32 fl oz",
+      "recipe": "Tractor Farmers Punch (prep)",
+      "ingredient": "Juice Conc Punch Farmers",
+      "question": "Which Farmers Punch concentrate item and case size are you using? Please share a recent invoice or the price per case or carton so we can check the purchase price."
+    },
+    {
+      "number": 62,
+      "sourceId": "recipe-component:22b07926-c9d8-8b6b-9c9e-142f544c7b09",
+      "sourceRow": 1643,
+      "sourceItem": "TRACTOR - LARGE → TRACTOR - FARMERS PUNCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "8.9 BATCH",
+      "recipe": "Large Tractor drink (prep)",
+      "ingredient": "Tractor Farmers Punch",
+      "question": "For large Tractor drinks, roughly what percentage of orders are Farmers Punch? We need the share of flavour choices to calculate an average drink cost."
+    },
+    {
+      "number": 63,
+      "sourceId": "recipe-component:63a268cf-639a-84cb-9c57-9ab1740bba11",
+      "sourceRow": 1644,
+      "sourceItem": "TRACTOR - LARGE → TRACTOR - STRAWBERRY DRAGONFRUIT",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "23.1 BATCH",
+      "recipe": "Large Tractor drink (prep)",
+      "ingredient": "Tractor Strawberry Dragonfruit",
+      "question": "For large Tractor drinks, roughly what percentage of orders are Strawberry Dragonfruit? We need the share of flavour choices to calculate an average drink cost."
+    },
+    {
+      "number": 64,
+      "sourceId": "recipe-component:3e568410-ac4f-8123-912a-1bac585d95b5",
+      "sourceRow": 1645,
+      "sourceItem": "TRACTOR - LEMONADE → Drink Lemonade Conc",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "32 oz",
+      "recipe": "Tractor Lemonade (prep)",
+      "ingredient": "Drink Lemonade Conc",
+      "question": "Does the Tractor Lemonade prep use one whole 32-fluid-ounce carton of concentrate? How many gallons of finished lemonade does that carton make after adding water?"
+    },
+    {
+      "number": 65,
+      "sourceId": "recipe-component:1b7d37f5-e0c4-8c60-85f0-3d0c6a0c0385",
+      "sourceRow": 1646,
+      "sourceItem": "TRACTOR - REGULAR → TRACTOR - FARMERS PUNCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "5.55 BATCH",
+      "recipe": "Regular Tractor drink (prep)",
+      "ingredient": "Tractor Farmers Punch",
+      "question": "For regular Tractor drinks, roughly what percentage of orders are Farmers Punch? We need the share of flavour choices to calculate an average drink cost."
+    },
+    {
+      "number": 66,
+      "sourceId": "recipe-component:1a8dec04-731a-8baf-b496-fc777bc43760",
+      "sourceRow": 1647,
+      "sourceItem": "TRACTOR - REGULAR → TRACTOR - STRAWBERRY DRAGONFRUIT",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "14.45 BATCH",
+      "recipe": "Regular Tractor drink (prep)",
+      "ingredient": "Tractor Strawberry Dragonfruit",
+      "question": "For regular Tractor drinks, roughly what percentage of orders are Strawberry Dragonfruit? We need the share of flavour choices to calculate an average drink cost."
+    },
+    {
+      "number": 67,
+      "sourceId": "recipe-component:fc61b1e3-9fb3-85cb-9f5c-bab6990f2237",
+      "sourceRow": 1665,
+      "sourceItem": "The Best Quesonario → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "The Best Quesonario",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 68,
+      "sourceId": "recipe-component:a1bd7dcb-1907-8458-9e9d-4f52e4ef3ab3",
+      "sourceRow": 1672,
+      "sourceItem": "The Best Quesonario Combo → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "The Best Quesonario Combo",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 69,
+      "sourceId": "recipe-component:c89fc4e5-5c9a-80d3-98c7-defc09a98c32",
+      "sourceRow": 1680,
+      "sourceItem": "The Diablo Dog → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "The Diablo Dog",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 70,
+      "sourceId": "recipe-component:13aa379c-f5c1-871d-86e6-9f288a56acff",
+      "sourceRow": 1687,
+      "sourceItem": "The Diablo Dog Combo → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "The Diablo Dog Combo",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 71,
+      "sourceId": "recipe-component:c478897b-c5e7-8191-a3d6-7ac4db13ba05",
+      "sourceRow": 1694,
+      "sourceItem": "The Double Diablo → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "The Double Diablo",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 72,
+      "sourceId": "recipe-component:7797a935-7f73-816e-b346-acdd25c13d8f",
+      "sourceRow": 1699,
+      "sourceItem": "The Farmer's Favorite → SPICY RANCH BOTTLE - LINE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "The Farmer's Favorite",
+      "ingredient": "Spicy ranch",
+      "question": "How many fluid ounces of spicy ranch are used per Farmer's Favorite burger? The recipe says '1 BOTTLE'. we currently use 1 fluid ounce."
+    },
+    {
+      "number": 73,
+      "sourceId": "recipe-component:1031ec36-9b2c-8fd9-8db9-841defbc4605",
+      "sourceRow": 1705,
+      "sourceItem": "The Farmer's Favorite Combo → SPICY RANCH BOTTLE - LINE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "The Farmer's Favorite Combo",
+      "ingredient": "Spicy ranch",
+      "question": "How many fluid ounces of spicy ranch go on the burger in The Farmer's Favorite Combo? The recipe says '1 BOTTLE'. we currently use 1 fluid ounce."
+    },
+    {
+      "number": 74,
+      "sourceId": "recipe-component:c53c6c07-e037-8329-9c1a-33adc483a1d4",
+      "sourceRow": 1711,
+      "sourceItem": "The Full Count → Ketchup Fcy Jug",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1.25 fl oz",
+      "recipe": "The Full Count",
+      "ingredient": "Ketchup",
+      "question": "The ketchup pack says 114 oz. Is that weight or liquid volume? If it is weight, how much does 1 fluid ounce of this ketchup weigh?"
+    },
+    {
+      "number": 75,
+      "sourceId": "recipe-component:8631708f-f58d-8a51-822c-c75bfa6a3d8c",
+      "sourceRow": 1719,
+      "sourceItem": "The Full Count Combo → Ketchup Fcy Jug",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 fl oz",
+      "recipe": "The Full Count Combo",
+      "ingredient": "Ketchup",
+      "question": "The ketchup pack says 114 oz. Is that weight or liquid volume? If it is weight, how much does 1 fluid ounce of this ketchup weigh?"
+    },
+    {
+      "number": 76,
+      "sourceId": "recipe-component:f66a44c2-8faf-8411-bdb9-644499b4bbe7",
+      "sourceRow": 1728,
+      "sourceItem": "The Gluten Free → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "The Gluten Free",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 77,
+      "sourceId": "recipe-component:d9bed696-3ed1-842f-8cc2-98d065747b2b",
+      "sourceRow": 1734,
+      "sourceItem": "The Gluten Free Combo → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "The Gluten Free Combo",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 78,
+      "sourceId": "recipe-component:18a9c61e-f164-8c95-81dd-2f547c399e5c",
+      "sourceRow": 1741,
+      "sourceItem": "The Hamburdog → Ketchup Fcy Jug",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 fl oz",
+      "recipe": "The Hamburdog",
+      "ingredient": "Ketchup",
+      "question": "The ketchup pack says 114 oz. Is that weight or liquid volume? If it is weight, how much does 1 fluid ounce of this ketchup weigh?"
+    },
+    {
+      "number": 79,
+      "sourceId": "recipe-component:54db5e68-f5d5-86e4-91a9-82c1db22e10e",
+      "sourceRow": 1742,
+      "sourceItem": "The Hamburdog → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "The Hamburdog",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 80,
+      "sourceId": "recipe-component:0064055c-f716-8f85-8260-b6a40e089e06",
+      "sourceRow": 1749,
+      "sourceItem": "The Hamburdog Combo → Ketchup Fcy Jug",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 fl oz",
+      "recipe": "The Hamburdog Combo",
+      "ingredient": "Ketchup",
+      "question": "The ketchup pack says 114 oz. Is that weight or liquid volume? If it is weight, how much does 1 fluid ounce of this ketchup weigh?"
+    },
+    {
+      "number": 81,
+      "sourceId": "recipe-component:99bb929a-fe8d-8d8d-aaaa-ad00c92782f3",
+      "sourceRow": 1750,
+      "sourceItem": "The Hamburdog Combo → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "The Hamburdog Combo",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 82,
+      "sourceId": "recipe-component:08718eac-1d60-893b-83f1-6265c0e52ffa",
+      "sourceRow": 1769,
+      "sourceItem": "The Keto → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "The Keto",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 83,
+      "sourceId": "recipe-component:e86908cf-cde3-8d8d-a155-17192a38c92c",
+      "sourceRow": 1775,
+      "sourceItem": "The Keto Combo → Jalapeños",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.8 oz",
+      "recipe": "The Keto Combo",
+      "ingredient": "Jalapeños",
+      "question": "After draining the liquid, how many pounds of jalapeños are left in one 1-gallon container? Please confirm for each brand you use."
+    },
+    {
+      "number": 84,
+      "sourceId": "recipe-component:c6345942-49c2-89cd-a083-aac525240b84",
+      "sourceRow": 1815,
+      "sourceItem": "The Meatless Beast → SAUCES - RANCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BATCH",
+      "recipe": "The Meatless Beast",
+      "ingredient": "Ranch",
+      "question": "How many fluid ounces of ranch go on the burger in The Meatless Beast? The recipe calls this '1 BATCH'."
+    },
+    {
+      "number": 85,
+      "sourceId": "recipe-component:6f85f92a-eaf6-87cd-a99b-796f17aff65a",
+      "sourceRow": 1823,
+      "sourceItem": "The Meatless Beast Combo → SAUCES - RANCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BATCH",
+      "recipe": "The Meatless Beast Combo",
+      "ingredient": "Ranch",
+      "question": "How many fluid ounces of ranch go on the burger in The Meatless Beast Combo? The recipe calls this '1 BATCH'."
+    },
+    {
+      "number": 86,
+      "sourceId": "recipe-component:15ac88dd-3dd9-8a6d-89b1-35b9ae17340e",
+      "sourceRow": 1846,
+      "sourceItem": "The Patty Melt → SAUCES - CREAMY MUSTARD SAUCE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "The Patty Melt",
+      "ingredient": "Creamy mustard sauce",
+      "question": "The Patty Melt recipe lists '1 BOTTLE' of creamy mustard sauce. How much sauce is used per burger, and is that measured by weight or liquid volume?"
+    },
+    {
+      "number": 87,
+      "sourceId": "recipe-component:ce2e4326-9f8f-8d86-84e2-c660643d7212",
+      "sourceRow": 1852,
+      "sourceItem": "The Patty Melt Combo → SAUCES - CREAMY MUSTARD SAUCE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "The Patty Melt Combo",
+      "ingredient": "Creamy mustard sauce",
+      "question": "The Patty Melt Combo recipe lists '1 BOTTLE' of creamy mustard sauce. How much sauce is used per burger, and is that measured by weight or liquid volume?"
+    },
+    {
+      "number": 88,
+      "sourceId": "recipe-component:831672b2-d01d-8174-8714-ac7f697579aa",
+      "sourceRow": 1856,
+      "sourceItem": "The Ranch Hand → SAUCES - RANCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BATCH",
+      "recipe": "The Ranch Hand",
+      "ingredient": "Ranch",
+      "question": "How many fluid ounces of ranch go on The Ranch Hand burger? The recipe calls this '1 BATCH'."
+    },
+    {
+      "number": 89,
+      "sourceId": "recipe-component:7caee4d7-485b-8057-b679-47586c73d874",
+      "sourceRow": 1861,
+      "sourceItem": "The Ranch Hand Combo → SAUCES - RANCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BATCH",
+      "recipe": "The Ranch Hand Combo",
+      "ingredient": "Ranch",
+      "question": "How many fluid ounces of ranch go on the burger in The Ranch Hand Combo? The recipe calls this '1 BATCH'."
+    },
+    {
+      "number": 90,
+      "sourceId": "recipe-component:34917c58-a849-8ffa-bac8-3823eefa4b72",
+      "sourceRow": 1867,
+      "sourceItem": "The Turcali Club → SPICY RANCH BOTTLE - LINE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "The Turcali Club",
+      "ingredient": "Spicy ranch",
+      "question": "How many fluid ounces of spicy ranch are used per Turcali Club burger? The recipe says '1 BOTTLE'. we currently use 1 fluid ounce."
+    },
+    {
+      "number": 91,
+      "sourceId": "recipe-component:f0d9ac79-5cfc-8a1f-bbe3-d005c4e9d421",
+      "sourceRow": 1874,
+      "sourceItem": "The Turcali Club Combo → SPICY RANCH BOTTLE - LINE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "The Turcali Club Combo",
+      "ingredient": "Spicy ranch",
+      "question": "How many fluid ounces of spicy ranch go on the burger in The Turcali Club Combo? The recipe says '1 BOTTLE'. we currently use 1 fluid ounce."
+    },
+    {
+      "number": 92,
+      "sourceId": "recipe-component:4cf558b2-07c5-8665-bdc0-a7c0d66b32a0",
+      "sourceRow": 1920,
+      "sourceItem": "The Well D'Onion Combo → SPICY RANCH BOTTLE - LINE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "The Well D'Onion Combo",
+      "ingredient": "Spicy ranch",
+      "question": "How many fluid ounces of spicy ranch go on the burger in The Well D'Onion Combo? The recipe says '1 BOTTLE'. we currently use 1 fluid ounce."
+    },
+    {
+      "number": 93,
+      "sourceId": "recipe-component:0e1a2395-fe00-8a35-b484-135b868dba2e",
+      "sourceRow": 1922,
+      "sourceItem": "Tractor (Large) → TRACTOR - FARMERS PUNCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "8.9 BATCH",
+      "recipe": "Tractor (Large)",
+      "ingredient": "Tractor Farmers Punch",
+      "question": "The large Tractor recipe says '8.9 BATCH' of Farmers Punch. Does this mean 8.9 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+    },
+    {
+      "number": 94,
+      "sourceId": "recipe-component:af529709-7b29-86cc-8ec1-d76c74c771ac",
+      "sourceRow": 1923,
+      "sourceItem": "Tractor (Large) → TRACTOR - STRAWBERRY DRAGONFRUIT",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "23.1 BATCH",
+      "recipe": "Tractor (Large)",
+      "ingredient": "Tractor Strawberry Dragonfruit",
+      "question": "The large Tractor recipe says '23.1 BATCH' of Strawberry Dragonfruit. Does this mean 23.1 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+    },
+    {
+      "number": 95,
+      "sourceId": "recipe-component:0acc3f80-857a-842b-8351-effeafc69158",
+      "sourceRow": 1924,
+      "sourceItem": "Tractor (Regular) → TRACTOR - FARMERS PUNCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "5.55 BATCH",
+      "recipe": "Tractor (Regular)",
+      "ingredient": "Tractor Farmers Punch",
+      "question": "The regular Tractor recipe lists '5.55 BATCH' of Farmers Punch. Is this its average share of a 20-ounce drink across customers' flavour choices?"
+    },
+    {
+      "number": 96,
+      "sourceId": "recipe-component:19b52597-65e7-8230-aad7-4d5eb1b28413",
+      "sourceRow": 1925,
+      "sourceItem": "Tractor (Regular) → TRACTOR - STRAWBERRY DRAGONFRUIT",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "14.45 BATCH",
+      "recipe": "Tractor (Regular)",
+      "ingredient": "Tractor Strawberry Dragonfruit",
+      "question": "The regular Tractor recipe lists '14.45 BATCH' of Strawberry Dragonfruit. Is this its average share of a 20-ounce drink across customers' flavour choices?"
+    },
+    {
+      "number": 97,
+      "sourceId": "recipe-component:1d6101f2-d6a6-8cab-8889-0d75d793ee07",
+      "sourceRow": 1926,
+      "sourceItem": "Tractor Refill (Large) → TRACTOR - FARMERS PUNCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "8.9 BATCH",
+      "recipe": "Tractor Refill (Large)",
+      "ingredient": "Tractor Farmers Punch",
+      "question": "The large Tractor refill recipe says '8.9 BATCH' of Farmers Punch. Does this mean 8.9 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+    },
+    {
+      "number": 98,
+      "sourceId": "recipe-component:8e440433-1dcb-8234-9fb3-e8f8d7d6f1d8",
+      "sourceRow": 1927,
+      "sourceItem": "Tractor Refill (Large) → TRACTOR - STRAWBERRY DRAGONFRUIT",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "23.1 BATCH",
+      "recipe": "Tractor Refill (Large)",
+      "ingredient": "Tractor Strawberry Dragonfruit",
+      "question": "The large Tractor refill recipe says '23.1 BATCH' of Strawberry Dragonfruit. Does this mean 23.1 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+    },
+    {
+      "number": 99,
+      "sourceId": "recipe-component:7d0245a8-dbe5-8142-bce7-454752be8990",
+      "sourceRow": 1928,
+      "sourceItem": "Tractor Refill (Regular) → TRACTOR - FARMERS PUNCH",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "5.55 BATCH",
+      "recipe": "Tractor Refill (Regular)",
+      "ingredient": "Tractor Farmers Punch",
+      "question": "Does '5.55 BATCH' of Farmers Punch in the regular Tractor refill recipe mean 5.55 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+    },
+    {
+      "number": 100,
+      "sourceId": "recipe-component:bb953310-13a3-88a9-a5ed-b2576858bdaa",
+      "sourceRow": 1929,
+      "sourceItem": "Tractor Refill (Regular) → TRACTOR - STRAWBERRY DRAGONFRUIT",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "14.55 BATCH",
+      "recipe": "Tractor Refill (Regular)",
+      "ingredient": "Tractor Strawberry Dragonfruit",
+      "question": "Does '14.55 BATCH' of Strawberry Dragonfruit in the regular Tractor refill recipe mean 14.55 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+    },
+    {
+      "number": 101,
+      "sourceId": "recipe-component:c6715c02-3f48-8e7d-8fbe-15541215e475",
+      "sourceRow": 1948,
+      "sourceItem": "Turkey Burger Club → SPICY RANCH BOTTLE - LINE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "Turkey Burger Club",
+      "ingredient": "Spicy ranch",
+      "question": "How many fluid ounces of spicy ranch are used per Turkey Burger Club? The recipe says '1 BOTTLE'. we currently use 1 fluid ounce."
+    },
+    {
+      "number": 102,
+      "sourceId": "recipe-component:75c8be10-e572-84ef-a540-6ad00e2e0054",
+      "sourceRow": 1955,
+      "sourceItem": "Turkey Burger Club Combo → SPICY RANCH BOTTLE - LINE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "1 BOTTLE",
+      "recipe": "Turkey Burger Club Combo",
+      "ingredient": "Spicy ranch",
+      "question": "How many fluid ounces of spicy ranch are used per Turkey Burger Club Combo? The recipe says '1 BOTTLE'. we currently use 1 fluid ounce."
+    },
+    {
+      "number": 103,
+      "sourceId": "recipe-component:b0fe4996-0bf1-85df-88f4-ae94acfe0507",
+      "sourceRow": 1960,
+      "sourceItem": "Vanilla → Vanilla ice cream mix",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "2 oz",
+      "recipe": "Vanilla",
+      "ingredient": "Vanilla ice cream mix",
+      "question": "Is the Vanilla recipe's 2 oz of ice cream mix measured by weight or liquid volume? How many pounds of liquid mix are in one 2.5-gallon container?"
+    },
+    {
+      "number": 104,
+      "sourceId": "recipe-component:9497be7f-e836-8062-ae2b-afde8bf1b6d0",
+      "sourceRow": 1967,
+      "sourceItem": "Well D'Onion Loaded Fries → SPICY RANCH BOTTLE - LINE",
+      "sourceReview": "Ask Ops",
+      "originalNotes": "",
+      "originalRecipeAmount": "0.0625 BOTTLE",
+      "recipe": "Well D'Onion Loaded Fries",
+      "ingredient": "Spicy ranch",
+      "question": "How many fluid ounces of spicy ranch go on one Well D'Onion Loaded Fries? The recipe says 1/16 of a bottle. how many fluid ounces fill that bottle?"
+    }
+  ]
+}

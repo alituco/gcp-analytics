@@ -1,0 +1,28 @@
+.toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 24px 20px -8px;
+}
+
+.brand {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  font-size: 0.78rem;
+  gap: 10px;
+}
+
+.brand select {
+  background: var(--custom-white);
+  border: 1px solid var(--default-border);
+  border-radius: 8px;
+  color: var(--default-text-color);
+  font: inherit;
+  min-height: 38px;
+  padding: 6px 32px 6px 12px;
+}
+
+.brand select:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}

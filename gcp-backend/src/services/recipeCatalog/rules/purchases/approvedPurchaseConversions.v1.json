@@ -1,0 +1,101 @@
+{
+  "version": "mooyah-approved-purchase-conversions-v1",
+  "acceptedAt": "2026-10-25",
+  "authorization": "User instructed applying the assumptions already reviewed together, retaining their markers for later review.",
+  "pickleDrainedWeight": {
+    "ingredientSourceId": "1090",
+    "confirmedSupplier": "Sysco",
+    "confirmedSku": "1537711",
+    "sourcePackCount": "1",
+    "sourcePackGallons": "5",
+    "drainedWeightLb": "22",
+    "costingPack": "1 x 22 LB",
+    "sourceRef": "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/paleo-59-pickle-drained-weight",
+    "confirmedReason": "Ops confirmed conversion: Sysco SKU 1537711 contains 22 lb of pickle slices excluding liquid in one 5-gallon pail. Raw purchase pack and case price are unchanged.",
+    "equivalentReason": "Assumption \u2014 Ops pending: use the confirmed 22-lb drained yield of Sysco SKU 1537711 for this already accepted equivalent pickle product's one 5-gallon pail. This equivalent product's drained yield is inferred; raw purchase pack and case price are unchanged."
+  },
+  "lemonadeFluidPack": {
+    "ingredientSourceId": "1042",
+    "products": [
+      {
+        "supplier": "Sysco",
+        "sku": "7203978"
+      },
+      {
+        "supplier": "Ben E. Keith",
+        "sku": "185673"
+      },
+      {
+        "supplier": "Shamrock Foods",
+        "sku": "4952831"
+      }
+    ],
+    "costingPack": "12 x 32 FL OZ",
+    "reason": "Assumption \u2014 Ops pending: interpret the accepted liquid lemonade concentrate carton as 32 fluid oz, retaining its 12-carton case. The reviewed recipe/catalog fluid-ounce interpretation is reused for these accepted equivalent products; raw purchase pack and case price are unchanged.",
+    "sourceRef": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#ingredientMappingReview/mappings/lemonade-1042-1point88-fluid-oz-v1"
+  },
+  "vanillaDensity": {
+    "ingredientSourceId": "1052",
+    "supplier": "Sysco",
+    "sku": "7087732",
+    "purchaseGtin": "10889356016654",
+    "costingPack": "1 x 734.3955917777011989862175151 OZ",
+    "reason": "Assumption \u2014 Ops pending: estimate vanilla liquid-mix density at 1.10 kg/L. The exact Sysco SKU 7087732, GTIN 10889356016654, 2 x 2.5-US-gallon case contains approximately 734.395592 weight oz. This is a generic density estimate, not a measured product specification; recipe weight ounces and raw purchases are unchanged.",
+    "sourceRef": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#ingredientConversionInferences/vanilla-mix-1052-7087732-density-estimate-v1"
+  },
+  "jalapenoUsableWeights": [
+    {
+      "ingredientSourceId": "1089",
+      "supplier": "Sysco",
+      "sku": "8426330",
+      "costingPack": "1 x 260 OZ",
+      "reason": "Assumption \u2014 Ops pending: use the accepted 65 usable weight oz per one-gallon container, or 260 oz per four-container case, for Sysco SKU 8426330. This is an inferred serving yield, not confirmed drained weight; raw purchases and recipe portions are unchanged.",
+      "sourceRef": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#ingredientPackConversionInferences/jalapeno-1089-8426330-usable-pack-weight-estimate-v1"
+    },
+    {
+      "ingredientSourceId": "1089",
+      "supplier": "Sysco",
+      "sku": "6549511",
+      "costingPack": "1 x 250 OZ",
+      "reason": "Assumption \u2014 Ops pending: use the accepted related-product estimate of 62.5 usable weight oz per one-gallon container, or 250 oz per four-container case, for Sysco SKU 6549511. Exact private-label drained yield remains unconfirmed; raw purchases and recipe portions are unchanged.",
+      "sourceRef": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#ingredientPackConversionInferences/jalapeno-1089-6549511-usable-pack-weight-estimate-v1"
+    }
+  ],
+  "approvedPackRecoveries": [
+    {
+      "ingredientSourceId": "1146",
+      "supplier": "Sysco",
+      "sku": "2390104",
+      "purchaseDescription": "CHICKEN GROUND LEG MEAT FRZN",
+      "costingPack": "2 x 5 LB",
+      "reason": "Assumption \u2014 Ops pending: apply the accepted frozen ground chicken leg meat match for Sysco SKU 2390104 and interpret its explicit 2 x 5# case as 2 x 5 lb. Raw purchases and listed recipe weights are unchanged; no cooked yield or waste is inferred.",
+      "sourceRef": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/chicken-1146-ground-leg-2390104-two-by-five-lb-v1"
+    },
+    {
+      "ingredientSourceId": "1001",
+      "supplier": "Sysco",
+      "sku": "5561626",
+      "purchaseGtin": "10014800211372",
+      "costingPack": "72 x 1 EA",
+      "reason": "Assumption \u2014 Ops pending: use the reviewed 72 individual 3.9-oz applesauce cups per case for Sysco SKU 5561626, GTIN 10014800211372. One recipe ea is one cup; raw purchase pack and case price are unchanged.",
+      "sourceRef": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#recipeUnitConfirmations/apple-sauce-110-one-cup-v1"
+    }
+  ],
+  "approvedIdentityRecovery": {
+    "ingredientSourceId": "1089",
+    "supplier": "Sysco",
+    "sku": "8426330",
+    "purchaseGtin": "10734730039807",
+    "approvedDcGtins": ["10734730039807"],
+    "purchaseDescription": "PEPPER JALAPENO SLICES",
+    "purchaseBrand": "CASA SOLANA CLASSIC (SYSCO)",
+    "manufacturer": "BAY VALLEY FOODS",
+    "manufacturerCode": "12730720211",
+    "reason": "Reuse the exact previously reviewed Sysco SKU 8426330, master GTIN 10734730039807, Casa Solana Classic/Bay Valley Foods MPN 12730720211 and 4 x 1-US-gallon case. The two documented DC codes are preserved separately; no code is manufactured by zero-padding. The accepted 260-oz usable-weight estimate remains an assumption, not an Ops-confirmed drained weight.",
+    "sourceRefs": [
+      "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#ingredientPackConversionInferences/jalapeno-1089-8426330-usable-pack-weight-estimate-v1",
+      "scratch/cogs/mooyah/investigation/2026-10-06/purchases.json"
+    ],
+    "excludedEaDcGtin": "00734730039800"
+  }
+}

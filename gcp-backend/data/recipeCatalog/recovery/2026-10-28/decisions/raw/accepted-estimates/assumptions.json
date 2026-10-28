@@ -1,0 +1,994 @@
+{
+  "schemaVersion": 1,
+  "dateLocal": "2026-10-22",
+  "timeZone": "America/Phoenix",
+  "operationsApproval": "Pending",
+  "scope": "Apply researched shake-mix density, two exact-SKU jalapeno serving-yield estimates, user-confirmed flavour applicability and an explicitly inferred one-shake base allocation. Leave pans, pickle, lettuce, drink batches, waste and receipt assembly unresolved.",
+  "authorization": "User: research about step1 and apply educated guesses with clear assumption markers",
+  "research": {
+    "schemaVersion": 1,
+    "readDateLocal": "2026-10-22",
+    "readTimeZone": "America/Phoenix",
+    "readDateBasis": "User-provided current date; no invented time of day",
+    "scope": "Step 1 previously accepted assumptions only; no pan, lettuce, pickle, cooking-loss, waste, inventory or new portion assumptions",
+    "operationsApproval": "Pending",
+    "recommendedValuesUnchanged": true,
+    "localSources": [
+      {
+        "path": "/Users/alialtaraif/Developer/gcp-analytics/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json",
+        "sha256": "29bf266fcdda2ca25f7c9d6ffe4ea2941615571ec4ee154f837f0c86c073b476"
+      },
+      {
+        "path": "/Users/alialtaraif/Developer/gcp-analytics/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/supplier_pack_research_2026-10-19.csv",
+        "sha256": "616f723b269438868d971b619292ddcefe87d193aee5d021e3374bb312e63ac3"
+      }
+    ],
+    "assumptions": [
+      {
+        "id": "vanilla-mix-1052-7087732-density-estimate-v1",
+        "ingredientId": "1052",
+        "supplierSku": "7087732",
+        "purchaseGtin": "10889356016654",
+        "proposedValue": {
+          "densityKgPerLitre": "1.10",
+          "unchanged": true,
+          "casePack": "2 x 2.5 US GAL"
+        },
+        "classification": "Accepted provisional educated estimate; generic technical reference, not exact-SKU measured density",
+        "evidenceStrength": "Strong general liquid-mix density reference; limited exact-product support",
+        "sources": [
+          {
+            "url": "https://books.lib.uoguelph.ca/icecreamtechnologyebook/chapter/overrun-calculations/",
+            "publisher": "University of Guelph Ice Cream Technology e-Book",
+            "finding": "Usual liquid ice-cream-mix density is 1.09-1.10 kg/L. Its composition-based formula requires total solids and water as well as fat; a 10% fat description alone does not yield exact density.",
+            "exactSkuMatch": false
+          }
+        ],
+        "publishedReferenceRange": {
+          "minimumKgPerLitre": "1.09",
+          "maximumKgPerLitre": "1.10",
+          "meaning": "Generic usual range, not measured bounds or a confidence interval for SKU 7087732"
+        },
+        "calculations": {
+          "formula": "case_weight_oz = 2 * 2.5 * 3.785411784 * density_kg_per_litre * 1000 / 28.349523125",
+          "caseLitres": "18.927058920",
+          "caseWeightOzByDensity": {
+            "1.09": "727.7192682160857335408882649",
+            "1.10": "734.3955917777011989862175151"
+          },
+          "store141ExampleCasePriceUSD": "53.60",
+          "mixOnlyCostsUSDByDensity": {
+            "1.09": {
+              "little8WeightOz": "0.5892382113931797513719037167",
+              "big10WeightOz": "0.7365477642414746892148796458",
+              "vanilla2WeightOz": "0.1473095528482949378429759292"
+            },
+            "1.10": {
+              "little8WeightOz": "0.5838815003805144809048864101",
+              "big10WeightOz": "0.7298518754756431011311080126",
+              "vanilla2WeightOz": "0.1459703750951286202262216025"
+            }
+          }
+        },
+        "limits": [
+          "Exact GTIN-specific density specification not found in targeted primary-source searches.",
+          "Keep weight-ounce recipes unchanged, each store matching purchase price, and zero overrun/waste assumptions.",
+          "The 2 oz Vanilla flavour recipe cannot automatically be added to the 8/10 oz base: additive-versus-included interpretation remains unresolved."
+        ],
+        "operationsApproval": "Pending"
+      },
+      {
+        "id": "jalapeno-1089-8426330-usable-pack-weight-estimate-v1",
+        "ingredientId": "1089",
+        "supplierSku": "8426330",
+        "proposedValue": {
+          "usableWeightOzPerGallon": "65",
+          "usableWeightOzPerFourGallonCase": "260",
+          "unchanged": true
+        },
+        "classification": "Accepted provisional serving-yield inference; not manufacturer-certified drained weight",
+        "evidenceStrength": "Exact SKU and case pack; usable-weight interpretation remains inferred",
+        "sources": [
+          {
+            "url": "https://gather.tracegains.com/market/pepper-jalapeno-slices-sysco-western-minnesota",
+            "publisher": "Sysco Western Minnesota product listing syndicated through TraceGains Gather",
+            "finding": "Exact SKU 8426330 Casa Solana product has four 1-gallon containers, 65 servings per gallon and nominal 1 oz (28 g, about 14 pieces) servings.",
+            "exactSkuMatch": true
+          }
+        ],
+        "calculations": {
+          "nominal": "65 servings/gallon * 1 weight oz = 65 oz/gallon; * 4 = 260 oz/case",
+          "roundedGramLabelAlternativeOzPerCase": "256.7944429929454060261198838",
+          "roundedGramLabelDifferencePercent": "1.232906541174843836107737000"
+        },
+        "bounds": {
+          "drainedWeightMeasuredMinimum": null,
+          "drainedWeightMeasuredMaximum": null,
+          "note": "No defensible measured yield interval published. Gram/ounce rounding difference is sensitivity, not an observed yield range."
+        },
+        "limits": [
+          "Product listing does not explicitly describe a drained usable-weight guarantee.",
+          "Rounded 28 g versus nominal 1 oz differs by about 1.23%; retain accepted nominal-ounce conversion.",
+          "Apply only to exact SKU and matching purchase container/case unit."
+        ],
+        "operationsApproval": "Pending"
+      },
+      {
+        "id": "jalapeno-1089-6549511-usable-pack-weight-estimate-v1",
+        "ingredientId": "1089",
+        "supplierSku": "6549511",
+        "proposedValue": {
+          "usableWeightOzPerGallon": "62.5",
+          "usableWeightOzPerFourGallonCase": "250",
+          "unchanged": true
+        },
+        "classification": "Accepted provisional related-product serving-yield inference; lower confidence",
+        "evidenceStrength": "Manufacturer product data for related Cool Crisp Z-733; exact Z733CH private-label equivalence unconfirmed",
+        "sources": [
+          {
+            "url": "https://ulfweb.com/assets/PDF/nutritional/282611.pdf",
+            "publisher": "Gielow/Cool Crisp specification data hosted by distributor Upper Lakes Foods",
+            "finding": "Lists Z-733, GTIN 00793569007336, 4 x 1 GA, serving size 1 ONZ and 250 servings/package. Also declares 36.5 lb case net weight and 39 lb gross. Last saved December 3, 2015; printed June 22, 2016.",
+            "exactSkuMatch": false
+          }
+        ],
+        "exactMatchLimit": {
+          "purchasedPrivateLabelCode": "Z733CH",
+          "purchasedGtinOrUpc": "01793569113043",
+          "sourceProductCode": "Z-733",
+          "sourceGtin": "00793569007336",
+          "equivalenceConfirmed": false
+        },
+        "calculations": {
+          "nominal": "250 servings/case * 1 weight oz / 4 gallons = 62.5 oz/gallon",
+          "declaredCaseNetWeightOz": "584",
+          "inferredServingYieldShareOfDeclaredNetPercent": "42.80821917808219178082191781"
+        },
+        "bounds": {
+          "drainedWeightMeasuredMinimum": null,
+          "drainedWeightMeasuredMaximum": null,
+          "note": "No defensible measured drained-weight interval or exact-private-label yield identified."
+        },
+        "limits": [
+          "584 oz total case net and 250 oz inferred serving yield are different quantities; brine separation is plausible but not established by an explicit drained-weight field.",
+          "Do not substitute 36.5 lb case net for usable pepper weight.",
+          "Document is old and exact private-label GTIN differs; keep estimate visibly provisional."
+        ],
+        "operationsApproval": "Pending"
+      },
+      {
+        "id": "shake-flavour-portions-same-for-little-big-v1",
+        "proposedValue": {
+          "menuRecipeIds": [
+            "145",
+            "147"
+          ],
+          "quantityMultiplierByMenuRecipeId": {
+            "145": "1",
+            "147": "1"
+          },
+          "unchanged": true
+        },
+        "classification": "User-confirmed size applicability; not independently manufacturer-verified recipe standard",
+        "evidenceStrength": "Direct saved user instruction plus source recipe quantities",
+        "sources": [
+          {
+            "path": "/Users/alialtaraif/Developer/gcp-analytics/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json",
+            "jsonPath": "shakeFlavorPortionConfirmations[0]",
+            "finding": "User confirmed both sizes on 2026-10-19; saved confirmation preserves nine flavour recipes and their quantities."
+          }
+        ],
+        "flavorRecipes": [
+          {
+            "recipeId": "260",
+            "recipeName": "Chocolate",
+            "inputs": [
+              {
+                "ingredientId": "1119",
+                "description": "Syrup Chocolate Pouch",
+                "quantity": "2",
+                "unit": "oz",
+                "sourceRow": 633
+              }
+            ]
+          },
+          {
+            "recipeId": "262",
+            "recipeName": "Vanilla",
+            "inputs": [
+              {
+                "ingredientId": "1052",
+                "description": "Ice Cream Mix Sftsr Van 10%",
+                "quantity": "2",
+                "unit": "oz",
+                "sourceRow": 636
+              }
+            ]
+          },
+          {
+            "recipeId": "264",
+            "recipeName": "Cookie Dough",
+            "inputs": [
+              {
+                "ingredientId": "1137",
+                "description": "Topping Cookie Dough Choc Chip",
+                "quantity": "1.875",
+                "unit": "oz",
+                "sourceRow": 637
+              }
+            ]
+          },
+          {
+            "recipeId": "266",
+            "recipeName": "Mint Chocolate Chip",
+            "inputs": [
+              {
+                "ingredientId": "1019",
+                "description": "Chocolate Flk",
+                "quantity": "1.875",
+                "unit": "oz",
+                "sourceRow": 635
+              },
+              {
+                "ingredientId": "1129",
+                "description": "SYRUP, MINT GREEN",
+                "quantity": "0.75",
+                "unit": "fl oz",
+                "sourceRow": 640
+              }
+            ]
+          },
+          {
+            "recipeId": "268",
+            "recipeName": "Oreo",
+            "inputs": [
+              {
+                "ingredientId": "1030",
+                "description": "Cookie Crumb Oreo Med Grind",
+                "quantity": "1.875",
+                "unit": "oz",
+                "sourceRow": 638
+              }
+            ]
+          },
+          {
+            "recipeId": "270",
+            "recipeName": "Reese's PB Cup",
+            "inputs": [
+              {
+                "ingredientId": "1136",
+                "description": "Topping Candy Reese Pbcup Crsh",
+                "quantity": "1.875",
+                "unit": "oz",
+                "sourceRow": 639
+              }
+            ]
+          },
+          {
+            "recipeId": "272",
+            "recipeName": "Strawberry",
+            "inputs": [
+              {
+                "ingredientId": "1094",
+                "description": "Puree Strawberry",
+                "quantity": "1.5",
+                "unit": "fl oz",
+                "sourceRow": 641
+              }
+            ]
+          },
+          {
+            "recipeId": "274",
+            "recipeName": "Coffee",
+            "inputs": [
+              {
+                "ingredientId": "1027",
+                "description": "COFFEE, INSTANT CLASSIC",
+                "quantity": "0.5",
+                "unit": "oz",
+                "sourceRow": 658
+              }
+            ]
+          },
+          {
+            "recipeId": "276",
+            "recipeName": "Choc Flakes",
+            "inputs": [
+              {
+                "ingredientId": "1019",
+                "description": "Chocolate Flk",
+                "quantity": "3",
+                "unit": "oz",
+                "sourceRow": 634
+              }
+            ]
+          }
+        ],
+        "limits": [
+          "Whether Vanilla recipe 262 adds its 2 oz of mix to the base or is already included",
+          "Unlisted default toppings or packaging",
+          "Which flavours are offered at a restaurant",
+          "Historical flavour selections",
+          "Purchasing prices"
+        ],
+        "baseMixWeightOzBySize": {
+          "Little": "8",
+          "Big": "10"
+        },
+        "operationsApproval": "Pending"
+      }
+    ],
+    "conclusion": "Retain 1.10 kg/L and nominal 65/62.5 usable oz per gallon unchanged as explicitly marked estimates; no primary evidence upgrades these to exact manufacturer-approved usable yield. Preserve user-confirmed equal flavour quantities. All Operations approval remains pending.",
+    "sharedFilesModified": false
+  },
+  "rules": [
+    {
+      "id": "vanilla-mix-1052-7087732-density-estimate-v1",
+      "ingredientId": "1052",
+      "ingredientDescription": "Ice Cream Mix Sftsr Van 10%",
+      "supplier": "Sysco",
+      "supplierSku": "7087732",
+      "purchaseGtin": "10889356016654",
+      "productMappingDecisionId": "vanilla-mix-1052-7087732-mapping-only-v1",
+      "decision": "Accept generic liquid-mix density for provisional recipe estimates",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-19T18:31:29Z",
+      "operationsApproval": "Pending",
+      "adoptedDensityKgPerLitre": "1.10",
+      "referenceDensityRangeKgPerLitre": {
+        "minimum": "1.09",
+        "maximum": "1.10"
+      },
+      "purchasePack": {
+        "bagsPerCase": "2",
+        "usGallonsPerBag": "2.5",
+        "litresPerUsGallon": "3.785411784"
+      },
+      "recipeUnit": "oz",
+      "recipeUnitMeaning": "Weight ounces, retaining the ingredient's configured 16 oz per lb",
+      "gramsPerWeightOz": "28.349523125",
+      "directRecipePortions": [
+        {
+          "recipeType": "PREP",
+          "recipeId": "2039",
+          "recipeName": "LITTLE MOO SHAKE",
+          "weightOz": "8"
+        },
+        {
+          "recipeType": "PREP",
+          "recipeId": "2040",
+          "recipeName": "BIG MOO SHAKE",
+          "weightOz": "10"
+        },
+        {
+          "recipeType": "MENUITEM",
+          "recipeId": "1040",
+          "recipeName": "Packs Little Moos",
+          "weightOz": "10"
+        },
+        {
+          "recipeType": "MENUITEM",
+          "recipeId": "262",
+          "recipeName": "Vanilla",
+          "weightOz": "2"
+        }
+      ],
+      "dependentMenuRecipeIds": [
+        "145",
+        "147"
+      ],
+      "formula": "Mix cost = same-store case price / (2 * 2.5 * 3.785411784 * 1.10 * 1000 / 28.349523125) * recipe weight oz",
+      "example": {
+        "storeId": "141",
+        "purchaseSource": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:2708",
+        "pricePeriod": "2026-09-21 to 2026-09-27",
+        "purchasedCases": "5",
+        "purchaseSpendUSD": "268.00",
+        "casePriceUSD": "53.60",
+        "littleMooMixOnlyUSD": "0.583882",
+        "bigMooMixOnlyUSD": "0.729852"
+      },
+      "assumptions": [
+        "Use 1.10 kg/L as the nominal estimating density within the cited general 1.09-1.10 kg/L range. This is not a measured density or manufacturer specification for SKU 7087732.",
+        "Keep the original recipe weight-ounce quantities. Do not reinterpret weight ounces as fluid ounces or use finished shake cup size as liquid-mix consumption.",
+        "Apply only to the accepted Sysco SKU 7087732, GTIN 10889356016654 and 2 x 2.5 US-gallon pack, using each location's own matching purchase price.",
+        "The worked amounts cover vanilla mix only. Other ingredients, menu-to-prep allocation and any remaining recipe-scope questions retain their own checks.",
+        "No overrun, cooking-loss, waste or inventory adjustment is introduced. Operations approval remains separate from this user acceptance."
+      ],
+      "evidence": [
+        {
+          "url": "https://books.lib.uoguelph.ca/icecreamtechnologyebook/chapter/overrun-calculations/",
+          "finding": "University of Guelph Ice Cream Technology e-Book gives a usual liquid ice-cream-mix density of approximately 1.09-1.10 kg/L. This general reference supports an estimate, not an exact SKU-specific conversion."
+        },
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx:row:51",
+          "finding": "Ingredient 1052 is configured with base unit oz, reporting unit lb and 16 base units per reporting unit."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:2708",
+          "finding": "Store 141 purchased five cases of SKU 7087732 for $268.00, or $53.60 per 2 x 2.5-gallon case. The reported total weight is zero, so it does not establish product density."
+        },
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:88|in:89|in:562|in:636",
+          "finding": "The four direct recipe definitions list 8, 10, 10 and 2 weight oz of ingredient 1052 respectively."
+        }
+      ],
+      "operationsReview": {
+        "status": "accepted_estimate_pending_operations",
+        "label": "Density estimate accepted",
+        "question": "Confirm the liquid-mix density, or provide the net product weight of this exact 2 x 2.5-gallon case; confirm that the recipe portions are weighed mix inputs.",
+        "known": "Local estimate uses 1.10 kg/L. The density source is generic, the original recipe quantities are preserved, and Operations approval is pending."
+      },
+      "marker": "Assumption — Ops pending: vanilla mix density is estimated at 1.10 kg/L from a generic technical reference; exact SKU density is unverified.",
+      "researchedOnLocalDate": "2026-10-22",
+      "applicationState": "Applied only by the matching versioned provisional-cost artifact; old snapshots retained",
+      "research": {
+        "id": "vanilla-mix-1052-7087732-density-estimate-v1",
+        "ingredientId": "1052",
+        "supplierSku": "7087732",
+        "purchaseGtin": "10889356016654",
+        "proposedValue": {
+          "densityKgPerLitre": "1.10",
+          "unchanged": true,
+          "casePack": "2 x 2.5 US GAL"
+        },
+        "classification": "Accepted provisional educated estimate; generic technical reference, not exact-SKU measured density",
+        "evidenceStrength": "Strong general liquid-mix density reference; limited exact-product support",
+        "sources": [
+          {
+            "url": "https://books.lib.uoguelph.ca/icecreamtechnologyebook/chapter/overrun-calculations/",
+            "publisher": "University of Guelph Ice Cream Technology e-Book",
+            "finding": "Usual liquid ice-cream-mix density is 1.09-1.10 kg/L. Its composition-based formula requires total solids and water as well as fat; a 10% fat description alone does not yield exact density.",
+            "exactSkuMatch": false
+          }
+        ],
+        "publishedReferenceRange": {
+          "minimumKgPerLitre": "1.09",
+          "maximumKgPerLitre": "1.10",
+          "meaning": "Generic usual range, not measured bounds or a confidence interval for SKU 7087732"
+        },
+        "calculations": {
+          "formula": "case_weight_oz = 2 * 2.5 * 3.785411784 * density_kg_per_litre * 1000 / 28.349523125",
+          "caseLitres": "18.927058920",
+          "caseWeightOzByDensity": {
+            "1.09": "727.7192682160857335408882649",
+            "1.10": "734.3955917777011989862175151"
+          },
+          "store141ExampleCasePriceUSD": "53.60",
+          "mixOnlyCostsUSDByDensity": {
+            "1.09": {
+              "little8WeightOz": "0.5892382113931797513719037167",
+              "big10WeightOz": "0.7365477642414746892148796458",
+              "vanilla2WeightOz": "0.1473095528482949378429759292"
+            },
+            "1.10": {
+              "little8WeightOz": "0.5838815003805144809048864101",
+              "big10WeightOz": "0.7298518754756431011311080126",
+              "vanilla2WeightOz": "0.1459703750951286202262216025"
+            }
+          }
+        },
+        "limits": [
+          "Exact GTIN-specific density specification not found in targeted primary-source searches.",
+          "Keep weight-ounce recipes unchanged, each store matching purchase price, and zero overrun/waste assumptions.",
+          "The 2 oz Vanilla flavour recipe cannot automatically be added to the 8/10 oz base: additive-versus-included interpretation remains unresolved."
+        ],
+        "operationsApproval": "Pending"
+      }
+    },
+    {
+      "id": "jalapeno-1089-8426330-usable-pack-weight-estimate-v1",
+      "ingredientId": "1089",
+      "ingredientDescription": "Pepper Jalapeno Sli",
+      "supplier": "Sysco",
+      "supplierSku": "8426330",
+      "purchaseBrand": "Casa Solana Classic",
+      "conversionType": "purchased-volume-to-usable-weight",
+      "purchasePack": {
+        "containersPerCase": "4",
+        "usGallonsPerContainer": "1"
+      },
+      "adoptedUsableWeightOzPerContainer": "65",
+      "adoptedUsableWeightOzPerCase": "260",
+      "recipeUnit": "oz",
+      "recipeUnitMeaning": "Weight ounces of jalapeno slices used in the recipe",
+      "decision": "Accept inferred usable pack weight for local recipe estimates",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-19T23:40:40.152042Z",
+      "operationsApproval": "Pending",
+      "evidenceMatch": "Exact supplier SKU and pack; usable weight inferred from serving yield",
+      "formula": "Recipe cost = matching purchase price / usable weight oz for the purchased unit * listed recipe weight oz",
+      "assumptions": [
+        "Use this conversion only for the specified supplier SKU and matching 4 x 1-US-gallon pack.",
+        "Keep the listed recipe weight-ounce portion unchanged.",
+        "Use the container weight for a purchased container and the case weight for a purchased four-container case; verify purchase-unit evidence.",
+        "Use matching prices from the recipe location; this acceptance does not authorize borrowing another location price.",
+        "Usable weight is an accepted inference. Manufacturer or Operations confirmation remains pending.",
+        "No cooking-loss, waste or inventory adjustment is introduced."
+      ],
+      "evidence": [
+        {
+          "url": "https://gather.tracegains.com/market/pepper-jalapeno-slices-sysco-western-minnesota",
+          "finding": "The exact SKU lists 65 servings per gallon and a nominal serving size of 1 oz. Treat 65 oz per gallon as an estimating yield, not an explicit drained-weight guarantee."
+        },
+        {
+          "source": "scratch/cogs/mooyah/investigation/2026-10-06/purchases.json",
+          "finding": "Matching supplier SKU, purchasing brand, manufacturer and 4 x 1-gallon physical pack retained from the purchasing export."
+        }
+      ],
+      "operationsReview": {
+        "status": "accepted_estimate_pending_operations",
+        "label": "Pack-weight estimate accepted",
+        "question": "Confirm the usable weight of jalapeno slices in one 1-gallon container of Sysco SKU 8426330, or provide its product specification.",
+        "known": "Local working estimate: 65 usable weight oz per container and 260 oz per four-container case."
+      },
+      "marker": "Assumption — Ops pending: SKU 8426330 provides an estimated 65 usable weight oz per gallon (260 oz per four-gallon case), inferred from nominal servings.",
+      "researchedOnLocalDate": "2026-10-22",
+      "applicationState": "Applied only by the matching versioned provisional-cost artifact; old snapshots retained",
+      "research": {
+        "id": "jalapeno-1089-8426330-usable-pack-weight-estimate-v1",
+        "ingredientId": "1089",
+        "supplierSku": "8426330",
+        "proposedValue": {
+          "usableWeightOzPerGallon": "65",
+          "usableWeightOzPerFourGallonCase": "260",
+          "unchanged": true
+        },
+        "classification": "Accepted provisional serving-yield inference; not manufacturer-certified drained weight",
+        "evidenceStrength": "Exact SKU and case pack; usable-weight interpretation remains inferred",
+        "sources": [
+          {
+            "url": "https://gather.tracegains.com/market/pepper-jalapeno-slices-sysco-western-minnesota",
+            "publisher": "Sysco Western Minnesota product listing syndicated through TraceGains Gather",
+            "finding": "Exact SKU 8426330 Casa Solana product has four 1-gallon containers, 65 servings per gallon and nominal 1 oz (28 g, about 14 pieces) servings.",
+            "exactSkuMatch": true
+          }
+        ],
+        "calculations": {
+          "nominal": "65 servings/gallon * 1 weight oz = 65 oz/gallon; * 4 = 260 oz/case",
+          "roundedGramLabelAlternativeOzPerCase": "256.7944429929454060261198838",
+          "roundedGramLabelDifferencePercent": "1.232906541174843836107737000"
+        },
+        "bounds": {
+          "drainedWeightMeasuredMinimum": null,
+          "drainedWeightMeasuredMaximum": null,
+          "note": "No defensible measured yield interval published. Gram/ounce rounding difference is sensitivity, not an observed yield range."
+        },
+        "limits": [
+          "Product listing does not explicitly describe a drained usable-weight guarantee.",
+          "Rounded 28 g versus nominal 1 oz differs by about 1.23%; retain accepted nominal-ounce conversion.",
+          "Apply only to exact SKU and matching purchase container/case unit."
+        ],
+        "operationsApproval": "Pending"
+      }
+    },
+    {
+      "id": "jalapeno-1089-6549511-usable-pack-weight-estimate-v1",
+      "ingredientId": "1089",
+      "ingredientDescription": "Pepper Jalapeno Sli",
+      "supplier": "Sysco",
+      "supplierSku": "6549511",
+      "purchaseBrand": "Chefs Choice / Gielow",
+      "conversionType": "purchased-volume-to-usable-weight",
+      "purchasePack": {
+        "containersPerCase": "4",
+        "usGallonsPerContainer": "1"
+      },
+      "adoptedUsableWeightOzPerContainer": "62.5",
+      "adoptedUsableWeightOzPerCase": "250.0",
+      "recipeUnit": "oz",
+      "recipeUnitMeaning": "Weight ounces of jalapeno slices used in the recipe",
+      "decision": "Accept inferred usable pack weight for local recipe estimates",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-19T23:40:40.152042Z",
+      "operationsApproval": "Pending",
+      "evidenceMatch": "Related Gielow Z-733 sheet; exact Z733CH private-label equivalence unconfirmed",
+      "formula": "Recipe cost = matching purchase price / usable weight oz for the purchased unit * listed recipe weight oz",
+      "assumptions": [
+        "Use this conversion only for the specified supplier SKU and matching 4 x 1-US-gallon pack.",
+        "Keep the listed recipe weight-ounce portion unchanged.",
+        "Use the container weight for a purchased container and the case weight for a purchased four-container case; verify purchase-unit evidence.",
+        "Use matching prices from the recipe location; this acceptance does not authorize borrowing another location price.",
+        "Usable weight is an accepted inference. Manufacturer or Operations confirmation remains pending.",
+        "No cooking-loss, waste or inventory adjustment is introduced."
+      ],
+      "evidence": [
+        {
+          "url": "https://ulfweb.com/assets/PDF/nutritional/282611.pdf",
+          "finding": "Gielow Cool Crisp Z-733 sheet lists 250 one-ounce servings for a 4 x 1-gallon case. Infer 62.5 oz per gallon. Our Z733CH private-label GTIN differs, so this is a related-product assumption accepted for local estimates."
+        },
+        {
+          "source": "scratch/cogs/mooyah/investigation/2026-10-06/purchases.json",
+          "finding": "Matching supplier SKU, purchasing brand, manufacturer and 4 x 1-gallon physical pack retained from the purchasing export."
+        }
+      ],
+      "operationsReview": {
+        "status": "accepted_estimate_pending_operations",
+        "label": "Pack-weight estimate accepted",
+        "question": "Confirm the usable weight of jalapeno slices in one 1-gallon container of Sysco SKU 6549511, or provide its product specification.",
+        "known": "Local working estimate: 62.5 usable weight oz per container and 250.0 oz per four-container case."
+      },
+      "marker": "Assumption — Ops pending: SKU 6549511 provides an estimated 62.5 usable weight oz per gallon (250 oz per case), using a related Gielow product; private-label equivalence is unverified.",
+      "researchedOnLocalDate": "2026-10-22",
+      "applicationState": "Applied only by the matching versioned provisional-cost artifact; old snapshots retained",
+      "research": {
+        "id": "jalapeno-1089-6549511-usable-pack-weight-estimate-v1",
+        "ingredientId": "1089",
+        "supplierSku": "6549511",
+        "proposedValue": {
+          "usableWeightOzPerGallon": "62.5",
+          "usableWeightOzPerFourGallonCase": "250",
+          "unchanged": true
+        },
+        "classification": "Accepted provisional related-product serving-yield inference; lower confidence",
+        "evidenceStrength": "Manufacturer product data for related Cool Crisp Z-733; exact Z733CH private-label equivalence unconfirmed",
+        "sources": [
+          {
+            "url": "https://ulfweb.com/assets/PDF/nutritional/282611.pdf",
+            "publisher": "Gielow/Cool Crisp specification data hosted by distributor Upper Lakes Foods",
+            "finding": "Lists Z-733, GTIN 00793569007336, 4 x 1 GA, serving size 1 ONZ and 250 servings/package. Also declares 36.5 lb case net weight and 39 lb gross. Last saved December 3, 2015; printed June 22, 2016.",
+            "exactSkuMatch": false
+          }
+        ],
+        "exactMatchLimit": {
+          "purchasedPrivateLabelCode": "Z733CH",
+          "purchasedGtinOrUpc": "01793569113043",
+          "sourceProductCode": "Z-733",
+          "sourceGtin": "00793569007336",
+          "equivalenceConfirmed": false
+        },
+        "calculations": {
+          "nominal": "250 servings/case * 1 weight oz / 4 gallons = 62.5 oz/gallon",
+          "declaredCaseNetWeightOz": "584",
+          "inferredServingYieldShareOfDeclaredNetPercent": "42.80821917808219178082191781"
+        },
+        "bounds": {
+          "drainedWeightMeasuredMinimum": null,
+          "drainedWeightMeasuredMaximum": null,
+          "note": "No defensible measured drained-weight interval or exact-private-label yield identified."
+        },
+        "limits": [
+          "584 oz total case net and 250 oz inferred serving yield are different quantities; brine separation is plausible but not established by an explicit drained-weight field.",
+          "Do not substitute 36.5 lb case net for usable pepper weight.",
+          "Document is old and exact private-label GTIN differs; keep estimate visibly provisional."
+        ],
+        "operationsApproval": "Pending"
+      }
+    },
+    {
+      "id": "shake-flavour-portions-same-for-little-big-v1",
+      "decision": "Use each listed flavour ingredient quantity unchanged for both Little Moo and Big Moo",
+      "confirmedBy": "User instruction in conversation",
+      "confirmedAt": "2026-10-19T21:37:30.164525+00:00",
+      "userStatement": "its for both",
+      "operationsApproval": "Pending",
+      "menuRecipeIds": [
+        "145",
+        "147"
+      ],
+      "flavourQuantityMultiplierByMenuRecipeId": {
+        "145": "1",
+        "147": "1"
+      },
+      "flavorRecipes": [
+        {
+          "recipeId": "260",
+          "recipeName": "Chocolate",
+          "inputs": [
+            {
+              "ingredientId": "1119",
+              "description": "Syrup Chocolate Pouch",
+              "quantity": "2",
+              "unit": "oz",
+              "sourceRow": 633
+            }
+          ]
+        },
+        {
+          "recipeId": "262",
+          "recipeName": "Vanilla",
+          "inputs": [
+            {
+              "ingredientId": "1052",
+              "description": "Ice Cream Mix Sftsr Van 10%",
+              "quantity": "2",
+              "unit": "oz",
+              "sourceRow": 636
+            }
+          ]
+        },
+        {
+          "recipeId": "264",
+          "recipeName": "Cookie Dough",
+          "inputs": [
+            {
+              "ingredientId": "1137",
+              "description": "Topping Cookie Dough Choc Chip",
+              "quantity": "1.875",
+              "unit": "oz",
+              "sourceRow": 637
+            }
+          ]
+        },
+        {
+          "recipeId": "266",
+          "recipeName": "Mint Chocolate Chip",
+          "inputs": [
+            {
+              "ingredientId": "1019",
+              "description": "Chocolate Flk",
+              "quantity": "1.875",
+              "unit": "oz",
+              "sourceRow": 635
+            },
+            {
+              "ingredientId": "1129",
+              "description": "SYRUP, MINT GREEN",
+              "quantity": "0.75",
+              "unit": "fl oz",
+              "sourceRow": 640
+            }
+          ]
+        },
+        {
+          "recipeId": "268",
+          "recipeName": "Oreo",
+          "inputs": [
+            {
+              "ingredientId": "1030",
+              "description": "Cookie Crumb Oreo Med Grind",
+              "quantity": "1.875",
+              "unit": "oz",
+              "sourceRow": 638
+            }
+          ]
+        },
+        {
+          "recipeId": "270",
+          "recipeName": "Reese's PB Cup",
+          "inputs": [
+            {
+              "ingredientId": "1136",
+              "description": "Topping Candy Reese Pbcup Crsh",
+              "quantity": "1.875",
+              "unit": "oz",
+              "sourceRow": 639
+            }
+          ]
+        },
+        {
+          "recipeId": "272",
+          "recipeName": "Strawberry",
+          "inputs": [
+            {
+              "ingredientId": "1094",
+              "description": "Puree Strawberry",
+              "quantity": "1.5",
+              "unit": "fl oz",
+              "sourceRow": 641
+            }
+          ]
+        },
+        {
+          "recipeId": "274",
+          "recipeName": "Coffee",
+          "inputs": [
+            {
+              "ingredientId": "1027",
+              "description": "COFFEE, INSTANT CLASSIC",
+              "quantity": "0.5",
+              "unit": "oz",
+              "sourceRow": 658
+            }
+          ]
+        },
+        {
+          "recipeId": "276",
+          "recipeName": "Choc Flakes",
+          "inputs": [
+            {
+              "ingredientId": "1019",
+              "description": "Chocolate Flk",
+              "quantity": "3",
+              "unit": "oz",
+              "sourceRow": 634
+            }
+          ]
+        }
+      ],
+      "source": {
+        "file": "/Users/alialtaraif/.codex/attachments/7e5048fb-5605-49e4-8d5d-783875c98816/Pasted text.txt",
+        "sha256": "993f040f263a655ce9732ba2c7b33f4d7b1771cb332e6b87e65fbb25b4a316ff"
+      },
+      "scope": "Confirms size applicability of the existing listed flavour amounts only. Base mix stays 8 oz for Little and 10 oz for Big.",
+      "notConfirmed": [
+        "Whether Vanilla recipe 262 adds its 2 oz of mix to the base or is already included",
+        "Unlisted default toppings or packaging",
+        "Which flavours are offered at a restaurant",
+        "Historical flavour selections",
+        "Purchasing prices"
+      ],
+      "costsRecalculated": false,
+      "databaseUpdated": false,
+      "marker": "Assumption — Ops pending: use the listed flavour amount unchanged for either shake size, as previously confirmed by the user. Vanilla 262 is priced separately; whether its 2 oz adds to base mix is unresolved.",
+      "researchedOnLocalDate": "2026-10-22",
+      "applicationState": "Applied only by the matching versioned provisional-cost artifact; old snapshots retained",
+      "research": {
+        "id": "shake-flavour-portions-same-for-little-big-v1",
+        "proposedValue": {
+          "menuRecipeIds": [
+            "145",
+            "147"
+          ],
+          "quantityMultiplierByMenuRecipeId": {
+            "145": "1",
+            "147": "1"
+          },
+          "unchanged": true
+        },
+        "classification": "User-confirmed size applicability; not independently manufacturer-verified recipe standard",
+        "evidenceStrength": "Direct saved user instruction plus source recipe quantities",
+        "sources": [
+          {
+            "path": "/Users/alialtaraif/Developer/gcp-analytics/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json",
+            "jsonPath": "shakeFlavorPortionConfirmations[0]",
+            "finding": "User confirmed both sizes on 2026-10-19; saved confirmation preserves nine flavour recipes and their quantities."
+          }
+        ],
+        "flavorRecipes": [
+          {
+            "recipeId": "260",
+            "recipeName": "Chocolate",
+            "inputs": [
+              {
+                "ingredientId": "1119",
+                "description": "Syrup Chocolate Pouch",
+                "quantity": "2",
+                "unit": "oz",
+                "sourceRow": 633
+              }
+            ]
+          },
+          {
+            "recipeId": "262",
+            "recipeName": "Vanilla",
+            "inputs": [
+              {
+                "ingredientId": "1052",
+                "description": "Ice Cream Mix Sftsr Van 10%",
+                "quantity": "2",
+                "unit": "oz",
+                "sourceRow": 636
+              }
+            ]
+          },
+          {
+            "recipeId": "264",
+            "recipeName": "Cookie Dough",
+            "inputs": [
+              {
+                "ingredientId": "1137",
+                "description": "Topping Cookie Dough Choc Chip",
+                "quantity": "1.875",
+                "unit": "oz",
+                "sourceRow": 637
+              }
+            ]
+          },
+          {
+            "recipeId": "266",
+            "recipeName": "Mint Chocolate Chip",
+            "inputs": [
+              {
+                "ingredientId": "1019",
+                "description": "Chocolate Flk",
+                "quantity": "1.875",
+                "unit": "oz",
+                "sourceRow": 635
+              },
+              {
+                "ingredientId": "1129",
+                "description": "SYRUP, MINT GREEN",
+                "quantity": "0.75",
+                "unit": "fl oz",
+                "sourceRow": 640
+              }
+            ]
+          },
+          {
+            "recipeId": "268",
+            "recipeName": "Oreo",
+            "inputs": [
+              {
+                "ingredientId": "1030",
+                "description": "Cookie Crumb Oreo Med Grind",
+                "quantity": "1.875",
+                "unit": "oz",
+                "sourceRow": 638
+              }
+            ]
+          },
+          {
+            "recipeId": "270",
+            "recipeName": "Reese's PB Cup",
+            "inputs": [
+              {
+                "ingredientId": "1136",
+                "description": "Topping Candy Reese Pbcup Crsh",
+                "quantity": "1.875",
+                "unit": "oz",
+                "sourceRow": 639
+              }
+            ]
+          },
+          {
+            "recipeId": "272",
+            "recipeName": "Strawberry",
+            "inputs": [
+              {
+                "ingredientId": "1094",
+                "description": "Puree Strawberry",
+                "quantity": "1.5",
+                "unit": "fl oz",
+                "sourceRow": 641
+              }
+            ]
+          },
+          {
+            "recipeId": "274",
+            "recipeName": "Coffee",
+            "inputs": [
+              {
+                "ingredientId": "1027",
+                "description": "COFFEE, INSTANT CLASSIC",
+                "quantity": "0.5",
+                "unit": "oz",
+                "sourceRow": 658
+              }
+            ]
+          },
+          {
+            "recipeId": "276",
+            "recipeName": "Choc Flakes",
+            "inputs": [
+              {
+                "ingredientId": "1019",
+                "description": "Chocolate Flk",
+                "quantity": "3",
+                "unit": "oz",
+                "sourceRow": 634
+              }
+            ]
+          }
+        ],
+        "limits": [
+          "Whether Vanilla recipe 262 adds its 2 oz of mix to the base or is already included",
+          "Unlisted default toppings or packaging",
+          "Which flavours are offered at a restaurant",
+          "Historical flavour selections",
+          "Purchasing prices"
+        ],
+        "baseMixWeightOzBySize": {
+          "Little": "8",
+          "Big": "10"
+        },
+        "operationsApproval": "Pending"
+      }
+    },
+    {
+      "id": "shake-named-prep-one-serving-estimate-v1",
+      "decision": "Estimate one named shake prep unit as the corresponding one menu shake base",
+      "acceptedBy": "User requested researched educated guesses, 2026-10-22",
+      "operationsApproval": "Pending",
+      "classification": "Educated recipe-allocation assumption",
+      "scope": "Only menu 145 -> prep2039 (14 OZ SHAKE) and menu147 -> prep2040 (20 OZ SHAKE); preserve source quantity. This prices base mix only and does not assemble flavours or receipts.",
+      "marker": "Assumption — Ops pending: one named Little/Big shake prep corresponds to one menu shake base. Base inputs stay 8/10 weight oz; flavours and receipt interpretation remain separate.",
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx",
+          "finding": "Matching named menu-to-prep links list quantity1; preps contain8/10 weight oz of mix. Finished cup labels14/20 oz are not converted to mix input weights."
+        }
+      ]
+    }
+  ]
+}

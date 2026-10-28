@@ -1,0 +1,2317 @@
+{
+  "createdAtUTC": "2026-10-19T21:11:13.025003+00:00",
+  "questionCount": 88,
+  "top30": [
+    {
+      "Rank": "1",
+      "Item": "Personal Fries",
+      "Category": "Fries",
+      "Quantity Sold": "18805",
+      "Net Sales ($)": "37552.18",
+      "POS ID": "81"
+    },
+    {
+      "Rank": "2",
+      "Item": "Regular Drink",
+      "Category": "Beverages",
+      "Quantity Sold": "18101",
+      "Net Sales ($)": "24202.78",
+      "POS ID": "112"
+    },
+    {
+      "Rank": "3",
+      "Item": "MOOYAH Cheeseburger",
+      "Category": "Favorites",
+      "Quantity Sold": "11299",
+      "Net Sales ($)": "39188.81",
+      "POS ID": "42"
+    },
+    {
+      "Rank": "4",
+      "Item": "Little Moo Shake",
+      "Category": "Shakes",
+      "Quantity Sold": "7557",
+      "Net Sales ($)": "31138.06",
+      "POS ID": "145"
+    },
+    {
+      "Rank": "5",
+      "Item": "Personal Sweet Fries",
+      "Category": "Fries",
+      "Quantity Sold": "5826",
+      "Net Sales ($)": "16488.66",
+      "POS ID": "88"
+    },
+    {
+      "Rank": "6",
+      "Item": "Kids Fries",
+      "Category": "Fries",
+      "Quantity Sold": "4682",
+      "Net Sales ($)": "0.00",
+      "POS ID": "326"
+    },
+    {
+      "Rank": "7",
+      "Item": "Mooyah Cheeseburger Combo",
+      "Category": "Combos",
+      "Quantity Sold": "4451",
+      "Net Sales ($)": "43074.20",
+      "POS ID": "424"
+    },
+    {
+      "Rank": "8",
+      "Item": "The MDC",
+      "Category": "Favorites",
+      "Quantity Sold": "4052",
+      "Net Sales ($)": "19616.86",
+      "POS ID": "47"
+    },
+    {
+      "Rank": "9",
+      "Item": "Kids Little Burger",
+      "Category": "Kids Meals",
+      "Quantity Sold": "3868",
+      "Net Sales ($)": "26700.75",
+      "POS ID": "72"
+    },
+    {
+      "Rank": "10",
+      "Item": "Bacon Cheeseburger",
+      "Category": "Favorites",
+      "Quantity Sold": "3778",
+      "Net Sales ($)": "14680.80",
+      "POS ID": "49"
+    },
+    {
+      "Rank": "11",
+      "Item": "Big Moo Shake",
+      "Category": "Shakes",
+      "Quantity Sold": "3626",
+      "Net Sales ($)": "19824.09",
+      "POS ID": "147"
+    },
+    {
+      "Rank": "12",
+      "Item": "Classic Combo",
+      "Category": "Combos",
+      "Quantity Sold": "2881",
+      "Net Sales ($)": "28869.23",
+      "POS ID": "936"
+    },
+    {
+      "Rank": "13",
+      "Item": "Kids Drink",
+      "Category": "Beverages",
+      "Quantity Sold": "2604",
+      "Net Sales ($)": "0.00",
+      "POS ID": "119"
+    },
+    {
+      "Rank": "14",
+      "Item": "Bacon Cheeseburger Combo",
+      "Category": "Combos",
+      "Quantity Sold": "2359",
+      "Net Sales ($)": "27333.27",
+      "POS ID": "418"
+    },
+    {
+      "Rank": "15",
+      "Item": "BYO Single Burger",
+      "Category": "Build Your Own",
+      "Quantity Sold": "2324",
+      "Net Sales ($)": "8406.02",
+      "POS ID": "5"
+    },
+    {
+      "Rank": "16",
+      "Item": "The MDC Combo",
+      "Category": "Combos",
+      "Quantity Sold": "2222",
+      "Net Sales ($)": "26742.59",
+      "POS ID": "416"
+    },
+    {
+      "Rank": "17",
+      "Item": "Mushroom Swiss Burger",
+      "Category": "Favorites",
+      "Quantity Sold": "2145",
+      "Net Sales ($)": "9404.33",
+      "POS ID": "51"
+    },
+    {
+      "Rank": "18",
+      "Item": "Cheddar Bacon BBQ Burger",
+      "Category": "Favorites",
+      "Quantity Sold": "2071",
+      "Net Sales ($)": "8696.23",
+      "POS ID": "720"
+    },
+    {
+      "Rank": "19",
+      "Item": "Shareable Fries",
+      "Category": "Fries",
+      "Quantity Sold": "2029",
+      "Net Sales ($)": "9648.52",
+      "POS ID": "84"
+    },
+    {
+      "Rank": "20",
+      "Item": "Personal Chips",
+      "Category": "Chips",
+      "Quantity Sold": "1326",
+      "Net Sales ($)": "1644.97",
+      "POS ID": "94"
+    },
+    {
+      "Rank": "21",
+      "Item": "Cheddar Bacon BBQ Burger Combo",
+      "Category": "Combos",
+      "Quantity Sold": "1254",
+      "Net Sales ($)": "14720.76",
+      "POS ID": "847"
+    },
+    {
+      "Rank": "22",
+      "Item": "Large Drink",
+      "Category": "Beverages",
+      "Quantity Sold": "1212",
+      "Net Sales ($)": "3137.32",
+      "POS ID": "115"
+    },
+    {
+      "Rank": "23",
+      "Item": "Family Fries",
+      "Category": "Fries",
+      "Quantity Sold": "1168",
+      "Net Sales ($)": "5967.25",
+      "POS ID": "86"
+    },
+    {
+      "Rank": "24",
+      "Item": "The Double Diablo",
+      "Category": "Favorites",
+      "Quantity Sold": "1129",
+      "Net Sales ($)": "5367.32",
+      "POS ID": "55"
+    },
+    {
+      "Rank": "25",
+      "Item": "Mushroom Swiss Burger Combo",
+      "Category": "Combos",
+      "Quantity Sold": "1123",
+      "Net Sales ($)": "12602.22",
+      "POS ID": "420"
+    },
+    {
+      "Rank": "26",
+      "Item": "BYO Double Burger",
+      "Category": "Build Your Own",
+      "Quantity Sold": "1115",
+      "Net Sales ($)": "5421.04",
+      "POS ID": "8"
+    },
+    {
+      "Rank": "27",
+      "Item": "The Best Quesonario",
+      "Category": "Favorites",
+      "Quantity Sold": "1094",
+      "Net Sales ($)": "4156.35",
+      "POS ID": "53"
+    },
+    {
+      "Rank": "28",
+      "Item": "BYO Single Burger Combo",
+      "Category": "Combos",
+      "Quantity Sold": "1064",
+      "Net Sales ($)": "9549.13",
+      "POS ID": "383"
+    },
+    {
+      "Rank": "29",
+      "Item": "The Paleo",
+      "Category": "Lifestyle Burgers",
+      "Quantity Sold": "996",
+      "Net Sales ($)": "7479.89",
+      "POS ID": "59"
+    },
+    {
+      "Rank": "30",
+      "Item": "Apple Juice",
+      "Category": "Beverages",
+      "Quantity Sold": "993",
+      "Net Sales ($)": "56.74",
+      "POS ID": "121"
+    }
+  ],
+  "columns": [
+    "Recipe",
+    "Ingredient / prep row",
+    "Quantity shown",
+    "Question",
+    "Ops answer"
+  ],
+  "sourceSHA256": {
+    "/Users/alialtaraif/.codex/attachments/7e5048fb-5605-49e4-8d5d-783875c98816/Pasted text.txt": "993f040f263a655ce9732ba2c7b33f4d7b1771cb332e6b87e65fbb25b4a316ff",
+    "/Users/alialtaraif/Developer/gcp-analytics/scratch/cogs/mooyah/plum_tlog_export/sspk402_2026-03-01_to_2026-10-19/csv/most_sold_items_2026-03-01_to_2026-10-19.csv": "0d70ebb404c0a13ce1a3c8cd7af68922d0aba971ac69b2ae5fd98d799061f4cb",
+    "/Users/alialtaraif/Developer/gcp-analytics/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json": "5077ec814d17f7381460cc0e1ab2435cacbaa1625adf86d6599fce4a5e6c6d70",
+    "/Users/alialtaraif/Developer/gcp-analytics/scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_costs.json": "e016f4513e386afc14ad3c511102b41e3512f19585aebb2d9fee890f19bae500",
+    "/Users/alialtaraif/Developer/gcp-analytics/scratch/cogs/mooyah/operations_questions_2026-10-19/mooyah_quantity_questions_simple.csv": "f0c1ca7f3b4ca731e4a0fec75f9b509817d0d4d69d1c8e06abea0388f895c99d",
+    "/Users/alialtaraif/Developer/gcp-analytics/scratch/cogs/mooyah/operations_questions_2026-10-19/mooyah_operations_questions_with_context.xlsx": "f26efede584eb51b9d2afb9a9f76ba13685efdab8f906c92c4aa722bc95d1c61"
+  },
+  "outputSHA256": "3e7961b013af897cbe56ea27f3d7e1b76629217fe44d6ef8e1af4d20c21e1b73",
+  "sourceAndQuestionEvidence": [
+    {
+      "csvRow": 2,
+      "kind": "shared question",
+      "top30RecipeIds": [
+        "81",
+        "112",
+        "42",
+        "145",
+        "88",
+        "326",
+        "424",
+        "47",
+        "72",
+        "49",
+        "147",
+        "936",
+        "119",
+        "418",
+        "5",
+        "416",
+        "51",
+        "720",
+        "84",
+        "94",
+        "847",
+        "115",
+        "86",
+        "55",
+        "420",
+        "8",
+        "53",
+        "383",
+        "59",
+        "121"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "store identity"
+      ],
+      "question": "Which restaurant is Plum store ssPK 402? Give its store number, address and store name on the purchasing reports."
+    },
+    {
+      "csvRow": 3,
+      "kind": "shared question",
+      "top30RecipeIds": [
+        "81",
+        "112",
+        "42",
+        "145",
+        "88",
+        "326",
+        "424",
+        "47",
+        "72",
+        "49",
+        "147",
+        "936",
+        "119",
+        "418",
+        "5",
+        "416",
+        "51",
+        "720",
+        "84",
+        "94",
+        "847",
+        "115",
+        "86",
+        "55",
+        "420",
+        "8",
+        "53",
+        "383",
+        "59",
+        "121"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "same-store prices",
+        "purchasing pack conversions"
+      ],
+      "question": "Purchasing: provide this restaurant's itemized purchase export or invoices showing supplier, SKU, pack count/size/unit, spend and cases purchased. Include drink syrups, shake flavours and packaging if used."
+    },
+    {
+      "csvRow": 4,
+      "kind": "shared question",
+      "top30RecipeIds": [
+        "81",
+        "112",
+        "42",
+        "145",
+        "88",
+        "326",
+        "424",
+        "47",
+        "72",
+        "49",
+        "147",
+        "936",
+        "119",
+        "418",
+        "5",
+        "416",
+        "51",
+        "720",
+        "84",
+        "94",
+        "847",
+        "115",
+        "86",
+        "55",
+        "420",
+        "8",
+        "53",
+        "383",
+        "59",
+        "121"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "recipe completeness",
+        "local recipe differences"
+      ],
+      "question": "Are the exported recipes the current standard at this restaurant? List any changed or missing ingredient, with its recipe name, amount and unit."
+    },
+    {
+      "csvRow": 5,
+      "kind": "shared question",
+      "top30RecipeIds": [
+        "81",
+        "112",
+        "42",
+        "145",
+        "88",
+        "326",
+        "424",
+        "47",
+        "72",
+        "49",
+        "147",
+        "936",
+        "119",
+        "418",
+        "5",
+        "416",
+        "51",
+        "720",
+        "84",
+        "94",
+        "847",
+        "115",
+        "86",
+        "55",
+        "420",
+        "8",
+        "53",
+        "383",
+        "59",
+        "121"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "cost scope",
+        "packaging identification"
+      ],
+      "question": "Should cups, lids, straws, containers and other unlisted inputs be included? If yes, give the item, supplier SKU and amount for each affected recipe. Cooking loss and waste remain outside this estimate."
+    },
+    {
+      "csvRow": 6,
+      "kind": "shared question",
+      "top30RecipeIds": [
+        "81",
+        "112",
+        "42",
+        "145",
+        "88",
+        "326",
+        "424",
+        "47",
+        "72",
+        "49",
+        "147",
+        "936",
+        "119",
+        "418",
+        "5",
+        "416",
+        "51",
+        "720",
+        "84",
+        "94",
+        "847",
+        "115",
+        "86",
+        "55",
+        "420",
+        "8",
+        "53",
+        "383",
+        "59",
+        "121"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "avoid counting meal components twice"
+      ],
+      "question": "When a combo or kids meal has separate side/drink lines in Plum, are those its included components? Give one example receipt and explain how extra sides/drinks are identified so we count each once."
+    },
+    {
+      "csvRow": 7,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "81"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 457,
+          "Master ID": "81",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Personal Fries",
+          "Child ID": "1093",
+          "Child Item Name": "POTATO, WHL FRESH SUN SUPREME",
+          "Quantity": "12.6",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "standard portion confirmation"
+      ],
+      "question": "Is 12.6 oz the raw potato used for one Personal Fries serving? Correct it if needed."
+    },
+    {
+      "csvRow": 8,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "112"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 509,
+          "Master ID": "112",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Regular Drink",
+          "Child ID": "1149",
+          "Child Item Name": "Cup, Plastic Clr 20oz",
+          "Quantity": "1",
+          "Recipe Unit": "ea",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "drink contents link"
+      ],
+      "question": "This recipe lists only a cup. Should one drink also include one FOUNTAIN DRINK - REGULAR (#2030)? If not, give the correct beverage recipe."
+    },
+    {
+      "csvRow": 9,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "42"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 125,
+          "Master ID": "42",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "MOOYAH Cheeseburger",
+          "Child ID": "1008",
+          "Child Item Name": "BEEF - C.A.B Ground",
+          "Quantity": "3.8",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "standard portion confirmation"
+      ],
+      "question": "Is 3.8 oz the purchased beef used for one MOOYAH Cheeseburger? Correct it if needed."
+    },
+    {
+      "csvRow": 10,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "145"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 205,
+          "Master ID": "145",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Little Moo Shake",
+          "Child ID": "2039",
+          "Child Item Name": "LITTLE MOO SHAKE",
+          "Quantity": "1",
+          "Recipe Unit": "14 OZ SHAKE",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "shake base allocation"
+      ],
+      "question": "Does one Little Moo Shake use exactly one 2039 prep containing 8 oz of mix by weight? If not, give its mix amount and unit."
+    },
+    {
+      "csvRow": 11,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "145"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "complete flavoured shake"
+      ],
+      "question": "Which flavours and default toppings are offered for this size? Give each flavour's ingredient amounts, or provide its build sheet. Confirm which existing flavour recipes below apply to this size."
+    },
+    {
+      "csvRow": 12,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "88"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 78,
+          "Master ID": "88",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Personal Sweet Fries",
+          "Child ID": "1092",
+          "Child Item Name": "Potato Fry Sweet 5/16",
+          "Quantity": "9.5",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "standard portion confirmation"
+      ],
+      "question": "Is 9.5 oz the purchased sweet potato fries used for one Personal Sweet Fries serving?"
+    },
+    {
+      "csvRow": 13,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "326"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 642,
+          "Master ID": "326",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Kids Fries",
+          "Child ID": "2028",
+          "Child Item Name": "FRIES - PAR COOKED",
+          "Quantity": "2",
+          "Recipe Unit": "HOTEL PAN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "kids fries allocation"
+      ],
+      "question": "How many raw potato oz go into one Kids Fries serving? Or how many Kids servings does the listed 160-oz raw-potato prep make?"
+    },
+    {
+      "csvRow": 14,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "424"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo side"
+      ],
+      "question": "Which side and serving size are included in one standard combo? Give the recipe name/ID and quantity. If the customer chooses, list the choices."
+    },
+    {
+      "csvRow": 15,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "424"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo drink"
+      ],
+      "question": "Which drink size is included in one standard combo? Give the drink recipe name/ID and quantity; note any choice or upgrade."
+    },
+    {
+      "csvRow": 16,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "47"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 131,
+          "Master ID": "47",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "The MDC",
+          "Child ID": "1008",
+          "Child Item Name": "BEEF - C.A.B Ground",
+          "Quantity": "7.6",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "standard portion confirmation"
+      ],
+      "question": "Does one MDC use 7.6 oz of beef in total? Correct it if needed."
+    },
+    {
+      "csvRow": 17,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "72"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "kids meal side"
+      ],
+      "question": "Is Kids Little Burger burger-only or a meal? If a meal, which side and quantity are included? Is the separate Kids Fries line that same side?"
+    },
+    {
+      "csvRow": 18,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "72"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "kids meal drink"
+      ],
+      "question": "If this is a meal, which drink and size are included? Is the separate Kids Drink line that same drink?"
+    },
+    {
+      "csvRow": 19,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "49"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 139,
+          "Master ID": "49",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Bacon Cheeseburger",
+          "Child ID": "1003",
+          "Child Item Name": "Bacon Layflat Cc 18/22 Apl Smk",
+          "Quantity": "1.6",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "standard portion confirmation"
+      ],
+      "question": "Is 1.6 oz the purchased bacon used for one Bacon Cheeseburger? Correct it if needed."
+    },
+    {
+      "csvRow": 20,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "147"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 466,
+          "Master ID": "147",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Big Moo Shake",
+          "Child ID": "2040",
+          "Child Item Name": "BIG MOO SHAKE",
+          "Quantity": "1",
+          "Recipe Unit": "20 OZ SHAKE",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "shake base allocation"
+      ],
+      "question": "Does one Big Moo Shake use exactly one 2040 prep containing 10 oz of mix by weight? If not, give its mix amount and unit."
+    },
+    {
+      "csvRow": 21,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "147"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "complete flavoured shake"
+      ],
+      "question": "Which flavours and default toppings are offered for this size? Give each flavour's ingredient amounts, or provide its build sheet. Confirm which existing flavour recipes below apply to this size."
+    },
+    {
+      "csvRow": 22,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "936"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 115,
+          "Master ID": "936",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Classic Combo",
+          "Child ID": "1093",
+          "Child Item Name": "POTATO, WHL FRESH SUN SUPREME",
+          "Quantity": "12.6",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "classic combo side"
+      ],
+      "question": "Is this 12.6-oz raw potato portion the side included in one Classic Combo? Give any side choices and their serving sizes."
+    },
+    {
+      "csvRow": 23,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "936"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 204,
+          "Master ID": "936",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Classic Combo",
+          "Child ID": "2030",
+          "Child Item Name": "FOUNTAIN DRINK - REGULAR",
+          "Quantity": "1",
+          "Recipe Unit": "20 OZ FOUNTAIN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "classic combo drink"
+      ],
+      "question": "Is one 20-oz regular fountain drink included in one Classic Combo? Give any drink choices or upgrades."
+    },
+    {
+      "csvRow": 24,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "119"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 537,
+          "Master ID": "119",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Kids Drink",
+          "Child ID": "2032",
+          "Child Item Name": "FOUNTAIN DRINK - KIDS",
+          "Quantity": "1",
+          "Recipe Unit": "12 OZ FOUNTAIN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "kids drink allocation",
+        "packaging identification"
+      ],
+      "question": "Does this mean one 12-oz kids drink? Confirm the cup, lid and straw SKUs, if packaging is included."
+    },
+    {
+      "csvRow": 25,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "418"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo side"
+      ],
+      "question": "Which side and serving size are included in one standard combo? Give the recipe name/ID and quantity. If the customer chooses, list the choices."
+    },
+    {
+      "csvRow": 26,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "418"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo drink"
+      ],
+      "question": "Which drink size is included in one standard combo? Give the drink recipe name/ID and quantity; note any choice or upgrade."
+    },
+    {
+      "csvRow": 27,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "5"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 48,
+          "Master ID": "5",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "BYO Single Burger",
+          "Child ID": "1008",
+          "Child Item Name": "BEEF - C.A.B Ground",
+          "Quantity": "3.8",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "standard portion confirmation"
+      ],
+      "question": "Confirm this total beef amount for one burger, in purchased beef weight."
+    },
+    {
+      "csvRow": 28,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "5"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 49,
+          "Master ID": "5",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "BYO Single Burger",
+          "Child ID": "1039",
+          "Child Item Name": "Dressing 1000 Islnd Dlx",
+          "Quantity": "1",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "BYO choices"
+      ],
+      "question": "Is this dressing a default ingredient or an optional choice? List the default toppings; give the portion for each optional extra and whether it adds to or replaces the base."
+    },
+    {
+      "csvRow": 29,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "416"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo side"
+      ],
+      "question": "Which side and serving size are included in one standard combo? Give the recipe name/ID and quantity. If the customer chooses, list the choices."
+    },
+    {
+      "csvRow": 30,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "416"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo drink"
+      ],
+      "question": "Which drink size is included in one standard combo? Give the drink recipe name/ID and quantity; note any choice or upgrade."
+    },
+    {
+      "csvRow": 31,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "51"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 241,
+          "Master ID": "51",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Mushroom Swiss Burger",
+          "Child ID": "2046",
+          "Child Item Name": "FRIED ONION STRINGS",
+          "Quantity": "1",
+          "Recipe Unit": "1/3 PAN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fried onion parent allocation"
+      ],
+      "question": "Does this mean one burger-topping portion of fried onion? If not, what portion is used? The full prep question below asks how many portions it makes."
+    },
+    {
+      "csvRow": 32,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "51"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 674,
+          "Master ID": "51",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Mushroom Swiss Burger",
+          "Child ID": "2018",
+          "Child Item Name": "SAUTEED MUSHROOMS",
+          "Quantity": "1",
+          "Recipe Unit": "1/6 PAN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "existing mushroom serving confirmation"
+      ],
+      "question": "We estimated this as one 2-fl-oz mushroom topping. Is that the correct serving? If not, give the serving size or servings per listed prep."
+    },
+    {
+      "csvRow": 33,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "720"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 328,
+          "Master ID": "720",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Cheddar Bacon BBQ Burger",
+          "Child ID": "2043",
+          "Child Item Name": "GRILLED ONION",
+          "Quantity": "2",
+          "Recipe Unit": "1/6 PAN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "existing onion serving confirmation"
+      ],
+      "question": "We estimated 1.5 of these units as one 2-fl-oz onion serving. Is this recipe's quantity 2 correct? Give its standard onion serving if different."
+    },
+    {
+      "csvRow": 34,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "84"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 464,
+          "Master ID": "84",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Shareable Fries",
+          "Child ID": "1093",
+          "Child Item Name": "POTATO, WHL FRESH SUN SUPREME",
+          "Quantity": "25.2",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "standard portion confirmation"
+      ],
+      "question": "Is 25.2 oz the raw potato used for one Shareable Fries serving?"
+    },
+    {
+      "csvRow": 35,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "94"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 26,
+          "Master ID": "94",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Personal Chips",
+          "Child ID": "2049",
+          "Child Item Name": "HOUSE-MADE CHIPS - COOK",
+          "Quantity": "7",
+          "Recipe Unit": "HOTEL PAN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "chips allocation"
+      ],
+      "question": "How many raw potato oz are allocated to one Personal Chips? Or how many Personal servings does the listed prep of 164 oz potato plus 0.5 oz seasoning make?"
+    },
+    {
+      "csvRow": 36,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "847"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo side"
+      ],
+      "question": "Which side and serving size are included in one standard combo? Give the recipe name/ID and quantity. If the customer chooses, list the choices."
+    },
+    {
+      "csvRow": 37,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "847"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo drink"
+      ],
+      "question": "Which drink size is included in one standard combo? Give the drink recipe name/ID and quantity; note any choice or upgrade."
+    },
+    {
+      "csvRow": 38,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "847"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 854,
+          "Master ID": "847",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Cheddar Bacon BBQ Burger Combo",
+          "Child ID": "2043",
+          "Child Item Name": "GRILLED ONION",
+          "Quantity": "2",
+          "Recipe Unit": "1/6 PAN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "existing onion serving confirmation"
+      ],
+      "question": "Is the grilled-onion amount the same as on the standalone Cheddar Bacon BBQ Burger? If different, give its standard serving."
+    },
+    {
+      "csvRow": 39,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "115"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 515,
+          "Master ID": "115",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Large Drink",
+          "Child ID": "1033",
+          "Child Item Name": "CUP 32OZ (PLASTIC OR FOAM)",
+          "Quantity": "1",
+          "Recipe Unit": "ea",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "drink contents link"
+      ],
+      "question": "This recipe lists only a cup. Should one drink also include one FOUNTAIN DRINK - LARGE (#2031)? If not, give the correct beverage recipe."
+    },
+    {
+      "csvRow": 40,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "86"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 465,
+          "Master ID": "86",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Family Fries",
+          "Child ID": "1093",
+          "Child Item Name": "POTATO, WHL FRESH SUN SUPREME",
+          "Quantity": "37.8",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "standard portion confirmation"
+      ],
+      "question": "Is 37.8 oz the raw potato used for one Family Fries serving?"
+    },
+    {
+      "csvRow": 41,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "55"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 255,
+          "Master ID": "55",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "The Double Diablo",
+          "Child ID": "1089",
+          "Child Item Name": "Pepper Jalapeno Sli",
+          "Quantity": "0.8",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "jalapeno serving basis"
+      ],
+      "question": "Is 0.8 oz the drained jalapeno weight used in one burger? If not, give the portion and say whether it is drained."
+    },
+    {
+      "csvRow": 42,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "420"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo side"
+      ],
+      "question": "Which side and serving size are included in one standard combo? Give the recipe name/ID and quantity. If the customer chooses, list the choices."
+    },
+    {
+      "csvRow": 43,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "420"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo drink"
+      ],
+      "question": "Which drink size is included in one standard combo? Give the drink recipe name/ID and quantity; note any choice or upgrade."
+    },
+    {
+      "csvRow": 44,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "420"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 673,
+          "Master ID": "420",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Mushroom Swiss Burger Combo",
+          "Child ID": "2046",
+          "Child Item Name": "FRIED ONION STRINGS",
+          "Quantity": "1",
+          "Recipe Unit": "1/3 PAN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fried onion parent allocation"
+      ],
+      "question": "Does this mean one burger-topping portion of fried onion? If not, what portion is used? The full prep question below asks how many portions it makes."
+    },
+    {
+      "csvRow": 45,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "420"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 675,
+          "Master ID": "420",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Mushroom Swiss Burger Combo",
+          "Child ID": "2018",
+          "Child Item Name": "SAUTEED MUSHROOMS",
+          "Quantity": "1",
+          "Recipe Unit": "1/6 PAN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "existing mushroom serving confirmation"
+      ],
+      "question": "We estimated this as one 2-fl-oz mushroom topping. Is that the correct serving? If not, give the serving size or servings per listed prep."
+    },
+    {
+      "csvRow": 46,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "8"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 95,
+          "Master ID": "8",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "BYO Double Burger",
+          "Child ID": "1008",
+          "Child Item Name": "BEEF - C.A.B Ground",
+          "Quantity": "7.6",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "standard portion confirmation"
+      ],
+      "question": "Confirm this total beef amount for one burger, in purchased beef weight."
+    },
+    {
+      "csvRow": 47,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "8"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 96,
+          "Master ID": "8",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "BYO Double Burger",
+          "Child ID": "1039",
+          "Child Item Name": "Dressing 1000 Islnd Dlx",
+          "Quantity": "1",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "BYO choices"
+      ],
+      "question": "Is this dressing a default ingredient or an optional choice? List the default toppings; give the portion for each optional extra and whether it adds to or replaces the base."
+    },
+    {
+      "csvRow": 48,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "53"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 246,
+          "Master ID": "53",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "The Best Quesonario",
+          "Child ID": "2046",
+          "Child Item Name": "FRIED ONION STRINGS",
+          "Quantity": "1",
+          "Recipe Unit": "1/3 PAN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fried onion parent allocation"
+      ],
+      "question": "Does this mean one burger-topping portion of fried onion? If not, what portion is used? The full prep question below asks how many portions it makes."
+    },
+    {
+      "csvRow": 49,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "53"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 247,
+          "Master ID": "53",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "The Best Quesonario",
+          "Child ID": "1089",
+          "Child Item Name": "Pepper Jalapeno Sli",
+          "Quantity": "0.8",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "jalapeno serving basis"
+      ],
+      "question": "Is 0.8 oz the drained jalapeno weight used in one burger? If not, give the portion and say whether it is drained."
+    },
+    {
+      "csvRow": 50,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "53"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 244,
+          "Master ID": "53",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "The Best Quesonario",
+          "Child ID": "2047",
+          "Child Item Name": "GREEN CHILE QUESO",
+          "Quantity": "2",
+          "Recipe Unit": "1/6 PAN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "existing queso serving confirmation"
+      ],
+      "question": "We estimated this as 2 oz of queso by weight. Is that correct? If not, give the amount used on one burger."
+    },
+    {
+      "csvRow": 51,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "383"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo side"
+      ],
+      "question": "Which side and serving size are included in one standard combo? Give the recipe name/ID and quantity. If the customer chooses, list the choices."
+    },
+    {
+      "csvRow": 52,
+      "kind": "additional question",
+      "top30RecipeIds": [
+        "383"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "combo drink"
+      ],
+      "question": "Which drink size is included in one standard combo? Give the drink recipe name/ID and quantity; note any choice or upgrade."
+    },
+    {
+      "csvRow": 53,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "59"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 260,
+          "Master ID": "59",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "The Paleo",
+          "Child ID": "1090",
+          "Child Item Name": "Pickle Sli Dill Ko 1/4 Ref",
+          "Quantity": "0.35",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "pickle serving basis"
+      ],
+      "question": "Is 0.35 oz the drained pickle weight used in one Paleo? If not, give the portion and say whether it is drained."
+    },
+    {
+      "csvRow": 54,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "59"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 261,
+          "Master ID": "59",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "The Paleo",
+          "Child ID": "2042",
+          "Child Item Name": "ONION - DICED",
+          "Quantity": "0.5",
+          "Recipe Unit": "1/6 PAN",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "existing diced onion serving confirmation"
+      ],
+      "question": "We estimated 1 unit as a 2-fl-oz onion serving, so this 0.5 quantity is half that serving. Is this correct?"
+    },
+    {
+      "csvRow": 55,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "121"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 44,
+          "Master ID": "121",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Apple Juice",
+          "Child ID": "1053",
+          "Child Item Name": "Juice Apple Box 100% 6.75Oz",
+          "Quantity": "1",
+          "Recipe Unit": "ea",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "standard portion confirmation"
+      ],
+      "question": "Is one Apple Juice one individual 6.75-fl-oz juice box? Confirm its current supplier SKU."
+    },
+    {
+      "csvRow": 56,
+      "kind": "whole prep allocation",
+      "top30RecipeIds": [
+        "51",
+        "420",
+        "53"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 106,
+          "Master ID": "2046",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FRIED ONION STRINGS",
+          "Child ID": "1104",
+          "Child Item Name": "SEASONING, MOOYAH",
+          "Quantity": "2.5",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        },
+        {
+          "sourceRow": 107,
+          "Master ID": "2046",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FRIED ONION STRINGS",
+          "Child ID": "1011",
+          "Child Item Name": "Buttermilk Fresh 1%",
+          "Quantity": "16",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        },
+        {
+          "sourceRow": 108,
+          "Master ID": "2046",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FRIED ONION STRINGS",
+          "Child ID": "1080",
+          "Child Item Name": "Onion Yellow Jumbo Bag",
+          "Quantity": "32",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        },
+        {
+          "sourceRow": 207,
+          "Master ID": "2046",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FRIED ONION STRINGS",
+          "Child ID": "1044",
+          "Child Item Name": "Flour H&R All Purpose",
+          "Quantity": "17",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "fried onion portions per prep"
+      ],
+      "question": "How many burger-topping portions does this complete prep make? A standard portion count is enough; no cooking-loss measurement is needed."
+    },
+    {
+      "csvRow": 57,
+      "kind": "purchase conversion",
+      "top30RecipeIds": [
+        "55",
+        "53"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "jalapeno drained pack weight",
+        "supplier SKU identification"
+      ],
+      "question": "For EACH SKU actually used here, provide the usable DRAINED pepper weight per one jug (oz/lb/g) and its label/specification. Confirm four jugs per case; identify any different product or pack."
+    },
+    {
+      "csvRow": 58,
+      "kind": "purchase conversion",
+      "top30RecipeIds": [
+        "59"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "pickle drained pack weight",
+        "supplier SKU identification"
+      ],
+      "question": "Provide the usable DRAINED pickle weight per pail (oz/lb/g) and its label/specification. Confirm the actual SKU. If using another SKU, provide that product's own weight and pack."
+    },
+    {
+      "csvRow": 59,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "112",
+        "936"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 83,
+          "Master ID": "2030",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - REGULAR",
+          "Child ID": "1120",
+          "Child Item Name": "Syrup Coke Classic 5X1 Bib",
+          "Quantity": "0.5475",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "fountain recipe meaning"
+      ],
+      "question": "Does this syrup quantity describe one average drink across flavour choices? Are the fl oz undiluted syrup, with water/ice and refills already accounted for? If not, give the correct per-cup amounts or averaging rule."
+    },
+    {
+      "csvRow": 60,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "112",
+        "936"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 493,
+          "Master ID": "2030",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - REGULAR",
+          "Child ID": "2035",
+          "Child Item Name": "TRACTOR - FARMERS PUNCH",
+          "Quantity": "0.123",
+          "Recipe Unit": "BATCH",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fountain BATCH unit"
+      ],
+      "question": "What does this BATCH amount mean for this drink size? Give fl oz and say whether they are concentrate or mixed drink."
+    },
+    {
+      "csvRow": 61,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "112",
+        "936"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 495,
+          "Master ID": "2030",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - REGULAR",
+          "Child ID": "2036",
+          "Child Item Name": "TRACTOR - STRAWBERRY DRAGONFRUIT",
+          "Quantity": "0.3174",
+          "Recipe Unit": "BATCH",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fountain BATCH unit"
+      ],
+      "question": "What does this BATCH amount mean for this drink size? Give fl oz and say whether they are concentrate or mixed drink."
+    },
+    {
+      "csvRow": 62,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "112",
+        "936"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 494,
+          "Master ID": "2030",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - REGULAR",
+          "Child ID": "2058",
+          "Child Item Name": "TRACTOR - LEMONADE",
+          "Quantity": "0.3033",
+          "Recipe Unit": "BATCH",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fountain BATCH unit"
+      ],
+      "question": "What does this BATCH amount mean for this drink size? Give fl oz and say whether they are concentrate or mixed drink."
+    },
+    {
+      "csvRow": 63,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "112",
+        "936"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 492,
+          "Master ID": "2030",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - REGULAR",
+          "Child ID": "1142",
+          "Child Item Name": "Water Flavor Vitmn Bib Xxx",
+          "Quantity": "0.0405",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "missing Vitamin Water price",
+        "local fountain flavour mix"
+      ],
+      "question": "Is this Vitamin Water flavour sold at this restaurant? If yes, provide its supplier SKU, pack label and purchase invoice row. If no, give the corrected fountain recipe or flavour weights."
+    },
+    {
+      "csvRow": 64,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "115"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 66,
+          "Master ID": "2031",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - LARGE",
+          "Child ID": "1120",
+          "Child Item Name": "Syrup Coke Classic 5X1 Bib",
+          "Quantity": "1.0399",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "fountain recipe meaning"
+      ],
+      "question": "Does this syrup quantity describe one average drink across flavour choices? Are the fl oz undiluted syrup, with water/ice and refills already accounted for? If not, give the correct per-cup amounts or averaging rule."
+    },
+    {
+      "csvRow": 65,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "115"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 498,
+          "Master ID": "2031",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - LARGE",
+          "Child ID": "2035",
+          "Child Item Name": "TRACTOR - FARMERS PUNCH",
+          "Quantity": "0.1976",
+          "Recipe Unit": "BATCH",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fountain BATCH unit"
+      ],
+      "question": "What does this BATCH amount mean for this drink size? Give fl oz and say whether they are concentrate or mixed drink."
+    },
+    {
+      "csvRow": 66,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "115"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 497,
+          "Master ID": "2031",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - LARGE",
+          "Child ID": "2036",
+          "Child Item Name": "TRACTOR - STRAWBERRY DRAGONFRUIT",
+          "Quantity": "0.5098",
+          "Recipe Unit": "BATCH",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fountain BATCH unit"
+      ],
+      "question": "What does this BATCH amount mean for this drink size? Give fl oz and say whether they are concentrate or mixed drink."
+    },
+    {
+      "csvRow": 67,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "115"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 496,
+          "Master ID": "2031",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - LARGE",
+          "Child ID": "2058",
+          "Child Item Name": "TRACTOR - LEMONADE",
+          "Quantity": "0.4871",
+          "Recipe Unit": "BATCH",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fountain BATCH unit"
+      ],
+      "question": "What does this BATCH amount mean for this drink size? Give fl oz and say whether they are concentrate or mixed drink."
+    },
+    {
+      "csvRow": 68,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "115"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 72,
+          "Master ID": "2031",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - LARGE",
+          "Child ID": "1142",
+          "Child Item Name": "Water Flavor Vitmn Bib Xxx",
+          "Quantity": "0.0651",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "missing Vitamin Water price",
+        "local fountain flavour mix"
+      ],
+      "question": "Is this Vitamin Water flavour sold at this restaurant? If yes, provide its supplier SKU, pack label and purchase invoice row. If no, give the corrected fountain recipe or flavour weights."
+    },
+    {
+      "csvRow": 69,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "119"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 483,
+          "Master ID": "2032",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - KIDS",
+          "Child ID": "1120",
+          "Child Item Name": "Syrup Coke Classic 5X1 Bib",
+          "Quantity": "0.3814",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "fountain recipe meaning"
+      ],
+      "question": "Does this syrup quantity describe one average drink across flavour choices? Are the fl oz undiluted syrup, with water/ice and refills already accounted for? If not, give the correct per-cup amounts or averaging rule."
+    },
+    {
+      "csvRow": 70,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "119"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 487,
+          "Master ID": "2032",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - KIDS",
+          "Child ID": "2035",
+          "Child Item Name": "TRACTOR - FARMERS PUNCH",
+          "Quantity": "0.073",
+          "Recipe Unit": "BATCH",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fountain BATCH unit"
+      ],
+      "question": "What does this BATCH amount mean for this drink size? Give fl oz and say whether they are concentrate or mixed drink."
+    },
+    {
+      "csvRow": 71,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "119"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 490,
+          "Master ID": "2032",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - KIDS",
+          "Child ID": "2036",
+          "Child Item Name": "TRACTOR - STRAWBERRY DRAGONFRUIT",
+          "Quantity": "0.1924",
+          "Recipe Unit": "BATCH",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fountain BATCH unit"
+      ],
+      "question": "What does this BATCH amount mean for this drink size? Give fl oz and say whether they are concentrate or mixed drink."
+    },
+    {
+      "csvRow": 72,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "119"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 488,
+          "Master ID": "2032",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - KIDS",
+          "Child ID": "2058",
+          "Child Item Name": "TRACTOR - LEMONADE",
+          "Quantity": "0.1838",
+          "Recipe Unit": "BATCH",
+          "Item Type": "PREP"
+        }
+      ],
+      "resolves": [
+        "fountain BATCH unit"
+      ],
+      "question": "What does this BATCH amount mean for this drink size? Give fl oz and say whether they are concentrate or mixed drink."
+    },
+    {
+      "csvRow": 73,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "119"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 61,
+          "Master ID": "2032",
+          "Master Item Type": "PREP",
+          "Master Item Name": "FOUNTAIN DRINK - KIDS",
+          "Child ID": "1142",
+          "Child Item Name": "Water Flavor Vitmn Bib Xxx",
+          "Quantity": "0.0246",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "missing Vitamin Water price",
+        "local fountain flavour mix"
+      ],
+      "question": "Is this Vitamin Water flavour sold at this restaurant? If yes, provide its supplier SKU, pack label and purchase invoice row. If no, give the corrected fountain recipe or flavour weights."
+    },
+    {
+      "csvRow": 74,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "112",
+        "115",
+        "119",
+        "936"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 92,
+          "Master ID": "2035",
+          "Master Item Type": "PREP",
+          "Master Item Name": "TRACTOR - FARMERS PUNCH",
+          "Child ID": "1054",
+          "Child Item Name": "Juice Conc Punch Farmers",
+          "Quantity": "32",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "Tractor concentrate measurement",
+        "Tractor dilution"
+      ],
+      "question": "Does this mean a full 32-fl-oz concentrate carton? Confirm the amount/unit of concentrate and how many prepared fl oz this whole recipe makes."
+    },
+    {
+      "csvRow": 75,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "112",
+        "115",
+        "119",
+        "936"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 53,
+          "Master ID": "2036",
+          "Master Item Type": "PREP",
+          "Master Item Name": "TRACTOR - STRAWBERRY DRAGONFRUIT",
+          "Child ID": "1055",
+          "Child Item Name": "Juice Conc Strawb Dragon",
+          "Quantity": "32",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "Tractor concentrate measurement",
+        "Tractor dilution"
+      ],
+      "question": "Does this mean a full 32-fl-oz concentrate carton? Confirm the amount/unit of concentrate and how many prepared fl oz this whole recipe makes."
+    },
+    {
+      "csvRow": 76,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "112",
+        "115",
+        "119",
+        "936"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 486,
+          "Master ID": "2058",
+          "Master Item Type": "PREP",
+          "Master Item Name": "TRACTOR - LEMONADE",
+          "Child ID": "1042",
+          "Child Item Name": "Drink Lemonade Conc",
+          "Quantity": "32",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "Tractor concentrate measurement",
+        "Tractor dilution"
+      ],
+      "question": "Does this mean a full 32-fl-oz concentrate carton? Confirm the amount/unit of concentrate and how many prepared fl oz this whole recipe makes."
+    },
+    {
+      "csvRow": 77,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 636,
+          "Master ID": "262",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Vanilla",
+          "Child ID": "1052",
+          "Child Item Name": "Ice Cream Mix Sftsr Van 10%",
+          "Quantity": "2",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "vanilla extra mix"
+      ],
+      "question": "For Little and Big shakes, is this extra mix added to the 8/10-oz base, or already included? Give any different amount by size."
+    },
+    {
+      "csvRow": 78,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 633,
+          "Master ID": "260",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Chocolate",
+          "Child ID": "1119",
+          "Child Item Name": "Syrup Chocolate Pouch",
+          "Quantity": "2",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "shake flavour portions"
+      ],
+      "question": "Is this added amount used for BOTH Little and Big shakes? Give the amount for each size if different, or mark this flavour not offered here."
+    },
+    {
+      "csvRow": 79,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 637,
+          "Master ID": "264",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Cookie Dough",
+          "Child ID": "1137",
+          "Child Item Name": "Topping Cookie Dough Choc Chip",
+          "Quantity": "1.875",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "shake flavour portions"
+      ],
+      "question": "Is this added amount used for BOTH Little and Big shakes? Give the amount for each size if different, or mark this flavour not offered here."
+    },
+    {
+      "csvRow": 80,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 635,
+          "Master ID": "266",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Mint Chocolate Chip",
+          "Child ID": "1019",
+          "Child Item Name": "Chocolate Flk",
+          "Quantity": "1.875",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "shake flavour portions"
+      ],
+      "question": "Is this added amount used for BOTH Little and Big shakes? Give the amount for each size if different, or mark this flavour not offered here."
+    },
+    {
+      "csvRow": 81,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 640,
+          "Master ID": "266",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Mint Chocolate Chip",
+          "Child ID": "1129",
+          "Child Item Name": "SYRUP, MINT GREEN",
+          "Quantity": "0.75",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "shake flavour portions"
+      ],
+      "question": "Is this added amount used for BOTH Little and Big shakes? Give the amount for each size if different, or mark this flavour not offered here."
+    },
+    {
+      "csvRow": 82,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 638,
+          "Master ID": "268",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Oreo",
+          "Child ID": "1030",
+          "Child Item Name": "Cookie Crumb Oreo Med Grind",
+          "Quantity": "1.875",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "shake flavour portions"
+      ],
+      "question": "Is this added amount used for BOTH Little and Big shakes? Give the amount for each size if different, or mark this flavour not offered here."
+    },
+    {
+      "csvRow": 83,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 639,
+          "Master ID": "270",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Reese's PB Cup",
+          "Child ID": "1136",
+          "Child Item Name": "Topping Candy Reese Pbcup Crsh",
+          "Quantity": "1.875",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "shake flavour portions"
+      ],
+      "question": "Is this added amount used for BOTH Little and Big shakes? Give the amount for each size if different, or mark this flavour not offered here."
+    },
+    {
+      "csvRow": 84,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 641,
+          "Master ID": "272",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Strawberry",
+          "Child ID": "1094",
+          "Child Item Name": "Puree Strawberry",
+          "Quantity": "1.5",
+          "Recipe Unit": "fl oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "shake flavour portions"
+      ],
+      "question": "Is this added amount used for BOTH Little and Big shakes? Give the amount for each size if different, or mark this flavour not offered here."
+    },
+    {
+      "csvRow": 85,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 658,
+          "Master ID": "274",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Coffee",
+          "Child ID": "1027",
+          "Child Item Name": "COFFEE, INSTANT CLASSIC",
+          "Quantity": "0.5",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "shake flavour portions"
+      ],
+      "question": "Is this added amount used for BOTH Little and Big shakes? Give the amount for each size if different, or mark this flavour not offered here."
+    },
+    {
+      "csvRow": 86,
+      "kind": "export row",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [
+        {
+          "sourceRow": 634,
+          "Master ID": "276",
+          "Master Item Type": "MENUITEM",
+          "Master Item Name": "Choc Flakes",
+          "Child ID": "1019",
+          "Child Item Name": "Chocolate Flk",
+          "Quantity": "3",
+          "Recipe Unit": "oz",
+          "Item Type": "INGR"
+        }
+      ],
+      "resolves": [
+        "shake flavour portions"
+      ],
+      "question": "Is this added amount used for BOTH Little and Big shakes? Give the amount for each size if different, or mark this flavour not offered here."
+    },
+    {
+      "csvRow": 87,
+      "kind": "purchase conversion",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "mix weight-volume conversion"
+      ],
+      "question": "Provide the mix label/specification showing net product weight per bag or case, or product density. Our provisional conversion is 1.10 kg/L; confirm or replace it so the weighed 8/10-oz portions can be priced."
+    },
+    {
+      "csvRow": 88,
+      "kind": "sales composition",
+      "top30RecipeIds": [
+        "145",
+        "147"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "finished shake composition",
+        "historical flavour assignment"
+      ],
+      "question": "For historical average shake cost, provide the flavour linked to each sold shake or counts by size and flavour. If unavailable, choose a named standard flavour for an ESTIMATE; do not treat base mix alone as a complete shake."
+    },
+    {
+      "csvRow": 89,
+      "kind": "shared question",
+      "top30RecipeIds": [
+        "81",
+        "112",
+        "42",
+        "145",
+        "88",
+        "326",
+        "424",
+        "47",
+        "72",
+        "49",
+        "147",
+        "936",
+        "119",
+        "418",
+        "5",
+        "416",
+        "51",
+        "720",
+        "84",
+        "94",
+        "847",
+        "115",
+        "86",
+        "55",
+        "420",
+        "8",
+        "53",
+        "383",
+        "59",
+        "121"
+      ],
+      "sourceRows": [],
+      "resolves": [
+        "Operations review identity"
+      ],
+      "question": "Who confirmed these recipe and portion answers? Give their name, role and review date."
+    }
+  ],
+  "newApprovals": 0,
+  "databaseCalls": 0,
+  "meaning": "Questionnaire completeness is not achieved costing coverage. Answers, pack evidence and same-store prices still require validation and recalculation.",
+  "scope": "Standard recipe estimates; cooking loss, waste and inventory are deferred. Full meal and shake components are explicitly requested."
+}

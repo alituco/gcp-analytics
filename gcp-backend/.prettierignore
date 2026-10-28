@@ -2,3 +2,5 @@ dist
 node_modules
 package-lock.json
 scratch
+# Recovery snapshots and decisions retain the exact bytes recorded by their manifests.
+data/recipeCatalog/recovery/**

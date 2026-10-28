@@ -1,0 +1,173 @@
+{
+  "version": "mooyah-ops-recipe-confirmations-v1",
+  "provenance": {
+    "source": "Ops team answers supplied by user in conversation",
+    "reportedBy": "user",
+    "receivedAt": "2026-10-23",
+    "operationsApproval": "Confirmed for the specific portion or yield only",
+    "scope": "Current listed recipe quantities repriced using eligible purchases. Product identity, purchase prices, other portion assumptions and unlisted inputs are not approved by these answers."
+  },
+  "answers": [
+    {
+      "id": "kids-fries-326-raw-potato",
+      "recipeId": "326",
+      "componentId": "2028",
+      "quantityShown": "2 × HOTEL PAN",
+      "question": "How many raw potato oz go into one Kids Fries serving?",
+      "answer": "2 oz wt",
+      "status": "applied"
+    },
+    {
+      "id": "mushroom-swiss-51-onion-strings",
+      "recipeId": "51",
+      "componentId": "2046",
+      "quantityShown": "1 × 1/3 PAN",
+      "question": "How many oz of fried onion strings go on this burger?",
+      "answer": "1 oz wt",
+      "status": "applied"
+    },
+    {
+      "id": "personal-chips-94-raw-potato",
+      "recipeId": "94",
+      "componentId": "2049",
+      "quantityShown": "7 × HOTEL PAN",
+      "question": "How many raw potato oz go into one Personal Chips?",
+      "answer": "7 oz wt",
+      "status": "applied"
+    },
+    {
+      "id": "quesonario-53-onion-strings",
+      "recipeId": "53",
+      "componentId": "2046",
+      "quantityShown": "1 × 1/3 PAN",
+      "question": "How many oz of fried onion strings go on this burger?",
+      "answer": "1 oz wt",
+      "status": "applied"
+    },
+    {
+      "id": "fried-onion-strings-2046-prep-yield",
+      "recipeId": "2046",
+      "quantityShown": "Whole listed prep: 2.5 oz seasoning; 16 fl oz buttermilk; 32 oz onion; 17 oz flour",
+      "question": "How many burger-topping portions does this complete prep make? A standard portion count is enough; no cooking-loss measurement is needed.",
+      "answer": "19 ea",
+      "status": "applied"
+    },
+    {
+      "id": "farmers-punch-2035-batch-volume",
+      "recipeId": "2030",
+      "componentId": "2035",
+      "quantityShown": "0.123 × BATCH",
+      "question": "What does this BATCH amount mean for this drink? How many gallons/fl ounces does a BATCH make?",
+      "answer": "1 batch = 2.375 gal",
+      "confirmedBatchFlOz": "304",
+      "status": "applied_with_serving_estimate",
+      "applicationNote": "The confirmed 304-fl-oz batch is used by regular Tractor definitions #2037 and #1162 with the user-authorized estimate of 24 fl oz total including refills, preserving the source flavor mix. Composite fountain #2030 is also priced using the accepted 24-fl-oz allowance: its original 20-fl-oz quantities are scaled once by 1.2. Serving amounts and flavor allocations remain estimates awaiting Ops confirmation. See tractorServingEstimate.v1.json."
+    },
+    {
+      "id": "paleo-59-pickle-drained-weight",
+      "recipeId": "59",
+      "ingredientId": "1090",
+      "supplier": "Sysco",
+      "supplierSku": "1537711",
+      "quantityShown": "0.35 × oz",
+      "question": "How many pounds of pickle slices, excluding liquid, are in one 5-gallon pail?",
+      "answer": "22 lbs",
+      "confirmedUsableWeightOz": "352",
+      "status": "applied",
+      "applicationNote": "Runtime purchasing conversion applies the confirmed 22-lb usable weight only to the exact Sysco SKU 1537711 five-gallon pail in eligible purchases across available years. The accepted Ben E. Keith SKU 680078 five-gallon equivalent reuses that usable weight as a separately marked assumption, not an Ops-confirmed product yield. Other products and packs are unchanged."
+    },
+    {
+      "id": "low-cal-64-lettuce",
+      "recipeId": "64",
+      "componentId": "2007",
+      "quantityShown": "1 × 1/3 PAN",
+      "question": "How much of one lettuce head is used for one Low Cal burger? For example: 1/4 head",
+      "answer": "1/3 head",
+      "status": "applied"
+    }
+  ],
+  "portionRules": [
+    {
+      "id": "kids-fries-326-raw-potato",
+      "parentId": "326",
+      "prepId": "2028",
+      "sourceRecipeQuantity": "2",
+      "sourceRecipeUnit": "HOTEL PAN",
+      "allocationNumerator": "2",
+      "allocationDenominator": "160",
+      "displayQuantity": "2",
+      "displayUnit": "oz",
+      "confirmation": "Kids Fries uses 2 oz raw potato per serving; allocate 2/160 of the listed fries prep.",
+      "expectedPrepInputs": [
+        { "ingredientSourceId": "1093", "quantity": "160", "unit": "oz" }
+      ]
+    },
+    {
+      "id": "personal-chips-94-raw-potato",
+      "parentId": "94",
+      "prepId": "2049",
+      "sourceRecipeQuantity": "7",
+      "sourceRecipeUnit": "HOTEL PAN",
+      "allocationNumerator": "7",
+      "allocationDenominator": "164",
+      "displayQuantity": "7",
+      "displayUnit": "oz",
+      "confirmation": "Personal Chips uses 7 oz raw potato; allocate 7/164 of the listed prep, including its seasoning in the same proportion.",
+      "expectedPrepInputs": [
+        { "ingredientSourceId": "1093", "quantity": "164", "unit": "oz" },
+        { "ingredientSourceId": "1104", "quantity": "0.5", "unit": "oz" }
+      ]
+    },
+    {
+      "id": "mushroom-swiss-51-onion-strings",
+      "parentId": "51",
+      "prepId": "2046",
+      "sourceRecipeQuantity": "1",
+      "sourceRecipeUnit": "1/3 PAN",
+      "allocationNumerator": "1",
+      "allocationDenominator": "19",
+      "displayQuantity": "1",
+      "displayUnit": "oz",
+      "confirmation": "Mushroom Swiss Burger uses one 1-oz finished onion-string topping; the whole listed prep yields 19 portions, so this serving costs 1/19 of the prep.",
+      "expectedPrepInputs": [
+        { "ingredientSourceId": "1104", "quantity": "2.5", "unit": "oz" },
+        { "ingredientSourceId": "1011", "quantity": "16", "unit": "fl oz" },
+        { "ingredientSourceId": "1080", "quantity": "32", "unit": "oz" },
+        { "ingredientSourceId": "1044", "quantity": "17", "unit": "oz" }
+      ]
+    },
+    {
+      "id": "quesonario-53-onion-strings",
+      "parentId": "53",
+      "prepId": "2046",
+      "sourceRecipeQuantity": "1",
+      "sourceRecipeUnit": "1/3 PAN",
+      "allocationNumerator": "1",
+      "allocationDenominator": "19",
+      "displayQuantity": "1",
+      "displayUnit": "oz",
+      "confirmation": "The Best Quesonario uses one 1-oz finished onion-string topping; the whole listed prep yields 19 portions, so this serving costs 1/19 of the prep.",
+      "expectedPrepInputs": [
+        { "ingredientSourceId": "1104", "quantity": "2.5", "unit": "oz" },
+        { "ingredientSourceId": "1011", "quantity": "16", "unit": "fl oz" },
+        { "ingredientSourceId": "1080", "quantity": "32", "unit": "oz" },
+        { "ingredientSourceId": "1044", "quantity": "17", "unit": "oz" }
+      ]
+    },
+    {
+      "id": "low-cal-64-lettuce",
+      "parentId": "64",
+      "prepId": "2007",
+      "sourceRecipeQuantity": "1",
+      "sourceRecipeUnit": "1/3 PAN",
+      "allocationNumerator": "1",
+      "allocationDenominator": "9",
+      "displayQuantity": "1/3",
+      "displayUnit": "head",
+      "confirmation": "The Low Cal uses 1/3 lettuce head; the listed prep contains 3 heads, so allocate 1/9 of that prep.",
+      "expectedPrepInputs": [
+        { "ingredientSourceId": "1062", "quantity": "3", "unit": "ea" }
+      ]
+    }
+  ]
+}

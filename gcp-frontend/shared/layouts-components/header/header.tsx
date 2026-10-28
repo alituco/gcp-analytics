@@ -13,11 +13,15 @@ import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk
 import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
 import SpkListgroup from "@/shared/@spk-reusable-components/reusable-uielements/spk-listgroup";
 import { useRouter } from "next/router";
-import { clearSelectedBrand } from "@/src/lib/auth/brandSelection";
+import {
+  BRAND_SELECTION_EVENT,
+  clearSelectedBrand,
+} from "@/src/lib/auth/brandSelection";
 import { withBase } from "@/src/lib/api/client";
 import {
   EMPTY_MODULE_ACCESS_CONTEXT,
   LOCAL_PREVIEW_ACCESS_CONTEXT,
+  type ModuleAccessContext,
 } from "@/src/lib/auth/moduleAccess";
 import * as switcherdata from "../../data/switcherdata/switcherdata";
 
@@ -31,6 +35,7 @@ type AuthMeHeaderResponse = {
     organization?: string | null;
     accessibleBrands?: unknown;
     capabilities?: unknown;
+    recipeCatalogBrands?: unknown;
   };
 };
 
@@ -44,6 +49,25 @@ const HEADER_THEME_SELECTOR_ENABLED = false;
 
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
   const router = useRouter();
+  const searchAccess = useRef<ModuleAccessContext>(
+    BYPASS_AUTH ? LOCAL_PREVIEW_ACCESS_CONTEXT : EMPTY_MODULE_ACCESS_CONTEXT,
+  );
+  useEffect(() => {
+    const updateNavigation = () =>
+      setSearchMenuItems(
+        filterMenuItemsForAccess(MENUITEMS, {
+          ...searchAccess.current,
+          selectedBrand: localStorage.getItem("selectedBrand"),
+        }),
+      );
+    window.addEventListener(BRAND_SELECTION_EVENT, updateNavigation);
+    window.addEventListener("storage", updateNavigation);
+    updateNavigation();
+    return () => {
+      window.removeEventListener(BRAND_SELECTION_EVENT, updateNavigation);
+      window.removeEventListener("storage", updateNavigation);
+    };
+  }, []);
   const [organizationName, setOrganizationName] = useState<string | null>(null);
   const [userDisplayName, setUserDisplayName] = useState<string>("User");
   const [userRole, setUserRole] = useState<string>("member");
@@ -100,13 +124,17 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
           setUserDisplayName(normalizedDisplayName);
           setUserRole(normalizedRole);
           setOrganizationName(normalizedOrg);
+          searchAccess.current = {
+            role: normalizedRole,
+            recipeCatalogBrands: Array.isArray(data.user?.recipeCatalogBrands)
+              ? data.user.recipeCatalogBrands.map((value) => String(value))
+              : [],
+            accessibleBrands,
+            capabilities,
+            selectedBrand: localStorage.getItem("selectedBrand"),
+          };
           setSearchMenuItems(
-            filterMenuItemsForAccess(MENUITEMS, {
-              role: normalizedRole,
-              accessibleBrands,
-              capabilities,
-              selectedBrand: localStorage.getItem("selectedBrand"),
-            }),
+            filterMenuItemsForAccess(MENUITEMS, searchAccess.current),
           );
         }
       } catch (_err) {
@@ -445,6 +473,10 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
     const i: any = [];
     const allElement2: any = [];
     searchMenuItems.forEach((mainLevel: any) => {
+      if (mainLevel.path) {
+        i.push(mainLevel);
+        setShowa(true);
+      }
       if (mainLevel.children) {
         setShowa(true);
         mainLevel.children.forEach((subLevel: any) => {
@@ -805,7 +837,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
                         NavData.map((e: any) => (
                           <ListGroup.Item key={Math.random()} className="">
                             <Link
-                              href={`${e.path}/`}
+                              href={e.path}
                               className="search-result-item"
                               onClick={() => {
                                 (setShowa(false), setInputValue(""));

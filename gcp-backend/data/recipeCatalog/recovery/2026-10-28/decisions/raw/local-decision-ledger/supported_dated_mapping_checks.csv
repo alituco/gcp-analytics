@@ -1,0 +1,4 @@
+﻿Recipe ID,Recipe Name,Store ID,Recipe Cost USD Unchanged,Accepted Product Rules,Accepted Portion Rules,Required Description Review IDs,Cleared Flag IDs,Reviewed At UTC,Operations Approval
+173,A1 Cheeseburger,125,1.843354,beef-1008-mooyah-cab-7495800-108x3point8oz-v1,grilled-onions-2043-two-fl-oz-addon-v1,product-f78862d46c9a0593c51a,F00083,2026-10-15T23:28:32.817535Z,Pending
+153,The A-Wonderful,125,3.102392,beef-1008-mooyah-cab-7495800-108x3point8oz-v1,grilled-onions-2043-two-fl-oz-addon-v1,product-f78862d46c9a0593c51a,F00083,2026-10-15T23:28:32.817535Z,Pending
+274,Coffee,173,0.494479,supported-mappings-retain-dated-prices-a1-burgers-coffee-v1,,,,2026-10-15T23:28:32.817535Z,Pending

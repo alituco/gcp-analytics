@@ -2,6 +2,7 @@ import { useRouter } from "next/router";
 import React, { Fragment, useEffect, useState } from "react";
 
 import Seo from "@/shared/layouts-components/seo/seo";
+import { recipeViewerTarget } from "@/src/features/recipeCatalog/brandViewerState";
 
 import {
   getReciprofityIngredient,
@@ -254,7 +255,7 @@ export default function ReciprofityRecipeViewer() {
 
   const navigate = (nextQuery: Record<string, string>) => {
     void router.push(
-      { pathname: router.pathname, query: nextQuery },
+      recipeViewerTarget("dunn_brothers", nextQuery),
       undefined,
       { shallow: true },
     );

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import React, { Fragment, useEffect, useState } from "react";
+import React, { Fragment, useEffect, useRef, useState } from "react";
 import SimpleBar from "simplebar-react";
 import { MENUITEMS } from "./nav";
 import Menuloop from "./menuloop";
@@ -14,7 +14,9 @@ import { filterMenuItemsForAccess } from "./navAccess";
 import {
   EMPTY_MODULE_ACCESS_CONTEXT,
   LOCAL_PREVIEW_ACCESS_CONTEXT,
+  type ModuleAccessContext,
 } from "@/src/lib/auth/moduleAccess";
+import { BRAND_SELECTION_EVENT } from "@/src/lib/auth/brandSelection";
 
 const BYPASS_AUTH =
   process.env.NEXT_PUBLIC_BYPASS_AUTH === "true" &&
@@ -22,6 +24,9 @@ const BYPASS_AUTH =
 
 const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
   let { basePath }: any = nextConfig;
+  const menuAccess = useRef<ModuleAccessContext>(
+    BYPASS_AUTH ? LOCAL_PREVIEW_ACCESS_CONTEXT : EMPTY_MODULE_ACCESS_CONTEXT,
+  );
 
   const [menuitems, setMenuitems] = useState(() =>
     filterMenuItemsForAccess(
@@ -65,8 +70,27 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
   }, []);
 
   useEffect(() => {
-    if (BYPASS_AUTH) return;
     let active = true;
+    const updateNavigation = () => {
+      if (!active) return;
+      setMenuitems(
+        filterMenuItemsForAccess(MENUITEMS, {
+          ...menuAccess.current,
+          selectedBrand: localStorage.getItem("selectedBrand"),
+        }),
+      );
+    };
+    window.addEventListener(BRAND_SELECTION_EVENT, updateNavigation);
+    window.addEventListener("storage", updateNavigation);
+    const cleanup = () => {
+      active = false;
+      window.removeEventListener(BRAND_SELECTION_EVENT, updateNavigation);
+      window.removeEventListener("storage", updateNavigation);
+    };
+    if (BYPASS_AUTH) {
+      updateNavigation();
+      return cleanup;
+    }
     void fetch(withBase("/api/auth/me"), { credentials: "include" })
       .then(async (response) => {
         if (!response.ok) return EMPTY_MODULE_ACCESS_CONTEXT;
@@ -75,10 +99,14 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
             role?: string;
             accessibleBrands?: unknown;
             capabilities?: unknown;
+            recipeCatalogBrands?: unknown;
           };
         };
         return {
           role: payload.user?.role,
+          recipeCatalogBrands: Array.isArray(payload.user?.recipeCatalogBrands)
+            ? payload.user.recipeCatalogBrands.map((value) => String(value))
+            : [],
           accessibleBrands: Array.isArray(payload.user?.accessibleBrands)
             ? payload.user.accessibleBrands.map((value) => String(value))
             : [],
@@ -90,7 +118,8 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
       })
       .then((access) => {
         if (active) {
-          setMenuitems(filterMenuItemsForAccess(MENUITEMS, access));
+          menuAccess.current = access;
+          updateNavigation();
         }
       })
       .catch(() => {
@@ -100,9 +129,7 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
           );
         }
       });
-    return () => {
-      active = false;
-    };
+    return cleanup;
   }, []);
 
   const location = useRouter();

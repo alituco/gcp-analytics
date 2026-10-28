@@ -1,0 +1,325 @@
+[
+  {
+    "id": "unit-conversion:oz-to-lb",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit oz → lb",
+    "plainEnglish": "The cost-history engine reads oz as lb using the factor 1 / 16. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 oz = 0.0625 lb; exact code expression: 1 / 16",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 54,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:lb-to-lb",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit lb → lb",
+    "plainEnglish": "The cost-history engine reads lb as lb using the factor 1. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 lb = 1 lb; exact code expression: 1",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 55,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:kg-to-lb",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit kg → lb",
+    "plainEnglish": "The cost-history engine reads kg as lb using the factor 1000 / 453.59237. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 kg = 2.20462262184878 lb; exact code expression: 1000 / 453.59237",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 56,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:g-to-lb",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit g → lb",
+    "plainEnglish": "The cost-history engine reads g as lb using the factor 1 / 453.59237. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 g = 0.00220462262184878 lb; exact code expression: 1 / 453.59237",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 57,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:gr-to-lb",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit gr → lb",
+    "plainEnglish": "The cost-history engine reads gr as lb using the factor 1 / 453.59237. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 gr = 0.00220462262184878 lb; exact code expression: 1 / 453.59237",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 58,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:grm-to-lb",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit grm → lb",
+    "plainEnglish": "The cost-history engine reads grm as lb using the factor 1 / 453.59237. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 grm = 0.00220462262184878 lb; exact code expression: 1 / 453.59237",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 59,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:fl oz-to-fl oz",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit fl oz → fl oz",
+    "plainEnglish": "The cost-history engine reads fl oz as fl oz using the factor 1. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 fl oz = 1 fl oz; exact code expression: 1",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 60,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:gal-to-fl oz",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit gal → fl oz",
+    "plainEnglish": "The cost-history engine reads gal as fl oz using the factor 128. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 gal = 128 fl oz; exact code expression: 128",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 61,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:ga-to-fl oz",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit ga → fl oz",
+    "plainEnglish": "The cost-history engine reads ga as fl oz using the factor 128. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 ga = 128 fl oz; exact code expression: 128",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 62,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:gl-to-fl oz",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit gl → fl oz",
+    "plainEnglish": "The cost-history engine reads gl as fl oz using the factor 128. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 gl = 128 fl oz; exact code expression: 128",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 63,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:fo-to-fl oz",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit fo → fl oz",
+    "plainEnglish": "The cost-history engine reads fo as fl oz using the factor 1. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 fo = 1 fl oz; exact code expression: 1",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 64,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:l-to-fl oz",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit l → fl oz",
+    "plainEnglish": "The cost-history engine reads l as fl oz using the factor 1000 / 29.5735295625. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 l = 33.8140227018430 fl oz; exact code expression: 1000 / 29.5735295625",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 65,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:lt-to-fl oz",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit lt → fl oz",
+    "plainEnglish": "The cost-history engine reads lt as fl oz using the factor 1000 / 29.5735295625. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 lt = 33.8140227018430 fl oz; exact code expression: 1000 / 29.5735295625",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 66,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:ltr-to-fl oz",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit ltr → fl oz",
+    "plainEnglish": "The cost-history engine reads ltr as fl oz using the factor 1000 / 29.5735295625. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 ltr = 33.8140227018430 fl oz; exact code expression: 1000 / 29.5735295625",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 67,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:ml-to-fl oz",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit ml → fl oz",
+    "plainEnglish": "The cost-history engine reads ml as fl oz using the factor 1 / 29.5735295625. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 ml = 0.0338140227018430 fl oz; exact code expression: 1 / 29.5735295625",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 68,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:qt-to-fl oz",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit qt → fl oz",
+    "plainEnglish": "The cost-history engine reads qt as fl oz using the factor 32. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 qt = 32 fl oz; exact code expression: 32",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 69,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:pt-to-fl oz",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit pt → fl oz",
+    "plainEnglish": "The cost-history engine reads pt as fl oz using the factor 16. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 pt = 16 fl oz; exact code expression: 16",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 70,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:ea-to-each",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit ea → each",
+    "plainEnglish": "The cost-history engine reads ea as each using the factor 1. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 ea = 1 each; exact code expression: 1",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 71,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  },
+  {
+    "id": "unit-conversion:ct-to-each",
+    "category": "Standard unit conversion",
+    "targets": "Runtime unit ct → each",
+    "plainEnglish": "The cost-history engine reads ct as each using the factor 1. This records the implemented arithmetic. It does not independently establish that the source used that unit meaning, that a serving quantity is right, or that one each means the correct purchased item.",
+    "valueunit": "1 ct = 1 each; exact code expression: 1",
+    "reviewStatus": "Standard arithmetic; source meaning unverified",
+    "useNow": "Current conversion inventory",
+    "approvalEvidence": "Weight units use avoirdupois pounds/ounces. Volume units use US liquid measures. Weight ounces and fluid ounces remain separate. EA/CT count arithmetic does not establish a portion or edible yield.",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "line": 72,
+        "pointer": "physicalQuantity"
+      }
+    ]
+  }
+]

@@ -1,0 +1,29 @@
+{
+  "acceptedAt": "2026-10-26",
+  "userInstruction": "what? no. we have to assume only 1 cup",
+  "scope": "One source cup per regular fountain/Tractor serving; no automatic refill allowance",
+  "supersededPolicyFile": "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.superseded.v3.json",
+  "supersededSourceRows": {
+    "tractor-regular-whole-drink-24-floz-v1": "regular-tractor-20-fl-oz-one-cup-v1",
+    "regular-tractor-24-fl-oz-estimate:parent:2037": "regular-tractor-20-fl-oz-one-cup-v1",
+    "regular-tractor-24-fl-oz-estimate:parent:1162": "regular-tractor-20-fl-oz-one-cup-v1",
+    "named-tractor-734-regular-24-fl-oz-v1": "named-tractor-734-regular-20-fl-oz-one-cup-v1",
+    "named-tractor-736-regular-24-fl-oz-v1": "named-tractor-736-regular-20-fl-oz-one-cup-v1",
+    "named-tractor-738-regular-24-fl-oz-v1": "named-tractor-738-regular-20-fl-oz-one-cup-v1",
+    "composite-fountain-2030-whole-serving-v1": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:syrup-1118": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:syrup-1127": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:syrup-1120": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:syrup-1122": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:syrup-1121": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:syrup-1123": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:syrup-1125": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:syrup-1142": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:tractor-2035": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:tractor-2058": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:tractor-2036": "composite-fountain-2030-one-cup-v2",
+    "composite-fountain-2030:syrup-1128": "composite-fountain-2030-one-cup-v2",
+    "fountain-parent-2030-one-serving-v1": "fountain-parent-2030-one-cup-v2"
+  },
+  "oldReviewAndMathSnapshot": "scratch/cogs/mooyah/one_cup_drinks_2026-10-26/before_register.json"
+}

@@ -1,0 +1,21 @@
+[
+  {
+    "id": "user-cogs-target-scope-2026-10-26",
+    "category": "COGS analysis scope",
+    "targets": "Weighted controllable COGS calculation",
+    "plainEnglish": "Include food, beverages and serving packaging in this COGS target. Exclude fryer oil, gloves and cleaning supplies, as requested by the user. This sets the analysis scope and does not change the underlying recipe records.",
+    "valueunit": "Exclude fryer oil, gloves and cleaning supplies; retain food, beverages and serving packaging.",
+    "status": "active_methodology",
+    "applied": true,
+    "dateEvidence": [
+      "2026-10-26"
+    ],
+    "approvalEvidence": "User reply: “dont include gloves and cleaning. exclude oil”. This answered the question about normal fryer-oil and glove/cleaning usage standards.",
+    "provenance": [
+      {
+        "path": "Conversation with user, 2026-10-26",
+        "pointer": "COGS supply scope reply"
+      }
+    ]
+  }
+]

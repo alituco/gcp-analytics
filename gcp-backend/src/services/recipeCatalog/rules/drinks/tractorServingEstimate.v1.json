@@ -1,0 +1,511 @@
+{
+  "version": "mooyah-tractor-serving-estimate-v5-restored-refill",
+  "scope": "One shared 304-fluid-ounce prepared yield per 32-fluid-ounce Tractor concentrate carton. Restore the accepted 24-fluid-ounce regular-drink allowance including refills. Scale regular fountain source 20-fl-oz quantities once by 1.2; retain the exported flavor mix. Kids 12-fl-oz cups, large 32-fl-oz cups, and separately sold refill recipe quantities remain unchanged.",
+  "provenance": {
+    "source": "Ops team answers and follow-up supplied by user in conversation",
+    "receivedAt": "2026-10-23",
+    "acceptedBy": "User reversal in conversation: oh, nevermind just use that then",
+    "acceptedAt": "2026-10-26",
+    "opsFollowUp": "I’m assuming it’s intended to represent a single beverage, but .123 of a batch equals 37.39 oz. We serve Tractor in a 20 oz cup filled with ice, so that seems high, even allowing for a refill. I’d estimate closer to 24 oz with a refill, or 32 oz if the cup is only half filled with ice.",
+    "manufacturerSpecPortal": "https://portal.drinktractor.com/products/product-spec-sheets"
+  },
+  "rule": {
+    "id": "regular-tractor-24-fl-oz-restored-v2",
+    "parents": [
+      {
+        "id": "2037",
+        "kind": "prep"
+      },
+      {
+        "id": "1162",
+        "kind": "menu"
+      }
+    ],
+    "sourceRecipeUnit": "BATCH",
+    "sourceTotal": "20",
+    "servingFlOz": "24",
+    "assumption": "Assumption — Ops pending: restore 24 fl oz total per regular Tractor drink, including the accepted refill allowance. Preserve the source Farmers Punch/Strawberry Dragonfruit flavor mix and shared 304-fl-oz prepared batch yield.",
+    "flavors": [
+      {
+        "prepId": "2035",
+        "sourceRecipeQuantity": "5.55",
+        "servingFlOz": "6.66"
+      },
+      {
+        "prepId": "2036",
+        "sourceRecipeQuantity": "14.45",
+        "servingFlOz": "17.34"
+      }
+    ],
+    "includesRefills": true,
+    "label": "Ops estimate",
+    "note": "24 fl oz total including a refill allowance; restored by user on 2026-10-26. Source flavor proportions retained."
+  },
+  "preparedBatchFlOz": "304",
+  "batches": [
+    {
+      "prepId": "2035",
+      "confirmation": "Ops confirmed: Farmers Punch batch yields 2.375 gallons (304 fl oz).",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1054",
+          "quantity": "32",
+          "unit": "fl oz"
+        }
+      ],
+      "manufacturerSpec": {
+        "gtin": "10860007779760",
+        "mpn": "9760",
+        "image_url": "https://cdn.shopify.com/s/files/1/0562/3732/6422/files/Screenshot_2026-05-20_at_11.47.48_AM.png?v=1779299465",
+        "localSpecImage": "scratch/cogs/mooyah/investigation/2026-10-06/tractor_specs_2026-05-18/farmers.png",
+        "sha256": "aa704c058756414c068e4022ad77649593e77640373ebc48620be7780e64d073",
+        "documentDate": "2026-05-18",
+        "observedFinishedYieldGallonsPerCase": "28.5",
+        "observedMixRatioWaterToConcentrate": "8.5:1",
+        "derivedFinishedFluidOuncesPerCarton": "304"
+      }
+    },
+    {
+      "prepId": "2036",
+      "batchSource": "Manufacturer standard-preparation inference: 28.5 US gallons per 12-carton case = 304 fl oz prepared beverage per 32-fl-oz carton; the reviewed 2026-05-18 specification is used as a conversion assumption across available purchase dates.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1055",
+          "quantity": "32",
+          "unit": "fl oz"
+        }
+      ],
+      "manufacturerSpec": {
+        "gtin": "10853600006555",
+        "mpn": "6555",
+        "image_url": "https://cdn.shopify.com/s/files/1/0562/3732/6422/files/Screenshot_2026-05-20_at_11.49.20_AM.png?v=1779299465",
+        "localSpecImage": "scratch/cogs/mooyah/investigation/2026-10-06/tractor_specs_2026-05-18/dragon.png",
+        "sha256": "37cda785a4a76145dbd040b1a43e3e5f1d7641bb7cf0ac53efad2e3d4fa03d7c",
+        "documentDate": "2026-05-18",
+        "observedFinishedYieldGallonsPerCase": "28.5",
+        "observedMixRatioWaterToConcentrate": "8.5:1",
+        "derivedFinishedFluidOuncesPerCarton": "304"
+      }
+    },
+    {
+      "prepId": "2058",
+      "batchSource": "Manufacturer standard-preparation inference: the reviewed 8.5:1 water-to-concentrate ratio is applied to the lemonade 32-fluid-ounce carton as a shared Tractor conversion assumption; Operations review pending.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1042",
+          "quantity": "32",
+          "unit": "oz",
+          "effectiveUnit": "fl oz"
+        }
+      ]
+    }
+  ],
+  "additionalRules": [
+    {
+      "id": "large-tractor-export-32-fl-oz-estimate",
+      "parents": [
+        {
+          "id": "2038",
+          "kind": "prep"
+        },
+        {
+          "id": "1160",
+          "kind": "menu"
+        },
+        {
+          "id": "1158",
+          "kind": "menu"
+        }
+      ],
+      "sourceRecipeUnit": "BATCH",
+      "sourceTotal": "32",
+      "servingFlOz": "32",
+      "includesRefills": false,
+      "label": "Portion estimate",
+      "note": "32 fl oz from the listed recipe quantities; interpreted as prepared beverage volume. This portion has not been confirmed by Operations.",
+      "assumption": "Assumption — Ops pending: Large Tractor source quantities 8.9 Farmers Punch + 23.1 Strawberry Dragonfruit are treated as prepared fl oz, despite the BATCH export label. Retain the listed 32 fl oz total; divide each flavor volume by its reviewed 304-fl-oz batch yield. This is not an Ops-confirmed serving volume.",
+      "provenance": {
+        "source": "Mooayh_recipe - EXPORT 9.29.26.xlsx; exact large Tractor and large refill definitions",
+        "acceptedBy": "User instruction in conversation: can we not use that same batch calculations",
+        "acceptedAt": "2026-10-23",
+        "basis": "Quantity interpretation estimate; source quantities retained without a regular-drink refill multiplier."
+      },
+      "flavors": [
+        {
+          "prepId": "2035",
+          "sourceRecipeQuantity": "8.9",
+          "servingFlOz": "8.9"
+        },
+        {
+          "prepId": "2036",
+          "sourceRecipeQuantity": "23.1",
+          "servingFlOz": "23.1"
+        }
+      ]
+    },
+    {
+      "id": "regular-tractor-refill-export-20-1-fl-oz-estimate",
+      "parents": [
+        {
+          "id": "1156",
+          "kind": "menu"
+        }
+      ],
+      "sourceRecipeUnit": "BATCH",
+      "sourceTotal": "20.1",
+      "servingFlOz": "20.1",
+      "includesRefills": false,
+      "label": "Portion estimate",
+      "note": "20.1 fl oz for this separate refill, from the listed recipe quantities; interpreted as prepared beverage volume. This portion has not been confirmed by Operations.",
+      "assumption": "Assumption — Ops pending: Regular Tractor refill source quantities 5.55 Farmers Punch + 14.55 Strawberry Dragonfruit are treated as prepared fl oz, despite the BATCH export label. Retain the listed 20.1-fl-oz total; divide each flavor volume by its reviewed 304-fl-oz batch yield. This separately recorded refill is priced once, without an additional multiplier on this refill recipe. This serving volume is not Ops confirmed.",
+      "provenance": {
+        "source": "Mooayh_recipe - EXPORT 9.29.26.xlsx; exact regular Tractor refill definition",
+        "acceptedBy": "User instruction in conversation: can we not use that same batch calculations",
+        "acceptedAt": "2026-10-23",
+        "basis": "Quantity interpretation estimate; source quantities retained for the separate refill without an additional refill multiplier."
+      },
+      "flavors": [
+        {
+          "prepId": "2035",
+          "sourceRecipeQuantity": "5.55",
+          "servingFlOz": "5.55"
+        },
+        {
+          "prepId": "2036",
+          "sourceRecipeQuantity": "14.55",
+          "servingFlOz": "14.55"
+        }
+      ]
+    }
+  ],
+  "concentrateBatchFlOz": "32",
+  "sharedPolicyProvenance": {
+    "source": "Ops batch answer, manufacturer Tractor preparation evidence, and user reversal restoring the previously accepted 24-fl-oz regular-drink allowance including refills",
+    "acceptedBy": "User reversal in conversation: oh, nevermind just use that then",
+    "acceptedAt": "2026-10-26",
+    "operationsApproval": "Estimate; Operations review pending"
+  },
+  "namedFlavorMenus": [
+    {
+      "recipeId": "734",
+      "ingredientSourceId": "1042",
+      "sourceQuantity": "1.88",
+      "sourceUnit": "oz",
+      "effectiveUnit": "fl oz",
+      "prepId": "2058",
+      "ruleId": "named-tractor-734-regular-24-fl-oz-restored-v2"
+    },
+    {
+      "recipeId": "736",
+      "ingredientSourceId": "1055",
+      "sourceQuantity": "1.88",
+      "sourceUnit": "fl oz",
+      "effectiveUnit": "fl oz",
+      "prepId": "2036",
+      "ruleId": "named-tractor-736-regular-24-fl-oz-restored-v2"
+    },
+    {
+      "recipeId": "738",
+      "ingredientSourceId": "1054",
+      "sourceQuantity": "1.88",
+      "sourceUnit": "fl oz",
+      "effectiveUnit": "fl oz",
+      "prepId": "2035",
+      "ruleId": "named-tractor-738-regular-24-fl-oz-restored-v2"
+    }
+  ],
+  "fountainDefinitions": [
+    {
+      "prepId": "2030",
+      "sourceServingFlOz": "20",
+      "servingFlOz": "24",
+      "allowanceFactor": "1.2",
+      "parentUnit": "20 OZ FOUNTAIN",
+      "expectedInputs": [
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1118",
+          "quantity": "0.1041",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1127",
+          "quantity": "6.9900000000000004E-2",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1120",
+          "quantity": "0.54749999999999999",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1122",
+          "quantity": "0.29260000000000003",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1121",
+          "quantity": "0.30990000000000001",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1123",
+          "quantity": "0.49609999999999999",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1125",
+          "quantity": "1.8200000000000001E-2",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1142",
+          "quantity": "4.0500000000000001E-2",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "recipe",
+          "sourceId": "2035",
+          "quantity": "0.123",
+          "unit": "BATCH"
+        },
+        {
+          "targetKind": "recipe",
+          "sourceId": "2058",
+          "quantity": "0.30330000000000001",
+          "unit": "BATCH"
+        },
+        {
+          "targetKind": "recipe",
+          "sourceId": "2036",
+          "quantity": "0.31740000000000002",
+          "unit": "BATCH"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1128",
+          "quantity": "0.3276",
+          "unit": "fl oz"
+        }
+      ],
+      "ruleId": "composite-fountain-2030-refill-restored-v3",
+      "parentRuleId": "fountain-parent-2030-refill-restored-v3"
+    },
+    {
+      "prepId": "2031",
+      "sourceServingFlOz": "32",
+      "servingFlOz": "32",
+      "allowanceFactor": "1",
+      "parentUnit": "32 OZ FOUNTAIN",
+      "expectedInputs": [
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1118",
+          "quantity": "0.1671",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1127",
+          "quantity": "0.1123",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1120",
+          "quantity": "1.0399",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1122",
+          "quantity": "0.55020000000000002",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1121",
+          "quantity": "0.57799999999999996",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1123",
+          "quantity": "0.95730000000000004",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1125",
+          "quantity": "2.92E-2",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1128",
+          "quantity": "0.60650000000000004",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1142",
+          "quantity": "6.5100000000000005E-2",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "recipe",
+          "sourceId": "2058",
+          "quantity": "0.48709999999999998",
+          "unit": "BATCH"
+        },
+        {
+          "targetKind": "recipe",
+          "sourceId": "2036",
+          "quantity": "0.50980000000000003",
+          "unit": "BATCH"
+        },
+        {
+          "targetKind": "recipe",
+          "sourceId": "2035",
+          "quantity": "0.1976",
+          "unit": "BATCH"
+        }
+      ]
+    },
+    {
+      "prepId": "2032",
+      "sourceServingFlOz": "12",
+      "servingFlOz": "12",
+      "allowanceFactor": "1",
+      "parentUnit": "12 OZ FOUNTAIN",
+      "expectedInputs": [
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1118",
+          "quantity": "6.13E-2",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1127",
+          "quantity": "4.1200000000000001E-2",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1125",
+          "quantity": "1.0999999999999999E-2",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1128",
+          "quantity": "0.2288",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1142",
+          "quantity": "2.46E-2",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1120",
+          "quantity": "0.38140000000000002",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1122",
+          "quantity": "0.20180000000000001",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1123",
+          "quantity": "0.35110000000000002",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "recipe",
+          "sourceId": "2035",
+          "quantity": "7.2999999999999995E-2",
+          "unit": "BATCH"
+        },
+        {
+          "targetKind": "recipe",
+          "sourceId": "2058",
+          "quantity": "0.18379999999999999",
+          "unit": "BATCH"
+        },
+        {
+          "targetKind": "ingredient",
+          "sourceId": "1121",
+          "quantity": "0.21809999999999999",
+          "unit": "fl oz"
+        },
+        {
+          "targetKind": "recipe",
+          "sourceId": "2036",
+          "quantity": "0.19239999999999999",
+          "unit": "BATCH"
+        }
+      ]
+    }
+  ],
+  "revision": {
+    "acceptedAt": "2026-10-26",
+    "acceptedBy": "User reversal in conversation: oh, nevermind just use that then",
+    "basis": "Restore the Ops-suggested 24-fl-oz regular-drink allowance including refills, after clarifying its origin. This remains an estimated allowance, not a measured pour or consumption.",
+    "supersededVersion": "mooyah-tractor-serving-estimate-v4-one-cup",
+    "supersededPolicyFile": "gcp-backend/src/services/recipeCatalog/archive/tractorServingEstimate.superseded.v4-one-cup.json",
+    "supersededRuleIds": {
+      "regular-tractor-24-fl-oz-estimate": "regular-tractor-24-fl-oz-restored-v2",
+      "named-tractor-734-regular-24-fl-oz-v1": "named-tractor-734-regular-24-fl-oz-restored-v2",
+      "named-tractor-736-regular-24-fl-oz-v1": "named-tractor-736-regular-24-fl-oz-restored-v2",
+      "named-tractor-738-regular-24-fl-oz-v1": "named-tractor-738-regular-24-fl-oz-restored-v2",
+      "composite-fountain-2030-shared-serving-v1": "composite-fountain-2030-refill-restored-v3",
+      "fountain-parent-2030-one-serving-v1": "fountain-parent-2030-refill-restored-v3",
+      "regular-tractor-20-fl-oz-one-cup-v1": "regular-tractor-24-fl-oz-restored-v2",
+      "composite-fountain-2030-one-cup-v2": "composite-fountain-2030-refill-restored-v3",
+      "fountain-parent-2030-one-cup-v2": "fountain-parent-2030-refill-restored-v3",
+      "named-tractor-734-regular-20-fl-oz-one-cup-v1": "named-tractor-734-regular-24-fl-oz-restored-v2",
+      "named-tractor-736-regular-20-fl-oz-one-cup-v1": "named-tractor-736-regular-24-fl-oz-restored-v2",
+      "named-tractor-738-regular-20-fl-oz-one-cup-v1": "named-tractor-738-regular-24-fl-oz-restored-v2"
+    },
+    "supersededPolicies": [
+      {
+        "version": "mooyah-tractor-serving-estimate-v3",
+        "policyFile": "gcp-backend/src/services/recipeCatalog/archive/tractorServingEstimate.superseded.v3.json",
+        "ruleIds": {
+          "regular-tractor-24-fl-oz-estimate": "regular-tractor-24-fl-oz-restored-v2",
+          "named-tractor-734-regular-24-fl-oz-v1": "named-tractor-734-regular-24-fl-oz-restored-v2",
+          "named-tractor-736-regular-24-fl-oz-v1": "named-tractor-736-regular-24-fl-oz-restored-v2",
+          "named-tractor-738-regular-24-fl-oz-v1": "named-tractor-738-regular-24-fl-oz-restored-v2",
+          "composite-fountain-2030-shared-serving-v1": "composite-fountain-2030-refill-restored-v3",
+          "fountain-parent-2030-one-serving-v1": "fountain-parent-2030-refill-restored-v3"
+        }
+      },
+      {
+        "version": "mooyah-tractor-serving-estimate-v4-one-cup",
+        "policyFile": "gcp-backend/src/services/recipeCatalog/archive/tractorServingEstimate.superseded.v4-one-cup.json",
+        "ruleIds": {
+          "regular-tractor-20-fl-oz-one-cup-v1": "regular-tractor-24-fl-oz-restored-v2",
+          "composite-fountain-2030-one-cup-v2": "composite-fountain-2030-refill-restored-v3",
+          "fountain-parent-2030-one-cup-v2": "fountain-parent-2030-refill-restored-v3",
+          "named-tractor-734-regular-20-fl-oz-one-cup-v1": "named-tractor-734-regular-24-fl-oz-restored-v2",
+          "named-tractor-736-regular-20-fl-oz-one-cup-v1": "named-tractor-736-regular-24-fl-oz-restored-v2",
+          "named-tractor-738-regular-20-fl-oz-one-cup-v1": "named-tractor-738-regular-24-fl-oz-restored-v2"
+        }
+      }
+    ]
+  }
+}

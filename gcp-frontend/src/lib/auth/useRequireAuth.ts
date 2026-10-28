@@ -2,6 +2,7 @@ import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 
 import { withBase } from "../api/client";
+import { BRAND_SELECTION_EVENT } from "./brandSelection";
 
 // Frontend-only local development bypass. Keep this opt-in so production builds
 // always use the backend session and capability response.
@@ -20,6 +21,7 @@ export type AuthUser = {
   franchisee_id: number | null;
   accessibleBrands: string[];
   capabilities: string[];
+  recipeCatalogBrands?: string[];
 };
 
 export type UseRequireAuthOptions = {
@@ -51,6 +53,20 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
   const [selectedBrand, setSelectedBrandState] = useState<string | null>(null);
 
   useEffect(() => {
+    const updateSelection = () => {
+      const brand = localStorage.getItem("selectedBrand");
+      if (brand && accessibleBrands.includes(brand))
+        setSelectedBrandState(brand);
+    };
+    window.addEventListener(BRAND_SELECTION_EVENT, updateSelection);
+    window.addEventListener("storage", updateSelection);
+    return () => {
+      window.removeEventListener(BRAND_SELECTION_EVENT, updateSelection);
+      window.removeEventListener("storage", updateSelection);
+    };
+  }, [accessibleBrands]);
+
+  useEffect(() => {
     // Bypass auth for frontend development
     if (BYPASS_AUTH) {
       const bypassUser: AuthUser = {
@@ -58,7 +74,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
         email: "",
         role: "admin",
         franchisee_id: null,
-        accessibleBrands: ["rusty_taco", "dunn_brothers"],
+        accessibleBrands: ["rusty_taco", "dunn_brothers", "mooyah"],
         capabilities: [
           "analytics.read",
           "data_validation.admin",
@@ -120,6 +136,9 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
               : Number(rawUser.franchisee_id),
           accessibleBrands: nextAccessibleBrands,
           capabilities: nextCapabilities,
+          recipeCatalogBrands: normalizeStringArray(
+            rawUser.recipeCatalogBrands,
+          ),
         };
 
         setUser(nextUser);

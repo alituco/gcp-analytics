@@ -1,0 +1,104 @@
+[
+  {
+    "id": "regular-tractor-20-fl-oz-one-cup-v1",
+    "ruleId": "regular-tractor-20-fl-oz-one-cup-v1",
+    "category": "One-cup drink allocation",
+    "targets": "TRACTOR - REGULAR (#2037) · Tractor (Regular) (#1162)",
+    "plainEnglish": "Use one 20-fl-oz cup: 5.55 fl oz Farmers Punch + 14.45 fl oz Dragonfruit. No refill allowance.",
+    "valueunit": "5.55 / 304 of Farmers Punch prep + 14.45 / 304 of Dragonfruit prep = one 20-fl-oz drink",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User correction: assume only one cup. No automatic refill allowance. Source quantities and the existing flavor mix are retained. The 304-fl-oz Tractor batch conversion is unchanged. No new ice displacement, actual consumption or Ops-confirmed serving volume is claimed. Previous 24-fl-oz rules are historical; their IDs and math remain recorded.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/rule",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/one_cup_drink_revision.json",
+      "Conversation with user, 2026-10-26: what? no. we have to assume only 1 cup"
+    ]
+  },
+  {
+    "id": "named-tractor-734-regular-20-fl-oz-one-cup-v1",
+    "ruleId": "named-tractor-734-regular-20-fl-oz-one-cup-v1",
+    "category": "One-cup drink allocation",
+    "targets": "Fountain Lemonade (#734)",
+    "plainEnglish": "Use one 20-fl-oz cup. No refill allowance.",
+    "valueunit": "20 / 304 of the prepared batch = 20 × 32 / 304 = 2.1052631579 fl oz concentrate",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User correction: assume only one cup. No automatic refill allowance. Source quantities and the existing flavor mix are retained. The 304-fl-oz Tractor batch conversion is unchanged. No new ice displacement, actual consumption or Ops-confirmed serving volume is claimed. Previous 24-fl-oz rules are historical; their IDs and math remain recorded.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/namedFlavorMenus/0",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/one_cup_drink_revision.json",
+      "Conversation with user, 2026-10-26: what? no. we have to assume only 1 cup"
+    ]
+  },
+  {
+    "id": "named-tractor-736-regular-20-fl-oz-one-cup-v1",
+    "ruleId": "named-tractor-736-regular-20-fl-oz-one-cup-v1",
+    "category": "One-cup drink allocation",
+    "targets": "Fountain Strawberry Dragonfruit (#736)",
+    "plainEnglish": "Use one 20-fl-oz cup. No refill allowance.",
+    "valueunit": "20 / 304 of the prepared batch = 20 × 32 / 304 = 2.1052631579 fl oz concentrate",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User correction: assume only one cup. No automatic refill allowance. Source quantities and the existing flavor mix are retained. The 304-fl-oz Tractor batch conversion is unchanged. No new ice displacement, actual consumption or Ops-confirmed serving volume is claimed. Previous 24-fl-oz rules are historical; their IDs and math remain recorded.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/namedFlavorMenus/1",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/one_cup_drink_revision.json",
+      "Conversation with user, 2026-10-26: what? no. we have to assume only 1 cup"
+    ]
+  },
+  {
+    "id": "named-tractor-738-regular-20-fl-oz-one-cup-v1",
+    "ruleId": "named-tractor-738-regular-20-fl-oz-one-cup-v1",
+    "category": "One-cup drink allocation",
+    "targets": "Fountain Farmer's Punch (#738)",
+    "plainEnglish": "Use one 20-fl-oz cup. No refill allowance.",
+    "valueunit": "20 / 304 of the prepared batch = 20 × 32 / 304 = 2.1052631579 fl oz concentrate",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User correction: assume only one cup. No automatic refill allowance. Source quantities and the existing flavor mix are retained. The 304-fl-oz Tractor batch conversion is unchanged. No new ice displacement, actual consumption or Ops-confirmed serving volume is claimed. Previous 24-fl-oz rules are historical; their IDs and math remain recorded.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/namedFlavorMenus/2",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/one_cup_drink_revision.json",
+      "Conversation with user, 2026-10-26: what? no. we have to assume only 1 cup"
+    ]
+  },
+  {
+    "id": "composite-fountain-2030-one-cup-v2",
+    "ruleId": "composite-fountain-2030-one-cup-v2",
+    "category": "One-cup drink allocation",
+    "targets": "FOUNTAIN DRINK - REGULAR (#2030)",
+    "plainEnglish": "Use the listed syrup amounts for one 20-fl-oz cup. No refill allowance.",
+    "valueunit": "Syrup multiplier = 1. Example: 0.1041 × 1 = 0.1041 fl oz Cherry Coke syrup. Listed Tractor concentrate amounts / 32 allocate each concentrate prep; no extra 1.2 multiplier.",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User correction: assume only one cup. No automatic refill allowance. Source quantities and the existing flavor mix are retained. The 304-fl-oz Tractor batch conversion is unchanged. No new ice displacement, actual consumption or Ops-confirmed serving volume is claimed. Previous 24-fl-oz rules are historical; their IDs and math remain recorded.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/fountainDefinitions/0",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/one_cup_drink_revision.json",
+      "Conversation with user, 2026-10-26: what? no. we have to assume only 1 cup"
+    ]
+  },
+  {
+    "id": "fountain-parent-2030-one-cup-v2",
+    "ruleId": "fountain-parent-2030-one-cup-v2",
+    "category": "One-cup drink allocation",
+    "targets": "Every parent recipe containing FOUNTAIN DRINK - REGULAR (#2030)",
+    "plainEnglish": "Each listed regular fountain serving uses one 20-fl-oz cup, including drinks inside combos.",
+    "valueunit": "1 × 20 OZ FOUNTAIN = one complete 20-fl-oz source serving; no refill multiplier",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User correction: assume only one cup. No automatic refill allowance. Source quantities and the existing flavor mix are retained. The 304-fl-oz Tractor batch conversion is unchanged. No new ice displacement, actual consumption or Ops-confirmed serving volume is claimed. Previous 24-fl-oz rules are historical; their IDs and math remain recorded.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/fountainDefinitions/0",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/one_cup_drink_revision.json",
+      "Conversation with user, 2026-10-26: what? no. we have to assume only 1 cup"
+    ]
+  }
+]

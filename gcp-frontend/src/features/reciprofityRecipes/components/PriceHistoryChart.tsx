@@ -19,18 +19,36 @@ const SpkApexcharts = dynamic(
   },
 );
 
+const comparisonColors = [
+  "#22c55e",
+  "#60a5fa",
+  "#fbbf24",
+  "#c084fc",
+  "#2dd4bf",
+  "#fb7185",
+  "#a3e635",
+  "#fb923c",
+  "#818cf8",
+  "#f472b6",
+];
+
 export type PriceHistoryChartPoint = {
   id: string;
   date: string | null;
   value: ReciprofityMoney;
   description?: string | null;
   sourceOrdinal?: number;
+  seriesKey?: string;
+  seriesLabel?: string;
 };
 
 export type PriceHistoryMetric = {
   key: string;
   label: string;
   unit?: string | null;
+  note?: string | null;
+  compare?: boolean;
+  preserveGaps?: boolean;
   points: PriceHistoryChartPoint[];
 };
 
@@ -67,10 +85,18 @@ export function PriceHistoryChart({
   title = "Pricing history",
   subtitle,
   metrics,
+  dateLabel = "Effective date",
+  metricLabel = "Price",
+  controls,
+  emptyMessage = "No recorded price values are available for this item.",
 }: {
   title?: string;
   subtitle?: string | null;
   metrics: PriceHistoryMetric[];
+  dateLabel?: string;
+  metricLabel?: string;
+  controls?: React.ReactNode;
+  emptyMessage?: string;
 }) {
   const availableMetrics = useMemo(
     () =>
@@ -83,6 +109,8 @@ export function PriceHistoryChart({
     () => availableMetrics[0]?.key ?? "",
   );
   const [timeRange, setTimeRange] = useState<PriceHistoryRange>("ALL");
+  const [hiddenSeries, setHiddenSeries] = useState<string[]>([]);
+  useEffect(() => setHiddenSeries([]), [selectedKey]);
 
   useEffect(() => {
     if (!availableMetrics.some((metric) => metric.key === selectedKey)) {
@@ -102,8 +130,8 @@ export function PriceHistoryChart({
         (
           point,
         ): point is PriceHistoryChartPoint & {
-          numeric: number;
-        } => point.numeric !== null,
+          numeric: number | null;
+        } => point.numeric !== null || selectedMetric.preserveGaps === true,
       )
       .sort((left, right) => {
         if (!left.date && !right.date) {
@@ -133,10 +161,15 @@ export function PriceHistoryChart({
         background: "transparent",
         toolbar: { show: false },
         zoom: { enabled: false },
-        animations: { enabled: true, speed: 350 },
+        animations: { enabled: !selectedMetric?.compare, speed: 350 },
         fontFamily: "inherit",
       },
-      colors: ["#22c55e"],
+      colors: selectedMetric?.compare ? comparisonColors : ["#22c55e"],
+      legend: {
+        show: false,
+        position: "bottom",
+        labels: { colors: "#7c8da5" },
+      },
       dataLabels: { enabled: false },
       stroke: { curve: "straight", width: 2.25 },
       markers: {
@@ -168,29 +201,53 @@ export function PriceHistoryChart({
       },
       tooltip: {
         theme: "dark",
+        shared: false,
         x: { format: "MMM d, yyyy" },
         y: {
           formatter: (value: number) =>
             formatAmount(value, selectedMetric?.unit),
-          title: { formatter: () => `${selectedMetric?.label ?? "Price"}: ` },
+          title: {
+            formatter: (name: string) =>
+              `${selectedMetric?.compare ? name : (selectedMetric?.label ?? "Price")}: `,
+          },
         },
       },
       noData: { text: "No dated history", style: { color: "#7c8da5" } },
     }),
-    [datedPoints.length, selectedMetric?.label, selectedMetric?.unit],
+    [
+      datedPoints.length,
+      selectedMetric?.label,
+      selectedMetric?.unit,
+      selectedMetric?.compare,
+    ],
   );
 
   const chartSeries = useMemo(
-    () => [
-      {
-        name: selectedMetric?.label ?? "Price",
-        data: datedPoints.map((point) => ({
-          x: historyDateTimestamp(point.date as string),
-          y: point.numeric,
-        })),
-      },
-    ],
-    [datedPoints, selectedMetric?.label],
+    () =>
+      selectedMetric?.compare
+        ? [...new Set(selectedMetric.points.map((p) => p.seriesKey))].map(
+            (key) => ({
+              name:
+                selectedMetric.points.find((p) => p.seriesKey === key)
+                  ?.seriesLabel ?? "Supplier",
+              data: datedPoints
+                .filter((p) => p.seriesKey === key)
+                .map((p) => ({
+                  x: historyDateTimestamp(p.date as string),
+                  y: p.numeric,
+                })),
+            }),
+          )
+        : [
+            {
+              name: selectedMetric?.label ?? "Price",
+              data: datedPoints.map((point) => ({
+                x: historyDateTimestamp(point.date as string),
+                y: point.numeric,
+              })),
+            },
+          ],
+    [datedPoints, selectedMetric],
   );
 
   return (
@@ -203,7 +260,10 @@ export function PriceHistoryChart({
           <h2 id="price-history-title">{title}</h2>
           {subtitle ? <p>{subtitle}</p> : null}
         </div>
-        {latestPoint && selectedMetric ? (
+        {latestPoint &&
+        latestPoint.numeric !== null &&
+        selectedMetric &&
+        !selectedMetric.compare ? (
           <div className={styles.latestPrice}>
             <span>Latest recorded</span>
             <strong>
@@ -213,13 +273,14 @@ export function PriceHistoryChart({
         ) : null}
       </div>
 
-      {selectedMetric ? (
+      {selectedMetric || controls ? (
         <div className={styles.historyControls}>
+          {controls}
           {availableMetrics.length > 1 ? (
             <label className={styles.metricSelect}>
-              <span>Price</span>
+              <span>{metricLabel}</span>
               <select
-                value={selectedMetric.key}
+                value={selectedMetric?.key}
                 onChange={(event) => setSelectedKey(event.target.value)}
               >
                 {availableMetrics.map((metric) => (
@@ -257,11 +318,15 @@ export function PriceHistoryChart({
         </div>
       ) : null}
 
+      {selectedMetric?.note ? (
+        <p className={styles.sourceNote}>{selectedMetric.note}</p>
+      ) : null}
+
       {!selectedMetric ? (
         <div className={styles.chartEmpty}>
           <i className="ri-line-chart-line" aria-hidden="true" />
           <strong>No pricing history</strong>
-          <span>No recorded price values are available for this item.</span>
+          <span>{emptyMessage}</span>
         </div>
       ) : datedPoints.length === 0 ? (
         <div className={styles.chartEmpty}>
@@ -280,13 +345,52 @@ export function PriceHistoryChart({
         >
           <SpkApexcharts
             chartOptions={chartOptions}
-            chartSeries={chartSeries}
+            chartSeries={
+              selectedMetric.compare
+                ? chartSeries.map((s) => ({
+                    ...s,
+                    data: hiddenSeries.includes(s.name) ? [] : s.data,
+                  }))
+                : chartSeries
+            }
             type="line"
-            height={230}
+            height={selectedMetric.compare ? 280 : 230}
             width="100%"
           />
         </div>
       )}
+
+      {selectedMetric?.compare && chartSeries.length > 0 ? (
+        <div
+          className={styles.comparisonLegend}
+          role="group"
+          aria-label="Show or hide supplier lines"
+        >
+          {chartSeries.map((series, index) => (
+            <button
+              type="button"
+              key={series.name}
+              aria-pressed={!hiddenSeries.includes(series.name)}
+              onClick={() =>
+                setHiddenSeries((hidden) =>
+                  hidden.includes(series.name)
+                    ? hidden.filter((name) => name !== series.name)
+                    : [...hidden, series.name],
+                )
+              }
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  backgroundColor:
+                    comparisonColors[index % comparisonColors.length],
+                }}
+              />
+              {series.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {undatedCount > 0 ? (
         <p className={styles.historyNote}>
@@ -305,7 +409,10 @@ export function PriceHistoryChart({
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Effective date</th>
+                  <th scope="col">{dateLabel}</th>
+                  {selectedMetric.compare ? (
+                    <th scope="col">Supplier / SKU / distributor</th>
+                  ) : null}
                   <th scope="col">{selectedMetric.label}</th>
                   <th scope="col">Description</th>
                 </tr>
@@ -314,7 +421,14 @@ export function PriceHistoryChart({
                 {preparedPoints.map((point) => (
                   <tr key={point.id}>
                     <td>{formatDate(point.date)}</td>
-                    <td>{formatAmount(point.numeric, selectedMetric.unit)}</td>
+                    {selectedMetric.compare ? (
+                      <td>{point.seriesLabel}</td>
+                    ) : null}
+                    <td>
+                      {point.numeric === null
+                        ? "Incomplete"
+                        : formatAmount(point.numeric, selectedMetric.unit)}
+                    </td>
                     <td>{point.description || "—"}</td>
                   </tr>
                 ))}

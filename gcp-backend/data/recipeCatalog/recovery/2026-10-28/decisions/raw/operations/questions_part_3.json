@@ -1,0 +1,172 @@
+[
+  {
+    "number": 71,
+    "id": "recipe-component:c478897b-c5e7-8191-a3d6-7ac4db13ba05",
+    "question": "For the sliced jalapeños used in The Double Diablo, how many pounds of peppers remain after draining one 1-gallon container? Please give the supplier and item code."
+  },
+  {
+    "number": 72,
+    "id": "recipe-component:7797a935-7f73-816e-b346-acdd25c13d8f",
+    "question": "How many fluid ounces of spicy ranch are used per Farmer's Favorite burger? The recipe says '1 BOTTLE'; we currently use 1 fluid ounce."
+  },
+  {
+    "number": 73,
+    "id": "recipe-component:1031ec36-9b2c-8fd9-8db9-841defbc4605",
+    "question": "How many fluid ounces of spicy ranch go on the burger in The Farmer's Favorite Combo? The recipe says '1 BOTTLE'; we currently use 1 fluid ounce."
+  },
+  {
+    "number": 74,
+    "id": "recipe-component:c53c6c07-e037-8329-9c1a-33adc483a1d4",
+    "question": "For the ketchup used on The Full Count, does the jug's '114 oz' label mean weight or liquid volume? How many fluid ounces does one jug contain?"
+  },
+  {
+    "number": 75,
+    "id": "recipe-component:8631708f-f58d-8a51-822c-c75bfa6a3d8c",
+    "question": "For the ketchup used on The Full Count Combo, does the jug's '114 oz' label mean weight or liquid volume? How many fluid ounces does one jug contain?"
+  },
+  {
+    "number": 76,
+    "id": "recipe-component:f66a44c2-8faf-8411-bdb9-644499b4bbe7",
+    "question": "For the sliced jalapeños used in The Gluten Free, how many pounds of peppers remain after draining one 1-gallon container? Please give the supplier and item code."
+  },
+  {
+    "number": 77,
+    "id": "recipe-component:d9bed696-3ed1-842f-8cc2-98d065747b2b",
+    "question": "For the sliced jalapeños used in The Gluten Free Combo, how many pounds of peppers remain after draining one 1-gallon container? Please give the supplier and item code."
+  },
+  {
+    "number": 78,
+    "id": "recipe-component:18a9c61e-f164-8c95-81dd-2f547c399e5c",
+    "question": "For the ketchup used on The Hamburdog, does the jug's '114 oz' label mean weight or liquid volume? How many fluid ounces does one jug contain?"
+  },
+  {
+    "number": 79,
+    "id": "recipe-component:54db5e68-f5d5-86e4-91a9-82c1db22e10e",
+    "question": "For the sliced jalapeños used in The Hamburdog, how many pounds of peppers remain after draining one 1-gallon container? Please give the supplier and item code."
+  },
+  {
+    "number": 80,
+    "id": "recipe-component:0064055c-f716-8f85-8260-b6a40e089e06",
+    "question": "For the ketchup used on The Hamburdog Combo, does the jug's '114 oz' label mean weight or liquid volume? How many fluid ounces does one jug contain?"
+  },
+  {
+    "number": 81,
+    "id": "recipe-component:99bb929a-fe8d-8d8d-aaaa-ad00c92782f3",
+    "question": "For the sliced jalapeños used in The Hamburdog Combo, how many pounds of peppers remain after draining one 1-gallon container? Please give the supplier and item code."
+  },
+  {
+    "number": 82,
+    "id": "recipe-component:08718eac-1d60-893b-83f1-6265c0e52ffa",
+    "question": "For the sliced jalapeños used in The Keto, how many pounds of peppers remain after draining one 1-gallon container? Please give the supplier and item code."
+  },
+  {
+    "number": 83,
+    "id": "recipe-component:e86908cf-cde3-8d8d-a155-17192a38c92c",
+    "question": "For the sliced jalapeños used in The Keto Combo, how many pounds of peppers remain after draining one 1-gallon container? Please give the supplier and item code."
+  },
+  {
+    "number": 84,
+    "id": "recipe-component:c6345942-49c2-89cd-a083-aac525240b84",
+    "question": "How many fluid ounces of ranch go on the burger in The Meatless Beast? The recipe calls this '1 BATCH'."
+  },
+  {
+    "number": 85,
+    "id": "recipe-component:6f85f92a-eaf6-87cd-a99b-796f17aff65a",
+    "question": "How many fluid ounces of ranch go on the burger in The Meatless Beast Combo? The recipe calls this '1 BATCH'."
+  },
+  {
+    "number": 86,
+    "id": "recipe-component:15ac88dd-3dd9-8a6d-89b1-35b9ae17340e",
+    "question": "The Patty Melt recipe lists '1 BOTTLE' of creamy mustard sauce. How much sauce is used per burger, and is that measured by weight or liquid volume?"
+  },
+  {
+    "number": 87,
+    "id": "recipe-component:ce2e4326-9f8f-8d86-84e2-c660643d7212",
+    "question": "The Patty Melt Combo recipe lists '1 BOTTLE' of creamy mustard sauce. How much sauce is used per burger, and is that measured by weight or liquid volume?"
+  },
+  {
+    "number": 88,
+    "id": "recipe-component:831672b2-d01d-8174-8714-ac7f697579aa",
+    "question": "How many fluid ounces of ranch go on The Ranch Hand burger? The recipe calls this '1 BATCH'."
+  },
+  {
+    "number": 89,
+    "id": "recipe-component:7caee4d7-485b-8057-b679-47586c73d874",
+    "question": "How many fluid ounces of ranch go on the burger in The Ranch Hand Combo? The recipe calls this '1 BATCH'."
+  },
+  {
+    "number": 90,
+    "id": "recipe-component:34917c58-a849-8ffa-bac8-3823eefa4b72",
+    "question": "How many fluid ounces of spicy ranch are used per Turcali Club burger? The recipe says '1 BOTTLE'; we currently use 1 fluid ounce."
+  },
+  {
+    "number": 91,
+    "id": "recipe-component:f0d9ac79-5cfc-8a1f-bbe3-d005c4e9d421",
+    "question": "How many fluid ounces of spicy ranch go on the burger in The Turcali Club Combo? The recipe says '1 BOTTLE'; we currently use 1 fluid ounce."
+  },
+  {
+    "number": 92,
+    "id": "recipe-component:4cf558b2-07c5-8665-bdc0-a7c0d66b32a0",
+    "question": "How many fluid ounces of spicy ranch go on the burger in The Well D'Onion Combo? The recipe says '1 BOTTLE'; we currently use 1 fluid ounce."
+  },
+  {
+    "number": 93,
+    "id": "recipe-component:0e1a2395-fe00-8a35-b484-135b868dba2e",
+    "question": "The large Tractor recipe says '8.9 BATCH' of Farmers Punch. Does this mean 8.9 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+  },
+  {
+    "number": 94,
+    "id": "recipe-component:af529709-7b29-86cc-8ec1-d76c74c771ac",
+    "question": "The large Tractor recipe says '23.1 BATCH' of Strawberry Dragonfruit. Does this mean 23.1 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+  },
+  {
+    "number": 95,
+    "id": "recipe-component:0acc3f80-857a-842b-8351-effeafc69158",
+    "question": "The regular Tractor recipe lists '5.55 BATCH' of Farmers Punch. Is this its average share of a 20-ounce drink across customers' flavour choices?"
+  },
+  {
+    "number": 96,
+    "id": "recipe-component:19b52597-65e7-8230-aad7-4d5eb1b28413",
+    "question": "The regular Tractor recipe lists '14.45 BATCH' of Strawberry Dragonfruit. Is this its average share of a 20-ounce drink across customers' flavour choices?"
+  },
+  {
+    "number": 97,
+    "id": "recipe-component:1d6101f2-d6a6-8cab-8889-0d75d793ee07",
+    "question": "The large Tractor refill recipe says '8.9 BATCH' of Farmers Punch. Does this mean 8.9 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+  },
+  {
+    "number": 98,
+    "id": "recipe-component:8e440433-1dcb-8234-9fb3-e8f8d7d6f1d8",
+    "question": "The large Tractor refill recipe says '23.1 BATCH' of Strawberry Dragonfruit. Does this mean 23.1 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+  },
+  {
+    "number": 99,
+    "id": "recipe-component:7d0245a8-dbe5-8142-bce7-454752be8990",
+    "question": "Does '5.55 BATCH' of Farmers Punch in the regular Tractor refill recipe mean 5.55 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+  },
+  {
+    "number": 100,
+    "id": "recipe-component:bb953310-13a3-88a9-a5ed-b2576858bdaa",
+    "question": "Does '14.55 BATCH' of Strawberry Dragonfruit in the regular Tractor refill recipe mean 14.55 fluid ounces of prepared drink, averaged across customers' flavour choices?"
+  },
+  {
+    "number": 101,
+    "id": "recipe-component:c6715c02-3f48-8e7d-8fbe-15541215e475",
+    "question": "How many fluid ounces of spicy ranch are used per Turkey Burger Club? The recipe says '1 BOTTLE'; we currently use 1 fluid ounce."
+  },
+  {
+    "number": 102,
+    "id": "recipe-component:75c8be10-e572-84ef-a540-6ad00e2e0054",
+    "question": "How many fluid ounces of spicy ranch are used per Turkey Burger Club Combo? The recipe says '1 BOTTLE'; we currently use 1 fluid ounce."
+  },
+  {
+    "number": 103,
+    "id": "recipe-component:b0fe4996-0bf1-85df-88f4-ae94acfe0507",
+    "question": "Is the Vanilla recipe's 2 oz of ice cream mix measured by weight or liquid volume? How many pounds of liquid mix are in one 2.5-gallon container?"
+  },
+  {
+    "number": 104,
+    "id": "recipe-component:9497be7f-e836-8062-ae2b-afde8bf1b6d0",
+    "question": "How many fluid ounces of spicy ranch go on one Well D'Onion Loaded Fries? The recipe says 1/16 of a bottle; how many fluid ounces fill that bottle?"
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "decisionDate": "2026-10-23",
+  "requestedBy": "user",
+  "purchaseYear": 2025,
+  "summary": "List, recipe card, ingredient cost rows, and last full recipe history point use the same December 31, 2025 cost snapshot.",
+  "method": "At each month end, keep latest eligible 2025 purchase date for each linked product/store. Pool same-day records. Weight normalized ingredient prices by physical quantity purchased. Carry forward earlier 2025 prices until a newer record exists.",
+  "excluded": "Future dates, years other than 2025, unmatched products, unsupported unit conversions, noneligible purchase rows.",
+  "missing": "A full recipe total remains null if an input or required portion conversion is unknown. Partial costs never plot as a full recipe total.",
+  "display": "Monthly price coverage section removed; store selector updates ingredient costs, card and chart together.",
+  "definitions": "Current recipe quantities and saved portion assumptions; this is not evidence of historical recipe versions.",
+  "databaseWrites": false
+}

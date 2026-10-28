@@ -1,12 +1,12 @@
 import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
+import { getBrandLandingPage } from "@/src/lib/auth/brandSelection";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import React, { useEffect, useState } from "react";
 import { Form } from "react-bootstrap";
 
 const Page = () => {
-  const DAILY_SALES_ROUTE = "/app/analytics/daily-sales";
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [err, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -52,7 +52,7 @@ const Page = () => {
 
   const routeToDailySales = async () => {
     await ensureSelectedBrand();
-    router.push(DAILY_SALES_ROUTE);
+    router.push(getBrandLandingPage(localStorage.getItem("selectedBrand")));
   };
 
   const changeHandler = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -76,17 +76,21 @@ const Page = () => {
 
         if (!cancelled && res.ok) {
           const selectedBrand = localStorage.getItem("selectedBrand");
-          if (!selectedBrand) {
-            const brands = Array.isArray(payload?.user?.accessibleBrands)
-              ? payload.user.accessibleBrands
-                  .map((b) => String(b ?? "").trim())
-                  .filter(Boolean)
-              : [];
+          const brands = Array.isArray(payload?.user?.accessibleBrands)
+            ? payload.user.accessibleBrands
+                .map((b) => String(b ?? "").trim())
+                .filter(Boolean)
+            : [];
+          if (!selectedBrand || !brands.includes(selectedBrand)) {
             if (brands.length > 0) {
               localStorage.setItem("selectedBrand", brands[0]);
+            } else {
+              localStorage.removeItem("selectedBrand");
             }
           }
-          router.replace(DAILY_SALES_ROUTE);
+          router.replace(
+            getBrandLandingPage(localStorage.getItem("selectedBrand")),
+          );
           return;
         }
       } catch {
@@ -99,7 +103,7 @@ const Page = () => {
     return () => {
       cancelled = true;
     };
-  }, [DAILY_SALES_ROUTE, router]);
+  }, [router]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

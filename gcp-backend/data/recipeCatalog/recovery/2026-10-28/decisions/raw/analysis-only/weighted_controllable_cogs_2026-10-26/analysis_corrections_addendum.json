@@ -1,0 +1,82 @@
+[
+  {
+    "id": "meal-assembly-current-partial-priced-inputs-v1",
+    "category": "Active analysis methodology",
+    "plainEnglish": "Incomplete roots contribute the fresh current-priced component subtotal only. The paid ingredient budget contains only components whose current price is actually included, so an unpriced root input cannot suppress a separately priced selected child.",
+    "valueunit": "Current knownSubtotal validated to sum of currently priced component lines",
+    "targets": "Incomplete observed root recipes",
+    "status": "active_methodology",
+    "applied": true,
+    "reviewState": "Analysis-only application; no production mapping or Ops approval",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/build_meal_assembly.py",
+        "pointer": "run/partial_costs and partial_vectors"
+      }
+    ]
+  },
+  {
+    "id": "meal-assembly-embedded-drink-context-retained-v1",
+    "category": "Analysis scope application",
+    "plainEnglish": "If a source kids meal retains its already-costed weighted drink because no unique replacement wrapper is observed, direct named fountain flavors remain context and are not charged again.",
+    "valueunit": "One whole weighted drink; no second full named flavor",
+    "targets": "230 direct flavor rows under kids meals",
+    "status": "active_methodology",
+    "applied": true,
+    "reviewState": "Analysis-only application; no production mapping or Ops approval",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/build_meal_assembly.py",
+        "pointer": "run/root_retains_weighted_drink"
+      }
+    ]
+  },
+  {
+    "id": "meal-assembly-combo-side-garnish-distinction-v1",
+    "category": "Proposed analysis scope",
+    "plainEnglish": "An observed direct side selection under a burger-only combo is a separate side even if its ingredient also appears as a burger garnish. For example, the Campfire combo chip garnish does not cover a separately selected Personal Chips side.",
+    "valueunit": "Selected full side added once; existing burger garnish retained",
+    "targets": "Burger-only combo side choices, including #1227",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Analysis-only application; no production mapping or Ops approval",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/build_meal_assembly.py",
+        "pointer": "run/walk/direct_combo_side"
+      }
+    ]
+  },
+  {
+    "id": "meal-assembly-queso-identity-bridge-v1",
+    "category": "Existing conversion application",
+    "plainEnglish": "Reuse the exact reviewed one-ounce-per-exported-unit queso rule and verified single-ingredient prep definition to recognize queso already present in the base. This is not a general equivalence of raw onions, cooked onions or multi-ingredient preps.",
+    "valueunit": "Prep #2047: 1 source 1/6-PAN unit = 1 weight oz of ingredient #1016",
+    "targets": "Queso modifier #202 versus included queso prep #2047",
+    "status": "active_methodology",
+    "applied": true,
+    "reviewState": "Analysis-only application; no production mapping or Ops approval",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/build_meal_assembly.py",
+        "pointer": "vectors/queso bridge"
+      }
+    ]
+  },
+  {
+    "id": "meal-assembly-duplicate-entree-counterpart-hold-v1",
+    "category": "Proposed analysis scope",
+    "plainEnglish": "When a direct child entree has the same normalized name as its combo parent with Combo removed, keep the already-priced root nominal base and flag differing recipe definitions instead of adding an entire second burger. No unlisted substitution quantity is invented.",
+    "valueunit": "Whole entree child held as represented base; discrepancies flagged",
+    "targets": "65 Freedom Rings #968 under combo #971 rows",
+    "status": "unconfirmed_inference",
+    "applied": true,
+    "reviewState": "Analysis-only application; no production mapping or Ops approval",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/build_meal_assembly.py",
+        "pointer": "run/walk/counterpart"
+      }
+    ]
+  }
+]

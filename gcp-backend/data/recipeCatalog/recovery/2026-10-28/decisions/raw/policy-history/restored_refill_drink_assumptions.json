@@ -1,0 +1,104 @@
+[
+  {
+    "id": "regular-tractor-24-fl-oz-restored-v2",
+    "ruleId": "regular-tractor-24-fl-oz-restored-v2",
+    "category": "Restored regular-drink allowance",
+    "targets": "TRACTOR - REGULAR (#2037) · Tractor (Regular) (#1162)",
+    "plainEnglish": "Allow 24 fl oz per regular drink, including refills. Keep the listed flavour proportions.",
+    "valueunit": "6.66 / 304 of Farmers Punch prep + 17.34 / 304 of Dragonfruit prep = 24 fl oz prepared drink",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User reversal: restore the original Ops-suggested 24-fl-oz regular-drink allowance including refills. The recipe source remains 20 oz. Apply 20% extra once. This is an estimated usage allowance, not measured consumption or a new Ops confirmation. Kids, large and separately recorded refill quantities remain unchanged. Both earlier decisions and their math are preserved.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/rule",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/restored_refill_drink_revision.json",
+      "Conversation with user, 2026-10-26: oh, nevermind just use that then"
+    ]
+  },
+  {
+    "id": "named-tractor-734-regular-24-fl-oz-restored-v2",
+    "ruleId": "named-tractor-734-regular-24-fl-oz-restored-v2",
+    "category": "Restored regular-drink allowance",
+    "targets": "Fountain Lemonade (#734)",
+    "plainEnglish": "Allow 24 fl oz of prepared drink, including refills.",
+    "valueunit": "24 / 304 of the prepared batch = 24 ×32 / 304 =2.5263157895 fl oz concentrate",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User reversal: restore the original Ops-suggested 24-fl-oz regular-drink allowance including refills. The recipe source remains 20 oz. Apply 20% extra once. This is an estimated usage allowance, not measured consumption or a new Ops confirmation. Kids, large and separately recorded refill quantities remain unchanged. Both earlier decisions and their math are preserved.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/namedFlavorMenus/0",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/restored_refill_drink_revision.json",
+      "Conversation with user, 2026-10-26: oh, nevermind just use that then"
+    ]
+  },
+  {
+    "id": "named-tractor-736-regular-24-fl-oz-restored-v2",
+    "ruleId": "named-tractor-736-regular-24-fl-oz-restored-v2",
+    "category": "Restored regular-drink allowance",
+    "targets": "Fountain Strawberry Dragonfruit (#736)",
+    "plainEnglish": "Allow 24 fl oz of prepared drink, including refills.",
+    "valueunit": "24 / 304 of the prepared batch = 24 ×32 / 304 =2.5263157895 fl oz concentrate",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User reversal: restore the original Ops-suggested 24-fl-oz regular-drink allowance including refills. The recipe source remains 20 oz. Apply 20% extra once. This is an estimated usage allowance, not measured consumption or a new Ops confirmation. Kids, large and separately recorded refill quantities remain unchanged. Both earlier decisions and their math are preserved.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/namedFlavorMenus/1",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/restored_refill_drink_revision.json",
+      "Conversation with user, 2026-10-26: oh, nevermind just use that then"
+    ]
+  },
+  {
+    "id": "named-tractor-738-regular-24-fl-oz-restored-v2",
+    "ruleId": "named-tractor-738-regular-24-fl-oz-restored-v2",
+    "category": "Restored regular-drink allowance",
+    "targets": "Fountain Farmer's Punch (#738)",
+    "plainEnglish": "Allow 24 fl oz of prepared drink, including refills.",
+    "valueunit": "24 / 304 of the prepared batch = 24 ×32 / 304 =2.5263157895 fl oz concentrate",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User reversal: restore the original Ops-suggested 24-fl-oz regular-drink allowance including refills. The recipe source remains 20 oz. Apply 20% extra once. This is an estimated usage allowance, not measured consumption or a new Ops confirmation. Kids, large and separately recorded refill quantities remain unchanged. Both earlier decisions and their math are preserved.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/namedFlavorMenus/2",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/restored_refill_drink_revision.json",
+      "Conversation with user, 2026-10-26: oh, nevermind just use that then"
+    ]
+  },
+  {
+    "id": "composite-fountain-2030-refill-restored-v3",
+    "ruleId": "composite-fountain-2030-refill-restored-v3",
+    "category": "Restored regular-drink allowance",
+    "targets": "FOUNTAIN DRINK - REGULAR (#2030)",
+    "plainEnglish": "Allow 24 fl oz per regular drink, including refills. Increase the listed 20-oz recipe amounts by 20% once.",
+    "valueunit": "Multiplier = 24 /20 =1.2. Cherry Coke: 0.1041 × 1.2 = 0.12492 fl oz syrup. Each listed Tractor concentrate amount × 1.2 / 32 allocates its concentrate prep.",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User reversal: restore the original Ops-suggested 24-fl-oz regular-drink allowance including refills. The recipe source remains 20 oz. Apply 20% extra once. This is an estimated usage allowance, not measured consumption or a new Ops confirmation. Kids, large and separately recorded refill quantities remain unchanged. Both earlier decisions and their math are preserved.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/fountainDefinitions/0",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/restored_refill_drink_revision.json",
+      "Conversation with user, 2026-10-26: oh, nevermind just use that then"
+    ]
+  },
+  {
+    "id": "fountain-parent-2030-refill-restored-v3",
+    "ruleId": "fountain-parent-2030-refill-restored-v3",
+    "category": "Restored regular-drink allowance",
+    "targets": "Every parent recipe containing FOUNTAIN DRINK - REGULAR (#2030)",
+    "plainEnglish": "Each listed regular drink uses the 24-fl-oz allowance, including drinks inside combos. Apply it once.",
+    "valueunit": "1 × 20 OZ FOUNTAIN source serving = one reviewed 24-fl-oz allowance; do not add a second 1.2 multiplier",
+    "reviewStatus": "User-accepted estimate; Ops pending",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "User reversal: restore the original Ops-suggested 24-fl-oz regular-drink allowance including refills. The recipe source remains 20 oz. Apply 20% extra once. This is an estimated usage allowance, not measured consumption or a new Ops confirmation. Kids, large and separately recorded refill quantities remain unchanged. Both earlier decisions and their math are preserved.",
+    "provenance": [
+      "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json#/fountainDefinitions/0",
+      "scratch/cogs/mooyah/assumption_register_2026-10-26/restored_refill_drink_revision.json",
+      "Conversation with user, 2026-10-26: oh, nevermind just use that then"
+    ]
+  }
+]

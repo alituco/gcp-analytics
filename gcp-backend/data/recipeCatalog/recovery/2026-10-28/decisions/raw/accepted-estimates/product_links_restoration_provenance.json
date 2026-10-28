@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "brandKey": "mooyah",
+  "restorationDateLocal": "2026-10-22",
+  "timeZone": "America/Phoenix",
+  "operationsApproval": "Pending",
+  "newMappingDecisions": false,
+  "baselineArtifact": {
+    "filename": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json",
+    "sha256": "36ec0324bedb9d12dbfce6bcda338a71b0886cabba01bd5f73751ddafc4ad489"
+  },
+  "restoration": {
+    "purpose": "Restore the previously recorded product identities into staging without rebasing them onto later confirmation edits.",
+    "sourceHashDrift": {
+      "filename": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json",
+      "historicallyDeclaredSha256": "20347f7ae81ed0988d2a40fe84cf0e9322b931917314f2acd6206601d2c3474e",
+      "currentlyObservedSha256ForDriftAuditOnly": "29bf266fcdda2ca25f7c9d6ffe4ea2941615571ec4ee154f837f0c86c073b476"
+    },
+    "referencePolicy": "Only stale confirmation references are anchored as baselineArtifactPath#frozen-source/<oldReference>. Their original declared hash remains in the immutable baseline sourceFiles. This preserves the historical provenance declaration; it does not reconstruct or claim possession of the old confirmation-file bytes.",
+    "currentConfirmationsUsedForMappings": false,
+    "mappingIdentityNamePackStatusStoreScopeAcceptanceAndApprovalPreserved": true,
+    "scopeTextChange": "Append a restoration explanation only; preserve original scope text as prefix.",
+    "linkCount": 187,
+    "affectedLinkCount": 16,
+    "remappedReferenceCount": 19,
+    "remappedReferences": [
+      {
+        "ingredientSourceId": "1001",
+        "supplier": "Sysco",
+        "sku": "5561626",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#recipeUnitConfirmations/apple-sauce-110-one-cup-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#recipeUnitConfirmations/apple-sauce-110-one-cup-v1"
+      },
+      {
+        "ingredientSourceId": "1002",
+        "supplier": "Sysco",
+        "sku": "9230970",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/avocado-1002-hass-number2-9230970-48-count-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/avocado-1002-hass-number2-9230970-48-count-v1"
+      },
+      {
+        "ingredientSourceId": "1008",
+        "supplier": "Sysco",
+        "sku": "7495229",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-cab-puck-7495229-128x3point8oz-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-cab-puck-7495229-128x3point8oz-v1"
+      },
+      {
+        "ingredientSourceId": "1008",
+        "supplier": "Sysco",
+        "sku": "7495229",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-fresh-frozen-cab-puck-128x3point8oz-purchase-average-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-fresh-frozen-cab-puck-128x3point8oz-purchase-average-v1"
+      },
+      {
+        "ingredientSourceId": "1008",
+        "supplier": "Sysco",
+        "sku": "7495800",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-bulk-and-patty-cab-7495800-7503203-purchase-average-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-bulk-and-patty-cab-7495800-7503203-purchase-average-v1"
+      },
+      {
+        "ingredientSourceId": "1008",
+        "supplier": "Sysco",
+        "sku": "7495800",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-mooyah-cab-7495800-108x3point8oz-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-mooyah-cab-7495800-108x3point8oz-v1"
+      },
+      {
+        "ingredientSourceId": "1008",
+        "supplier": "Sysco",
+        "sku": "7496867",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-frozen-cab-chuck-7496867-108x3point8oz-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-frozen-cab-chuck-7496867-108x3point8oz-v1"
+      },
+      {
+        "ingredientSourceId": "1008",
+        "supplier": "Sysco",
+        "sku": "7496868",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-fresh-frozen-cab-puck-128x3point8oz-purchase-average-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-fresh-frozen-cab-puck-128x3point8oz-purchase-average-v1"
+      },
+      {
+        "ingredientSourceId": "1008",
+        "supplier": "Sysco",
+        "sku": "7503203",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-bulk-and-patty-cab-7495800-7503203-purchase-average-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-bulk-and-patty-cab-7495800-7503203-purchase-average-v1"
+      },
+      {
+        "ingredientSourceId": "1008",
+        "supplier": "Sysco",
+        "sku": "7503203",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-bulk-cab-chuck-7503203-four-by-five-lb-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/beef-1008-bulk-cab-chuck-7503203-four-by-five-lb-v1"
+      },
+      {
+        "ingredientSourceId": "1011",
+        "supplier": "Sysco",
+        "sku": "1135169",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/buttermilk-1011-one-percent-1135169-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/buttermilk-1011-one-percent-1135169-v1"
+      },
+      {
+        "ingredientSourceId": "1011",
+        "supplier": "Sysco",
+        "sku": "2491702",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/buttermilk-1011-one-percent-2491702-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/buttermilk-1011-one-percent-2491702-v1"
+      },
+      {
+        "ingredientSourceId": "1011",
+        "supplier": "Sysco",
+        "sku": "7160697",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/buttermilk-1011-one-percent-7160697-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/buttermilk-1011-one-percent-7160697-v1"
+      },
+      {
+        "ingredientSourceId": "1011",
+        "supplier": "Sysco",
+        "sku": "7242056",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/buttermilk-1011-one-percent-7242056-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/buttermilk-1011-one-percent-7242056-v1"
+      },
+      {
+        "ingredientSourceId": "1011",
+        "supplier": "Sysco",
+        "sku": "8965881",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/buttermilk-1011-one-percent-8965881-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/buttermilk-1011-one-percent-8965881-v1"
+      },
+      {
+        "ingredientSourceId": "1053",
+        "supplier": "Sysco",
+        "sku": "0377384",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/apple-juice-1053-0377384-6point75oz-32-count-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/apple-juice-1053-0377384-6point75oz-32-count-v1"
+      },
+      {
+        "ingredientSourceId": "1132",
+        "supplier": "Sysco",
+        "sku": "8525725",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#recipeQuantityInferences/sweet-tea-2033-one-bag-inference-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#recipeQuantityInferences/sweet-tea-2033-one-bag-inference-v1"
+      },
+      {
+        "ingredientSourceId": "1135",
+        "supplier": "Sysco",
+        "sku": "1008655",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/tomatoes-1135-exact-description-50-count-case-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/tomatoes-1135-exact-description-50-count-case-v1"
+      },
+      {
+        "ingredientSourceId": "1146",
+        "supplier": "Sysco",
+        "sku": "2390104",
+        "oldReference": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/chicken-1146-ground-leg-2390104-two-by-five-lb-v1",
+        "newReference": "scratch/cogs/mooyah/historical_purchase_recovery_2026-10-16/recipe_catalog_product_links.json#frozen-source/scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#productEvidenceConfirmations/chicken-1146-ground-leg-2390104-two-by-five-lb-v1"
+      }
+    ]
+  }
+}

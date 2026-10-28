@@ -1,0 +1,326 @@
+{
+  "run_id": "e2e-147d45d987a144c39b72c1538e294c86",
+  "started_at_utc": "2026-09-30T18:16:45.598404+00:00",
+  "finished_at_utc": "2026-09-30T18:17:14.065933+00:00",
+  "preflight": {
+    "account": "377790490017",
+    "bucket": "gcp-lake-dev",
+    "bucket_notifications": {},
+    "functions": [
+      {
+        "function": "anyconnector-checks-webhook",
+        "code_sha256": "dQGTAvPQ5T76eMilYMWqNaYIxCf8F5eE5417we5AW7I="
+      },
+      {
+        "function": "anyconnector-operations-webhook",
+        "code_sha256": "hRBr+X3f3qUfrg7qN9UtrVNv9HmMXXNYaDNle/A+AzY="
+      }
+    ]
+  },
+  "scope": "Synthetic HTTP-to-S3 ingestion; empty records; no downstream analytics or throughput test",
+  "passed": true,
+  "results": [
+    {
+      "endpoint": "mooyah_checks",
+      "url": "https://asj9xj079d.execute-api.us-east-1.amazonaws.com/anyconnector/mooyah/tld",
+      "requests": 22,
+      "passed": true,
+      "cases": [
+        {
+          "case": "bad_signature",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad signature"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "missing_headers",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "missing auth headers"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_key",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad key id"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "stale",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "stale timestamp"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "bad_timestamp",
+          "passed": true,
+          "response": {
+            "http_status": 400,
+            "body": {
+              "error": "bad timestamp"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "tampered_body",
+          "passed": true,
+          "response": {
+            "http_status": 401,
+            "body": {
+              "error": "bad signature"
+            }
+          },
+          "expected_object_absent": true
+        },
+        {
+          "case": "checks_json",
+          "passed": true,
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "ok",
+              "s3Key": "raw/landing/mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-checks_json.json",
+              "messageId": "e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-checks_json"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-checks_json.json",
+          "wire_sha256": "48a3aadba43e05ecdd43c8ae3b1f26a648d31b3aaaa2fb234034c33feb4893dd",
+          "bytes": 351,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "checks_gzip",
+          "passed": true,
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "ok",
+              "s3Key": "raw/landing/mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-checks_gzip.json.gz",
+              "messageId": "e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-checks_gzip"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-checks_gzip.json.gz",
+          "wire_sha256": "69c8e60c3f4224eed11883458eaa968e1c1d32532a538766e24a14c712fcc94c",
+          "bytes": 245,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "checks_hash_id",
+          "passed": true,
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "ok",
+              "s3Key": "raw/landing/mooyah/2026-09-30/3b494cde1389a6a2ed7b4eaa0f04f1b6aa14efb628b34001339046563b2084ef.json",
+              "messageId": "3b494cde1389a6a2ed7b4eaa0f04f1b6aa14efb628b34001339046563b2084ef"
+            }
+          },
+          "s3_key": "raw/landing/mooyah/2026-09-30/3b494cde1389a6a2ed7b4eaa0f04f1b6aa14efb628b34001339046563b2084ef.json",
+          "wire_sha256": "3b494cde1389a6a2ed7b4eaa0f04f1b6aa14efb628b34001339046563b2084ef",
+          "bytes": 357,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "unknown_packet",
+          "passed": true,
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "unknown_packet_type",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-unknown_packet.json",
+              "messageId": "e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-unknown_packet"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-unknown_packet.json",
+          "wire_sha256": "f625442cc01b44a1b9c2e1a462f1e5c250c46486c40f730d37213a2b9e60d4c7",
+          "bytes": 359,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "wrong_dataset",
+          "passed": true,
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "unknown_packet_type",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-wrong_dataset.json",
+              "messageId": "e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-wrong_dataset"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-wrong_dataset.json",
+          "wire_sha256": "6b56174530a1824381101bac924aea420a7895813b0a4bcc69b3666c1fb9567f",
+          "bytes": 356,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "wrong_brand",
+          "passed": true,
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "brand_mismatch",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/brand_mismatch/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-wrong_brand.json",
+              "messageId": "e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-wrong_brand"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/brand_mismatch/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-wrong_brand.json",
+          "wire_sha256": "46cb76a1c9dea21b46259dd7ff9412c6e4cba439bc0a843c2f421180cd5dbebe",
+          "bytes": 354,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "malformed_json",
+          "passed": true,
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "invalid_payload",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-malformed_json.json",
+              "messageId": "e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-malformed_json"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-malformed_json.json",
+          "wire_sha256": "bf5c76297ce5d1e6b4e473fd26cc0162fdc038a9b0215656ac11fd30bf3ac6ef",
+          "bytes": 356,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        },
+        {
+          "case": "malformed_gzip",
+          "passed": true,
+          "response": {
+            "http_status": 200,
+            "body": {
+              "status": "quarantined",
+              "reason": "invalid_payload",
+              "s3Key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-malformed_gzip.json.gz",
+              "messageId": "e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-malformed_gzip"
+            }
+          },
+          "s3_key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-malformed_gzip.json.gz",
+          "wire_sha256": "9130ac29700db7740e489f6a465ac695892d79864781fb9faebe1fe2d246e042",
+          "bytes": 80,
+          "exact_bytes_match": true,
+          "metadata_matches": true,
+          "duplicate_preserves_object_version": true
+        }
+      ],
+      "objects": [
+        {
+          "key": "raw/landing/mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-checks_json.json",
+          "case": "checks_json",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "lthhx8LEbZPKl.5115FBjchHaWgo6FZ3"
+        },
+        {
+          "key": "raw/landing/mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-checks_gzip.json.gz",
+          "case": "checks_gzip",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "FLz1pIQ1t_sTgL5tvUEV8y0DkevKlKLK"
+        },
+        {
+          "key": "raw/landing/mooyah/2026-09-30/3b494cde1389a6a2ed7b4eaa0f04f1b6aa14efb628b34001339046563b2084ef.json",
+          "case": "checks_hash_id",
+          "brand": "mooyah",
+          "quarantine": false,
+          "version_id": "BRc7YMypDiAkOQ_Fl1giuvXoKtzjrmsW"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-unknown_packet.json",
+          "case": "unknown_packet",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "t2.pZdL_Pzc4VBDmLDYMwxrAIVp3SFqN"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/unknown_packet_type/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-wrong_dataset.json",
+          "case": "wrong_dataset",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "EiNBOagt.DuVPH25Razq6jnJVgFMglwL"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/brand_mismatch/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-wrong_brand.json",
+          "case": "wrong_brand",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "UWmVkV9oQH4aRSG9fQ4VWBP19qij00ps"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-malformed_json.json",
+          "case": "malformed_json",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "88lMh3O_YKs1VbJBhXDi_nXD6S8hKDF8"
+        },
+        {
+          "key": "raw/landing/quarantine/anyconnector/checks/invalid_payload/brand=mooyah/2026-09-30/e2e-147d45d987a144c39b72c1538e294c86-mooyah_checks-malformed_gzip.json.gz",
+          "case": "malformed_gzip",
+          "brand": "mooyah",
+          "quarantine": true,
+          "version_id": "x.LTRGKrk3eRH9YIvEA10jTHLblaXZdg"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "cases_passed": 14,
+    "cases_failed": 0,
+    "http_requests": 22,
+    "test_objects_retained": 8
+  },
+  "cloudwatch_review": [
+    {
+      "function": "anyconnector-checks-webhook",
+      "event_count": 92,
+      "outcomes": {
+        "unauthorized": 6,
+        "ok": 3,
+        "duplicate": 8,
+        "quarantined": 5
+      },
+      "contains_secret": false,
+      "contains_auth_headers": false,
+      "contains_payload_marker": false
+    }
+  ]
+}

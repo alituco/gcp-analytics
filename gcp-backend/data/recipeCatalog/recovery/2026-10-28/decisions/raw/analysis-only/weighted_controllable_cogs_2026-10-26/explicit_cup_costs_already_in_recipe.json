@@ -1,0 +1,20 @@
+[
+  {
+    "recipeSourceId": "112",
+    "recipeName": "Regular Drink",
+    "includedPackagingIngredientId": "1149",
+    "costPerRecipeUSD": "0.1480369318181818",
+    "netNeededRecipeQuantity": "18094",
+    "source": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/recipe_112_detail.json#recipe/cost/lines[sourceId=1149]",
+    "note": "Already included in canonical recipe unit cost. Do not add again as a separate packaging allowance."
+  },
+  {
+    "recipeSourceId": "115",
+    "recipeName": "Large Drink",
+    "includedPackagingIngredientId": "1033",
+    "costPerRecipeUSD": "0.15632986111111108",
+    "netNeededRecipeQuantity": "1209",
+    "source": "scratch/cogs/mooyah/weighted_controllable_cogs_2026-10-26/recipe_115_detail.json#recipe/cost/lines[sourceId=1033]",
+    "note": "Already included in canonical recipe unit cost. Do not add again as a separate packaging allowance."
+  }
+]

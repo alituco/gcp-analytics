@@ -1,0 +1,20 @@
+[
+  {
+    "id": "diablo-1173-whole-listed-bottle-prep-v1",
+    "category": "Source whole-prep allocation",
+    "targets": "Diablo Sauce (#1173) → Diablo Sauce Bottle - LINE (#2059)",
+    "plainEnglish": "Use one complete listed prep for the source recipe’s 1 BOTTLE: 8 fl oz mayonnaise + 8 fl oz Cholula.",
+    "valueunit": "1 BOTTLE = 1 complete prep; allocation = 1 / 1; 8 fl oz mayo + 8 fl oz Cholula",
+    "reviewStatus": "Source-provided menu composition/count",
+    "useNow": "Current",
+    "acceptedAt": "2026-10-26",
+    "approvalEvidence": "Read this source row's 1 BOTTLE literally as one complete listed Diablo Sauce Bottle - LINE prep. Charge all 8 fl oz mayonnaise and all 8 fl oz Cholula. This is a source-based composition interpretation, not an Operations confirmation of customer serving size, physical bottle capacity, or measured finished yield. No smaller condiment serving is inferred, and unrelated BOTTLE rows are unchanged. Guard: only menu1173→prep2059, one 1 BOTTLE component, and the unchanged two 8-fl-oz inputs. Earlier missing-parent-portion evidence is retained as historical. No universal bottle conversion.",
+    "provenance": [
+      "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx#in:row:530",
+      "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx#in:row:528",
+      "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx#in:row:529",
+      "gcp-backend/src/services/recipeCatalog/sourceWholePrepAllocations.v1.json#/rules/0",
+      "gcp-backend/src/services/recipeCatalog/sourceWholePrepAllocations.ts"
+    ]
+  }
+]

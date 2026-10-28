@@ -1,0 +1,3569 @@
+[
+  {
+    "id": "method-listed-input-scope",
+    "category": "Cost scope",
+    "plainEnglish": "A complete recipe total means every listed recipe input is priced. It does not establish full sold-meal COGS or automatically include unlisted sides, modifiers, oil, packaging, waste or labor.",
+    "valueunit": "Listed recipe inputs only",
+    "targets": "All recipe estimates",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "pointer": "calculateRecipeCostHistory/scope",
+        "line": 605
+      }
+    ]
+  },
+  {
+    "id": "method-current-recipes-in-history",
+    "category": "Historical costing",
+    "plainEnglish": "Historical cost charts reprice today’s exported recipe quantities and reviewed portions with dated purchase prices. Historical recipe revisions are not available.",
+    "valueunit": "Current recipe quantities × prices available at each historical cutoff",
+    "targets": "All recipe cost histories",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "pointer": "calculateRecipeCostHistory",
+        "line": 6
+      }
+    ]
+  },
+  {
+    "id": "method-latest-all-active-imports",
+    "category": "Purchase price methodology",
+    "plainEnglish": "Default latest cost uses eligible observations from all active purchase imports, including 2025 and 2026. Calendar-year boundaries do not reset an ingredient price.",
+    "valueunit": "All active source years; latest available cutoff",
+    "targets": "Recipe, ingredient and product prices",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/repositories/recipeCatalogCostHistory.repo.ts",
+        "pointer": "activeImports / priceYear",
+        "line": 23
+      }
+    ]
+  },
+  {
+    "id": "method-latest-per-product-store",
+    "category": "Purchase price methodology",
+    "plainEnglish": "Select the latest observed purchase date separately for each linked product and purchasing-store label. Pool all rows on that date; replace older observations for that same product/store.",
+    "valueunit": "Latest date per ingredient/product/store",
+    "targets": "All latest and month-end recipe rates",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "pointer": "scope/periodCost/latest",
+        "line": 358
+      }
+    ]
+  },
+  {
+    "id": "method-all-store-quantity-weighting",
+    "category": "Purchase price methodology",
+    "plainEnglish": "All stores combines spend and comparable purchased physical quantities from those latest product/store observations. It is purchase-quantity weighted, not an equal average of stores or an annual average.",
+    "valueunit": "Σ latest spend ÷ Σ(latest cases × supported case capacity)",
+    "targets": "All stores ingredient rates and recipe totals",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "pointer": "scope/periodCost/rates",
+        "line": 422
+      }
+    ]
+  },
+  {
+    "id": "method-all-supplier-pooling",
+    "category": "Purchase price methodology",
+    "plainEnglish": "Already linked comparable products from different suppliers are pooled at ingredient level after converting into the same supported physical unit. Brand, fresh/frozen or grade differences remain product-equivalence assumptions where explicitly accepted.",
+    "valueunit": "Pool only linked comparable physical units",
+    "targets": "Ingredients with multiple purchasing products",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "pointer": "scope/periodCost/rates",
+        "line": 403
+      }
+    ]
+  },
+  {
+    "id": "method-store-isolation",
+    "category": "Purchase price methodology",
+    "plainEnglish": "A selected store uses only purchases for that purchasing-store label. Another store’s price does not fill a missing selected-store ingredient.",
+    "valueunit": "No cross-store fallback for a selected store",
+    "targets": "Store-specific recipe histories",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "pointer": "scope",
+        "line": 355
+      }
+    ]
+  },
+  {
+    "id": "method-carry-forward-unlimited",
+    "category": "Purchase price methodology",
+    "plainEnglish": "A previously observed eligible price carries forward until replaced, even across years. Price age alone does not invalidate a cost, and there is no expiry threshold.",
+    "valueunit": "Latest prior observation; no age cutoff",
+    "targets": "All month-end and latest costs",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "pointer": "periodCost/observedRows",
+        "line": 365
+      }
+    ]
+  },
+  {
+    "id": "method-no-future-backfill",
+    "category": "Purchase price methodology",
+    "plainEnglish": "A month-end cost may use earlier purchases but never prices from after that month’s cutoff. Months before a usable observation remain missing.",
+    "valueunit": "As-of pricing; no future-price backfill",
+    "targets": "Recipe price histories",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "pointer": "periodCost/observedRows",
+        "line": 365
+      }
+    ]
+  },
+  {
+    "id": "method-purchase-quantity-not-invoice-price",
+    "category": "Purchase price methodology",
+    "plainEnglish": "The imported daily product analysis rows are purchasing aggregates. A rate is spend divided by purchased cases/physical quantity, not a claim that every invoice or case had that price.",
+    "valueunit": "Daily aggregated purchase-weighted rates",
+    "targets": "2025 and 2026 Product Analysis imports",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/importPurchaseHistory.ts",
+        "pointer": "parsePurchaseObservation",
+        "line": 197
+      }
+    ]
+  },
+  {
+    "id": "method-source-cost-no-extra-adjustment",
+    "category": "Purchase price methodology",
+    "plainEnglish": "Purchase spend uses the source Total Purchases field. The model does not add separate freight/tax or subtract an additional rebate amount; whether those are already in the source field is not independently established.",
+    "valueunit": "Source Total Purchases; no extra financial adjustment",
+    "targets": "All recipe purchase-cost rates",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/importPurchaseHistory.ts",
+        "pointer": "parsePurchaseObservation/spend",
+        "line": 197
+      }
+    ]
+  },
+  {
+    "id": "method-positive-case-price-eligibility",
+    "category": "Purchase eligibility",
+    "plainEnglish": "Recipe price observations require a matched product, supported matching pack, positive spend/cases, CS billing and spend per case reconciling to the reported case price. Credits and zero rows remain in source data but do not set a purchase rate.",
+    "valueunit": "CS only; positive spend/cases; ≤ $0.011 case-price reconciliation difference",
+    "targets": "Current purchase history import",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/importPurchaseHistory.ts",
+        "pointer": "observationStatus",
+        "line": 131
+      }
+    ]
+  },
+  {
+    "id": "method-ea-not-proven-case",
+    "category": "Purchase eligibility",
+    "plainEnglish": "Current runtime imports do not assume EA-billed report quantities are case equivalents, even if their arithmetic agrees with Avg Price Per Case. Those rows remain held unless a separate exact reviewed recovery exists.",
+    "valueunit": "EA billing held by default",
+    "targets": "Product Analysis rows with DC Product UOM EA",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/importPurchaseHistory.ts",
+        "pointer": "observationStatus",
+        "line": 144
+      }
+    ]
+  },
+  {
+    "id": "method-raw-supplier-identity",
+    "category": "Product matching",
+    "plainEnglish": "Distributor names are grouped into the four reviewed supplier families. SKU strings remain supplier-specific, including leading zeros; a matching numeric SKU at another supplier is not the same identity.",
+    "valueunit": "Sysco / Ben E. Keith / Gordon Food Service / Shamrock Foods",
+    "targets": "Product identity keys",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/importPurchaseHistory.ts",
+        "pointer": "purchaseSupplier / parsePurchaseObservation",
+        "line": 95
+      }
+    ]
+  },
+  {
+    "id": "method-pack-equality-not-general-yield",
+    "category": "Pack interpretation",
+    "plainEnglish": "Ordinary import pack matching normalizes numeric spelling and spacing only. A package count or container size does not by itself establish drained weight, ingredient yield, density, portions or batch output.",
+    "valueunit": "Exact physical pack required; no universal container-to-serving rule",
+    "targets": "All imported purchase packs",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/importPurchaseHistory.ts",
+        "pointer": "purchasePackKey",
+        "line": 118
+      }
+    ]
+  },
+  {
+    "id": "method-conflicting-upc-held",
+    "category": "Product matching",
+    "plainEnglish": "A supplier SKU/pack with conflicting nonplaceholder observed UPC identities is held out rather than automatically pooled. Exact reviewed recoveries are separate exceptions.",
+    "valueunit": "Identity conflict held",
+    "targets": "Purchase products with multiple UPC identities",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/importPurchaseHistory.ts",
+        "pointer": "inspectPurchaseHistoryCsv/UPC identity gate",
+        "line": 338
+      }
+    ]
+  },
+  {
+    "id": "method-store-label-identity",
+    "category": "Store identity",
+    "plainEnglish": "The raw purchasing Store label is retained as the pricing-store key. Alias labels or reused store codes are not automatically merged into a physical restaurant without an explicit crosswalk.",
+    "valueunit": "Raw Store string; no assumed physical-store deduplication",
+    "targets": "Purchasing store selections and all-store weighting",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/importPurchaseHistory.ts",
+        "pointer": "parsePurchaseObservation/store_id",
+        "line": 193
+      }
+    ]
+  },
+  {
+    "id": "method-missing-not-zero",
+    "category": "Missing costs",
+    "plainEnglish": "A missing ingredient price or serving conversion is not treated as zero. Known inputs can be shown as a subtotal, while the full recipe total remains incomplete.",
+    "valueunit": "Missing ≠ zero",
+    "targets": "All incomplete recipes",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "pointer": "periodCost/complete",
+        "line": 544
+      }
+    ]
+  },
+  {
+    "id": "method-prep-servings-explicit",
+    "category": "Prep allocation",
+    "plainEnglish": "A prep’s whole listed batch cost is separate from its serving cost. Parent recipe allocation requires an explicit saved or reviewed portion rule, and allocation is multiplied through the nested recipe graph once.",
+    "valueunit": "No general BATCH/PAN/BOTTLE meaning",
+    "targets": "Nested prep recipes",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+        "pointer": "prepFraction",
+        "line": 98
+      }
+    ]
+  },
+  {
+    "id": "method-nominal-no-cooking-loss",
+    "category": "Yield and loss",
+    "plainEnglish": "The adopted recipe model costs listed nominal inputs without an added cooking-loss factor. This is a modeling choice, not evidence that real cooking loss is zero.",
+    "valueunit": "No additional cooking-loss multiplier",
+    "targets": "All nominal recipe estimates",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json",
+        "pointer": "/estimatePolicy/cookingLossAdjustment"
+      }
+    ]
+  },
+  {
+    "id": "method-oil-no-assumption-applied",
+    "category": "Unmodeled cost gap",
+    "plainEnglish": "No universal frying-oil absorption, fryer-discard or oil-change allocation has been applied to fries, chips, onion strings or other fried items. Oil explicitly listed in a recipe or reported inventory category remains separate.",
+    "valueunit": "No per-serving oil usage assumption applied",
+    "targets": "Fried items and theoretical COGS including oil",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/investigation/2026-10-06/build_menu_cost_review.py",
+        "pointer": "MenuReview.setup/exported_input_cost_scope",
+        "line": 271
+      }
+    ],
+    "applied": false,
+    "reviewState": "Gap; no estimate applied"
+  },
+  {
+    "id": "method-supplies-no-assumption-applied",
+    "category": "Unmodeled cost gap",
+    "plainEnglish": "There is no universal per-item allowance for wrappers, bags, napkins, lids, straws, gloves, chemicals or cleaning supplies. Explicit recipe cups/packaging can be costed, but a complete theoretical supplies model has not been assigned.",
+    "valueunit": "No blanket supplies cost per sale",
+    "targets": "Theoretical COGS including all supplies",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/investigation/2026-10-06/build_menu_cost_review.py",
+        "pointer": "MenuReview.setup/exported_input_cost_scope",
+        "line": 271
+      }
+    ],
+    "applied": false,
+    "reviewState": "Gap; no estimate applied"
+  },
+  {
+    "id": "method-waste-no-percentage-assumed",
+    "category": "Unmodeled cost gap",
+    "plainEnglish": "No blanket waste, shrink or overportioning percentage is applied to theoretical recipe costs. A purchase-versus-sales difference has not been labeled as measured waste.",
+    "valueunit": "No waste percentage assumption applied",
+    "targets": "Theoretical versus inventory COGS",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/investigation/2026-10-06/build_menu_cost_review.py",
+        "pointer": "MenuReview.setup/exported_input_cost_scope",
+        "line": 271
+      }
+    ],
+    "applied": false,
+    "reviewState": "Gap; no estimate applied"
+  },
+  {
+    "id": "method-exact-catalog-link",
+    "category": "Product matching",
+    "plainEnglish": "Original workbook relationships may be carried from exact normalized ingredient/catalog names and the same supplier SKU. Descriptive fuzzy candidates alone are not imported as supported product identities.",
+    "valueunit": "Exact source identity links only",
+    "targets": "Original supplier catalog links",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_product_links.py",
+        "pointer": "build/exact_rows",
+        "line": 94
+      }
+    ]
+  },
+  {
+    "id": "method-physical-pack-not-report-factor",
+    "category": "Pack interpretation",
+    "plainEnglish": "A catalog reporting conversion factor is not assumed to be physical case contents. A direct catalog pack is accepted only with factor 1, positive pack count/size and a physical unit; other cases need reviewed evidence.",
+    "valueunit": "No reporting-factor-to-serving inference",
+    "targets": "Source catalog pack metadata",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_product_links.py",
+        "pointer": "unambiguous_catalog_pack",
+        "line": 207
+      }
+    ]
+  },
+  {
+    "id": "method-source-acceptance-separate-from-ops",
+    "category": "Review policy",
+    "plainEnglish": "User acceptance permits a provisional estimate or product-equivalence mapping; it does not mean Operations confirmed the identity, conversion or portion. Evidence and Ops status remain separate.",
+    "valueunit": "User accepted estimate ≠ Ops confirmation",
+    "targets": "Accepted mappings and assumptions",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_product_links.py",
+        "pointer": "build/link.scope",
+        "line": 190
+      }
+    ]
+  },
+  {
+    "id": "method-historical-identity-crosswalk",
+    "category": "Product matching",
+    "plainEnglish": "Historical supplier identity recovery uses validated UPC, literal same case pack, compatible manufacturer/product number and compatible descriptions. Missing fresh/frozen state is not proof of the opposite state; contradictory explicit states are held unless specifically reviewed.",
+    "valueunit": "Evidence-based same-product crosswalk; not arbitrary name matching",
+    "targets": "Recovered 2025 historical products",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/mooyah_historical_purchases.py",
+        "pointer": "_identity",
+        "line": 3
+      }
+    ]
+  },
+  {
+    "id": "method-legacy-normalized-sku",
+    "category": "Historical methodology",
+    "plainEnglish": "An integer-normalized Sysco SKU was used only to locate a legacy numeric representation and establish a supported same-product physical conversion. The actual historical supplier and SKU were retained.",
+    "valueunit": "Legacy lookup alias only",
+    "targets": "2025 historical recovery helper",
+    "status": "historical",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/mooyah_historical_purchases.py",
+        "pointer": "normalized_sku / conversionAliasScope",
+        "line": 48
+      }
+    ]
+  },
+  {
+    "id": "method-legacy-latest-ingredient-recovery",
+    "category": "Historical methodology",
+    "plainEnglish": "The older snapshot-recovery builder filled missing same-store ingredient rates from the latest eligible transaction day, preserved already complete saved estimates, and held ambiguous latest observations rather than choosing an older convenient price. Current runtime instead computes each product/store’s latest rate across all active imports.",
+    "valueunit": "Legacy missing-price recovery; superseded runtime pricing",
+    "targets": "Saved 2026-10-16 recovery artifacts",
+    "status": "historical",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/mooyah_historical_costs.py",
+        "pointer": "/POLICY",
+        "line": 31
+      }
+    ]
+  },
+  {
+    "id": "method-legacy-period-average-density",
+    "category": "Historical methodology",
+    "plainEnglish": "The 2026-10-22 assumption snapshot pooled spend and usable quantity over the report period for a few exact vanilla/jalapeno SKUs and accepted reconciled CS or EA report-normalized cases. This differs from current runtime CS eligibility and latest-product/store pricing.",
+    "valueunit": "Legacy full-period weighted average; scoped exact SKU/GTIN",
+    "targets": "Old assumption_costs_2026-10-22 snapshots",
+    "status": "historical",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/mooyah_assumption_costs.py",
+        "pointer": "build_rates",
+        "line": 64
+      }
+    ]
+  },
+  {
+    "id": "method-legacy-billing-outlier-holds",
+    "category": "Historical methodology",
+    "plainEnglish": "Early worksheet rates held fractional reported cases, unusually distant peer case prices and unresolved candidate products rather than pooling a potentially biased remaining subset. Current import eligibility and exact recovery rules are tracked separately.",
+    "valueunit": "Legacy whole-case and peer-price review gates",
+    "targets": "Early investigation worksheets",
+    "status": "historical",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/investigation/2026-10-06/build_menu_cost_review.py",
+        "pointer": "eligibility / candidate price review",
+        "line": 120
+      }
+    ]
+  },
+  {
+    "id": "method-sales-signed-root-units",
+    "category": "Sales attribution",
+    "plainEnglish": "Selling-price units are signed top-level receipt quantities from valid primary item rows. A child modifier or combo component is not another standalone sold item, and already extended child quantities are not multiplied by parent quantities.",
+    "valueunit": "Signed root units; no child-unit double count",
+    "targets": "Receipt ASP and sales mix",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/build_sales.py",
+        "pointer": "build_summary/root quantities",
+        "line": 252
+      }
+    ]
+  },
+  {
+    "id": "method-sales-child-revenue-to-root",
+    "category": "Sales attribution",
+    "plainEnglish": "Each eligible paid child choice, side, drink upgrade or modifier contributes its net revenue to its root sold item once. It does not receive a separate selling price from that combo.",
+    "valueunit": "Root revenue includes selected paid options",
+    "targets": "Combo and customized-item ASP",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/build_sales.py",
+        "pointer": "build_summary/root_revenue",
+        "line": 253
+      }
+    ]
+  },
+  {
+    "id": "method-sales-reconciled-only",
+    "category": "Sales attribution",
+    "plainEnglish": "ASP excludes unresolved checks from both revenue and units. The all-root unit count is retained separately, so it can differ from the ASP denominator.",
+    "valueunit": "Same reconciled checks in numerator and denominator",
+    "targets": "Rockwall Mar 1–Oct 19, 2026 ASP",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/build_sales.py",
+        "pointer": "build_summary/RECONCILED",
+        "line": 256
+      }
+    ]
+  },
+  {
+    "id": "method-sales-discount-reconciliation",
+    "category": "Sales attribution",
+    "plainEnglish": "Discounts are subtracted only when the after-discounts sum matches check net sales. If raw recorded amounts already match, subtracting discounts again would understate sales.",
+    "valueunit": "Check-level reconciliation chooses discount interpretation",
+    "targets": "Receipt ASP net revenue",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/build_sales.py",
+        "pointer": "build_summary/net",
+        "line": 164
+      }
+    ]
+  },
+  {
+    "id": "method-sales-refund-void",
+    "category": "Sales attribution",
+    "plainEnglish": "Explicit refunds and negative primary rows contribute negative quantities/amounts once. Void/deleted/cancelled rows and supplementary adjustment arrays are excluded; valid remaining items on a partly voided check stay included.",
+    "valueunit": "Signed refunds once; excluded void references",
+    "targets": "Receipt item eligibility",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_tlog_export/export_items.py",
+        "pointer": "flatten_items / audit_check",
+        "line": 211
+      }
+    ]
+  },
+  {
+    "id": "method-sales-free-comp-average",
+    "category": "Sales attribution",
+    "plainEnglish": "Valid free/comp sold items remain in realized ASP at their observed net revenue; their prices are not replaced with a hypothetical menu price.",
+    "valueunit": "Realized net selling price, including valid comps",
+    "targets": "Receipt ASP",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/build_report.py",
+        "pointer": "build_data/meta/notes",
+        "line": 168
+      }
+    ]
+  },
+  {
+    "id": "method-sales-orphan-uncovered",
+    "category": "Sales coverage",
+    "plainEnglish": "The identified $2.46 of descendant revenue without an eligible root is retained in reconciled check totals and kept uncovered rather than assigned to a guessed menu item.",
+    "valueunit": "$2.46 uncovered orphan revenue",
+    "targets": "Rockwall sales coverage",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/build_sales.py",
+        "pointer": "build_summary/unattributed",
+        "line": 236
+      }
+    ]
+  },
+  {
+    "id": "method-sales-pos-join",
+    "category": "Sales mapping",
+    "plainEnglish": "Sales join only by exact POS ID to a menu recipe external ID, subject to identity conflicts. Recipe prep IDs and similarly named items do not receive invented selling prices.",
+    "valueunit": "Exact typed menu ID join",
+    "targets": "Recipe-to-sales matching",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/build_sales.py",
+        "pointer": "method/costJoin",
+        "line": 257
+      }
+    ]
+  },
+  {
+    "id": "method-sales-1199-identity-hold",
+    "category": "Sales mapping",
+    "plainEnglish": "POS 1199 says BYO Smashed Chicken Burger Combo while recipe 1199 says BYO Grilled Chicken Sandwich Combo. The numeric match alone is not treated as a verified recipe identity.",
+    "valueunit": "POS #1199 identity hold",
+    "targets": "POS/recipe #1199",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/recipe_scope_notes.json",
+        "pointer": "/identityHolds/0"
+      }
+    ],
+    "reviewState": "Identity unresolved; no alias invented"
+  },
+  {
+    "id": "method-sales-location-benchmark",
+    "category": "Store identity",
+    "plainEnglish": "Rockwall Plum site 402 sales are a different identifier system from purchasing store labels. All-store cost benchmarks do not establish the actual purchasing cost or margin at Rockwall.",
+    "valueunit": "All-store benchmark cost versus Rockwall sales",
+    "targets": "ASP versus recipe-cost comparisons",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/net_sales_recipe_coverage_2026-10-26/coverage_summary.json",
+        "pointer": "/scope/pricingBasis"
+      }
+    ]
+  },
+  {
+    "id": "method-sales-partial-enddate",
+    "category": "Sales coverage",
+    "plainEnglish": "The saved October 19 receipts may end before the business day closes. No later transactions or full-day extrapolation are added.",
+    "valueunit": "Mar 1–Oct 19, 2026; final day partial",
+    "targets": "Rockwall receipt sales",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/build_report.py",
+        "pointer": "meta/notes",
+        "line": 174
+      }
+    ]
+  },
+  {
+    "id": "method-combo-actual-selection-link",
+    "category": "Combo attribution",
+    "plainEnglish": "Actual side and drink selections are linked from the receipt journal-parent chain. Recognized IDs come from inspected receipts; missing or unrecognized selections stay flagged, and self-serve fountain does not reveal actual flavor.",
+    "valueunit": "Observed selection hierarchy; no default side/flavor guessed",
+    "targets": "combo_orders.csv and combo_components.csv",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_tlog_export/export_combo_selections.py",
+        "pointer": "export/descendants and manifest.notes",
+        "line": 108
+      }
+    ]
+  },
+  {
+    "id": "method-combo-base-only",
+    "category": "Sold-item scope",
+    "plainEnglish": "Most combo recipe exports list only burger/sandwich/hot-dog ingredients. A complete base recipe price does not include a side and drink unless explicitly listed or separately assembled from the receipt.",
+    "valueunit": "Combo base ingredient cost only",
+    "targets": "42 combos in original scope register; e.g. #424/#418/#416/#420/#383",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/recipe_scope_notes.json",
+        "pointer": "/recipes[scopeCode=combo-base-only]"
+      }
+    ]
+  },
+  {
+    "id": "method-byo-base-only",
+    "category": "Sold-item scope",
+    "plainEnglish": "Build-your-own recipes cover their exported base only. Selected cheese, toppings, substitutions and removals require receipt-specific ingredient adjustments.",
+    "valueunit": "Exported BYO base only",
+    "targets": "10 original BYO definitions",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/recipe_scope_notes.json",
+        "pointer": "/recipes[scopeCode=build-your-own-base]"
+      }
+    ]
+  },
+  {
+    "id": "method-kids-little-burger-scope",
+    "category": "Sold-item scope",
+    "plainEnglish": "Kids Little Burger #72 is deliberately costed as the five listed burger inputs, not as a presumed kids meal with side/drink.",
+    "valueunit": "Burger-only scope",
+    "targets": "Menu #72",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/recipe_scope_notes.json",
+        "pointer": "/recipes[recipeSourceId=72]"
+      }
+    ]
+  },
+  {
+    "id": "method-shake-base-flavor-separate",
+    "category": "Sold-item scope",
+    "plainEnglish": "A named shake base cost and its separately listed flavor portion are not automatically a fully assembled sold shake. Receipt flavor selection and any unlisted additions remain separate.",
+    "valueunit": "Base mix + selected flavor need explicit assembly",
+    "targets": "Little/Big Moo shakes and flavor menu IDs",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/recipe_scope_notes.json",
+        "pointer": "/recipes[scopeCode=shake-base-only|flavor-portion-only]"
+      }
+    ]
+  },
+  {
+    "id": "method-coverage-is-not-full-meal",
+    "category": "Sales coverage",
+    "plainEnglish": "The coverage percentage counts net sales attached to exact matching menu recipes whose listed inputs are priced, including accepted estimates. Combo/BYO/shake base-only prices can qualify; this is not a percentage of verified full-meal COGS coverage.",
+    "valueunit": "Covered root net sales ÷ reconciled check net sales",
+    "targets": "Current Rockwall recipe coverage",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/net_sales_recipe_coverage_2026-10-26/coverage_summary.json",
+        "pointer": "/metric"
+      }
+    ]
+  },
+  {
+    "id": "method-coverage-food-sales-denominator",
+    "category": "Sales coverage",
+    "plainEnglish": "The food-and-beverage coverage denominator explicitly excludes gift-card and delivery-fee sales. The all-recorded-sales denominator keeps those nonrecipe lines. Neither denominator silently drops the orphan revenue.",
+    "valueunit": "Two explicit sales denominators",
+    "targets": "Rockwall recipe coverage",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/net_sales_recipe_coverage_2026-10-26/coverage_summary.json",
+        "pointer": "/denominator"
+      }
+    ]
+  },
+  {
+    "id": "method-cup-only-old-scope",
+    "category": "Historical sold-item scope",
+    "plainEnglish": "The original static HTML marked Regular/Large Drink as cup-only and Kids Drink as allocation-unresolved. The current branch viewer now adds reviewed beverage contents; those old labels are historical, not the current pricing policy.",
+    "valueunit": "Original export cup-only scope; superseded in branch viewer",
+    "targets": "Menu #112/#115/#119",
+    "status": "historical",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/standalone_recipe_report_2026-10-22/recipe_scope_notes.json",
+        "pointer": "/recipes[scopeCode=cup-only|drink-prep-allocation]"
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-headline-source",
+    "category": "Inventory methodology",
+    "plainEnglish": "All-category inventory usage dollars are taken from Plum’s reported usage percent times the matching posted sales, checked against opening stock plus deliveries minus closing stock and reported transfers when available. This remains source-reported inventory COGS, not an independently audited ledger.",
+    "valueunit": "Reported usage % × matching sales",
+    "targets": "Store-period inventory reports",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "collect/actual and rollforward",
+        "line": 210
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-period-boundaries",
+    "category": "Inventory methodology",
+    "plainEnglish": "A count interval starts the day after its opening count and includes its closing date. The full interval’s usage is assigned to the closing month, even when it crosses month/year boundaries.",
+    "valueunit": "Opening date exclusive; closing month assignment; no daily proration",
+    "targets": "Monthly inventory COGS trends",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "collect/period_start / monthly_rows",
+        "line": 249
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-weekly-primary",
+    "category": "Inventory methodology",
+    "plainEnglish": "The primary series prefers posted weekly counts, with monthly fallback. Weekly, monthly and primary views overlap and are not additive.",
+    "valueunit": "Weekly primary; monthly fallback",
+    "targets": "Inventory trend series",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "primary_frequencies",
+        "line": 153
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-drafts-separate",
+    "category": "Inventory methodology",
+    "plainEnglish": "Draft inventory values are saved but are not added to posted trend totals. A draft value being arithmetically plausible does not make it a final posted count.",
+    "valueunit": "Draft and posted separate",
+    "targets": "All inventory stores and periods",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "monthly_rows/posted grouping",
+        "line": 304
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-overlap-child-exclusion",
+    "category": "Inventory methodology",
+    "plainEnglish": "Child counts, invalid opening intervals and conflicting overlapping same-frequency/status periods are excluded from trend totals rather than arbitrarily selecting one overlapping count.",
+    "valueunit": "No double counting of alternate/overlap counts",
+    "targets": "Inventory trend totals",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "mark_overlaps / included_in_frequency_series",
+        "line": 275
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-category-classification",
+    "category": "Inventory category scope",
+    "plainEnglish": "Food/beverage includes meat, produce, dairy, bakery, dessert, other food and oils/shortening. Supplies includes paper, chemicals and supplies. Unknown categories are not silently classified as food.",
+    "valueunit": "Oils/shortening = food; paper/chemicals/supplies = nonfood",
+    "targets": "Food & beverage versus including-supplies views",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "FOOD / BEVERAGE / SUPPLIES",
+        "line": 22
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-reconciled-category-level",
+    "category": "Inventory methodology",
+    "plainEnglish": "Major and detail category arrays are alternatives, not additive. Use a level whose total reconciles to the headline within five cents and has known categories before displaying food/beverage or supplies subtotals.",
+    "valueunit": "Category reconciliation tolerance $0.05",
+    "targets": "Inventory category subtotals",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "categories",
+        "line": 21
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-paired-denominator",
+    "category": "Inventory methodology",
+    "plainEnglish": "Cost percentages use summed cost divided by sales from those same usable count intervals. Monthly percentages are not simply averaged, and missing food/beverage detail removes its matching sales from that view.",
+    "valueunit": "Σ usable costs ÷ Σ matching sales",
+    "targets": "Store/network inventory COGS %",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "monthly_rows/costed and fb",
+        "line": 314
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-anomalies-retained",
+    "category": "Inventory methodology",
+    "plainEnglish": "Negative reported usage and usage over 100% of sales are retained and flagged instead of silently discarded. They may indicate count/valuation/timing problems and should not automatically be interpreted as waste.",
+    "valueunit": "Preserve source anomalies with flags",
+    "targets": "Inventory trends",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "collect/issues",
+        "line": 248
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-not-item-actualusage",
+    "category": "Inventory methodology",
+    "plainEnglish": "Raw product actualUsage and percentage fields do not reconcile to current-period totals and repeat across storage rows. They are not summed into per-item COGS or used as independent waste measurements.",
+    "valueunit": "No raw item actualUsage aggregation",
+    "targets": "Inventory item exports and waste analysis",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/build_inventory_exports.py",
+        "pointer": "assessment/limitations",
+        "line": 160
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-storage-duplicates",
+    "category": "Inventory methodology",
+    "plainEnglish": "Storage-level split counts are retained, but repeated global product values across storage rows are not added again.",
+    "valueunit": "One product identity; storage splits kept separate",
+    "targets": "Inventory counts and rates",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/build_inventory_exports.py",
+        "pointer": "storage count export",
+        "line": 95
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-ideal-not-independent-theory",
+    "category": "Inventory methodology",
+    "plainEnglish": "Plum reported ideal usage can substitute actual usage for categories lacking recipe costs. It is not identical to independent recipe theoretical COGS; actual minus reported ideal is not automatically true waste.",
+    "valueunit": "Reported idealCost ≠ independent recipeCost",
+    "targets": "Inventory variance and waste interpretation",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "run/limitations",
+        "line": 474
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-vit-theory-missing",
+    "category": "Inventory methodology",
+    "plainEnglish": "Legacy VIT inventory records do not provide valid theoretical/recipe costs. Their summary theoretical zero is treated as unavailable rather than a genuine zero-cost estimate.",
+    "valueunit": "VIT theoretical/recipe cost = missing",
+    "targets": "Legacy VIT inventory records",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "collect/isVitBased",
+        "line": 213
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-opening-anchor",
+    "category": "Inventory methodology",
+    "plainEnglish": "Opening inventory value is accepted only when same-date posted nonchild anchors agree, preferring the same count frequency. No opening stock is fabricated for an ambiguous/missing anchor.",
+    "valueunit": "Consistent posted opening anchor required",
+    "targets": "Stock rollforward checks",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "choose_anchor",
+        "line": 166
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-incomplete-capture",
+    "category": "Inventory coverage",
+    "plainEnglish": "A successful inventory summary request establishes captured records, not proof that every operational count, delivery or invoice exists. Missing stores/details remain missing, not zero.",
+    "valueunit": "Captured API records only; completeness unproven",
+    "targets": "All accessible-store inventory exports",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "run/limitations",
+        "line": 477
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-partial-october",
+    "category": "Inventory coverage",
+    "plainEnglish": "October coverage ends at the last captured count before month-end. Nothing is extrapolated to a full October.",
+    "valueunit": "Partial October; no extrapolation",
+    "targets": "Jan–Oct 2026 inventory reports",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "run/limitations",
+        "line": 476
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-long-period",
+    "category": "Inventory coverage",
+    "plainEnglish": "The Rockwall January total includes the full count period beginning October 9, 2025 and ending January 11, 2026. Its costs are not claimed to be January-only consumption.",
+    "valueunit": "95-day count assigned to Jan 2026",
+    "targets": "Rockwall January inventory",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/store_cogs_comparison_2026-10-22/build_report.py",
+        "pointer": "build_data/notices",
+        "line": 84
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-six-month-filter",
+    "category": "Inventory coverage",
+    "plainEnglish": "The standalone four-store comparison includes restaurant records with more than six distinct months of usable posted count data and excludes labs. This is a coverage filter, not certification that every number is reliable.",
+    "valueunit": "More than 6 months; labs excluded",
+    "targets": "Standalone store COGS comparison",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/store_cogs_comparison_2026-10-22/build_report.py",
+        "pointer": "MONTH_THRESHOLD / build_data",
+        "line": 12
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-fixed-cohort",
+    "category": "Inventory coverage",
+    "plainEnglish": "A fixed-site cohort requires continuous captured posted primary-frequency coverage through September 30, available opening anchors and no unusually long intervals. The cohort is a comparability filter; amounts still follow closing-month assignment.",
+    "valueunit": "Continuous Jan 1–Sep 30 captured interval coverage",
+    "targets": "Fixed-site inventory cohort",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/all_stores_2026-01-01_to_2026-10-21/analyze_inventory_trends.py",
+        "pointer": "run/cohort",
+        "line": 435
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-duplicate-store-codes",
+    "category": "Store identity",
+    "plainEnglish": "Expanded inventory exports keep source site IDs separate when store codes repeat. Old/new site records are not assumed to be different physical restaurants or merged without evidence.",
+    "valueunit": "No assumed physical-store identity from duplicate code",
+    "targets": "Expanded accessible-store inventory export",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/access_discovery_2026-10-23/build_expanded_report.py",
+        "pointer": "duplicateStoreCodes note",
+        "line": 183
+      }
+    ]
+  },
+  {
+    "id": "method-inventory-waste-unresolved",
+    "category": "Unmodeled cost gap",
+    "plainEnglish": "The current data does not independently isolate spoilage, overportioning, theft, staff food, transfer errors, count errors and purchase timing as separate waste causes. Purchases minus theoretical usage is not all waste until opening/closing stock, transfers and like-for-like sales/recipe scope reconcile.",
+    "valueunit": "No causal waste allocation applied",
+    "targets": "Invoice-versus-sales and inventory waste analysis",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/plum_inventory_export/sspk42_2026-09-10_to_2026-10-22/inventory_financial_semantics_audit.json",
+        "pointer": "/conclusion"
+      }
+    ],
+    "applied": false,
+    "reviewState": "Gap; no causal waste estimate applied"
+  },
+  {
+    "id": "method-equivalent-1010-B-394634",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 394634 as a provisional ingredient equivalent for ingredient #1010. Individually wrapped gluten-free hamburger buns, 24 x 3.2 oz. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 24 x 3.2 OZ; costing pack 24 x 1 EA",
+    "targets": "Ingredient #1010; Ben E. Keith SKU 394634",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1010/394634",
+        "line": 21
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1010,supplier=Ben E. Keith,sku=394634]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "24 x 3.2 OZ",
+    "costingPack": "24 x 1 EA",
+    "supplier": "Ben E. Keith",
+    "sku": "394634",
+    "ingredientId": "1010",
+    "canonicalRuleId": "ingredient-equivalent-1010-Ben E. Keith-394634"
+  },
+  {
+    "id": "method-equivalent-1010-G-213531",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 213531 as a provisional ingredient equivalent for ingredient #1010. Individually wrapped gluten-free hamburger buns, 24 x 3.2 oz. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 24 x 3.2 OZ; costing pack 24 x 1 EA",
+    "targets": "Ingredient #1010; Gordon Food Service SKU 213531",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1010/213531",
+        "line": 21
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1010,supplier=Gordon Food Service,sku=213531]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "24 x 3.2 OZ",
+    "costingPack": "24 x 1 EA",
+    "supplier": "Gordon Food Service",
+    "sku": "213531",
+    "ingredientId": "1010",
+    "canonicalRuleId": "ingredient-equivalent-1010-Gordon Food Service-213531"
+  },
+  {
+    "id": "method-equivalent-1010-S-3114851",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 3114851 as a provisional ingredient equivalent for ingredient #1010. Individually wrapped gluten-free hamburger buns, 24 x 3.2 oz. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 24 PK; costing pack 24 x 1 EA",
+    "targets": "Ingredient #1010; Shamrock Foods SKU 3114851",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1010/3114851",
+        "line": 21
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1010,supplier=Shamrock Foods,sku=3114851]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 24 PK",
+    "costingPack": "24 x 1 EA",
+    "supplier": "Shamrock Foods",
+    "sku": "3114851",
+    "ingredientId": "1010",
+    "canonicalRuleId": "ingredient-equivalent-1010-Shamrock Foods-3114851"
+  },
+  {
+    "id": "method-equivalent-1011-B-156970",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 156970 as a provisional ingredient equivalent for ingredient #1011. Cultured low-fat 1% buttermilk; excludes whole and 1.5% variants. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 9 x .5 GAL",
+    "targets": "Ingredient #1011; Ben E. Keith SKU 156970",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1011/156970",
+        "line": 22
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1011,supplier=Ben E. Keith,sku=156970]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "9 x .5 GAL",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "156970",
+    "ingredientId": "1011",
+    "canonicalRuleId": "ingredient-equivalent-1011-Ben E. Keith-156970"
+  },
+  {
+    "id": "method-equivalent-1011-G-449131",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 449131 as a provisional ingredient equivalent for ingredient #1011. Cultured low-fat 1% buttermilk; excludes whole and 1.5% variants. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 12 x 1 QT",
+    "targets": "Ingredient #1011; Gordon Food Service SKU 449131",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1011/449131",
+        "line": 22
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1011,supplier=Gordon Food Service,sku=449131]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "12 x 1 QT",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "449131",
+    "ingredientId": "1011",
+    "canonicalRuleId": "ingredient-equivalent-1011-Gordon Food Service-449131"
+  },
+  {
+    "id": "method-equivalent-1011-G-245522",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 245522 as a provisional ingredient equivalent for ingredient #1011. Cultured low-fat 1% buttermilk; excludes whole and 1.5% variants. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 9 x 0.5 GA",
+    "targets": "Ingredient #1011; Gordon Food Service SKU 245522",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1011/245522",
+        "line": 22
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1011,supplier=Gordon Food Service,sku=245522]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "9 x 0.5 GA",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "245522",
+    "ingredientId": "1011",
+    "canonicalRuleId": "ingredient-equivalent-1011-Gordon Food Service-245522"
+  },
+  {
+    "id": "method-equivalent-1011-S-0094561",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 0094561 as a provisional ingredient equivalent for ingredient #1011. Cultured low-fat 1% buttermilk; excludes whole and 1.5% variants. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 2 x .5 GL",
+    "targets": "Ingredient #1011; Shamrock Foods SKU 0094561",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1011/0094561",
+        "line": 22
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1011,supplier=Shamrock Foods,sku=0094561]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "2 x .5 GL",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "0094561",
+    "ingredientId": "1011",
+    "canonicalRuleId": "ingredient-equivalent-1011-Shamrock Foods-0094561"
+  },
+  {
+    "id": "method-equivalent-1011-S-4783481",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 4783481 as a provisional ingredient equivalent for ingredient #1011. Cultured low-fat 1% buttermilk; excludes whole and 1.5% variants. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 6 x .5 GL",
+    "targets": "Ingredient #1011; Shamrock Foods SKU 4783481",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1011/4783481",
+        "line": 22
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1011,supplier=Shamrock Foods,sku=4783481]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "6 x .5 GL",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "4783481",
+    "ingredientId": "1011",
+    "canonicalRuleId": "ingredient-equivalent-1011-Shamrock Foods-4783481"
+  },
+  {
+    "id": "method-equivalent-1013-B-735025",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 735025 as a provisional ingredient equivalent for ingredient #1013. Yellow American cheese, 120 slices per 5 lb; brands may differ. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 5 LB",
+    "targets": "Ingredient #1013; Ben E. Keith SKU 735025",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1013/735025",
+        "line": 23
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1013,supplier=Ben E. Keith,sku=735025]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "735025",
+    "ingredientId": "1013",
+    "canonicalRuleId": "ingredient-equivalent-1013-Ben E. Keith-735025"
+  },
+  {
+    "id": "method-equivalent-1013-B-196010",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 196010 as a provisional ingredient equivalent for ingredient #1013. Yellow American cheese, 120 slices per 5 lb; brands may differ. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 5 LB",
+    "targets": "Ingredient #1013; Ben E. Keith SKU 196010",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1013/196010",
+        "line": 23
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1013,supplier=Ben E. Keith,sku=196010]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "196010",
+    "ingredientId": "1013",
+    "canonicalRuleId": "ingredient-equivalent-1013-Ben E. Keith-196010"
+  },
+  {
+    "id": "method-equivalent-1013-G-164216",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 164216 as a provisional ingredient equivalent for ingredient #1013. Yellow American cheese, 120 slices per 5 lb; brands may differ. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 5 LB",
+    "targets": "Ingredient #1013; Gordon Food Service SKU 164216",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1013/164216",
+        "line": 23
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1013,supplier=Gordon Food Service,sku=164216]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "164216",
+    "ingredientId": "1013",
+    "canonicalRuleId": "ingredient-equivalent-1013-Gordon Food Service-164216"
+  },
+  {
+    "id": "method-equivalent-1013-G-392312",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 392312 as a provisional ingredient equivalent for ingredient #1013. Yellow American cheese, 120 slices per 5 lb; brands may differ. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 5 LB",
+    "targets": "Ingredient #1013; Gordon Food Service SKU 392312",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1013/392312",
+        "line": 23
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1013,supplier=Gordon Food Service,sku=392312]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "392312",
+    "ingredientId": "1013",
+    "canonicalRuleId": "ingredient-equivalent-1013-Gordon Food Service-392312"
+  },
+  {
+    "id": "method-equivalent-1013-S-3311501",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 3311501 as a provisional ingredient equivalent for ingredient #1013. Yellow American cheese, 120 slices per 5 lb; brands may differ. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 5 LB",
+    "targets": "Ingredient #1013; Shamrock Foods SKU 3311501",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1013/3311501",
+        "line": 23
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1013,supplier=Shamrock Foods,sku=3311501]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "3311501",
+    "ingredientId": "1013",
+    "canonicalRuleId": "ingredient-equivalent-1013-Shamrock Foods-3311501"
+  },
+  {
+    "id": "method-equivalent-1015-B-196004",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 196004 as a provisional ingredient equivalent for ingredient #1015. Sliced pepper jack, nominal 0.75 oz; excludes the 0.73 oz listing. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 6 x 24 OZ",
+    "targets": "Ingredient #1015; Ben E. Keith SKU 196004",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1015/196004",
+        "line": 24
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1015,supplier=Ben E. Keith,sku=196004]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "6 x 24 OZ",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "196004",
+    "ingredientId": "1015",
+    "canonicalRuleId": "ingredient-equivalent-1015-Ben E. Keith-196004"
+  },
+  {
+    "id": "method-equivalent-1015-B-196025",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 196025 as a provisional ingredient equivalent for ingredient #1015. Sliced pepper jack, nominal 0.75 oz; excludes the 0.73 oz listing. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 6 x 2.5 LB",
+    "targets": "Ingredient #1015; Ben E. Keith SKU 196025",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1015/196025",
+        "line": 24
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1015,supplier=Ben E. Keith,sku=196025]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "6 x 2.5 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "196025",
+    "ingredientId": "1015",
+    "canonicalRuleId": "ingredient-equivalent-1015-Ben E. Keith-196025"
+  },
+  {
+    "id": "method-equivalent-1015-S-4470791",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 4470791 as a provisional ingredient equivalent for ingredient #1015. Sliced pepper jack, nominal 0.75 oz; excludes the 0.73 oz listing. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 2.5 LB",
+    "targets": "Ingredient #1015; Shamrock Foods SKU 4470791",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1015/4470791",
+        "line": 24
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1015,supplier=Shamrock Foods,sku=4470791]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 2.5 LB",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "4470791",
+    "ingredientId": "1015",
+    "canonicalRuleId": "ingredient-equivalent-1015-Shamrock Foods-4470791"
+  },
+  {
+    "id": "method-equivalent-1019-G-212779",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 212779 as a provisional ingredient equivalent for ingredient #1019. Milk chocolate flakes, frozen topping, priced by weight. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 2 x 4 LB",
+    "targets": "Ingredient #1019; Gordon Food Service SKU 212779",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1019/212779",
+        "line": 25
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1019,supplier=Gordon Food Service,sku=212779]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "2 x 4 LB",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "212779",
+    "ingredientId": "1019",
+    "canonicalRuleId": "ingredient-equivalent-1019-Gordon Food Service-212779"
+  },
+  {
+    "id": "method-equivalent-1019-S-0033107",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 0033107 as a provisional ingredient equivalent for ingredient #1019. Milk chocolate flakes, frozen topping, priced by weight. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 2 x 4 LB",
+    "targets": "Ingredient #1019; Shamrock Foods SKU 0033107",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1019/0033107",
+        "line": 25
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1019,supplier=Shamrock Foods,sku=0033107]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "2 x 4 LB",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "0033107",
+    "ingredientId": "1019",
+    "canonicalRuleId": "ingredient-equivalent-1019-Shamrock Foods-0033107"
+  },
+  {
+    "id": "method-equivalent-1027-B-137559",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 137559 as a provisional ingredient equivalent for ingredient #1027. Instant classic-roast coffee, not liquid coffee concentrate. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 6 x 8 OZ",
+    "targets": "Ingredient #1027; Ben E. Keith SKU 137559",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1027/137559",
+        "line": 26
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1027,supplier=Ben E. Keith,sku=137559]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "6 x 8 OZ",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "137559",
+    "ingredientId": "1027",
+    "canonicalRuleId": "ingredient-equivalent-1027-Ben E. Keith-137559"
+  },
+  {
+    "id": "method-equivalent-1037-B-191382",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 191382 as a provisional ingredient equivalent for ingredient #1037. Turano 97615 potato dough balls, 240 pieces at 2.4 oz; excludes baked buns. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 240 x 2.4 OZ; costing pack 240 x 1 EA",
+    "targets": "Ingredient #1037; Ben E. Keith SKU 191382",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1037/191382",
+        "line": 27
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1037,supplier=Ben E. Keith,sku=191382]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "240 x 2.4 OZ",
+    "costingPack": "240 x 1 EA",
+    "supplier": "Ben E. Keith",
+    "sku": "191382",
+    "ingredientId": "1037",
+    "canonicalRuleId": "ingredient-equivalent-1037-Ben E. Keith-191382"
+  },
+  {
+    "id": "method-equivalent-1037-G-431739",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 431739 as a provisional ingredient equivalent for ingredient #1037. Turano 97615 potato dough balls, 240 pieces at 2.4 oz; excludes baked buns. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 240 x 2.4 OZ; costing pack 240 x 1 EA",
+    "targets": "Ingredient #1037; Gordon Food Service SKU 431739",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1037/431739",
+        "line": 27
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1037,supplier=Gordon Food Service,sku=431739]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "240 x 2.4 OZ",
+    "costingPack": "240 x 1 EA",
+    "supplier": "Gordon Food Service",
+    "sku": "431739",
+    "ingredientId": "1037",
+    "canonicalRuleId": "ingredient-equivalent-1037-Gordon Food Service-431739"
+  },
+  {
+    "id": "method-equivalent-1037-S-5068151",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 5068151 as a provisional ingredient equivalent for ingredient #1037. Turano 97615 potato dough balls, 240 pieces at 2.4 oz; excludes baked buns. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 240 x 2.4 OZ; costing pack 240 x 1 EA",
+    "targets": "Ingredient #1037; Shamrock Foods SKU 5068151",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1037/5068151",
+        "line": 27
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1037,supplier=Shamrock Foods,sku=5068151]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "240 x 2.4 OZ",
+    "costingPack": "240 x 1 EA",
+    "supplier": "Shamrock Foods",
+    "sku": "5068151",
+    "ingredientId": "1037",
+    "canonicalRuleId": "ingredient-equivalent-1037-Shamrock Foods-5068151"
+  },
+  {
+    "id": "method-equivalent-1044-B-119164",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 119164 as a provisional ingredient equivalent for ingredient #1044. Hotel-and-restaurant all-purpose flour; excludes cake flour. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 25 LB",
+    "targets": "Ingredient #1044; Ben E. Keith SKU 119164",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1044/119164",
+        "line": 28
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1044,supplier=Ben E. Keith,sku=119164]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 25 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "119164",
+    "ingredientId": "1044",
+    "canonicalRuleId": "ingredient-equivalent-1044-Ben E. Keith-119164"
+  },
+  {
+    "id": "method-equivalent-1044-G-227528",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 227528 as a provisional ingredient equivalent for ingredient #1044. Hotel-and-restaurant all-purpose flour; excludes cake flour. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 2 x 25 LB",
+    "targets": "Ingredient #1044; Gordon Food Service SKU 227528",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1044/227528",
+        "line": 28
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1044,supplier=Gordon Food Service,sku=227528]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "2 x 25 LB",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "227528",
+    "ingredientId": "1044",
+    "canonicalRuleId": "ingredient-equivalent-1044-Gordon Food Service-227528"
+  },
+  {
+    "id": "method-equivalent-1044-S-3712371",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 3712371 as a provisional ingredient equivalent for ingredient #1044. Hotel-and-restaurant all-purpose flour; excludes cake flour. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 50 LB",
+    "targets": "Ingredient #1044; Shamrock Foods SKU 3712371",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1044/3712371",
+        "line": 28
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1044,supplier=Shamrock Foods,sku=3712371]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "3712371",
+    "ingredientId": "1044",
+    "canonicalRuleId": "ingredient-equivalent-1044-Shamrock Foods-3712371"
+  },
+  {
+    "id": "method-equivalent-1044-S-3713691",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 3713691 as a provisional ingredient equivalent for ingredient #1044. Hotel-and-restaurant all-purpose flour; excludes cake flour. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 25 LB",
+    "targets": "Ingredient #1044; Shamrock Foods SKU 3713691",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1044/3713691",
+        "line": 28
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1044,supplier=Shamrock Foods,sku=3713691]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 25 LB",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "3713691",
+    "ingredientId": "1044",
+    "canonicalRuleId": "ingredient-equivalent-1044-Shamrock Foods-3713691"
+  },
+  {
+    "id": "method-equivalent-1047-B-191383",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 191383 as a provisional ingredient equivalent for ingredient #1047. All-beef skinless 7-inch 5-to-1-pound franks; excludes other sizes. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 5 LB",
+    "targets": "Ingredient #1047; Ben E. Keith SKU 191383",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1047/191383",
+        "line": 29
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1047,supplier=Ben E. Keith,sku=191383]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "191383",
+    "ingredientId": "1047",
+    "canonicalRuleId": "ingredient-equivalent-1047-Ben E. Keith-191383"
+  },
+  {
+    "id": "method-equivalent-1047-B-195310",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 195310 as a provisional ingredient equivalent for ingredient #1047. All-beef skinless 7-inch 5-to-1-pound franks; excludes other sizes. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 5 LB",
+    "targets": "Ingredient #1047; Ben E. Keith SKU 195310",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1047/195310",
+        "line": 29
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1047,supplier=Ben E. Keith,sku=195310]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "195310",
+    "ingredientId": "1047",
+    "canonicalRuleId": "ingredient-equivalent-1047-Ben E. Keith-195310"
+  },
+  {
+    "id": "method-equivalent-1047-G-768661",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 768661 as a provisional ingredient equivalent for ingredient #1047. All-beef skinless 7-inch 5-to-1-pound franks; excludes other sizes. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 5 LB",
+    "targets": "Ingredient #1047; Gordon Food Service SKU 768661",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1047/768661",
+        "line": 29
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1047,supplier=Gordon Food Service,sku=768661]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "768661",
+    "ingredientId": "1047",
+    "canonicalRuleId": "ingredient-equivalent-1047-Gordon Food Service-768661"
+  },
+  {
+    "id": "method-equivalent-1047-S-2382581",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 2382581 as a provisional ingredient equivalent for ingredient #1047. All-beef skinless 7-inch 5-to-1-pound franks; excludes other sizes. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 5 LB",
+    "targets": "Ingredient #1047; Shamrock Foods SKU 2382581",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1047/2382581",
+        "line": 29
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1047,supplier=Shamrock Foods,sku=2382581]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 5 LB",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "2382581",
+    "ingredientId": "1047",
+    "canonicalRuleId": "ingredient-equivalent-1047-Shamrock Foods-2382581"
+  },
+  {
+    "id": "method-equivalent-1052-B-191258",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 191258 as a provisional ingredient equivalent for ingredient #1052. Saputo 1011848 vanilla soft-serve mix; no weight/volume density assumed. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 2 x 2.5 GAL",
+    "targets": "Ingredient #1052; Ben E. Keith SKU 191258",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1052/191258",
+        "line": 30
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1052,supplier=Ben E. Keith,sku=191258]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "2 x 2.5 GAL",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "191258",
+    "ingredientId": "1052",
+    "canonicalRuleId": "ingredient-equivalent-1052-Ben E. Keith-191258"
+  },
+  {
+    "id": "method-equivalent-1052-G-441631",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 441631 as a provisional ingredient equivalent for ingredient #1052. Saputo 1011848 vanilla soft-serve mix; no weight/volume density assumed. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 2 x 2.5 GA",
+    "targets": "Ingredient #1052; Gordon Food Service SKU 441631",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1052/441631",
+        "line": 30
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1052,supplier=Gordon Food Service,sku=441631]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "2 x 2.5 GA",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "441631",
+    "ingredientId": "1052",
+    "canonicalRuleId": "ingredient-equivalent-1052-Gordon Food Service-441631"
+  },
+  {
+    "id": "method-equivalent-1052-S-5068241",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 5068241 as a provisional ingredient equivalent for ingredient #1052. Saputo 1011848 vanilla soft-serve mix; no weight/volume density assumed. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 2 x 2.5 GL",
+    "targets": "Ingredient #1052; Shamrock Foods SKU 5068241",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1052/5068241",
+        "line": 30
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1052,supplier=Shamrock Foods,sku=5068241]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "2 x 2.5 GL",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "5068241",
+    "ingredientId": "1052",
+    "canonicalRuleId": "ingredient-equivalent-1052-Shamrock Foods-5068241"
+  },
+  {
+    "id": "method-equivalent-1062-B-138201",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 138201 as a provisional ingredient equivalent for ingredient #1062. Whole premium iceberg lettuce, 24 heads; excludes chopped lettuce. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 24 CT",
+    "targets": "Ingredient #1062; Ben E. Keith SKU 138201",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1062/138201",
+        "line": 31
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1062,supplier=Ben E. Keith,sku=138201]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 24 CT",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "138201",
+    "ingredientId": "1062",
+    "canonicalRuleId": "ingredient-equivalent-1062-Ben E. Keith-138201"
+  },
+  {
+    "id": "method-equivalent-1062-B-106006",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 106006 as a provisional ingredient equivalent for ingredient #1062. Whole premium iceberg lettuce, 24 heads; excludes chopped lettuce. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 24 CT",
+    "targets": "Ingredient #1062; Ben E. Keith SKU 106006",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1062/106006",
+        "line": 31
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1062,supplier=Ben E. Keith,sku=106006]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 24 CT",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "106006",
+    "ingredientId": "1062",
+    "canonicalRuleId": "ingredient-equivalent-1062-Ben E. Keith-106006"
+  },
+  {
+    "id": "method-equivalent-1062-G-198633",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 198633 as a provisional ingredient equivalent for ingredient #1062. Whole premium iceberg lettuce, 24 heads; excludes chopped lettuce. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 24 x 1 EA",
+    "targets": "Ingredient #1062; Gordon Food Service SKU 198633",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1062/198633",
+        "line": 31
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1062,supplier=Gordon Food Service,sku=198633]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "24 x 1 EA",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "198633",
+    "ingredientId": "1062",
+    "canonicalRuleId": "ingredient-equivalent-1062-Gordon Food Service-198633"
+  },
+  {
+    "id": "method-equivalent-1062-S-1908481",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 1908481 as a provisional ingredient equivalent for ingredient #1062. Whole premium iceberg lettuce, 24 heads; excludes chopped lettuce. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 24 PK; costing pack 24 x 1 EA",
+    "targets": "Ingredient #1062; Shamrock Foods SKU 1908481",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1062/1908481",
+        "line": 31
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1062,supplier=Shamrock Foods,sku=1908481]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 24 PK",
+    "costingPack": "24 x 1 EA",
+    "supplier": "Shamrock Foods",
+    "sku": "1908481",
+    "ingredientId": "1062",
+    "canonicalRuleId": "ingredient-equivalent-1062-Shamrock Foods-1908481"
+  },
+  {
+    "id": "method-equivalent-1076-B-140003",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 140003 as a provisional ingredient equivalent for ingredient #1076. Fresh whole medium white mushrooms; excludes sliced and canned. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 10 LB",
+    "targets": "Ingredient #1076; Ben E. Keith SKU 140003",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1076/140003",
+        "line": 32
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1076,supplier=Ben E. Keith,sku=140003]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 10 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "140003",
+    "ingredientId": "1076",
+    "canonicalRuleId": "ingredient-equivalent-1076-Ben E. Keith-140003"
+  },
+  {
+    "id": "method-equivalent-1076-B-209306",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 209306 as a provisional ingredient equivalent for ingredient #1076. Fresh whole medium white mushrooms; excludes sliced and canned. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 10 LB",
+    "targets": "Ingredient #1076; Ben E. Keith SKU 209306",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1076/209306",
+        "line": 32
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1076,supplier=Ben E. Keith,sku=209306]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 10 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "209306",
+    "ingredientId": "1076",
+    "canonicalRuleId": "ingredient-equivalent-1076-Ben E. Keith-209306"
+  },
+  {
+    "id": "method-equivalent-1076-G-198684",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 198684 as a provisional ingredient equivalent for ingredient #1076. Fresh whole medium white mushrooms; excludes sliced and canned. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 10 LB",
+    "targets": "Ingredient #1076; Gordon Food Service SKU 198684",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1076/198684",
+        "line": 32
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1076,supplier=Gordon Food Service,sku=198684]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 10 LB",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "198684",
+    "ingredientId": "1076",
+    "canonicalRuleId": "ingredient-equivalent-1076-Gordon Food Service-198684"
+  },
+  {
+    "id": "method-equivalent-1076-S-1907601",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 1907601 as a provisional ingredient equivalent for ingredient #1076. Fresh whole medium white mushrooms; excludes sliced and canned. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 10 LB",
+    "targets": "Ingredient #1076; Shamrock Foods SKU 1907601",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1076/1907601",
+        "line": 32
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1076,supplier=Shamrock Foods,sku=1907601]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 10 LB",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "1907601",
+    "ingredientId": "1076",
+    "canonicalRuleId": "ingredient-equivalent-1076-Shamrock Foods-1907601"
+  },
+  {
+    "id": "method-equivalent-1080-B-155012",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 155012 as a provisional ingredient equivalent for ingredient #1080. Whole yellow jumbo onions; excludes red onions and prepared onions. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 50 LB",
+    "targets": "Ingredient #1080; Ben E. Keith SKU 155012",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1080/155012",
+        "line": 33
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1080,supplier=Ben E. Keith,sku=155012]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "155012",
+    "ingredientId": "1080",
+    "canonicalRuleId": "ingredient-equivalent-1080-Ben E. Keith-155012"
+  },
+  {
+    "id": "method-equivalent-1080-B-206340",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 206340 as a provisional ingredient equivalent for ingredient #1080. Whole yellow jumbo onions; excludes red onions and prepared onions. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 50 LB",
+    "targets": "Ingredient #1080; Ben E. Keith SKU 206340",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1080/206340",
+        "line": 33
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1080,supplier=Ben E. Keith,sku=206340]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "206340",
+    "ingredientId": "1080",
+    "canonicalRuleId": "ingredient-equivalent-1080-Ben E. Keith-206340"
+  },
+  {
+    "id": "method-equivalent-1080-S-4708531",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 4708531 as a provisional ingredient equivalent for ingredient #1080. Whole yellow jumbo onions; excludes red onions and prepared onions. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 50 LB",
+    "targets": "Ingredient #1080; Shamrock Foods SKU 4708531",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1080/4708531",
+        "line": 33
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1080,supplier=Shamrock Foods,sku=4708531]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "4708531",
+    "ingredientId": "1080",
+    "canonicalRuleId": "ingredient-equivalent-1080-Shamrock Foods-4708531"
+  },
+  {
+    "id": "method-equivalent-1089-B-110417",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 110417 as a provisional ingredient equivalent for ingredient #1089. Sliced jalapenos; no drained-weight or gallon-to-weight assumption. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 6 x #10 CAN",
+    "targets": "Ingredient #1089; Ben E. Keith SKU 110417",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1089/110417",
+        "line": 34
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1089,supplier=Ben E. Keith,sku=110417]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "6 x #10 CAN",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "110417",
+    "ingredientId": "1089",
+    "canonicalRuleId": "ingredient-equivalent-1089-Ben E. Keith-110417"
+  },
+  {
+    "id": "method-equivalent-1089-G-489220",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 489220 as a provisional ingredient equivalent for ingredient #1089. Sliced jalapenos; no drained-weight or gallon-to-weight assumption. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 1 GA",
+    "targets": "Ingredient #1089; Gordon Food Service SKU 489220",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1089/489220",
+        "line": 34
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1089,supplier=Gordon Food Service,sku=489220]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 1 GA",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "489220",
+    "ingredientId": "1089",
+    "canonicalRuleId": "ingredient-equivalent-1089-Gordon Food Service-489220"
+  },
+  {
+    "id": "method-equivalent-1089-S-2097871",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 2097871 as a provisional ingredient equivalent for ingredient #1089. Sliced jalapenos; no drained-weight or gallon-to-weight assumption. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 6 x 10 CN",
+    "targets": "Ingredient #1089; Shamrock Foods SKU 2097871",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1089/2097871",
+        "line": 34
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1089,supplier=Shamrock Foods,sku=2097871]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "6 x 10 CN",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "2097871",
+    "ingredientId": "1089",
+    "canonicalRuleId": "ingredient-equivalent-1089-Shamrock Foods-2097871"
+  },
+  {
+    "id": "method-equivalent-1093-B-209304",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 209304 as a provisional ingredient equivalent for ingredient #1093. Fresh whole russet/chipping potatoes used as an ingredient-equivalence estimate; brand/grade suitability awaits Operations. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 50 LB",
+    "targets": "Ingredient #1093; Ben E. Keith SKU 209304",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1093/209304",
+        "line": 35
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1093,supplier=Ben E. Keith,sku=209304]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "209304",
+    "ingredientId": "1093",
+    "canonicalRuleId": "ingredient-equivalent-1093-Ben E. Keith-209304"
+  },
+  {
+    "id": "method-equivalent-1093-B-191771",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 191771 as a provisional ingredient equivalent for ingredient #1093. Fresh whole russet/chipping potatoes used as an ingredient-equivalence estimate; brand/grade suitability awaits Operations. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 50 LB",
+    "targets": "Ingredient #1093; Ben E. Keith SKU 191771",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1093/191771",
+        "line": 35
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1093,supplier=Ben E. Keith,sku=191771]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "191771",
+    "ingredientId": "1093",
+    "canonicalRuleId": "ingredient-equivalent-1093-Ben E. Keith-191771"
+  },
+  {
+    "id": "method-equivalent-1093-G-436994",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 436994 as a provisional ingredient equivalent for ingredient #1093. Fresh whole russet/chipping potatoes used as an ingredient-equivalence estimate; brand/grade suitability awaits Operations. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 50 LB",
+    "targets": "Ingredient #1093; Gordon Food Service SKU 436994",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1093/436994",
+        "line": 35
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1093,supplier=Gordon Food Service,sku=436994]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "436994",
+    "ingredientId": "1093",
+    "canonicalRuleId": "ingredient-equivalent-1093-Gordon Food Service-436994"
+  },
+  {
+    "id": "method-equivalent-1093-S-5068981",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 5068981 as a provisional ingredient equivalent for ingredient #1093. Fresh whole russet/chipping potatoes used as an ingredient-equivalence estimate; brand/grade suitability awaits Operations. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 50 LB",
+    "targets": "Ingredient #1093; Shamrock Foods SKU 5068981",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1093/5068981",
+        "line": 35
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1093,supplier=Shamrock Foods,sku=5068981]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "5068981",
+    "ingredientId": "1093",
+    "canonicalRuleId": "ingredient-equivalent-1093-Shamrock Foods-5068981"
+  },
+  {
+    "id": "method-equivalent-1095-B-674107",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 674107 as a provisional ingredient equivalent for ingredient #1095. Single-serving sweet relish packets, 200 x 9 g; excludes bulk relish. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 200 x 9 GRM; costing pack 200 x 1 EA",
+    "targets": "Ingredient #1095; Ben E. Keith SKU 674107",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1095/674107",
+        "line": 36
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1095,supplier=Ben E. Keith,sku=674107]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "200 x 9 GRM",
+    "costingPack": "200 x 1 EA",
+    "supplier": "Ben E. Keith",
+    "sku": "674107",
+    "ingredientId": "1095",
+    "canonicalRuleId": "ingredient-equivalent-1095-Ben E. Keith-674107"
+  },
+  {
+    "id": "method-equivalent-1095-G-187216",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 187216 as a provisional ingredient equivalent for ingredient #1095. Single-serving sweet relish packets, 200 x 9 g; excludes bulk relish. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 200 x 9 GR; costing pack 200 x 1 EA",
+    "targets": "Ingredient #1095; Gordon Food Service SKU 187216",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1095/187216",
+        "line": 36
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1095,supplier=Gordon Food Service,sku=187216]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "200 x 9 GR",
+    "costingPack": "200 x 1 EA",
+    "supplier": "Gordon Food Service",
+    "sku": "187216",
+    "ingredientId": "1095",
+    "canonicalRuleId": "ingredient-equivalent-1095-Gordon Food Service-187216"
+  },
+  {
+    "id": "method-equivalent-1104-B-206295",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 206295 as a provisional ingredient equivalent for ingredient #1104. Burger-and-fry seasoning in 15 lb cases; excludes sweet-potato seasoning. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 15 LB",
+    "targets": "Ingredient #1104; Ben E. Keith SKU 206295",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1104/206295",
+        "line": 37
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1104,supplier=Ben E. Keith,sku=206295]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 15 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "206295",
+    "ingredientId": "1104",
+    "canonicalRuleId": "ingredient-equivalent-1104-Ben E. Keith-206295"
+  },
+  {
+    "id": "method-equivalent-1104-G-543178",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 543178 as a provisional ingredient equivalent for ingredient #1104. Burger-and-fry seasoning in 15 lb cases; excludes sweet-potato seasoning. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 15 LB",
+    "targets": "Ingredient #1104; Gordon Food Service SKU 543178",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1104/543178",
+        "line": 37
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1104,supplier=Gordon Food Service,sku=543178]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 15 LB",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "543178",
+    "ingredientId": "1104",
+    "canonicalRuleId": "ingredient-equivalent-1104-Gordon Food Service-543178"
+  },
+  {
+    "id": "method-equivalent-1104-G-525897",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 525897 as a provisional ingredient equivalent for ingredient #1104. Burger-and-fry seasoning in 15 lb cases; excludes sweet-potato seasoning. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 15 LB",
+    "targets": "Ingredient #1104; Gordon Food Service SKU 525897",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1104/525897",
+        "line": 37
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1104,supplier=Gordon Food Service,sku=525897]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 15 LB",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "525897",
+    "ingredientId": "1104",
+    "canonicalRuleId": "ingredient-equivalent-1104-Gordon Food Service-525897"
+  },
+  {
+    "id": "method-equivalent-1104-S-0022310",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 0022310 as a provisional ingredient equivalent for ingredient #1104. Burger-and-fry seasoning in 15 lb cases; excludes sweet-potato seasoning. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 15 LB",
+    "targets": "Ingredient #1104; Shamrock Foods SKU 0022310",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1104/0022310",
+        "line": 37
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1104,supplier=Shamrock Foods,sku=0022310]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 15 LB",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "0022310",
+    "ingredientId": "1104",
+    "canonicalRuleId": "ingredient-equivalent-1104-Shamrock Foods-0022310"
+  },
+  {
+    "id": "method-equivalent-1113-B-780002",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 780002 as a provisional ingredient equivalent for ingredient #1113. Extra-fine granulated cane sugar; excludes explicit beet sugar and packets. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 25 LB",
+    "targets": "Ingredient #1113; Ben E. Keith SKU 780002",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1113/780002",
+        "line": 38
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1113,supplier=Ben E. Keith,sku=780002]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 25 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "780002",
+    "ingredientId": "1113",
+    "canonicalRuleId": "ingredient-equivalent-1113-Ben E. Keith-780002"
+  },
+  {
+    "id": "method-equivalent-1113-B-780046",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 780046 as a provisional ingredient equivalent for ingredient #1113. Extra-fine granulated cane sugar; excludes explicit beet sugar and packets. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 25 LB",
+    "targets": "Ingredient #1113; Ben E. Keith SKU 780046",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1113/780046",
+        "line": 38
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1113,supplier=Ben E. Keith,sku=780046]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 25 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "780046",
+    "ingredientId": "1113",
+    "canonicalRuleId": "ingredient-equivalent-1113-Ben E. Keith-780046"
+  },
+  {
+    "id": "method-equivalent-1113-G-563191",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 563191 as a provisional ingredient equivalent for ingredient #1113. Extra-fine granulated cane sugar; excludes explicit beet sugar and packets. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 50 LB",
+    "targets": "Ingredient #1113; Gordon Food Service SKU 563191",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1113/563191",
+        "line": 38
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1113,supplier=Gordon Food Service,sku=563191]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 50 LB",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "563191",
+    "ingredientId": "1113",
+    "canonicalRuleId": "ingredient-equivalent-1113-Gordon Food Service-563191"
+  },
+  {
+    "id": "method-equivalent-1113-S-1735361",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 1735361 as a provisional ingredient equivalent for ingredient #1113. Extra-fine granulated cane sugar; excludes explicit beet sugar and packets. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 25 LB",
+    "targets": "Ingredient #1113; Shamrock Foods SKU 1735361",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1113/1735361",
+        "line": 38
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1113,supplier=Shamrock Foods,sku=1735361]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 25 LB",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "1735361",
+    "ingredientId": "1113",
+    "canonicalRuleId": "ingredient-equivalent-1113-Shamrock Foods-1735361"
+  },
+  {
+    "id": "method-equivalent-1118-B-787020",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 787020 as a provisional ingredient equivalent for ingredient #1118. Cherry Coca-Cola fountain syrup BIB, not ready-to-drink soda. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 5 GAL",
+    "targets": "Ingredient #1118; Ben E. Keith SKU 787020",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1118/787020",
+        "line": 39
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1118,supplier=Ben E. Keith,sku=787020]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 5 GAL",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "787020",
+    "ingredientId": "1118",
+    "canonicalRuleId": "ingredient-equivalent-1118-Ben E. Keith-787020"
+  },
+  {
+    "id": "method-equivalent-1118-G-175331",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 175331 as a provisional ingredient equivalent for ingredient #1118. Cherry Coca-Cola fountain syrup BIB, not ready-to-drink soda. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 2.5 GA",
+    "targets": "Ingredient #1118; Gordon Food Service SKU 175331",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1118/175331",
+        "line": 39
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1118,supplier=Gordon Food Service,sku=175331]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 2.5 GA",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "175331",
+    "ingredientId": "1118",
+    "canonicalRuleId": "ingredient-equivalent-1118-Gordon Food Service-175331"
+  },
+  {
+    "id": "method-equivalent-1118-G-325384",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 325384 as a provisional ingredient equivalent for ingredient #1118. Cherry Coca-Cola fountain syrup BIB, not ready-to-drink soda. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 5 GA",
+    "targets": "Ingredient #1118; Gordon Food Service SKU 325384",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1118/325384",
+        "line": 39
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1118,supplier=Gordon Food Service,sku=325384]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 5 GA",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "325384",
+    "ingredientId": "1118",
+    "canonicalRuleId": "ingredient-equivalent-1118-Gordon Food Service-325384"
+  },
+  {
+    "id": "method-equivalent-1118-S-1959751",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 1959751 as a provisional ingredient equivalent for ingredient #1118. Cherry Coca-Cola fountain syrup BIB, not ready-to-drink soda. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 5 GL",
+    "targets": "Ingredient #1118; Shamrock Foods SKU 1959751",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1118/1959751",
+        "line": 39
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1118,supplier=Shamrock Foods,sku=1959751]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 5 GL",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "1959751",
+    "ingredientId": "1118",
+    "canonicalRuleId": "ingredient-equivalent-1118-Shamrock Foods-1959751"
+  },
+  {
+    "id": "method-equivalent-1122-B-903579",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 903579 as a provisional ingredient equivalent for ingredient #1122. Coke Zero Sugar syrup BIB; explicit 5.25:1 listing held separately. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 2.5 GAL",
+    "targets": "Ingredient #1122; Ben E. Keith SKU 903579",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1122/903579",
+        "line": 40
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1122,supplier=Ben E. Keith,sku=903579]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 2.5 GAL",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "903579",
+    "ingredientId": "1122",
+    "canonicalRuleId": "ingredient-equivalent-1122-Ben E. Keith-903579"
+  },
+  {
+    "id": "method-equivalent-1122-G-740382",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 740382 as a provisional ingredient equivalent for ingredient #1122. Coke Zero Sugar syrup BIB; explicit 5.25:1 listing held separately. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 2.5 GA",
+    "targets": "Ingredient #1122; Gordon Food Service SKU 740382",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1122/740382",
+        "line": 40
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1122,supplier=Gordon Food Service,sku=740382]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 2.5 GA",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "740382",
+    "ingredientId": "1122",
+    "canonicalRuleId": "ingredient-equivalent-1122-Gordon Food Service-740382"
+  },
+  {
+    "id": "method-equivalent-1122-G-732880",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 732880 as a provisional ingredient equivalent for ingredient #1122. Coke Zero Sugar syrup BIB; explicit 5.25:1 listing held separately. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 5 GA",
+    "targets": "Ingredient #1122; Gordon Food Service SKU 732880",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1122/732880",
+        "line": 40
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1122,supplier=Gordon Food Service,sku=732880]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 5 GA",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "732880",
+    "ingredientId": "1122",
+    "canonicalRuleId": "ingredient-equivalent-1122-Gordon Food Service-732880"
+  },
+  {
+    "id": "method-equivalent-1122-S-2544801",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 2544801 as a provisional ingredient equivalent for ingredient #1122. Coke Zero Sugar syrup BIB; explicit 5.25:1 listing held separately. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 2.5 GL",
+    "targets": "Ingredient #1122; Shamrock Foods SKU 2544801",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1122/2544801",
+        "line": 40
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1122,supplier=Shamrock Foods,sku=2544801]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 2.5 GL",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "2544801",
+    "ingredientId": "1122",
+    "canonicalRuleId": "ingredient-equivalent-1122-Shamrock Foods-2544801"
+  },
+  {
+    "id": "method-equivalent-1129-B-121238",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 121238 as a provisional ingredient equivalent for ingredient #1129. Monin green mint syrup M-FR021F. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 1 LTR",
+    "targets": "Ingredient #1129; Ben E. Keith SKU 121238",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1129/121238",
+        "line": 41
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1129,supplier=Ben E. Keith,sku=121238]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 1 LTR",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "121238",
+    "ingredientId": "1129",
+    "canonicalRuleId": "ingredient-equivalent-1129-Ben E. Keith-121238"
+  },
+  {
+    "id": "method-equivalent-1129-G-639144",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 639144 as a provisional ingredient equivalent for ingredient #1129. Monin green mint syrup M-FR021F. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 1 LT",
+    "targets": "Ingredient #1129; Gordon Food Service SKU 639144",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1129/639144",
+        "line": 41
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1129,supplier=Gordon Food Service,sku=639144]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 1 LT",
+    "costingPack": null,
+    "supplier": "Gordon Food Service",
+    "sku": "639144",
+    "ingredientId": "1129",
+    "canonicalRuleId": "ingredient-equivalent-1129-Gordon Food Service-639144"
+  },
+  {
+    "id": "method-equivalent-1129-S-4937181",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 4937181 as a provisional ingredient equivalent for ingredient #1129. Monin green mint syrup M-FR021F. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 4 x 1 LT",
+    "targets": "Ingredient #1129; Shamrock Foods SKU 4937181",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1129/4937181",
+        "line": 41
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1129,supplier=Shamrock Foods,sku=4937181]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "4 x 1 LT",
+    "costingPack": null,
+    "supplier": "Shamrock Foods",
+    "sku": "4937181",
+    "ingredientId": "1129",
+    "canonicalRuleId": "ingredient-equivalent-1129-Shamrock Foods-4937181"
+  },
+  {
+    "id": "method-equivalent-1135-B-210033",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 210033 as a provisional ingredient equivalent for ingredient #1135. Fresh 5x5 two-layer tomatoes; excludes 4x5, 5x6 and Roma. Only the 50-count case supplies an each price. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 20 LB",
+    "targets": "Ingredient #1135; Ben E. Keith SKU 210033",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1135/210033",
+        "line": 42
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1135,supplier=Ben E. Keith,sku=210033]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 20 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "210033",
+    "ingredientId": "1135",
+    "canonicalRuleId": "ingredient-equivalent-1135-Ben E. Keith-210033"
+  },
+  {
+    "id": "method-equivalent-1135-S-4865241",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 4865241 as a provisional ingredient equivalent for ingredient #1135. Fresh 5x5 two-layer tomatoes; excludes 4x5, 5x6 and Roma. Only the 50-count case supplies an each price. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 1 x 50 PK; costing pack 50 x 1 EA",
+    "targets": "Ingredient #1135; Shamrock Foods SKU 4865241",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1135/4865241",
+        "line": 42
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1135,supplier=Shamrock Foods,sku=4865241]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "1 x 50 PK",
+    "costingPack": "50 x 1 EA",
+    "supplier": "Shamrock Foods",
+    "sku": "4865241",
+    "ingredientId": "1135",
+    "canonicalRuleId": "ingredient-equivalent-1135-Shamrock Foods-4865241"
+  },
+  {
+    "id": "method-equivalent-1143-B-178002",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 178002 as a provisional ingredient equivalent for ingredient #1143. Purified water in 16.9 oz bottles; excludes spring water and bulk containers. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 32 x 16.9 OZ; costing pack 32 x 1 EA",
+    "targets": "Ingredient #1143; Ben E. Keith SKU 178002",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1143/178002",
+        "line": 43
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1143,supplier=Ben E. Keith,sku=178002]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "32 x 16.9 OZ",
+    "costingPack": "32 x 1 EA",
+    "supplier": "Ben E. Keith",
+    "sku": "178002",
+    "ingredientId": "1143",
+    "canonicalRuleId": "ingredient-equivalent-1143-Ben E. Keith-178002"
+  },
+  {
+    "id": "method-equivalent-1143-B-630142",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 630142 as a provisional ingredient equivalent for ingredient #1143. Purified water in 16.9 oz bottles; excludes spring water and bulk containers. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 24 x 16.9 OZ; costing pack 24 x 1 EA",
+    "targets": "Ingredient #1143; Ben E. Keith SKU 630142",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1143/630142",
+        "line": 43
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1143,supplier=Ben E. Keith,sku=630142]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "24 x 16.9 OZ",
+    "costingPack": "24 x 1 EA",
+    "supplier": "Ben E. Keith",
+    "sku": "630142",
+    "ingredientId": "1143",
+    "canonicalRuleId": "ingredient-equivalent-1143-Ben E. Keith-630142"
+  },
+  {
+    "id": "method-equivalent-1145-B-194225",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Ben E. Keith SKU 194225 as a provisional ingredient equivalent for ingredient #1145. Cooked chicken breast fillet with grill marks; excludes breaded chicken. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 2 x 5 LB",
+    "targets": "Ingredient #1145; Ben E. Keith SKU 194225",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1145/194225",
+        "line": 44
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1145,supplier=Ben E. Keith,sku=194225]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "2 x 5 LB",
+    "costingPack": null,
+    "supplier": "Ben E. Keith",
+    "sku": "194225",
+    "ingredientId": "1145",
+    "canonicalRuleId": "ingredient-equivalent-1145-Ben E. Keith-194225"
+  },
+  {
+    "id": "method-equivalent-1149-G-266519",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Gordon Food Service SKU 266519 as a provisional ingredient equivalent for ingredient #1149. Clear 20 oz cold-drink cups; source sleeve counts explicitly multiplied. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 12 x 60 1N; costing pack 720 x 1 EA",
+    "targets": "Ingredient #1149; Gordon Food Service SKU 266519",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1149/266519",
+        "line": 45
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1149,supplier=Gordon Food Service,sku=266519]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "12 x 60 1N",
+    "costingPack": "720 x 1 EA",
+    "supplier": "Gordon Food Service",
+    "sku": "266519",
+    "ingredientId": "1149",
+    "canonicalRuleId": "ingredient-equivalent-1149-Gordon Food Service-266519"
+  },
+  {
+    "id": "method-equivalent-1149-S-0003125",
+    "category": "Supplier ingredient equivalence",
+    "plainEnglish": "Use Shamrock Foods SKU 0003125 as a provisional ingredient equivalent for ingredient #1149. Clear 20 oz cold-drink cups; source sleeve counts explicitly multiplied. This is an ingredient-use estimate, not a claim that it is the identical Sysco manufacturer product.",
+    "valueunit": "Source pack 12 x 50 PK; costing pack 600 x 1 EA",
+    "targets": "Ingredient #1149; Shamrock Foods SKU 0003125",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "RULES/1149/0003125",
+        "line": 45
+      },
+      {
+        "path": "scratch/cogs/mooyah/ingredient_link_recovery_2026-10-23/recipe_catalog_product_links.json",
+        "pointer": "/links[ingredientSourceId=1149,supplier=Shamrock Foods,sku=0003125]"
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted provisional ingredient equivalent; Operations pending",
+    "sourcePack": "12 x 50 PK",
+    "costingPack": "600 x 1 EA",
+    "supplier": "Shamrock Foods",
+    "sku": "0003125",
+    "ingredientId": "1149",
+    "canonicalRuleId": "ingredient-equivalent-1149-Shamrock Foods-0003125"
+  },
+  {
+    "id": "method-counted-existing-1001",
+    "category": "Pack count interpretation",
+    "plainEnglish": "For already accepted ingredient #1001 product identities with an explicit individual-unit pack, use the documented piece count, not the printed weight of each piece. A multi-pound bulk bag does not become one serving.",
+    "valueunit": "72 each per case",
+    "targets": "Ingredient #1001",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "COUNTED/1001",
+        "line": 49
+      }
+    ],
+    "reviewState": "Source package-count evidence; not a density/yield assumption"
+  },
+  {
+    "id": "method-counted-existing-1038",
+    "category": "Pack count interpretation",
+    "plainEnglish": "For already accepted ingredient #1038 product identities with an explicit individual-unit pack, use the documented piece count, not the printed weight of each piece. A multi-pound bulk bag does not become one serving.",
+    "valueunit": "213 each per case",
+    "targets": "Ingredient #1038",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "COUNTED/1038",
+        "line": 49
+      }
+    ],
+    "reviewState": "Source package-count evidence; not a density/yield assumption"
+  },
+  {
+    "id": "method-counted-existing-1075",
+    "category": "Pack count interpretation",
+    "plainEnglish": "For already accepted ingredient #1075 product identities with an explicit individual-unit pack, use the documented piece count, not the printed weight of each piece. A multi-pound bulk bag does not become one serving.",
+    "valueunit": "Explicit outer count per reviewed individual-unit case",
+    "targets": "Ingredient #1075",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "COUNTED/1075",
+        "line": 49
+      }
+    ],
+    "reviewState": "Source package-count evidence; not a density/yield assumption"
+  },
+  {
+    "id": "method-counted-existing-1087",
+    "category": "Pack count interpretation",
+    "plainEnglish": "For already accepted ingredient #1087 product identities with an explicit individual-unit pack, use the documented piece count, not the printed weight of each piece. A multi-pound bulk bag does not become one serving.",
+    "valueunit": "48 each per case",
+    "targets": "Ingredient #1087",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "COUNTED/1087",
+        "line": 49
+      }
+    ],
+    "reviewState": "Source package-count evidence; not a density/yield assumption"
+  },
+  {
+    "id": "method-counted-existing-1132",
+    "category": "Pack count interpretation",
+    "plainEnglish": "For already accepted ingredient #1132 product identities with an explicit individual-unit pack, use the documented piece count, not the printed weight of each piece. A multi-pound bulk bag does not become one serving.",
+    "valueunit": "32 each per case",
+    "targets": "Ingredient #1132",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "COUNTED/1132",
+        "line": 49
+      }
+    ],
+    "reviewState": "Source package-count evidence; not a density/yield assumption"
+  },
+  {
+    "id": "method-counted-existing-1140",
+    "category": "Pack count interpretation",
+    "plainEnglish": "For already accepted ingredient #1140 product identities with an explicit individual-unit pack, use the documented piece count, not the printed weight of each piece. A multi-pound bulk bag does not become one serving.",
+    "valueunit": "30 each per case",
+    "targets": "Ingredient #1140",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/recover_mooyah_ingredient_equivalents.py",
+        "pointer": "COUNTED/1140",
+        "line": 49
+      }
+    ],
+    "reviewState": "Source package-count evidence; not a density/yield assumption"
+  },
+  {
+    "id": "method-beef-1008-bek-205265-plymouth-upc-pack-v1",
+    "category": "Reviewed product identity",
+    "plainEnglish": "The historical and current product share a valid UPC, manufacturer and exact 108 x 3.8 oz pack. The specific MPN variation is accepted for this pair only. All 972 historical rows have the same identity and pack; 967 positive case purchases are eligible before import checks.",
+    "valueunit": "108 x 3.8 OZ; UPC 00810081104203",
+    "targets": "Ingredient #1008; Ben E. Keith 205265 → original Sysco 7495800",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/mooyah_historical_identity_reviews.json",
+        "pointer": "/matches/0"
+      }
+    ],
+    "reviewState": "Accepted exact identity exception; Operations pending",
+    "canonicalRuleId": "beef-1008-bek-205265-plymouth-upc-pack-v1"
+  },
+  {
+    "id": "method-beef-1008-shamrock-0035889-fresh-colorado-v1",
+    "category": "Reviewed product identity",
+    "plainEnglish": "Match the refrigerated historical product to the compatible fresh Sysco product using the same valid UPC, manufacturer, MPN and exact pack. The frozen sibling is not a matching anchor. All 460 historical rows have the same identity and pack; 445 positive case purchases are eligible before import checks.",
+    "valueunit": "128 x 3.8 OZ; UPC 10885023813403",
+    "targets": "Ingredient #1008; Shamrock Foods 0035889 → original Sysco 7495229",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/mooyah_historical_identity_reviews.json",
+        "pointer": "/matches/1"
+      }
+    ],
+    "reviewState": "Accepted exact identity exception; Operations pending",
+    "canonicalRuleId": "beef-1008-shamrock-0035889-fresh-colorado-v1"
+  },
+  {
+    "id": "method-vanilla-density-equivalent-191258",
+    "category": "Supplier conversion extension",
+    "plainEnglish": "Extend the already accepted generic vanilla-mix density estimate to the reviewed Saputo equivalent Ben E. Keith SKU 191258. This is not an exact-SKU measured density.",
+    "valueunit": "1.10 kg/L; approximately 734.395592 weight oz per 5-US-gallon case",
+    "targets": "Ingredient #1052; Ben E. Keith SKU 191258; 2 x 2.5 GAL",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_purchase_conversions.py",
+        "pointer": "reviewed_rules/vanilla-saputo-equivalents-density-estimate-20261023/191258",
+        "line": 38
+      }
+    ],
+    "applied": true,
+    "reviewState": "User accepted estimate; Operations pending",
+    "canonicalRuleId": "vanilla-saputo-equivalents-density-estimate-20261023"
+  },
+  {
+    "id": "method-vanilla-density-equivalent-441631",
+    "category": "Supplier conversion extension",
+    "plainEnglish": "Extend the already accepted generic vanilla-mix density estimate to the reviewed Saputo equivalent Gordon Food Service SKU 441631. This is not an exact-SKU measured density.",
+    "valueunit": "1.10 kg/L; approximately 734.395592 weight oz per 5-US-gallon case",
+    "targets": "Ingredient #1052; Gordon Food Service SKU 441631; 2 x 2.5 GA",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_purchase_conversions.py",
+        "pointer": "reviewed_rules/vanilla-saputo-equivalents-density-estimate-20261023/441631",
+        "line": 38
+      }
+    ],
+    "applied": true,
+    "reviewState": "User accepted estimate; Operations pending",
+    "canonicalRuleId": "vanilla-saputo-equivalents-density-estimate-20261023"
+  },
+  {
+    "id": "method-vanilla-density-equivalent-5068241",
+    "category": "Supplier conversion extension",
+    "plainEnglish": "Extend the already accepted generic vanilla-mix density estimate to the reviewed Saputo equivalent Shamrock Foods SKU 5068241. This is not an exact-SKU measured density.",
+    "valueunit": "1.10 kg/L; approximately 734.395592 weight oz per 5-US-gallon case",
+    "targets": "Ingredient #1052; Shamrock Foods SKU 5068241; 2 x 2.5 GL",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_purchase_conversions.py",
+        "pointer": "reviewed_rules/vanilla-saputo-equivalents-density-estimate-20261023/5068241",
+        "line": 38
+      }
+    ],
+    "applied": true,
+    "reviewState": "User accepted estimate; Operations pending",
+    "canonicalRuleId": "vanilla-saputo-equivalents-density-estimate-20261023"
+  },
+  {
+    "id": "method-gfs-jalapeno-489220-yield",
+    "category": "Supplier conversion extension",
+    "plainEnglish": "Use the Gielow Z-733 manufacturer-serving evidence to extend the existing jalapeno estimate to GFS 489220. The specification’s 250 one-ounce servings imply usable weight, but measured drained weight remains unconfirmed.",
+    "valueunit": "250 usable weight oz per 4 x 1 GA case",
+    "targets": "Ingredient #1089; Gordon Food Service SKU 489220; GTIN 00793569007336",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_purchase_conversions.py",
+        "pointer": "reviewed_rules/jalapeno-gielow-z733-serving-yield-20261023",
+        "line": 54
+      }
+    ],
+    "applied": true,
+    "reviewState": "Accepted usable-weight estimate; Operations pending",
+    "canonicalRuleId": "jalapeno-gielow-z733-serving-yield-20261023"
+  },
+  {
+    "id": "method-bek-piece-count-102951",
+    "category": "Pack count interpretation",
+    "plainEnglish": "One recipe each is one individual apple-juice box, not one ounce of the liquid.",
+    "valueunit": "40 individual 6-oz boxes per case",
+    "targets": "Ingredient #1053; Ben E. Keith SKU 102951",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_purchase_conversions.py",
+        "pointer": "reviewed_rules/102951",
+        "line": 59
+      }
+    ],
+    "reviewState": "Explicit source individual-package count"
+  },
+  {
+    "id": "method-bek-piece-count-662110",
+    "category": "Pack count interpretation",
+    "plainEnglish": "One recipe each is one individual ranch-seasoning packet. This does not establish the prepared ranch batch yield.",
+    "valueunit": "18 individual 3.2-oz packets per case",
+    "targets": "Ingredient #1041; Ben E. Keith SKU 662110",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_purchase_conversions.py",
+        "pointer": "reviewed_rules/662110",
+        "line": 64
+      }
+    ],
+    "reviewState": "Explicit source individual-package count"
+  },
+  {
+    "id": "method-gfs-avocado-201383-sixty-fruit",
+    "category": "Supplier equivalence and count estimate",
+    "plainEnglish": "Treat GFS AVOCADO HASS RIPE 60CT as a whole ripe Hass ingredient equivalent and infer 60 fruit from the matching descriptions. Grade is unspecified; this is not verified as identical to the Sysco #2 avocado.",
+    "valueunit": "60 fruit per physical 23-lb case",
+    "targets": "Ingredient #1002; Gordon Food Service SKU 201383",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_avocado_assumption.py",
+        "pointer": "/DECISION / REASON",
+        "line": 21
+      },
+      {
+        "path": "scratch/cogs/mooyah/ops_confirmations_2026-10-23/avocado_link/conversion_audit.json",
+        "pointer": "/limits"
+      }
+    ],
+    "applied": true,
+    "reviewState": "User accepted provisional count/equivalence; Operations pending",
+    "canonicalRuleId": "avocado-1002-gfs-201383-sixty-fruit-estimate-20261023"
+  },
+  {
+    "id": "method-tractor-fluid-carton-185672",
+    "category": "Product-specific pack interpretation",
+    "plainEnglish": "Interpret this exact Ben E. Keith Tractor carton’s abbreviated 32 OZ pack as 32 fluid oz using matched manufacturer GTIN/MPN, dilution/yield specification and corresponding 32-FO distributor evidence. This does not convert generic weight ounces to fluid ounces.",
+    "valueunit": "12 x 32 FL OZ concentrate per case",
+    "targets": "Ingredient #1054; Ben E. Keith SKU 185672; source 12 x 32 OZ",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_tractor_conversions.py",
+        "pointer": "RULES/185672",
+        "line": 42
+      }
+    ],
+    "reviewState": "Exact-product manufacturer/source volume evidence; physical raw pack retained",
+    "canonicalRuleId": "tractor-fluid-volume-exact-product-20261023"
+  },
+  {
+    "id": "method-tractor-fluid-carton-4902971",
+    "category": "Product-specific pack interpretation",
+    "plainEnglish": "Interpret this exact Shamrock Foods Tractor carton’s abbreviated 32 OZ pack as 32 fluid oz using matched manufacturer GTIN/MPN, dilution/yield specification and corresponding 32-FO distributor evidence. This does not convert generic weight ounces to fluid ounces.",
+    "valueunit": "12 x 32 FL OZ concentrate per case",
+    "targets": "Ingredient #1054; Shamrock Foods SKU 4902971; source 12 x 32 OZ",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_tractor_conversions.py",
+        "pointer": "RULES/4902971",
+        "line": 42
+      }
+    ],
+    "reviewState": "Exact-product manufacturer/source volume evidence; physical raw pack retained",
+    "canonicalRuleId": "tractor-fluid-volume-exact-product-20261023"
+  },
+  {
+    "id": "method-tractor-fluid-carton-185671",
+    "category": "Product-specific pack interpretation",
+    "plainEnglish": "Interpret this exact Ben E. Keith Tractor carton’s abbreviated 32 OZ pack as 32 fluid oz using matched manufacturer GTIN/MPN, dilution/yield specification and corresponding 32-FO distributor evidence. This does not convert generic weight ounces to fluid ounces.",
+    "valueunit": "12 x 32 FL OZ concentrate per case",
+    "targets": "Ingredient #1055; Ben E. Keith SKU 185671; source 12 x 32 OZ",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_tractor_conversions.py",
+        "pointer": "RULES/185671",
+        "line": 42
+      }
+    ],
+    "reviewState": "Exact-product manufacturer/source volume evidence; physical raw pack retained",
+    "canonicalRuleId": "tractor-fluid-volume-exact-product-20261023"
+  },
+  {
+    "id": "method-tractor-fluid-carton-4944311",
+    "category": "Product-specific pack interpretation",
+    "plainEnglish": "Interpret this exact Shamrock Foods Tractor carton’s abbreviated 32 OZ pack as 32 fluid oz using matched manufacturer GTIN/MPN, dilution/yield specification and corresponding 32-FO distributor evidence. This does not convert generic weight ounces to fluid ounces.",
+    "valueunit": "12 x 32 FL OZ concentrate per case",
+    "targets": "Ingredient #1055; Shamrock Foods SKU 4944311; source 12 x 32 OZ",
+    "status": "active_methodology",
+    "provenance": [
+      {
+        "path": "gcp-backend/src/scripts/export_mooyah_tractor_conversions.py",
+        "pointer": "RULES/4944311",
+        "line": 42
+      }
+    ],
+    "reviewState": "Exact-product manufacturer/source volume evidence; physical raw pack retained",
+    "canonicalRuleId": "tractor-fluid-volume-exact-product-20261023"
+  },
+  {
+    "id": "method-legacy-nominal-prep-2059",
+    "category": "Historical nominal yield estimate",
+    "plainEnglish": "The early nominal model adds 8 fl oz mayonnaise and 8 fl oz Cholula as a 16-fl-oz Diablo sauce batch before mixing/retention losses. No parent portion was established.",
+    "valueunit": "16 fl oz",
+    "targets": "Prep #2059",
+    "status": "historical",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/investigation/2026-10-06/high_confidence_prep_rules.py",
+        "pointer": "RULES/2059",
+        "line": 26
+      }
+    ],
+    "reviewState": "Historical high-confidence nominal model; not measured usable yield or serving approval"
+  },
+  {
+    "id": "method-legacy-nominal-prep-2060",
+    "category": "Historical nominal yield estimate",
+    "plainEnglish": "The early nominal model treats 59.1471 mL smoke syrup as about 2 fl oz plus 8 fl oz mayo and 4 fl oz BBQ, totaling about 14 fl oz Campfire sauce before mixing/retention losses. No parent portion was established.",
+    "valueunit": "approximately 14 fl oz",
+    "targets": "Prep #2060",
+    "status": "historical",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/investigation/2026-10-06/high_confidence_prep_rules.py",
+        "pointer": "RULES/2060",
+        "line": 29
+      }
+    ],
+    "reviewState": "Historical high-confidence nominal model; not measured usable yield or serving approval"
+  },
+  {
+    "id": "method-tea-brew-output-no-assumption",
+    "category": "Unmodeled cost gap",
+    "plainEnglish": "The early tea BATCH alias could represent one finished fluid ounce in parent references, but the full tea-bag brew output was never established by that alias. No unsupported full-batch brew volume is invented.",
+    "valueunit": "Full brew output remains unknown",
+    "targets": "Sweet Tea #2033; Unsweet Tea #2034",
+    "status": "unconfirmed_inference",
+    "provenance": [
+      {
+        "path": "scratch/cogs/mooyah/investigation/2026-10-06/high_confidence_prep_rules.py",
+        "pointer": "RULES/2033,2034",
+        "line": 17
+      }
+    ],
+    "applied": false,
+    "reviewState": "Gap; portion alias is not a full brew-yield assumption"
+  }
+]

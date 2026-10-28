@@ -1,0 +1,31 @@
+{
+  "version": "mooyah-accepted-recipe-unit-estimates-v1",
+  "sourceFile": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json",
+  "operationsApproval": "Estimate; Operations review pending",
+  "rules": [
+    {
+      "id": "lemonade-734-concentrate-fluid-ounce-interpretation-v1",
+      "recipeId": "734",
+      "kind": "menu",
+      "ingredientId": "1042",
+      "quantity": "1.88",
+      "sourceUnit": "oz",
+      "unit": "fl oz",
+      "acceptedAt": "2026-10-15T23:44:06.606128Z",
+      "sourceRef": "ingredientMappingReview/mappings/lemonade-1042-1point88-fluid-oz-v1",
+      "assumption": "Assumption — Ops pending: the approved lemonade-concentrate interpretation treats this recipe's listed 1.88 oz as 1.88 fluid oz. The source label and amount are preserved; purchasing prices must support the corresponding liquid unit."
+    },
+    {
+      "id": "lemonade-2058-32-fluid-ounce-carton-prep-v1",
+      "recipeId": "2058",
+      "kind": "prep",
+      "ingredientId": "1042",
+      "quantity": "32",
+      "sourceUnit": "oz",
+      "unit": "fl oz",
+      "acceptedAt": "2026-10-16T05:48:16.212132Z",
+      "sourceRef": "recoveryReview/five-file-backed-recoveries-v1",
+      "assumption": "Assumption — Ops pending: the approved lemonade-concentrate interpretation treats this prep's listed 32 oz as one 32-fluid-oz carton. This prices only the listed concentrate and does not establish a parent drink's batch allocation or brewed serving yield."
+    }
+  ]
+}

@@ -1,0 +1,1367 @@
+{
+  "schemaVersion": 1,
+  "estimatePolicy": {
+    "basis": "Listed recipe ingredients at nominal quantities",
+    "cookingLossAdjustment": "Deferred; no cooking-loss adjustment is applied",
+    "servingAllocation": "A serving amount or servings-per-batch count is still required",
+    "operationsApproval": "Pending",
+    "confirmedBy": "User instruction in conversation",
+    "confirmedAt": "2026-10-15T18:34:57Z",
+    "mappingAndPriceDate": "Mapping support and price-report recency are distinct. Accepted dated mapping estimates retain their original price period."
+  },
+  "recipeUnitConfirmations": [
+    {
+      "id": "apple-sauce-110-one-cup-v1",
+      "recipeId": "110",
+      "recipeName": "Apple Sauce",
+      "ingredientId": "1001",
+      "ingredientDescription": "Applesauce Natural 3.9 Oz",
+      "supplier": "Sysco",
+      "supplierSku": "5561626",
+      "recipeQuantity": "1",
+      "recipeUnit": "ea",
+      "meaning": "1 individual 3.9-oz cup",
+      "catalogCaseCount": "72",
+      "sourceReportingFactor": "72",
+      "resolvedFlag": "reporting_factor_review",
+      "confirmedBy": "User instruction in conversation",
+      "confirmedAt": "2026-10-15T18:34:57Z",
+      "operationsApproval": "Pending",
+      "scope": "Confirms the recipe serving unit only; purchase prices and Operations approval remain separate"
+    }
+  ],
+  "recipeQuantityInferences": [
+    {
+      "id": "sweet-tea-2033-one-bag-inference-v1",
+      "prepId": "2033",
+      "prepName": "SWEET TEA",
+      "ingredientId": "1132",
+      "ingredientDescription": "Tea Iced Bag Cls Blend",
+      "supplier": "Sysco",
+      "supplierSku": "8525725",
+      "manufacturerCode": "24201076",
+      "sourceRecipeQuantity": "2.75",
+      "sourceRecipeUnit": "ea",
+      "inferredQuantity": "1",
+      "inferredUnit": "tea bag",
+      "bagWeightOz": "2.75",
+      "caseBagCount": "32",
+      "decision": "Inferred quantity accepted for estimate",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T20:38:22Z",
+      "operationsApproval": "Pending",
+      "quantityEvidence": "Recipe export in:87 lists 2.75 ea; ingredient export row 131 uses ea; Sysco catalog row 3445 lists 32 bags; matching purchase CSV row 5551 lists 32 x 2.75 OZ.",
+      "brewVolumeGallons": null,
+      "brewVolumeStatus": "Unresolved: manufacturer guide uses 3 gallons; matching supplier pack description lists 1.5 gallons; exact Sysco product ratio not verified.",
+      "brewVolumeEvidence": [
+        {
+          "url": "https://www.cokesolutions.com/content/dam/cokesolutions/us/documents/foodservice-quality/foodservice-quality-TeaBrewer3-TB3Q.pdf",
+          "finding": "Gold Peak guide: one bag per 3-gallon brew. Bag size and exact manufacturer code are not identified."
+        },
+        {
+          "url": "https://birite.com/wp-content/uploads/2026/02/Feb-2026-Full-Product-Guide.pdf",
+          "finding": "PDF page 19: Gold Peak SKU 128653, 32 x 2.75 OZ, 1.5 GAL YIELD. Matches a local DMA catalog entry but is not the exact Sysco SKU."
+        }
+      ],
+      "scope": "Records the accepted bag-count inference. Does not establish gallons per brew, clear serving-allocation blockers, or approve COGS for publishing.",
+      "operationsReview": {
+        "status": "cant_infer",
+        "label": "Can't infer",
+        "question": "Does one 2.75-oz tea bag make 1.5 or 3 gallons at Mooyah?",
+        "known": "One 2.75-oz bag is the accepted inference.",
+        "reason": "Brew-volume sources conflict. Operations needs to confirm the gallons per bag."
+      }
+    }
+  ],
+  "estimateReviewDecisions": [
+    {
+      "id": "mushrooms-2018-good-estimate-v1",
+      "prepId": "2018",
+      "menuRecipeIds": [
+        "211"
+      ],
+      "decision": "Good estimate",
+      "scope": "Visual review assessment of supported batch ingredient costs; serving count remains pending. No per-serving price or strict confidence gate is changed.",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T20:56:17Z",
+      "operationsApproval": "Pending",
+      "operationsReview": {
+        "status": "good_estimate",
+        "label": "Good estimate",
+        "tone": "good",
+        "question": "How many mushroom add-on servings does the 24-oz mushroom prep make?",
+        "known": "Batch ingredient cost is supported. Per-serving cost awaits the serving count."
+      },
+      "supersededBy": "mushrooms-2018-two-fl-oz-addon-v1"
+    }
+  ],
+  "portionInferences": [
+    {
+      "id": "diced-onions-2042-two-fl-oz-addon-v1",
+      "prepId": "2042",
+      "menuRecipeId": "228",
+      "ingredientId": "1080",
+      "decision": "Adopt inferred portion for local estimates",
+      "recipeUnitsPerAddon": "1",
+      "sourceRecipeUnit": "1/6 PAN",
+      "addonVolumeFlOz": "2",
+      "rawChoppedOnionGramsPerCup": "160",
+      "usCupFlOz": "8",
+      "gramsPerWeightOz": "28.349523125",
+      "nominalBatchInputWeightOz": "32",
+      "addonWeightGrams": "40",
+      "burgerRecipeUnits": "0.5",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T21:01:50Z",
+      "operationsApproval": "Pending",
+      "assumptions": [
+        "The published diced-onion serving maps to one Onions add-on (recipe 228).",
+        "One exported 1/6 PAN unit is treated as that add-on portion; burger quantity 0.5 is half that portion.",
+        "USDA raw chopped-onion cup weight approximates Mooyah diced-onion density.",
+        "Nominal input mass is used with no trimming, waste or cooking-loss adjustment."
+      ],
+      "evidence": [
+        {
+          "url": "https://mooyah.nyc3.digitaloceanspaces.com/files/MOOYAH_nutrition_allergen_info.pdf",
+          "finding": "Mooyah nutrition guide, September 2023, page 2: diced-onion serving 2.0 oz by volume."
+        },
+        {
+          "url": "https://www.ars.usda.gov/ARSUserFiles/80400525/Data/hg72/hg72_2002.pdf",
+          "finding": "USDA Nutritive Value of Foods, row 1137: raw chopped onions, 1 cup = 160 g."
+        },
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx",
+          "finding": "Prep 2042: 32 weight oz onion. Onions 228: 1 prep unit. Burger recipes: 0.5 prep unit."
+        }
+      ],
+      "operationsReview": {
+        "status": "good_estimate",
+        "label": "Good estimate \u2014 inferred portion",
+        "tone": "good",
+        "question": "Confirm that the published 2-fl-oz onion portion corresponds to one Onions add-on.",
+        "known": "Estimate uses about 40 g per add-on and 20 g per burger; no loss adjustment."
+      }
+    },
+    {
+      "id": "grilled-onions-2043-two-fl-oz-addon-v1",
+      "prepId": "2043",
+      "menuRecipeId": "230",
+      "ingredientId": "1080",
+      "decision": "Adopt inferred portion for local estimates",
+      "recipeUnitsPerAddon": "1.5",
+      "sourceRecipeUnit": "1/6 PAN",
+      "addonVolumeFlOz": "2",
+      "cookedOnionGramsPerCup": "210",
+      "usCupFlOz": "8",
+      "gramsPerWeightOz": "28.349523125",
+      "nominalBatchInputWeightOz": "32",
+      "addonWeightGrams": "52.5",
+      "burgerRecipeUnits": "2",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T21:08:20Z",
+      "operationsApproval": "Pending",
+      "assumptions": [
+        "The published 2-fl-oz grilled-onion serving maps to one Grilled Onions add-on (recipe 230).",
+        "The add-on uses 1.5 exported prep units; other recipes retain their exported ratio to 1.5 units.",
+        "USDA generic cooked-onion cup weight approximates Mooyah grilled-onion density; it is not a measured Mooyah portion weight.",
+        "The 32-oz onion input is used as nominal portionable mass with no cooking-loss, trim or waste adjustment.",
+        "All 0.25 oz of listed seasoning is costed and allocated with the onion; its small mass is not added to the nominal onion output.",
+        "Only ingredients listed in the recipe are included; unlisted oil or other ingredients are not estimated."
+      ],
+      "evidence": [
+        {
+          "url": "https://mooyah.nyc3.digitaloceanspaces.com/files/MOOYAH_nutrition_allergen_info.pdf",
+          "finding": "Mooyah nutrition guide, September 2023, page 2: grilled-onion serving 2.0 oz by volume."
+        },
+        {
+          "url": "https://www.ars.usda.gov/arsuserfiles/80400530/pdf/fped/fped_1516.pdf",
+          "finding": "USDA FPED 2015-2016 Appendix 9: cooked onions from raw or frozen, one cup equivalent = 210 g. Used as a generic density estimate."
+        },
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx",
+          "finding": "Prep 2043: 32 weight oz onion + 0.25 oz seasoning. Add-on 230: 1.5 prep units; burger references include 2 units."
+        }
+      ],
+      "operationsReview": {
+        "status": "good_estimate",
+        "label": "Good estimate \u2014 inferred portion",
+        "tone": "good",
+        "question": "Confirm that the published 2-fl-oz portion maps to the Grilled Onions add-on and that the estimated portion weight is suitable.",
+        "known": "Estimate uses about 53 g per add-on and preserves recipe portion ratios. Cooking loss is ignored; listed seasoning is included."
+      }
+    },
+    {
+      "id": "queso-2047-one-weight-oz-per-unit-v1",
+      "prepId": "2047",
+      "menuRecipeIds": [
+        "183",
+        "489",
+        "515",
+        "685",
+        "690"
+      ],
+      "ingredientId": "1016",
+      "decision": "Adopt inferred portion for local estimates",
+      "sourceRecipeUnit": "1/6 PAN",
+      "weightOzPerRecipeUnit": "1",
+      "nominalBatchInputWeightOz": "40",
+      "portionDescription": "Inferred: 1 exported recipe unit = 1 oz by weight; preserve each recipe quantity",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T21:28:17.653786Z",
+      "operationsApproval": "Pending",
+      "assumptions": [
+        "Each exported 1/6 PAN quantity is treated as the same number of weight ounces for this prep only; this is not a general pan-to-ounce conversion.",
+        "Direct ingredient references list 2 oz and 2.1 oz portions. These support a working estimate but do not prove the ambiguous prep-unit conversion; the difference is about 5 percent.",
+        "The prep contains 40 weight oz of queso; the actual supplier pack is six 5-lb bags, not 40-oz bags.",
+        "No cooking-loss or waste adjustment is applied. Bacon and other listed ingredients retain their own quantities and local purchase costs.",
+        "Only locations with their own supported ingredient prices can have high-confidence estimates; older or missing prices remain draft or incomplete."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:105",
+          "finding": "Prep 2047 contains 40 weight oz of ingredient 1016."
+        },
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:617",
+          "finding": "Recipe 202 directly lists 2 weight oz of ingredient 1016."
+        },
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:523,525,526,527",
+          "finding": "Other loaded-fries definitions directly list 2.1 weight oz of ingredient 1016."
+        },
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:425,826,827,831,840",
+          "finding": "Five close definitions use respectively 4, 4, 6, 3 and 4 ambiguous prep units; the last two also list bacon."
+        }
+      ],
+      "operationsReview": {
+        "status": "good_estimate",
+        "label": "Good estimate \u2014 inferred portion",
+        "tone": "good",
+        "question": "Confirm that each queso prep unit can be counted as 1 oz by weight.",
+        "known": "Estimate uses 3, 4 or 6 weight oz as listed. Other recipes use 2\u20132.1 oz; the small portion difference is pending Operations review."
+      }
+    },
+    {
+      "id": "creamy-mustard-2048-one-weight-oz-serving-v1",
+      "prepId": "2048",
+      "menuRecipeId": "975",
+      "ingredientIds": [
+        "1074",
+        "1078",
+        "1104"
+      ],
+      "decision": "Adopt inferred portion for local estimates",
+      "sourceRecipeUnit": "BOTTLE",
+      "recipeUnitsPerAddon": "1",
+      "weightOzPerRecipeUnit": "1",
+      "mayonnaiseVolumeFlOz": "8",
+      "tablespoonsPerFlOz": "2",
+      "mayonnaiseGramsPerTablespoon": "14",
+      "mustardWeightOz": "11",
+      "seasoningWeightOz": "0.25",
+      "gramsPerWeightOz": "28.349523125",
+      "portionDescription": "Inferred: 1 exported BOTTLE unit = one 1-oz serving by weight; not a whole bottle",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T21:34:15.135126Z",
+      "operationsApproval": "Pending",
+      "assumptions": [
+        "The 1-oz portions in other mustard recipes are used as a working serving estimate for Creamy Mustard; they do not prove its actual portion.",
+        "For prep 2048 only, one exported BOTTLE unit is treated as one 1-oz serving by weight. No bottle capacity or whole-bottle serving is assumed.",
+        "Generic USDA regular-mayonnaise weight of 14 g per US tablespoon converts the 8 fl oz of mayonnaise to 224 g. This is not a measurement of the actual supplier product.",
+        "Nominal batch mass is 224 g mayonnaise plus 11 weight oz mustard and 0.25 weight oz seasoning, about 19.15 weight oz in total. Weight and fluid ounces are not added directly.",
+        "All listed ingredient costs are included. No cooking-loss, waste or unlisted-input adjustment is applied.",
+        "Same-store purchase evidence is retained. Older prices remain draft; unrelated burger and combo review blockers remain in place."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:102-104",
+          "finding": "Prep 2048 lists 8 fl oz mayonnaise, 11 weight oz yellow mustard and 0.25 weight oz seasoning."
+        },
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:259,276,890",
+          "finding": "Other mustard recipes, including Mustard #243, explicitly use 1 weight oz of yellow mustard; used as a proxy for the portion, not proof of Creamy Mustard equivalence."
+        },
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:463,860,888",
+          "finding": "Patty Melt, Patty Melt Combo and Creamy Mustard each reference 1 BOTTLE of prep 2048."
+        },
+        {
+          "url": "https://www.ars.usda.gov/arsuserfiles/80400525/data/hg72/hg72_2002.pdf",
+          "finding": "USDA Nutritive Value of Foods, Table 9, item 197: regular mayonnaise, 1 tablespoon = 14 g. Generic conversion used for nominal batch weight."
+        }
+      ],
+      "operationsReview": {
+        "status": "good_estimate",
+        "label": "Good estimate \u2014 inferred portion",
+        "tone": "good",
+        "question": "Confirm that one Creamy Mustard serving is about 1 oz by weight.",
+        "known": "Estimate: about 8\u00a2 per 1-oz serving at supported locations. BOTTLE is treated as a serving; the batch is about 19.15 weight oz using a generic mayonnaise conversion."
+      }
+    },
+    {
+      "id": "mushrooms-2018-two-fl-oz-addon-v1",
+      "prepId": "2018",
+      "menuRecipeId": "211",
+      "ingredientId": "1076",
+      "decision": "Adopt inferred portion for local estimates",
+      "sourceRecipeUnit": "1/6 PAN",
+      "recipeUnitsPerAddon": "1",
+      "addonVolumeFlOz": "2",
+      "usCupFlOz": "8",
+      "cookedMushroomsGramsPerCup": "156",
+      "addonWeightGrams": "39",
+      "nominalBatchInputWeightOz": "24",
+      "gramsPerWeightOz": "28.349523125",
+      "portionDescription": "Inferred: 1 exported mushroom prep unit = one 2-fl-oz portion, about 39 g; nominal 24-oz mushroom input with no cooking-loss adjustment",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T21:43:04.041160Z",
+      "operationsApproval": "Pending",
+      "assumptions": [
+        "The published Mooyah 2-fl-oz sauteed-mushroom portion is mapped to one Sauteed Mushrooms add-on, recipe 211.",
+        "One exported 1/6 PAN unit is treated as that serving for prep 2018 only. Other recipe quantities retain their ratio, including 0.5 for a half portion.",
+        "USDA generic cooked, drained mushroom density of 156 g per cup gives about 39 g per 2-fl-oz portion; this is not a measured Mooyah sauteed-mushroom weight.",
+        "The full 24-weight-oz raw mushroom input, about 680 g, is treated as nominal portionable mass. No cooking-loss, trim or waste adjustment is applied; actual serving cost can be higher when losses are included.",
+        "All listed 0.25 oz seasoning cost is included and allocated with the mushrooms; its small mass is not added to the nominal mushroom mass.",
+        "Only listed inputs are costed. Unlisted cooking oil or other ingredients are not estimated.",
+        "Each location retains its own purchase prices; older price rows remain draft and unrelated burger or combo blockers remain in place."
+      ],
+      "evidence": [
+        {
+          "url": "https://mooyah.nyc3.digitaloceanspaces.com/files/MOOYAH_nutrition_allergen_info.pdf",
+          "finding": "Mooyah September 2023 nutrition guide: Extras - Sauteed Mushrooms serving 2.0 oz by volume."
+        },
+        {
+          "url": "https://www.ars.usda.gov/arsuserfiles/80400525/data/hg72/hg72_2002.pdf",
+          "finding": "USDA Nutritive Value of Foods, Table 9, item 1130: cooked, drained mushroom pieces, 1 cup = 156 g."
+        },
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:439-440,619,674-675,711,715,885",
+          "finding": "Prep 2018: 24 weight oz mushrooms + 0.25 oz seasoning. Add-on 211 and most burger references use 1 prep unit; Freedom Rings Combo uses 0.5."
+        }
+      ],
+      "operationsReview": {
+        "status": "good_estimate",
+        "label": "Good estimate \u2014 inferred portion",
+        "tone": "good",
+        "question": "Confirm that one mushroom add-on matches the published 2-fl-oz serving and that about 39 g is a suitable working portion weight.",
+        "known": "Reference store 141: about 25\u00a2 per serving; costs vary by location. Estimate uses 39 g per portion, includes listed seasoning, and ignores cooking loss."
+      }
+    },
+    {
+      "id": "ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1",
+      "prepId": "2045",
+      "menuRecipeIds": [
+        "247",
+        "1249",
+        "1453"
+      ],
+      "sourceRecipeUnit": "BATCH",
+      "flOzPerRecipeUnit": "1",
+      "nominalBatchVolumeFlOz": "128",
+      "decision": "Accept existing ranch portion allocation for local estimates",
+      "portionDescription": "Inferred: 1 exported BATCH unit = 1 fl oz of ranch; nominal batch is 128 fl oz, not one serving",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:23:05.149169Z",
+      "operationsApproval": "Pending",
+      "assumptions": [
+        "The Ranch (2oz) definition uses 2 BATCH units. That anchor is interpreted as 2 fluid oz; one exported BATCH unit is therefore treated as 1 fluid oz for prep 2045 only.",
+        "Nominal batch volume is 64 fluid oz mayonnaise plus 64 fluid oz buttermilk = 128 fluid oz. The ranch-packet ingredient cost is included; its small displacement is not added to nominal volume.",
+        "Existing recipe amounts remain 1 fl oz Housemade Ranch, 1.5 fl oz Ranch, and 2 fl oz Ranch (2oz). Saved allocations and rounded costs are unchanged.",
+        "Only explicitly matching 1% buttermilk purchases can clear the product-variant check. Existing product-description decisions and all other ingredient, date and price checks remain required.",
+        "No cooking-loss or waste adjustment, unlisted ingredients, borrowed location prices, or changes to a bottle-serving conflict or combo contents are introduced."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:37-39",
+          "finding": "Ranch prep 2045: one ranch packet, 64 fl oz mayonnaise and 64 fl oz Buttermilk Fresh 1%."
+        },
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:589,892,896",
+          "finding": "Housemade Ranch 1453 uses 1 BATCH; Ranch (2oz) 1249 uses 2 BATCH; Ranch 247 uses 1.5 BATCH."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "These serving and 128-fl-oz nominal-output allocations already exist in the saved calculations. Store 145 batch $12.099167 gives $0.094525, $0.141787 and $0.189049 for the three portions."
+        }
+      ],
+      "operationsReview": {
+        "status": "good_estimate",
+        "label": "Good estimate \u2014 inferred portion",
+        "tone": "good",
+        "question": "Confirm the 1-unit = 1-fl-oz ranch serving rule and the nominal 128-fl-oz batch allocation.",
+        "known": "Accepted local estimate: Store 145 portions cost about 9\u00a2, 14\u00a2 and 19\u00a2. Listed ranch packet is included. Costs are unchanged; matching ingredients and Operations approval remain separate."
+      }
+    }
+  ],
+  "operationsReviewMarkers": [
+    {
+      "id": "unsweet-tea-2034-brew-size-ops-review-v1",
+      "prepId": "2034",
+      "prepName": "UNSWEET TEA",
+      "menuRecipeIds": [
+        "901",
+        "994",
+        "1196"
+      ],
+      "ingredientId": "1132",
+      "ingredientDescription": "Tea Iced Bag Cls Blend",
+      "decision": "Mark unresolved brew size for Operations",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T21:37:13.631763Z",
+      "operationsApproval": "Pending",
+      "brewVolumeGallons": null,
+      "scope": "Review marker only. No bag-count conversion, brewed quantity, per-serving cost or high-confidence promotion is supplied.",
+      "recipeEvidence": "Recipe export in:86 lists prep 2034 using 2.75 ea of ingredient 1132, the same tea ingredient used by Sweet Tea prep 2033.",
+      "brewVolumeEvidence": [
+        {
+          "url": "https://www.cokesolutions.com/content/dam/cokesolutions/us/documents/foodservice-quality/foodservice-quality-TeaBrewer3-TB3Q.pdf",
+          "finding": "Gold Peak guide: one bag per 3-gallon brew. Bag size and exact manufacturer code are not identified."
+        },
+        {
+          "url": "https://birite.com/wp-content/uploads/2026/02/Feb-2026-Full-Product-Guide.pdf",
+          "finding": "PDF page 19: Gold Peak SKU 128653, 32 x 2.75 OZ, 1.5 GAL YIELD. Matches a local DMA catalog entry but is not the exact Sysco SKU."
+        }
+      ],
+      "operationsReview": {
+        "status": "cant_infer",
+        "label": "Can't infer",
+        "tone": "warning",
+        "question": "Does one 2.75-oz tea bag make 1.5 or 3 gallons at Mooyah?",
+        "known": "Same tea ingredient as Sweet Tea. Brew size is unconfirmed.",
+        "reason": "Available brew-volume evidence conflicts: 1.5 versus 3 gallons per bag. Operations must confirm the brew recipe; no serving cost is inferred."
+      }
+    }
+  ],
+  "productEvidenceConfirmations": [
+    {
+      "id": "tomatoes-1135-exact-description-50-count-case-v1",
+      "ingredientId": "1135",
+      "ingredientDescription": "Tomato 2 Layer 5X5 Fresh",
+      "supplierSku": "1008655",
+      "caseCount": "50",
+      "resolvedFlag": "product_variant_vs_generic_ingredient",
+      "decision": "Accept exact matching product and explicit case count for local estimates",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:00:18.648752Z",
+      "operationsApproval": "Pending",
+      "scope": "Applies only to this ingredient and SKU with exact matching descriptions, explicit 1 x 50 CT purchase pack and a supported latest-period price. Recipe arithmetic is unchanged. All other product, portion and meal-scope checks remain in force.",
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx",
+          "finding": "Ingredient 1135: Tomato 2 Layer 5X5 Fresh, unit ea."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "Sysco SKU 1008655: TOMATO 2 LAYER 5X5 FRESH, one 50 CT case. Exact accepted purchase rows are retained in product_evidence_confirmations.csv."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Tomatoes #222 uses 0.11 ea. Store 113: $104.40 / 3 cases / 50 tomatoes per case x 0.11 = $0.076560. No change to calculated costs."
+        }
+      ]
+    },
+    {
+      "id": "beef-1008-mooyah-cab-7495800-108x3point8oz-v1",
+      "ingredientId": "1008",
+      "ingredientDescription": "BEEF - C.A.B Ground",
+      "supplierSku": "7495800",
+      "purchaseDescription": "BEEF PATTY CAB CHUCK",
+      "caseCount": "108",
+      "pattyWeightOz": "3.8",
+      "purchaseBrand": "MOOYAH",
+      "manufacturerProductNumber": "9038PKC-25-CB",
+      "resolvedFlag": "weak_sku_identity",
+      "decision": "Accept matching MOOYAH CAB 3.8-oz patties for exported CAB beef quantities",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:04:41.866684Z",
+      "operationsApproval": "Pending",
+      "scope": "Accept ingredient 1008 only when the quoted product is SKU 7495800, BEEF PATTY CAB CHUCK, MOOYAH brand, MPN 9038PKC-25-CB, in a 108 x 3.8OZ case with a supported latest-period price. Original recipe quantities and costs are unchanged. Other beef products, sizes, mixed SKUs, older prices and unrelated recipe flags remain separate.",
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx",
+          "finding": "Recipe ingredient 1008: BEEF - C.A.B Ground, priced by weight oz."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "SKU 7495800: BEEF PATTY CAB CHUCK, MOOYAH brand, Plymouth Beef, MPN 9038PKC-25-CB, case 108 x 3.8OZ. Each accepted purchase source row is retained in the Operations CSV."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Extra Beef Patty #213 uses 3.8 weight oz. Store 113 spent $1,991.68 on 16 cases: $124.48 per case / 108 = $1.152593 per patty. Existing cost arithmetic is unchanged."
+        }
+      ]
+    },
+    {
+      "id": "avocado-1002-hass-number2-9230970-48-count-v1",
+      "ingredientId": "1002",
+      "ingredientDescription": "Avocado Hass Ripe Fresh #2",
+      "supplierSku": "9230970",
+      "purchaseDescription": "AVOCADO HASS BREAKING FRESH #2",
+      "caseCount": "48",
+      "resolvedFlag": "product_variant_vs_generic_ingredient",
+      "decision": "Accept purchased Hass #2 avocado for recipe Hass #2 at the matching SKU and 48-count pack",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:07:58.490882Z",
+      "operationsApproval": "Pending",
+      "scope": "Applies only to ingredient 1002, Sysco SKU 9230970, the accepted purchase description, and an explicit 1 x 48 CT case with a supported latest-period price. Other avocado variants, packs and stale prices remain separate. Original quantities and calculated costs are unchanged.",
+      "assumptions": [
+        "Purchased Hass Breaking Fresh #2 is accepted as the working product match for recipe Hass Ripe Fresh #2. The Ripe versus Breaking wording difference remains recorded for Operations confirmation.",
+        "The listed portion is retained: recipe 207 uses one quarter of an avocado. This product decision does not establish a new portion, finished yield or waste allowance.",
+        "Ingredient-to-product approval does not resolve unrelated portion, missing-price or combo-content questions."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx",
+          "finding": "Ingredient 1002: Avocado Hass Ripe Fresh #2, unit ea."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "SKU 9230970: AVOCADO HASS BREAKING FRESH #2, explicit 1 x 48 CT case. Accepted source rows and both descriptions are retained in the Operations review CSV."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Avocado #207 at Store 113: $39.07 / 48 avocados x 0.25 = $0.203490 per listed portion. No change to existing costs."
+        }
+      ]
+    },
+    {
+      "id": "apple-juice-1053-0377384-6point75oz-32-count-v1",
+      "ingredientId": "1053",
+      "ingredientDescription": "Juice Apple Box 100% 6.75Oz",
+      "supplierSku": "0377384",
+      "caseCount": "32",
+      "resolvedFlag": "product_variant_vs_generic_ingredient",
+      "decision": "Accept exact 100% apple juice 6.75-oz box and explicit 32-count purchase case",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:12:35.839105Z",
+      "operationsApproval": "Pending",
+      "scope": "Applies only to ingredient 1053 and SKU 0377384 with exact matching 100% apple juice 6.75-oz box description, a 4 x 8 CT case, and a supported latest-period price. Original cost arithmetic is unchanged. Different juice sizes, cans, cartons, SKUs and older prices keep their separate checks.",
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx",
+          "finding": "Ingredient 1053: Juice Apple Box 100% 6.75Oz, unit ea."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "SKU 0377384: JUICE APPLE BOX 100% 6.75OZ, explicit 4 x 8 CT case, 32 boxes. Accepted purchase source rows are saved in the Operations CSV."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Apple Juice #121 at Store 113 uses 1 ea. $13.46 per 32-box case = $0.420625 per box. No change to calculated costs."
+        }
+      ]
+    },
+    {
+      "id": "chicken-1146-ground-leg-2390104-two-by-five-lb-v1",
+      "ingredientId": "1146",
+      "ingredientDescription": "Chicken Ground Frozen",
+      "supplierSku": "2390104",
+      "purchaseDescription": "CHICKEN GROUND LEG MEAT FRZN",
+      "caseCount": "",
+      "caseWeightLb": "10",
+      "resolvedFlag": "product_variant_vs_generic_ingredient",
+      "decision": "Accept purchased frozen ground chicken leg meat as the recipe ground chicken at the matching SKU and 2 x 5-lb pack",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:17:05.394208Z",
+      "operationsApproval": "Pending",
+      "scope": "Ingredient 1146 only: SKU 2390104, exact accepted purchase description, explicit 2 x 5# case, and a supported latest-period price. Quantities and calculated costs stay unchanged. Other chicken cuts, products, packs, mixed SKUs, older prices and unrelated combo checks remain separate.",
+      "assumptions": [
+        "The purchased frozen ground chicken leg meat is accepted as the working product match for the recipe Chicken Ground Frozen. Operations must confirm this cut-specific substitution.",
+        "The exported 4-oz raw input portion remains unchanged. A 10-lb case contains 160 weight oz; this decision does not establish cooked output or add any cooking-loss adjustment.",
+        "Approval of the ingredient match does not establish missing side/drink contents in a combo."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx",
+          "finding": "Ingredient 1146: Chicken Ground Frozen, priced in weight oz."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "SKU 2390104: CHICKEN GROUND LEG MEAT FRZN, explicit 2 x 5# case. Accepted source rows and both product descriptions are saved for Operations."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Extra Smashed Chicken Patty #1461 at Store 356: 4 weight oz. $67.04 / 2 cases / 160 oz per case x 4 oz = $0.838000. No change to calculated costs."
+        }
+      ]
+    },
+    {
+      "id": "buttermilk-1011-one-percent-1135169-v1",
+      "ingredientId": "1011",
+      "ingredientDescription": "Buttermilk Fresh 1%",
+      "supplierSku": "1135169",
+      "purchaseDescription": "BUTTERMILK 1%",
+      "caseCount": "",
+      "caseVolumeFlOz": "512",
+      "resolvedFlag": "product_variant_vs_generic_ingredient",
+      "decision": "Accept matching 1% buttermilk for the listed ranch recipe",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:23:05.149169Z",
+      "operationsApproval": "Pending",
+      "scope": "This SKU and exact 1% purchase description only, with its documented 16 x 1 QT pack and supported latest-period price. Original quantities and costs are unchanged. Nonfat, 1.5%, 2%, unspecified-fat, other-pack, mixed-SKU and older quotes remain separate.",
+      "assumptions": [
+        "The purchased explicitly labelled 1% buttermilk is accepted as the working product match for Buttermilk Fresh 1%. Formal Operations approval remains pending."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "1135169: BUTTERMILK 1%; 16 x 1 QT, equivalent to 512 fluid oz per case. Exact accepted source rows and both descriptions are saved for Operations."
+        }
+      ]
+    },
+    {
+      "id": "buttermilk-1011-one-percent-8965881-v1",
+      "ingredientId": "1011",
+      "ingredientDescription": "Buttermilk Fresh 1%",
+      "supplierSku": "8965881",
+      "purchaseDescription": "BUTTERMILK FRESH 1%",
+      "caseCount": "",
+      "caseVolumeFlOz": "576",
+      "resolvedFlag": "product_variant_vs_generic_ingredient",
+      "decision": "Accept matching 1% buttermilk for the listed ranch recipe",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:23:05.149169Z",
+      "operationsApproval": "Pending",
+      "scope": "This SKU and exact 1% purchase description only, with its documented 9 x .5 GAL pack and supported latest-period price. Original quantities and costs are unchanged. Nonfat, 1.5%, 2%, unspecified-fat, other-pack, mixed-SKU and older quotes remain separate.",
+      "assumptions": [
+        "The purchased explicitly labelled 1% buttermilk is accepted as the working product match for Buttermilk Fresh 1%. Formal Operations approval remains pending."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "8965881: BUTTERMILK FRESH 1%; 9 x .5 GAL, equivalent to 576 fluid oz per case. Exact accepted source rows and both descriptions are saved for Operations."
+        }
+      ]
+    },
+    {
+      "id": "buttermilk-1011-one-percent-7160697-v1",
+      "ingredientId": "1011",
+      "ingredientDescription": "Buttermilk Fresh 1%",
+      "supplierSku": "7160697",
+      "purchaseDescription": "BUTTERMILK 1% HG",
+      "caseCount": "",
+      "caseVolumeFlOz": "384",
+      "resolvedFlag": "product_variant_vs_generic_ingredient",
+      "decision": "Accept matching 1% buttermilk for the listed ranch recipe",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:23:05.149169Z",
+      "operationsApproval": "Pending",
+      "scope": "This SKU and exact 1% purchase description only, with its documented 6 x 0.5GAL pack and supported latest-period price. Original quantities and costs are unchanged. Nonfat, 1.5%, 2%, unspecified-fat, other-pack, mixed-SKU and older quotes remain separate.",
+      "assumptions": [
+        "The purchased explicitly labelled 1% buttermilk is accepted as the working product match for Buttermilk Fresh 1%. Formal Operations approval remains pending."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "7160697: BUTTERMILK 1% HG; 6 x 0.5GAL, equivalent to 384 fluid oz per case. Exact accepted source rows and both descriptions are saved for Operations."
+        }
+      ]
+    },
+    {
+      "id": "buttermilk-1011-one-percent-7242056-v1",
+      "ingredientId": "1011",
+      "ingredientDescription": "Buttermilk Fresh 1%",
+      "supplierSku": "7242056",
+      "purchaseDescription": "BUTTERMILK 1% FRESH",
+      "caseCount": "",
+      "caseVolumeFlOz": "288",
+      "resolvedFlag": "product_variant_vs_generic_ingredient",
+      "decision": "Accept matching 1% buttermilk for the listed ranch recipe",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:23:05.149169Z",
+      "operationsApproval": "Pending",
+      "scope": "This SKU and exact 1% purchase description only, with its documented 9 x 1 QT pack and supported latest-period price. Original quantities and costs are unchanged. Nonfat, 1.5%, 2%, unspecified-fat, other-pack, mixed-SKU and older quotes remain separate.",
+      "assumptions": [
+        "The purchased explicitly labelled 1% buttermilk is accepted as the working product match for Buttermilk Fresh 1%. Formal Operations approval remains pending."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "7242056: BUTTERMILK 1% FRESH; 9 x 1 QT, equivalent to 288 fluid oz per case. Exact accepted source rows and both descriptions are saved for Operations."
+        }
+      ]
+    },
+    {
+      "id": "buttermilk-1011-one-percent-2491702-v1",
+      "ingredientId": "1011",
+      "ingredientDescription": "Buttermilk Fresh 1%",
+      "supplierSku": "2491702",
+      "purchaseDescription": "BUTTERMILK 1% LOW FAT",
+      "caseCount": "",
+      "caseVolumeFlOz": "384",
+      "resolvedFlag": "product_variant_vs_generic_ingredient",
+      "decision": "Accept matching 1% buttermilk for the listed ranch recipe",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:23:05.149169Z",
+      "operationsApproval": "Pending",
+      "scope": "This SKU and exact 1% purchase description only, with its documented 6 x .5 GAL pack and supported latest-period price. Original quantities and costs are unchanged. Nonfat, 1.5%, 2%, unspecified-fat, other-pack, mixed-SKU and older quotes remain separate.",
+      "assumptions": [
+        "The purchased explicitly labelled 1% buttermilk is accepted as the working product match for Buttermilk Fresh 1%. Formal Operations approval remains pending."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "2491702: BUTTERMILK 1% LOW FAT; 6 x .5 GAL, equivalent to 384 fluid oz per case. Exact accepted source rows and both descriptions are saved for Operations."
+        }
+      ]
+    },
+    {
+      "id": "beef-1008-cab-puck-7495229-128x3point8oz-v1",
+      "ingredientId": "1008",
+      "ingredientDescription": "BEEF - C.A.B Ground",
+      "supplierSku": "7495229",
+      "purchaseDescription": "BEEF PATTY 78/22 CAB PUCK",
+      "caseCount": "128",
+      "pattyWeightOz": "3.8",
+      "purchaseBrand": "COLPREM",
+      "manufacturerProductNumber": "81340",
+      "resolvedFlag": "weak_sku_identity",
+      "decision": "Accept purchased 3.8-oz 78/22 CAB beef pucks for the recipe CAB ground beef",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:32:03.643142Z",
+      "operationsApproval": "Pending",
+      "scope": "Ingredient 1008 only, SKU 7495229, exact BEEF PATTY 78/22 CAB PUCK description, COLPREM brand, MPN 81340, explicit 128 x 3.8 OZ case and supported latest-period price. Original portions and costs stay unchanged. Other cuts, fat percentages, frozen variants, sizes, mixed SKUs, older prices and unrelated meal/portion flags remain separate.",
+      "assumptions": [
+        "The specific 78/22 CAB beef puck is accepted as a working product match for the generic recipe CAB ground beef. The 78/22 specification remains recorded for Operations confirmation.",
+        "One listed 3.8-oz recipe patty corresponds to one purchased 3.8-oz puck. No portion, cooking-loss, waste or price adjustment is applied.",
+        "This decision does not approve frozen SKU 7496868, 4-oz products, mixed-SKU purchase pools, or other beef products."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx",
+          "finding": "Ingredient 1008: BEEF - C.A.B Ground, priced in weight oz."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "SKU 7495229: BEEF PATTY 78/22 CAB PUCK, COLPREM brand, MPN 81340, explicit 128 x 3.8 OZ case. Exact accepted purchase rows and both descriptions are saved in the Operations CSV."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Extra Beef Patty #213 at Store 145 uses 3.8 weight oz. $5,534.28 / 36 cases / 128 pucks per case = $1.201016 per patty. Existing cost arithmetic is unchanged."
+        }
+      ]
+    },
+    {
+      "id": "beef-1008-bulk-cab-chuck-7503203-four-by-five-lb-v1",
+      "ingredientId": "1008",
+      "ingredientDescription": "BEEF - C.A.B Ground",
+      "supplierSku": "7503203",
+      "purchaseDescription": "BEEF GROUND CHUCK CAB",
+      "caseCount": "",
+      "caseWeightLb": "20",
+      "purchaseBrand": "MOOYAH",
+      "manufacturerProductNumber": "90045CB",
+      "resolvedFlag": "weak_sku_identity",
+      "decision": "Accept purchased bulk MOOYAH CAB ground chuck for recipe CAB ground beef",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:34:03.231206Z",
+      "operationsApproval": "Pending",
+      "scope": "Ingredient 1008 only: SKU 7503203, exact BEEF GROUND CHUCK CAB purchase description, MOOYAH brand, MPN 90045CB, explicit 4 x 5 LB case and supported latest-period price. Original quantities and costs remain unchanged. Other products, packs, mixed-SKU purchase pools, older prices and unrelated meal/portion checks remain separate.",
+      "assumptions": [
+        "The purchased bulk CAB ground chuck is accepted as the working product match for recipe CAB ground beef. Operations approval remains pending.",
+        "The case contains 20 lb or 320 weight oz of ground beef, not a stated count of preformed patties. The recipe 3.8-oz portion and all other listed beef weights remain unchanged.",
+        "No cooking-loss, waste or price adjustment is added. The decision does not resolve mixed-SKU purchase pooling, 4-oz patty substitutions, or combo contents."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx",
+          "finding": "Ingredient 1008: BEEF - C.A.B Ground, unit weight oz."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "SKU 7503203: BEEF GROUND CHUCK CAB, MOOYAH brand, MPN 90045CB, explicit 4 x 5 LB case. Exact accepted source rows and descriptions are saved in the Operations review CSV."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Extra Beef Patty #213 at Store 356: $1,922.00 / 20 cases / 320 oz per case x 3.8 oz = $1.141188. Existing calculated cost is unchanged."
+        }
+      ]
+    },
+    {
+      "id": "beef-1008-frozen-cab-chuck-7496867-108x3point8oz-v1",
+      "ingredientId": "1008",
+      "ingredientDescription": "BEEF - C.A.B Ground",
+      "supplierSku": "7496867",
+      "purchaseDescription": "BEEF PATTY CAB CHUCK FRZ",
+      "caseCount": "108",
+      "pattyWeightOz": "3.8",
+      "purchaseBrand": "PLYBEEF",
+      "manufacturerProductNumber": "7495800",
+      "resolvedFlag": "weak_sku_identity",
+      "decision": "Accept purchased frozen CAB chuck patties for recipe CAB ground beef",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:47:11.931675Z",
+      "operationsApproval": "Pending",
+      "scope": "Ingredient 1008 only: SKU 7496867, exact BEEF PATTY CAB CHUCK FRZ description, PLYBEEF brand, MPN 7495800, explicit 108 x 3.8OZ case and supported latest-period price. Original quantities and costs remain unchanged. Other products, packs, mixed-SKU purchase pools, older prices and unrelated meal/portion checks remain separate.",
+      "assumptions": [
+        "The purchased frozen CAB chuck patty is accepted as a working product match for the recipe CAB ground beef. The frozen product distinction remains recorded for Operations confirmation.",
+        "One listed 3.8-oz recipe portion corresponds to one purchased 3.8-oz patty. No portion, cooking-loss, waste or price adjustment is applied.",
+        "This decision does not approve frozen 78/22 SKU 7496868, 4-oz patties, mixed-SKU purchase pools, or unrelated meal and portion checks."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx",
+          "finding": "Ingredient 1008: BEEF - C.A.B Ground, unit weight oz."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:6021",
+          "finding": "Store 338, SKU 7496867: BEEF PATTY CAB CHUCK FRZ, PLYBEEF brand, Plymouth Beef, MPN 7495800, explicit 108 x 3.8OZ case. Three cases cost $362.04, or $120.68 per case. Exact accepted rows and both descriptions are saved for Operations."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Extra Beef Patty #213 at Store 338 uses 3.8 weight oz. $362.04 / 3 cases / 108 patties per case = $1.117407 per patty. Existing cost arithmetic is unchanged."
+        }
+      ]
+    },
+    {
+      "id": "beef-1008-fresh-frozen-cab-puck-128x3point8oz-purchase-average-v1",
+      "ingredientId": "1008",
+      "ingredientDescription": "BEEF - C.A.B Ground",
+      "supplierSku": "7495229|7496868",
+      "supplierSkus": [
+        "7495229",
+        "7496868"
+      ],
+      "caseCount": "128",
+      "pattyWeightOz": "3.8",
+      "resolvedFlag": "weak_sku_identity",
+      "pricingMethod": "purchase-weighted-average",
+      "decision": "Accept matching fresh and frozen 78/22 CAB pucks and their purchase-weighted cost estimate",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:58:19.658745Z",
+      "operationsApproval": "Pending",
+      "scope": "Ingredient 1008 only when the price pool contains exactly fresh SKU 7495229 and frozen SKU 7496868, each COLPREM 78/22 CAB pucks with an explicit 128 x 3.8 OZ case, validated source descriptions and manufacturer numbers, and supported September 21-27, 2026 prices at the same location. No recipe quantity or cost changes. Older prices, 4-oz patties, other beef SKUs, larger mixtures and unrelated recipe flags remain separate.",
+      "assumptions": [
+        "Fresh 78/22 CAB puck SKU 7495229 and frozen 78/22 CAB puck SKU 7496868 are accepted as the working product matches for recipe CAB ground beef. Both packs contain 128 patties of 3.8 weight oz. Formal Operations approval remains pending.",
+        "Cost uses combined purchase spend divided by combined purchased physical ounces, multiplied by the listed recipe quantity. It is a purchase-weighted estimate, not a record of which product was served or actual inventory consumption.",
+        "The original recipe portion and calculated amounts remain unchanged. No cooking-loss, waste, inventory or price adjustment is applied.",
+        "Only the ingredient-specific mixed-product flag for this exact two-SKU pool is resolved. Other mixtures, 4-oz products, older prices and unrelated meal or portion checks stay flagged."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx",
+          "finding": "Ingredient 1008: BEEF - C.A.B Ground, priced in weight oz. Extra Beef Patty #213 uses 3.8 oz."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv",
+          "finding": "Fresh SKU 7495229: BEEF PATTY 78/22 CAB PUCK, COLPREM, MPN 81340. Frozen SKU 7496868: BEEF PATTY 78/22 CAB PUCK FRZ, COLPREM, DC manufacturer product number 7495229. Both explicit 128 x 3.8 OZ cases. Accepted source rows and both descriptions are saved in the Operations CSV."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:508|scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:529",
+          "finding": "Store 164 purchased 2 frozen cases for $314.04 and 15 fresh cases for $2305.95. $2619.99 / (17 x 128 patties) = $1.204040 per 3.8-oz portion. Existing cost arithmetic is unchanged."
+        }
+      ]
+    },
+    {
+      "id": "beef-1008-bulk-and-patty-cab-7495800-7503203-purchase-average-v1",
+      "ingredientId": "1008",
+      "ingredientDescription": "BEEF - C.A.B Ground",
+      "supplierSku": "7495800|7503203",
+      "supplierSkus": [
+        "7495800",
+        "7503203"
+      ],
+      "caseCount": "",
+      "resolvedFlag": "weak_sku_identity",
+      "pricingMethod": "purchase-weighted-average",
+      "averageNote": "Beef cost averages bulk CAB ground chuck and preformed CAB patties by purchased weight at this location. Operations review pending.",
+      "decision": "Accept combined purchase-weighted cost of the previously accepted bulk CAB ground chuck and preformed CAB patties",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:03:00.448879Z",
+      "operationsApproval": "Pending",
+      "scope": "Ingredient 1008 only when the price pool contains exactly SKU 7495800, MOOYAH CAB chuck patties, MPN 9038PKC-25-CB, 108 x 3.8OZ (410.4 weight oz per case), and SKU 7503203, MOOYAH CAB ground chuck, MPN 90045CB, 4 x 5 LB (320 weight oz per case). Validate exact purchase descriptions, physical packs and supported September 21-27, 2026 prices at the same location. Recipe weights and all cost amounts remain unchanged. Other products, mixtures, older prices and unrelated checks remain separate.",
+      "assumptions": [
+        "Both previously accepted MOOYAH CAB chuck products are treated as purchases for the recipe CAB ground beef. Formal Operations approval remains pending.",
+        "Use combined purchase spend divided by combined purchased beef ounces. The cases have different weights, so this is not a simple average of case prices or an assumed patty count for bulk beef.",
+        "The result is a purchase-weighted estimate, not evidence of which product was served or actual inventory consumption. Retain the listed 3.8-oz portion and all other original recipe weights. No cooking-loss, waste or price adjustment is added.",
+        "Resolve only this exact two-product pool and its ingredient-specific mixed-product flag. Other beef mixtures, 4-oz products, older prices and unrelated meal or portion checks stay flagged."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx",
+          "finding": "Ingredient 1008: BEEF - C.A.B Ground, priced in weight oz. Extra Beef Patty #213 uses 3.8 weight oz."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:430|scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:463",
+          "finding": "Store 351: 17 cases of bulk SKU 7503203 at 4 x 5 LB (320 oz per case) cost $1633.70. Two cases of preformed SKU 7495800 at 108 x 3.8OZ (410.4 oz per case) cost $248.96. Both products are MOOYAH CAB chuck; exact descriptions, pack sizes and source rows are retained in the Operations CSV."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Store 351, Extra Beef Patty #213: $1882.66 / (17 x 320 + 2 x 410.4) oz x 3.8 oz = $1.142683. Existing calculated cost is unchanged."
+        }
+      ]
+    }
+  ],
+  "pattyCountInferences": [
+    {
+      "id": "beef-1008-store340-whole-patty-average-v1",
+      "storeId": "340",
+      "ingredientId": "1008",
+      "menuRecipeIds": [
+        "213",
+        "593"
+      ],
+      "recipeWeightOz": "3.8",
+      "supplierSkus": [
+        "7236418",
+        "7495229",
+        "7496868"
+      ],
+      "pricingMethod": "purchase-patty-count-average",
+      "decision": "Accept the 4-oz 80/20 product as a working CAB-beef substitute and price one recipe patty as one purchased patty",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:07:13.509670Z",
+      "operationsApproval": "Pending",
+      "averageNote": "Costed as one whole purchased patty: this location buys 3.8-oz CAB pucks and 4-oz 80/20 patties. The 4-oz product is an accepted working substitute. Cost uses the purchase average per patty. Operations review pending.",
+      "scope": "Local estimate for Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 340 only, using the validated latest-period pool of SKUs 7236418, 7495229 and 7496868. Original source quantities remain unchanged; the local cost is calculated per whole purchased patty. Prep batches and other locations or mixtures are not changed.",
+      "assumptions": [
+        "One purchased whole patty counts as one exported 3.8-oz recipe patty for these two single-patty menu definitions at Store 340.",
+        "SKU 7236418 is a 4-oz 80/20 patty, not labelled CAB. Its product and size differences are explicitly accepted as a working substitute pending Operations review.",
+        "Average combined purchase spend by purchased patty count, not by weight or by unweighted case price. This does not identify which product was served or measure inventory consumption.",
+        "Original recipe and purchase source files remain unchanged. No cooking-loss or waste adjustment is added. Other stores, beef mixtures, prep batches and unresolved recipe questions stay separate."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:484|scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:493|scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:498",
+          "finding": "Store 340: 2 cases x 54 four-oz patties ($146.62), 7 cases x 128 frozen 3.8-oz CAB pucks ($884.24), and 10 cases x 128 fresh 3.8-oz CAB pucks ($1537.30). Total $2568.16 / 2284 patties = $1.124413 per whole patty."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Original Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 340 use 3.8 weight oz and cost $1.121622 each by mass equivalent. Accepted whole-patty cost is $1.124413: increase $0.002791 per portion. Both display $1.12."
+        }
+      ]
+    },
+    {
+      "id": "beef-1008-store187-whole-patty-average-v1",
+      "storeId": "187",
+      "ingredientId": "1008",
+      "menuRecipeIds": [
+        "213",
+        "593"
+      ],
+      "recipeWeightOz": "3.8",
+      "supplierSkus": [
+        "7201488",
+        "7495229",
+        "7496868"
+      ],
+      "pricingMethod": "purchase-patty-count-average",
+      "operationsApproval": "Pending",
+      "decision": "Accept the reviewed 4-oz chuck patty as a working substitute and price one recipe patty as one purchased patty",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:09:51.289934Z",
+      "averageNote": "Costed as one whole purchased patty: this location buys 3.8-oz CAB patties and 4-oz chuck patties (SKU 7201488). The 4-oz product is an accepted working substitute. Cost uses the purchase average per patty. Operations review pending.",
+      "scope": "Local estimate for Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 187 only, using the validated latest-period pool of SKUs 7201488, 7495229, 7496868. Original source quantities remain unchanged. Local costs use purchased whole-patty counts. Prep batches, other stores, other mixtures and older prices remain separate.",
+      "assumptions": [
+        "One purchased whole patty counts as one exported 3.8-oz recipe patty for these two single-patty menu definitions at Store 187.",
+        "Four-oz chuck patty SKU 7201488 is accepted as a working substitute for the generic recipe CAB ground beef. Portion size, product specification and supplier description remain recorded for Operations; CAB certification is not independently established by this decision.",
+        "Average combined purchase spend by purchased patty count, not by weight or an unweighted case-price average. This does not identify which product was served or measure inventory consumption.",
+        "Original recipe and purchase source files remain unchanged. No cooking-loss or waste adjustment is added. Other stores, beef mixtures, prep batches and unresolved recipe questions remain separate."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:485|scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:518|scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:532",
+          "finding": "Store 187: SKU 7201488, BEEF PATTY CHK 80/20 STKBRG RD, 18.0 cases x 54 patties of 4 OZ, total $1478.52, manufacturer reference 2902014; SKU 7496868, BEEF PATTY 78/22 CAB PUCK FRZ, 2.0 cases x 128 patties of 3.8 OZ, total $252.64, manufacturer reference 7495229; SKU 7495229, BEEF PATTY 78/22 CAB PUCK, 8.0 cases x 128 patties of 3.8 OZ, total $1229.84, manufacturer reference 81340. Combined $2961.00 / 2252.0 whole patties = $1.314831."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Original Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 187: $1.285626 for a 3.8-oz mass equivalent. Accepted whole-patty estimate $1.314831, change $0.029205 per portion."
+        }
+      ]
+    },
+    {
+      "id": "beef-1008-store263-whole-patty-average-v1",
+      "storeId": "263",
+      "ingredientId": "1008",
+      "menuRecipeIds": [
+        "213",
+        "593"
+      ],
+      "recipeWeightOz": "3.8",
+      "supplierSkus": [
+        "7201480",
+        "7495800",
+        "7496867"
+      ],
+      "pricingMethod": "purchase-patty-count-average",
+      "operationsApproval": "Pending",
+      "decision": "Accept the reviewed 4-oz chuck patty as a working substitute and price one recipe patty as one purchased patty",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:09:51.290458Z",
+      "averageNote": "Costed as one whole purchased patty: this location buys 3.8-oz CAB patties and 4-oz chuck patties (SKU 7201480). The 4-oz product is an accepted working substitute. Cost uses the purchase average per patty. Operations review pending.",
+      "scope": "Local estimate for Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 263 only, using the validated latest-period pool of SKUs 7201480, 7495800, 7496867. Original source quantities remain unchanged. Local costs use purchased whole-patty counts. Prep batches, other stores, other mixtures and older prices remain separate.",
+      "assumptions": [
+        "One purchased whole patty counts as one exported 3.8-oz recipe patty for these two single-patty menu definitions at Store 263.",
+        "Four-oz chuck patty SKU 7201480 is accepted as a working substitute for the generic recipe CAB ground beef. Portion size, product specification and supplier description remain recorded for Operations; CAB certification is not independently established by this decision.",
+        "Average combined purchase spend by purchased patty count, not by weight or an unweighted case-price average. This does not identify which product was served or measure inventory consumption.",
+        "Original recipe and purchase source files remain unchanged. No cooking-loss or waste adjustment is added. Other stores, beef mixtures, prep batches and unresolved recipe questions remain separate."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:453|scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:6135|scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:6211",
+          "finding": "Store 263: SKU 7495800, BEEF PATTY CAB CHUCK, 19.0 cases x 108 patties of 3.8OZ, total $2365.12, manufacturer reference 9038PKC-25-CB; SKU 7201480, BEEF PATTY CHUCK STKBRG RND, 6.0 cases x 54 patties of 4 OZ, total $524.82, manufacturer reference 06-00202; SKU 7496867, BEEF PATTY CAB CHUCK FRZ, 2.0 cases x 108 patties of 3.8OZ, total $241.36, manufacturer reference 7495800. Combined $3131.30 / 2592.0 whole patties = $1.208063."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Original Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 263: $1.200167 for a 3.8-oz mass equivalent. Accepted whole-patty estimate $1.208063, change $0.007896 per portion."
+        }
+      ]
+    },
+    {
+      "id": "beef-1008-store300-whole-patty-average-v1",
+      "storeId": "300",
+      "ingredientId": "1008",
+      "menuRecipeIds": [
+        "213",
+        "593"
+      ],
+      "recipeWeightOz": "3.8",
+      "supplierSkus": [
+        "7201488",
+        "7495229",
+        "7496868"
+      ],
+      "pricingMethod": "purchase-patty-count-average",
+      "operationsApproval": "Pending",
+      "decision": "Accept the reviewed 4-oz chuck patty as a working substitute and price one recipe patty as one purchased patty",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:09:51.290734Z",
+      "averageNote": "Costed as one whole purchased patty: this location buys 3.8-oz CAB patties and 4-oz chuck patties (SKU 7201488). The 4-oz product is an accepted working substitute. Cost uses the purchase average per patty. Operations review pending.",
+      "scope": "Local estimate for Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 300 only, using the validated latest-period pool of SKUs 7201488, 7495229, 7496868. Original source quantities remain unchanged. Local costs use purchased whole-patty counts. Prep batches, other stores, other mixtures and older prices remain separate.",
+      "assumptions": [
+        "One purchased whole patty counts as one exported 3.8-oz recipe patty for these two single-patty menu definitions at Store 300.",
+        "Four-oz chuck patty SKU 7201488 is accepted as a working substitute for the generic recipe CAB ground beef. Portion size, product specification and supplier description remain recorded for Operations; CAB certification is not independently established by this decision.",
+        "Average combined purchase spend by purchased patty count, not by weight or an unweighted case-price average. This does not identify which product was served or measure inventory consumption.",
+        "Original recipe and purchase source files remain unchanged. No cooking-loss or waste adjustment is added. Other stores, beef mixtures, prep batches and unresolved recipe questions remain separate."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:486|scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:505|scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:516",
+          "finding": "Store 300: SKU 7201488, BEEF PATTY CHK 80/20 STKBRG RD, 8.0 cases x 54 patties of 4 OZ, total $661.52, manufacturer reference 06-00404; SKU 7495229, BEEF PATTY 78/22 CAB PUCK, 10.0 cases x 128 patties of 3.8 OZ, total $1537.3, manufacturer reference 81340; SKU 7496868, BEEF PATTY 78/22 CAB PUCK FRZ, 1.0 cases x 128 patties of 3.8 OZ, total $141.71, manufacturer reference 7495229. Combined $2340.53 / 1840.0 whole patties = $1.272027."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Original Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 300: $1.256501 for a 3.8-oz mass equivalent. Accepted whole-patty estimate $1.272027, change $0.015526 per portion."
+        }
+      ]
+    },
+    {
+      "id": "beef-1008-store321-whole-patty-average-v1",
+      "storeId": "321",
+      "ingredientId": "1008",
+      "menuRecipeIds": [
+        "213",
+        "593"
+      ],
+      "recipeWeightOz": "3.8",
+      "supplierSkus": [
+        "7201488",
+        "7495229"
+      ],
+      "pricingMethod": "purchase-patty-count-average",
+      "operationsApproval": "Pending",
+      "decision": "Accept the reviewed 4-oz chuck patty as a working substitute and price one recipe patty as one purchased patty",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:09:51.291000Z",
+      "averageNote": "Costed as one whole purchased patty: this location buys 3.8-oz CAB patties and 4-oz chuck patties (SKU 7201488). The 4-oz product is an accepted working substitute. Cost uses the purchase average per patty. Operations review pending.",
+      "scope": "Local estimate for Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 321 only, using the validated latest-period pool of SKUs 7201488, 7495229. Original source quantities remain unchanged. Local costs use purchased whole-patty counts. Prep batches, other stores, other mixtures and older prices remain separate.",
+      "assumptions": [
+        "One purchased whole patty counts as one exported 3.8-oz recipe patty for these two single-patty menu definitions at Store 321.",
+        "Four-oz chuck patty SKU 7201488 is accepted as a working substitute for the generic recipe CAB ground beef. Portion size, product specification and supplier description remain recorded for Operations; CAB certification is not independently established by this decision.",
+        "Average combined purchase spend by purchased patty count, not by weight or an unweighted case-price average. This does not identify which product was served or measure inventory consumption.",
+        "Original recipe and purchase source files remain unchanged. No cooking-loss or waste adjustment is added. Other stores, beef mixtures, prep batches and unresolved recipe questions remain separate."
+      ],
+      "evidence": [
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:487|scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:519",
+          "finding": "Store 321: SKU 7201488, BEEF PATTY CHK 80/20 STKBRG RD, 15.0 cases x 54 patties of 4 OZ, total $1232.1, manufacturer reference 2902014; SKU 7495229, BEEF PATTY 78/22 CAB PUCK, 10.0 cases x 128 patties of 3.8 OZ, total $1537.3, manufacturer reference 81340. Combined $2769.4 / 2090.0 whole patties = $1.325072."
+        },
+        {
+          "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+          "finding": "Original Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 321: $1.298583 for a 3.8-oz mass equivalent. Accepted whole-patty estimate $1.325072, change $0.026489 per portion."
+        }
+      ]
+    }
+  ],
+  "datedPriceReviewDecisions": [
+    {
+      "storeId": "250",
+      "menuRecipeIds": [
+        "213",
+        "593"
+      ],
+      "decision": "Keep dated draft estimate until newer purchase evidence is available",
+      "priceReportStart": "2026-09-08",
+      "priceReportEnd": "2026-09-14",
+      "existingCostUSD": "1.205299",
+      "reason": "No September 21-27 price is available for this location. Do not borrow another location price or mark this older quote current.",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:09:51.291006Z",
+      "operationsApproval": "Pending",
+      "supersededBy": "five-file-backed-recoveries-v1",
+      "supersededAt": "2026-10-16T05:48:16.212132Z"
+    }
+  ],
+  "inheritedRecipeReview": {
+    "id": "inherit-existing-recipe-checks-four-menu-definitions-v1",
+    "recipeIds": [
+      "1005",
+      "868",
+      "720",
+      "158"
+    ],
+    "decision": "Carry accepted ingredient and portion checks into these four menu recipe estimates; preserve original costs and all remaining blockers",
+    "acceptedBy": "User instruction in conversation",
+    "acceptedAt": "2026-10-15T23:21:20.685753Z",
+    "operationsApproval": "Pending",
+    "scope": "Big Deal, The Patty Melt, Cheddar Bacon BBQ Burger and The Ranch Hand only. Reverify direct ingredient source arithmetic, accepted exact purchase evidence, same-location prep input prices and accepted portion allocations. Existing product-description reviews remain conditional in the browser. Do not alter quantities or prices, resolve other recipes, borrow location prices, waive stale-price checks, or mark Operations approved."
+  },
+  "datedMappingReview": {
+    "id": "supported-mappings-retain-dated-prices-a1-burgers-coffee-v1",
+    "recipeIds": [
+      "173",
+      "153",
+      "274"
+    ],
+    "acceptDatedPrices": true,
+    "operationsApproval": "Pending",
+    "acceptedBy": "User instruction in conversation",
+    "acceptedAt": "2026-10-15T23:28:32.817535Z",
+    "decision": "Accept supported product and recipe mappings independently of price recency, retaining the dated purchase basis and unchanged estimated costs",
+    "scope": "A1 Cheeseburger #173 and The A-Wonderful #153 at Store 125, plus Coffee #274 at Store 173. Existing A1 description review and accepted beef/onion decisions remain required. Coffee maps ingredient 1027 to Sysco SKU 4501997, Folgers instant regular coffee, 6 x 8OZ. Saved September 8-14 prices are accepted as dated estimate inputs, not represented as September 21-27 prices. No price or portion change, no invented beverage ingredients, no changes to drinks or combos.",
+    "assumptions": [
+      "An older purchase invoice does not invalidate an accepted ingredient-to-product mapping.",
+      "Keep price-report dates visible and record which exact product, pack and local purchase evidence support each cost. A different product or pack needs separate mapping review.",
+      "Listed quantities and costs remain unchanged. Weekly invoices can provide updated pricing later; this acceptance does not add an automated invoice ingestion pipeline.",
+      "Operations approval remains pending. Large Drink and BYO Double Burger Combo stay unchanged."
+    ]
+  },
+  "prepInputReview": {
+    "id": "accepted-ranch-spicy-ranch-fried-onion-prep-inputs-v1",
+    "recipeIds": [
+      "2053",
+      "2044",
+      "2046"
+    ],
+    "costScope": "full-listed-prep-inputs",
+    "acceptDatedPrices": true,
+    "operationsApproval": "Pending",
+    "acceptedBy": "User instruction in conversation",
+    "acceptedAt": "2026-10-15T23:33:49.576362Z",
+    "decision": "Accept the three listed prep ingredient estimates at supported locations; retain original costs, quantities and price-report dates",
+    "scope": "Ranch Bottle - Line #2053, Spicy Ranch Bottle - Line #2044 and Fried Onion Strings #2046 only. Reuse the accepted ranch allocation and exact ingredient/product evidence with same-location prices. This supports full listed prep inputs and does not establish any parent menu portion, output yield, actual bottle capacity, unlisted frying oil, or waste allowance.",
+    "assumptions": [
+      "Ranch prep 2045 uses the accepted 1 BATCH unit = 1 fl oz allocation. Prep 2053 lists 16 units; prep 2044 lists 8 units plus 8 fl oz Cholula.",
+      "Fried Onion Strings costs the listed onion, buttermilk, flour and seasoning inputs. No cooked-yield measurement is required for full input cost; unlisted oil remains outside the estimate.",
+      "Product-description approvals remain conditional and Operations approval is pending. Supported dated prices keep their original report dates.",
+      "BYO Veggie Burger #12 lettuce-wrap quantity and The Turcali Club #166 sauce serving remain unresolved and unchanged."
+    ],
+    "evidence": [
+      {
+        "source": "scratch/cogs/mooyah/recipe_costs_all.csv",
+        "finding": "Store 145: full listed Ranch Bottle prep inputs $1.512396; Spicy Ranch Bottle prep inputs $2.459323. Store 204: Fried Onion Strings listed batch inputs $3.161761. All estimates remain unchanged."
+      },
+      {
+        "source": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json",
+        "finding": "Existing ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1 and matching buttermilk rules apply. Existing saved product-description reviews are still required."
+      }
+    ]
+  },
+  "ingredientMappingReview": {
+    "id": "five-approved-ingredient-mapping-groups-v1",
+    "acceptedBy": "User instruction in conversation",
+    "acceptedAt": "2026-10-15T23:44:06.606128Z",
+    "operationsApproval": "Pending",
+    "scope": "Five approved ingredient groups (six supplier SKUs): crispy chicken, lemonade concentrate with its stated fluid-ounce interpretation, two sliced jalapeno products, exact refrigerated quarter-inch dill pickles, and ketchup. Product matching is distinct from serving-unit readiness. No other product, density, edible-weight, inventory, cooking-loss, missing location price, or portion inference is authorized. Vanilla mix SKU 7087732 was subsequently accepted as mapping-only under five-file-backed-recoveries-v1, at its own recorded acceptance time.",
+    "mappings": [
+      {
+        "ingredientId": "1144",
+        "supplierSku": "8391951",
+        "id": "crispy-chicken-1144-8391951-two-by-five-lb-v1",
+        "recipeDescription": "Crispy Chicken Breast",
+        "costRule": "Use the 4-oz recipe portion and validated 2 x 5 LB case at a location with its own purchase.",
+        "unitQuestion": "",
+        "assumptions": [
+          "Accept the purchased crispy cooked breaded 4-oz chicken fillet as Crispy Chicken Breast. This does not supply missing dressing or other sandwich prices."
+        ]
+      },
+      {
+        "ingredientId": "1042",
+        "supplierSku": "7203978",
+        "id": "lemonade-1042-1point88-fluid-oz-v1",
+        "recipeDescription": "Drink Lemonade Conc",
+        "costRule": "Recipe 734 only: interpret 1.88 oz as 1.88 fl oz; supplier catalog case is 12 x 32 FL OZ.",
+        "unitQuestion": "",
+        "assumptions": [
+          "Accept the liquid lemonade concentrate product. The original recipe oz label is interpreted as fluid oz for recipe 734, supported by the supplier catalog FL OZ base unit. Original source labels remain unchanged."
+        ]
+      },
+      {
+        "ingredientId": "1089",
+        "supplierSku": "6549511",
+        "id": "jalapeno-1089-6549511-mapping-only-v1",
+        "recipeDescription": "Pepper Jalapeno Sli",
+        "costRule": "Product mapping only; gallon-to-recipe-weight conversion is unresolved.",
+        "unitQuestion": "Mapped product; serving cost needs a supported gallon-to-weight conversion.",
+        "assumptions": [
+          "Accept PEPPER JALAPENO SLI as the recipe sliced jalapeno product. Four 1-gallon containers do not establish an edible pepper weight. No weight or serving price is assumed."
+        ]
+      },
+      {
+        "ingredientId": "1089",
+        "supplierSku": "8426330",
+        "id": "jalapeno-1089-8426330-mapping-only-v1",
+        "recipeDescription": "Pepper Jalapeno Sli",
+        "costRule": "Product mapping only; gallon-to-recipe-weight conversion is unresolved.",
+        "unitQuestion": "Mapped product; serving cost needs a supported gallon-to-weight conversion.",
+        "assumptions": [
+          "Accept PEPPER JALAPENO SLICES as the recipe sliced jalapeno product. Four 1-gallon containers do not establish an edible pepper weight. No weight or serving price is assumed."
+        ]
+      },
+      {
+        "ingredientId": "1090",
+        "supplierSku": "1537711",
+        "id": "pickles-1090-1537711-mapping-only-v1",
+        "recipeDescription": "Pickle Sli Dill Ko 1/4 Ref",
+        "costRule": "Product mapping only; 0.35 recipe weight oz cannot be priced from a 5-gallon pack alone.",
+        "unitQuestion": "Mapped product; serving cost needs the pickle weight or a supported portion conversion.",
+        "assumptions": [
+          "Accept the exact refrigerated quarter-inch kosher dill slice product. Other pickle SKUs, slice thicknesses and gallon-to-edible-weight assumptions remain separate."
+        ]
+      },
+      {
+        "ingredientId": "1056",
+        "supplierSku": "6172118",
+        "id": "ketchup-1056-6172118-mapping-only-v1",
+        "recipeDescription": "Ketchup Fcy Jug",
+        "costRule": "Product mapping only; recipe fluid oz needs an item-specific conversion to purchase weight oz.",
+        "unitQuestion": "Mapped product; fluid-ounce serving cost needs a supported weight-to-volume conversion.",
+        "assumptions": [
+          "Accept KETCHUP FCY JUG as the recipe ketchup. Keep the declared 6 x 114 weight oz case. Do not equate weight oz with fluid oz or infer food weight from reported shipping weight."
+        ]
+      },
+      {
+        "ingredientId": "1052",
+        "supplierSku": "7087732",
+        "id": "vanilla-mix-1052-7087732-mapping-only-v1",
+        "recipeDescription": "Ice Cream Mix Sftsr Van 10%",
+        "costRule": "Product mapping only: 2 x 2.5 GAL vanilla 10% mix; recipe weight-ounce conversion remains unresolved.",
+        "unitQuestion": "Product mapping accepted; shake and serving costs still need a supported weight/volume interpretation.",
+        "assumptions": [
+          "Accept the exactly matching vanilla 10% soft-serve mix SKU and documented 2 x 2.5 GAL pack. Do not equate gallons with recipe weight ounces, assume finished shake volume or introduce an overrun/yield factor."
+        ],
+        "acceptedAt": "2026-10-16T05:48:16.212132Z"
+      }
+    ]
+  },
+  "ingredientConversionInferences": [
+    {
+      "id": "vanilla-mix-1052-7087732-density-estimate-v1",
+      "ingredientId": "1052",
+      "ingredientDescription": "Ice Cream Mix Sftsr Van 10%",
+      "supplier": "Sysco",
+      "supplierSku": "7087732",
+      "purchaseGtin": "10889356016654",
+      "productMappingDecisionId": "vanilla-mix-1052-7087732-mapping-only-v1",
+      "decision": "Accept generic liquid-mix density for provisional recipe estimates",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-19T18:31:29Z",
+      "operationsApproval": "Pending",
+      "adoptedDensityKgPerLitre": "1.10",
+      "referenceDensityRangeKgPerLitre": {
+        "minimum": "1.09",
+        "maximum": "1.10"
+      },
+      "purchasePack": {
+        "bagsPerCase": "2",
+        "usGallonsPerBag": "2.5",
+        "litresPerUsGallon": "3.785411784"
+      },
+      "recipeUnit": "oz",
+      "recipeUnitMeaning": "Weight ounces, retaining the ingredient's configured 16 oz per lb",
+      "gramsPerWeightOz": "28.349523125",
+      "directRecipePortions": [
+        {"recipeType": "PREP", "recipeId": "2039", "recipeName": "LITTLE MOO SHAKE", "weightOz": "8"},
+        {"recipeType": "PREP", "recipeId": "2040", "recipeName": "BIG MOO SHAKE", "weightOz": "10"},
+        {"recipeType": "MENUITEM", "recipeId": "1040", "recipeName": "Packs Little Moos", "weightOz": "10"},
+        {"recipeType": "MENUITEM", "recipeId": "262", "recipeName": "Vanilla", "weightOz": "2"}
+      ],
+      "dependentMenuRecipeIds": ["145", "147"],
+      "formula": "Mix cost = same-store case price / (2 * 2.5 * 3.785411784 * 1.10 * 1000 / 28.349523125) * recipe weight oz",
+      "example": {
+        "storeId": "141",
+        "purchaseSource": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:2708",
+        "pricePeriod": "2026-09-21 to 2026-09-27",
+        "purchasedCases": "5",
+        "purchaseSpendUSD": "268.00",
+        "casePriceUSD": "53.60",
+        "littleMooMixOnlyUSD": "0.583882",
+        "bigMooMixOnlyUSD": "0.729852"
+      },
+      "assumptions": [
+        "Use 1.10 kg/L as the nominal estimating density within the cited general 1.09-1.10 kg/L range. This is not a measured density or manufacturer specification for SKU 7087732.",
+        "Keep the original recipe weight-ounce quantities. Do not reinterpret weight ounces as fluid ounces or use finished shake cup size as liquid-mix consumption.",
+        "Apply only to the accepted Sysco SKU 7087732, GTIN 10889356016654 and 2 x 2.5 US-gallon pack, using each location's own matching purchase price.",
+        "The worked amounts cover vanilla mix only. Other ingredients, menu-to-prep allocation and any remaining recipe-scope questions retain their own checks.",
+        "No overrun, cooking-loss, waste or inventory adjustment is introduced. Operations approval remains separate from this user acceptance."
+      ],
+      "evidence": [
+        {
+          "url": "https://books.lib.uoguelph.ca/icecreamtechnologyebook/chapter/overrun-calculations/",
+          "finding": "University of Guelph Ice Cream Technology e-Book gives a usual liquid ice-cream-mix density of approximately 1.09-1.10 kg/L. This general reference supports an estimate, not an exact SKU-specific conversion."
+        },
+        {
+          "source": "scratch/cogs/mooyah/INRG_MOOYAH. 10.01.26 EXPORT.xlsx:row:51",
+          "finding": "Ingredient 1052 is configured with base unit oz, reporting unit lb and 16 base units per reporting unit."
+        },
+        {
+          "source": "scratch/dbac_frontend/itrade/Product Analysis.csv:CSV:2708",
+          "finding": "Store 141 purchased five cases of SKU 7087732 for $268.00, or $53.60 per 2 x 2.5-gallon case. The reported total weight is zero, so it does not establish product density."
+        },
+        {
+          "source": "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx:in:88|in:89|in:562|in:636",
+          "finding": "The four direct recipe definitions list 8, 10, 10 and 2 weight oz of ingredient 1052 respectively."
+        }
+      ],
+      "calculationState": "Recorded for Operations review; existing recipe cost snapshots have not been recalculated or imported",
+      "operationsReview": {
+        "status": "accepted_estimate_pending_operations",
+        "label": "Density estimate accepted",
+        "question": "Confirm the liquid-mix density, or provide the net product weight of this exact 2 x 2.5-gallon case; confirm that the recipe portions are weighed mix inputs.",
+        "known": "Local estimate uses 1.10 kg/L. The density source is generic, the original recipe quantities are preserved, and Operations approval is pending."
+      }
+    }
+  ],
+  "recoveryReview": {
+    "id": "five-file-backed-recoveries-v1",
+    "acceptedAt": "2026-10-16T05:48:16.212132Z",
+    "acceptedBy": "User instruction in conversation",
+    "operationsApproval": "Pending",
+    "scope": "Recover full lemonade prep input cost at locations with their own matching invoices; document the saved Tractor manufacturer standard mix; expose only the backed-up spicy-ranch 1/16-bottle reference for item 1165 at Store 145; accept unchanged dated CAB beef estimates for single-patty items at Store 250; record the vanilla-mix product mapping without supplying a serving conversion.",
+    "assumptions": [
+      "Extend the accepted lemonade liquid-unit interpretation to the listed 32-oz concentrate prep as one 32-fluid-oz carton.",
+      "Saved manufacturer May 18, 2026 specifications support nominal 8.5:1 noncarbonated mixing: 32 fl oz concentrate plus 272 fl oz water equals 304 fl oz prepared drink. This is not measured store yield and does not interpret custom parent BATCH references.",
+      "Only item 1165 has the explicitly anchored 0.0625-bottle spicy-ranch reference recovered here; the full supported prep contains 16 nominal fl oz.",
+      "Store 250 uses previously accepted exact fresh/frozen CAB pucks with its unchanged September 8-14 purchase-average price and 3.8-oz recipe portion.",
+      "Vanilla-mix product matching is accepted; shake serving quantities, density, overrun and unpriced ingredients remain unresolved."
+    ],
+    "manufacturerSpecs": [
+      {
+        "filename": "farmers.png",
+        "source": "scratch/cogs/mooyah/investigation/2026-10-06/tractor_specs_2026-05-18/farmers.png",
+        "sha256": "aa704c058756414c068e4022ad77649593e77640373ebc48620be7780e64d073"
+      },
+      {
+        "filename": "dragon.png",
+        "source": "scratch/cogs/mooyah/investigation/2026-10-06/tractor_specs_2026-05-18/dragon.png",
+        "sha256": "37cda785a4a76145dbd040b1a43e3e5f1d7641bb7cf0ac53efad2e3d4fa03d7c"
+      },
+      {
+        "filename": "lemonade.png",
+        "source": "scratch/cogs/mooyah/investigation/2026-10-06/tractor_specs_2026-05-18/lemonade.png",
+        "sha256": "a754cce278b916ad317e09f169491e0fc50e4849b4a614a5ea8ee2f65caacf7e"
+      }
+    ]
+  }
+}

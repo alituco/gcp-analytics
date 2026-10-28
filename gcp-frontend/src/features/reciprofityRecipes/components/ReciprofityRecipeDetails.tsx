@@ -1,12 +1,18 @@
 import React, { Fragment, useMemo, useState } from "react";
 
+import {
+  RecipeDetailPage,
+  RecipeInfoCard as InfoCard,
+} from "../../recipes/components/RecipeDetailPage";
+
+import { ProductDetailPage } from "../../recipes/components/ProductDetailPage";
+
 import type {
   ReciprofityIngredientDetail,
   ReciprofityMoney,
   ReciprofityProduct,
   ReciprofityProductDetail,
   ReciprofityProductPriceHistoryPoint,
-  ReciprofityRecipeComponent,
   ReciprofityRecipeDetail,
   ReciprofityRecipeTag,
 } from "../api/types";
@@ -114,31 +120,6 @@ function DetailHeader({
   );
 }
 
-function InfoCard({
-  title,
-  rows,
-}: {
-  title: string;
-  rows: Array<{ label: string; value: React.ReactNode; available: boolean }>;
-}) {
-  const visibleRows = rows.filter((row) => row.available);
-  if (visibleRows.length === 0) return null;
-
-  return (
-    <section className={styles.infoCard}>
-      <h2>{title}</h2>
-      <dl>
-        {visibleRows.map((row) => (
-          <div key={row.label}>
-            <dt>{row.label}</dt>
-            <dd>{row.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
-
 function ProductLinks({
   ingredientId,
   products,
@@ -160,133 +141,17 @@ function ProductLinks({
         >
           <span>{productDisplayName(product)}</span>
           <small>
-            {[product.vendorName, formatMoney(product.asPurchasedPriceAmount)]
+            {[
+              product.vendorName,
+              product.itemCode ? `SKU ${product.itemCode}` : null,
+              formatMoney(product.asPurchasedPriceAmount),
+            ]
               .filter((value) => value && value !== "—")
-              .join(" · ") || `#${product.productId}`}
+              .join(" · ")}
           </small>
         </button>
       ))}
     </div>
-  );
-}
-
-function RecipeComponentsTable({
-  components,
-  onOpenRecipe,
-  onOpenIngredient,
-  onOpenProduct,
-}: {
-  components: ReciprofityRecipeComponent[];
-  onOpenRecipe: (recipeId: string) => void;
-  onOpenIngredient: (ingredientId: string) => void;
-  onOpenProduct: (ingredientId: string, productId: string) => void;
-}) {
-  return (
-    <section className={styles.dataCard} aria-labelledby="components-title">
-      <div className={styles.cardHeading}>
-        <div>
-          <h2 id="components-title">Ingredients</h2>
-          <p>Click an ingredient, sub-recipe, or product for details.</p>
-        </div>
-        <span>
-          {components.length.toLocaleString()} direct component
-          {components.length === 1 ? "" : "s"}
-        </span>
-      </div>
-
-      {components.length === 0 ? (
-        <div className={styles.compactEmpty}>No components recorded.</div>
-      ) : (
-        <div className={styles.tableScroll}>
-          <table className={styles.componentTable}>
-            <thead>
-              <tr>
-                <th scope="col">Component</th>
-                <th scope="col">Quantity</th>
-                <th scope="col">Purchasing products</th>
-              </tr>
-            </thead>
-            <tbody>
-              {components.map((component) => {
-                if (component.componentType === "recipe") {
-                  return (
-                    <tr key={component.lineId}>
-                      <td data-label="Component">
-                        <button
-                          type="button"
-                          className={styles.componentLink}
-                          onClick={() =>
-                            onOpenRecipe(component.recipe.recipeId)
-                          }
-                        >
-                          <span className={styles.subRecipeBadge}>
-                            <i className="ri-stack-line" aria-hidden="true" />
-                            Sub-recipe
-                          </span>
-                          <strong>{component.recipe.name}</strong>
-                          <small>Recipe #{component.recipe.recipeId}</small>
-                        </button>
-                      </td>
-                      <td data-label="Quantity">
-                        <strong>{component.amountRaw || "—"}</strong>
-                        {component.prep ? (
-                          <small>{component.prep}</small>
-                        ) : null}
-                      </td>
-                      <td data-label="Purchasing products">
-                        <button
-                          type="button"
-                          className={styles.openRecipeLink}
-                          onClick={() =>
-                            onOpenRecipe(component.recipe.recipeId)
-                          }
-                        >
-                          View recipe
-                          <i
-                            className="ri-arrow-right-line"
-                            aria-hidden="true"
-                          />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                }
-
-                return (
-                  <tr key={component.lineId}>
-                    <td data-label="Component">
-                      <button
-                        type="button"
-                        className={styles.componentLink}
-                        onClick={() =>
-                          onOpenIngredient(component.ingredient.ingredientId)
-                        }
-                      >
-                        <strong>{component.ingredient.name}</strong>
-                        <small>
-                          Ingredient #{component.ingredient.ingredientId}
-                        </small>
-                      </button>
-                    </td>
-                    <td data-label="Quantity">
-                      <strong>{component.amountRaw || "—"}</strong>
-                      {component.prep ? <small>{component.prep}</small> : null}
-                    </td>
-                    <td data-label="Purchasing products">
-                      <ProductLinks
-                        ingredientId={component.ingredient.ingredientId}
-                        products={component.ingredient.products}
-                        onOpenProduct={onOpenProduct}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -447,108 +312,140 @@ export function RecipeDetailView({
   const tags = recipe.tags ?? [];
 
   return (
-    <main className={styles.detailView}>
-      <DetailBackButton label="Recipe list" onClick={onBack} />
-      <DetailHeader
-        eyebrow={`Recipe #${recipe.recipeId}`}
-        title={recipe.name}
-        tags={tags}
-        meta={[
-          formatRecipeType(recipe.recipeType),
-          recipe.category,
-          recipe.pluCode ? `PLU ${recipe.pluCode}` : null,
-        ]}
-        action={
-          <button
-            type="button"
-            className={styles.editTagsButton}
-            onClick={() => setEditingTags((open) => !open)}
-          >
-            <i className="ri-price-tag-3-line" aria-hidden="true" />
-            Edit tags
-          </button>
+    <RecipeDetailPage
+      recipeId={recipe.recipeId}
+      name={recipe.name}
+      meta={[
+        formatRecipeType(recipe.recipeType),
+        recipe.category,
+        recipe.pluCode ? `PLU ${recipe.pluCode}` : null,
+      ]}
+      tags={<RecipeTagPills tags={tags} />}
+      onBack={onBack}
+      action={
+        <button
+          type="button"
+          className={styles.editTagsButton}
+          onClick={() => setEditingTags((open) => !open)}
+        >
+          <i className="ri-price-tag-3-line" aria-hidden="true" />
+          Edit tags
+        </button>
+      }
+      afterHeader={
+        editingTags ? (
+          <RecipeTagEditor
+            tags={tags}
+            onSave={onSaveTags}
+            onClose={() => setEditingTags(false)}
+          />
+        ) : null
+      }
+      components={recipe.components.map((component) => {
+        if (component.componentType === "recipe") {
+          return {
+            id: component.lineId,
+            kind: "recipe",
+            name: component.recipe.name,
+            reference: `Recipe #${component.recipe.recipeId}`,
+            quantity: component.amountRaw || "—",
+            quantityNote: component.prep,
+            onOpen: () => onOpenRecipe(component.recipe.recipeId),
+            products: (
+              <button
+                type="button"
+                className={styles.openRecipeLink}
+                onClick={() => onOpenRecipe(component.recipe.recipeId)}
+              >
+                View recipe
+                <i className="ri-arrow-right-line" aria-hidden="true" />
+              </button>
+            ),
+          };
         }
-      />
-
-      {editingTags ? (
-        <RecipeTagEditor
-          tags={tags}
-          onSave={onSaveTags}
-          onClose={() => setEditingTags(false)}
+        return {
+          id: component.lineId,
+          kind: "ingredient",
+          name: component.ingredient.name,
+          reference: `Ingredient #${component.ingredient.ingredientId}`,
+          quantity: component.amountRaw || "—",
+          quantityNote: component.prep,
+          onOpen: () => onOpenIngredient(component.ingredient.ingredientId),
+          products: (
+            <ProductLinks
+              ingredientId={component.ingredient.ingredientId}
+              products={component.ingredient.products}
+              onOpenProduct={onOpenProduct}
+            />
+          ),
+        };
+      })}
+      pricing={
+        <InfoCard
+          title="Recipe pricing"
+          rows={[
+            {
+              label: "Selling price",
+              value: formatMoney(recipe.sellsForAmount),
+              available: present(recipe.sellsForAmount),
+            },
+            {
+              label: "Yield cost",
+              value: formatMoney(recipe.yieldCostAmount),
+              available: present(recipe.yieldCostAmount),
+            },
+            {
+              label: "Portion cost",
+              value: formatMoney(recipe.portionCostAmount),
+              available: present(recipe.portionCostAmount),
+            },
+            {
+              label: "Food cost",
+              value: formatFoodCostFraction(recipe.marginFraction),
+              available: present(recipe.marginFraction),
+            },
+          ]}
         />
-      ) : null}
-
-      <div className={styles.detailGrid}>
-        <RecipeComponentsTable
-          components={recipe.components}
-          onOpenRecipe={onOpenRecipe}
-          onOpenIngredient={onOpenIngredient}
-          onOpenProduct={onOpenProduct}
+      }
+      details={
+        <InfoCard
+          title="Recipe details"
+          rows={[
+            {
+              label: "Type",
+              value: formatRecipeType(recipe.recipeType),
+              available: present(recipe.recipeType),
+            },
+            {
+              label: "Category",
+              value: recipe.category,
+              available: present(recipe.category),
+            },
+            {
+              label: "Recipe ID",
+              value: `#${recipe.recipeId}`,
+              available: true,
+            },
+            {
+              label: "PLU",
+              value: recipe.pluCode,
+              available: present(recipe.pluCode),
+            },
+            {
+              label: "Allergens",
+              value: <RecipeAllergenPills value={recipe.allergensRaw} />,
+              available: present(recipe.allergensRaw),
+            },
+          ]}
         />
-        <aside className={styles.infoColumn}>
-          <InfoCard
-            title="Recipe pricing"
-            rows={[
-              {
-                label: "Selling price",
-                value: formatMoney(recipe.sellsForAmount),
-                available: present(recipe.sellsForAmount),
-              },
-              {
-                label: "Yield cost",
-                value: formatMoney(recipe.yieldCostAmount),
-                available: present(recipe.yieldCostAmount),
-              },
-              {
-                label: "Portion cost",
-                value: formatMoney(recipe.portionCostAmount),
-                available: present(recipe.portionCostAmount),
-              },
-              {
-                label: "Food cost",
-                value: formatFoodCostFraction(recipe.marginFraction),
-                available: present(recipe.marginFraction),
-              },
-            ]}
-          />
-          <InfoCard
-            title="Recipe details"
-            rows={[
-              {
-                label: "Type",
-                value: formatRecipeType(recipe.recipeType),
-                available: present(recipe.recipeType),
-              },
-              {
-                label: "Category",
-                value: recipe.category,
-                available: present(recipe.category),
-              },
-              {
-                label: "Recipe ID",
-                value: `#${recipe.recipeId}`,
-                available: true,
-              },
-              {
-                label: "PLU",
-                value: recipe.pluCode,
-                available: present(recipe.pluCode),
-              },
-              {
-                label: "Allergens",
-                value: <RecipeAllergenPills value={recipe.allergensRaw} />,
-                available: present(recipe.allergensRaw),
-              },
-            ]}
-          />
-        </aside>
-      </div>
-
-      <PriceHistoryChart
-        metrics={recipeHistoryMetrics(recipe)}
-        subtitle="Source pricing recorded in Reciprofity."
-      />
-    </main>
+      }
+      footer={
+        <PriceHistoryChart
+          metrics={recipeHistoryMetrics(recipe)}
+          subtitle="Source pricing recorded in Reciprofity."
+        />
+      }
+    />
   );
 }
 
@@ -714,62 +611,51 @@ export function ProductDetailView({
   );
 
   return (
-    <main className={styles.detailView}>
-      <DetailBackButton label={product.ingredient.name} onClick={onBack} />
-      <DetailHeader
-        eyebrow={`Product #${product.productId}`}
-        title={productDisplayName(product)}
-        meta={[product.vendorName, product.itemCode]}
-      />
-
-      <div className={styles.productDetailGrid}>
-        <PriceHistoryChart
-          subtitle="Exact product-linked pricing recorded in Reciprofity."
-          metrics={metrics}
-        />
-        <aside className={styles.infoColumn}>
-          <InfoCard
-            title="Product details"
-            rows={[
-              {
-                label: "Current price",
-                value: formatMoney(product.asPurchasedPriceAmount),
-                available: present(product.asPurchasedPriceAmount),
-              },
-              {
-                label: "Package",
-                value: formatPackage(product),
-                available: present(formatPackage(product)),
-              },
-              {
-                label: "Vendor",
-                value: product.vendorName,
-                available: present(product.vendorName),
-              },
-              {
-                label: "Item code",
-                value: product.itemCode,
-                available: present(product.itemCode),
-              },
-              {
-                label: "Ingredient",
-                value: product.ingredient.name,
-                available: true,
-              },
-              {
-                label: "Preferred",
-                value: product.preferred ? "Yes" : "No",
-                available: true,
-              },
-              {
-                label: "Used in recipe",
-                value: product.usedInRecipe ? "Yes" : "No",
-                available: true,
-              },
-            ]}
-          />
-        </aside>
-      </div>
-    </main>
+    <ProductDetailPage
+      eyebrow={`Product #${product.productId}`}
+      name={productDisplayName(product)}
+      meta={[product.vendorName, product.itemCode]}
+      backLabel={product.ingredient.name}
+      onBack={onBack}
+      metrics={metrics}
+      historySubtitle="Exact product-linked pricing recorded in Reciprofity."
+      rows={[
+        {
+          label: "Current price",
+          value: formatMoney(product.asPurchasedPriceAmount),
+          available: present(product.asPurchasedPriceAmount),
+        },
+        {
+          label: "Package",
+          value: formatPackage(product),
+          available: present(formatPackage(product)),
+        },
+        {
+          label: "Vendor",
+          value: product.vendorName,
+          available: present(product.vendorName),
+        },
+        {
+          label: "Item code",
+          value: product.itemCode,
+          available: present(product.itemCode),
+        },
+        {
+          label: "Ingredient",
+          value: product.ingredient.name,
+          available: true,
+        },
+        {
+          label: "Preferred",
+          value: product.preferred ? "Yes" : "No",
+          available: true,
+        },
+        {
+          label: "Used in recipe",
+          value: product.usedInRecipe ? "Yes" : "No",
+          available: true,
+        },
+      ]}
+    />
   );
 }

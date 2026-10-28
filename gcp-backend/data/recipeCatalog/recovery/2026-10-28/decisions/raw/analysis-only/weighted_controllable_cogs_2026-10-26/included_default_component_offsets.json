@@ -1,0 +1,83 @@
+[
+  {
+    "rootRecipeSourceId": "1005",
+    "includedComponentSourceId": "1093",
+    "netReplacedMealQuantity": "331",
+    "grossPositiveReplacedMealQuantity": "331",
+    "refundReplacedMealQuantity": "0",
+    "removedDefaultComponentCostUSD": "314.6650754944650514",
+    "occurrences": 315
+  },
+  {
+    "rootRecipeSourceId": "75",
+    "includedComponentSourceId": "1093",
+    "netReplacedMealQuantity": "492",
+    "grossPositiveReplacedMealQuantity": "492",
+    "refundReplacedMealQuantity": "0",
+    "removedDefaultComponentCostUSD": "38.97664077121772376",
+    "occurrences": 481
+  },
+  {
+    "rootRecipeSourceId": "75",
+    "includedComponentSourceId": "2032",
+    "netReplacedMealQuantity": "442",
+    "grossPositiveReplacedMealQuantity": "442",
+    "refundReplacedMealQuantity": "0",
+    "removedDefaultComponentCostUSD": "206.6733872324035148",
+    "occurrences": 431
+  },
+  {
+    "rootRecipeSourceId": "77",
+    "includedComponentSourceId": "1093",
+    "netReplacedMealQuantity": "964",
+    "grossPositiveReplacedMealQuantity": "965",
+    "refundReplacedMealQuantity": "1",
+    "removedDefaultComponentCostUSD": "76.36886525092253192",
+    "occurrences": 925
+  },
+  {
+    "rootRecipeSourceId": "77",
+    "includedComponentSourceId": "2032",
+    "netReplacedMealQuantity": "865",
+    "grossPositiveReplacedMealQuantity": "866",
+    "refundReplacedMealQuantity": "1",
+    "removedDefaultComponentCostUSD": "404.4626243349073310",
+    "occurrences": 830
+  },
+  {
+    "rootRecipeSourceId": "79",
+    "includedComponentSourceId": "1093",
+    "netReplacedMealQuantity": "550",
+    "grossPositiveReplacedMealQuantity": "550",
+    "refundReplacedMealQuantity": "0",
+    "removedDefaultComponentCostUSD": "43.57144801660517900",
+    "occurrences": 532
+  },
+  {
+    "rootRecipeSourceId": "79",
+    "includedComponentSourceId": "2032",
+    "netReplacedMealQuantity": "459",
+    "grossPositiveReplacedMealQuantity": "459",
+    "refundReplacedMealQuantity": "0",
+    "removedDefaultComponentCostUSD": "214.6223636644190346",
+    "occurrences": 447
+  },
+  {
+    "rootRecipeSourceId": "936",
+    "includedComponentSourceId": "1093",
+    "netReplacedMealQuantity": "2844",
+    "grossPositiveReplacedMealQuantity": "2849",
+    "refundReplacedMealQuantity": "5",
+    "removedDefaultComponentCostUSD": "901.2159866125463364",
+    "occurrences": 2805
+  },
+  {
+    "rootRecipeSourceId": "936",
+    "includedComponentSourceId": "2030",
+    "netReplacedMealQuantity": "2861",
+    "grossPositiveReplacedMealQuantity": "2866",
+    "refundReplacedMealQuantity": "5",
+    "removedDefaultComponentCostUSD": "2465.9227355914791394",
+    "occurrences": 2822
+  }
+]

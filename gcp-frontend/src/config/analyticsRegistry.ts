@@ -41,6 +41,9 @@ export type AnalyticsEntry = {
   category?: "analytics" | "plum_admin" | "admin" | "catering" | "intelligence";
   showOnHome?: boolean;
   adminOnly?: boolean;
+  adminOnlyBrands?: readonly AnalyticsBrand[];
+  // These catalog brands require an explicit viewer grant or administrator access.
+  recipeCatalogGrantBrands?: readonly AnalyticsBrand[];
   beta?: boolean;
   brandAvailability: AnalyticsBrandAvailability;
   requiredCapability?: AnalyticsCapability;
@@ -50,26 +53,31 @@ export type AnalyticsEntry = {
 const BOTH_READY = {
   rusty_taco: "ready",
   dunn_brothers: "ready",
+  mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
 
 const RUSTY_READY = {
   rusty_taco: "ready",
   dunn_brothers: "unavailable",
+  mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
 
 const RUSTY_DEVELOPMENT = {
   rusty_taco: "development",
   dunn_brothers: "unavailable",
+  mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
 
 const DUNN_READY = {
   rusty_taco: "unavailable",
   dunn_brothers: "ready",
+  mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
 
 const DUNN_DEVELOPMENT = {
   rusty_taco: "unavailable",
   dunn_brothers: "development",
+  mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
 
 export const ANALYTICS_REGISTRY = [
@@ -168,11 +176,15 @@ export const ANALYTICS_REGISTRY = [
   {
     id: "reciprofity-recipes",
     title: "Recipe Viewer",
-    description: "Browse Dunn Brothers recipes, ingredients, and products",
+    description: "Browse recipes, prep recipes, and ingredients",
     href: "/app/analytics/reciprofity-recipes",
+    hrefByBrand: {
+      mooyah: "/app/analytics/reciprofity-recipes?brand=mooyah",
+    },
     status: "ready",
     category: "analytics",
-    brandAvailability: DUNN_READY,
+    brandAvailability: { ...DUNN_READY, mooyah: "ready" },
+    recipeCatalogGrantBrands: ["mooyah"],
     requiredCapability: "analytics.read",
   },
   {
@@ -328,6 +340,7 @@ export const ANALYTICS_REGISTRY = [
     brandAvailability: {
       rusty_taco: "beta",
       dunn_brothers: "unavailable",
+      mooyah: "unavailable",
     },
   },
 

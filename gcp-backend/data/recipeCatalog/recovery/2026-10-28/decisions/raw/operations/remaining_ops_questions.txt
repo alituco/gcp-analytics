@@ -1,0 +1,30 @@
+Follow-up questions after the Ops answers received October 23, 2026
+
+1. Mixed fountain-average export units (separate from the serving allowance)
+   RESOLVED for regular Tractor: use the user-approved estimate of 24 fl oz
+   total, including refills. Recipes #2037/#1162 preserve their source flavor
+   proportions: 6.66 fl oz Farmers Punch + 17.34 fl oz Strawberry Dragonfruit.
+   Farmers Punch batch yield remains Ops confirmed at 304 fl oz; the matching
+   manufacturer standard also supplies the strawberry batch yield.
+   Separate data-definition question: the composite FOUNTAIN DRINK - REGULAR
+   (#2030) export lists 0.123 BATCH punch plus other Tractor flavors and soda
+   syrups. Do these Tractor quantities represent concentrate fl oz in an
+   average sales-mix formula? Their standard dilution plus soda syrup dilution
+   yields about 20.30 fl oz, suggesting a mislabeled concentrate-volume unit.
+   The 24-fl-oz serving allowance does not resolve that composite formula.
+
+2. Historical pickle product
+   Confirmed: Sysco SKU 1537711 has 22 lb drained slices per 5-gallon pail.
+   The linked 2025 product is Ben E. Keith SKU 680078, Claussen/Kraft Heinz
+   quarter-inch kosher dill pickle chips, UPC 00044700091951, 5-gallon pail.
+   Does that specific Claussen pail also contain 22 lb drained slices?
+
+3. Provisional avocado equivalent
+   Gordon Food Service SKU 201383 is whole ripe Hass avocado. Both 2025
+   purchasing descriptions say 60 CT; the physical case is listed as 23 lb.
+   The viewer provisionally uses 60 fruit per case and marks this assumption.
+   Is 60 the usable count per case, and is this suitable for recipe ingredient
+   Avocado Hass Ripe Fresh #2 (#1002)? The purchasing description omits grade.
+
+These questions do not reopen the food portions already confirmed by Ops.
+All displayed recipe estimates continue to use eligible 2025 purchase prices.

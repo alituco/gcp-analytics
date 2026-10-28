@@ -1,0 +1,177 @@
+[
+  {
+    "number": 1,
+    "id": "recipe-component:a9d0003e-1c86-85cf-84cc-2f74bc7d74df",
+    "question": "How many fluid ounces of spicy ranch go on one Avocado Ranch Burger Combo? The sheet says 1 BOTTLE, and we currently use 1 fluid ounce."
+  },
+  {
+    "number": 2,
+    "id": "recipe-component:e418c6ce-18dc-89d5-89e2-15a21e1ccc56",
+    "question": "How many fluid ounces of spicy ranch go on one Avocado Ranch Burger? The sheet says 1 BOTTLE, and we currently use 1 fluid ounce."
+  },
+  {
+    "number": 3,
+    "id": "recipe-component:6e55e5d9-a2ba-82b8-bac4-022de80dfc69",
+    "question": "Are the Big Moo Shake’s 10 ounces of vanilla mix measured by weight or fluid volume? If by weight, how much does one 2.5-gallon container of mix weigh, excluding packaging?"
+  },
+  {
+    "number": 4,
+    "id": "recipe-component:581bd645-d22d-8b0f-87bb-fce9f09332b9",
+    "question": "After draining the liquid, how many pounds of jalapeños are in one 1-gallon container? Please confirm for each brand you use."
+  },
+  {
+    "number": 5,
+    "id": "recipe-component:ceaec2b2-06cf-8135-a725-17f42d04f6d3",
+    "question": "How much vanilla mix goes into one 20-ounce Big Moo Shake before air and flavourings are added? Please give fluid ounces or ounces by weight."
+  },
+  {
+    "number": 6,
+    "id": "recipe-component:c117ab6c-db0c-857f-9053-511f083f59cf",
+    "question": "How many fluid ounces of Campfire Sauce are in one customer portion? The sheet calls the portion 2 BATCH."
+  },
+  {
+    "number": 7,
+    "id": "recipe-component:75eeb956-2fde-8dde-9cff-0d931aa50197",
+    "question": "Which hickory smoke syrup is used in Campfire Sauce? Please provide the brand, supplier, item code, pack size and a recent purchase price."
+  },
+  {
+    "number": 8,
+    "id": "recipe-component:63a709d8-4f1a-8cd2-bbf7-b6405afcf76c",
+    "question": "After draining the liquid, how many pounds of jalapeños are in one 1-gallon container? Please confirm for each brand you use."
+  },
+  {
+    "number": 9,
+    "id": "recipe-component:42deb10d-8a89-8039-aa13-b2780575afb9",
+    "question": "For the 114-ounce ketchup container, are the ounces weight or fluid volume? If weight, how much does a 1.25-fluid-ounce portion weigh?"
+  },
+  {
+    "number": 10,
+    "id": "recipe-component:944a0a8a-6db3-8cf1-8941-adb8c5636ea7",
+    "question": "After draining the liquid, how many pounds of jalapeños are in one 1-gallon container? Please confirm for each brand you use."
+  },
+  {
+    "number": 11,
+    "id": "recipe-component:c4222e52-c792-8a69-aaf3-d61484394c0b",
+    "question": "Which prep should Catering Lemonade Gallon use? Please confirm the correct prep and amount for one filled gallon; the sheet currently links it to unsweet tea."
+  },
+  {
+    "number": 12,
+    "id": "recipe-component:62868755-2ac6-8cbc-8f6c-485317a6cdbc",
+    "question": "How many gallons does the full SWEET TEA prep make? Also, does the catering recipe’s 128 BATCH mean one gallon of finished sweet tea?"
+  },
+  {
+    "number": 13,
+    "id": "recipe-component:c114ff87-1888-84f7-a5c0-648bb8b790c2",
+    "question": "For the 114-ounce ketchup container, are the ounces weight or fluid volume? If weight, how much does a 1.25-fluid-ounce portion weigh?"
+  },
+  {
+    "number": 14,
+    "id": "recipe-component:3bc0f8e9-7ae1-86ba-9174-b3d2290f9b02",
+    "question": "After draining the liquid, how many pounds of jalapeños are in one 1-gallon container? Please confirm for each brand you use."
+  },
+  {
+    "number": 15,
+    "id": "recipe-component:c2637f50-3a30-8986-ae97-2c8b84392875",
+    "question": "How many gallons does the full UNSWEET TEA prep make? Also, does the catering recipe’s 128 BATCH mean one gallon of finished unsweet tea?"
+  },
+  {
+    "number": 16,
+    "id": "recipe-component:7e861b14-36e9-8ab0-8215-c7983991add8",
+    "question": "For the 114-ounce ketchup container, are the ounces weight or fluid volume? If weight, how much does a 1.25-fluid-ounce portion weigh?"
+  },
+  {
+    "number": 17,
+    "id": "recipe-component:f5ccbfd6-c7a6-849d-8db6-770f590c789f",
+    "question": "After draining the liquid, how many pounds of jalapeños are in one 1-gallon container? Please confirm for each brand you use."
+  },
+  {
+    "number": 18,
+    "id": "recipe-component:7c0ce39b-b34e-8469-8a39-8d4215561c41",
+    "question": "For one Classic Combo drink, is 24 fluid ounces of beverage a reasonable average including refills? If not, what amount should we use?"
+  },
+  {
+    "number": 19,
+    "id": "recipe-component:f157a8dd-cf57-8510-a85f-4bd2442e72ed",
+    "question": "Does 1 BOTTLE for the Creamy Mustard menu item mean a full prep bottle or one customer serving? Please give the weight or fluid volume served."
+  },
+  {
+    "number": 20,
+    "id": "recipe-component:6ece005e-b35c-84c4-a302-4c4b942f4d77",
+    "question": "After draining the liquid, how many pounds of jalapeños are in one 1-gallon container? Please confirm for each brand you use."
+  },
+  {
+    "number": 21,
+    "id": "recipe-component:ddb5949b-1499-8a62-a579-b1c70b933133",
+    "question": "After draining the liquid, how many pounds of jalapeños are in one 1-gallon container? Please confirm for each brand you use."
+  },
+  {
+    "number": 22,
+    "id": "recipe-component:c450ee73-e628-8c9c-a3db-1cf6c62bce50",
+    "question": "How many ounces by weight of prepared green chile queso go on one Double Green Chile Queso? We currently use 2 ounces for the listed 4 × 1/6 PAN."
+  },
+  {
+    "number": 23,
+    "id": "recipe-component:83ccc8a8-9793-8c8d-9349-96b72d7dd2e4",
+    "question": "How many fountain drinks are included in one Dude Perfect Pack, and what size are the cups? We currently cost one regular drink with 24 fluid ounces including refills."
+  },
+  {
+    "number": 24,
+    "id": "recipe-component:67cfcdff-7476-8aac-b0f4-45a8ee14bc5b",
+    "question": "The kids fountain recipe lists 0.073 BATCH of Farmers Punch. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+  },
+  {
+    "number": 25,
+    "id": "recipe-component:25e58deb-ee8f-8726-95c3-86e5bbdc42cb",
+    "question": "The kids fountain recipe lists 0.1838 BATCH of Lemonade. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+  },
+  {
+    "number": 26,
+    "id": "recipe-component:b10af84a-e08b-84a1-9d0d-43806b322488",
+    "question": "The kids fountain recipe lists 0.1924 BATCH of Strawberry Dragonfruit. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+  },
+  {
+    "number": 27,
+    "id": "recipe-component:7738f504-3b13-8601-a3fc-f16d6bac44e4",
+    "question": "The large fountain recipe lists 0.1976 BATCH of Farmers Punch. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+  },
+  {
+    "number": 28,
+    "id": "recipe-component:67763a7d-9616-8560-812a-887c59a8d437",
+    "question": "The large fountain recipe lists 0.4871 BATCH of Lemonade. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+  },
+  {
+    "number": 29,
+    "id": "recipe-component:320a889b-8c1d-831d-8b02-3145a48aa6ab",
+    "question": "The large fountain recipe lists 0.5098 BATCH of Strawberry Dragonfruit. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+  },
+  {
+    "number": 30,
+    "id": "recipe-component:6058d64f-0419-8bae-89ea-ce706aebbbc9",
+    "question": "The regular fountain recipe lists 0.123 BATCH of Farmers Punch. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+  },
+  {
+    "number": 31,
+    "id": "recipe-component:e539bfe2-2f53-8822-aa0d-2b9a0f688371",
+    "question": "The regular fountain recipe lists 0.3033 BATCH of Lemonade. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+  },
+  {
+    "number": 32,
+    "id": "recipe-component:8de153ab-e62c-83de-814f-1ad9347c6253",
+    "question": "The regular fountain recipe lists 0.3174 BATCH of Strawberry Dragonfruit. How many fluid ounces of concentrate does that mean, and is it an average across all fountain drink choices?"
+  },
+  {
+    "number": 33,
+    "id": "recipe-component:8aa527fe-0a3a-8f06-9c66-bc994eee6712",
+    "question": "How many fluid ounces of prepared unsweet tea go into one Fountain Iced Tea, and how many gallons does the full tea prep make? The sheet currently says 30 BATCH."
+  },
+  {
+    "number": 34,
+    "id": "recipe-component:d5308fd1-46a8-82fa-8b3e-53f436491c5e",
+    "question": "How many fluid ounces of prepared sweet tea go into one Fountain Sweet Tea, and how many gallons does the full tea prep make? The sheet currently says 16 BATCH."
+  },
+  {
+    "number": 35,
+    "id": "recipe-component:52573f7d-b1c1-8025-bb46-7bcdebae2b8d",
+    "question": "How many fluid ounces of prepared unsweet tea go into one Fountain Unsweet Tea, and how many gallons does the full tea prep make? The sheet currently says 30 BATCH."
+  }
+]

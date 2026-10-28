@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "brandKey": "mooyah",
+  "applicationDateLocal": "2026-10-22",
+  "timeZone": "America/Phoenix",
+  "calculationVersion": "mooyah-local-v4-researched-assumptions-20261022",
+  "operationsApproval": "Pending",
+  "applicationStatus": "Imported into replacement staging recipe database; Operations review pending",
+  "databaseUpdated": true,
+  "productionUpdated": false,
+  "originalDecisionLedger": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json",
+  "originalDecisionLedgerPreserved": true,
+  "appliedAssumptionIds": [
+    "vanilla-mix-1052-7087732-density-estimate-v1",
+    "jalapeno-1089-8426330-usable-pack-weight-estimate-v1",
+    "jalapeno-1089-6549511-usable-pack-weight-estimate-v1",
+    "shake-flavour-portions-same-for-little-big-v1",
+    "shake-named-prep-one-serving-estimate-v1"
+  ],
+  "assumptionLedger": "scratch/cogs/mooyah/assumption_costs_2026-10-22/assumptions.json",
+  "reviewCsv": "scratch/cogs/mooyah/assumption_costs_2026-10-22/assumptions_for_review.csv",
+  "costArtifact": "scratch/cogs/mooyah/assumption_costs_2026-10-22/recipe_catalog_costs.json",
+  "costArtifactSha256": "78853e389444fdd35f07bb8ed17fe48be7417a8f9eca4ad09d90211d95a3665b",
+  "changeCsv": "scratch/cogs/mooyah/assumption_costs_2026-10-22/recalculated_recipe_costs.csv",
+  "availabilityCsv": "scratch/cogs/mooyah/assumption_costs_2026-10-22/recipe_availability_before_after.csv",
+  "newlyCompleteRecipeLocationSnapshots": 570,
+  "scopeLimits": [
+    "Named shake menu recipes are mix-base estimates only; flavour portions remain separate.",
+    "Vanilla #262 is not automatically added to base mix.",
+    "Unanswered pan, pickle, lettuce and drink-batch conversions remain unresolved.",
+    "Recipe availability across purchasing locations is not same-store402 COGS coverage."
+  ],
+  "databasePreflight": {
+    "target": "Replacement database configured in gcp-backend/staging.env",
+    "separateEndpointFromProduction": true,
+    "recipeCatalogSchemaPresent": true,
+    "restoredMigrations": [
+      "0057",
+      "0058",
+      "0059",
+      "0060"
+    ],
+    "productionWritesPerformed": 0
+  },
+  "databaseImportAudit": "scratch/cogs/mooyah/assumption_costs_2026-10-22/database_import_audit.json",
+  "databaseCostRunId": "78be7c51-be4d-8a4c-94c2-dad073e2fab6",
+  "databaseImportedAt": "2026-10-22T19:06:52.840790+00:00",
+  "productArtifact": "scratch/cogs/mooyah/assumption_costs_2026-10-22/recipe_catalog_product_links.json"
+}

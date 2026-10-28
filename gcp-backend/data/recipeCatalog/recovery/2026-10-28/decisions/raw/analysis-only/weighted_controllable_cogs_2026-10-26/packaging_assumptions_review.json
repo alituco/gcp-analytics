@@ -1,0 +1,172 @@
+[
+  {
+    "id": "main-food-liner",
+    "assumption": "One paper liner per burger/hot dog/sandwich",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "41785",
+    "low": "41785",
+    "high": "0",
+    "notes": "Base/low uses one liner as the serving wrap. High uses one foil sheet instead; liner and foil are mutually exclusive. BigDeal has four burgers per sold meal. Catering bulk packs omitted pending serving-pack standard.",
+    "appliedToProduction": false
+  },
+  {
+    "id": "main-food-foil-alternative",
+    "assumption": "Foil instead of paper liner",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "0",
+    "low": "0",
+    "high": "41785",
+    "notes": "High scenario substitutes one foil sheet for each base liner. No clamshell is stacked onto the same burger.",
+    "appliedToProduction": false
+  },
+  {
+    "id": "small-side-boat",
+    "assumption": "One small paper boat per small side/tender serving",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "32586",
+    "low": "32586",
+    "high": "32586",
+    "notes": "Includes canonical observed sides, kids tender portions and retained default sides once. Nominal source portion size, not each individual tender.",
+    "appliedToProduction": false
+  },
+  {
+    "id": "medium-side-tray",
+    "assumption": "One2lb tray per shareable/loaded side or four-tender order",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "2999",
+    "low": "2999",
+    "high": "2999",
+    "notes": "",
+    "appliedToProduction": false
+  },
+  {
+    "id": "large-side-tray",
+    "assumption": "One3lb tray per family side",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "1358",
+    "low": "1358",
+    "high": "1358",
+    "notes": "",
+    "appliedToProduction": false
+  },
+  {
+    "id": "missing-regular-cup",
+    "assumption": "20oz cup for retained ClassicCombo drink only",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "23",
+    "low": "23",
+    "high": "23",
+    "notes": "112regular cups are already in food/drink cost and are never re-added. A retained936default includes prepared drink contents without its cup.",
+    "appliedToProduction": false
+  },
+  {
+    "id": "kids-cup",
+    "assumption": "12–14oz cup for each served kids drink",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "2842",
+    "low": "2842",
+    "high": "2842",
+    "notes": "Canonical119plus retained75/77/79defaults; flavor descendants do not get another cup.",
+    "appliedToProduction": false
+  },
+  {
+    "id": "little-shake-cup",
+    "assumption": "12–14oz cup per LittleMoo shake",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "7552",
+    "low": "7552",
+    "high": "7552",
+    "notes": "Container assumption for source14oz shake; packaging is absent from its base recipe.",
+    "appliedToProduction": false
+  },
+  {
+    "id": "big-shake-cup",
+    "assumption": "20oz cup per BigMoo shake",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "3623",
+    "low": "3623",
+    "high": "3623",
+    "notes": "Source20oz shake container; base recipe contains mix only.",
+    "appliedToProduction": false
+  },
+  {
+    "id": "regular-kids-lids",
+    "assumption": "One compatible flat lid per regular or kids drink",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "20959",
+    "low": "20959",
+    "high": "20959",
+    "notes": "",
+    "appliedToProduction": false
+  },
+  {
+    "id": "large-lids",
+    "assumption": "One32oz lid per large drink",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "1209",
+    "low": "1209",
+    "high": "1209",
+    "notes": "",
+    "appliedToProduction": false
+  },
+  {
+    "id": "shake-lids",
+    "assumption": "One compatible flat lid per shake",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "11175",
+    "low": "11175",
+    "high": "11175",
+    "notes": "Use flat lid as working serving-pack assumption; actual dome/flat practice not confirmed.",
+    "appliedToProduction": false
+  },
+  {
+    "id": "fountain-straws",
+    "assumption": "One standard straw per regular/kids/large drink",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "22168",
+    "low": "22168",
+    "high": "22168",
+    "notes": "",
+    "appliedToProduction": false
+  },
+  {
+    "id": "shake-straws",
+    "assumption": "One giant straw per shake",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "11175",
+    "low": "11175",
+    "high": "11175",
+    "notes": "",
+    "appliedToProduction": false
+  },
+  {
+    "id": "napkins",
+    "assumption": "Two napkins per reconciled served-food check; high three",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "55352",
+    "low": "55352",
+    "high": "83028",
+    "notes": "Includes all reconciled served-food checks; gift-only checks are not separately screened. Sensitivity, not measured dispensing.",
+    "appliedToProduction": false
+  },
+  {
+    "id": "takeout-bags",
+    "assumption": "One small bag for50%of checks;25%low and100%high",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "13838.0",
+    "low": "6919.00",
+    "high": "27676",
+    "notes": "Takeout share and bag capacity are unavailable. This is a service-mix sensitivity, not an observed takeout count. No bag is added per individual burger.",
+    "appliedToProduction": false
+  },
+  {
+    "id": "cookie-bags",
+    "assumption": "One cookie bag per standalone cookie purchase/group",
+    "status": "New marked analysis-only assumption; not Ops confirmed",
+    "value": "502",
+    "low": "502",
+    "high": "502",
+    "notes": "One bag per single-cookie or three-cookie root order; bulk cateringcookie packaging omitted.",
+    "appliedToProduction": false
+  }
+]
