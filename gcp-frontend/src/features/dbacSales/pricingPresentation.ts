@@ -1,5 +1,50 @@
-import type { PricingMode, PricingOrder } from "./pricingApi";
+import type {
+  PricingAdjustmentReversalEvent,
+  PricingHistoryDecision,
+  PricingMode,
+  PricingOrder,
+  PricingOrderSummary,
+  PricingReviewScope,
+} from "./pricingApi";
 import type { BusinessChannel } from "./types";
+import { formatMoney } from "./utils";
+import { REPORTING_TIMEZONE } from "./fiscalPeriods";
+
+export function pricingDecisionLabel(
+  decision: PricingHistoryDecision | null | undefined,
+  currency: string | null,
+): string {
+  if (!decision) return "Decision unavailable";
+  if (decision.mode === "manual_amount") {
+    const amount =
+      typeof decision.amount === "string"
+        ? parseMerchandiseAmount(decision.amount)
+        : null;
+    return amount === null
+      ? "Confirmed product price (amount unavailable)"
+      : `Product price: ${formatMoney(amount, decision.currency || currency)}`;
+  }
+  if (decision.mode === "keep_discount") return "Keep discount";
+  if (decision.mode === "restore_discount") return "Add discount back";
+  return decision.mode === "default"
+    ? "Automatic pricing"
+    : "Decision unavailable";
+}
+
+export function pricingSavedTime(value: string): string {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone: REPORTING_TIMEZONE,
+        timeZoneName: "short",
+      }).format(date)
+    : "Time unavailable";
+}
 
 export const PRICING_CHANNEL_LABELS: Record<BusinessChannel, string> = {
   ecomm: "E-commerce",
@@ -10,6 +55,87 @@ export const PRICING_CHANNEL_LABELS: Record<BusinessChannel, string> = {
 };
 const known = (value: number | null | undefined): value is number =>
   typeof value === "number" && Number.isFinite(value);
+
+export function matchesPricingReviewScope(
+  order: Pick<
+    PricingOrderSummary,
+    "missingPrice" | "invoiceAdjustmentReversed"
+  >,
+  scope: PricingReviewScope,
+): boolean {
+  if (scope === "missing") return order.missingPrice;
+  if (scope === "reversed")
+    return (
+      known(order.invoiceAdjustmentReversed) &&
+      order.invoiceAdjustmentReversed > 0
+    );
+  return true;
+}
+
+export function pricingReviewLabel(order: PricingOrderSummary): string {
+  if (
+    known(order.invoiceAdjustmentReversed) &&
+    order.invoiceAdjustmentReversed > 0
+  )
+    return `${formatMoney(order.invoiceAdjustmentReversed, order.currency)} reversed`;
+  if (order.pricingStale) return "Decision needs review";
+  if (order.missingPrice) return "Missing original price";
+  if (order.activeMode !== "default") return "Saved override";
+  return order.defaultMode === "restore_discount"
+    ? "Full discount restored"
+    : "Discount deducted";
+}
+
+export function pricingReversalActionLabel(action: string): string {
+  if (action === "RETURN") return "Product return";
+  if (action === "UPDATE") return "Order edit";
+  return "Pricing adjustment";
+}
+
+export function pricingCancellationDate(
+  cancelledAt: string | null | undefined,
+): string | null {
+  if (!cancelledAt || !Number.isFinite(Date.parse(cancelledAt))) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cancelledAt)) return cancelledAt;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(cancelledAt));
+}
+
+export function pricingReversalEvents(
+  order: Pick<PricingOrder, "invoiceAdjustmentReversalEvents">,
+): PricingAdjustmentReversalEvent[] {
+  return (order.invoiceAdjustmentReversalEvents ?? []).filter(
+    (event) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(event.date) &&
+      Number.isFinite(Date.parse(event.date)) &&
+      known(event.amount) &&
+      event.amount > 0,
+  );
+}
+
+export function pricingReversalExplanation(
+  order: Pick<PricingOrder, "invoiceAdjustmentReversalEvents" | "currency">,
+): string | null {
+  const events = pricingReversalEvents(order);
+  if (!events.length) return null;
+  const amount =
+    events.reduce((sum, event) => sum + Math.round(event.amount * 100), 0) /
+    100;
+  const actions = new Set(events.map((event) => event.action));
+  const cause =
+    actions.size === 1 && actions.has("RETURN")
+      ? "Product returns"
+      : actions.size === 1 && actions.has("UPDATE")
+        ? "Order edits"
+        : actions.size === 2 && actions.has("RETURN") && actions.has("UPDATE")
+          ? "Product returns and order edits"
+          : "Pricing adjustments";
+  return `${cause} reversed ${formatMoney(amount, order.currency)} of previously added value.`;
+}
 export function priceDifference(
   after: number | null,
   before: number | null,

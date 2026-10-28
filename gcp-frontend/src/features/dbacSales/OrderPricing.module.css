@@ -198,6 +198,23 @@
   margin-bottom: 18px;
   border-bottom: 1px solid var(--dbac-border);
 }
+.orderStatus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 12px 0 0;
+  color: var(--dbac-muted);
+  font-size: 12px;
+}
+.orderStatus p {
+  margin: 0;
+}
+.cancelledStatus {
+  color: var(--dbac-text);
+}
+.cancelledStatus strong {
+  font-weight: 500;
+}
 .currentSummary > div {
   display: flex;
   align-items: baseline;
@@ -525,6 +542,54 @@
 .saveBar button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+.pricingHistory {
+  border-top: 1px solid var(--dbac-border);
+  padding: 20px 0 0;
+  font-size: 12px;
+  color: var(--dbac-muted);
+  overflow-wrap: anywhere;
+}
+.savedBy,
+.savedSource {
+  margin: 0 0 8px;
+  line-height: 1.7;
+}
+.savedBy {
+  color: var(--dbac-text);
+}
+.pricingHistory details {
+  margin-top: 12px;
+}
+.pricingHistory summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.pricingHistory ol {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.pricingHistory li {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--dbac-border);
+}
+.pricingHistory li:last-child {
+  border-bottom: 0;
+}
+.pricingHistory strong {
+  color: var(--dbac-text);
+  font-weight: 500;
+}
+.pricingHistory li p {
+  margin: 6px 0;
+  line-height: 1.6;
+}
+.pricingHistory small {
+  display: block;
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.7;
 }
 .warning {
   color: #efb14c;

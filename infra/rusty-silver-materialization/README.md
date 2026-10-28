@@ -61,21 +61,39 @@ duplicated into Parquet.
 - EventBridge Scheduler invokes the Lambda at 6:00 AM
   `America/Los_Angeles`.
 - The default incremental run merges the most recent 35 days.
-- Checks and items refresh concurrently.
-- The small store-day validation aggregate refreshes after both facts finish.
+- Checks refresh first. Item preflight then verifies the selected source
+  snapshots agree with those materialized checks before items are reconciled.
+- Every refresh validates fact row counts, unique keys and sales amounts before
+  publishing the store-day aggregate, then validates the published aggregate.
 - Query IDs, bytes scanned, execution time, and date ranges are emitted as
   structured CloudWatch logs.
 
 The refresh is idempotent by stable keys:
 
 - Checks: brand, store, business date, and `check_key`
-- Items: brand, store, business date, and `item_key`
+- Items: brand, store, business date, and `item_key`. Current Plum packet keys
+  include a deterministic occurrence suffix; native `uniqueID` and `jn` alone
+  are not unique within a check.
 - Aggregate: brand, store, and business date
 
-Source views retain deleted/voided rows as status fields, so rolling merges
-preserve those corrections. If a future view version removes rows entirely,
-create a new materialized table version or run a controlled rebuild rather
-than silently deleting historical lineage.
+Current-packet item reconciliation preserves every source occurrence, including
+equal JSON entries. It numbers occurrences within the native item key using
+original JSON and source lineage, because array ordinality is not exposed by
+the existing source views. It does not deduplicate legitimate item rows.
+
+An atomic Iceberg MERGE inserts/updates desired item occurrences and deletes
+obsolete item identities only for complete current-packet check snapshots.
+Completeness requires the exact source URI, an integral nonnegative original
+item-array length (`item_count`), equal candidate item cardinality and a single
+matching materialized check. Explicit zero-item arrays are supported; missing
+or partial snapshots fail closed. Historical source families retain their
+existing keys and do not authorize this snapshot deletion.
+
+Complete-snapshot checks also gate the atomic mutation to guard changes between
+queries. A failed preflight, a source/target validation mismatch, or an Athena
+failure stops publication and emits structured `materialization_failed`
+diagnostics. The Lambda remains failed so AWS/Lambda `Errors` monitoring sees
+the problem. This does not publish check totals using stale item exclusions.
 
 The Silver run is independent of the later 08:45/08:55 Phoenix-time POS retry
 jobs. A late Bronze correction is normally picked up by the next day's 35-day
@@ -155,6 +173,72 @@ aws lambda invoke \
   /tmp/rusty-silver-backfill.json
 ```
 
+The October 2026 repair includes October 12, the day containing the original
+item-key collision, through October 15. A subsequent normal rolling refresh
+also checks the configured 35-day window. Repeating the repair must preserve
+the same item counts, quantities and amounts; timestamps may advance.
+
+### Existing-production code repair
+
+Use the code-only deployment helper when retaining the deployed v1 aggregate:
+
+```bash
+AWS_PROFILE=dev ./deploy-code.sh
+```
+
+It checks account `377790490017` and region `us-west-1`, runs tests, backs up
+the existing Lambda ZIP/configuration to a private temporary directory, and
+uses the existing revision ID to protect against concurrent deployments. It
+updates code only and verifies the environment, roles and runtime configuration
+are unchanged. It does not alter Scheduler, target table versions, IAM or source
+views. The older `deploy.sh` is the full desired-v2 deployment workflow and
+must not be substituted for this repair.
+
+The repair creates no permanent Athena/Glue tables and changes no Neon data.
+Its writes remain confined to the three configured Silver Iceberg targets and
+their existing S3 locations. Existing runtime permissions suffice: MERGE
+already uses the table read/write permissions. Complete-snapshot reconciliation
+adds DELETE clauses within that same atomic MERGE, not bucket-wide deletion.
+
+Each refresh performs source preflight and fact/aggregate validation scans in
+addition to the existing transformations. Structured query logs include actual
+scan bytes and timing. The Lambda retains its 15-minute timeout; outstanding
+queries are stopped before that timeout. Investigate a failed stage rather
+than invoking overlapping repair runs.
+
+For a visible failure alarm without external notifications:
+
+```bash
+AWS_PROFILE=dev ./monitor-failures.sh
+```
+
+This creates/updates `gcp-rusty-silver-materializer-errors` in CloudWatch,
+watching the existing Lambda Errors metric for any failed invocation. It adds
+no SNS subscriptions, email actions or runtime IAM permissions. Missing
+invocations are not considered errors by this alarm; check the aggregate's
+`materialized_at` for freshness. Lambda failure logs and alarm state are the
+operational review surfaces; application cache/UI deployment is separate.
+
+Before production mutation, record the current Iceberg snapshot IDs and keep
+the deployment ZIP backup. Raw/Bronze input packets remain unchanged and can
+be replayed. For rollback, first stop issuing manual refreshes, inspect the
+saved item/aggregate snapshots using Athena time travel, and prepare a bounded
+restore of matching item identities and aggregate values. Reverting code alone
+is unsafe after identities change: the old implementation can reintroduce the
+collision and obsolete rows. Prefer correcting forward with the saved source
+and preservation checks; any data restore must retain a matching code/data
+contract and the existing production aggregate version.
+
+After successful publication, an authenticated request to
+`GET /api/admin/data-validation/rusty?refresh=true` refreshes the application's
+six-hour report cache and explicitly bypasses the separate Athena query cache.
+This is the existing UI Refresh action; it does not invoke ingestion. The
+backend refresh fix must be deployed separately from this Lambda package.
+Older application versions bypass only the outer cache and can continue
+showing pre-backfill results for the configured `ATHENA_CACHE_TTL_SECONDS`.
+Cache is per backend process, so verify the serving response and freshness if
+the deployment has multiple workers.
+
 ## Application reader
 
 After the physical tables exist, attach the permissions in
@@ -168,6 +252,12 @@ apply the checked-in `iam/runtime-policy.json` and
 add only the v2 aggregate table ARN.
 
 ## Local tests
+
+The `rusty-silver-materialization` GitHub CI job runs the same regression suite
+and syntax checks on pull requests and dev/prod pushes. Fixtures include the
+repeated native ID from October 12, distinct and identical occurrences,
+changed/empty/partial snapshots, snapshot source changes, and quantity-only
+mismatches. The suite does not access AWS.
 
 ```bash
 python3 -m unittest discover -s tests -v

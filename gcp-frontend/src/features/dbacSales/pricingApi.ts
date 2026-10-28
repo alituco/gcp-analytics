@@ -6,6 +6,34 @@ export type PricingMode =
   | "keep_discount"
   | "restore_discount"
   | "manual_amount";
+export type PricingReviewScope = "all" | "missing" | "reversed";
+export type PricingActor = {
+  id: string;
+  name: string | null;
+  email: string | null;
+};
+export type PricingHistoryDecision = {
+  mode: PricingMode | "unavailable";
+  amount?: string | null;
+  currency?: string | null;
+};
+export type PricingHistoryEntry = {
+  id: string;
+  actor: PricingActor;
+  savedAt: string;
+  source: string;
+  before: PricingHistoryDecision;
+  after: PricingHistoryDecision;
+};
+export type PricingAdjustmentReversalEvent = {
+  date: string;
+  amount: number;
+  action: string;
+  reason: string | null;
+  quantity: number | null;
+  title: string | null;
+  saleId: string | null;
+};
 export type PricingOrder = {
   id: string;
   number: string;
@@ -26,6 +54,10 @@ export type PricingOrder = {
   defaultMode: Exclude<PricingMode, "default">;
   activeMode: PricingMode;
   savedSource: string | null;
+  pricingSavedBy?: PricingActor | null;
+  pricingSavedAt?: string | null;
+  pricingHistory?: PricingHistoryEntry[];
+  pricingHistoryHasMore?: boolean;
   originalMerchandise: number | null;
   originalDiscount: number | null;
   originalNet: number | null;
@@ -36,6 +68,12 @@ export type PricingOrder = {
   discounts: number | null;
   reversals: number | null;
   currentAdjustment: number | null;
+  invoiceAdjustmentAdded?: number | null;
+  invoiceAdjustmentReversed?: number | null;
+  invoiceAdjustmentReversalEvents?: PricingAdjustmentReversalEvent[] | null;
+  cancelledAt?: string | null;
+  paymentStatus?: string | null;
+  fulfillmentStatus?: string | null;
   currentSales: number | null;
   options: Record<Exclude<PricingMode, "manual_amount">, number | null>;
   manualAmount: string | null;
@@ -81,6 +119,8 @@ export type PricingOrderSummary = Pick<
   | "activeMode"
   | "defaultMode"
   | "currentSales"
+  | "invoiceAdjustmentAdded"
+  | "invoiceAdjustmentReversed"
 >;
 export type OrderPricingListResponse = Omit<OrderPricingResponse, "orders"> & {
   orders: PricingOrderSummary[];
@@ -119,7 +159,7 @@ export async function getOrderPricingList(
   filters: DbacFilters,
   signal: AbortSignal,
   initial?: {
-    scope: "all" | "missing";
+    scope: PricingReviewScope;
     channel: BusinessChannel | "all";
     orderId?: string;
   },

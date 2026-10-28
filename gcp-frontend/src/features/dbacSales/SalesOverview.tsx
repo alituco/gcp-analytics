@@ -1,7 +1,10 @@
 import { useState } from "react";
 import type { BusinessChannel, DbacSalesResponse } from "./types";
 import { CHANNELS, CHANNEL_LABELS, CHANNEL_COLORS } from "./channelMapping";
-import { dashboardSales } from "./fhSalesPresentation";
+import {
+  dashboardSales,
+  pricingAdjustmentBreakdown,
+} from "./fhSalesPresentation";
 import { sumKnownValues } from "./financialPresentation";
 import { TrendChart, type ChartPoint } from "./Charts";
 import { HeroAmount, SalesChange, Delta } from "./MetricChange";
@@ -47,8 +50,10 @@ export function SalesOverview({
   onReview,
   onMissingPrices,
   onPricing,
+  onReversals,
   flaggedPeriods,
   periodLabel,
+  comparisonLabel = "Same period last year",
 }: {
   data: DbacSalesResponse | null;
   loading: boolean;
@@ -57,7 +62,8 @@ export function SalesOverview({
   onOrders: (channel: "all" | BusinessChannel) => void;
   onReview: () => void;
   onMissingPrices: (comparison?: boolean) => void;
-  onPricing: () => void;
+  onPricing: (channel?: BusinessChannel) => void;
+  onReversals: (channel: BusinessChannel) => void;
   flaggedPeriods: {
     key: string;
     year: number;
@@ -65,16 +71,17 @@ export function SalesOverview({
     pendingCount: number;
   }[];
   periodLabel: string;
+  comparisonLabel?: string;
 }) {
   const [inspection, setInspection] = useState<ChartPoint | null>(null);
   const reviewFlagCount = flaggedPeriods.reduce(
     (sum, p) => sum + p.pendingCount,
     0,
   );
-  const rows = CHANNELS.map((channel) => ({
-    channel,
-    row: data?.channels?.find((r) => r.channel === channel),
-  }));
+  const rows = CHANNELS.map((channel) => {
+    const row = data?.channels?.find((r) => r.channel === channel);
+    return { channel, row, adjustment: pricingAdjustmentBreakdown(row) };
+  });
   const chosen = rows.filter(
     (r) => selected === "all" || r.channel === selected,
   );
@@ -87,6 +94,10 @@ export function SalesOverview({
   const all = data
     ? sumKnownValues(rows.map((r) => dashboardSales(r.row)))
     : null;
+  const shippingTotal = sumKnownValues(rows.map((r) => r.row?.shipping));
+  const allShipping =
+    shippingTotal == null ? null : Math.round(shippingTotal * 100) / 100;
+  const allAdjustment = pricingAdjustmentBreakdown(data?.current);
   const currency = data?.currency ?? "USD";
   const missingPrices = chosen.reduce(
     (count, r) => count + (r.row?.missingInvoiceOrders ?? 0),
@@ -129,19 +140,38 @@ export function SalesOverview({
         "Discounts",
         "Sales reversals",
         "Pricing adjustment",
+        "Pricing adjustment added",
+        "Pricing adjustment reversed",
+        "Shipping",
         "Sales incl. shipping",
         "Shopify AOV",
       ],
-      ...rows.map(({ channel, row }) => [
+      ...rows.map(({ channel, row, adjustment }) => [
         CHANNEL_LABELS[channel],
         row?.orders,
         row?.grossSales,
         row?.discounts,
         row?.refunds,
         row?.invoiceAdjustment,
+        adjustment?.added,
+        adjustment?.reversed,
+        row?.shipping,
         dashboardSales(row),
         row?.aov,
       ]),
+      [
+        "Total",
+        rows.reduce((sum, r) => sum + (r.row?.orders ?? 0), 0),
+        null,
+        null,
+        null,
+        data?.current.invoiceAdjustment,
+        allAdjustment?.added,
+        allAdjustment?.reversed,
+        allShipping,
+        all == null ? null : Math.round(all * 100) / 100,
+        null,
+      ],
     ]);
   return (
     <div className={styles.layout}>
@@ -174,7 +204,7 @@ export function SalesOverview({
                 />
                 <span>
                   {" "}
-                  vs. same period last year
+                  vs. {comparisonLabel.toLowerCase()}
                   {missingPrices > 0 || missingPriorPrices > 0
                     ? " · Known values"
                     : ""}
@@ -220,8 +250,8 @@ export function SalesOverview({
             key={`${data?.filters.start}:${selected}`}
             points={points}
             currency={currency}
-            label="Sales over the fiscal period"
-            comparisonLabel="Same period last year"
+            label={`Sales over ${periodLabel}`}
+            comparisonLabel={comparisonLabel}
             variant="overview"
             direction={
               total == null || previous == null
@@ -420,7 +450,7 @@ export function SalesOverview({
         <div className={styles.heading}>
           <h2>By channel</h2>
           <div>
-            <button disabled={loading} onClick={onPricing}>
+            <button disabled={loading} onClick={() => onPricing()}>
               Review order pricing
             </button>
             <button disabled={loading} onClick={() => onOrders(selected)}>
@@ -442,17 +472,31 @@ export function SalesOverview({
                   "Discounts",
                   "Sales reversals",
                   "Pricing adjustment",
-                  "Sales¹",
+                  "Shipping",
+                  "Sales incl. shipping",
                   "Shopify AOV",
                   "% of sales",
                   "vs. LY",
                 ].map((h) => (
-                  <th key={h}>{h}</th>
+                  <th
+                    key={h}
+                    title={
+                      h === "Shipping"
+                        ? "Shipping charged to customers, net of shipping reversals. Excludes external freight costs."
+                        : h === "Sales reversals"
+                          ? "Shopify merchandise reversals at their recorded value. Reversals of recovered value appear under Pricing adjustment."
+                          : h === "Pricing adjustment"
+                            ? "Added reporting value less reversed reporting value, including discount recoveries and saved pricing decisions."
+                            : undefined
+                    }
+                  >
+                    {h}
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ channel, row }) => (
+              {rows.map(({ channel, row, adjustment }) => (
                 <tr key={channel}>
                   <th>
                     <button onClick={() => onOrders(channel)}>
@@ -461,7 +505,7 @@ export function SalesOverview({
                     </button>
                   </th>
                   {loading ? (
-                    <td colSpan={9}>
+                    <td colSpan={10}>
                       <Skeleton width="100%" height={24} />
                     </td>
                   ) : (
@@ -472,15 +516,39 @@ export function SalesOverview({
                         row?.discounts,
                         row?.refunds,
                         row?.invoiceAdjustment,
+                        row?.shipping,
                         dashboardSales(row),
                         row?.aov,
                       ].map((v, i) => (
                         <td key={i}>
-                          {formatMoney(
-                            v ?? null,
-                            currency,
-                            false,
-                            i === 5 ? 2 : 0,
+                          {i === 3 && adjustment && adjustment.reversed > 0 ? (
+                            <button
+                              type="button"
+                              className={styles.pricingAdjustment}
+                              onClick={() => onReversals(channel)}
+                              aria-label={`${CHANNEL_LABELS[channel]} pricing adjustment: ${formatMoney(adjustment.net, currency)} net, ${formatMoney(adjustment.added, currency)} added, ${formatMoney(adjustment.reversed, currency)} reversed. Review reversals.`}
+                            >
+                              <span>
+                                {formatMoney(adjustment.net, currency)}
+                              </span>
+                              <small>
+                                +{formatMoney(adjustment.added, currency)} added
+                              </small>
+                              <small className={styles.pricingReversed}>
+                                −{formatMoney(adjustment.reversed, currency)}{" "}
+                                reversed
+                              </small>
+                              <span className={styles.pricingReview}>
+                                Review reversals →
+                              </span>
+                            </button>
+                          ) : (
+                            formatMoney(
+                              v ?? null,
+                              currency,
+                              false,
+                              i === 6 ? 2 : 0,
+                            )
                           )}
                         </td>
                       ))}
@@ -512,6 +580,7 @@ export function SalesOverview({
                       )}
                 </td>
                 <td colSpan={4} />
+                <td>{loading ? "—" : formatMoney(allShipping, currency)}</td>
                 <td>{loading ? "—" : formatMoney(all, currency)}</td>
                 <td colSpan={3} />
               </tr>
@@ -519,21 +588,27 @@ export function SalesOverview({
           </table>
         </div>
         <p className={styles.footnote}>
-          ¹ Sales include pricing adjustments and captured shipping. Historical
-          workbook exclusions remain flagged under Unclassified.
+          Shipping includes saved shipping corrections and recorded shipping
+          reversals. Carrier costs are excluded. Historical workbook exclusions
+          remain flagged under Order review → Historical.
         </p>
         <details className={styles.ruleNote}>
           <summary>Pricing rules</summary>
           <p>
             Fully discounted FH Roasted merchandise uses its recorded original
             value. Partial discounts and returns are retained. Missing original
-            prices are flagged, never estimated. Only Shopify shipping is
-            included; external freight is not added.
+            prices are flagged, never estimated. Shipping uses Shopify charges
+            unless an order has a saved shipping correction.
           </p>
           <p>
             Saved order decisions replace the default. Price adjustments are
             shown separately. Gross, discounts, reversals and Shopify AOV keep
             their captured Shopify values.
+          </p>
+          <p>
+            Returns and price edits can reverse previously added reporting
+            value. A fully discounted return can have a $0 Shopify sales
+            reversal while reversing recovered value under Pricing adjustment.
           </p>
         </details>
       </section>

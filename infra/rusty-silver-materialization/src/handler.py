@@ -21,6 +21,7 @@ from materialization_sql import (
     date_text,
     items_bootstrap_sql,
     items_merge_sql,
+    items_source_preflight_sql,
     items_validation_sql,
 )
 
@@ -188,6 +189,59 @@ def _first_result_row(query_id: str) -> dict[str, str | None]:
     }
 
 
+FACT_VALIDATION_FIELDS = (
+    "row_count_matches",
+    "key_count_matches",
+    "source_keys_unique",
+    "target_keys_unique",
+    "sales_matches",
+)
+ITEM_VALIDATION_FIELDS = (*FACT_VALIDATION_FIELDS, "quantity_matches")
+AGGREGATE_VALIDATION_FIELDS = (
+    "row_count_matches",
+    "check_count_matches",
+    "check_sales_matches",
+    "item_rows_match",
+    "item_sales_matches",
+    "reconciled_item_sales_matches",
+    "gift_card_matches",
+    "dispatch_tip_matches",
+)
+ITEM_PREFLIGHT_FIELDS = (
+    "normalized_keys_unique",
+    "source_rows_preserved",
+    "source_identity_fields_valid",
+    "snapshot_complete",
+    "materialized_snapshots_match",
+)
+
+
+def _assert_results(
+    results: list[dict[str, Any]], required_fields: tuple[str, ...]
+) -> list[dict[str, Any]]:
+    """Validate actual Athena results; a successful query alone is insufficient."""
+    for result in results:
+        row = _first_result_row(result["query_id"])
+        result["result"] = row
+        _log("validation_result", label=result["label"], result=row)
+        if not all(row.get(field) == "true" for field in required_fields):
+            raise RuntimeError(
+                f"{result['label']} failed: {json.dumps(row, sort_keys=True)}"
+            )
+    return results
+
+
+def _assert_fact_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for result in results:
+        _assert_results(
+            [result],
+            ITEM_VALIDATION_FIELDS
+            if result["label"] == "validate_items"
+            else FACT_VALIDATION_FIELDS,
+        )
+    return results
+
+
 def _date_range(event: dict[str, Any], mode: str) -> tuple[str, str]:
     today = date.today()
     default_start = (
@@ -299,32 +353,14 @@ def _bootstrap(
         context,
     )
     for validation in validations:
-        validation["result"] = _first_result_row(validation["query_id"])
-        result = validation["result"]
-        required_fields = (
-            (
-                "row_count_matches",
-                "key_count_matches",
-                "source_keys_unique",
-                "target_keys_unique",
-                "sales_matches",
-            )
-            if validation["label"] != "validate_aggregate"
-            else (
-                "row_count_matches",
-                "check_count_matches",
-                "check_sales_matches",
-                "item_rows_match",
-                "item_sales_matches",
-                "reconciled_item_sales_matches",
-                "gift_card_matches",
-                "dispatch_tip_matches",
-            )
+        _assert_results(
+            [validation],
+            AGGREGATE_VALIDATION_FIELDS
+            if validation["label"] == "validate_aggregate"
+            else ITEM_VALIDATION_FIELDS
+            if validation["label"] == "validate_items"
+            else FACT_VALIDATION_FIELDS,
         )
-        if not all(result.get(field) == "true" for field in required_fields):
-            raise RuntimeError(
-                f"{validation['label']} failed: {json.dumps(result)}"
-            )
     results.extend(validations)
     return results
 
@@ -350,18 +386,50 @@ def _incremental(
             + ", ".join(missing)
         )
 
+    # Finish checks first: item reconciliation must use the exact complete
+    # source snapshot represented by the materialized check.
     results = _run_batch(
         [
             (
                 "merge_checks",
                 checks_merge_sql(config, start_date, end_date),
             ),
-            (
-                "merge_items",
-                items_merge_sql(config, start_date, end_date),
-            ),
         ],
         context,
+    )
+    results.extend(
+        _assert_results(
+            _run_batch(
+                [("preflight_items", items_source_preflight_sql(
+                    config, start_date, end_date
+                ))],
+                context,
+            ),
+            ITEM_PREFLIGHT_FIELDS,
+        )
+    )
+    results.extend(
+        _run_batch(
+            [("merge_items", items_merge_sql(config, start_date, end_date))],
+            context,
+        )
+    )
+    # Never publish the aggregate merely because both MERGE queries completed.
+    # Preserve row multiplicity, unique identities and exact source amounts.
+    results.extend(
+        _assert_fact_results(
+            _run_batch(
+                [
+                    ("validate_checks", checks_validation_sql(
+                        config, start_date, end_date
+                    )),
+                    ("validate_items", items_validation_sql(
+                        config, start_date, end_date
+                    )),
+                ],
+                context,
+            ),
+        )
     )
     results.extend(
         _run_batch(
@@ -372,6 +440,17 @@ def _incremental(
                 )
             ],
             context,
+        )
+    )
+    results.extend(
+        _assert_results(
+            _run_batch(
+                [("validate_aggregate", aggregate_validation_sql(
+                    config, start_date, end_date
+                ))],
+                context,
+            ),
+            AGGREGATE_VALIDATION_FIELDS,
         )
     )
     return results
@@ -406,16 +485,29 @@ def lambda_handler(event: dict[str, Any] | None, context: Any) -> dict[str, Any]
         request_id=context.aws_request_id,
     )
 
-    if mode == "bootstrap":
-        queries = _bootstrap(
-            config,
-            start_date,
-            end_date,
-            context,
-            bootstrap_stage,
+    try:
+        if mode == "bootstrap":
+            queries = _bootstrap(
+                config,
+                start_date,
+                end_date,
+                context,
+                bootstrap_stage,
+            )
+        else:
+            queries = _incremental(config, start_date, end_date, context)
+    except Exception as error:
+        _log(
+            "materialization_failed",
+            mode=mode,
+            start_date=start_date,
+            end_date=end_date,
+            request_id=context.aws_request_id,
+            elapsed_seconds=round(time.monotonic() - started_at, 3),
+            error_type=type(error).__name__,
+            error=str(error),
         )
-    else:
-        queries = _incremental(config, start_date, end_date, context)
+        raise
 
     response = {
         "ok": True,

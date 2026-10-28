@@ -11,6 +11,30 @@ import type { DbacItem, DbacSalesResponse } from "./types";
 import { formatMoney, formatQuantity, itemLabel } from "./utils";
 import styles from "./ItemPerformance.module.css";
 
+type DateRange = { start: string; end: string } | null | undefined;
+const rangeFormatter = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function PeriodLabel({ label, range }: { label: string; range: DateRange }) {
+  return (
+    <span className={styles.periodLabel}>
+      {label}
+      {range && (
+        <small>
+          {rangeFormatter.formatRange(
+            new Date(`${range.start}T12:00:00Z`),
+            new Date(`${range.end}T12:00:00Z`),
+          )}
+        </small>
+      )}
+    </span>
+  );
+}
+
 const SORT_COLUMNS: { column: ItemPerformanceSort["column"]; label: string }[] =
   [
     { column: "quantity", label: "Net units" },
@@ -99,7 +123,15 @@ function ItemSkeleton({ detail }: { detail: boolean }) {
   );
 }
 
-function ItemChannels({ item }: { item: DbacItem }) {
+function ItemChannels({
+  item,
+  currentRange,
+  previousRange,
+}: {
+  item: DbacItem;
+  currentRange: DateRange;
+  previousRange: DateRange;
+}) {
   const channels = item.channels;
   if (!channels?.length)
     return <p className={styles.empty}>Channel breakdown unavailable.</p>;
@@ -128,8 +160,8 @@ function ItemChannels({ item }: { item: DbacItem }) {
       <div className={styles.channelHeading} aria-hidden="true">
         <span>Channel</span>
         <span />
-        <span>Net units</span>
-        <span>Last year</span>
+        <PeriodLabel label="Net units" range={currentRange} />
+        <PeriodLabel label="Last year" range={previousRange} />
         <span>vs. LY</span>
       </div>
       <ul className={styles.channels} aria-label="Net units by channel">
@@ -152,11 +184,15 @@ function ItemChannels({ item }: { item: DbacItem }) {
                 </div>
               </div>
               <span className={styles.number}>
-                <small>Net units</small>
+                <small>
+                  <PeriodLabel label="Net units" range={currentRange} />
+                </small>
                 {formatQuantity(row.quantity)}
               </span>
               <span className={styles.number}>
-                <small>Last year</small>
+                <small>
+                  <PeriodLabel label="Last year" range={previousRange} />
+                </small>
                 {formatQuantity(previous)}
               </span>
               <span className={styles.number}>
@@ -264,11 +300,14 @@ export function ItemPerformance({
               </div>
               <div className={styles.metrics}>
                 <div>
-                  <span>Net units</span>
+                  <PeriodLabel label="Net units" range={data?.filters} />
                   <strong>{formatQuantity(item.quantity)}</strong>
                 </div>
                 <div>
-                  <span>Last year</span>
+                  <PeriodLabel
+                    label="Last year"
+                    range={data?.itemComparisonPeriod}
+                  />
                   <strong>{formatQuantity(previous)}</strong>
                 </div>
                 <div>
@@ -330,7 +369,11 @@ export function ItemPerformance({
                   <h3>Channels</h3>
                   <span>Net units</span>
                 </div>
-                <ItemChannels item={item} />
+                <ItemChannels
+                  item={item}
+                  currentRange={data?.filters}
+                  previousRange={data?.itemComparisonPeriod}
+                />
               </div>
             </>
           )}

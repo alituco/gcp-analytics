@@ -45,6 +45,19 @@
   font-weight: 500;
   white-space: nowrap;
 }
+.mappingActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.removeMapping {
+  padding: 10px 0;
+  border: 0;
+  background: transparent;
+  color: #efb14c;
+  font-size: 12px !important;
+}
 .primary {
   background: var(--dbac-accent);
   color: #051009;
@@ -435,6 +448,53 @@
   color: var(--dbac-muted);
   font-style: normal;
   font-size: 10px;
+}
+.routingChannel {
+  margin: 14px 0 18px 27px;
+}
+.choices .routingChannel label {
+  display: block;
+  padding: 0;
+  margin: 0 0 8px;
+  border: 0;
+  color: var(--dbac-muted);
+  font-size: 12px;
+}
+.routingChannel select {
+  width: 100%;
+  padding: 11px 12px;
+  min-height: 42px;
+  background: var(--dbac-panel);
+  border: 1px solid var(--dbac-border);
+  border-radius: 7px;
+  color: var(--dbac-text);
+}
+.routingExclusion {
+  border-top: 1px solid var(--dbac-border);
+  margin-top: 22px;
+  padding-top: 14px;
+}
+.routingTotal td {
+  font-weight: 500;
+  border-top: 1px solid var(--dbac-border);
+}
+.shippingFields {
+  margin: 18px 0;
+}
+.choices .shippingFields label,
+.choices .reason {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: default;
+  font-size: 12px;
+  color: var(--dbac-muted);
+}
+.choices .reason {
+  margin-top: 18px;
 }
 .page button:focus-visible,
 .page input:focus-visible,

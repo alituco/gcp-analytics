@@ -344,6 +344,7 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     sourceFiltering: false,
     financialAccounting: true,
     invoiceReportingAvailable: true,
+    invoiceChannels: classifications,
     classifications,
   };
   const reads: {
@@ -353,6 +354,30 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     options?: { includeItems?: boolean; orderId?: string };
   }[] = [];
   const itemReads: { sql: string; values?: unknown[] }[] = [];
+  const auditReads: OrderRow[] = [];
+  const auditMetadata = (order: OrderRow) => ({
+    pricingSavedBy: {
+      id: "72",
+      name: "Pricing Admin",
+      email: "pricing@example.test",
+    },
+    pricingSavedAt: stamp,
+    pricingHistory: [
+      {
+        id: `audit-${order.id}`,
+        actor: {
+          id: "72",
+          name: "Pricing Admin",
+          email: "pricing@example.test",
+        },
+        savedAt: stamp,
+        source: `Reviewed ${order.name}`,
+        before: { mode: "keep_discount" },
+        after: { mode: "default" },
+      },
+    ],
+    pricingHistoryHasMore: false,
+  });
   class ChannelError extends Error {
     constructor(
       message: string,
@@ -381,6 +406,15 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
       },
     ],
     ["../../repositories/shopifyChannels.repo", { ChannelError }],
+    [
+      "../../repositories/dbacOrderPricingAudit.repo",
+      {
+        readOrderPricingAudit: async (order: OrderRow) => {
+          auditReads.push(order);
+          return auditMetadata(order);
+        },
+      },
+    ],
     [
       "../../repositories/dbacSales.repo",
       {
@@ -464,6 +498,11 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     assert(!Object.hasOwn(list.orders[0], key));
   assert(!Object.hasOwn(list, "initialOrder"));
   assert.equal(itemReads.length, 0);
+  assert.equal(
+    auditReads.length,
+    0,
+    "Unprefetched list must not read selected-order history",
+  );
 
   const baseSnapshot = snapshot;
   const missing = row("126", true);
@@ -521,6 +560,7 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     id?: string,
   ) => {
     const count = itemReads.length;
+    const auditCount = auditReads.length;
     const expectedList = buildOrderPricingList(
       snapshot,
       classifications,
@@ -538,12 +578,18 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     if (!id) {
       assert(!Object.hasOwn(result, "initialOrder"));
       assert.equal(itemReads.length, count);
+      assert.equal(auditReads.length, auditCount);
       return;
     }
     assert("initialOrder" in result);
-    assert.deepEqual(
-      result.initialOrder,
-      completeWorkspace.orders.find((order) => order.id === id),
+    assert.deepEqual(result.initialOrder, {
+      ...completeWorkspace.orders.find((order) => order.id === id),
+      ...auditMetadata(snapshot.orders.find((order) => order.id === id)!),
+    });
+    assert.equal(auditReads.length, auditCount + 1);
+    assert.equal(
+      auditReads.at(-1),
+      snapshot.orders.find((order) => order.id === id),
     );
     assert.equal(itemReads.length, count + 1);
     const queryRead = itemReads.at(-1)!;
@@ -565,12 +611,111 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
   await expectPrefetch({ reviewScope: "missing", reviewChannel: "cpg" });
   await expectPrefetch({ focusOrderId: "999" }, unprefetched.orders[0].id);
   await expectPrefetch({ focusOrderId: "124" }, unprefetched.orders[0].id);
+  const beforeReversed = snapshot;
+  const cancelled = row("44996", true);
+  const cancelledHistory = cancelled.financial_history as {
+    events: Record<string, unknown>[];
+  };
+  const initial = {
+    ...cancelledHistory.events[0],
+    total_amount: "0.00",
+    discount_before_tax: "179.98",
+  };
+  cancelled.cancelled_at = "2026-09-10T18:00:00Z";
+  cancelled.financial_history = {
+    ...cancelledHistory,
+    event_count: 2,
+    agreement_count: 2,
+    events: [
+      initial,
+      {
+        ...initial,
+        sale_id: "gid://shopify/ProductSale/449962",
+        agreement_id: "gid://shopify/OrderAgreement/449962",
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        discount_before_tax: "-179.98",
+        quantity: -1,
+      },
+    ],
+  };
+  const later = { ...row("45015", true), date: "2026-09-12" };
+  const unknown = {
+    ...row("45020", true),
+    date: "2026-09-09",
+    financial_history: null,
+    discounts: "20.00",
+  };
+  const negative = { ...row("45016", true), date: "2026-09-11" };
+  const negativeHistory = negative.financial_history as {
+    events: Record<string, unknown>[];
+  };
+  negative.financial_history = {
+    ...negativeHistory,
+    event_count: 2,
+    agreement_count: 2,
+    events: [
+      ...negativeHistory.events,
+      {
+        ...negativeHistory.events[0],
+        sale_id: "gid://shopify/ProductSale/450162",
+        agreement_id: "gid://shopify/OrderAgreement/450162",
+        action_type: "RETURN",
+        agreement_reason: "REFUND",
+        total_amount: "-100.00",
+        discount_before_tax: "0.00",
+        quantity: -1,
+      },
+    ],
+  };
+  for (const id of ["44996", "45015", "45020"])
+    classifications.set(id, { channel: "fh_roasted" });
+  classifications.set("45016", { channel: "cpg" });
+  snapshot = { ...snapshot, orders: [cancelled, later, unknown, negative] };
+  const reversalList = await repo.getOrderPricingList(filters);
+  const cancelledSummary = reversalList.orders.find(
+    (order) => order.id === "44996",
+  )!;
+  assert.equal(cancelledSummary.currentSales, 0);
+  assert.equal(cancelledSummary.invoiceAdjustmentAdded, 179.98);
+  assert.equal(cancelledSummary.invoiceAdjustmentReversed, 179.98);
+  assert.equal(
+    reversalList.orders.find((order) => order.id === "45020")!
+      .invoiceAdjustmentReversed,
+    null,
+  );
+  assert.equal(
+    reversalList.orders.find((order) => order.id === "45016")!.currentSales,
+    -20,
+  );
+  assert.equal(
+    reversalList.orders.find((order) => order.id === "45016")!
+      .invoiceAdjustmentReversed,
+    0,
+  );
+  await expectPrefetch({}, "45015");
+  await expectPrefetch({ reviewScope: "reversed" }, "44996");
+  await expectPrefetch(
+    {
+      reviewScope: "reversed",
+      reviewChannel: "fh_roasted",
+      focusOrderId: "45015",
+    },
+    "44996",
+  );
+  await expectPrefetch({ reviewScope: "reversed", reviewChannel: "cpg" });
+  snapshot = { ...snapshot, orders: [later, unknown, negative] };
+  await expectPrefetch({ reviewScope: "reversed" });
+  snapshot = beforeReversed;
+  for (const id of ["44996", "45015", "45016", "45020"])
+    classifications.delete(id);
   for (const query of [
     { prefetch: false },
     { prefetch: "false" },
     { prefetch: ["true"] },
     { reviewScope: "discounted" },
     { reviewScope: ["missing"] },
+    { reviewScope: ["reversed"] },
     { reviewChannel: "unknown" },
     { reviewChannel: ["cpg"] },
     { focusOrderId: "123 OR 1=1" },
@@ -594,7 +739,10 @@ test("pricing list omits receipts while selected detail stays fresh, scoped and 
     withCategories: true,
     options: { orderId: "123" },
   });
-  assert.deepEqual(detail, { filters: selected, order: expected.orders[0] });
+  assert.deepEqual(detail, {
+    filters: selected,
+    order: { ...expected.orders[0], ...auditMetadata(discounted) },
+  });
   assert.equal(detail.order.items[0].title, "Coffee · 5 lb");
   assert.match(detail.order.expectedToken, /^[a-f0-9]{64}$/);
   assert.deepEqual(await repo.getOrderPricingOrder(filters, "123"), detail);

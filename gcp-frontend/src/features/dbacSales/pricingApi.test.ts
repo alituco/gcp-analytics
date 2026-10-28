@@ -113,3 +113,61 @@ test("pricing read errors retain server status and message without becoming empt
         error.message === "Order changed. Reload.",
     );
 });
+
+test("reversal prefetch retains its review scope, fiscal quarter and receipt evidence", async (context) => {
+  let called = "";
+  const reversal = {
+    date: "2026-10-13",
+    amount: 179.98,
+    action: "RETURN",
+    reason: null,
+    quantity: -2,
+    title: "Captured coffee",
+    saleId: "sale-1",
+  };
+  const initialOrder = {
+    id: "44996",
+    items: [],
+    expectedToken: "a".repeat(64),
+    invoiceAdjustmentAdded: 179.98,
+    invoiceAdjustmentReversed: 179.98,
+    currentAdjustment: 0,
+    cancelledAt: "2026-10-14T02:00:00Z",
+    paymentStatus: "VOIDED",
+    fulfillmentStatus: "UNFULFILLED",
+    invoiceAdjustmentReversalEvents: [reversal],
+  };
+  context.mock.method(globalThis, "fetch", async (path: string) => {
+    called = path;
+    return new Response(
+      JSON.stringify({
+        filters,
+        orders: [
+          { id: "45015", invoiceAdjustmentReversed: 0 },
+          { id: "44996", invoiceAdjustmentReversed: 179.98 },
+        ],
+        initialOrder,
+      }),
+    );
+  });
+  const controller = new AbortController();
+  const result = await getOrderPricingList(
+    { ...filters, fiscalHorizon: "quarter" },
+    controller.signal,
+    { scope: "reversed", channel: "fh_roasted" },
+  );
+  const params = new URL(called, "http://local").searchParams;
+  assert.equal(params.get("reviewScope"), "reversed");
+  assert.equal(params.get("reviewChannel"), "fh_roasted");
+  assert.equal(params.get("prefetch"), "true");
+  assert.equal(params.get("fiscalHorizon"), "quarter");
+  assert.equal(params.get("fiscalPeriod"), filters.fiscalPeriod);
+  assert.equal(result.initialOrder?.id, "44996");
+  assert.equal(result.initialOrder?.cancelledAt, initialOrder.cancelledAt);
+  assert.equal(result.initialOrder?.paymentStatus, "VOIDED");
+  assert.deepEqual(result.initialOrder?.invoiceAdjustmentReversalEvents, [
+    reversal,
+  ]);
+  assert.equal(result.orders[0].invoiceAdjustmentReversed, 0);
+  assert.equal(result.orders[1].invoiceAdjustmentReversed, 179.98);
+});

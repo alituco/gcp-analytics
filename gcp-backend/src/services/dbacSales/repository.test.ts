@@ -12,6 +12,10 @@ test("repository bounds parameterized serving reads in a read-only transaction a
   let released = 0;
   let missingCategories = false;
   let omitItems = false;
+  let fiscalRows = [
+    { year: 2025, number: 8, start: "2025-08-04", end: "2025-08-31" },
+    { year: 2026, number: 8, start: "2026-08-10", end: "2026-09-06" },
+  ];
   const orderCols = [
     "brand_id",
     "shop_domain",
@@ -56,12 +60,7 @@ test("repository bounds parameterized serving reads in a read-only transaction a
     query: async (sql: string, values?: unknown[]) => {
       calls.push({ sql, values });
       if (sql.includes("FROM public.fiscal_periods"))
-        return {
-          rows: [
-            { year: 2025, number: 8, start: "2025-08-04", end: "2025-08-31" },
-            { year: 2026, number: 8, start: "2026-08-10", end: "2026-09-06" },
-          ],
-        };
+        return { rows: fiscalRows };
       if (missingCategories && sql.includes("app_shopify_channels"))
         throw Object.assign(new Error("not installed"), { code: "42P01" });
       if (sql.includes("information_schema.columns"))
@@ -252,6 +251,47 @@ test("repository bounds parameterized serving reads in a read-only transaction a
       "2025-08-31",
       "2025-08-04",
       "2025-08-31",
+    ],
+  );
+
+  fiscalRows = [
+    { year: 2025, number: 7, start: "2025-06-30", end: "2025-08-03" },
+    fiscalRows[0],
+    { year: 2025, number: 9, start: "2025-09-01", end: "2025-09-28" },
+    { year: 2026, number: 7, start: "2026-07-06", end: "2026-08-09" },
+    fiscalRows[1],
+    { year: 2026, number: 9, start: "2026-09-07", end: "2026-10-04" },
+  ];
+  const qtd = parseFilters({
+    start: "2026-07-06",
+    end: "2026-08-12",
+    fiscalPeriod: "2026-P8",
+    fiscalHorizon: "quarter",
+  });
+  calls.length = 0;
+  await repo.readSnapshot(qtd);
+  assert.deepEqual(
+    calls.find((call) => call.sql.includes("LIMIT 100001"))!.values,
+    [
+      "dunn_brothers",
+      "dunn-brothers-coffee.myshopify.com",
+      "2026-07-06",
+      "2026-08-12",
+      "2025-06-30",
+      "2025-08-06",
+      "2025-06-30",
+      "2025-08-06",
+    ],
+  );
+  calls.length = 0;
+  await repo.readSnapshot(qtd, true);
+  assert.deepEqual(
+    calls.find((call) => call.sql.includes("LIMIT 100001"))!.values,
+    [
+      "dunn_brothers",
+      "dunn-brothers-coffee.myshopify.com",
+      "2026-07-06",
+      "2026-08-12",
     ],
   );
 

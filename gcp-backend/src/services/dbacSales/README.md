@@ -39,6 +39,19 @@ are excluded from sales, following [Shopify's sales report definitions](https://
 reversals** in event mode, rather than cumulative payment refunds. Net sales
 already includes these dated reversals; callers must not subtract them again.
 
+Financial totals, source/channel summaries, order rows and pricing receipts also
+expose optional `invoiceAdjustmentAdded` and `invoiceAdjustmentReversed`, both
+nonnegative amounts, before signed pricing contributions cancel. Their difference
+is the existing net `invoiceAdjustment` (`currentAdjustment` on receipts).
+For example, restoring $179.98 of fully discounted merchandise and reversing it
+in the same reporting range produces added $179.98, reversed $179.98 and net $0,
+while Shopify net merchandise and Sales reversals can both remain $0. The split
+uses each product adjustment's sign, including signed edits, and adds verified
+missing merchandise only on its existing sale date. Source/channel summaries
+include corresponding `comparisonInvoiceAdjustmentAdded/Reversed` fields.
+Unavailable histories/currencies keep the split null; snapshot reporting omits it.
+Existing sales, discount, reversal, pricing, date and eligibility rules are unchanged.
+
 Overview chart points and source/channel summaries additionally expose `shipping`
 and `comparisonShipping`. These use the same filtered financial events, dates,
 completeness checks and comparison availability as their net-sales fields.
@@ -287,6 +300,18 @@ elapsed days, capped at the comparison period's end. Fiscal rows are read in the
 same snapshot transaction as sales; duplicate/overlapping rows are rejected.
 Missing comparison calendar rows return null comparison dates and values rather
 than a guessed date shift. Items continue to compare with the same period last year.
+
+Optional `fiscalHorizon=quarter|year` expands the fiscal-period anchor to its
+three-period quarter (P1–P3, P4–P6, P7–P9 or P10–P12) or twelve-period fiscal year.
+It requires `fiscalPeriod`; omitted horizon or explicit `period` retains the
+period behavior. The range must start on the horizon's first day and end within
+it. The selected calendar must contain every constituent period with contiguous
+dates; incomplete or conflicting selected calendars return 503. Invalid anchors
+or dates return 400. YoY uses the same quarter/year last fiscal year; prior uses
+the preceding quarter/year, including Q1 to prior-year Q4. Partial horizons align
+elapsed days and cap at the target end; complete horizons use the complete target.
+Missing comparison horizons remain unavailable. This applies to sales, order
+drilldowns, item comparisons and pricing, and `filters` echoes `fiscalHorizon`.
 
 For example, FY2026 P8 (August 10–September 6) compares with FY2025 P8
 (August 4–31), including the correct offset after a 53-week year. A full P8

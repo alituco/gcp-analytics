@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   ONGOING_REVIEW_START,
   originalMerchandiseValue,
@@ -9,7 +10,9 @@ import {
 } from "./ongoingReview";
 import { classify, type State } from "../shopifyChannels/classifier";
 import { summarizeChannels } from "./channelReporting";
-import { parseFilters } from "./filters";
+import { BRAND, SHOP_DOMAIN, parseFilters } from "./filters";
+import { financialHistory } from "./financialHistory";
+import { invoiceFinancialHash } from "./invoiceValues";
 import type { OrderRow, Snapshot } from "./summary";
 
 const stamp = "2026-10-08T12:00:00Z";
@@ -99,6 +102,144 @@ function decision(order: OrderRow, classification = category(order)) {
   };
 }
 
+/** Simulate PostgreSQL JSONB's recursive key ordering, then the pg JSON parse. */
+function jsonbRoundTrip(value: unknown): unknown {
+  const ordered = (entry: unknown): unknown => {
+    if (Array.isArray(entry)) return entry.map(ordered);
+    if (!entry || typeof entry !== "object") return entry;
+    return Object.fromEntries(
+      Object.entries(entry)
+        .sort(
+          ([a], [b]) =>
+            Buffer.byteLength(a) - Buffer.byteLength(b) ||
+            Buffer.compare(Buffer.from(a), Buffer.from(b)),
+        )
+        .map(([key, nested]) => [key, ordered(nested)]),
+    );
+  };
+  return JSON.parse(JSON.stringify(ordered(value)));
+}
+
+function excludedOrder() {
+  const order = row();
+  order.invoice_reporting = {
+    retainedSibling: "Keep this",
+    pricingDecision: jsonbRoundTrip({
+      reason: "Saved price",
+      amount: "250.00",
+    }),
+    merchandiseResolution: jsonbRoundTrip({
+      reason: "Keep price",
+      mode: "keep",
+    }),
+    shippingDecision: jsonbRoundTrip({
+      reason: "Saved shipping",
+      amount: "5.00",
+    }),
+    salesInclusion: {
+      version: 1,
+      brand: BRAND,
+      shopDomain: SHOP_DOMAIN,
+      orderId: order.id,
+      mode: "exclude",
+      actor: { id: "72", name: "Admin", email: "admin@example.test" },
+      reason: "Confirmed test order",
+      savedAt: stamp,
+    },
+  };
+  return order;
+}
+
+/** The pre-fix hash contract is frozen here to verify saved legacy decisions. */
+function legacyReviewHash(order: OrderRow, c = category(order)) {
+  const reporting = order.invoice_reporting as Record<string, unknown>;
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        order: order.id,
+        date: order.date,
+        currency: order.currency,
+        cancelled: order.cancelled_at ?? null,
+        test: order.is_test === true,
+        complete: financialHistory(order).complete,
+        financial: invoiceFinancialHash(order),
+        pricing: reporting.pricingDecision ?? null,
+        merchandise: reporting.merchandiseResolution ?? null,
+        ...(reporting.shippingDecision
+          ? { shipping: reporting.shippingDecision }
+          : {}),
+        inclusion: reporting.salesInclusion ?? null,
+        customer: c.customerId ?? null,
+        name: c.customerName ?? null,
+        company: c.company ?? null,
+        shippingAddress: c.shippingAddress ?? null,
+        billingAddress: c.billingAddress ?? null,
+        customerTags: [...(c.customerTags ?? [])].sort(),
+        orderTags: [...(c.orderTags ?? [])].sort(),
+        productTitles: [...(c.productTitles ?? [])].sort(),
+        channel: c.channel ?? null,
+        method: c.method ?? null,
+        reasons: [...(c.reasons ?? [])].sort(),
+        binding: c.customerMapping ?? null,
+        account: c.accountId ?? null,
+        requireReview: c.requireReview === true,
+      }),
+    )
+    .digest("hex");
+}
+
+test("new exclusion reviews survive recursive JSONB persistence and restore returns the flag to pending", () => {
+  const order = excludedOrder();
+  const c = category(order);
+  const beforeHash = ongoingReviewHash(order, c);
+  order.invoice_reporting = {
+    ...(order.invoice_reporting as object),
+    ongoingReview: decision(order, c),
+  };
+  const persisted = structuredClone(order);
+  persisted.invoice_reporting = jsonbRoundTrip(order.invoice_reporting);
+  assert.notEqual(
+    JSON.stringify(persisted.invoice_reporting),
+    JSON.stringify(order.invoice_reporting),
+  );
+  assert.equal(ongoingReviewHash(persisted, c), beforeHash);
+  assert.equal(ongoingReviewState(persisted, c).state, "reviewed");
+  const reporting = persisted.invoice_reporting as Record<string, unknown>;
+  delete reporting.salesInclusion;
+  reporting.ongoingReview = { ...decision(persisted, c), mode: "reopen" };
+  persisted.invoice_reporting = jsonbRoundTrip(reporting);
+  assert.equal(ongoingReviewState(persisted, c).state, "pending");
+  assert.equal(ongoingReviewState(persisted, c).stale, false);
+});
+
+test("legacy exclusion reviews survive JSONB persistence but meaningful inclusion and financial changes still reopen them", () => {
+  const order = excludedOrder();
+  const c = category(order);
+  const legacyHash = legacyReviewHash(order, c);
+  assert.notEqual(legacyHash, ongoingReviewHash(order, c));
+  order.invoice_reporting = {
+    ...(order.invoice_reporting as object),
+    ongoingReview: { ...decision(order, c), evidenceHash: legacyHash },
+  };
+  const persisted = structuredClone(order);
+  persisted.invoice_reporting = jsonbRoundTrip(order.invoice_reporting);
+  assert.equal(ongoingReviewState(persisted, c).state, "reviewed");
+  for (const changed of ["reason", "mode", "financial"] as const) {
+    const modified = structuredClone(persisted);
+    const inclusion = (
+      modified.invoice_reporting as { salesInclusion: Record<string, unknown> }
+    ).salesInclusion;
+    if (changed === "reason") inclusion.reason = "Different exclusion reason";
+    if (changed === "mode") inclusion.mode = "include";
+    if (changed === "financial")
+      (
+        modified.financial_history as { events: { total_amount: string }[] }
+      ).events[0].total_amount = "300.00";
+    assert.equal(ongoingReviewState(modified, c).state, "pending", changed);
+    assert.equal(ongoingReviewState(modified, c).stale, true, changed);
+  }
+});
+
 test("new review begins the day after the workbook; threshold is strictly over $200 initial merchandise", () => {
   assert.equal(ONGOING_REVIEW_START, "2026-10-03");
   for (const value of [0, 150, 200]) {
@@ -119,6 +260,32 @@ test("new review begins the day after the workbook; threshold is strictly over $
       .visible,
     true,
   );
+});
+
+test("changing a shipping decision reopens an awareness review without changing its merchandise flag threshold", () => {
+  const order = row("250.00");
+  const classification = category(order);
+  const originalReview = decision(order, classification);
+  order.invoice_reporting = {
+    ...(order.invoice_reporting as object),
+    ongoingReview: originalReview,
+  };
+  assert.equal(ongoingReviewState(order, classification).state, "reviewed");
+  const adjusted = {
+    ...order,
+    invoice_reporting: {
+      ...(order.invoice_reporting as object),
+      shippingDecision: {
+        amount: "15.00",
+        reason: "Confirmed shipping charge",
+      },
+    },
+  };
+  const state = ongoingReviewState(adjusted, classification);
+  assert.equal(state.state, "pending");
+  assert.equal(state.stale, true);
+  assert.equal(state.merchandiseValue, 250);
+  assert.equal(ongoingReviewState(order, classification).state, "reviewed");
 });
 
 test("shipping, tax, refunds and later edits do not inflate original merchandise threshold", () => {
@@ -256,6 +423,100 @@ test("unmapped E-commerce category hints stay visible below $200 and acknowledgm
       .visible,
     false,
   );
+});
+
+test("flag explanations list actual tag sources and every matching review reason", () => {
+  const order = row("250.00");
+  const classification = {
+    ...category(order),
+    method: "suggestion",
+    reviewNeeded: true,
+    customerTags: ["Franchisee", "Subscription", "Franchisee"],
+    orderTags: ["Wholesale", "ERI", "Gift"],
+    reasons: [
+      "business_tags",
+      "address_match",
+      "wholesale_product",
+      "invoiced_product",
+      "identity_pending",
+      "business_tags",
+    ],
+  };
+  const before = ongoingReviewHash(order, classification);
+  const result = ongoingReviewState(order, classification);
+  assert.deepEqual(result.reasonDetails, [
+    { code: "business_tags", label: "Customer tag: Franchisee" },
+    { code: "business_tags", label: "Order tag: Wholesale" },
+    { code: "business_tags", label: "Order tag: ERI" },
+    { code: "address_match", label: "Address matches a company" },
+    { code: "wholesale_product", label: "Wholesale product needs a channel" },
+    { code: "invoiced_product", label: "Invoiced product needs a channel" },
+    { code: "identity_pending", label: "Customer details need syncing" },
+    {
+      code: "high_value_unmapped",
+      label: "No customer mapping · products over $200",
+    },
+  ]);
+  assert.equal(result.rule, "category_review");
+  assert.equal(ongoingReviewHash(order, classification), before);
+  assert.equal(classification.channel, "ecomm");
+});
+
+test("zero-value business orders show their tag and missing amount without an over-$200 explanation", () => {
+  const order = row("0.00");
+  const result = ongoingReviewState(order, {
+    ...category(order),
+    method: "suggestion",
+    reviewNeeded: true,
+    orderTags: ["Wholesale"],
+    reasons: ["business_tags", "missing_invoice_amount"],
+  });
+  assert.equal(result.eligible, true);
+  assert.deepEqual(result.reasonDetails, [
+    { code: "business_tags", label: "Order tag: Wholesale" },
+    { code: "missing_invoice_amount", label: "Invoice amount may be missing" },
+  ]);
+  assert.equal(result.merchandiseValue, 0);
+});
+
+test("reviewed mappings never get the unmapped high-value label and unfamiliar codes stay readable", () => {
+  const order = row("250.00");
+  const result = ongoingReviewState(order, {
+    ...category(order),
+    channel: "unclassified",
+    method: "account",
+    customerMapping: {
+      accountId: "company-one",
+      channel: null,
+      requireReview: true,
+    },
+    accountId: "company-one",
+    reviewNeeded: true,
+    reasons: [
+      "account_requires_review",
+      "conflicting_evidence",
+      "future_reason",
+    ],
+  });
+  assert.deepEqual(result.reasonDetails, [
+    { code: "account_requires_review", label: "Customer mapping needs review" },
+    {
+      code: "conflicting_evidence",
+      label: "Customer and order details disagree",
+    },
+    { code: "future_reason", label: "Channel needs review" },
+  ]);
+  const exact = row("200.00");
+  assert.deepEqual(
+    ongoingReviewState(exact, category(exact)).reasonDetails,
+    [],
+  );
+  assert.deepEqual(ongoingReviewState(order, category(order)).reasonDetails, [
+    {
+      code: "high_value_unmapped",
+      label: "No customer mapping · products over $200",
+    },
+  ]);
 });
 
 test("per-order dismissal ignores routine sync timestamps and event order but reopens on relevant receipt or identity changes", () => {

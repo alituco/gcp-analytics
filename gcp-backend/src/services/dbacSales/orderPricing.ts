@@ -15,6 +15,7 @@ import {
 import type { OrderRow, Snapshot } from "./summary";
 import type { DbacFilters } from "./types";
 import { reportingEvidence } from "./reportingEvidence";
+import { shippingOverride } from "./shippingDecision";
 
 export function orderPricingToken(
   order: OrderRow,
@@ -81,8 +82,14 @@ export function buildOrderPricingReview(
       h = financialHistory(order);
     const c = classifications.get(order.id);
     const isFh = c?.channel === "fh_roasted";
-    const policy = invoicePolicy(order, h.events, isFh);
-    const defaults = invoicePolicy(defaultPricingOrder(order), h.events, isFh);
+    const shipping = shippingOverride(order, h.events);
+    const policy = invoicePolicy(order, h.events, isFh, !!shipping.decision);
+    const defaults = invoicePolicy(
+      defaultPricingOrder(order),
+      h.events,
+      isFh,
+      !!shipping.decision,
+    );
     const raw = order.invoice_reporting as Record<string, unknown> | null;
     const saved = orderPricingDecision(order);
     const hasSaved = !!(raw?.pricingDecision || raw?.merchandiseResolution);
@@ -131,6 +138,16 @@ export function buildOrderPricingReview(
       point.defaultAdjustment += merchandiseEventAdjustment(defaults, event);
       if (event.lineType === "PRODUCT") point.restore += event.discount;
       byDate.set(event.date, point);
+    }
+    if (includeReceipts && shipping.adjustment !== 0) {
+      const point = byDate.get(shipping.initialDate) ?? {
+        base: 0,
+        adjustment: 0,
+        defaultAdjustment: 0,
+        restore: 0,
+      };
+      point.base += shipping.adjustment;
+      byDate.set(shipping.initialDate, point);
     }
     if (policy.merchandiseResolution && manualDate && byDate.has(manualDate))
       byDate.get(manualDate)!.adjustment += Math.round(
@@ -199,11 +216,37 @@ export function buildOrderPricingReview(
       ),
       originalDiscount = initial.reduce((total, e) => total + e.discount, 0);
     const resolved = policy.merchandiseResolution;
+    const invoiceAdjustmentReversalEvents =
+      row.invoiceAdjustmentReversed == null
+        ? null
+        : (includeReceipts ? h.events : []).flatMap((event) => {
+            const amount = merchandiseEventAdjustment(policy, event);
+            if (amount >= 0 || !within(event.date, filters)) return [];
+            const line = lines.get(`${order.id}:${event.lineId}`);
+            return [
+              {
+                saleId: event.id,
+                date: event.date,
+                amount: money(-amount),
+                action: event.action,
+                reason: event.reason,
+                quantity: event.quantity,
+                title: line
+                  ? [line.title ?? "Item", line.variant_title]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "Item details unavailable",
+              },
+            ];
+          });
     return [
       {
         id: row.id,
         number: row.name,
         date: row.date,
+        cancelledAt: order.cancelled_at ?? null,
+        paymentStatus: order.payment_status ?? null,
+        fulfillmentStatus: order.fulfillment_status ?? null,
         customer:
           c?.customerName?.trim() ||
           c?.accountName?.trim() ||
@@ -243,6 +286,9 @@ export function buildOrderPricingReview(
         discounts: row.discounts,
         reversals: row.refunds,
         currentAdjustment: row.invoiceAdjustment ?? null,
+        invoiceAdjustmentAdded: row.invoiceAdjustmentAdded,
+        invoiceAdjustmentReversed: row.invoiceAdjustmentReversed,
+        invoiceAdjustmentReversalEvents,
         currentSales: contribution(row),
         options: {
           default: option("default"),
@@ -303,6 +349,8 @@ export function buildOrderPricingList(
       activeMode: order.activeMode,
       defaultMode: order.defaultMode,
       currentSales: order.currentSales,
+      invoiceAdjustmentAdded: order.invoiceAdjustmentAdded,
+      invoiceAdjustmentReversed: order.invoiceAdjustmentReversed,
     })),
   };
 }

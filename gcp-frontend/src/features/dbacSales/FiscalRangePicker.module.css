@@ -1,0 +1,139 @@
+.controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+  color: var(--dbac-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.brand {
+  width: 150px;
+}
+
+.year {
+  width: 104px;
+}
+
+.context {
+  min-width: 132px;
+}
+
+.selectWrapper {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.selectWrapper select {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  padding: 0 30px 0 14px;
+  border: 1px solid color-mix(in srgb, var(--dbac-text) 12%, transparent);
+  border-radius: 10px;
+  background: var(--dbac-panel);
+  color: var(--dbac-text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.selectWrapper select:disabled {
+  opacity: 1;
+  color: var(--dbac-muted);
+  cursor: default;
+  -webkit-text-fill-color: var(--dbac-muted);
+}
+
+.chevron {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  color: var(--dbac-muted);
+  pointer-events: none;
+}
+
+.segments {
+  display: flex;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--dbac-text) 12%, transparent);
+  border-radius: 999px;
+}
+
+.segments button {
+  box-sizing: border-box;
+  min-width: 76px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dbac-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.segments button[aria-pressed="true"] {
+  background: var(--dbac-range-active, #1f2a38);
+  color: var(--dbac-text);
+}
+
+.segments button:hover:not(:disabled) {
+  color: var(--dbac-text);
+}
+
+.segments button:disabled {
+  cursor: default;
+}
+
+.selectWrapper select:focus-visible,
+.segments button:focus-visible {
+  outline: 2px solid var(--dbac-accent);
+  outline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+  .controls {
+    width: 100%;
+  }
+
+  .brand {
+    flex: 1 1 150px;
+  }
+
+  .year {
+    flex: 1 1 104px;
+  }
+
+  .range {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+
+  .context {
+    flex: 1 1 132px;
+  }
+}

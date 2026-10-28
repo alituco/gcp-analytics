@@ -16,6 +16,8 @@ import {
   type OngoingReviewState,
 } from "./ongoingReviewApi";
 import { formatDate, formatMoney } from "./utils";
+import { ongoingFlagReasons } from "./flagReasonPresentation";
+import { OrderExclusion } from "./OrderExclusion";
 import styles from "./OngoingReview.module.css";
 
 type Props = {
@@ -72,7 +74,9 @@ export function OngoingReview({ onChanged, onMapCustomer }: Props) {
       <div className={styles.heading}>
         <div>
           <h2>New orders</h2>
-          <p>Unmapped orders and large E-commerce purchases</p>
+          <p>
+            Review the reason for each flag. Orders keep their current channel.
+          </p>
         </div>
         <span className={styles.cutoff}>From Oct 3, 2026</span>
       </div>
@@ -154,6 +158,13 @@ export function OngoingReview({ onChanged, onMapCustomer }: Props) {
             </button>
             {openKey === period.key && (
               <div id={`ongoing-period-${period.key}`}>
+                <div className={styles.orderColumns} aria-hidden="true">
+                  <span>Order</span>
+                  <span>Reason</span>
+                  <span>Products before discounts</span>
+                  <span>Counted in sales</span>
+                  <span />
+                </div>
                 {period.orders.map((order) => (
                   <button
                     type="button"
@@ -172,24 +183,33 @@ export function OngoingReview({ onChanged, onMapCustomer }: Props) {
                         {formatDate(order.date)}
                         {order.decision
                           ? ` · Reviewed by ${actorName(order.decision.actor)}`
-                          : order.rule === "category_review"
-                            ? " · Channel needs review"
-                            : " · No customer mapping · products over $200 before discounts"}
+                          : ""}
+                        {order.inclusionState === "excluded"
+                          ? " · Excluded from sales"
+                          : ""}
                       </small>
                     </span>
-                    <span className={styles.rowAmounts}>
-                      <span>
-                        <strong>
-                          {formatMoney(order.merchandiseValue, order.currency)}
-                        </strong>
-                        <small>Products before discounts</small>
-                      </span>
-                      <span>
-                        <strong>
-                          {formatMoney(order.sales, order.currency)}
-                        </strong>
-                        <small>Counted in sales</small>
-                      </span>
+                    <span className={styles.rowReason}>
+                      <small className={styles.mobileLabel}>Reason</small>
+                      {ongoingFlagReasons(order).map((reason) => (
+                        <span key={reason}>{reason}</span>
+                      ))}
+                    </span>
+                    <span className={styles.rowAmount}>
+                      <small className={styles.mobileLabel}>
+                        Products before discounts
+                      </small>
+                      <strong>
+                        {formatMoney(order.merchandiseValue, order.currency)}
+                      </strong>
+                    </span>
+                    <span className={styles.rowAmount}>
+                      <small className={styles.mobileLabel}>
+                        Counted in sales
+                      </small>
+                      <strong>
+                        {formatMoney(order.sales, order.currency)}
+                      </strong>
                     </span>
                     <span className={styles.openOrder}>Review →</span>
                   </button>
@@ -222,6 +242,9 @@ function OngoingOrderReview({
   const [success, setSuccess] = useState("");
   const [note, setNote] = useState("");
   const [assigning, setAssigning] = useState(false);
+  const [exclusionAction, setExclusionAction] = useState<
+    "exclude" | "restore" | null
+  >(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -258,9 +281,11 @@ function OngoingOrderReview({
     const reason =
       mode === "reopen"
         ? "Reopened for review"
-        : data.order.channel === "ecomm"
-          ? "Confirmed E-commerce order"
-          : "Acknowledged category review flag";
+        : data.salesInclusion?.state === "excluded"
+          ? "Acknowledged excluded order flag"
+          : data.order.channel === "ecomm"
+            ? "Confirmed E-commerce order"
+            : "Acknowledged category review flag";
     try {
       await ongoingReviewApi.save(
         data,
@@ -287,6 +312,7 @@ function OngoingOrderReview({
     }
   };
   const disabled = busy || saving || conflict;
+  const excluded = data?.salesInclusion?.state === "excluded";
 
   return (
     <section className={styles.page} aria-label="Review new order">
@@ -332,6 +358,12 @@ function OngoingOrderReview({
             >
               {data.state === "pending" ? "Needs review" : "Reviewed"}
             </span>
+            {excluded && (
+              <span className={styles.excluded}>Excluded from sales</span>
+            )}
+            {data.salesInclusion?.state === "included" && (
+              <span className={styles.reviewed}>Included in sales</span>
+            )}
             {data.order.paymentStatus && (
               <span>{data.order.paymentStatus.replaceAll("_", " ")}</span>
             )}
@@ -348,20 +380,35 @@ function OngoingOrderReview({
           >
             <div>
               <span>
-                Currently counted in {channelLabel(data.order.channel)}
+                {excluded
+                  ? "Excluded from sales"
+                  : `Currently counted in ${channelLabel(data.order.channel)}`}
               </span>
               <strong>
                 {formatMoney(data.order.currentSales, data.order.currency)}
               </strong>
             </div>
             <p>
-              Shipping included · tax excluded. This flag does not change sales.
+              {excluded
+                ? "This order and its returns do not count in sales. The customer mapping is unchanged."
+                : "Shipping included · tax excluded. Reviewing a flag alone does not change sales."}
             </p>
           </section>
           <div className={styles.columns}>
             <OrderReceipt order={data.order} />
             <section className={styles.actions} aria-label="Resolve order flag">
               <h3>Does this order need a mapping?</h3>
+              <div className={styles.reasonDetails}>
+                <h4>Reason</h4>
+                <ul>
+                  {ongoingFlagReasons({
+                    ...data,
+                    financialComplete: data.order.financialComplete,
+                  }).map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              </div>
               {!data.eligible && (
                 <p className={styles.warning}>
                   {data.reason === "financial_history_incomplete"
@@ -374,7 +421,30 @@ function OngoingOrderReview({
                   Order changed since its last review.
                 </p>
               )}
-              {assigning ? (
+              {exclusionAction ? (
+                <OrderExclusion
+                  key={`${data.order.id}:${data.expectedToken}:${exclusionAction}`}
+                  review={data}
+                  action={exclusionAction}
+                  onSaving={setSaving}
+                  onCancel={() => setExclusionAction(null)}
+                  onReload={() => {
+                    setExclusionAction(null);
+                    setRefresh((value) => value + 1);
+                  }}
+                  onSaved={() => {
+                    setExclusionAction(null);
+                    setSuccess(
+                      exclusionAction === "restore"
+                        ? "Exclusion undone. Included in sales. Flag returned to Needs review."
+                        : "Order excluded from sales. Flag marked reviewed.",
+                    );
+                    setNote("");
+                    setRefresh((value) => value + 1);
+                    onSaved("mapping");
+                  }}
+                />
+              ) : assigning ? (
                 <OrderAssignment
                   order={data.order}
                   disabled={busy || conflict}
@@ -387,11 +457,6 @@ function OngoingOrderReview({
                 />
               ) : data.state === "pending" ? (
                 <>
-                  <p>
-                    {data.rule === "category_review"
-                      ? "Channel needs review"
-                      : "No customer mapping · products over $200 before discounts"}
-                  </p>
                   <button
                     type="button"
                     className={styles.mappingAction}
@@ -435,8 +500,52 @@ function OngoingOrderReview({
                   </p>
                 )
               )}
-              {!assigning && (
+              {!assigning && !exclusionAction && (
                 <>
+                  {!excluded && (
+                    <button
+                      type="button"
+                      className={styles.mappingAction}
+                      disabled={disabled || !data.eligible}
+                      onClick={() => {
+                        setSuccess("");
+                        setExclusionAction("exclude");
+                      }}
+                    >
+                      <strong>Exclude order</strong>
+                      <small>
+                        For tests, duplicates or orders that should not count in
+                        sales.
+                      </small>
+                      <span aria-hidden="true">→</span>
+                    </button>
+                  )}
+                  {excluded && data.salesInclusion?.decision && (
+                    <p className={styles.lastDecision}>
+                      Excluded by{" "}
+                      {actorName(data.salesInclusion.decision.actor)} ·{" "}
+                      {timestamp(data.salesInclusion.decision.savedAt)} CT
+                      <br />
+                      {data.salesInclusion.decision.reason}
+                    </p>
+                  )}
+                  {excluded && (
+                    <button
+                      type="button"
+                      className={styles.mappingAction}
+                      disabled={disabled || !data.eligible}
+                      onClick={() => {
+                        setSuccess("");
+                        setExclusionAction("restore");
+                      }}
+                    >
+                      <strong>Undo exclusion and reopen flag</strong>
+                      <small>
+                        Count this order again and return it to Needs review.
+                      </small>
+                      <span aria-hidden="true">→</span>
+                    </button>
+                  )}
                   <label className={styles.field}>
                     Note (optional)
                     <textarea
@@ -457,15 +566,19 @@ function OngoingOrderReview({
                     {saving
                       ? "Saving…"
                       : data.state === "reviewed"
-                        ? "Reopen flag"
-                        : data.order.channel === "ecomm"
+                        ? excluded
+                          ? "Reopen flag (keep excluded)"
+                          : "Reopen flag"
+                        : data.order.channel === "ecomm" && !excluded
                           ? "Keep as E-commerce"
                           : "Dismiss flag"}
                   </button>
                   <p className={styles.caption}>
                     {data.state === "pending"
                       ? "Dismisses this flag only. Future orders are reviewed separately."
-                      : "Returns this order to Needs review."}
+                      : excluded
+                        ? "Returns the flag to Needs review. This order stays excluded from sales."
+                        : "Returns this order to Needs review."}
                   </p>
                   <p className={styles.noChange}>Sales stay unchanged.</p>
                 </>
@@ -504,9 +617,13 @@ function OngoingOrderReview({
                   <li key={event.id}>
                     <div>
                       <strong>
-                        {event.mode === "dismiss"
-                          ? "Flag dismissed"
-                          : "Flag reopened"}
+                        {event.salesAction === "restore"
+                          ? "Exclusion undone · Flag reopened"
+                          : event.salesAction === "exclude"
+                            ? "Order excluded · Flag reviewed"
+                            : event.mode === "dismiss"
+                              ? "Flag dismissed"
+                              : "Flag reopened"}
                       </strong>
                       <time dateTime={event.savedAt}>
                         {timestamp(event.savedAt)} CT

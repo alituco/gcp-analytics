@@ -2,7 +2,8 @@ import type { PoolClient } from "pg";
 import { pool } from "../config/db";
 import { classifyOrders, ChannelError } from "./shopifyChannels.repo";
 import { readDbacFiscalPeriods } from "./dbacFiscalPeriods.repo";
-import { BRAND, SHOP_DOMAIN, TIMEZONE } from "../services/dbacSales/filters";
+import { BRAND, SHOP_DOMAIN } from "../services/dbacSales/filters";
+import { reportingThrough } from "../services/dbacSales/reportingCutoff";
 import { buildCustomerOrderReview } from "../services/dbacSales/customerOrderReview";
 import {
   ONGOING_REVIEW_START,
@@ -12,6 +13,7 @@ import {
   ongoingReviewState,
   ongoingReviewToken,
   type OngoingReviewDecision,
+  type OngoingReviewReason,
 } from "../services/dbacSales/ongoingReview";
 import type { WorkbookReviewActor } from "../services/dbacSales/workbookExclusions";
 import type { OrderRow, ItemRow } from "../services/dbacSales/summary";
@@ -50,16 +52,6 @@ export function validateOngoingReview(body: unknown) {
     reason: value.reason.trim(),
   };
 }
-function today() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const part = (type: string) => parts.find((p) => p.type === type)!.value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
 async function readOrder(client: PoolClient, id: string, lock = false) {
   const result = await client.query<OrderRow>(
     `SELECT ${ORDER_COLUMNS} FROM serving.shopify_orders
@@ -71,7 +63,7 @@ async function readOrder(client: PoolClient, id: string, lock = false) {
     !order ||
     order.is_test ||
     order.date < ONGOING_REVIEW_START ||
-    order.date > today()
+    order.date > reportingThrough()
   )
     throw new ChannelError("New order not found.", 404);
   return order;
@@ -109,7 +101,7 @@ async function transaction<T>(
 
 export function getOngoingReview() {
   return transaction(false, async (client) => {
-    const endDate = today();
+    const endDate = reportingThrough();
     const result = await client.query<OrderRow>(
       `SELECT ${ORDER_COLUMNS} FROM serving.shopify_orders
       WHERE brand_id=$1 AND shop_domain=$2 AND is_test IS NOT TRUE
@@ -139,9 +131,12 @@ export function getOngoingReview() {
       state: "pending" | "reviewed";
       decision: OngoingReviewDecision | null;
       financialComplete: boolean;
+      stale: boolean;
       rule: "high_value_unmapped" | "category_review";
       why: string;
       reasons: string[];
+      reasonDetails: OngoingReviewReason[];
+      inclusionState: "included" | "excluded";
     };
     const groups = new Map<
       string,
@@ -190,9 +185,12 @@ export function getOngoingReview() {
         state: state.state,
         decision: state.decision,
         financialComplete: receipt.order.financialComplete,
+        stale: state.stale,
         rule: state.rule,
         why: state.why,
         reasons: state.reasons,
+        reasonDetails: state.reasonDetails,
+        inclusionState: receipt.state,
       });
       if (state.state === "pending") {
         group.pendingCount++;
@@ -244,18 +242,24 @@ export function getOngoingOrderReview(orderId: string) {
     const history = await client.query<{
       id: string;
       mode: "dismiss" | "reopen";
+      salesAction: "exclude" | "restore" | null;
       reason: string;
       actor: WorkbookReviewActor;
       savedAt: string;
     }>(
-      `SELECT id::text,after_value->>'mode' AS mode,reason,after_value->'actor' AS actor,created_at::text AS "savedAt"
-      FROM app_shopify_channels.audit WHERE shop_domain=$1 AND action='ongoing_review'
-      AND after_value->>'orderId'=$2 ORDER BY id DESC LIMIT 1001`,
+      `SELECT a.id::text,a.after_value->>'mode' AS mode,a.after_value->>'salesAction' AS "salesAction",a.reason,a.after_value->'actor' AS actor,a.created_at::text AS "savedAt"
+      FROM app_shopify_channels.audit a WHERE a.shop_domain=$1 AND a.action='ongoing_review'
+      AND a.after_value->>'orderId'=$2 ORDER BY a.id DESC LIMIT 1001`,
       [SHOP_DOMAIN, orderId],
     );
     return {
       order: { ...receipt.order, refunds: receipt.order.reversals },
       ...state,
+      salesInclusion: {
+        state: receipt.state,
+        mode: receipt.mode,
+        decision: receipt.decision,
+      },
       expectedToken: ongoingReviewToken(order, classification),
       canMapCustomer: customer?.rows[0]?.present === true,
       impacts: receipt.impacts,

@@ -7,6 +7,20 @@ on:
   workflow_dispatch:
 
 jobs:
+  rusty-silver-materialization:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rusty item identity and snapshot reconciliation tests
+        run: python -m unittest discover -s infra/rusty-silver-materialization/tests -v
+      - name: Validate materializer and deployment scripts
+        run: |
+          python -m py_compile infra/rusty-silver-materialization/src/handler.py infra/rusty-silver-materialization/src/materialization_sql.py
+          bash -n infra/rusty-silver-materialization/deploy-code.sh infra/rusty-silver-materialization/monitor-failures.sh
+
   shopify-infrastructure:
     runs-on: ubuntu-latest
     steps:
@@ -82,6 +96,8 @@ jobs:
         run: npm run test:recipe-catalog
       - name: Daily sales dashboard/report parity tests
         run: npm run test:daily-sales-report-parity
+      - name: Rusty validation refresh and Athena cache tests
+        run: node --import tsx --test src/services/dataValidation/rustyDataValidation.test.ts src/services/athena/athena.service.test.ts
       - name: Dunn hot/cold analysis tests
         run: npm run test:dunn-hot-cold
       - name: DBAC sales and source metadata tests

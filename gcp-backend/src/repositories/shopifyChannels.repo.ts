@@ -67,22 +67,25 @@ export async function loadChannelState(c: Client): Promise<State> {
     resolutions: new Map(resolutions.map((r) => [r.order_id, r.evidence_hash])),
     addressAccounts: new Map(),
   };
-  if (s.bindings.size) {
-    const addresses = await c.query(
-      `SELECT l.account_id,i.payload->'shippingAddress' AS shipping,i.payload->'billingAddress' AS billing FROM shopify_identity.order_contacts i JOIN app_shopify_channels.customer_links l ON l.shop_domain=i.shop_domain AND l.customer_id=i.customer_id WHERE i.shop_domain=$1 AND l.account_id IS NOT NULL`,
-      [SHOP_DOMAIN],
-    );
-    for (const row of addresses.rows)
-      for (const a of [row.shipping, row.billing]) {
-        const k = addressKey(a);
-        if (k) {
-          const set = s.addressAccounts.get(k) ?? new Set<string>();
-          set.add(row.account_id);
-          s.addressAccounts.set(k, set);
-        }
-      }
-  }
+  if (s.bindings.size) s.addressAccounts = await loadAddressAccounts(c);
   return s;
+}
+async function loadAddressAccounts(c: Client, excludedCustomerId?: string) {
+  const addresses = await c.query(
+    `SELECT l.account_id,i.payload->'shippingAddress' AS shipping,i.payload->'billingAddress' AS billing FROM shopify_identity.order_contacts i JOIN app_shopify_channels.customer_links l ON l.shop_domain=i.shop_domain AND l.customer_id=i.customer_id WHERE i.shop_domain=$1 AND l.account_id IS NOT NULL${excludedCustomerId ? " AND l.customer_id<>$2" : ""}`,
+    excludedCustomerId ? [SHOP_DOMAIN, excludedCustomerId] : [SHOP_DOMAIN],
+  );
+  const accounts: State["addressAccounts"] = new Map();
+  for (const row of addresses.rows)
+    for (const address of [row.shipping, row.billing]) {
+      const key = addressKey(address);
+      if (key) {
+        const matches = accounts.get(key) ?? new Set<string>();
+        matches.add(row.account_id);
+        accounts.set(key, matches);
+      }
+    }
+  return accounts;
 }
 export async function loadEvidence(
   c: Client,
@@ -417,12 +420,35 @@ function proposedState(s: State, b: Assignment, evidence: Evidence[]): State {
   }
   return next;
 }
-function previewResult(s: State, b: Assignment, evidence: Evidence[]) {
-  const next = proposedState(s, b, evidence),
-    moves = new Map<
-      string,
-      { from: Channel; to: Channel; orders: number; value: number | null }
-    >();
+async function proposedAssignmentState(
+  c: Client,
+  s: State,
+  b: Assignment,
+  evidence: Evidence[],
+) {
+  const next = proposedState(s, b, evidence);
+  // An address associated only with this link stops suggesting its company
+  // after removal. Other linked customers can still support that address.
+  if (
+    b.target === "customer" &&
+    b.clear &&
+    s.bindings.get(b.customerId!)?.accountId
+  )
+    next.addressAccounts = next.bindings.size
+      ? await loadAddressAccounts(c, b.customerId)
+      : new Map();
+  return next;
+}
+function previewResult(
+  s: State,
+  b: Assignment,
+  evidence: Evidence[],
+  next: State,
+) {
+  const moves = new Map<
+    string,
+    { from: Channel; to: Channel; orders: number; value: number | null }
+  >();
   let affectedOrders = 0,
     preservedOverrides = 0;
   let value = 0,
@@ -462,6 +488,7 @@ function previewResult(s: State, b: Assignment, evidence: Evidence[]) {
   const token = fingerprint({
     revision: s.revision,
     assignment: b,
+    moves: [...moves.values()],
     evidence: evidence.map((e) => [
       e.orderId,
       e.customerId,
@@ -526,13 +553,12 @@ async function assignmentState(c: Client, b: Assignment): Promise<State> {
   };
 }
 export function previewAssignment(b: Assignment) {
-  return read(async (c) =>
-    previewResult(
-      await assignmentState(c, b),
-      b,
-      await assignmentEvidence(c, b),
-    ),
-  );
+  return read(async (c) => {
+    const state = await assignmentState(c, b);
+    const evidence = await assignmentEvidence(c, b);
+    const next = await proposedAssignmentState(c, state, b, evidence);
+    return previewResult(state, b, evidence, next);
+  });
 }
 export async function saveAssignment(
   b: Assignment,
@@ -556,13 +582,13 @@ export async function saveAssignment(
     );
     const s = await assignmentState(c, b),
       e = await assignmentEvidence(c, b),
-      preview = previewResult(s, b, e);
+      next = await proposedAssignmentState(c, s, b, e),
+      preview = previewResult(s, b, e, next);
     if (s.revision !== expectedRevision || preview.token !== previewToken)
       throw new ChannelError(
         "The data or mappings changed. Refresh the preview before saving.",
         409,
       );
-    const next = proposedState(s, b, e);
     let before: unknown, after: unknown;
     if (b.target === "customer") {
       before = s.bindings.get(b.customerId!) ?? null;
@@ -668,13 +694,31 @@ export async function saveAssignment(
     c.release();
   }
 }
-export function getChannelAudit() {
+export function validateAuditCustomerId(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== "string" ||
+    !/^gid:\/\/shopify\/Customer\/\d{1,25}$/.test(value)
+  )
+    throw new ChannelError("Choose a valid customer for mapping history.");
+  return value;
+}
+export function getChannelAudit(customerId?: string) {
   return read(
     async (c) =>
       (
         await c.query(
-          'SELECT id,revision,actor,action,reason,before_value AS before,after_value AS after,created_at AS "createdAt" FROM app_shopify_channels.audit WHERE shop_domain=$1 ORDER BY id DESC LIMIT 100',
-          [SHOP_DOMAIN],
+          `SELECT a.id,a.revision,a.actor,a.action,a.reason,a.before_value AS before,a.after_value AS after,a.created_at AS "createdAt",
+          jsonb_build_object('id',a.actor,'name',coalesce(
+            nullif(btrim(to_jsonb(u)->>'full_name'),''),
+            nullif(btrim(to_jsonb(u)->>'name'),''),
+            nullif(btrim(concat_ws(' ',to_jsonb(u)->>'first_name',to_jsonb(u)->>'last_name')),'')),
+            'email',nullif(btrim(u.email),'')) AS "actorDetails"
+          FROM app_shopify_channels.audit a
+          LEFT JOIN public.users u ON u.id::text=a.actor
+          WHERE a.shop_domain=$1${customerId ? " AND (a.before_value->>'customerId'=$2 OR a.after_value->>'customerId'=$2)" : ""}
+          ORDER BY a.id DESC LIMIT 100`,
+          customerId ? [SHOP_DOMAIN, customerId] : [SHOP_DOMAIN],
         )
       ).rows,
   );

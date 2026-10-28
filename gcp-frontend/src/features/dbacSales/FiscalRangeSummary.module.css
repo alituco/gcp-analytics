@@ -1,0 +1,48 @@
+.summary {
+  margin-top: 18px;
+  min-width: 0;
+}
+
+.scope {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  color: var(--dbac-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.heading,
+.ranges {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.range,
+.comparison {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.comparison {
+  gap: 16px;
+}
+
+.meta,
+.separator {
+  font-size: 12px;
+}
+
+.dates {
+  color: var(--dbac-text);
+}
+
+.scope strong {
+  color: var(--dbac-text);
+  font-weight: 500;
+}

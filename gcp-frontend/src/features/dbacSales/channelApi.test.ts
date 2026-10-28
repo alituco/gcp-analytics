@@ -94,3 +94,59 @@ test("stale preview conflicts are shown as errors and lookup IDs are never guess
   assert.equal(orderNumberQuery(" #43166 "), "43166");
   assert.equal(orderNumberQuery("Customer 43166"), null);
 });
+test("customer removal previews and saves the same clear request with version checks", async (t) => {
+  const calls: { path: string; options: RequestInit }[] = [];
+  const preview = {
+    revision: 9,
+    token: "b".repeat(64),
+    affectedOrders: 2,
+    preservedOverrides: 1,
+    merchandiseValue: 200,
+    moves: [{ from: "fh_roasted", to: "ecomm", orders: 2, value: 200 }],
+  };
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (path: string, options: RequestInit) => {
+      calls.push({ path, options });
+      return new Response(
+        JSON.stringify(path.endsWith("/preview") ? preview : { revision: 10 }),
+      );
+    },
+  );
+  const removal = {
+    target: "customer" as const,
+    customerId: "gid://shopify/Customer/123",
+    clear: true,
+    reason: "Wrong company",
+  };
+  const result = await channelApi.preview(removal);
+  assert.deepEqual(result, preview);
+  assert.equal(calls.length, 1);
+  assert(calls[0].path.endsWith("/preview"));
+  await channelApi.save(removal, result);
+  assert.deepEqual(JSON.parse(String(calls[1].options.body)), {
+    ...removal,
+    expectedRevision: 9,
+    previewToken: "b".repeat(64),
+  });
+});
+test("mapping history requests the selected customer without losing authentication or cancellation", async (t) => {
+  let called: { path: string; options: RequestInit } | undefined;
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (path: string, options: RequestInit) => {
+      called = { path, options };
+      return new Response(JSON.stringify({ events: [] }));
+    },
+  );
+  const controller = new AbortController();
+  await channelApi.audit(controller.signal, "gid://shopify/Customer/123");
+  assert.equal(
+    new URL(called!.path, "http://test").searchParams.get("customerId"),
+    "gid://shopify/Customer/123",
+  );
+  assert.equal(called!.options.credentials, "include");
+  assert.equal(called!.options.signal, controller.signal);
+});

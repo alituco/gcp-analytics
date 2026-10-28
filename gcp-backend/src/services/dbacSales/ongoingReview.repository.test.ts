@@ -111,6 +111,10 @@ function category(id: string): Classification {
 }
 
 test("new review is cutoff-bounded, fiscal-grouped, auditable, per-order and transactional without changing sales inclusion", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: new Date("2026-10-20T18:00:00Z"),
+  });
   const req = createRequire(__filename),
     calls: { sql: string; values?: unknown[] }[] = [];
   let rows = [row("123", "2026-10-06"), row("124", "2026-10-03")];
@@ -220,6 +224,7 @@ test("new review is cutoff-bounded, fiscal-grouped, auditable, per-order and tra
     assert.throws(() => repo.validateOngoingReview(body));
   let queue = await repo.getOngoingReview();
   assert.equal(queue.startDate, "2026-10-03");
+  assert.equal(queue.endDate, "2026-10-19");
   assert.equal(queue.pendingCount, 2);
   assert.equal(queue.reviewedCount, 0);
   assert.deepEqual(
@@ -228,6 +233,13 @@ test("new review is cutoff-bounded, fiscal-grouped, auditable, per-order and tra
   );
   assert.equal(queue.periods[0].orders[0].sales, 250);
   assert.equal(queue.periods[0].orders[0].merchandiseValue, 250);
+  assert.equal(queue.periods[0].orders[0].inclusionState, "included");
+  assert.deepEqual(queue.periods[0].orders[0].reasonDetails, [
+    {
+      code: "high_value_unmapped",
+      label: "No customer mapping · products over $200",
+    },
+  ]);
   const selection = calls.find((call) => call.sql.includes("LIMIT 10001"))!;
   assert(selection.sql.includes("is_test IS NOT TRUE"));
   assert(selection.sql.includes("order_date >= $3::date"));
@@ -237,6 +249,7 @@ test("new review is cutoff-bounded, fiscal-grouped, auditable, per-order and tra
     "dunn-brothers-coffee.myshopify.com",
     "2026-10-03",
   ]);
+  assert.equal(selection.values![3], "2026-10-19");
   assert(
     calls.some(
       (call) => call.sql === "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
@@ -286,10 +299,59 @@ test("new review is cutoff-bounded, fiscal-grouped, auditable, per-order and tra
   await assert.rejects(repo.saveOngoingOrderReview(before, actor), /changed/);
   assert(!calls.some((call) => call.sql.startsWith("UPDATE")));
   const detail = await repo.getOngoingOrderReview("123");
+  const historyRead = calls.find(({ sql }) =>
+    sql.includes("FROM app_shopify_channels.audit"),
+  )!;
+  assert.deepEqual(historyRead.values, [
+    "dunn-brothers-coffee.myshopify.com",
+    "123",
+  ]);
+  assert.match(
+    historyRead.sql,
+    /ORDER BY a\.id DESC LIMIT 1001/,
+    "Newest audit must use numeric IDs, including across 99 to 100",
+  );
   assert.equal(detail.state, "reviewed");
   assert.equal(detail.order.currentSales, 250);
+  assert.deepEqual(detail.salesInclusion, {
+    state: "included",
+    mode: "default",
+    decision: null,
+  });
+  assert.deepEqual(
+    detail.reasonDetails,
+    queue.periods[0].orders[0].reasonDetails,
+  );
   assert.equal(detail.order.items[0].title, "Coffee · Whole bean");
   assert.equal(detail.canMapCustomer, true);
+  const includedOrder = rows[0];
+  const excludedDecision = {
+    version: 1,
+    brand: "dunn_brothers",
+    shopDomain: "dunn-brothers-coffee.myshopify.com",
+    orderId: includedOrder.id,
+    mode: "exclude",
+    reason: "Confirmed test order",
+    actor,
+    savedAt: stamp,
+  };
+  rows[0] = {
+    ...includedOrder,
+    invoice_reporting: {
+      ...(includedOrder.invoice_reporting as object),
+      salesInclusion: excludedDecision,
+    },
+  };
+  const excludedDetail = await repo.getOngoingOrderReview("123");
+  assert.deepEqual(excludedDetail.salesInclusion, {
+    state: "excluded",
+    mode: "exclude",
+    decision: excludedDecision,
+  });
+  const excludedQueue = await repo.getOngoingReview();
+  assert.equal(excludedQueue.periods[0].orders[0].inclusionState, "excluded");
+  assert.equal(excludedQueue.periods[0].orders[0].sales, 0);
+  rows[0] = includedOrder;
   await repo.saveOngoingOrderReview(input("reopen"), actor);
   assert.equal((committed!.ongoingReview as { mode: string }).mode, "reopen");
   rows[0] = { ...rows[0], invoice_reporting: committed };
@@ -337,6 +399,8 @@ test("new review is cutoff-bounded, fiscal-grouped, auditable, per-order and tra
   await assert.rejects(repo.getOngoingReview(), /calendar is missing/);
   periods = fiscal;
   rows[0] = { ...rows[0], is_test: true };
+  await assert.rejects(repo.getOngoingOrderReview("123"), /not found/);
+  rows[0] = { ...rows[0], is_test: false, date: "2026-10-20" };
   await assert.rejects(repo.getOngoingOrderReview("123"), /not found/);
   rows = Array.from({ length: 10001 }, () => row("123", "2026-10-06"));
   await assert.rejects(repo.getOngoingReview(), /Too many new orders/);

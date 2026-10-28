@@ -10,13 +10,30 @@ import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsMod
 import { getDbacSales, getFiscalCalendar, getWorkbookExclusions } from "./api";
 import type { BusinessChannel } from "./types";
 import { CHANNEL_LABELS, type ChannelAccount } from "./channelMapping";
-import { formatDate, PAYMENT_OPTIONS, salesQuery } from "./utils";
+import {
+  formatDate,
+  PAYMENT_OPTIONS,
+  salesQuery,
+  todayInTimezone,
+} from "./utils";
+import {
+  fiscalHorizonPeriods,
+  fiscalReportingRange,
+  fiscalScopeLabel,
+  reportingThrough,
+  REPORTING_TIMEZONE,
+  type FiscalHorizon,
+} from "./fiscalPeriods";
+import { FiscalRangePicker } from "./FiscalRangePicker";
+import { FiscalRangeSummary } from "./FiscalRangeSummary";
+import { historicalFlagReasons } from "./flagReasonPresentation";
 import { SalesOverview } from "./SalesOverview";
 import { ItemPerformance } from "./ItemPerformance";
 import { OrderPricing } from "./OrderPricing";
 import { OrdersDrawer } from "./OrdersDrawer";
 import { WorkbookOrderReview } from "./WorkbookOrderReview";
 import { Customers } from "./Customers";
+import { OrderLookup } from "./OrderLookup";
 import { Companies } from "./Companies";
 import { OngoingReview } from "./OngoingReview";
 import { ongoingReviewApi } from "./ongoingReviewApi";
@@ -37,7 +54,12 @@ const channels = [
   "unclassified",
 ] as const;
 
-type ManagementView = "review" | "prices" | "customers" | "companies";
+type ManagementView =
+  | "review"
+  | "prices"
+  | "customers"
+  | "companies"
+  | "lookup";
 
 export function DbacSalesDashboard() {
   return (
@@ -63,7 +85,7 @@ function DashboardContent() {
     null,
   );
   const [pricingFocus, setPricingFocus] = useState<{
-    filter: "all" | "missing";
+    filter: "all" | "missing" | "reversed";
     orderId?: string;
     channel: BusinessChannel | "all";
   }>({ filter: "all", channel: "all" });
@@ -73,6 +95,8 @@ function DashboardContent() {
     key: string;
     year: number;
     number: number;
+    horizon: FiscalHorizon;
+    label: string;
   } | null>(null);
   const [selectedChannel, setSelectedChannel] = useState<
     "all" | (typeof channels)[number]
@@ -90,17 +114,18 @@ function DashboardContent() {
   const [closedReviewPeriods, setClosedReviewPeriods] = useState<string[]>([]);
   const [reviewYear, setReviewYear] = useState<number | "all">("all");
   const [periodKey, setPeriodKey] = useState("");
+  const [horizon, setHorizon] = useState<FiscalHorizon>("period");
   const [openPeriod, setOpenPeriod] = useState("");
-  const calendarResource = useDashboardResource("calendar", getFiscalCalendar, {
-    enabled: !checking,
-    ttl: Infinity,
-  });
+  const calendarResource = useDashboardResource(
+    `calendar:${REPORTING_TIMEZONE}:${todayInTimezone(new Date(), REPORTING_TIMEZONE)}`,
+    getFiscalCalendar,
+    {
+      enabled: !checking,
+    },
+  );
   const calendar = calendarResource.data;
   const period = calendar?.periods.find((p) => p.key === periodKey);
   const year = period?.year;
-  const years = [...new Set(calendar?.periods.map((p) => p.year) ?? [])].sort(
-    (a, b) => b - a,
-  );
 
   useEffect(() => {
     if (tab !== "overview" && tab !== "items") lastManagementView.current = tab;
@@ -122,25 +147,36 @@ function DashboardContent() {
 
   useEffect(() => {
     if (!calendar) return;
+    const through = reportingThrough(calendar);
     const chosen =
-      calendar.periods.filter((p) => p.end < calendar.today).at(-1) ??
-      calendar.periods.find(
-        (p) => p.start <= calendar.today && p.end >= calendar.today,
-      );
+      calendar.periods.find((p) => p.start <= through && p.end >= through) ??
+      calendar.periods.filter((p) => p.end < through).at(-1);
     if (chosen) {
       setPeriodKey((previous) => previous || chosen.key);
       setOpenPeriod((previous) => previous || chosen.key);
     }
   }, [calendar]);
 
-  const start = period?.start ?? "";
-  const end = period?.end ?? "";
+  const scopePeriods =
+    period && calendar
+      ? fiscalHorizonPeriods(period, calendar.periods, horizon)
+      : null;
+  const range =
+    period && calendar ? fiscalReportingRange(period, calendar, horizon) : null;
+  const start = range?.start ?? "";
+  const end = range?.end ?? "";
   const fiscalPeriod = period?.key;
+  const fiscalHorizon = range?.fiscalHorizon;
+  const periodLabel =
+    period && scopePeriods && range
+      ? fiscalScopeLabel(period, scopePeriods, range, horizon)
+      : "";
   const filters = useMemo(
     () => ({
       start,
       end,
       fiscalPeriod,
+      ...(fiscalHorizon ? { fiscalHorizon } : {}),
       dateBasis: "sales" as const,
       invoiceValues: false,
       workbookHistory: true,
@@ -148,7 +184,7 @@ function DashboardContent() {
       source: "all" as const,
       payments: [...PAYMENT_OPTIONS],
     }),
-    [start, end, fiscalPeriod],
+    [start, end, fiscalPeriod, fiscalHorizon],
   );
   const salesKey = `sales:${salesQuery(filters)}`;
   const loadSales = useCallback(
@@ -158,18 +194,23 @@ function DashboardContent() {
         salesQuery(body.filters).toString() !== salesQuery(filters).toString()
       )
         throw new Error(
-          "Sales data did not match the selected period. Try again.",
+          "Sales data did not match the selected range. Try again.",
         );
       return body;
     },
     [filters],
   );
   const salesResource = useDashboardResource(salesKey, loadSales, {
-    enabled: !checking && !!period,
+    enabled: !checking && !!range,
   });
   const data = salesResource.data;
   const loading = !calendar || salesResource.loading;
-  const error = calendarResource.error || salesResource.error;
+  const error =
+    calendarResource.error ||
+    (period && !range
+      ? "The fiscal calendar is incomplete for this range. Choose another range or retry."
+      : null) ||
+    salesResource.error;
   // These panels stay subscribed for their badges. Re-entering a panel also
   // refreshes an old saved list, without hiding it or reloading the calendar.
   useEffect(() => {
@@ -183,9 +224,9 @@ function DashboardContent() {
           getWorkbookExclusions("all", signal),
         )
         .catch(() => undefined);
-    if ((tab === "overview" || tab === "items") && fiscalPeriod)
+    if ((tab === "overview" || tab === "items") && start && end)
       void cache.read(salesKey, loadSales).catch(() => undefined);
-  }, [cache, checking, tab, reviewSection, fiscalPeriod, salesKey, loadSales]);
+  }, [cache, checking, tab, reviewSection, start, end, salesKey, loadSales]);
   const mappingChanged = () =>
     cache.invalidatePrefixes(
       "accounts",
@@ -216,6 +257,7 @@ function DashboardContent() {
     else mappingChanged();
   };
   const selectPeriod = (key: string) => {
+    setOrderChannel(null);
     setPeriodKey(key);
     setOpenPeriod(key);
   };
@@ -223,17 +265,17 @@ function DashboardContent() {
   const reviewYears = [
     ...new Set(flags?.periods.map((p) => p.year) ?? []),
   ].sort((a, b) => b - a);
-  const flaggedPeriods = (flags?.periods ?? [])
+  const reportingFlagPeriods = (flags?.periods ?? [])
     .filter(
       (p) =>
-        p.number === period?.number &&
-        (p.year === year || p.year === (year ?? 0) - 1) &&
-        p.pendingCount > 0,
+        (p.year === year && p.start <= end && p.end >= start) ||
+        (data?.comparisonPeriod &&
+          p.year === (year ?? 0) - 1 &&
+          p.start <= data.comparisonPeriod.end &&
+          p.end >= data.comparisonPeriod.start),
     )
     .sort((a, b) => b.year - a.year);
-  const reviewPeriod = flags?.periods.find((p) =>
-    reviewPeriodKeys?.includes(p.key),
-  );
+  const flaggedPeriods = reportingFlagPeriods.filter((p) => p.pendingCount > 0);
   const reviewPeriods = (flags?.periods ?? [])
     .filter((p) =>
       reviewPeriodKeys
@@ -241,6 +283,10 @@ function DashboardContent() {
         : reviewYear === "all" || p.year === reviewYear,
     )
     .sort((a, b) => b.year - a.year || a.number - b.number);
+  const reviewPeriod =
+    reviewPeriodKeys && new Set(reviewPeriods.map((p) => p.number)).size === 1
+      ? reviewPeriods[0]
+      : undefined;
   const scopedPeriods = [...reviewPeriods].sort((a, b) =>
     a.start.localeCompare(b.start),
   );
@@ -267,24 +313,45 @@ function DashboardContent() {
     setTab("review");
   };
   const openPricing = (
-    options: { comparison?: boolean; missing?: boolean; orderId?: string } = {},
+    options: {
+      comparison?: boolean;
+      missing?: boolean;
+      reversed?: boolean;
+      orderId?: string;
+      channel?: BusinessChannel;
+    } = {},
   ) => {
+    if (!range) return;
     const target = options.comparison
       ? calendar?.periods.find(
           (p) => p.year === year! - 1 && p.number === period?.number,
         )
       : period;
-    if (!target) return;
-    setPricePeriod(target);
+    const targetRange = options.comparison ? data?.comparisonPeriod : filters;
+    if (!target || !targetRange) return;
+    setPricePeriod({
+      ...target,
+      start: targetRange.start,
+      end: targetRange.end,
+      horizon,
+      label: options.comparison
+        ? periodLabel.replace(`FY${year}`, `FY${target.year}`)
+        : periodLabel,
+    });
     setPricingFocus({
-      filter: options.missing ? "missing" : "all",
+      filter: options.missing
+        ? "missing"
+        : options.reversed
+          ? "reversed"
+          : "all",
       orderId: options.orderId,
       channel: options.missing
         ? "fh_roasted"
         : options.orderId
           ? "all"
-          : selectedChannel,
+          : (options.channel ?? selectedChannel),
     });
+    if (options.reversed) cache.invalidatePrefixes("pricing:");
     setOrderChannel(null);
     setTab("prices");
   };
@@ -292,62 +359,20 @@ function DashboardContent() {
     <div className={`${base.dashboard} ${styles.page}`}>
       <div className={styles.heading}>
         <h1>Shopify Sales</h1>
-        <div className={styles.controls}>
-          <label>
-            <span>Brand</span>
-            <select aria-label="Brand" value="dunn_brothers" disabled>
-              <option value="dunn_brothers">Dunn Brothers</option>
-            </select>
-          </label>
-          {(tab === "overview" || tab === "items") && (
-            <>
-              <label>
-                <span>Year</span>
-                <select
-                  aria-label="Fiscal year"
-                  disabled={!calendar}
-                  value={year ?? ""}
-                  onChange={(e) => {
-                    const options = calendar!.periods.filter(
-                      (p) => p.year === Number(e.target.value),
-                    );
-                    const next =
-                      options.find((p) => p.number === period?.number) ??
-                      options[0];
-                    if (next) selectPeriod(next.key);
-                  }}
-                >
-                  {years.map((y) => (
-                    <option key={y} value={y}>
-                      FY{y}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>Period</span>
-                <select
-                  aria-label="Fiscal period"
-                  disabled={!period}
-                  value={periodKey}
-                  onChange={(e) => selectPeriod(e.target.value)}
-                >
-                  {calendar?.periods
-                    .filter((p) => p.year === year)
-                    .map((p) => (
-                      <option key={p.key} value={p.key}>
-                        P{p.number}
-                        {flags?.periods.find((group) => group.key === p.key)
-                          ?.pendingCount
-                          ? " · ⚑"
-                          : ""}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            </>
-          )}
-        </div>
+        <FiscalRangePicker
+          calendar={calendar}
+          period={period}
+          horizon={horizon}
+          showRange={tab === "overview" || tab === "items"}
+          onSelectPeriod={selectPeriod}
+          onSelectHorizon={(value) => {
+            setOrderChannel(null);
+            setHorizon(value);
+          }}
+          flaggedPeriodKeys={flags?.periods
+            .filter((group) => group.pendingCount > 0)
+            .map((group) => group.key)}
+        />
       </div>
       <div className={styles.toolbar}>
         <nav className={styles.tabs} aria-label="Shopify sales views">
@@ -392,6 +417,20 @@ function DashboardContent() {
           </div>
         )}
       </div>
+      {(tab === "overview" || tab === "items") &&
+        period &&
+        range &&
+        scopePeriods && (
+          <FiscalRangeSummary
+            period={period}
+            periods={scopePeriods}
+            horizon={horizon}
+            range={range}
+            label={periodLabel}
+            comparison={data?.comparisonPeriod ?? null}
+            loading={loading && !error}
+          />
+        )}
       {managing && (
         <nav
           className={styles.managementTabs}
@@ -405,7 +444,13 @@ function DashboardContent() {
               setTab("review");
             }}
           >
-            Unclassified
+            Order review
+          </button>
+          <button
+            aria-current={tab === "lookup" ? "page" : undefined}
+            onClick={() => setTab("lookup")}
+          >
+            Order lookup
           </button>
           <button
             aria-current={tab === "companies" ? "page" : undefined}
@@ -425,7 +470,7 @@ function DashboardContent() {
           </button>
           <button
             aria-current={tab === "prices" ? "page" : undefined}
-            disabled={!period}
+            disabled={!range}
             onClick={() => openPricing()}
           >
             Order pricing
@@ -446,12 +491,13 @@ function DashboardContent() {
           <ItemPerformance
             data={data}
             loading={loading && !error}
-            periodLabel={period ? `FY${period.year} · P${period.number}` : ""}
+            periodLabel={periodLabel}
           />
         )}
         {tab === "companies" && (
           <Companies
             onChanged={companyChanged}
+            onMappingChanged={mappingChanged}
             onLinkCustomers={(company) => {
               setLinkingCompany(company);
               setCustomerLookup(undefined);
@@ -459,6 +505,7 @@ function DashboardContent() {
             }}
           />
         )}
+        {tab === "lookup" && <OrderLookup onChanged={salesChanged} />}
         {tab === "customers" && (
           <Customers
             onChanged={customerChanged}
@@ -484,18 +531,14 @@ function DashboardContent() {
           )}
         {tab === "overview" && (
           <SalesOverview
-            key={periodKey}
+            key={salesKey}
             data={data}
             loading={loading}
             selected={selectedChannel}
             onSelect={setSelectedChannel}
             onOrders={(channel) => {
               if (channel === "unclassified") {
-                const matching = (flags?.periods ?? []).filter(
-                  (p) =>
-                    p.number === period?.number &&
-                    (p.year === year || p.year === (year ?? 0) - 1),
-                );
+                const matching = reportingFlagPeriods;
                 if (matching.some((p) => p.pendingCount > 0))
                   openReview(matching.map((p) => p.key));
                 else {
@@ -505,23 +548,21 @@ function DashboardContent() {
                 }
               } else setOrderChannel(channel);
             }}
-            onReview={() =>
-              openReview(
-                (flags?.periods ?? [])
-                  .filter(
-                    (p) =>
-                      p.number === period?.number &&
-                      (p.year === year || p.year === (year ?? 0) - 1),
-                  )
-                  .map((p) => p.key),
-              )
-            }
+            onReview={() => openReview(reportingFlagPeriods.map((p) => p.key))}
             onMissingPrices={(comparison = false) =>
               openPricing({ comparison, missing: true })
             }
-            onPricing={() => openPricing()}
+            onPricing={(channel) => openPricing({ channel })}
+            onReversals={(channel) => openPricing({ channel, reversed: true })}
             flaggedPeriods={flaggedPeriods}
-            periodLabel={period ? `FY${period.year} · P${period.number}` : ""}
+            periodLabel={periodLabel}
+            comparisonLabel={
+              horizon === "quarter"
+                ? "Same quarter last year"
+                : horizon === "year"
+                  ? "Same fiscal year last year"
+                  : "Same period last year"
+            }
           />
         )}
         {tab === "prices" && pricePeriod && (
@@ -531,13 +572,16 @@ function DashboardContent() {
               start: pricePeriod.start,
               end: pricePeriod.end,
               fiscalPeriod: pricePeriod.key,
+              ...(pricePeriod.horizon !== "period"
+                ? { fiscalHorizon: pricePeriod.horizon }
+                : {}),
               dateBasis: "sales",
               workbookHistory: true,
               comparison: "yoy",
               source: "all",
               payments: [...PAYMENT_OPTIONS],
             }}
-            periodLabel={`FY${pricePeriod.year} · P${pricePeriod.number}`}
+            periodLabel={pricePeriod.label}
             initialFilter={pricingFocus.filter}
             initialOrderId={pricingFocus.orderId}
             initialChannel={pricingFocus.channel}
@@ -634,7 +678,7 @@ function DashboardContent() {
               </div>
               <p>
                 {reviewPeriodKeys
-                  ? `${reviewPeriods.map((p) => `FY${p.year}`).join(" & ")} · Selected period and last year only`
+                  ? `${[...new Set(reviewPeriods.map((p) => `FY${p.year}`))].join(" & ")} · Selected reporting range and last year only`
                   : reviewStart && reviewEnd
                     ? `${formatDate(reviewStart)} – ${formatDate(reviewEnd)} · Workbook review only`
                     : "Loading workbook coverage…"}
@@ -742,67 +786,86 @@ function DashboardContent() {
                               : "No reviewed orders."}
                           </p>
                         ) : (
-                          <ul>
-                            {visibleOrders.map((order) => (
-                              <li key={order.id}>
-                                <button
-                                  type="button"
-                                  className={styles.orderFlag}
-                                  onClick={() => setReviewOrderId(order.id)}
-                                >
-                                  <span
-                                    className={
-                                      order.state === "pending"
-                                        ? styles.flagDot
-                                        : styles.reviewedDot
-                                    }
-                                    aria-hidden="true"
-                                  />
-                                  <span className={styles.flagIdentity}>
-                                    <strong>
-                                      {order.number} · {order.customer}
-                                    </strong>
-                                    <small>
-                                      {
-                                        CHANNEL_LABELS[
-                                          order.channel as keyof typeof CHANNEL_LABELS
-                                        ]
-                                      }{" "}
-                                      ·{" "}
-                                      {order.state === "pending"
-                                        ? order.stale
-                                          ? "Changed since review · excluded"
-                                          : "Missing from workbook · excluded"
-                                        : order.state === "included"
-                                          ? "Approved for sales"
-                                          : "Confirmed excluded"}
-                                    </small>
-                                    {order.review &&
-                                      order.state !== "pending" && (
-                                        <small>
-                                          {order.review.actor.name ||
-                                            order.review.actor.email ||
-                                            `User ${order.review.actor.id}`}{" "}
-                                          ·{" "}
-                                          {new Date(
-                                            order.review.savedAt,
-                                          ).toLocaleString("en-US", {
-                                            timeZone: "America/Chicago",
-                                          })}{" "}
-                                          CT
-                                        </small>
+                          <>
+                            <div
+                              className={styles.flagColumns}
+                              aria-hidden="true"
+                            >
+                              <span />
+                              <span>Order</span>
+                              <span>Reason</span>
+                              <span />
+                            </div>
+                            <ul>
+                              {visibleOrders.map((order) => (
+                                <li key={order.id}>
+                                  <button
+                                    type="button"
+                                    className={styles.orderFlag}
+                                    onClick={() => setReviewOrderId(order.id)}
+                                  >
+                                    <span
+                                      className={
+                                        order.state === "pending"
+                                          ? styles.flagDot
+                                          : styles.reviewedDot
+                                      }
+                                      aria-hidden="true"
+                                    />
+                                    <span className={styles.flagIdentity}>
+                                      <strong>
+                                        {order.number} · {order.customer}
+                                      </strong>
+                                      <small>
+                                        {
+                                          CHANNEL_LABELS[
+                                            order.channel as keyof typeof CHANNEL_LABELS
+                                          ]
+                                        }{" "}
+                                        ·{" "}
+                                        {order.state === "pending"
+                                          ? "Excluded from sales"
+                                          : order.state === "included"
+                                            ? "Approved for sales"
+                                            : "Confirmed excluded"}
+                                      </small>
+                                      {order.review &&
+                                        order.state !== "pending" && (
+                                          <small>
+                                            {order.review.actor.name ||
+                                              order.review.actor.email ||
+                                              `User ${order.review.actor.id}`}{" "}
+                                            ·{" "}
+                                            {new Date(
+                                              order.review.savedAt,
+                                            ).toLocaleString("en-US", {
+                                              timeZone: "America/Chicago",
+                                            })}{" "}
+                                            CT
+                                          </small>
+                                        )}
+                                    </span>
+                                    <span className={styles.flagReason}>
+                                      <small className={styles.reasonLabel}>
+                                        Reason
+                                      </small>
+                                      {historicalFlagReasons(order).map(
+                                        (reason) => (
+                                          <span key={reason}>{reason}</span>
+                                        ),
                                       )}
-                                  </span>
-                                  <span className={styles.reviewAction}>
-                                    {order.state === "pending"
-                                      ? "Review"
-                                      : "View decision"}{" "}
-                                    →
-                                  </span>
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
+                                    </span>
+                                    <span className={styles.reviewAction}>
+                                      {order.state === "pending"
+                                        ? "Review"
+                                        : "View decision"}{" "}
+                                      →
+                                    </span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          </>
                         )}
                       </details>
                     </Fragment>

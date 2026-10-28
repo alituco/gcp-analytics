@@ -2,7 +2,7 @@
 
 Top navigation contains **Overview**, **Item performance** and **Flags & mapping**.
 Flags & mapping groups
-Unclassified, Companies, Customers and Order pricing; links from sales and
+Order review, Order lookup, Companies, Customers and Order pricing; links from sales and
 between management screens open the appropriate subsection. Returning to Flags & mapping
 retains the last subsection. One combined flags badge remains visible there.
 
@@ -13,7 +13,58 @@ resources. Leaving the dashboard clears the cache and aborts its requests.
 Financial receipts and save tokens are never cached: pricing can supply the
 first fresh receipt with the list, then fetches a fresh receipt on each later
 selection or tab revisit. Historical review reads only workbook-flag candidates,
-and pricing lists retain full-period totals without loading every item's receipt.
+and pricing lists retain the selected reporting range without loading every item's receipt.
+
+## Order lookup and shipping
+
+**Order lookup** finds a captured, non-test order by its order number across all
+dates. Its **Order details** view uses the existing sales destination editor.
+Its **Shipping** view shows original Shopify shipping, the charge used for
+reporting, later shipping changes/refunds and the shipping counted in sales.
+
+A shipping correction sets the original shipping charge before tax and refunds;
+it does not add a second shipping charge. Later Shopify edits and refunds retain
+their original dates. **Use Shopify shipping** removes the saved correction.
+Corrections require a reason and an explicit preview/save, with an optional
+invoice reference. The preview shows this order's affected fiscal periods,
+channels and reported sales. Shipping changes preserve existing sales inclusion
+decisions, merchandise pricing and raw Shopify evidence.
+
+The authenticated account and time are recorded in shipping history. Versioned
+save tokens reject changed orders or outdated previews. If Shopify's initial
+shipping evidence changes later, the saved correction needs review and reporting
+uses the source shipping until it is reconfirmed. Later refunds alone do not
+invalidate the correction. Shipping decisions are stored separately in
+`invoice_reporting.shippingDecision`; no new table is required.
+
+## Fiscal range picker
+
+The header follows the supplied Range segmented-control HTML: stacked Brand and
+Year fields, **Period / QTD / YTD** pills, and a contextual Period or Quarter
+selector. Period starts on the fiscal period containing yesterday. QTD groups P1–P3, P4–P6,
+P7–P9 or P10–P12; YTD starts at P1. All dates come from the brand's fiscal
+calendar. All reporting scopes stop at yesterday in Phoenix (T−1), while
+completed quarters and historical years include their full dates. Periods with
+no completed day are disabled. The fiscal calendar API keeps actual `today`
+separate from `reportingThrough`, with `reportingTimezone: "America/Phoenix"`;
+API report requests enforce the same cutoff. Transaction dates remain in
+Central Time, so the reporting day does not advance during the hours when
+Chicago has reached tomorrow but Phoenix has not.
+
+Last year's comparison starts on the first day of the same fiscal period,
+quarter or year and uses the same inclusive elapsed day count, capped at the
+target's end. Completed scopes compare complete fiscal scopes, including their
+actual 52/53-week lengths. The summary below the tabs shows both date ranges and
+day counts, with distinct **This year** and **Last year** groups.
+Overview, channels, Item performance, CSV exports, order lists and pricing
+drilldowns preserve the selected scope. Historical flag links include the
+constituent periods for both years. Missing calendar evidence remains unavailable.
+
+Quarter/year requests include `fiscalHorizon=quarter|year` alongside the selected
+`fiscalPeriod` anchor; both participate in request and cache identity, even when
+PTD and QTD initially have identical dates. The local preview uses the branch's
+backend on port 4100 (frontend 3100) so the extended filter is evaluated by the
+matching code.
 
 ## Item performance v1
 
@@ -24,6 +75,9 @@ trend and channel split, then return to the same leaderboard. Variants remain
 separate so bag sizes and pack counts are not combined. Order adjustments are
 kept out of product rankings. Missing values remain unavailable, and zero or
 negative comparison quantities do not produce misleading growth percentages.
+The item detail's **Net units** and **Last year** captions include compact,
+muted date ranges, as do its channel headers and mobile row labels. These use
+the API's selected dates and `itemComparisonPeriod` directly.
 
 Item channel metrics reuse the channel summaries already calculated by the
 sales API and its dashboard cache; opening an item sends no extra request.
@@ -47,12 +101,26 @@ case and whitespace. Company creation does not query order history or Athena.
 Company records are not written to Shopify. Company editing, deletion and
 merging are outside this version.
 
+The company's linked-customer list includes **Unlink** beside each customer.
+It opens the same reason, preview and save flow used on the customer page,
+without leaving the company. Saving refreshes the linked list, company counts,
+customer orders, flags and sales; cancelling or previewing changes no mappings.
+
 **Link customers** opens Customers with that company preselected. The
 **Customers** tab starts on unmapped profiles, with Mapped and All filters.
 Search all captured profiles by name, email, customer ID or order number (with
 or without `#`). **Link to company** or **Edit mapping** links the selected
 customer to a company or directly to a channel; changes require preview and
 save. A company can also be created from the linking form.
+
+**Remove mapping** opens a separate removal form with a required reason. First
+preview the existing orders' automatic channels, then save the removal. This
+clears only the customer's saved company/channel link; individual order channel
+assignments, saved inclusion/exclusion decisions and workbook flags remain.
+The preview labels product amounts before discounts and preserves individual
+order assignments. Mapping history is filtered to the selected customer before
+pagination and displays the changing account's name/email, with the original
+recorded identity retained when an account is unavailable.
 
 Each customer has a paginated list of all captured non-test orders, including
 orders currently excluded from sales. Include/Exclude opens the order receipt,
@@ -85,7 +153,24 @@ cards stay hidden. Amounts are Shopify net merchandise sales plus pricing
 adjustments and captured shipping on financial-event dates, with all payment statuses included. AOV retains its
 initial merchandise definition (shipping excluded).
 
-The Unclassified tab opens **New orders**, with a separate **Historical** section.
+By channel shows **Shipping** immediately before **Sales incl. shipping**.
+Shipping is the recorded customer charge net of shipping reversals; external
+freight costs are excluded. The footer and CSV include shipping totals, and
+unavailable shipping remains unavailable instead of becoming zero.
+
+When a pricing adjustment includes reversed value, its table cell shows the
+net amount with cents, the amount added and the amount reversed. **Review
+reversals** opens that channel's orders with recorded reversed pricing value,
+preserving the selected reporting range and opening a qualifying order rather
+than the newest unrelated order. Pricing receipts retain captured cancellation
+status and the amount currently counted in sales. Returns and price edits can
+reverse reporting value even when
+Shopify's recorded merchandise reversal is $0. The channel CSV keeps the net
+Pricing adjustment and adds separate positive-magnitude Added/Reversed columns;
+missing breakdown evidence stays blank. Existing sales totals and captured
+Shopify reversal amounts retain their definitions.
+
+The Order review tab opens **New orders**, with a separate **Historical** section.
 Historical defaults to all workbook years, independently of the Overview
 selection, grouped by fiscal year and period. Its separate Year filter
 only offers covered years. The reviewed window is December 29, 2024 through
@@ -117,10 +202,31 @@ order override. Historical classification and workbook decisions are unchanged. 
 period, with Needs review and Reviewed views; clicking opens a full-page receipt,
 customer identity, products and the amount currently counted.
 
+New orders and Historical both have a **Reason** column. New orders show every
+applicable reason in plain language, including the exact customer/order business
+tag when captured; the order review shows the same reasons. Historical reasons
+identify workbook absence or the recorded review decision. These explanations
+do not change flag eligibility, classification, pricing or sales inclusion.
+
 Keep as E-commerce / Dismiss flag records an awareness-only decision for that
 order. Reopen returns it to pending; neither action changes sales, pricing or
 inclusion. Link customer to a company opens the existing customer mapping page;
 Assign this order only uses the existing versioned order-channel override.
+**Exclude order** is available directly on pending and reviewed new-order
+receipts. It opens a server-calculated preview of sales and order-count changes,
+including a $0 sale whose order count falls from 1 to 0. A reason is required.
+**Exclude order and mark reviewed** saves this order's exclusion and flag
+acknowledgment in one transaction, with both reviewed evidence tokens and audit
+records. It preserves customer mapping, other orders, pricing and Shopify data.
+The receipt and reviewed list identify orders **Excluded from sales**, and the
+receipt shows the account, time and reason. Duplicate exclusion is disabled.
+Excluded receipts also offer **Undo exclusion and reopen flag**. Its preview
+shows the restored channel, sales and order count. Saving with a reason removes
+only this order's exclusion, preserves its existing channel override and
+customer mapping, and reopens the flag in the same transaction. The receipt
+then shows **Included in sales** and **Needs review**; history identifies the
+reversal, account, time and reason. **Reopen flag (keep excluded)** explicitly
+reopens review without restoring sales.
 Authenticated actor/time/reason and decision history are retained. Meaningful
 receipt, customer or mapping changes reopen dismissal, while capture timestamps
 and ordinary payment/fulfillment updates do not. `invoice_reporting.ongoingReview`
@@ -163,6 +269,13 @@ the selected period. Returns remain signed and shipping discounts are never
 restored. Taxes and external invoice freight are excluded. Non-default decisions
 require a reason/source and an explicit save; the Shopify record is unchanged.
 
+The bottom of each pricing receipt shows the saving account, timestamp and
+source. Expand **Pricing history** to see earlier product amounts, discount
+decisions and resets to automatic pricing, newest first. Save timestamps use
+Phoenix time with an explicit MST label; financial activity dates remain Central.
+History is read from the existing audit records, including legacy missing-price
+confirmations, and does not change the order's sales calculation.
+
 `GET/POST /api/dbac/channels/order-pricing` uses the existing admin/Dunn access
 gate, `invoice_reporting` JSON and audit/revision tables. Financial fingerprints
 invalidate stale decisions; optimistic tokens prevent saving over changed data.
@@ -186,13 +299,13 @@ Overview follows `scratch/dbac_frontend/drive-download-20261001T204445Z-1-001/Du
 
 The Overview and selected-item current lines draw from start to finish with the prototype's exact 900ms `cubic-bezier(0.3, 0.7, 0.2, 1)` animation and normalized SVG path length. It replays when a new selection loads or Overview remounts, and when an item is selected through its bar or the product selector, switched to another product, or changed between quantity and net sales. Hover inspection and resizing do not restart it. Reduced-motion preferences show the complete line immediately. Comparison lines and the all-items bars remain static.
 
-The date picker defaults to the current fiscal period through today in Central
-Time, compared with the same fiscal period last year. Fiscal year and period
+The date picker defaults to the fiscal period containing yesterday in Phoenix,
+compared with the same fiscal period last year. Fiscal year and period
 selectors reuse the DSR's brand calendar. Completed periods compare in full;
 period-to-date compares the same elapsed days, capped at the prior period's end.
 Previous period selects the actual preceding fiscal period, including its full
 week count. The fiscal label, selected range and comparison dates stay visible.
-No fiscal quarters or fiscal YTD controls are added.
+Fiscal quarters and fiscal YTD use the same completed-day cutoff.
 
 Custom dates retains editable start/end dates and a keyboard-accessible calendar.
 An exact full-period range is recognized as that fiscal period; other ranges and
@@ -311,6 +424,19 @@ read-time classification. This branch does not deploy the feature to production.
 Browser validation covers desktop/mobile rendering, real authenticated child-data
 reads, order lookup, preview and overflow. `npm run test:dbac-sales` and
 `npm run typecheck` cover the API/filter/CSV contracts.
+
+Customer order review asks where each order's sales should go: follow the
+customer mapping, choose a channel for that order, or do not count it in sales.
+Choosing E-commerce moves the order there; it does not exclude it. Before saving,
+the server calculates each affected channel and the total for every financial
+activity period, including returns and the selected channel's pricing rules.
+Restoring the customer mapping clears this order's channel and inclusion
+overrides; historical workbook decisions remain in place. A channel selection
+explicitly includes that order. Not counting it contributes zero everywhere.
+Saving requires a reason and the reviewed version, and updates the channel and
+inclusion together in one transaction. The customer mapping and other orders
+remain unchanged. Order history retains the destination, reason and account
+that saved each decision.
 
 ## Invoice values
 

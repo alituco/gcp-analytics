@@ -227,6 +227,19 @@
   color: var(--dbac-muted);
   font-size: 12px;
 }
+.periodLabel {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.periodLabel small {
+  color: var(--dbac-muted);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.5;
+}
 .metrics strong {
   font-size: 34px;
   font-weight: 500;
@@ -309,7 +322,7 @@
 .channelRow,
 .channelSkeleton {
   display: grid;
-  grid-template-columns: minmax(130px, 0.9fr) minmax(120px, 2fr) 90px 90px 100px;
+  grid-template-columns: minmax(130px, 0.9fr) minmax(90px, 2fr) 180px 200px 90px;
   gap: 22px;
   align-items: center;
 }
@@ -320,6 +333,9 @@
 }
 .channelHeading > span:nth-last-child(-n + 3) {
   text-align: right;
+}
+.channelHeading .periodLabel {
+  justify-content: flex-end;
 }
 .channelRow {
   border-top: 1px solid var(--dbac-border);

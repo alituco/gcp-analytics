@@ -8,7 +8,8 @@ import {
   sameCompanyName,
 } from "./companyPresentation";
 import { newCompanyAssignment } from "./customerMappingPresentation";
-import { customerMappingApi } from "./customerMappingApi";
+import { customerMappingApi, type MappedCustomer } from "./customerMappingApi";
+import { CustomerMappingForm } from "./Customers";
 import { Skeleton, SkeletonRows } from "./LoadingSkeleton";
 import { useDashboardResource, useDashboardSession } from "./dashboardSession";
 import type { BusinessChannel } from "./types";
@@ -18,12 +19,19 @@ function CompanyDetail({
   account,
   onBack,
   onLinkCustomers,
+  onMappingChanged,
 }: {
   account: ChannelAccount;
   onBack: () => void;
   onLinkCustomers: (account: ChannelAccount) => void;
+  onMappingChanged: () => void;
 }) {
   const [page, setPage] = useState(1);
+  const [unlinking, setUnlinking] = useState<MappedCustomer | null>(null);
+  const [loadingCustomer, setLoadingCustomer] = useState<string | null>(null);
+  const [unlinkError, setUnlinkError] = useState("");
+  const [success, setSuccess] = useState("");
+  const unlinkRequest = useRef<AbortController | null>(null);
   const { data, error, refresh } = useDashboardResource(
     `customers:${JSON.stringify(["", page, "mapped", account.id])}`,
     (signal) =>
@@ -33,7 +41,51 @@ function CompanyDetail({
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
+    return () => unlinkRequest.current?.abort();
   }, []);
+
+  useEffect(() => {
+    if (data && page > 1 && !data.customers.length) setPage(page - 1);
+  }, [data, page]);
+
+  const openUnlink = async (customer: MappedCustomer) => {
+    unlinkRequest.current?.abort();
+    const controller = new AbortController();
+    unlinkRequest.current = controller;
+    setLoadingCustomer(customer.id);
+    setUnlinkError("");
+    setSuccess("");
+    try {
+      const current = await customerMappingApi.customers(
+        customer.id,
+        1,
+        controller.signal,
+        "mapped",
+        account.id,
+      );
+      if (controller.signal.aborted) return;
+      const linked = current.customers.find(
+        (row) =>
+          row.id === customer.id && row.mapping?.accountId === account.id,
+      );
+      if (!linked) {
+        refresh();
+        throw new Error(
+          "This customer is no longer linked to this company. The list has been refreshed.",
+        );
+      }
+      setUnlinking(linked);
+    } catch (caught) {
+      if (!controller.signal.aborted)
+        setUnlinkError(
+          caught instanceof Error
+            ? caught.message
+            : "Unable to load this customer’s mapping.",
+        );
+    } finally {
+      if (!controller.signal.aborted) setLoadingCustomer(null);
+    }
+  };
 
   return (
     <section className={styles.page} aria-label="Company details">
@@ -63,6 +115,16 @@ function CompanyDetail({
           <Skeleton width={25} height={14} />
         ) : null}
       </div>
+      {success && (
+        <p className={styles.success} role="status">
+          {success}
+        </p>
+      )}
+      {unlinkError && (
+        <p className={styles.error} role="alert">
+          {unlinkError}
+        </p>
+      )}
       {error ? (
         <div className={styles.error} role="alert">
           {error}{" "}
@@ -82,11 +144,14 @@ function CompanyDetail({
               <tr>
                 <th scope="col">Customer</th>
                 <th scope="col">Shopify customer ID</th>
+                <th scope="col">
+                  <span className={styles.srOnly}>Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {!data ? (
-                <SkeletonRows rows={4} columns={2} />
+                <SkeletonRows rows={4} columns={3} />
               ) : (
                 data.customers.map((customer) => (
                   <tr key={customer.id}>
@@ -105,6 +170,21 @@ function CompanyDetail({
                         )}
                       </span>
                     </td>
+                    <td className={styles.customerActions}>
+                      <button
+                        type="button"
+                        className={styles.unlink}
+                        aria-label={`Unlink ${customer.name === customer.id ? "customer " + customer.id.split("/").at(-1) : customer.name}`}
+                        disabled={
+                          loadingCustomer !== null || unlinking !== null
+                        }
+                        onClick={() => void openUnlink(customer)}
+                      >
+                        {loadingCustomer === customer.id
+                          ? "Loading…"
+                          : "Unlink"}
+                      </button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -115,6 +195,29 @@ function CompanyDetail({
               Loading linked customers…
             </span>
           )}
+        </div>
+      )}
+      {unlinking && (
+        <div className={styles.unlinkPanel}>
+          <h3>
+            Unlink{" "}
+            {unlinking.name === unlinking.id ? "this customer" : unlinking.name}{" "}
+            from {account.name}
+          </h3>
+          <CustomerMappingForm
+            key={`${unlinking.id}:${unlinking.mapping?.accountId}:remove`}
+            customer={unlinking}
+            accounts={[account]}
+            removing
+            onCancel={() => setUnlinking(null)}
+            onSaved={() => {
+              setSuccess(
+                `${unlinking.name === unlinking.id ? "Customer" : unlinking.name} unlinked from ${account.name}.`,
+              );
+              setUnlinking(null);
+              onMappingChanged();
+            }}
+          />
         </div>
       )}
       {data && (data.hasMore || page > 1) && (
@@ -147,9 +250,11 @@ function CompanyDetail({
 export function Companies({
   onLinkCustomers,
   onChanged,
+  onMappingChanged,
 }: {
   onLinkCustomers: (account: ChannelAccount) => void;
   onChanged: (accountsFresh?: boolean) => void;
+  onMappingChanged: () => void;
 }) {
   const cache = useDashboardSession();
   const companyResource = useDashboardResource("accounts", channelApi.accounts);
@@ -302,6 +407,7 @@ export function Companies({
         account={selected}
         onBack={() => setSelected(null)}
         onLinkCustomers={onLinkCustomers}
+        onMappingChanged={onMappingChanged}
       />
     );
 

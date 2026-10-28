@@ -11,6 +11,11 @@ import { parseFilters } from "./filters";
 import { summarize } from "./summary";
 import type { OrderRow, Snapshot } from "./summary";
 import type { ReportClassification } from "./channelReporting";
+import { financialHistory } from "./financialHistory";
+import {
+  initialShippingEvidence,
+  type ShippingDecision,
+} from "./shippingDecision";
 
 test("pricing tokens ignore awareness decisions while retaining financial reporting edits", () => {
   const row = order();
@@ -107,6 +112,29 @@ function decision(row: OrderRow, mode: string, amount?: string): OrderRow {
     },
   };
 }
+function shippingDecision(row: OrderRow, amount: string): OrderRow {
+  const value: ShippingDecision = {
+    version: 1,
+    orderId: row.id,
+    currency: row.currency!,
+    amount,
+    initialEvidenceHash: initialShippingEvidence(
+      row,
+      financialHistory(row).events,
+    ).initialEvidenceHash,
+    reason: "Confirmed initial customer shipping charge",
+    source: "Customer invoice",
+    actor: { id: "72", name: "Admin", email: "admin@example.test" },
+    savedAt: stamp,
+  };
+  return {
+    ...row,
+    invoice_reporting: {
+      ...((row.invoice_reporting as object | null) ?? {}),
+      shippingDecision: value,
+    },
+  };
+}
 function review(
   row: OrderRow,
   channel: ReportClassification["channel"] = "fh_roasted",
@@ -172,13 +200,21 @@ function review(
           "activeMode",
           "defaultMode",
           "currentSales",
+          "invoiceAdjustmentAdded",
+          "invoiceAdjustmentReversed",
         ].map((field) => [field, receipt[field as keyof typeof receipt]]),
       ),
     ),
     "The receipt-free list must preserve eligibility, amounts and pricing defaults",
   );
   for (const row of list.orders)
-    for (const key of ["expectedToken", "items", "impactDates", "options"])
+    for (const key of [
+      "expectedToken",
+      "items",
+      "impactDates",
+      "options",
+      "invoiceAdjustmentReversalEvents",
+    ])
       assert(!Object.hasOwn(row, key), `The list must not include ${key}`);
   return {
     ...full,
@@ -220,6 +256,149 @@ test("fully-discounted FH automatic recovery can be explicitly kept or reset wit
   const kept = decision(row, "keep_discount");
   assert.equal(review(kept).periodSales, 0);
   assert.equal(review(defaultPricingOrder(kept)).periodSales, 100);
+});
+
+test("merchandise pricing previews retain one initial shipping adjustment and later shipping reversals on their own dates", () => {
+  const row = shippingDecision(
+    order([
+      event("1", "2026-09-10", "80.00", "20.00"),
+      event("2", "2026-09-10", "5.00", "0.00", {
+        line_type: "SHIPPING",
+        line_item_id: null,
+      }),
+      event("3", "2026-09-10", "5.00", "0.00", {
+        line_type: "SHIPPING",
+        line_item_id: null,
+      }),
+      event("4", "2026-10-01", "-4.00", "0.00", {
+        line_type: "SHIPPING",
+        line_item_id: null,
+        agreement_reason: "REFUND",
+        action_type: "RETURN",
+        quantity: null,
+      }),
+    ]),
+    "15.00",
+  );
+  const september = review(row, "wholesale");
+  assert.equal(september.orders[0].shipping, 15);
+  assert.equal(september.orders[0].currentSales, 95);
+  assert.equal(september.periodSales, 95);
+  assert.deepEqual(september.orders[0].options, {
+    default: 95,
+    keep_discount: 95,
+    restore_discount: 115,
+  });
+  assert.deepEqual(
+    september.orders[0].impactDates.map(
+      ({ date, current, keep_discount, restore_discount }) => ({
+        date,
+        current,
+        keep_discount,
+        restore_discount,
+      }),
+    ),
+    [
+      {
+        date: "2026-09-10",
+        current: 95,
+        keep_discount: 95,
+        restore_discount: 115,
+      },
+      {
+        date: "2026-10-01",
+        current: -4,
+        keep_discount: -4,
+        restore_discount: -4,
+      },
+    ],
+  );
+  const october = review(row, "wholesale", "2026-10-01", "2026-10-02");
+  assert.equal(october.orders[0].shipping, -4);
+  assert.deepEqual(october.orders[0].options, {
+    default: -4,
+    keep_discount: -4,
+    restore_discount: -4,
+  });
+  const restored = shippingDecision(decision(row, "restore_discount"), "15.00");
+  const reset = defaultPricingOrder(restored);
+  assert.deepEqual(
+    (reset.invoice_reporting as Record<string, unknown>).shippingDecision,
+    (restored.invoice_reporting as Record<string, unknown>).shippingDecision,
+  );
+  assert.equal(review(restored, "wholesale").orders[0].currentSales, 115);
+  assert.equal(review(reset, "wholesale").orders[0].currentSales, 95);
+  const freeShipping = review(shippingDecision(row, "0.00"), "wholesale");
+  assert.deepEqual(freeShipping.orders[0].options, {
+    default: 80,
+    keep_discount: 80,
+    restore_discount: 100,
+  });
+  assert.equal(freeShipping.orders[0].shipping, 0);
+});
+
+test("cancelled fully-discounted pricing receipts retain both same-day adjustment directions", () => {
+  const row = order([
+    event("1", "2026-09-10", "0.00", "179.98"),
+    event("2", "2026-09-10", "0.00", "-179.98", {
+      action_type: "RETURN",
+      agreement_reason: "REFUND",
+      quantity: -1,
+    }),
+  ]);
+  row.cancelled_at = "2026-09-10T18:00:00Z";
+  row.payment_status = "REFUNDED";
+  row.fulfillment_status = "RESTOCKED";
+  const receipt = review(row).orders[0];
+  assert.equal(receipt.invoiceAdjustmentAdded, 179.98);
+  assert.equal(receipt.invoiceAdjustmentReversed, 179.98);
+  assert.equal(receipt.currentAdjustment, 0);
+  assert.equal(receipt.currentSales, 0);
+  assert.equal(receipt.impactDates[0].current, 0);
+  assert.equal(receipt.options.default, 0);
+  assert.equal(receipt.cancelledAt, "2026-09-10T18:00:00Z");
+  assert.equal(receipt.paymentStatus, "REFUNDED");
+  assert.equal(receipt.fulfillmentStatus, "RESTOCKED");
+  assert.deepEqual(receipt.invoiceAdjustmentReversalEvents, [
+    {
+      saleId: "gid://shopify/ProductSale/2",
+      date: "2026-09-10",
+      amount: 179.98,
+      action: "RETURN",
+      reason: "REFUND",
+      quantity: -1,
+      title: "Coffee · 5 lb",
+    },
+  ]);
+});
+
+test("pricing reversal provenance distinguishes order edits and respects the selected event dates", () => {
+  const row = order([
+    event("1", "2026-09-10", "0.00", "100.00"),
+    event("2", "2026-09-11", "0.00", "-20.00", {
+      action_type: "UPDATE",
+      agreement_reason: "ORDER_EDIT",
+      quantity: -1,
+    }),
+  ]);
+  const receipt = review(row).orders[0];
+  assert.equal(receipt.cancelledAt, null);
+  assert.equal(receipt.invoiceAdjustmentReversalEvents![0].action, "UPDATE");
+  assert.equal(
+    receipt.invoiceAdjustmentReversalEvents![0].reason,
+    "ORDER_EDIT",
+  );
+  assert.equal(receipt.invoiceAdjustmentReversalEvents![0].amount, 20);
+  const firstDay = review(row, "fh_roasted", "2026-09-10", "2026-09-10")
+    .orders[0];
+  assert.equal(firstDay.invoiceAdjustmentReversed, 0);
+  assert.deepEqual(firstDay.invoiceAdjustmentReversalEvents, []);
+  const incomplete = review({
+    ...row,
+    financial_history: null,
+    discounts: "100.00",
+  }).orders[0];
+  assert.equal(incomplete.invoiceAdjustmentReversalEvents, null);
 });
 
 test("restoring discounts uses signed product changes on their own dates, never shipping discounts or tax", () => {
@@ -270,6 +449,8 @@ test("missing original price supports confirmed zero and nonzero, clears missing
   assert.equal(review(row).orders[0].options.default, 29.05);
   const resolved = decision(row, "manual_amount", "192.20");
   assert.equal(review(resolved).periodSales, 221.25);
+  assert.equal(review(resolved).orders[0].invoiceAdjustmentAdded, 192.2);
+  assert.equal(review(resolved).orders[0].invoiceAdjustmentReversed, 0);
   assert.equal(review(resolved).orders[0].missingPrice, false);
   assert.equal(review(resolved).orders[0].needsOriginalPrice, true);
   assert.equal(

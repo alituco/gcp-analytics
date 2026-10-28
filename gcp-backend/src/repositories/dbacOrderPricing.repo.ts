@@ -20,6 +20,8 @@ import { salesOrderIncluded } from "../services/dbacSales/salesInclusion";
 import type { OrderRow, ItemRow } from "../services/dbacSales/summary";
 import type { DbacFilters } from "../services/dbacSales/types";
 import { BUSINESS_CHANNELS } from "../services/dbacSales/filters";
+import { capReportingFilters } from "../services/dbacSales/reportingCutoff";
+import { readOrderPricingAudit } from "./dbacOrderPricingAudit.repo";
 
 export function validateOrderPricing(body: unknown) {
   const b = body as Record<string, unknown> | null;
@@ -65,13 +67,7 @@ export function validateOrderPricing(body: unknown) {
 }
 
 export async function getOrderPricing(filters: DbacFilters) {
-  const selected = {
-    ...filters,
-    dateBasis: "sales" as const,
-    businessChannel: "all" as const,
-    workbookHistory: true,
-    invoiceValues: false,
-  };
+  const selected = pricingFilters(filters);
   const snapshot = await readSnapshot(selected, true, true);
   if (
     !snapshot.classifications ||
@@ -87,7 +83,7 @@ export async function getOrderPricing(filters: DbacFilters) {
 
 function pricingFilters(filters: DbacFilters) {
   return {
-    ...filters,
+    ...capReportingFilters(filters),
     dateBasis: "sales" as const,
     businessChannel: "all" as const,
     workbookHistory: true,
@@ -101,7 +97,7 @@ export function validatePricingListOptions(query: Record<string, unknown>) {
     throw new ChannelError("Choose a valid pricing view.");
   const scope = query.reviewScope ?? "all",
     channel = query.reviewChannel ?? "all";
-  if (scope !== "all" && scope !== "missing")
+  if (scope !== "all" && scope !== "missing" && scope !== "reversed")
     throw new ChannelError("Choose a valid pricing view.");
   if (
     channel !== "all" &&
@@ -143,7 +139,11 @@ export async function getOrderPricingList(
   if (!initial) return list;
   const choices = list.orders.filter(
     (row) =>
-      (initial.scope === "all" || row.missingPrice) &&
+      (initial.scope === "all" ||
+        (initial.scope === "missing"
+          ? row.missingPrice
+          : row.invoiceAdjustmentReversed != null &&
+            row.invoiceAdjustmentReversed > 0)) &&
       (initial.channel === "all" || row.channel === initial.channel),
   );
   const first = choices.find((row) => row.id === initial.orderId) ?? choices[0];
@@ -163,7 +163,15 @@ export async function getOrderPricingList(
     snapshot.classifications,
     selected,
   ).orders[0];
-  return { ...list, initialOrder };
+  return {
+    ...list,
+    initialOrder: {
+      ...initialOrder,
+      ...(await readOrderPricingAudit(
+        snapshot.orders.find((order) => order.id === first.id)!,
+      )),
+    },
+  };
 }
 
 export function validatePricingOrderId(value: unknown): string {
@@ -197,7 +205,15 @@ export async function getOrderPricingOrder(
       "This order is no longer available for pricing review. Reload the list.",
       404,
     );
-  return { filters: selected, order };
+  return {
+    filters: selected,
+    order: {
+      ...order,
+      ...(await readOrderPricingAudit(
+        snapshot.orders.find((original) => original.id === orderId)!,
+      )),
+    },
+  };
 }
 
 export async function saveOrderPricing(

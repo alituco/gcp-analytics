@@ -1,10 +1,132 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import Module, { createRequire } from "node:module";
+import test, { type TestContext } from "node:test";
 
 import {
   buildResponse,
   dataValidationEndDate,
 } from "./rustyDataValidation.service";
+
+type AthenaRows = Array<Record<string, string | null>>;
+type AthenaOptions = { timeoutMs?: number; cacheTtlSeconds?: number };
+
+function isolatedValidationService(
+  t: TestContext,
+  query: (sql: string, options: AthenaOptions) => Promise<AthenaRows>,
+) {
+  const ids = [
+    require.resolve("../../config/db"),
+    require.resolve("../athena/athena.service"),
+    require.resolve("./rustyDataValidation.service"),
+  ];
+  const previous = ids.map((id) => [id, require.cache[id]] as const);
+  t.after(() => {
+    for (const [id, module] of previous) {
+      if (module) require.cache[id] = module;
+      else delete require.cache[id];
+    }
+  });
+  const endDate = dataValidationEndDate();
+  const db = new Module(ids[0]);
+  db.exports = {
+    pool: {
+      query: async (sql: string) => ({
+        rows: sql.includes("d.source NOT IN")
+          ? []
+          : [
+              {
+                store_id: "0001",
+                store_name: "Test Store",
+                business_date: endDate,
+                transactions: 1,
+                sales_cents: "10000",
+                source: "plum_pos",
+              },
+            ],
+      }),
+    },
+  };
+  db.loaded = true;
+  require.cache[ids[0]] = db;
+  const athena = new Module(ids[1]);
+  athena.exports = { runAthenaQuery: query };
+  athena.loaded = true;
+  require.cache[ids[1]] = athena;
+  delete require.cache[ids[2]];
+  return createRequire(__filename)(
+    ids[2],
+  ) as typeof import("./rustyDataValidation.service");
+}
+
+function cachedAthenaRow(salesCents: number): AthenaRows {
+  return [
+    {
+      store_id: "0001",
+      business_date: dataValidationEndDate(),
+      check_count: "1",
+      check_sales_cents: String(salesCents),
+      item_rows: "1",
+      item_check_count: "1",
+      item_sales_cents: String(salesCents),
+      reconciled_item_sales_cents: String(salesCents),
+      excluded_gift_card_cents: "0",
+      excluded_dispatch_tip_cents: "0",
+      materialized_at: "2026-10-16 20:00:00.000",
+    },
+  ];
+}
+
+test("explicit refresh bypasses both validation and Athena caches", async (t) => {
+  const calls: AthenaOptions[] = [];
+  const { getRustyDataValidation } = isolatedValidationService(
+    t,
+    async (_sql, options) => {
+      calls.push(options);
+      // Simulate a long-lived Athena query result populated before a backfill.
+      return cachedAthenaRow(options.cacheTtlSeconds === 0 ? 10000 : 4000);
+    },
+  );
+  const initial = await getRustyDataValidation();
+  assert.equal(initial.summary.checks.adjustedSalesCents, 4000);
+  assert.strictEqual(await getRustyDataValidation(), initial);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cacheTtlSeconds, undefined);
+  const refreshed = await getRustyDataValidation({ refresh: true });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].cacheTtlSeconds, 0);
+  assert.equal(refreshed.summary.checks.adjustedSalesCents, 10000);
+  assert.equal(refreshed.summary.checks.accuracyPct, 100);
+  assert.strictEqual(await getRustyDataValidation(), refreshed);
+  assert.equal(calls.length, 2);
+});
+
+test("refresh during a normal in-flight load waits then coalesces a fresh query", async (t) => {
+  const calls: AthenaOptions[] = [];
+  let finishNormal!: (rows: AthenaRows) => void;
+  const normalRows = new Promise<AthenaRows>((resolve) => {
+    finishNormal = resolve;
+  });
+  const { getRustyDataValidation } = isolatedValidationService(
+    t,
+    async (_sql, options) => {
+      calls.push(options);
+      return options.cacheTtlSeconds === 0
+        ? cachedAthenaRow(10000)
+        : normalRows;
+    },
+  );
+  const normal = getRustyDataValidation();
+  const refreshOne = getRustyDataValidation({ refresh: true });
+  const refreshTwo = getRustyDataValidation({ refresh: true });
+  assert.equal(calls.length, 1);
+  finishNormal(cachedAthenaRow(4000));
+  assert.equal((await normal).summary.checks.adjustedSalesCents, 4000);
+  const [freshOne, freshTwo] = await Promise.all([refreshOne, refreshTwo]);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].cacheTtlSeconds, 0);
+  assert.equal(freshOne.summary.checks.adjustedSalesCents, 10000);
+  assert.strictEqual(freshOne, freshTwo);
+});
 
 test("uses the prior Los Angeles business date", () => {
   assert.equal(

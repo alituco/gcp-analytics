@@ -167,6 +167,8 @@ export function buildCustomerOrderReview(
       discounts: raw.discounts,
       reversals: raw.refunds,
       currentAdjustment: raw.invoiceAdjustment ?? null,
+      invoiceAdjustmentAdded: raw.invoiceAdjustmentAdded,
+      invoiceAdjustmentReversed: raw.invoiceAdjustmentReversed,
       currentSales: state.state === "included" ? sales(raw) : 0,
       recordedSales: sales(raw),
       items: [...lines.values()].map((item) => ({
