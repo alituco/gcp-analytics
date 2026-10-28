@@ -518,6 +518,20 @@ export async function verifyRestoredRecovery(
   }
 }
 
+export function assertLocalRecoveryConnectionString(
+  connectionString: string,
+): void {
+  const url = new URL(connectionString);
+  if (!["postgres:", "postgresql:"].includes(url.protocol))
+    throw new Error("Local recovery requires a PostgreSQL connection URL");
+  if (url.search)
+    throw new Error("Local recovery URLs must not contain query parameters");
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
+    throw new Error(
+      "Restore is restricted to localhost; never target staging or production",
+    );
+}
+
 async function main() {
   const [command, directoryArg, decisionsArg] = process.argv.slice(2);
   if (
@@ -545,11 +559,7 @@ async function main() {
     throw new Error(
       "Set RECIPE_RECOVERY_LOCAL_DATABASE_URL for an empty, isolated local recovery database",
     );
-  const url = new URL(connectionString);
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
-    throw new Error(
-      "Restore is restricted to localhost; never target staging or production",
-    );
+  assertLocalRecoveryConnectionString(connectionString);
   const client = new Client({ connectionString });
   await client.connect();
   try {

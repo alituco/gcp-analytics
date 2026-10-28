@@ -6,7 +6,10 @@
   "tables": 22,
   "rows": 1014280,
   "localPath": "scratch/recipe-catalog-recovery/recipe-catalog-staging-2026-10-28.tar.gz",
-  "privateReleaseTag": "recipe-catalog-recovery-2026-10-28",
+  "privateReleaseTag": "recipe-catalog-staging-recovery-2026-10-28",
   "contents": "Complete recipe_catalog schema table data, migrations 0057-0064, live schema metadata, actor identity mapping; excludes public auth secrets and connection settings",
-  "verification": "See restore-verification.json for full offline replay result"
+  "verification": "See restore-verification.json for full offline replay result",
+  "privateReleaseUrl": "https://github.com/alituco/gcp-analytics/releases/tag/untagged-a10296db74475da4937c",
+  "remoteDownloadVerifiedAtUTC": "2026-10-28T17:32:36.929525+00:00",
+  "remoteDownloadSha256": "d68312bd3f467286a540255bf102a7b2a76acd17922464c9ab9854f020d57032"
 }

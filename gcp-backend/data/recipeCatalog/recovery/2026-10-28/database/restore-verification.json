@@ -1,0 +1,146 @@
+{
+  "engine": "PGlite isolated PostgreSQL WASM",
+  "engineVersion": "PostgreSQL 18.6 (PGlite 0.5.13) on wasm32-unknown-emscripten, compiled by emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 6.0.5 (1db513782be24469589d7cb8a1f1834e9a33f271), 32-bit",
+  "sourceCreatedAt": "2026-10-28T17:25:46.813Z",
+  "verifiedAt": "2026-10-28T17:30:57.925Z",
+  "tables": [
+    {
+      "name": "access_grants",
+      "count": 2,
+      "sha256": "e38d2bf073d44325d63c1266bd0d328435b99da0b51fd1f515875b1faa616b6c"
+    },
+    {
+      "name": "cost_runs",
+      "count": 1,
+      "sha256": "36d37c62c6eb61f4f178a14793edcd2018bcecef891e0af5e44dc79407cb62f8"
+    },
+    {
+      "name": "imports",
+      "count": 2,
+      "sha256": "fc88b362743a1488bfb4b90cc114fcfd6df22e666ce94e15ebb174ce1708941f"
+    },
+    {
+      "name": "ingredient_products",
+      "count": 269,
+      "sha256": "debf5850b5d22eaeb8d216e76e0fc51c93e4bc186b3cbad2c296b23bae4444d6"
+    },
+    {
+      "name": "ingredients",
+      "count": 742,
+      "sha256": "65461f7f6fa33308246bc7466ac328c3885844392d41034fffd7c0bbad2687fa"
+    },
+    {
+      "name": "pos_catalog_imports",
+      "count": 1,
+      "sha256": "cea4f941377a15829260f5b0bf1a3c64ee98e04c913f6643aed157e150d879c1"
+    },
+    {
+      "name": "pos_catalog_items",
+      "count": 488,
+      "sha256": "212f2cd984c43e668a2831d32c7ddd698bebd65d3c0a6501bf8ad116935db2e5"
+    },
+    {
+      "name": "pos_receipt_choices",
+      "count": 50853,
+      "sha256": "50a21afb27b5c96fe5836ee59b91177b5fbe86ccfba4d460be543d77ef49c014"
+    },
+    {
+      "name": "pos_receipt_groups",
+      "count": 65857,
+      "sha256": "8bd189f96ce782e143ecbc91e61fbf751596d445a38d2f0cc11f900623e41899"
+    },
+    {
+      "name": "pos_receipt_imports",
+      "count": 1,
+      "sha256": "a2eadf33f88af6beebb92dba1586a92dcdfa40906ca3113052157a297640f4d0"
+    },
+    {
+      "name": "pos_recipe_mapping_history",
+      "count": 488,
+      "sha256": "b4747cdca74034cb7acc6d58f1628509e94decb03a4a5c2bc8465ef6befa219c"
+    },
+    {
+      "name": "pos_recipe_mappings",
+      "count": 488,
+      "sha256": "0e3641a15b6a35f7170ec8afbab4e30cb52fe1991742bc73d2e467d3334c8688"
+    },
+    {
+      "name": "product_match_review_history",
+      "count": 98,
+      "sha256": "9642aea9851ce6884f27fc7b63ca605c606dfb89249527c06df2657b9cd81f97"
+    },
+    {
+      "name": "product_match_reviews",
+      "count": 98,
+      "sha256": "276662cbe2565c44d3e725606bd7fe74ae7957a7051f87d0386c1878e7be8814"
+    },
+    {
+      "name": "products",
+      "count": 269,
+      "sha256": "72e602eb75f27abffc309a2de3420f85e433f51afdd37f0d0c8465907a642975"
+    },
+    {
+      "name": "purchase_imports",
+      "count": 7,
+      "sha256": "db60ec5801e16ea29c0ad5f08c736d06f729859bfb73e4e1ef6a391cb1f2a90e"
+    },
+    {
+      "name": "purchase_observations",
+      "count": 845443,
+      "sha256": "5f8eb6b7621a9476400eee361695db093a152d28136f9cbfe8191f965af40aba"
+    },
+    {
+      "name": "recipe_components",
+      "count": 9378,
+      "sha256": "7b472993acb845ce5928c1561976da41b5a425e74bffcc64f1e2dc7eda2bb0ce"
+    },
+    {
+      "name": "recipe_cost_lines",
+      "count": 17584,
+      "sha256": "5e33e697eb7272f4ab5ff198527f38c4f4070e55ac8b18f2431e4454971ec44c"
+    },
+    {
+      "name": "recipe_costs",
+      "count": 7889,
+      "sha256": "9daf15ac8299b0c2141e679200982bcfe57285fa8b474ec36ae8b63f55c2514a"
+    },
+    {
+      "name": "recipes",
+      "count": 2101,
+      "sha256": "41e2cbe9822534aacdfe0c3741815eaecaf0822d85d79e9dec98703b2d0437b9"
+    },
+    {
+      "name": "source_mappings",
+      "count": 12221,
+      "sha256": "8a9c6581cf1d1fa58850373cc4dfa17df5f256e46c53ab11ec472a36b376c23a"
+    }
+  ],
+  "totalRows": 1014280,
+  "checks": {
+    "productReviewDecisionCounts": [
+      {
+        "decision": "good",
+        "count": "98"
+      }
+    ],
+    "productReviewHistoryDecisionCounts": [
+      {
+        "decision": "good",
+        "count": "98"
+      }
+    ],
+    "posDecisionCounts": [
+      {
+        "decision": "auto_exact",
+        "count": "471"
+      },
+      {
+        "decision": "unresolved",
+        "count": "17"
+      }
+    ],
+    "foreignKeyCount": "59",
+    "triggerCount": "4"
+  },
+  "publicFixtures": "Only source actor id/email and brand keys; actors disabled, no passwords or hashes; no external DB connections"
+}
