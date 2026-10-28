@@ -71,12 +71,13 @@ export function DbacSalesDashboard() {
 
 function DashboardContent() {
   const cache = useDashboardSession();
-  const { checking } = useRequireAnalyticsModule("dbac-sales");
+  const { checking, hasCapability } = useRequireAnalyticsModule("dbac-sales");
+  const canManage = hasCapability("dbac.sales.manage");
   const [tab, setTab] = useState<"overview" | "items" | ManagementView>(
     "overview",
   );
   const lastManagementView = useRef<ManagementView>("review");
-  const managing = tab !== "overview" && tab !== "items";
+  const managing = canManage && tab !== "overview" && tab !== "items";
   const [reviewSection, setReviewSection] = useState<"historical" | "ongoing">(
     "ongoing",
   );
@@ -134,13 +135,13 @@ function DashboardContent() {
   const ongoingResource = useDashboardResource(
     "ongoing-review",
     ongoingReviewApi.list,
-    { enabled: !checking },
+    { enabled: !checking && canManage },
   );
   const ongoingPending = ongoingResource.data?.pendingCount ?? null;
   const flagsResource = useDashboardResource(
     "workbook-flags",
     (signal) => getWorkbookExclusions("all", signal),
-    { enabled: !checking },
+    { enabled: !checking && canManage },
   );
   const flags = flagsResource.data;
   const flagsError = flagsResource.error;
@@ -216,8 +217,9 @@ function DashboardContent() {
   useEffect(() => {
     if (checking) return;
     if (
-      tab === "overview" ||
-      (tab === "review" && reviewSection === "historical")
+      canManage &&
+      (tab === "overview" ||
+        (tab === "review" && reviewSection === "historical"))
     )
       void cache
         .read("workbook-flags", (signal) =>
@@ -226,7 +228,17 @@ function DashboardContent() {
         .catch(() => undefined);
     if ((tab === "overview" || tab === "items") && start && end)
       void cache.read(salesKey, loadSales).catch(() => undefined);
-  }, [cache, checking, tab, reviewSection, start, end, salesKey, loadSales]);
+  }, [
+    cache,
+    checking,
+    canManage,
+    tab,
+    reviewSection,
+    start,
+    end,
+    salesKey,
+    loadSales,
+  ]);
   const mappingChanged = () =>
     cache.invalidatePrefixes(
       "accounts",
@@ -302,6 +314,7 @@ function DashboardContent() {
         ].sort()[0]
       : flags?.coverage.end;
   const openReview = (keys?: string[]) => {
+    if (!canManage) return;
     setReviewSection("historical");
     setOrderChannel(null);
     setReviewOrderId(null);
@@ -321,7 +334,7 @@ function DashboardContent() {
       channel?: BusinessChannel;
     } = {},
   ) => {
-    if (!range) return;
+    if (!canManage || !range) return;
     const target = options.comparison
       ? calendar?.periods.find(
           (p) => p.year === year! - 1 && p.number === period?.number,
@@ -391,22 +404,24 @@ function DashboardContent() {
           >
             Item performance
           </button>
-          <button
-            aria-current={managing ? "page" : undefined}
-            onClick={() => {
-              setOrderChannel(null);
-              setTab(lastManagementView.current);
-            }}
-          >
-            Flags &amp; mapping
-            {flags &&
-            ongoingPending !== null &&
-            flags.pendingCount + ongoingPending > 0 ? (
-              <span>{flags.pendingCount + ongoingPending} flags</span>
-            ) : null}
-          </button>
+          {canManage && (
+            <button
+              aria-current={managing ? "page" : undefined}
+              onClick={() => {
+                setOrderChannel(null);
+                setTab(lastManagementView.current);
+              }}
+            >
+              Flags &amp; mapping
+              {flags &&
+              ongoingPending !== null &&
+              flags.pendingCount + ongoingPending > 0 ? (
+                <span>{flags.pendingCount + ongoingPending} flags</span>
+              ) : null}
+            </button>
+          )}
         </nav>
-        {tab === "overview" && flagsError && (
+        {canManage && tab === "overview" && flagsError && (
           <div className={styles.periodFlags}>
             <button
               className={styles.flagBadge}
@@ -494,7 +509,7 @@ function DashboardContent() {
             periodLabel={periodLabel}
           />
         )}
-        {tab === "companies" && (
+        {canManage && tab === "companies" && (
           <Companies
             onChanged={companyChanged}
             onMappingChanged={mappingChanged}
@@ -505,8 +520,10 @@ function DashboardContent() {
             }}
           />
         )}
-        {tab === "lookup" && <OrderLookup onChanged={salesChanged} />}
-        {tab === "customers" && (
+        {canManage && tab === "lookup" && (
+          <OrderLookup onChanged={salesChanged} />
+        )}
+        {canManage && tab === "customers" && (
           <Customers
             onChanged={customerChanged}
             preferredCompany={linkingCompany}
@@ -537,7 +554,7 @@ function DashboardContent() {
             selected={selectedChannel}
             onSelect={setSelectedChannel}
             onOrders={(channel) => {
-              if (channel === "unclassified") {
+              if (canManage && channel === "unclassified") {
                 const matching = reportingFlagPeriods;
                 if (matching.some((p) => p.pendingCount > 0))
                   openReview(matching.map((p) => p.key));
@@ -548,12 +565,25 @@ function DashboardContent() {
                 }
               } else setOrderChannel(channel);
             }}
-            onReview={() => openReview(reportingFlagPeriods.map((p) => p.key))}
-            onMissingPrices={(comparison = false) =>
-              openPricing({ comparison, missing: true })
+            onReview={
+              canManage
+                ? () => openReview(reportingFlagPeriods.map((p) => p.key))
+                : undefined
             }
-            onPricing={(channel) => openPricing({ channel })}
-            onReversals={(channel) => openPricing({ channel, reversed: true })}
+            onMissingPrices={
+              canManage
+                ? (comparison = false) =>
+                    openPricing({ comparison, missing: true })
+                : undefined
+            }
+            onPricing={
+              canManage ? (channel) => openPricing({ channel }) : undefined
+            }
+            onReversals={
+              canManage
+                ? (channel) => openPricing({ channel, reversed: true })
+                : undefined
+            }
             flaggedPeriods={flaggedPeriods}
             periodLabel={periodLabel}
             comparisonLabel={
@@ -565,7 +595,7 @@ function DashboardContent() {
             }
           />
         )}
-        {tab === "prices" && pricePeriod && (
+        {canManage && tab === "prices" && pricePeriod && (
           <OrderPricing
             key={`${pricePeriod.key}:${pricingFocus.filter}:${pricingFocus.channel}:${pricingFocus.orderId ?? ""}`}
             filters={{
@@ -589,7 +619,7 @@ function DashboardContent() {
             onSaved={salesChanged}
           />
         )}
-        {tab === "review" && (
+        {canManage && tab === "review" && (
           <div
             className={styles.reviewSections}
             role="group"
@@ -610,7 +640,7 @@ function DashboardContent() {
             </button>
           </div>
         )}
-        {tab === "review" && reviewSection === "ongoing" && (
+        {canManage && tab === "review" && reviewSection === "ongoing" && (
           <OngoingReview
             onChanged={(kind) => {
               if (kind === "mapping") mappingChanged();
@@ -623,7 +653,8 @@ function DashboardContent() {
             }}
           />
         )}
-        {tab === "review" &&
+        {canManage &&
+          tab === "review" &&
           reviewSection === "historical" &&
           reviewOrderId && (
             <WorkbookOrderReview
@@ -633,7 +664,8 @@ function DashboardContent() {
               onSaved={salesChanged}
             />
           )}
-        {tab === "review" &&
+        {canManage &&
+          tab === "review" &&
           reviewSection === "historical" &&
           !reviewOrderId && (
             <section
@@ -884,7 +916,9 @@ function DashboardContent() {
           }}
           shopDomain={data.shopDomain}
           financialBasis={data.financialBasis}
-          onPricingOrder={(orderId) => openPricing({ orderId })}
+          onPricingOrder={
+            canManage ? (orderId) => openPricing({ orderId }) : undefined
+          }
           onClose={() => setOrderChannel(null)}
         />
       )}

@@ -27,6 +27,7 @@ type AuthMeHeaderResponse = {
   user?: {
     email?: string;
     role?: string;
+    accessProfile?: string;
     display_name?: string | null;
     organization?: string | null;
     accessibleBrands?: unknown;
@@ -103,6 +104,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
           setSearchMenuItems(
             filterMenuItemsForAccess(MENUITEMS, {
               role: normalizedRole,
+              accessProfile: data.user?.accessProfile,
               accessibleBrands,
               capabilities,
               selectedBrand: localStorage.getItem("selectedBrand"),

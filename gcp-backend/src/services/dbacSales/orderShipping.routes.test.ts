@@ -4,12 +4,13 @@ import { createRequire, Module } from "node:module";
 import express from "express";
 import type { AddressInfo } from "node:net";
 
-test("order shipping reads and writes require admin brand access and use only the authenticated account", async (t) => {
+test("order shipping reads and writes require explicit DBAC grants and use only the authenticated account", async (t) => {
   const req = createRequire(__filename);
   let signedIn = true,
     role = "admin",
     brand = true,
-    capability = true;
+    capability = false,
+    manage = false;
   const calls: { kind: string; input: unknown; actor?: unknown }[] = [];
   class ChannelError extends Error {
     constructor(
@@ -66,7 +67,10 @@ test("order shipping reads and writes require admin brand access and use only th
           },
           role,
           hasBrandAccess: () => brand,
-          hasCapability: () => capability,
+          hasCapability: (name: string) =>
+            capability &&
+            (name === "dbac.sales.read" ||
+              (name === "dbac.sales.manage" && manage)),
         }),
       },
     ],
@@ -144,6 +148,11 @@ test("order shipping reads and writes require admin brand access and use only th
   }
   assert.equal(calls.length, 0);
   capability = true;
+  role = "viewer";
+  brand = false;
+  assert.equal((await post()).status, 403);
+  assert.equal((await preview()).status, 403);
+  manage = true;
   const response = await get();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");

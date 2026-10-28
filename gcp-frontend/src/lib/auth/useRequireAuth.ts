@@ -2,6 +2,11 @@ import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 
 import { withBase } from "../api/client";
+import {
+  getAuthLandingPath,
+  isAuthProfileRouteAllowed,
+  selectAuthenticationBrand,
+} from "./authLanding";
 
 // Frontend-only local development bypass. Keep this opt-in so production builds
 // always use the backend session and capability response.
@@ -20,6 +25,7 @@ export type AuthUser = {
   franchisee_id: number | null;
   accessibleBrands: string[];
   capabilities: string[];
+  accessProfile: "standard" | "dbac_reporting";
 };
 
 export type UseRequireAuthOptions = {
@@ -58,9 +64,12 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
         email: "",
         role: "admin",
         franchisee_id: null,
+        accessProfile: "standard",
         accessibleBrands: ["rusty_taco", "dunn_brothers"],
         capabilities: [
           "analytics.read",
+          "dbac.sales.read",
+          "dbac.sales.manage",
           "data_validation.admin",
           "dunn.lto.export",
           "dunn.lto.manage",
@@ -118,6 +127,10 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
             rawUser.franchisee_id === undefined
               ? null
               : Number(rawUser.franchisee_id),
+          accessProfile:
+            rawUser.accessProfile === "dbac_reporting"
+              ? "dbac_reporting"
+              : "standard",
           accessibleBrands: nextAccessibleBrands,
           capabilities: nextCapabilities,
         };
@@ -125,6 +138,12 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
         setUser(nextUser);
         setAccessibleBrands(nextAccessibleBrands);
         setCapabilities(nextCapabilities);
+
+        if (!isAuthProfileRouteAllowed(nextUser, router.pathname)) {
+          keepCheckingForRedirect = true;
+          router.replace(getAuthLandingPath(nextUser));
+          return;
+        }
 
         if (requiredBrand && !nextAccessibleBrands.includes(requiredBrand)) {
           keepCheckingForRedirect = true;
@@ -154,13 +173,14 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
         }
 
         const storedBrand = localStorage.getItem("selectedBrand");
-        const nextSelectedBrand = nextAccessibleBrands.includes(
-          storedBrand ?? "",
-        )
-          ? storedBrand
-          : (nextAccessibleBrands[0] ?? null);
-        if (redirectIfNoBrand && nextSelectedBrand) {
+        const nextSelectedBrand = selectAuthenticationBrand(
+          nextUser,
+          storedBrand,
+        );
+        if (nextSelectedBrand) {
           localStorage.setItem("selectedBrand", nextSelectedBrand);
+        } else {
+          localStorage.removeItem("selectedBrand");
         }
         setSelectedBrandState(nextSelectedBrand);
       } catch {

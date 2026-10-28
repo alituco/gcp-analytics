@@ -5,9 +5,12 @@ import {
   getUserAccessibleBrands,
 } from "../../repositories/users.repo";
 import { getUserAccessibleStores } from "../../repositories/stores.repo";
+import { getDbacAccessLevel } from "../../repositories/dbacAccess.repo";
 
 export type AuthCapability =
   | "analytics.read"
+  | "dbac.sales.read"
+  | "dbac.sales.manage"
   | "data_validation.admin"
   | "dunn.lto.export"
   | "dunn.lto.manage"
@@ -20,6 +23,7 @@ export type AuthCapability =
 export type RequestAuthContext = {
   user: DbUser;
   role: string;
+  accessProfile: "standard" | "dbac_reporting";
   accessibleBrands: string[];
   accessibleStoreIdsByBrand: Record<string, number[]>;
   accessibleStoreIdNumsByBrand: Record<string, number[]>;
@@ -126,6 +130,16 @@ export async function buildRequestAuthContext(
   };
 
   const role = normalizeRole(user.role);
+  const accessProfile =
+    user.access_profile === "dbac_reporting" && !ADMIN_ROLES.has(role)
+      ? "dbac_reporting"
+      : "standard";
+  // The reporting boundary survives Shopify grant revocation. A stray grant
+  // cannot enroll a standard non-admin account or open DBAC access.
+  const dbacAccess =
+    ADMIN_ROLES.has(role) || accessProfile === "dbac_reporting"
+      ? await getDbacAccessLevel(user.id)
+      : null;
   const accessibleBrands = franchiseeId
     ? await getUserAccessibleBrands(user.id)
     : [];
@@ -187,6 +201,14 @@ export async function buildRequestAuthContext(
   if (FEATURE_PREVIEW_EMAILS.has(user.email.trim().toLowerCase())) {
     capabilitySet.add("features.preview");
   }
+  if (accessProfile === "dbac_reporting") {
+    capabilitySet.clear();
+    if (accessibleBrands.includes(DUNN_BRAND_KEY)) {
+      capabilitySet.add("analytics.read");
+    }
+  }
+  if (dbacAccess) capabilitySet.add("dbac.sales.read");
+  if (dbacAccess === "manage") capabilitySet.add("dbac.sales.manage");
 
   const brandSet = new Set(accessibleBrands);
   const capabilities = [...capabilitySet].sort() as AuthCapability[];
@@ -194,6 +216,7 @@ export async function buildRequestAuthContext(
   return {
     user,
     role,
+    accessProfile,
     accessibleBrands,
     accessibleStoreIdsByBrand,
     accessibleStoreIdNumsByBrand,
@@ -214,7 +237,9 @@ export async function requireRequestAuthContext(
     return null;
   }
 
-  const authz = await buildRequestAuthContext(userId);
+  const cached = (req as AuthedRequest).authz;
+  const authz =
+    cached?.user.id === userId ? cached : await buildRequestAuthContext(userId);
   if (!authz) {
     res.status(403).json({ error: "forbidden", detail: "user not active" });
     return null;

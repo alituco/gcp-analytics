@@ -13,6 +13,7 @@ export type ReleaseChannel = "development" | "staging" | "production";
 
 export type ModuleAccessContext = {
   role?: string;
+  accessProfile?: string;
   accessibleBrands: readonly string[];
   capabilities: readonly string[];
   selectedBrand?: string | null;
@@ -29,7 +30,8 @@ export type AnalyticsModuleAccess = {
     | "allowed"
     | "brand_unavailable"
     | "capability_missing"
-    | "release_channel";
+    | "release_channel"
+    | "access_profile";
 };
 
 export const EMPTY_MODULE_ACCESS_CONTEXT: ModuleAccessContext = {
@@ -43,6 +45,8 @@ export const LOCAL_PREVIEW_ACCESS_CONTEXT: ModuleAccessContext = {
   accessibleBrands: ["rusty_taco", "dunn_brothers"],
   capabilities: [
     "analytics.read",
+    "dbac.sales.read",
+    "dbac.sales.manage",
     "data_validation.admin",
     "dunn.lto.export",
     "dunn.lto.manage",
@@ -55,6 +59,19 @@ export const LOCAL_PREVIEW_ACCESS_CONTEXT: ModuleAccessContext = {
   selectedBrand: "rusty_taco",
   releaseChannel: "development",
 };
+
+export function isDbacReportingProfile(
+  context: Pick<ModuleAccessContext, "role" | "accessProfile">,
+): boolean {
+  return context.role !== "admin" && context.accessProfile === "dbac_reporting";
+}
+
+export const DBAC_REPORTING_MODULE_IDS: readonly AnalyticsModuleId[] = [
+  "daily-sales",
+  "weekly-sales",
+  "hourly-sales",
+  "dbac-sales",
+];
 
 export function resolveReleaseChannel(
   configured = process.env.NEXT_PUBLIC_RELEASE_CHANNEL,
@@ -113,6 +130,9 @@ export function getModuleAvailableBrands(
 
   return context.accessibleBrands
     .filter(isAnalyticsBrand)
+    .filter(
+      (brand) => !isDbacReportingProfile(context) || brand === "dunn_brothers",
+    )
     .filter((brand) =>
       isModuleStageVisible(
         entry.brandAvailability[brand],
@@ -171,6 +191,31 @@ export function getAnalyticsModuleAccess(
       availableBrands: [],
       href: preferredHref,
       reason: "capability_missing",
+    };
+  }
+
+  if (
+    isDbacReportingProfile(context) &&
+    !DBAC_REPORTING_MODULE_IDS.includes(entry.id as AnalyticsModuleId)
+  ) {
+    return {
+      allowed: false,
+      activeBrand: preferredBrand,
+      availableBrands: [],
+      href: preferredHref,
+      reason: "access_profile",
+    };
+  }
+
+  // Explicit DBAC permissions authorize this module independently of restaurant
+  // brand/store access. Never add a restaurant brand just to show Shopify sales.
+  if (entry.accessScope === "capability") {
+    return {
+      allowed: true,
+      activeBrand: null,
+      availableBrands: [],
+      href: entry.href,
+      reason: "allowed",
     };
   }
 

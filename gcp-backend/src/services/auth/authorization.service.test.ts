@@ -9,6 +9,7 @@ type AuthorizationService = typeof import("./authorization.service");
 type AuthScenario = {
   user: DbUser;
   accessibleBrands: string[];
+  dbacAccess?: "read" | "manage";
 };
 
 const priorAdminRoles = process.env.AUTH_ADMIN_ROLES;
@@ -52,6 +53,14 @@ function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
       typeof query === "string"
         ? query
         : String((query as { text?: unknown })?.text ?? "");
+
+    if (/FROM public\.dbac_access_grants/i.test(sql)) {
+      return {
+        rows: scenario.dbacAccess
+          ? [{ access_level: scenario.dbacAccess }]
+          : [],
+      };
+    }
 
     if (/\bFROM\s+users\b/i.test(sql)) {
       return { rows: [scenario.user] };
@@ -165,4 +174,102 @@ test("preview capability is explicit and independent of the admin role", async (
   assert.ok(authz);
   assert.equal(authz.hasCapability("features.preview"), true);
   assert.equal(authz.hasCapability("rusty.plum.admin"), false);
+});
+
+test("restaurant admins and viewers never inherit DBAC from their role, brand or email", async (t) => {
+  for (const role of ["admin", "viewer"]) {
+    mockAuthorizationQueries(t, {
+      user: dbUser({ role, email: "preview@example.com" }),
+      accessibleBrands: ["dunn_brothers"],
+    });
+    const authz = await buildRequestAuthContext(100);
+    assert.ok(authz);
+    assert.equal(authz.accessProfile, "standard");
+    assert.equal(authz.hasCapability("dbac.sales.read"), false);
+    assert.equal(authz.hasCapability("dbac.sales.manage"), false);
+  }
+});
+
+test("explicit DBAC read restricts non-admin capabilities without changing restaurant store scope", async (t) => {
+  mockAuthorizationQueries(t, {
+    user: dbUser({ role: "viewer", access_profile: "dbac_reporting" }),
+    accessibleBrands: ["dunn_brothers"],
+    dbacAccess: "read",
+  });
+  const authz = await buildRequestAuthContext(100);
+  assert.ok(authz);
+  assert.equal(authz.accessProfile, "dbac_reporting");
+  assert.deepEqual(authz.capabilities, ["analytics.read", "dbac.sales.read"]);
+  assert.deepEqual(authz.accessibleBrands, ["dunn_brothers"]);
+  assert.deepEqual(authz.accessibleStoreIdsByBrand, { dunn_brothers: [300] });
+  assert.deepEqual(authz.accessibleStoreIdNumsByBrand, { dunn_brothers: [1] });
+});
+
+test("DBAC manage implies read without requiring or granting restaurant membership", async (t) => {
+  mockAuthorizationQueries(t, {
+    user: dbUser({ franchisee_id: null, access_profile: "dbac_reporting" }),
+    accessibleBrands: [],
+    dbacAccess: "manage",
+  });
+  const authz = await buildRequestAuthContext(100);
+  assert.ok(authz);
+  assert.equal(authz.accessProfile, "dbac_reporting");
+  assert.deepEqual(authz.capabilities, [
+    "dbac.sales.manage",
+    "dbac.sales.read",
+  ]);
+  assert.deepEqual(authz.accessibleBrands, []);
+  assert.deepEqual(authz.accessibleStoreIdNumsByBrand, {});
+});
+
+test("explicit admin DBAC read leaves normal admin permissions intact but grants no management", async (t) => {
+  mockAuthorizationQueries(t, {
+    user: dbUser({ role: "admin", access_profile: "dbac_reporting" }),
+    accessibleBrands: ["dunn_brothers"],
+    dbacAccess: "read",
+  });
+  const authz = await buildRequestAuthContext(100);
+  assert.ok(authz);
+  assert.equal(authz.accessProfile, "standard");
+  assert.equal(authz.hasCapability("dunn.plum.admin"), true);
+  assert.equal(authz.hasCapability("dbac.sales.read"), true);
+  assert.equal(authz.hasCapability("dbac.sales.manage"), false);
+});
+
+test("inactive accounts cannot use an explicit DBAC grant", async (t) => {
+  mockAuthorizationQueries(t, {
+    user: dbUser({ is_active: false, access_profile: "dbac_reporting" }),
+    accessibleBrands: ["dunn_brothers"],
+    dbacAccess: "manage",
+  });
+  assert.equal(await buildRequestAuthContext(100), null);
+});
+
+test("reporting profile persists without a Shopify grant and retains only restaurant reporting capabilities", async (t) => {
+  mockAuthorizationQueries(t, {
+    user: dbUser({ access_profile: "dbac_reporting" }),
+    accessibleBrands: ["dunn_brothers"],
+  });
+  const authz = await buildRequestAuthContext(100);
+  assert.ok(authz);
+  assert.equal(authz.accessProfile, "dbac_reporting");
+  assert.deepEqual(authz.capabilities, ["analytics.read"]);
+  assert.deepEqual(authz.accessibleStoreIdNumsByBrand, { dunn_brothers: [1] });
+});
+
+test("stray Shopify grants do not authorize standard or unmigrated non-admin accounts", async (t) => {
+  for (const access_profile of [undefined, "standard"] as const) {
+    for (const dbacAccess of ["read", "manage"] as const) {
+      mockAuthorizationQueries(t, {
+        user: dbUser({ access_profile }),
+        accessibleBrands: ["dunn_brothers"],
+        dbacAccess,
+      });
+      const authz = await buildRequestAuthContext(100);
+      assert.ok(authz);
+      assert.equal(authz.accessProfile, "standard");
+      assert.equal(authz.hasCapability("dbac.sales.read"), false);
+      assert.equal(authz.hasCapability("dbac.sales.manage"), false);
+    }
+  }
 });

@@ -218,7 +218,13 @@ export function OrdersDrawer({
             Export CSV
           </button>
         </div>
-        <div className={styles.drawerBody} aria-busy={waiting}>
+        <div
+          className={styles.drawerBody}
+          aria-busy={waiting}
+          tabIndex={0}
+          role="region"
+          aria-label="Scrollable orders"
+        >
           {waiting && (
             <span className={styles.srOnly} role="status">
               Loading orders…
@@ -239,135 +245,127 @@ export function OrdersDrawer({
             <p className={styles.empty}>No orders match this selection.</p>
           )}
           {(waiting || (visibleData && visibleData.orders.length > 0)) && (
-            <div
-              className={styles.tableScroll}
-              tabIndex={0}
-              role="region"
-              aria-label="Scrollable orders"
-            >
-              <table className={styles.ordersTable}>
-                <thead>
-                  <tr>
-                    <th>Order</th>
-                    <th>
-                      {filters.dateBasis === "invoice"
-                        ? "Reporting date"
-                        : "Placed date (CT)"}
+            <table className={styles.ordersTable}>
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>
+                    {filters.dateBasis === "invoice"
+                      ? "Reporting date"
+                      : "Placed date (CT)"}
+                  </th>
+                  <th>Order type</th>
+                  <th>Business category / account</th>
+                  <th>Payment</th>
+                  <th>Fulfillment</th>
+                  {moneyColumns.map((column) => (
+                    <th key={column.key} className={styles.numeric}>
+                      {column.label}
                     </th>
-                    <th>Order type</th>
-                    <th>Business category / account</th>
-                    <th>Payment</th>
-                    <th>Fulfillment</th>
-                    {moneyColumns.map((column) => (
-                      <th key={column.key} className={styles.numeric}>
-                        {column.label}
-                      </th>
-                    ))}
-                    <th>
-                      <span className={styles.srOnly}>Shopify order</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {waiting ? (
-                    <SkeletonRows columns={7 + moneyColumns.length} />
-                  ) : (
-                    visibleData?.orders.map((order) => {
-                      const numericId = order.id.match(/(?:^|\/)(\d+)$/)?.[1];
-                      const url =
-                        numericId &&
-                        /^[a-z0-9-]+\.myshopify\.com$/i.test(shopDomain)
-                          ? `https://${shopDomain}/admin/orders/${numericId}`
-                          : null;
-                      return (
-                        <tr key={order.id}>
-                          <th scope="row">
-                            {order.name}
-                            {events &&
-                              onPricingOrder &&
-                              ((order.discounts ?? 0) !== 0 ||
-                                (order.invoiceAdjustment ?? 0) !== 0 ||
-                                !!order.missingInvoiceOrders) && (
-                                <button
-                                  type="button"
-                                  className={styles.orderPricingLink}
-                                  onClick={() => onPricingOrder(order.id)}
-                                >
-                                  View pricing →
-                                </button>
-                              )}
-                            {invoiceMode && invoiceOrderNotice(order) && (
-                              <small className={styles.orderActivityNote}>
-                                {invoiceOrderNotice(order)}
-                              </small>
+                  ))}
+                  <th>
+                    <span className={styles.srOnly}>Shopify order</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {waiting ? (
+                  <SkeletonRows columns={7 + moneyColumns.length} />
+                ) : (
+                  visibleData?.orders.map((order) => {
+                    const numericId = order.id.match(/(?:^|\/)(\d+)$/)?.[1];
+                    const url =
+                      numericId &&
+                      /^[a-z0-9-]+\.myshopify\.com$/i.test(shopDomain)
+                        ? `https://${shopDomain}/admin/orders/${numericId}`
+                        : null;
+                    return (
+                      <tr key={order.id}>
+                        <th scope="row">
+                          {order.name}
+                          {events &&
+                            onPricingOrder &&
+                            ((order.discounts ?? 0) !== 0 ||
+                              (order.invoiceAdjustment ?? 0) !== 0 ||
+                              !!order.missingInvoiceOrders) && (
+                              <button
+                                type="button"
+                                className={styles.orderPricingLink}
+                                onClick={() => onPricingOrder(order.id)}
+                              >
+                                View pricing →
+                              </button>
                             )}
-                            {events && !invoiceMode && fhOrderNotice(order) && (
-                              <small className={styles.orderActivityNote}>
-                                {fhOrderNotice(order)}
-                              </small>
+                          {invoiceMode && invoiceOrderNotice(order) && (
+                            <small className={styles.orderActivityNote}>
+                              {invoiceOrderNotice(order)}
+                            </small>
+                          )}
+                          {events && !invoiceMode && fhOrderNotice(order) && (
+                            <small className={styles.orderActivityNote}>
+                              {fhOrderNotice(order)}
+                            </small>
+                          )}
+                          {events && order.financialComplete !== true && (
+                            <small className={styles.orderActivityNote}>
+                              History incomplete
+                            </small>
+                          )}
+                        </th>
+                        <td>
+                          <span
+                            title={`Placed ${formatDate(order.date)}${filters.dateBasis === "invoice" ? ` · Date basis: ${order.dateBasis ?? "order"}` : ""}`}
+                          >
+                            {formatDate(
+                              filters.dateBasis === "invoice"
+                                ? (order.reportingDate ?? order.date)
+                                : order.date,
                             )}
-                            {events && order.financialComplete !== true && (
-                              <small className={styles.orderActivityNote}>
-                                History incomplete
-                              </small>
-                            )}
-                          </th>
-                          <td>
-                            <span
-                              title={`Placed ${formatDate(order.date)}${filters.dateBasis === "invoice" ? ` · Date basis: ${order.dateBasis ?? "order"}` : ""}`}
-                            >
-                              {formatDate(
-                                filters.dateBasis === "invoice"
-                                  ? (order.reportingDate ?? order.date)
-                                  : order.date,
-                              )}
-                            </span>
-                            {events && order.placedInPeriod === false && (
-                              <small className={styles.orderActivityNote}>
-                                Earlier order · period activity
-                              </small>
-                            )}
-                          </td>
-                          <td title={order.sourceName ?? undefined}>
-                            {SOURCE_LABELS[order.source]}
-                          </td>
-                          <td>
-                            {order.businessChannel
-                              ? channelLabel(order.businessChannel)
-                              : "—"}
-                            {order.accountName && (
-                              <small className={styles.orderActivityNote}>
-                                {order.accountName}
-                              </small>
-                            )}
-                          </td>
-                          <td>{order.paymentStatus.replaceAll("_", " ")}</td>
-                          <td>
-                            {order.fulfillmentStatus?.replaceAll("_", " ") ??
-                              "—"}
-                          </td>
-                          {moneyColumns.map((column) => (
-                            <td key={column.key} className={styles.numeric}>
-                              {formatMoney(
-                                orderMoneyValue(order, column),
-                                order.currency,
-                              )}
-                            </td>
-                          ))}
-                          <td>
-                            {url && (
-                              <a href={url} target="_blank" rel="noreferrer">
-                                Open in Shopify ↗
-                              </a>
+                          </span>
+                          {events && order.placedInPeriod === false && (
+                            <small className={styles.orderActivityNote}>
+                              Earlier order · period activity
+                            </small>
+                          )}
+                        </td>
+                        <td title={order.sourceName ?? undefined}>
+                          {SOURCE_LABELS[order.source]}
+                        </td>
+                        <td>
+                          {order.businessChannel
+                            ? channelLabel(order.businessChannel)
+                            : "—"}
+                          {order.accountName && (
+                            <small className={styles.orderActivityNote}>
+                              {order.accountName}
+                            </small>
+                          )}
+                        </td>
+                        <td>{order.paymentStatus.replaceAll("_", " ")}</td>
+                        <td>
+                          {order.fulfillmentStatus?.replaceAll("_", " ") ?? "—"}
+                        </td>
+                        {moneyColumns.map((column) => (
+                          <td key={column.key} className={styles.numeric}>
+                            {formatMoney(
+                              orderMoneyValue(order, column),
+                              order.currency,
                             )}
                           </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                        ))}
+                        <td>
+                          {url && (
+                            <a href={url} target="_blank" rel="noreferrer">
+                              Open in Shopify ↗
+                            </a>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
           )}
         </div>
         <div className={styles.drawerFooter}>

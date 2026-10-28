@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getDbacOrders, getDbacSales } from "./api";
+import { getDbacOrders, getDbacSales, getFiscalCalendar } from "./api";
 import type { DbacFilters } from "./types";
 
 const filters: DbacFilters = {
@@ -137,4 +137,33 @@ test("missing-price requests retain fiscal scope and use a versioned save withou
     amount: "192.20",
     source: "Confirmed order note",
   });
+});
+
+test("read-only reporting requests never issue API writes", async (context) => {
+  const calls: { path: string; options?: RequestInit }[] = [];
+  context.mock.method(
+    globalThis,
+    "fetch",
+    async (path: string, options?: RequestInit) => {
+      calls.push({ path, options });
+      assert.equal(options?.method ?? "GET", "GET");
+      return new Response(JSON.stringify({ orders: [], periods: [] }), {
+        status: 200,
+      });
+    },
+  );
+  const signal = new AbortController().signal;
+  await getFiscalCalendar(signal);
+  await getDbacSales(filters, signal);
+  await getDbacOrders(
+    { ...filters, businessChannel: "unclassified" },
+    1,
+    signal,
+    "#1000",
+  );
+  assert.deepEqual(
+    calls.map((call) => call.path.split("?")[0]),
+    ["/api/dbac/fiscal-periods", "/api/dbac/sales", "/api/dbac/orders"],
+  );
+  assert.ok(calls.every((call) => call.options?.credentials === "include"));
 });
