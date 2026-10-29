@@ -153,7 +153,11 @@ export function buildWorkbookReview(
         grossSales: value.grossSales,
         discounts: value.discounts,
         reversals: value.refunds,
-        initialMerchandise: value.orders ? value.aov : h.complete ? 0 : null,
+        initialMerchandise: h.complete
+          ? value.orders
+            ? originalNet / 100
+            : 0
+          : null,
       };
     });
   return {

@@ -141,7 +141,7 @@ and directs edits to Customers.
 
 The active Overview follows the original `DunnSalesApp.dc.html` composition:
 a large sales figure and animated interactive trend, compact five-channel rail
-with order counts/sparklines/comparisons, Orders/AOV/Discounts/Sales reversals,
+with order counts/sparklines/comparisons, Orders/Average order value/Discounts/Sales reversals,
 Sales mix and a By channel table with order drilldown and CSV export. The channels
 are E-commerce, Wholesale, FH Roasted, CPG and Unclassified. The total and mix now
 include all five. Channel selection focuses the hero, graph and summary metrics;
@@ -150,8 +150,22 @@ the channel rail and table retain all five for context.
 Fiscal year/period and same-period-last-year comparison remain. Items, invoice
 controls, previous-period controls, theoretical margin and generic attention
 cards stay hidden. Amounts are Shopify net merchandise sales plus pricing
-adjustments and captured shipping on financial-event dates, with all payment statuses included. AOV retains its
-initial merchandise definition (shipping excluded).
+adjustments and captured shipping on financial-event dates, with all payment statuses included.
+
+**Average order value** uses the API's existing `aov` field: initial product value
+after discounts plus applicable initial reporting pricing adjustments, divided by
+the same orders placed in the range. This includes restored original FH Roasted
+merchandise value and saved merchandise decisions. Shipping, tax, later edits,
+returns and pricing-adjustment reversals are excluded. Channel averages are
+weighted by their placed-order counts, not averaged equally or calculated from
+the activity-date headline total. Missing initial prices on any nonzero-order
+channel, unknown currency and zero orders remain unavailable. Earlier orders
+with period activity do not enter the denominator; missing activity on those
+older orders does not hide an otherwise known initial-cohort average. Values
+retain their precision until currency display rounding. The card, channel table
+and CSV label this metric **Average order value**. Snapshot-only fallback data
+cannot establish the initial agreement and its pricing adjustments, so this
+metric stays unavailable until initial order history is available.
 
 By channel shows **Shipping** immediately before **Sales incl. shipping**.
 Shipping is the recorded customer charge net of shipping reversals; external
@@ -321,7 +335,7 @@ module without being assigned a restaurant brand. See the backend
 for the migration and later account assignment. No accounts are assigned by this
 change.
 
-Overview follows `scratch/dbac_frontend/drive-download-20261001T204445Z-1-001/DunnSalesApp.dc.html`: a sales hero above Channel mix and By channel on the left, with a sticky Channels rail on the right. Items follows the later `modified.html` prototype. The dashboard fills the available app content width. Its visible header places the Shopify Sales title at the top left and keeps a Brand selector visible with Dunn Brothers as its single available option, above the Overview/Items tabs. Its header, chart, summaries and tables share the page background and alignment, with whitespace and dividers separating sections instead of rounded card frames. The desktop rail shares the page background without a surrounding card or vertical divider; on smaller screens it becomes a full-width section. Items uses the same continuous page layout. The four hero summaries are Orders, AOV, Discounts and Sales reversals. A compact, initially collapsed Sales breakdown adds gross, discounts, reversals, net, shipping, taxes, any other charges and total sales. The current chart line turns green/red/neutral with the aggregate comparison and shows a dotted comparison average. Hover or keyboard inspection updates the hero's amount/date and reveals the comparison line. Timeframe controls sit below the chart. The nine-column channel table sorts and exports CSV; rail rows include real sparklines and comparison pills. Missing financial or comparison evidence remains unavailable instead of becoming zero.
+Overview follows `scratch/dbac_frontend/drive-download-20261001T204445Z-1-001/DunnSalesApp.dc.html`: a sales hero above Channel mix and By channel on the left, with a sticky Channels rail on the right. Items follows the later `modified.html` prototype. The dashboard fills the available app content width. Its visible header places the Shopify Sales title at the top left and keeps a Brand selector visible with Dunn Brothers as its single available option, above the Overview/Items tabs. Its header, chart, summaries and tables share the page background and alignment, with whitespace and dividers separating sections instead of rounded card frames. The desktop rail shares the page background without a surrounding card or vertical divider; on smaller screens it becomes a full-width section. Items uses the same continuous page layout. The four hero summaries are Orders, Average order value, Discounts and Sales reversals. A compact, initially collapsed Sales breakdown adds gross, discounts, reversals, net, shipping, taxes, any other charges and total sales. The current chart line turns green/red/neutral with the aggregate comparison and shows a dotted comparison average. Hover or keyboard inspection updates the hero's amount/date and reveals the comparison line. Timeframe controls sit below the chart. The nine-column channel table sorts and exports CSV; rail rows include real sparklines and comparison pills. Missing financial or comparison evidence remains unavailable instead of becoming zero.
 
 The Overview and selected-item current lines draw from start to finish with the prototype's exact 900ms `cubic-bezier(0.3, 0.7, 0.2, 1)` animation and normalized SVG path length. It replays when a new selection loads or Overview remounts, and when an item is selected through its bar or the product selector, switched to another product, or changed between quantity and net sales. Hover inspection and resizing do not restart it. Reduced-motion preferences show the complete line immediately. Comparison lines and the all-items bars remain static.
 
@@ -351,7 +365,7 @@ and partial source-filter notices remain visible when they affect the figures.
 
 Order types are Shop, Subscriptions and Draft-created orders, using the backend's classification. These options are disabled when source metadata is missing; All remains available so the user can recover from a source-filter error. Source shares are fractions in the API and are displayed as percentages. When the source breakdown contains unavailable orders, one short inline note confirms they remain included in All; the info popover explains that missing or outdated labels prevent classification. Completed orders whose captured source is `shopify_draft_order` or `draft_order` appear in Draft-created orders (`draft_orders`), unless captured channel/tag evidence already identifies Shop or Subscriptions. This category describes how the real order was created, not its payment status or whether it is wholesale. It can be selected independently in the order-type filter; when business mapping is unavailable, it also has a purple marker in the fallback source breakdown and rail; drawer labels and CSV exports use the same readable category name. Other remains available in the breakdown for the remaining captured sources. Pending means payment pending, independently of fulfillment status. Theoretical margin and Needs attention are intentionally absent. The category reads existing source metadata and needs no schema change, backfill, IAM update or Athena query.
 
-Financial reporting uses the API's `financialBasis: "sales_events"`: sales, edits, returns and adjustments belong to the date Shopify recorded that activity, converted to Central Time. Net sales already includes merchandise discounts and reversals; the separately displayed Sales reversals amount must not be subtracted again. Shipping and tax activity, plus any duties or fees, contribute to Total sales rather than merchandise Net sales. An order placed before the selected dates can contribute activity in them. Orders counts non-test orders placed in the selected dates, including cancelled orders, and does not increase for those earlier orders. AOV uses initial merchandise value after discounts, before later edits or reversals, divided by the placed-order count. Optional payment filters use captured current payment status; All includes paid and unpaid sales.
+Financial reporting uses the API's `financialBasis: "sales_events"`: sales, edits, returns and adjustments belong to the date Shopify recorded that activity, converted to Central Time. Net sales already includes merchandise discounts and reversals; the separately displayed Sales reversals amount must not be subtracted again. Shipping and tax activity, plus any duties or fees, contribute to Total sales rather than merchandise Net sales. An order placed before the selected dates can contribute activity in them. Orders counts non-test orders placed in the selected dates, including cancelled orders, and does not increase for those earlier orders. Average order value uses initial product value after discounts and applicable initial reporting pricing adjustments, before later edits or reversals, divided by the placed-order count. Optional payment filters use captured current payment status; All includes paid and unpaid sales.
 
 **Include freight** is an optional toggle beside the Overview amount's label,
 off by default. It displays **Sales incl. freight**: net merchandise sales plus
@@ -364,9 +378,10 @@ table remain visible. The headline, graph/table, rail sparklines, mix shares,
 comparisons, sorting and channel CSV all use the selected basis. CSV labels and
 filenames identify freight inclusion. The toggle does not issue another API
 request and persists across filter/tab changes until the page is reloaded.
-Product amounts, AOV and the detailed sales breakdown remain merchandise-based
-or separately itemized; the order drawer keeps its explicit net/shipping/tax/total
-columns. Missing shipping remains unknown, including with an older API response.
+Product amounts and the detailed sales breakdown remain merchandise-based
+or separately itemized. Average order value includes initial reporting pricing
+adjustments and excludes shipping and tax; the order drawer keeps its explicit
+net/shipping/tax/total columns. Missing shipping remains unknown, including with an older API response.
 No saved financial values, schemas, ingestion jobs or permissions are changed.
 
 `coverage.financialComplete` and the separate Overview/Items comparison-completeness flags control availability. A missing, outdated or incomplete ledger does not become a zero or silently fall back to the latest order snapshot. A visible note gives the affected order count, and amounts, quantities and affected comparisons remain unavailable. Complete histories can validly produce zero or negative values. Older installations without the financial schema may return `financialBasis: "order_snapshots"`; the page retains their legacy Refunds labels and snapshot definitions. That mode describes lifetime captured refunds on the selected placed-order cohort and is not interchangeable with event-date reporting.
@@ -488,9 +503,10 @@ Missing invoice amounts or freight remain unavailable with a concise review
 notice; switching off Include freight keeps known merchandise visible.
 
 The collapsed Invoice breakdown shows Shopify net, recovered FH discounts,
-invoice merchandise and, when selected, recorded freight. AOV, item reporting
-and Shopify discount metrics retain their original basis and are labeled
-accordingly. The orders drawer/export appends separate invoice merchandise and
+invoice merchandise and, when selected, recorded freight. Item reporting
+and Shopify discount metrics retain their captured Shopify basis. Average order
+value includes applicable initial reporting merchandise adjustments, regardless
+of the freight display toggle, and excludes shipping and tax. The orders drawer/export appends separate invoice merchandise and
 freight columns, with missing-evidence review notes. No private contact evidence
 is exposed by the sales endpoints.
 

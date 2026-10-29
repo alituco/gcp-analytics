@@ -5,7 +5,10 @@ import {
   dashboardSales,
   pricingAdjustmentBreakdown,
 } from "./fhSalesPresentation";
-import { sumKnownValues } from "./financialPresentation";
+import {
+  AVERAGE_ORDER_VALUE_DESCRIPTION,
+  sumKnownValues,
+} from "./financialPresentation";
 import { TrendChart, type ChartPoint } from "./Charts";
 import { HeroAmount, SalesChange, Delta } from "./MetricChange";
 import { Skeleton } from "./LoadingSkeleton";
@@ -108,7 +111,8 @@ export function SalesOverview({
     0,
   );
   const orders = chosen.reduce((n, r) => n + (r.row?.orders ?? 0), 0);
-  const initial = sumKnownValues(
+  // Weight the API's initial reporting values, not the activity-date sales total.
+  const initialOrderValue = sumKnownValues(
     chosen.map((r) =>
       r.row?.orders === 0
         ? 0
@@ -117,6 +121,10 @@ export function SalesOverview({
           : r.row.aov * r.row.orders,
     ),
   );
+  const averageOrderValue =
+    !!data?.currency && orders > 0 && initialOrderValue != null
+      ? initialOrderValue / orders
+      : null;
   const points =
     data?.series.map((p) => {
       const entries = chosen.map((r) =>
@@ -144,7 +152,7 @@ export function SalesOverview({
         "Pricing adjustment reversed",
         "Shipping",
         "Sales incl. shipping",
-        "Shopify AOV",
+        "Average order value",
       ],
       ...rows.map(({ channel, row, adjustment }) => [
         CHANNEL_LABELS[channel],
@@ -157,7 +165,7 @@ export function SalesOverview({
         adjustment?.reversed,
         row?.shipping,
         dashboardSales(row),
-        row?.aov,
+        data?.currency ? row?.aov : null,
       ]),
       [
         "Total",
@@ -274,11 +282,8 @@ export function SalesOverview({
           {[
             { label: "Orders", value: formatQuantity(orders) },
             {
-              label: "Shopify AOV",
-              value: formatMoney(
-                orders && initial != null ? initial / orders : null,
-                currency,
-              ),
+              label: "Average order value",
+              value: formatMoney(averageOrderValue, currency),
             },
             {
               label: "Discounts",
@@ -295,7 +300,14 @@ export function SalesOverview({
               ),
             },
           ].map((m) => (
-            <div key={m.label}>
+            <div
+              key={m.label}
+              title={
+                m.label === "Average order value"
+                  ? AVERAGE_ORDER_VALUE_DESCRIPTION
+                  : undefined
+              }
+            >
               <span>{m.label}</span>
               {loading ? (
                 <Skeleton width={90} height={28} />
@@ -481,7 +493,7 @@ export function SalesOverview({
                   "Pricing adjustment",
                   "Shipping",
                   "Sales incl. shipping",
-                  "Shopify AOV",
+                  "Average order value",
                   "% of sales",
                   "vs. LY",
                 ].map((h) => (
@@ -494,7 +506,9 @@ export function SalesOverview({
                           ? "Shopify merchandise reversals at their recorded value. Reversals of recovered value appear under Pricing adjustment."
                           : h === "Pricing adjustment"
                             ? "Added reporting value less reversed reporting value, including discount recoveries and saved pricing decisions."
-                            : undefined
+                            : h === "Average order value"
+                              ? AVERAGE_ORDER_VALUE_DESCRIPTION
+                              : undefined
                     }
                   >
                     {h}
@@ -555,7 +569,7 @@ export function SalesOverview({
                           ) : (
                             formatMoney(
                               v ?? null,
-                              currency,
+                              i === 6 ? (data?.currency ?? null) : currency,
                               false,
                               i === 6 ? 2 : 0,
                             )
@@ -614,8 +628,9 @@ export function SalesOverview({
           </p>
           <p>
             Saved order decisions replace the default. Price adjustments are
-            shown separately. Gross, discounts, reversals and Shopify AOV keep
-            their captured Shopify values.
+            shown separately. Gross, discounts and reversals keep their captured
+            Shopify values. Average order value includes initial merchandise
+            pricing adjustments and excludes shipping, tax and later changes.
           </p>
           <p>
             Returns and price edits can reverse previously added reporting

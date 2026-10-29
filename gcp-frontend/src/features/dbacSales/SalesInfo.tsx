@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { DbacSalesResponse } from "./types";
+import { AVERAGE_ORDER_VALUE_DESCRIPTION } from "./financialPresentation";
 import styles from "./DbacSalesDashboard.module.css";
 
 export function SalesInfo({
@@ -131,13 +132,13 @@ export function SalesInfo({
               </dd>
             </div>
             <div>
-              <dt>Orders & AOV</dt>
+              <dt>Orders &amp; average order value</dt>
               <dd>
                 {data?.filters.dateBasis === "invoice"
-                  ? "Orders count on their reporting date. AOV uses their initial merchandise value after discounts, before later changes. Test orders are excluded."
+                  ? `Orders count on their reporting date. Test orders are excluded. ${AVERAGE_ORDER_VALUE_DESCRIPTION}`
                   : events
-                    ? "Orders count when placed, including cancelled orders; test orders are excluded. AOV is their initial merchandise value after discounts, before later changes, per order."
-                    : "Orders count when placed. AOV is net merchandise sales per order."}
+                    ? `Orders count when placed, including cancelled orders; test orders are excluded. ${AVERAGE_ORDER_VALUE_DESCRIPTION}`
+                    : "Orders count when placed. Average order value is unavailable without initial order history."}
               </dd>
             </div>
             <div>

@@ -104,7 +104,12 @@ export function SalesSkeleton({
               <Skeleton width={90} />
             </div>
             <SummarySkeleton
-              labels={["Orders", "AOV", "Discounts", "Sales reversals"]}
+              labels={[
+                "Orders",
+                "Average order value",
+                "Discounts",
+                "Sales reversals",
+              ]}
             />
           </section>
           <aside
@@ -163,7 +168,7 @@ export function SalesSkeleton({
                       "Discounts",
                       "Sales reversals",
                       "Net",
-                      "AOV",
+                      "Average order value",
                       "% of net",
                       "Change",
                     ].map((label) => (

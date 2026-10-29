@@ -96,17 +96,26 @@ and `comparisonShipping`. These use the same filtered financial events, dates,
 completeness checks and comparison availability as their net-sales fields.
 Shipping amounts include signed shipping reversals and exclude shipping tax.
 The UI's optional Include freight basis is `netSales + shipping`, never
-`totalSales` (which can also contain taxes, duties and fees). API `netSales`,
-item values and AOV retain their original meaning. The added response fields read
+`totalSales` (which can also contain taxes, duties and fees). API `netSales` and
+item values are unchanged; including freight never changes AOV. These fields read
 already captured data; there is no database migration, backfill, new query or
 Athena scan. Legacy snapshot mode supplies the existing captured shipping totals
 for its placed-order cohorts rather than claiming event-date accounting.
 
 `orders` counts distinct real orders **placed** within the dates, regardless of
 payment or cancellation. `activityOrders` counts placed orders plus earlier
-orders with financial activity (or an uncollected possible update). AOV uses
-initial merchandise sales after discounts, excluding subsequent changes and
-reversals, divided by orders placed. Quantity is the signed net product quantity.
+orders with financial activity (or an uncollected possible update). API `aov`
+(Average order value) uses initial product sales after discounts plus applicable
+reporting pricing adjustments, divided by those same orders placed. It excludes
+shipping, tax and later edits/returns. Automatic FH recovery, saved discount
+decisions and verified missing merchandise are applied to each placed order's
+initial product evidence, with a verified order amount added once. The period's
+net `invoiceAdjustment` is never used as the AOV numerator: it can contain
+returns or edits of earlier orders. Current/comparison totals, channels and
+sources use this same cohort basis. Missing initial product evidence or unresolved
+initial merchandise makes AOV null; a verified zero remains zero. Incomplete
+activity on an older order can withhold period sales while a fully verified
+placed-order AOV remains available. Quantity is the signed net product quantity.
 
 A history is usable only when its version, complete flag, parent updated
 instant, capture instant, IDs, event counts, currencies and signed values are
@@ -116,8 +125,8 @@ Missing histories remain visibly unknown, never empty zero ledgers or silent
 snapshot replacements. A stale older order updated during/after the period is
 included conservatively even if its saved event extent has no overlap.
 Coverage supplies current, comparison and item last-year completeness and
-missing-order counts. If any applicable history is incomplete, aggregate money,
-quantity, source rows and chart values stay null. Individual complete drawer
+missing-order counts. If any applicable history is incomplete, aggregate sales,
+quantity, source sales and chart values stay null. Individual complete drawer
 rows can still show their verified contributions. A product with unknown
 quantity can retain known money while its quantity stays null.
 
@@ -141,6 +150,8 @@ orders placed in the dates, allocated item net, cumulative captured refunds and
 exclusion of cancellations. Tax-inclusive or mixed-currency snapshots lack
 sufficient evidence and return null. This environment fallback is never used
 to mask an incomplete financial ledger once the event schema is available.
+Snapshot-mode AOV is null because current subtotals cannot establish the initial
+financial agreements and reporting pricing adjustments required by its definition.
 
 ## Optional FH Roasted invoice values
 
@@ -152,7 +163,9 @@ have been applied to the isolated child database only.
 
 When financial accounting, classifications and this column are available,
 `capabilities.invoiceValues` enables a separate optional reporting basis. Existing
-`netSales`, discounts, shipping, total sales, item values and AOV are unchanged.
+`netSales`, discounts, shipping, total sales and item values are unchanged.
+The main AOV uses the applicable initial-order merchandise adjustment as described
+above, independently of this optional invoice-value view.
 For confirmed FH Roasted orders whose initial merchandise was entirely free
 because of recoverable discounts, `invoiceAdjustment` restores those signed
 before-tax discounts on zero-net product events. Signed returns/updates reduce

@@ -108,8 +108,8 @@ export function channelPresentation(
       ? filters.businessChannel
       : null;
   const orders = rail.reduce((total, row) => total + row.orders, 0);
-  // AOV is based on placed merchandise in event mode, so do not derive it from net.
-  const initialMerchandise = sumKnownValues(
+  // AOV includes initial reporting adjustments; activity-date net is a different cohort.
+  const initialOrderValue = sumKnownValues(
     rail.map((row) =>
       row.orders === 0 ? 0 : row.aov === null ? null : row.aov * row.orders,
     ),
@@ -122,10 +122,8 @@ export function channelPresentation(
         refunds: sumKnownValues(rail.map((row) => row.refunds)),
         netSales: sumKnownValues(rail.map((row) => row.netSales)),
         aov:
-          orders > 0 &&
-          initialMerchandise !== null &&
-          rail.every((row) => row.netSales !== null)
-            ? initialMerchandise / orders
+          !!data.currency && orders > 0 && initialOrderValue !== null
+            ? initialOrderValue / orders
             : null,
       }
     : data.current;
