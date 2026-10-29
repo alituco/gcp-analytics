@@ -77,17 +77,6 @@ const DUNN_DEVELOPMENT = {
 
 export const ANALYTICS_REGISTRY = [
   {
-    id: "dbac-sales",
-    title: "Shopify Sales",
-    description: "Shopify sales, order sources and product comparisons",
-    href: "/app/analytics/shopify-sales",
-    status: "ready",
-    category: "analytics",
-    accessScope: "capability",
-    brandAvailability: DUNN_READY,
-    requiredAnyCapabilities: ["dbac.sales.read", "dbac.sales.manage"],
-  },
-  {
     id: "ezcater-connection",
     title: "ezCater Connection",
     description: "Manage connections, scrape schedules and payment imports",
@@ -427,6 +416,17 @@ export const ANALYTICS_REGISTRY = [
     showOnHome: false,
     brandAvailability: BOTH_READY,
     requiredCapability: "data_validation.admin",
+  },
+  {
+    id: "dbac-sales",
+    title: "Shopify Sales",
+    description: "Shopify sales, order sources and product comparisons",
+    href: "/app/analytics/shopify-sales",
+    status: "ready",
+    category: "analytics",
+    accessScope: "capability",
+    brandAvailability: DUNN_READY,
+    requiredAnyCapabilities: ["dbac.sales.read", "dbac.sales.manage"],
   },
 ] as const satisfies readonly AnalyticsEntry[];
 
