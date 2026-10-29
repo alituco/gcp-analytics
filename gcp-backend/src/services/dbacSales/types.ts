@@ -47,6 +47,7 @@ export type DbacTotals = {
   shipping: number | null;
   tax: number | null;
   totalSales: number | null;
+  /** Average initial product value after discounts and reporting adjustments for placed orders; excludes shipping, tax and later activity. */
   aov: number | null;
   duties?: number | null;
   fees?: number | null;

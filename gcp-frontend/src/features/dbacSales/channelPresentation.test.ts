@@ -183,7 +183,7 @@ test("category selection keeps every mix/table row and the all-channel footer", 
   assert.equal(view.comparisonNetSales, 175);
 });
 
-test("the footer preserves placed-merchandise AOV instead of using net divided by orders", () => {
+test("the footer weights initial reporting order values instead of using period net divided by orders", () => {
   const data = response();
   data.channels![0].aov = 300;
   data.channels![1].aov = 50;
@@ -195,6 +195,13 @@ test("the footer preserves placed-merchandise AOV instead of using net divided b
   assert.equal(view.totals.aov, 100);
   assert.notEqual(view.totals.aov, view.totals.netSales! / view.totals.orders);
   data.channels![1].aov = null;
+  assert.equal(channelPresentation(data, filters).totals.aov, null);
+});
+
+test("channel averages are not combined when the reporting currency is unknown", () => {
+  const data = response();
+  data.currency = null;
+  data.current.aov = null;
   assert.equal(channelPresentation(data, filters).totals.aov, null);
 });
 
@@ -252,7 +259,7 @@ test("unavailable mapping or absent channel summaries preserve the source fallba
   }
 });
 
-test("an incomplete earlier-order channel keeps the all-channel AOV unavailable", () => {
+test("missing earlier-order activity does not hide a known placed-cohort average", () => {
   const data = response();
   const earlier: DbacChannelSummary = {
     ...channel("fh_roasted", 0, 0),
@@ -265,7 +272,7 @@ test("an incomplete earlier-order channel keeps the all-channel AOV unavailable"
   earlier.grossSales = null;
   const incomplete = channelPresentation(data, filters);
   assert.equal(incomplete.totals.netSales, null);
-  assert.equal(incomplete.totals.aov, null);
+  assert.equal(incomplete.totals.aov, completeAov);
 });
 
 test("freight changes channel totals, shares and comparisons while preserving merchandise and AOV", () => {

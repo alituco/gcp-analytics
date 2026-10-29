@@ -237,10 +237,8 @@ function totals(
     shipping: amount("shipping"),
     tax: amount("tax"),
     totalSales: amount("total"),
-    aov:
-      moneyAvailable && totalNet !== null && orders.length
-        ? totalNet / 100 / orders.length
-        : null,
+    // Snapshots cannot establish initial agreements or reporting adjustments.
+    aov: null,
   };
 }
 
@@ -537,6 +535,7 @@ export function summarize(
     );
   const warnings = [
     "Financials are the latest captured state of orders placed in this period, not transactions or refunds issued during the period.",
+    "Average order value is unavailable without initial financial agreements and reporting pricing adjustments; current order subtotals are not substituted.",
     "Item net sales allocate each order's captured net subtotal across surviving quantities and discounted unit prices; they are an estimate of item revenue.",
     "Gross sales reconstruct the original subtotal before original discounts; discounts and refunds describe the captured order state.",
     "Capture coverage is the available date extent and does not establish complete historical order coverage. Longer charts group dates into seven-day or thirty-day intervals.",

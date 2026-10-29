@@ -313,6 +313,32 @@ function safe(value: number): number {
     throw new Error("Financial total exceeds safe integer cents.");
   return value;
 }
+/** Initial product value on the reporting basis; later activity is never AOV. */
+function initialMerchandise(context: Context, order: OrderRow): number | null {
+  const history = context.histories.get(order.id)!,
+    policy = context.invoicePolicies.get(order.id)!;
+  const initial = history.events.filter(
+    (event) =>
+      event.reason === "ORDER" &&
+      event.action === "ORDER" &&
+      event.lineType === "PRODUCT",
+  );
+  if (!history.complete || !initial.length || policy.missingMerchandise)
+    return null;
+  return safe(
+    initial.reduce(
+      (sum, event) =>
+        sum +
+        event.total -
+        event.tax +
+        merchandiseEventAdjustment(policy, event),
+      0,
+    ) +
+      (policy.merchandiseResolution
+        ? cents(policy.merchandiseResolution.amount)!
+        : 0),
+  );
+}
 function periodData(
   context: Context,
   period: Period | null,
@@ -443,17 +469,10 @@ function periodData(
   const complete = missing.length === 0;
   const money = (value: number) =>
     complete && context.moneyAvailable ? safe(value) / 100 : null;
-  // Shopify AOV excludes all changes made after an order's initial agreement.
-  const originalNet = placed.reduce(
-    (sum, order) =>
-      sum +
-      context.histories
-        .get(order.id)!
-        .events.filter(
-          (event) => event.reason === "ORDER" && event.lineType === "PRODUCT",
-        )
-        .reduce((value, event) => value + event.total - event.tax, 0),
-    0,
+  // Use exactly the placed-order cohort, rather than the period's signed
+  // adjustments (which can include returns or edits of much older orders).
+  const initialValues = placed.map((order) =>
+    initialMerchandise(context, order),
   );
   return {
     placed,
@@ -490,8 +509,14 @@ function periodData(
       duties: money(duties),
       fees: money(fees),
       aov:
-        complete && context.moneyAvailable && placed.length
-          ? safe(originalNet) / 100 / placed.length
+        context.moneyAvailable &&
+        placed.length &&
+        initialValues.every((value) => value !== null)
+          ? safe(
+              initialValues.reduce<number>((sum, value) => sum + value!, 0),
+            ) /
+            100 /
+            placed.length
           : null,
     },
   };
@@ -797,7 +822,7 @@ export function summarizeFinancialHistory(
           : now.totals.invoiceAdjustmentReversed,
         missingInvoiceOrders: now.totals.missingInvoiceOrders,
         missingFreightOrders: now.totals.missingFreightOrders,
-        aov: current.missing.length ? null : now.totals.aov,
+        aov: now.totals.aov,
         share:
           current.totals.netSales && now.totals.netSales !== null
             ? now.totals.netSales / current.totals.netSales
@@ -867,7 +892,7 @@ export function summarizeFinancialHistory(
     filters.dateBasis === "invoice"
       ? "Initial sales and order counts use recorded invoice dates, then planned invoice/ship dates, then entered/order dates. Later edits and reversals keep their activity dates. Test orders are excluded."
       : "Sales and reversals use each financial event's date in Central Time. Orders count real orders placed in the selected dates, including cancelled and unpaid orders; test orders are excluded.",
-    "AOV uses initial merchandise sales after discounts, before later edits and reversals, divided by orders on the selected date basis. Item quantities are signed net quantities; order adjustments without an item remain a separate row.",
+    "Average order value uses initial product sales after discounts and reporting pricing adjustments, divided by the same orders placed on the selected date basis. Shipping, tax, later edits and reversals are excluded. Missing initial prices remain unavailable. Item quantities are signed net quantities; order adjustments without an item remain a separate row.",
     "Payment filters use the order's current captured payment status, not its status at the time of each sale or reversal.",
     "Capture coverage indicates the saved date extent, not proof that every historical or deleted Shopify order is available. Longer charts group seven-day or thirty-day intervals.",
   ];
