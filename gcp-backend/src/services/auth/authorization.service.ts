@@ -135,13 +135,11 @@ export async function buildRequestAuthContext(
       ? "dbac_reporting"
       : "standard";
   // Administrators retain full DBAC access without a separate grant. For other
-  // users, the reporting boundary survives grant revocation, and a stray grant
-  // cannot enroll a standard account or open DBAC access.
+  // users, a grant adds Shopify capabilities without changing restaurant access.
+  // The optional reporting profile remains an independent restriction.
   const dbacAccess = ADMIN_ROLES.has(role)
     ? "manage"
-    : accessProfile === "dbac_reporting"
-      ? await getDbacAccessLevel(user.id)
-      : null;
+    : await getDbacAccessLevel(user.id);
   const accessibleBrands = franchiseeId
     ? await getUserAccessibleBrands(user.id)
     : [];

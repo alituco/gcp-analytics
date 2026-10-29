@@ -82,6 +82,60 @@ test("server-authorized admins retain their normal modules and can open Shopify"
   assert.deepEqual(context.accessibleBrands, ["rusty_taco", "dunn_brothers"]);
 });
 
+test("standard viewer DBAC grants add Shopify without changing restaurant or admin access", () => {
+  const context = {
+    role: "viewer",
+    accessProfile: "standard",
+    accessibleBrands: ["rusty_taco", "dunn_brothers"],
+    capabilities: VIEWER_CAPABILITIES,
+    selectedBrand: "rusty_taco",
+    releaseChannel: "production" as const,
+  };
+  const allowedIds = (capabilities: string[]) =>
+    ANALYTICS_REGISTRY.filter(
+      (entry) =>
+        getAnalyticsModuleAccess(entry, { ...context, capabilities }).allowed,
+    )
+      .map((entry) => entry.id)
+      .sort();
+  const existing = allowedIds(context.capabilities);
+  assert.equal(existing.includes("dbac-sales"), false);
+  assert.ok(existing.includes("reciprofity-recipes"));
+
+  for (const grant of [
+    ["dbac.sales.read"],
+    ["dbac.sales.read", "dbac.sales.manage"],
+  ]) {
+    const capabilities = [...context.capabilities, ...grant];
+    assert.deepEqual(
+      allowedIds(capabilities),
+      [...existing, "dbac-sales"].sort(),
+    );
+    for (const id of ["daily-sales", "weekly-sales", "hourly-sales"] as const) {
+      assert.deepEqual(
+        getAnalyticsModuleAccess(id, { ...context, capabilities })
+          .availableBrands,
+        ["rusty_taco", "dunn_brothers"],
+      );
+    }
+    for (const id of [
+      "data-validation",
+      "dunn-lto-campaigns",
+      "plum-ingestion-settings",
+      "ezcater-connection",
+      "cogs-items",
+    ] as const) {
+      assert.equal(
+        getAnalyticsModuleAccess(id, { ...context, capabilities }).allowed,
+        false,
+        id,
+      );
+    }
+  }
+  assert.deepEqual(context.accessibleBrands, ["rusty_taco", "dunn_brothers"]);
+  assert.deepEqual(context.capabilities, ["analytics.read", "dunn.lto.export"]);
+});
+
 test("DBAC reporting profile exposes exactly four modules and Dunn restaurant views", () => {
   const context = {
     role: "viewer",
