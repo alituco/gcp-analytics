@@ -11,12 +11,14 @@ require.extensions[".css"] = (module) => {
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 
 let canManage = false;
+let accessProfile = "dbac_reporting";
 const resourceAccess: { key: string; enabled: boolean }[] = [];
 const authPath = require.resolve("../../lib/auth/useRequireAnalyticsModule");
 require(authPath);
 require.cache[authPath]!.exports = {
   useRequireAnalyticsModule: () => ({
     checking: false,
+    user: { role: "viewer", accessProfile },
     hasCapability: (capability: string) =>
       canManage && capability === "dbac.sales.manage",
   }),
@@ -84,7 +86,7 @@ const { DbacSalesDashboard } =
 const { SalesOverview } =
   require("./SalesOverview") as typeof import("./SalesOverview");
 
-test("DBAC read-only dashboard shows reporting and disables all management surfaces and loaders", (context) => {
+test("DBAC grants control reader and manager surfaces for standard and reporting viewers", (context) => {
   const calls: RequestInit[] = [];
   context.mock.method(
     globalThis,
@@ -94,46 +96,49 @@ test("DBAC read-only dashboard shows reporting and disables all management surfa
       throw new Error("Rendering reporting must not write to the API");
     },
   );
-  canManage = false;
-  resourceAccess.length = 0;
-  const html = renderToStaticMarkup(React.createElement(DbacSalesDashboard));
-  for (const text of [
-    "Overview",
-    "Item performance",
-    "View orders",
-    "Export CSV",
-  ])
-    assert.ok(html.includes(text), text);
-  for (const text of [
-    "Flags &amp; mapping",
-    "Review order pricing",
-    "Review reversals",
-    "missing →",
-    "Order lookup",
-    "Order review",
-    "Companies",
-    "Customers",
-  ])
-    assert.ok(!html.includes(text), text);
-  for (const key of ["ongoing-review", "workbook-flags"])
-    assert.deepEqual(
-      resourceAccess.filter((access) => access.key === key),
-      [{ key, enabled: false }],
-    );
-  assert.equal(calls.length, 0);
+  for (const profile of ["standard", "dbac_reporting"]) {
+    accessProfile = profile;
+    canManage = false;
+    resourceAccess.length = 0;
+    const html = renderToStaticMarkup(React.createElement(DbacSalesDashboard));
+    for (const text of [
+      "Overview",
+      "Item performance",
+      "View orders",
+      "Export CSV",
+    ])
+      assert.ok(html.includes(text), text);
+    for (const text of [
+      "Flags &amp; mapping",
+      "Review order pricing",
+      "Review reversals",
+      "missing →",
+      "Order lookup",
+      "Order review",
+      "Companies",
+      "Customers",
+    ])
+      assert.ok(!html.includes(text), text);
+    for (const key of ["ongoing-review", "workbook-flags"])
+      assert.deepEqual(
+        resourceAccess.filter((access) => access.key === key),
+        [{ key, enabled: false }],
+      );
+    assert.equal(calls.length, 0);
 
-  canManage = true;
-  const managedHtml = renderToStaticMarkup(
-    React.createElement(DbacSalesDashboard),
-  );
-  assert.ok(managedHtml.includes("Flags &amp; mapping"));
-  assert.ok(managedHtml.includes("Review order pricing"));
-  assert.ok(managedHtml.includes("Review reversals"));
-  assert.ok(
-    resourceAccess.some(
-      (access) => access.key === "ongoing-review" && access.enabled,
-    ),
-  );
+    canManage = true;
+    const managedHtml = renderToStaticMarkup(
+      React.createElement(DbacSalesDashboard),
+    );
+    assert.ok(managedHtml.includes("Flags &amp; mapping"));
+    assert.ok(managedHtml.includes("Review order pricing"));
+    assert.ok(managedHtml.includes("Review reversals"));
+    assert.ok(
+      resourceAccess.some(
+        (access) => access.key === "ongoing-review" && access.enabled,
+      ),
+    );
+  }
 });
 
 test("reporting overview keeps read drilldowns but omits flag, price and reversal correction controls", () => {

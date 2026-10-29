@@ -266,12 +266,14 @@ test("administrators keep full DBAC and normal admin access despite a stored rea
 });
 
 test("inactive accounts cannot use an explicit DBAC grant", async (t) => {
-  mockAuthorizationQueries(t, {
-    user: dbUser({ is_active: false, access_profile: "dbac_reporting" }),
-    accessibleBrands: ["dunn_brothers"],
-    dbacAccess: "manage",
-  });
-  assert.equal(await buildRequestAuthContext(100), null);
+  for (const access_profile of ["standard", "dbac_reporting"] as const) {
+    mockAuthorizationQueries(t, {
+      user: dbUser({ is_active: false, access_profile }),
+      accessibleBrands: ["dunn_brothers"],
+      dbacAccess: "manage",
+    });
+    assert.equal(await buildRequestAuthContext(100), null);
+  }
 });
 
 test("reporting profile persists without a Shopify grant and retains only restaurant reporting capabilities", async (t) => {
@@ -286,19 +288,67 @@ test("reporting profile persists without a Shopify grant and retains only restau
   assert.deepEqual(authz.accessibleStoreIdNumsByBrand, { dunn_brothers: [1] });
 });
 
-test("stray Shopify grants do not authorize standard or unmigrated non-admin accounts", async (t) => {
+test("Shopify grants add only the requested capabilities to existing non-admin access", async (t) => {
   for (const access_profile of [undefined, "standard"] as const) {
+    const scenario: AuthScenario = {
+      user: dbUser({ access_profile }),
+      accessibleBrands: ["dunn_brothers", "rusty_taco"],
+    };
+    mockAuthorizationQueries(t, scenario);
+    const baseline = await buildRequestAuthContext(100);
+    assert.ok(baseline);
     for (const dbacAccess of ["read", "manage"] as const) {
       mockAuthorizationQueries(t, {
-        user: dbUser({ access_profile }),
-        accessibleBrands: ["dunn_brothers"],
+        ...scenario,
         dbacAccess,
       });
       const authz = await buildRequestAuthContext(100);
       assert.ok(authz);
       assert.equal(authz.accessProfile, "standard");
-      assert.equal(authz.hasCapability("dbac.sales.read"), false);
-      assert.equal(authz.hasCapability("dbac.sales.manage"), false);
+      assert.equal(authz.role, "viewer");
+      assert.equal(authz.hasCapability("dbac.sales.read"), true);
+      assert.equal(
+        authz.hasCapability("dbac.sales.manage"),
+        dbacAccess === "manage",
+      );
+      assert.deepEqual(
+        authz.capabilities.filter(
+          (capability) => !capability.startsWith("dbac."),
+        ),
+        baseline.capabilities,
+      );
+      assert.deepEqual(authz.accessibleBrands, baseline.accessibleBrands);
+      assert.deepEqual(
+        authz.accessibleStoreIdsByBrand,
+        baseline.accessibleStoreIdsByBrand,
+      );
+      assert.deepEqual(
+        authz.accessibleStoreIdNumsByBrand,
+        baseline.accessibleStoreIdNumsByBrand,
+      );
+      for (const capability of [
+        "data_validation.admin",
+        "dunn.plum.admin",
+        "dunn.lto.manage",
+        "rusty.plum.admin",
+        "store_profiles.edit",
+      ] as const) {
+        assert.equal(authz.hasCapability(capability), false);
+      }
     }
+    mockAuthorizationQueries(t, scenario);
+    const revoked = await buildRequestAuthContext(100);
+    assert.ok(revoked);
+    assert.equal(revoked.accessProfile, "standard");
+    assert.deepEqual(revoked.capabilities, baseline.capabilities);
+    assert.deepEqual(revoked.accessibleBrands, baseline.accessibleBrands);
+    assert.deepEqual(
+      revoked.accessibleStoreIdsByBrand,
+      baseline.accessibleStoreIdsByBrand,
+    );
+    assert.deepEqual(
+      revoked.accessibleStoreIdNumsByBrand,
+      baseline.accessibleStoreIdNumsByBrand,
+    );
   }
 });

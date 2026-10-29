@@ -20,7 +20,13 @@ their normal application access and can view and manage Shopify Sales without
 a separate grant. Active non-admin DBAC accounts need an explicit `read` or
 `manage` grant.
 
-For a DBAC reporting account, use a non-admin account with
+To add Shopify to an existing non-admin account, save a `read` or `manage` grant
+and keep its role, `access_profile`, franchisee and store permissions unchanged.
+The grant adds Shopify capabilities to the account's existing access. Removing
+it removes only those capabilities; it does not remove restaurant access or
+turn the account into an administrator.
+
+For an account restricted to DBAC and the three restaurant reports, use
 `access_profile = 'dbac_reporting'` and assign its Shopify grant in the same
 transaction. This profile allows only the existing Dunn Daily, Weekly and
 Hourly dashboards, the Weekly store drilldown, and Shopify Sales. The account
@@ -29,10 +35,10 @@ come from the existing franchisee/store permissions; this feature creates no
 stores and adds no restaurant access. A reporting account without restaurant
 access can use Shopify without assigning a restaurant brand.
 
-The profile and Shopify grant are separate: deleting a grant revokes Shopify
-access while retaining the three-dashboard restriction. Do not reset the
-profile when revoking Shopify. A grant on a standard non-admin account does
-not enable Shopify; account setup must explicitly select the reporting profile.
+The optional profile and Shopify grant are separate: deleting a grant revokes
+Shopify access while retaining any existing three-dashboard restriction. Do not
+change an account's profile when granting or revoking a feature unless a change
+to its broader application access is also intended.
 Missing grant tables deny non-admin DBAC access. Authentication rechecks active
 status, role, profile and grants on each request, so revocation applies to
 existing sessions.

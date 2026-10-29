@@ -302,6 +302,11 @@ application access. Other accounts need an explicit DBAC grant; Dunn restaurant
 membership alone does not enable Shopify. It is not in the Beta group. Backend
 routes independently enforce read/manage access.
 
+A grant on a `standard` account adds Shopify to its existing modules. Its
+restaurant brands, stores, role and profile stay unchanged. A `read` grant opens
+reports without editing; `manage` also enables Shopify management without
+granting unrelated administrator tools.
+
 Non-admin accounts with `accessProfile: "dbac_reporting"` see only the existing Dunn Daily,
 Weekly and Hourly dashboards plus Shopify Sales. The Weekly store drilldown
 remains available. Their restaurant data still uses the existing store

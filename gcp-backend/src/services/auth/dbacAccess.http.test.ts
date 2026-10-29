@@ -156,11 +156,13 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
   // Token role/email are intentionally stale. Database identity/grants win.
   const cookie = `${env.COOKIE_NAME}=${jwt.sign({ sub: user.id, role: "admin", email: "stale@example.test" }, env.JWT_SECRET)}`;
-  const call = (path: string, method = "GET") =>
+  const call = (path: string, method = "GET", body: unknown = {}) =>
     fetch(`${base}${path}`, {
       method,
       headers: { Cookie: cookie, "Content-Type": "application/json" },
-      ...(method === "POST" || method === "PUT" ? { body: "{}" } : {}),
+      ...(method === "POST" || method === "PUT"
+        ? { body: JSON.stringify(body) }
+        : {}),
     });
   const sales = "/dbac/sales?start=2026-09-01&end=2026-09-30";
   assert.equal((await fetch(`${base}${sales}`)).status, 401);
@@ -195,13 +197,109 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
   assert.equal(grantQueries, 0, "administrators never query explicit grants");
   missingGrantTable = false;
   user.role = "viewer";
+  grant = null;
   managementWrites = 0;
   dbacReads = 0;
   assert.equal(
     (await call(sales)).status,
     403,
-    "a stray grant does not authorize a standard non-admin account",
+    "an ordinary restaurant user without a grant cannot open Shopify",
   );
+  const standardBaseline = await (await call("/auth/me")).json();
+  assert.equal(standardBaseline.user.accessProfile, "standard");
+  const standardBrands = await (await call("/auth/brands")).json();
+  assert.deepEqual(standardBrands.brands, ["dunn_brothers", "rusty_taco"]);
+  const rustyStores = await (await call("/stores?brand=rusty_taco")).json();
+  assert.equal(
+    (await call("/dunn/kpis?asOf=2026-09-30&storeIds=1")).status,
+    200,
+  );
+
+  grant = "read";
+  assert.equal((await call(sales)).status, 200);
+  assert.equal((await call("/dbac/channels/accounts")).status, 200);
+  assert.equal((await call("/dbac/channels/preview", "POST")).status, 403);
+  assert.equal(managementWrites, 0);
+  const additiveRead = await (await call("/auth/me")).json();
+  assert.equal(additiveRead.user.accessProfile, "standard");
+  assert.equal(additiveRead.user.role, "viewer");
+  assert.deepEqual(
+    additiveRead.user.capabilities,
+    [...standardBaseline.user.capabilities, "dbac.sales.read"].sort(),
+  );
+  assert.deepEqual(await (await call("/auth/brands")).json(), standardBrands);
+  assert.deepEqual(
+    await (await call("/stores?brand=dunn_brothers")).json(),
+    existingStores,
+  );
+  assert.deepEqual(
+    await (await call("/stores?brand=rusty_taco")).json(),
+    rustyStores,
+  );
+
+  grant = "manage";
+  assert.equal((await call(sales)).status, 200);
+  assert.equal((await call("/dbac/channels/preview", "POST")).status, 200);
+  assert.equal(managementWrites, 1);
+  const additiveManage = await (await call("/auth/me")).json();
+  assert.equal(additiveManage.user.accessProfile, "standard");
+  assert.equal(additiveManage.user.role, "viewer");
+  assert.deepEqual(
+    additiveManage.user.capabilities,
+    [
+      ...standardBaseline.user.capabilities,
+      "dbac.sales.read",
+      "dbac.sales.manage",
+    ].sort(),
+  );
+  assert.equal((await call("/dunn/admin/lto-campaigns")).status, 403);
+  assert.equal(
+    (
+      await call("/store-site-profiles/300", "PUT", {
+        brandKey: "dunn_brothers",
+      })
+    ).status,
+    403,
+  );
+
+  grant = null;
+  assert.equal((await call(sales)).status, 403);
+  assert.equal((await call("/dbac/channels/preview", "POST")).status, 403);
+  const additiveRevoked = await (await call("/auth/me")).json();
+  assert.equal(additiveRevoked.user.accessProfile, "standard");
+  assert.deepEqual(
+    additiveRevoked.user.capabilities,
+    standardBaseline.user.capabilities,
+  );
+  assert.deepEqual(await (await call("/auth/brands")).json(), standardBrands);
+  assert.deepEqual(
+    await (await call("/stores?brand=dunn_brothers")).json(),
+    existingStores,
+  );
+  assert.deepEqual(
+    await (await call("/stores?brand=rusty_taco")).json(),
+    rustyStores,
+  );
+  assert.equal(
+    (await call("/dunn/kpis?asOf=2026-09-30&storeIds=1")).status,
+    200,
+  );
+  assert.deepEqual(restaurantInputs[0], restaurantInputs[1]);
+  missingGrantTable = true;
+  assert.equal((await call(sales)).status, 403);
+  assert.deepEqual(
+    (await (await call("/auth/me")).json()).user.capabilities,
+    standardBaseline.user.capabilities,
+  );
+  missingGrantTable = false;
+  grant = "read";
+  user.is_active = false;
+  assert.equal((await call(sales)).status, 403);
+  user.is_active = true;
+
+  restaurantInputs.length = 0;
+  managementWrites = 0;
+  dbacReads = 0;
   user.access_profile = "dbac_reporting";
   grantQueries = 0;
   const me = await (await call("/auth/me")).json();
