@@ -1,6 +1,6 @@
 # Shopify business categories
 
-Permission-controlled category mapping for Shopify Sales. Reads require `dbac.sales.read`; changes and POST previews require `dbac.sales.manage`. Role and Dunn restaurant access do not grant Shopify access. See [account setup](../dbacSales/README.md#access-and-account-setup). Ordinary retail falls into **E-commerce**; approved business buyers map to **Wholesale**, **FH Roasted**, or **CPG**. **Unclassified** contains orders requiring a decision. These categories are independent of Shopify creation sources (Shop, Subscriptions, Draft-created). All sales, discounts, reversals, date attribution and payment calculations continue to use the existing financial reporting service.
+Permission-controlled category mapping for Shopify Sales. Reads require `dbac.sales.read`; changes and POST previews require `dbac.sales.manage`. Administrators receive both capabilities automatically. Non-admin accounts need an explicit DBAC grant; Dunn restaurant access alone does not grant Shopify access. See [account setup](../dbacSales/README.md#access-and-account-setup). Ordinary retail falls into **E-commerce**; approved business buyers map to **Wholesale**, **FH Roasted**, or **CPG**. **Unclassified** contains orders requiring a decision. These categories are independent of Shopify creation sources (Shop, Subscriptions, Draft-created). All sales, discounts, reversals, date attribution and payment calculations continue to use the existing financial reporting service.
 
 ## Customer mapping v1
 
@@ -16,7 +16,7 @@ explicitly.
 all captured profiles by exact numeric/GID customer ID, name or email. Profiles
 without orders can be linked. `GET /customer-orders?customerId=...` pages the
 customer's captured non-test orders directly, including excluded orders. Both
-require explicit DBAC read access and use bounded pagination. Identity joins use
+require DBAC read capability and use bounded pagination. Identity joins use
 the shop and Shopify customer ID, never the person's name or address.
 Optional `accountId` scopes the paginated list to a current-shop company and includes all linked customer IDs, using the ID as a fallback name when the captured profile is missing, with the same access gate and existing tables.
 
@@ -130,7 +130,7 @@ financial history returns a null event list. Receipt previews and saves are unch
 `GET /api/dbac/channels/order-pricing-order` accepts the same report filters and
 a numeric `orderId`, returning one fresh receipt and its save token. The original
 full `GET /order-pricing` and `POST /order-pricing` remain compatible. All reads
-require explicit DBAC read access and retain `Cache-Control: no-store`; the backend
+require DBAC read capability and retain `Cache-Control: no-store`; the backend
 does not cache financial evidence or save tokens. Saves still revalidate current
 evidence and commit the decision and audit together. No new schema is required.
 

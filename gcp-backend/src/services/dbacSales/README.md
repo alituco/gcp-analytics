@@ -3,10 +3,11 @@
 The frontend is named **Shopify Sales** at `/app/analytics/shopify-sales`. Existing
 DBAC endpoint names remain unchanged for compatibility.
 
-Authenticated `GET /dbac/sales` and `GET /dbac/orders` require explicit
+Authenticated `GET /dbac/sales` and `GET /dbac/orders` require
 `dbac.sales.read` access. `dbac.sales.manage` includes read access and permits
-pricing, mapping and review changes. Administrator status, Dunn brand access
-and restaurant assignments do not grant Shopify access. Shopify orders remain
+pricing, mapping and review changes. Administrators receive both capabilities
+automatically. Non-admin accounts need an explicit DBAC grant; Dunn brand access
+and restaurant assignments alone do not grant Shopify access. Shopify orders remain
 scoped to `dunn_brothers` / `dunn-brothers-coffee.myshopify.com`. Reporting reads
 existing `serving.shopify_orders` and `serving.shopify_order_items`, with no
 Athena queries or reporting writes.
@@ -14,9 +15,10 @@ Athena queries or reporting writes.
 ## Access and account setup
 
 Migration `0065_dbac_access.sql` adds `public.dbac_access_grants` and
-`public.users.access_profile`. It seeds no users or grants. Each active account
-needs an explicit `read` or `manage` grant. Internal administrators keep their
-normal application access, but also need a grant to open Shopify Sales.
+`public.users.access_profile`. It seeds no users or grants. Administrators keep
+their normal application access and can view and manage Shopify Sales without
+a separate grant. Active non-admin DBAC accounts need an explicit `read` or
+`manage` grant.
 
 For a DBAC reporting account, use a non-admin account with
 `access_profile = 'dbac_reporting'` and assign its Shopify grant in the same
@@ -31,13 +33,15 @@ The profile and Shopify grant are separate: deleting a grant revokes Shopify
 access while retaining the three-dashboard restriction. Do not reset the
 profile when revoking Shopify. A grant on a standard non-admin account does
 not enable Shopify; account setup must explicitly select the reporting profile.
-Missing grant tables fail closed. Authentication rechecks active status,
-profile and grants on each request, so revocation applies to existing sessions.
+Missing grant tables deny non-admin DBAC access. Authentication rechecks active
+status, role, profile and grants on each request, so revocation applies to
+existing sessions.
 
-Apply the migration before assigning accounts. Deploying with no grants means
-no account, including administrators, can open Shopify Sales. No email-based
-allowlist or automatic grants are provided. The implementation has not assigned
-any production accounts or changed restaurant permissions.
+Apply the migration before assigning non-admin DBAC accounts. With no grants,
+administrators can still view and manage Shopify Sales, while other accounts
+cannot. Administrator access follows the current database role, not an email
+allowlist or a stored DBAC grant. This policy does not change account roles,
+restaurant brands or store assignments.
 
 Both routes accept inclusive `start`/`end` dates, `comparison=prior|yoy`,
 `source=all|shop|subscriptions|draft_orders`, and comma-separated `payments`. Omitted payment
@@ -241,7 +245,7 @@ restricts the result to that fiscal year independently of Overview. The response
 includes `coverage: { start, end }` and only fiscal periods overlapping coverage,
 with their original calendar boundaries. It returns the order/customer identifiers,
 mapped account name, category, Shopify order date and workbook cutoff; no contact
-addresses or credentials. It requires the same explicit DBAC read access and
+addresses or credentials. It requires the same DBAC read capability and
 no-store policy as sales. This is a read-only view with no assignment controls
 or new-customer flags, and no further financial changes.
 
@@ -317,7 +321,7 @@ independent selections.
 ### Fiscal periods
 
 `GET /dbac/fiscal-periods` reads Dunn Brothers rows from the existing
-`public.fiscal_periods` calendar, with the same explicit DBAC read access
+`public.fiscal_periods` calendar, with the same DBAC read capability
 and no-store response policy as sales. It returns the fiscal year, period number,
 inclusive dates and today's Central Time date. No schema or DSR changes are needed.
 

@@ -14,7 +14,7 @@ export async function getDbacAccessLevel(
     return level === "read" || level === "manage" ? level : null;
   } catch (error) {
     // During a rolling deployment the grant migration may not exist yet.
-    // Missing grants must never restore the previous implicit admin access.
+    // Missing grants leave non-admin reporting accounts without Shopify access.
     if ((error as { code?: string }).code === "42P01") return null;
     throw error;
   }

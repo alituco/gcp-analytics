@@ -7,7 +7,7 @@ import { filterMenuItemsForAccess } from "@/shared/layouts-components/sidebar/na
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
 
-test("Shopify Sales requires an explicit capability for every role and environment", () => {
+test("Shopify Sales follows server-issued capabilities in every environment", () => {
   for (const role of ["admin", "viewer"]) {
     for (const releaseChannel of [
       "development",
@@ -44,6 +44,42 @@ test("Shopify Sales requires an explicit capability for every role and environme
       }
     }
   }
+});
+
+test("server-authorized admins retain their normal modules and can open Shopify", () => {
+  const context = {
+    role: "admin",
+    accessProfile: "standard",
+    accessibleBrands: ["rusty_taco", "dunn_brothers"],
+    capabilities: [
+      "analytics.read",
+      "dbac.sales.read",
+      "dbac.sales.manage",
+      "data_validation.admin",
+      "dunn.lto.export",
+      "dunn.lto.manage",
+      "dunn.plum.admin",
+      "rusty.plum.admin",
+      "store_profiles.edit",
+    ],
+    selectedBrand: "dunn_brothers",
+    releaseChannel: "production" as const,
+  };
+  for (const id of [
+    "dbac-sales",
+    "daily-sales",
+    "weekly-sales",
+    "hourly-sales",
+    "reciprofity-recipes",
+    "export-data",
+    "store-profiles",
+    "data-validation",
+    "ezcater-connection",
+    "ezcater-overview",
+  ] as const) {
+    assert.equal(getAnalyticsModuleAccess(id, context).allowed, true, id);
+  }
+  assert.deepEqual(context.accessibleBrands, ["rusty_taco", "dunn_brothers"]);
 });
 
 test("DBAC reporting profile exposes exactly four modules and Dunn restaurant views", () => {

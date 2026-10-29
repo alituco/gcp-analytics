@@ -276,7 +276,7 @@ Phoenix time with an explicit MST label; financial activity dates remain Central
 History is read from the existing audit records, including legacy missing-price
 confirmations, and does not change the order's sales calculation.
 
-`GET/POST /api/dbac/channels/order-pricing` requires explicit DBAC read access
+`GET/POST /api/dbac/channels/order-pricing` requires DBAC read access
 for reads and manage access for saves, using the existing `invoice_reporting` JSON and audit/revision tables. Financial fingerprints
 invalidate stale decisions; optimistic tokens prevent saving over changed data.
 Historical workbook exclusions remain excluded. No new schema or IAM permissions
@@ -296,11 +296,13 @@ orders or change to the underlying customer mapping. See the backend's
 The **Shopify Sales** module uses captured Shopify data at
 `/app/analytics/shopify-sales`; `/app/analytics/dbac-sales` remains an alias.
 Internal module IDs and `/api/dbac/*` endpoints remain stable. It appears under
-Analytics only with explicit `dbac.sales.read` or `dbac.sales.manage` access,
-independently of restaurant brands and administrator status. It is not in the
-Beta group. Backend routes independently enforce read/manage access.
+Analytics with server-issued `dbac.sales.read` or `dbac.sales.manage` access.
+Administrators receive both permissions automatically and retain their normal
+application access. Other accounts need an explicit DBAC grant; Dunn restaurant
+membership alone does not enable Shopify. It is not in the Beta group. Backend
+routes independently enforce read/manage access.
 
-Accounts with `accessProfile: "dbac_reporting"` see only the existing Dunn Daily,
+Non-admin accounts with `accessProfile: "dbac_reporting"` see only the existing Dunn Daily,
 Weekly and Hourly dashboards plus Shopify Sales. The Weekly store drilldown
 remains available. Their restaurant data still uses the existing store
 permissions; no dashboard stores or sales data are changed. With no Shopify
@@ -437,7 +439,7 @@ reason and the current preview, with stale changes rejected by the server.
 Manage accounts supports new accounts, renaming and default-category/review
 settings. Mapping history lists recent recorded decisions. The queue uses
 loading placeholders, an empty state, error messages, pagination and responsive
-layouts; dialogs support keyboard focus trapping and Escape. All endpoints require explicit DBAC read access; changes and POST previews
+layouts; dialogs support keyboard focus trapping and Escape. All endpoints require DBAC read access; changes and POST previews
 require manage access. Contact evidence is returned only by permission-checked
 review endpoints.
 

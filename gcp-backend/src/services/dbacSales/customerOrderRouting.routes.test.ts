@@ -4,7 +4,7 @@ import { createRequire, Module } from "node:module";
 import express from "express";
 import type { AddressInfo } from "node:net";
 
-test("order destination reads and writes require explicit DBAC grants and use only the authenticated account", async (t) => {
+test("order destination reads and writes require DBAC capabilities and use only the authenticated account", async (t) => {
   const req = createRequire(__filename);
   let signedIn = true,
     role = "admin",

@@ -212,7 +212,8 @@ test("real sidebar and header menu lists expose exactly the reporting modules", 
     ...context,
     role: "admin",
     accessProfile: "standard",
-    capabilities: ["analytics.read"],
+    capabilities: ["analytics.read", "dbac.sales.read", "dbac.sales.manage"],
   });
-  assert.equal(flatten(adminMenu).includes("dbac-sales"), false);
+  assert.equal(flatten(adminMenu).includes("dbac-sales"), true);
+  assert.equal(flatten(adminMenu).includes("export-data"), true);
 });
