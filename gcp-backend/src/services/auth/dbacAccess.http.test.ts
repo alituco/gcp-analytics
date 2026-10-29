@@ -166,8 +166,13 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
   assert.equal((await fetch(`${base}${sales}`)).status, 401);
   assert.equal(
     (await call(sales)).status,
-    403,
-    "Dunn admin has no implicit DBAC access",
+    200,
+    "administrators can read DBAC without a stored grant",
+  );
+  assert.equal(
+    (await call("/dbac/channels/preview", "POST")).status,
+    200,
+    "administrators can manage DBAC without a stored grant",
   );
   const existingStores = await (
     await call("/stores?brand=dunn_brothers")
@@ -177,10 +182,21 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
   assert.equal((await call(sales)).status, 200);
   assert.equal(
     (await call("/dbac/channels/preview", "POST")).status,
-    403,
-    "admin read grant cannot manage",
+    200,
+    "a stored read grant does not limit administrators",
   );
+  missingGrantTable = true;
+  assert.equal((await call(sales)).status, 200);
+  assert.equal(
+    (await call("/dbac/channels/preview", "POST")).status,
+    200,
+    "administrator access does not depend on the grants table",
+  );
+  assert.equal(grantQueries, 0, "administrators never query explicit grants");
+  missingGrantTable = false;
   user.role = "viewer";
+  managementWrites = 0;
+  dbacReads = 0;
   assert.equal(
     (await call(sales)).status,
     403,
@@ -198,6 +214,7 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
   assert.equal(me.user.role, "viewer");
   assert.deepEqual(me.user.accessibleBrands, ["dunn_brothers", "rusty_taco"]);
   assert.deepEqual(me.user.capabilities, ["analytics.read", "dbac.sales.read"]);
+  assert.equal((await call(sales)).status, 200);
   assert.deepEqual(await (await call("/auth/brands")).json(), {
     brands: ["dunn_brothers"],
   });
@@ -311,14 +328,14 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
     existingStores,
   );
   missingGrantTable = true;
-  user.role = "admin";
   assert.equal(
     (await call(sales)).status,
     403,
-    "unmigrated deployments deny safely",
+    "non-admin reporting accounts without grant storage deny safely",
   );
   missingGrantTable = false;
   grant = "manage";
+  user.role = "admin";
   user.is_active = false;
   assert.equal((await call(sales)).status, 403);
   assert.equal((await call("/stores?brand=dunn_brothers")).status, 403);

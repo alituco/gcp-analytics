@@ -10,6 +10,7 @@ type AuthScenario = {
   user: DbUser;
   accessibleBrands: string[];
   dbacAccess?: "read" | "manage";
+  dbacLookupError?: Error;
 };
 
 const priorAdminRoles = process.env.AUTH_ADMIN_ROLES;
@@ -48,6 +49,7 @@ function dbUser(overrides: Partial<DbUser>): DbUser {
 }
 
 function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
+  const queries = { dbac: 0 };
   t.mock.method(pool, "query", async (query: unknown, values?: unknown[]) => {
     const sql =
       typeof query === "string"
@@ -55,6 +57,8 @@ function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
         : String((query as { text?: unknown })?.text ?? "");
 
     if (/FROM public\.dbac_access_grants/i.test(sql)) {
+      queries.dbac++;
+      if (scenario.dbacLookupError) throw scenario.dbacLookupError;
       return {
         rows: scenario.dbacAccess
           ? [{ access_level: scenario.dbacAccess }]
@@ -99,6 +103,7 @@ function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
 
     throw new Error(`unexpected authorization query: ${sql}`);
   });
+  return queries;
 }
 
 test("admin without Dunn brand access cannot export or manage LTO campaigns", async (t) => {
@@ -176,10 +181,10 @@ test("preview capability is explicit and independent of the admin role", async (
   assert.equal(authz.hasCapability("rusty.plum.admin"), false);
 });
 
-test("restaurant admins and viewers never inherit DBAC from their role, brand or email", async (t) => {
-  for (const role of ["admin", "viewer"]) {
+test("ordinary restaurant viewers do not inherit DBAC from their brand or email", async (t) => {
+  for (const email of ["preview@example.com", "administrator@example.test"]) {
     mockAuthorizationQueries(t, {
-      user: dbUser({ role, email: "preview@example.com" }),
+      user: dbUser({ role: "viewer", email }),
       accessibleBrands: ["dunn_brothers"],
     });
     const authz = await buildRequestAuthContext(100);
@@ -188,6 +193,29 @@ test("restaurant admins and viewers never inherit DBAC from their role, brand or
     assert.equal(authz.hasCapability("dbac.sales.read"), false);
     assert.equal(authz.hasCapability("dbac.sales.manage"), false);
   }
+});
+
+test("administrators manage DBAC without a grant lookup or restaurant membership", async (t) => {
+  const queries = mockAuthorizationQueries(t, {
+    user: dbUser({
+      role: " ADMIN ",
+      access_profile: "dbac_reporting",
+      franchisee_id: null,
+    }),
+    accessibleBrands: [],
+    dbacLookupError: new Error("DBAC grant storage unavailable"),
+  });
+  const authz = await buildRequestAuthContext(100);
+  assert.ok(authz);
+  assert.equal(authz.role, "admin");
+  assert.equal(authz.accessProfile, "standard");
+  assert.deepEqual(authz.capabilities, [
+    "dbac.sales.manage",
+    "dbac.sales.read",
+  ]);
+  assert.deepEqual(authz.accessibleBrands, []);
+  assert.deepEqual(authz.accessibleStoreIdNumsByBrand, {});
+  assert.equal(queries.dbac, 0);
 });
 
 test("explicit DBAC read restricts non-admin capabilities without changing restaurant store scope", async (t) => {
@@ -222,8 +250,8 @@ test("DBAC manage implies read without requiring or granting restaurant membersh
   assert.deepEqual(authz.accessibleStoreIdNumsByBrand, {});
 });
 
-test("explicit admin DBAC read leaves normal admin permissions intact but grants no management", async (t) => {
-  mockAuthorizationQueries(t, {
+test("administrators keep full DBAC and normal admin access despite a stored read-only grant", async (t) => {
+  const queries = mockAuthorizationQueries(t, {
     user: dbUser({ role: "admin", access_profile: "dbac_reporting" }),
     accessibleBrands: ["dunn_brothers"],
     dbacAccess: "read",
@@ -233,7 +261,8 @@ test("explicit admin DBAC read leaves normal admin permissions intact but grants
   assert.equal(authz.accessProfile, "standard");
   assert.equal(authz.hasCapability("dunn.plum.admin"), true);
   assert.equal(authz.hasCapability("dbac.sales.read"), true);
-  assert.equal(authz.hasCapability("dbac.sales.manage"), false);
+  assert.equal(authz.hasCapability("dbac.sales.manage"), true);
+  assert.equal(queries.dbac, 0);
 });
 
 test("inactive accounts cannot use an explicit DBAC grant", async (t) => {

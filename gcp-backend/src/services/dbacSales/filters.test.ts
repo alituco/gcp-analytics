@@ -67,16 +67,16 @@ test("pagination and search cannot bypass bounds", () => {
     q: "#123",
   });
 });
-test("DBAC access is explicit and independent of restaurant role and brand", () => {
-  const restaurantAdmin = {
-    role: "admin",
+test("DBAC access helpers enforce the capabilities resolved by authorization", () => {
+  const restaurantViewer = {
+    role: "viewer",
     hasBrandAccess: (brand: string) => brand === "dunn_brothers",
     hasCapability: (capability: string) => capability === "analytics.read",
   };
-  assert.equal(canReadDbacSales(restaurantAdmin), false);
-  assert.equal(canManageDbacSales(restaurantAdmin), false);
+  assert.equal(canReadDbacSales(restaurantViewer), false);
+  assert.equal(canManageDbacSales(restaurantViewer), false);
   const reader = {
-    ...restaurantAdmin,
+    ...restaurantViewer,
     role: "viewer",
     hasBrandAccess: () => false,
     hasCapability: (capability: string) => capability === "dbac.sales.read",

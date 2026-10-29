@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire, Module } from "node:module";
 import express from "express";
 import type { AddressInfo } from "node:net";
-test("every category read and write requires explicit DBAC grants", async (t) => {
+test("every category read and write requires the appropriate DBAC capability", async (t) => {
   const req = createRequire(__filename);
   let signedIn = true,
     role = "admin",

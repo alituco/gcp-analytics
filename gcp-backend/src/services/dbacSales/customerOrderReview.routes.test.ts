@@ -4,7 +4,7 @@ import { createRequire, Module } from "node:module";
 import express from "express";
 import type { AddressInfo } from "node:net";
 
-test("customer order review enforces explicit DBAC grants and records only the server's actor", async (t) => {
+test("customer order review enforces DBAC capabilities and records only the server's actor", async (t) => {
   const req = createRequire(__filename);
   let signedIn = true,
     role = "admin",
