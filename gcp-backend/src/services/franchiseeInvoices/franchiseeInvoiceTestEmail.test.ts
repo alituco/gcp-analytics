@@ -394,6 +394,7 @@ test("keeps prepared financials when invoice test delivery fails and never repla
   const observedSql: string[] = [];
   const smtpInputs: Array<{
     from?: string;
+    replyTo?: string;
     recipients: string[];
     subject: string;
     text: string;
@@ -626,6 +627,7 @@ test("keeps prepared financials when invoice test delivery fails and never repla
     smtpInputs.push(
       input as {
         from?: string;
+        replyTo?: string;
         recipients: string[];
         subject: string;
         text: string;
@@ -690,6 +692,8 @@ test("keeps prepared financials when invoice test delivery fails and never repla
       "Dashboard360 Royalties <royalty@dashboard360.cloud>",
     );
     assert.equal(smtpInputs[1]?.from, undefined);
+    assert.equal(smtpInputs[0]?.replyTo, "aaltaraif@galacapitalpartners.com");
+    assert.equal(smtpInputs[1]?.replyTo, undefined);
     for (const smtpInput of smtpInputs) {
       assert.deepEqual(smtpInput.recipients, ["qa@dashboard360.cloud"]);
       assert.equal(

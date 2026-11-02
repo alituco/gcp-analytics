@@ -13,6 +13,7 @@ export type SesSmtpAttachment = {
 
 export type SesSmtpEmailInput = {
   from?: string;
+  replyTo?: string;
   recipients: string[];
   subject: string;
   text: string;
@@ -117,6 +118,7 @@ export async function sendSesSmtpEmail(
 
   const info = await transporter.sendMail({
     from,
+    replyTo: input.replyTo?.trim() || undefined,
     to: input.recipients,
     subject: input.subject,
     text: input.text,

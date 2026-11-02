@@ -24,7 +24,7 @@ afterEach(() => {
   }
 });
 
-it("isolates a per-message sender from later reports and default senders", async (t) => {
+it("isolates invoice sender and reply routing from later reports and default senders", async (t) => {
   const messages: SendMailOptions[] = [];
   t.mock.method(nodemailer, "createTransport", () => {
     return {
@@ -47,9 +47,10 @@ it("isolates a per-message sender from later reports and default senders", async
   await sendSesSmtpEmail({
     ...email,
     from: "Dashboard360 Royalties <royalty@dashboard360.cloud>",
+    replyTo: "aaltaraif@galacapitalpartners.com",
   });
   await sendSesSmtpEmail(email);
-  await sendSesSmtpEmail({ ...email, from: "  " });
+  await sendSesSmtpEmail({ ...email, from: "  ", replyTo: "  " });
   delete process.env.SES_SMTP_FROM;
   await sendSesSmtpEmail(email);
 
@@ -62,7 +63,10 @@ it("isolates a per-message sender from later reports and default senders", async
       "Dashboard360 <noreply@dashboard360.cloud>",
     ],
   );
-  assert.equal(messages[0]?.replyTo, undefined);
+  assert.deepEqual(
+    messages.map((message) => message.replyTo),
+    ["aaltaraif@galacapitalpartners.com", undefined, undefined, undefined],
+  );
   for (const message of messages) {
     assert.deepEqual(message.to, email.recipients);
   }

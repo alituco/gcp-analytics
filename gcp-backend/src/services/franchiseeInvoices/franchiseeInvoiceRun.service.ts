@@ -31,6 +31,7 @@ const BRAND_KEY = "rusty_taco";
 const BRAND_NAME = "Rusty Taco";
 const INVOICE_EMAIL_FROM =
   "Dashboard360 Royalties <royalty@dashboard360.cloud>";
+const INVOICE_EMAIL_REPLY_TO = "aaltaraif@galacapitalpartners.com";
 const DEFAULT_TIMEZONE = "America/Phoenix";
 const DEFAULT_SUBJECT_LABEL = "TEST / INTERNAL REVIEW";
 const DEFAULT_MISSING_SALES_THRESHOLD = 100;
@@ -2914,6 +2915,7 @@ async function sendAuditedTestEmail(input: {
   runId: number;
   eventKey: string;
   from?: string;
+  replyTo?: string;
   recipientEmail: string;
   subject: string;
   text: string;
@@ -2938,6 +2940,7 @@ async function sendAuditedTestEmail(input: {
   try {
     const providerMessageId = await input.sendEmail({
       from: input.from,
+      replyTo: input.replyTo,
       recipients: [input.recipientEmail],
       subject: input.subject,
       text: input.text,
@@ -2998,6 +3001,7 @@ async function sendPreparedInvoice(input: {
   try {
     const providerMessageId = await sendSesSmtpEmail({
       from: INVOICE_EMAIL_FROM,
+      replyTo: INVOICE_EMAIL_REPLY_TO,
       recipients: input.recipients.map((recipient) => recipient.email),
       subject: input.subject,
       text: input.text,
@@ -3764,6 +3768,7 @@ async function executeWeeklyFranchiseeInvoiceTestEmail(
           runId,
           eventKey: `invoice:${prepared.store.storeId}`,
           from: INVOICE_EMAIL_FROM,
+          replyTo: INVOICE_EMAIL_REPLY_TO,
           recipientEmail,
           subject: email.subject,
           text: email.text,
