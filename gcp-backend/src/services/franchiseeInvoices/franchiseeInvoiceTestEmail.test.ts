@@ -393,6 +393,7 @@ test("keeps prepared financials when invoice test delivery fails and never repla
   const originalPoolConnect = mutablePool.connect;
   const observedSql: string[] = [];
   const smtpInputs: Array<{
+    from?: string;
     recipients: string[];
     subject: string;
     text: string;
@@ -624,6 +625,7 @@ test("keeps prepared financials when invoice test delivery fails and never repla
   const sendEmail = async (input: unknown) => {
     smtpInputs.push(
       input as {
+        from?: string;
         recipients: string[];
         subject: string;
         text: string;
@@ -683,6 +685,11 @@ test("keeps prepared financials when invoice test delivery fails and never repla
     );
     assert.equal(replay.idempotentReplay, true);
     assert.equal(smtpInputs.length, 2);
+    assert.equal(
+      smtpInputs[0]?.from,
+      "Dashboard360 Royalties <royalty@dashboard360.cloud>",
+    );
+    assert.equal(smtpInputs[1]?.from, undefined);
     for (const smtpInput of smtpInputs) {
       assert.deepEqual(smtpInput.recipients, ["qa@dashboard360.cloud"]);
       assert.equal(

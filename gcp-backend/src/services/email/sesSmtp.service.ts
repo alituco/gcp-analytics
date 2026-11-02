@@ -12,6 +12,7 @@ export type SesSmtpAttachment = {
 };
 
 export type SesSmtpEmailInput = {
+  from?: string;
   recipients: string[];
   subject: string;
   text: string;
@@ -97,7 +98,8 @@ export async function sendSesSmtpEmail(
     envTrimmed("SES_SMTP_TIMEOUT_MS"),
     DEFAULT_TIMEOUT_MS,
   );
-  const from = envTrimmed("SES_SMTP_FROM") || DEFAULT_FROM;
+  const from =
+    input.from?.trim() || envTrimmed("SES_SMTP_FROM") || DEFAULT_FROM;
 
   const transporter = nodemailer.createTransport({
     host,
