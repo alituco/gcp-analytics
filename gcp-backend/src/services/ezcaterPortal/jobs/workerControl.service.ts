@@ -271,14 +271,18 @@ export async function createWorkerControl(): Promise<WorkerControl> {
   const wake = () => {
     for (const resolve of [...waiters]) resolve();
   };
-  const server = net.createServer((socket) => {
-    socket.end(JSON.stringify(status));
-  });
   const sockets = new Set<net.Socket>();
-  server.on("connection", (socket) => {
+  const server = net.createServer((socket) => {
     sockets.add(socket);
+    // A healthcheck may exit while the response is being written. Install its
+    // error handler before writing so a disconnected probe cannot stop work.
+    socket.on("error", () => {
+      sockets.delete(socket);
+      socket.destroy();
+    });
     socket.on("close", () => sockets.delete(socket));
     socket.setTimeout(1_000, () => socket.destroy());
+    socket.end(JSON.stringify(status));
   });
   const writeStatus = (nextStatus?: Parameters<WorkerControl["update"]>[0]) => {
     const next = writes

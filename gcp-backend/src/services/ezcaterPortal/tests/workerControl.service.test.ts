@@ -11,6 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import net from "node:net";
 import test, { type TestContext } from "node:test";
 import {
   acknowledgeWakeRequests,
@@ -127,6 +128,47 @@ test("duplicate instance cannot overwrite or remove healthy worker status", asyn
   assert.equal((await readWorkerStatus()).online, true);
   await control.close();
   assert.equal((await readWorkerStatus()).online, false);
+});
+
+test("interrupted health probes cannot crash the worker while it writes a response", async (t) => {
+  await directory(t);
+  let nextError: string | null = null;
+  const injected: string[] = [];
+  const createServer = net.createServer;
+  t.mock.method(net, "createServer", (listener: (socket: net.Socket) => void) =>
+    createServer((socket) => {
+      const code = nextError;
+      nextError = null;
+      if (code) {
+        // Deterministically reproduce a peer closing during the first write on
+        // an actual accepted socket, before control returns to the event loop.
+        t.mock.method(socket, "end", () => {
+          injected.push(code);
+          socket.emit(
+            "error",
+            Object.assign(new Error("probe disconnected"), { code }),
+          );
+          return socket;
+        });
+      }
+      listener(socket);
+    }),
+  );
+  const control = await createWorkerControl();
+  t.after(() => control.close());
+  await control.update({ state: "working", activeRunId: "still-working" });
+  for (const code of ["EPIPE", "ECONNRESET"]) {
+    nextError = code;
+    assert.equal((await readWorkerStatus()).online, false);
+    const recovered = await readWorkerStatus();
+    assert.equal(recovered.online, true);
+    assert.equal(recovered.activeRunId, "still-working");
+  }
+  assert.deepEqual(injected, ["EPIPE", "ECONNRESET"]);
+  const waiting = control.waitUntil(Date.now() + 60_000);
+  await writeWakeRequest("rusty_taco");
+  await waiting;
+  assert.equal((await listWakeRequests()).length, 1);
 });
 
 test("crashed worker's fresh file is offline and does not block a replacement", async (t) => {
