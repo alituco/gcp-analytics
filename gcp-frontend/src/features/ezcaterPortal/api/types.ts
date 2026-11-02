@@ -65,7 +65,14 @@ export type Dashboard = {
     recipients: string[];
     createdAt: string;
   }[];
-  worker: { online: boolean; heartbeatAt: string | null };
+  worker: {
+    online: boolean;
+    heartbeatAt: string | null;
+    // Absent when the backend's idle scheduler is disabled.
+    state?: "starting" | "working" | "idle" | "offline";
+    nextWakeAt?: string | null;
+    activeRunId?: string | null;
+  };
   sourceSnapshots: {
     enabled: boolean;
     uploaded: number;

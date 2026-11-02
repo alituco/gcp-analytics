@@ -1,6 +1,8 @@
+import React from "react";
 import type { EzcaterDashboardState } from "../hooks/useEzcaterDashboard";
 import { buttonClass, inputClass } from "../constants";
 import { timestamp } from "../utils/formatters";
+import { workerAvailable, workerLabel } from "../utils/dashboardPolling";
 
 type Props = Pick<
   EzcaterDashboardState,
@@ -44,17 +46,13 @@ export function ConnectionPanel({
       <p className="mt-3 text-sm">
         Worker:{" "}
         <strong>
-          {!dashboard
-            ? "Checking…"
-            : dashboard.worker.online
-              ? "Online"
-              : "Offline"}
+          {dashboard ? workerLabel(dashboard.worker) : "Checking…"}
         </strong>
       </p>
       <p className="mt-2 text-xs text-gray-400">
         Last heartbeat: {timestamp(dashboard?.worker.heartbeatAt || null)}
       </p>
-      {dashboard && !dashboard.worker.online && (
+      {dashboard && !workerAvailable(dashboard.worker) && (
         <p className="mt-3 text-sm text-amber-300">
           Queued jobs will wait until the worker is running.
         </p>
@@ -85,7 +83,7 @@ export function ConnectionPanel({
           "browser_attention_required",
         ].includes(status) && (
           <button
-            disabled={!!busy || !dashboard.worker.online}
+            disabled={!!busy || !workerAvailable(dashboard.worker)}
             onClick={() => void request("start")}
             className={`mt-5 ${buttonClass}`}
           >

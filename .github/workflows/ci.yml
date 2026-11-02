@@ -69,6 +69,20 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ezcater_test
+          POSTGRES_PASSWORD: isolated-ci-test
+          POSTGRES_DB: ezcater_test_idle
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ezcater_test -d ezcater_test_idle"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: gcp-backend
@@ -99,6 +113,8 @@ jobs:
       - name: DBAC sales and source metadata tests
         run: npm run test:dbac-sales
       - name: ezCater financials tests (TypeScript)
+        env:
+          EZCATER_TEST_DATABASE_URL: postgresql://ezcater_test:isolated-ci-test@127.0.0.1:5432/ezcater_test_idle?sslmode=disable
         run: npm run test:ezcater-portal
       - name: ezCater financials tests (Python)
         run: python -m unittest discover -s src/services/ezcaterPortal/tests -p 'test_*.py'

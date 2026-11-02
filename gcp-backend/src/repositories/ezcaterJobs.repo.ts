@@ -195,7 +195,8 @@ export async function enqueueAccountSchedule(accountKey: string, now: Date) {
       if (!schedule?.enabled) continue;
       const latest = mostRecentSlot(now, schedule);
       // No surprise historical run on first enable; settings save establishes cursor.
-      let cursor = (dryRun ? row.dryRunCursor : row.cursor) || latest;
+      const previousCursor = dryRun ? row.dryRunCursor : row.cursor;
+      let cursor = previousCursor || latest;
       for (let i = 0; i < 52 && addDays(cursor, 7) <= latest; i++) {
         cursor = addDays(cursor, 7);
         const range = scheduledPaymentWindow(cursor);
@@ -212,12 +213,13 @@ export async function enqueueAccountSchedule(accountKey: string, now: Date) {
           ],
         );
       }
-      await client.query(
-        dryRun
-          ? "UPDATE public.ezcater_portal_settings SET dry_run_schedule_cursor=$1 WHERE account_key=$2"
-          : "UPDATE public.ezcater_portal_settings SET schedule_cursor=$1 WHERE account_key=$2",
-        [cursor, accountKey],
-      );
+      if (cursor !== previousCursor)
+        await client.query(
+          dryRun
+            ? "UPDATE public.ezcater_portal_settings SET dry_run_schedule_cursor=$1 WHERE account_key=$2"
+            : "UPDATE public.ezcater_portal_settings SET schedule_cursor=$1 WHERE account_key=$2",
+          [cursor, accountKey],
+        );
     }
     await client.query("COMMIT");
   } catch (e) {
