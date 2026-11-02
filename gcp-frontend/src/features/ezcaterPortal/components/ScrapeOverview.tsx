@@ -2,6 +2,7 @@ import type { Dashboard } from "../api/types";
 import { timestamp, amount } from "../utils/formatters";
 import { weekdays, timezone } from "../constants";
 import { scrapeSummary } from "../utils/scrapeSummary";
+import { workerAvailable, workerLabel } from "../utils/dashboardPolling";
 import styles from "./EzcaterOperationsDashboard.module.css";
 
 export function ScrapeOverview({
@@ -24,8 +25,8 @@ export function ScrapeOverview({
             {status.replaceAll("_", " ")}
           </strong>
           <span className={styles.muted}>
-            {dashboard.worker.online
-              ? "Worker online"
+            {workerAvailable(dashboard.worker)
+              ? `Worker ${workerLabel(dashboard.worker).toLowerCase()}`
               : "Worker offline · scrapes paused"}
           </span>
           <button className="underline mt-4" onClick={() => open("connection")}>

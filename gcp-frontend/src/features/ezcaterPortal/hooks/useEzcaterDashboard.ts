@@ -3,6 +3,7 @@ import type { Dashboard, Settings } from "../api/types";
 import { fetchDashboard, postAction } from "../api/ezcaterPortalApi";
 import { initialSettings } from "../constants";
 import { previousWeek } from "../utils/formatters";
+import { createDashboardPolling } from "../utils/dashboardPolling";
 
 /** Mount this hook in a component keyed by accountKey: form state belongs to one account. */
 export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
@@ -15,6 +16,9 @@ export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
   const mutationBusy = useRef(false);
   const mutationVersion = useRef(0);
   const activeController = useRef<AbortController | null>(null);
+  const refreshDashboard = useRef<(afterAction?: boolean) => Promise<void>>(
+    async () => {},
+  );
   const [error, setError] = useState("");
   const [pollError, setPollError] = useState("");
   const [notice, setNotice] = useState("");
@@ -28,15 +32,22 @@ export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
   useEffect(() => {
     const controller = new AbortController();
     activeController.current = controller;
-    let pending = false;
-    async function poll() {
-      if (pending || mutationBusy.current) return;
-      pending = true;
-      const version = mutationVersion.current;
-      try {
-        const next = await fetchDashboard(accountKey, controller.signal);
-        if (controller.signal.aborted || version !== mutationVersion.current)
-          return;
+    const polling = createDashboardPolling({
+      load: async () => {
+        const version = mutationVersion.current;
+        try {
+          const next = await fetchDashboard(accountKey, controller.signal);
+          return controller.signal.aborted ||
+            version !== mutationVersion.current
+            ? null
+            : next;
+        } catch (error) {
+          if (controller.signal.aborted || version !== mutationVersion.current)
+            return null;
+          throw error;
+        }
+      },
+      onDashboard: (next) => {
         setDashboard(next);
         setPollError("");
         if (!settingsDirtyRef.current) setSettings(next.settings);
@@ -44,19 +55,31 @@ export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
           setEmailEnabled(next.notifications.enabled);
           setEmailRecipients(next.notifications.recipients.join("\n"));
         }
-      } catch (e) {
-        if (!controller.signal.aborted && version === mutationVersion.current)
-          setPollError(
-            e instanceof Error ? e.message : "Unable to refresh the dashboard.",
-          );
-      } finally {
-        pending = false;
-      }
-    }
-    void poll();
-    const interval = window.setInterval(() => void poll(), 5000);
+      },
+      onError: (e) =>
+        setPollError(
+          e instanceof Error ? e.message : "Unable to refresh the dashboard.",
+        ),
+      isPaused: () => mutationBusy.current,
+      isVisible: () => document.visibilityState !== "hidden",
+      now: Date.now,
+      setTimer: (callback, delay) => window.setTimeout(callback, delay),
+      clearTimer: (id) => window.clearTimeout(id),
+    });
+    refreshDashboard.current = polling.refresh;
+    const onFocus = () => {
+      if (document.visibilityState !== "hidden") void polling.refresh();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", polling.visibilityChanged);
+    void polling.refresh();
     return () => {
-      window.clearInterval(interval);
+      polling.dispose();
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener(
+        "visibilitychange",
+        polling.visibilityChanged,
+      );
       controller.abort();
       activeController.current = null;
     };
@@ -179,6 +202,17 @@ export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
         mutationVersion.current++;
         mutationBusy.current = false;
         setBusy("");
+        void refreshDashboard.current(
+          [
+            "start",
+            "verify",
+            "runs",
+            "resume",
+            "test-email",
+            "settings",
+            "notifications",
+          ].includes(action),
+        );
       }
     }
   }
@@ -193,6 +227,7 @@ export function useEzcaterDashboard(accountKey: string, accountLabel: string) {
 
   return {
     accountLabel,
+    refresh: () => void refreshDashboard.current(),
     isMutationPending: () => mutationBusy.current,
     hasUnsavedChanges: () => settingsDirtyRef.current || emailDirty.current,
     dashboard,

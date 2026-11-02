@@ -19,6 +19,7 @@ EventBridge scheduler, Chrome installation or VNC desktop is needed.
    ```dotenv
    APP_ENV=production
    EZCATER_PORTAL_ENABLED=true
+   EZCATER_PORTAL_IDLE_SCHEDULER_ENABLED=false
    EZCATER_PORTAL_PUBLIC_URL=https://<actual-website-host>
    EZCATER_BROWSER_HOST_ENABLED=true
    EZCATER_BROWSER_HOST_URL=http://host.docker.internal:8787/ezcater_browser_login
@@ -99,6 +100,89 @@ SSH trust first; never disable host-key checking to get around it.
   deployment script. It stops the old ezCater worker without deleting evidence.
   Do not roll database migrations back blindly.
 
+## Optional idle worker scheduling
+
+`EZCATER_PORTAL_IDLE_SCHEDULER_ENABLED` is a separate opt-in from the portal
+feature flag. The deployment script reads its persistent value from `backend.env`
+and supplies the same value to both the API and worker. An absent setting defaults
+to `false`; invalid values or duplicate entries stop deployment before any container
+is changed. Inherited shell values cannot override the persisted setting. This
+release does not activate it on the VPS or change credentials, schedules,
+recipients, or AWS resources.
+
+When enabled, the worker waits locally between real work: configured schedule
+times, queued retry deadlines, login/action wake requests, or a six-hour database
+reconciliation. The reconciliation covers changes made outside the API and
+recovery from an interrupted producer. API actions publish durable wake markers
+under the shared `worker-control/wake` directory. A UUID identifies each request;
+acknowledging captured requests cannot remove a later request for the same account.
+Markers use atomic rename and filesystem synchronization. A one-second local
+directory scan supplements filesystem watch events, so losing an event does not
+leave an action waiting until the next reconciliation.
+
+Worker liveness also stays local. Each worker instance has a private Unix socket
+and its own heartbeat file under `worker-control`, with a 30-second heartbeat and
+a three-minute stale threshold. A fresh file alone is insufficient: the socket
+must respond, so a crashed process cannot look healthy until its file ages out.
+A duplicate live worker is rejected without modifying the original worker's files.
+If two new workers register at exactly the same time, admission fails closed;
+one or both may exit and be restarted by the supervisor. Run one worker service.
+Stale instance files never overwrite a replacement's status. The directory is mode
+0700, and wake files, heartbeat files, and sockets are mode 0600.
+
+The Docker healthcheck uses this local liveness when the flag is enabled. The API
+monitor retains its three-minute startup grace and one-minute checks, but a healthy
+unchanged worker causes no database query after one startup reconciliation. That
+initial reconciliation clears any legacy offline incident without a local marker;
+lock contention or database failure leaves a marker for a later retry. An offline incident triggers the
+existing notification/delivery path and retries while offline; recovery resolves
+the incident once. A local incident marker preserves recovery across API restarts.
+With the flag disabled, the existing SQL healthcheck and monitor remain in use.
+Local health proves worker process responsiveness; it does not prove that an
+external portal, SMTP server, or database is available for the next job.
+
+To activate after staging verification, set exactly one entry in
+`/opt/gcp-analytics/backend.env`:
+
+```dotenv
+EZCATER_PORTAL_IDLE_SCHEDULER_ENABLED=true
+```
+
+Then run the existing deployment script:
+
+```bash
+cd /opt/gcp-analytics
+bash deploy/deploy_ezcater.sh
+```
+
+Use this script for subsequent deployments and rollback; it parses only the
+allowlisted flag and never sources or prints `backend.env`. The persisted value
+survives unattended deployments. When changing modes, deploy during a quiet window
+with no active login or scrape. After pulling images, the script stops API and
+worker together before recreating either, preventing old API actions from reaching
+a new idle worker without a wake request. This creates a brief API outage during
+mode changes.
+
+After startup, deployment verifies the actual flag on both containers, checks the
+API's local `/api/health`, and waits for worker Docker health. It fails on missing,
+stopped, mismatched, or unhealthy services. Readiness waits are bounded to 240
+seconds by default, including timeouts for Docker inspection/exec calls; the
+`GCP_EZCATER_HEALTH_TIMEOUT_SECONDS` override allows 1–600 seconds. The checks print
+only generic status and the selected boolean, never container environments or
+credentials. Worker health uses the filesystem in idle mode and the existing SQL
+check in legacy mode. The script never runs the worker's job-processing entry point
+as a health probe.
+
+Validate a manual action, scheduled run, queued retry, and worker crash/restart in
+staging; verify queued requests remain after a crash and that a healthy idle
+worker/API/healthcheck does not issue heartbeat or polling SQL. Verify offline
+alerts and recovery with the same recipients as before. No live sends or schedule
+changes are part of these unit tests. Roll back by changing the same `backend.env`
+entry to `false` and rerunning the script; both running flags are verified after
+recreation. Retained captures and wake files stay on disk.
+An unhealthy-but-live container still requires operator action: Docker's healthcheck
+does not itself restart it.
+
 ## Code boundaries and tests
 
 - `config/accounts.json`: shared TS/Python account registry; identity overrides use the
@@ -115,3 +199,5 @@ CI on PRs and dev/prod pushes runs backend ezCater, Python extraction, Python
 host-bridge and frontend ezCater tests. Production image/deploy jobs depend on
 the feature tests and the existing daily-sales/report parity tests.
 Unit tests use synthetic fixtures, never real login credentials or live uploads.
+`deployment.test.ts` is included in the existing backend ezCater test glob and
+exercises the deployment script with temporary files and fake Docker/sudo commands.

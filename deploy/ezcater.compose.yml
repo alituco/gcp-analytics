@@ -6,6 +6,7 @@ services:
     environment:
       EZCATER_PORTAL_STATE_DIR: /var/lib/ezcater
       EZCATER_PORTAL_CREDENTIALS_FILE: /run/ezcater/credentials.env
+      EZCATER_PORTAL_IDLE_SCHEDULER_ENABLED: ${EZCATER_PORTAL_IDLE_SCHEDULER_ENABLED:-false}
       DUNN_HOT_COLD_SNAPSHOT_ROOT: /var/lib/dunn-hot-cold-snapshots
     volumes:
       - /var/lib/gcp-analytics/ezcater:/var/lib/ezcater
@@ -22,6 +23,7 @@ services:
     environment:
       EZCATER_PORTAL_STATE_DIR: /var/lib/ezcater
       EZCATER_PORTAL_CREDENTIALS_FILE: /run/ezcater/credentials.env
+      EZCATER_PORTAL_IDLE_SCHEDULER_ENABLED: ${EZCATER_PORTAL_IDLE_SCHEDULER_ENABLED:-false}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

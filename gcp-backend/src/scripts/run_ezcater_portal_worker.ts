@@ -1,5 +1,7 @@
 import { loadEnvironment } from "../config/loadEnvironment";
 loadEnvironment();
+// Allows cost/idle checks to distinguish scraper SQL from other application work.
+process.env.PGAPPNAME = "ezcater-portal-worker";
 async function main() {
   const { runWorker } =
     await import("../services/ezcaterPortal/jobs/scrapeWorker.service");

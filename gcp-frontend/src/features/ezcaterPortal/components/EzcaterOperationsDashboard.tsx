@@ -105,6 +105,10 @@ function AccountDashboard({
   const [page, setPage] = useState("overview");
   const model = useEzcaterDashboard(account.key, account.label);
   const { dashboard, error, pollError, notice } = model;
+  const openPage = (next: string) => {
+    setPage(next);
+    model.refresh();
+  };
   return (
     <div>
       {dashboard?.readOnly && (
@@ -154,14 +158,17 @@ function AccountDashboard({
           <button
             key={key}
             aria-current={page === key ? "page" : undefined}
-            onClick={() => setPage(key)}
+            onClick={() => openPage(key)}
           >
             {label}
           </button>
         ))}
+        <button disabled={!!model.busy} onClick={model.refresh}>
+          Refresh
+        </button>
       </nav>
       {page === "connection" && (
-        <button className="underline mt-4" onClick={() => setPage("overview")}>
+        <button className="underline mt-4" onClick={() => openPage("overview")}>
           ← Overview
         </button>
       )}
@@ -170,7 +177,10 @@ function AccountDashboard({
           role="alert"
           className="mt-4 rounded-lg border border-amber-600 p-4 text-sm text-amber-300"
         >
-          {pollError} Displayed data may be out of date. Retrying automatically.
+          {pollError} Displayed data may be out of date.{" "}
+          {dashboard && !dashboard.worker.state
+            ? "Retrying automatically."
+            : "Select Refresh to try again."}
         </p>
       )}
       {error && (
@@ -199,7 +209,7 @@ function AccountDashboard({
         <ScrapeOverview
           dashboard={dashboard}
           status={model.status}
-          open={setPage}
+          open={openPage}
         />
       )}
       {page === "connection" && (
