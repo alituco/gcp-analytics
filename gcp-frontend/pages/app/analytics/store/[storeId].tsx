@@ -31,7 +31,7 @@ const StoreDashboardPage = () => {
   const [deliveries, setDeliveries] = useState<CateringDeliveryPin[]>([]);
 
   useEffect(() => {
-    if (!storeId || typeof storeId !== "string") return;
+    if (checking || !storeId || typeof storeId !== "string") return;
     setLoading(true);
     setError(null);
     fetchStoreWeeklyHistory(brandKey, storeId, 12)
@@ -43,11 +43,11 @@ const StoreDashboardPage = () => {
         setError(err instanceof Error ? err.message : "Failed to load store");
       })
       .finally(() => setLoading(false));
-  }, [brandKey, storeId]);
+  }, [checking, brandKey, storeId]);
 
   // Fetch geocoded delivery pins once (lazy — doesn't block page render)
   useEffect(() => {
-    if (brandKey !== "rusty_taco") {
+    if (checking || brandKey !== "rusty_taco") {
       setDeliveries([]);
       return;
     }
@@ -56,7 +56,7 @@ const StoreDashboardPage = () => {
       .catch(() => {
         /* silently degrade — map shows without delivery pins */
       });
-  }, [brandKey]);
+  }, [checking, brandKey]);
 
   if (checking) return null;
 

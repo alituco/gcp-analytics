@@ -4,10 +4,9 @@ import { env } from "../config/env";
 import {
   findUserByEmail,
   getFranchiseeNameById,
-  getUserAccessibleBrands,
 } from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
-import { buildRequestAuthContext } from "../services/auth/authorization.service";
+import { requireRequestAuthContext } from "../services/auth/authorization.service";
 
 type AuthedRequest = Request & {
   auth?: {
@@ -117,8 +116,8 @@ export async function me(req: Request, res: Response) {
   const userId = (req as AuthedRequest).auth?.userId;
   if (!userId) return res.status(401).json({ error: "unauthorized" });
 
-  const authz = await buildRequestAuthContext(userId);
-  if (!authz) return res.status(404).json({ error: "user not found" });
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return;
   const { user } = authz;
   const organization = user.franchisee_id
     ? await getFranchiseeNameById(user.franchisee_id)
@@ -135,6 +134,7 @@ export async function me(req: Request, res: Response) {
       display_name: displayName,
       accessibleBrands: authz.accessibleBrands,
       capabilities: authz.capabilities,
+      accessProfile: authz.accessProfile,
     },
   });
 }
@@ -150,7 +150,12 @@ export async function getBrands(req: Request, res: Response) {
   const userId = (req as AuthedRequest).auth?.userId;
   if (!userId) return res.status(401).json({ error: "unauthorized" });
 
-  const brands = await getUserAccessibleBrands(userId);
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return;
+  const brands =
+    authz.accessProfile === "dbac_reporting"
+      ? authz.accessibleBrands.filter((brand) => brand === "dunn_brothers")
+      : authz.accessibleBrands;
 
   return res.json({ brands });
 }

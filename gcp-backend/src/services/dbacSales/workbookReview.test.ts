@@ -250,6 +250,8 @@ test("inclusion keeps the approved FH recovery and missing-price rules, without 
   assert.equal(recovered.impacts[0].include, 105);
   assert.equal(recovered.order.currentAdjustment, 100);
   assert.equal(recovered.order.netMerchandise, 0);
+  assert.equal(recovered.order.originalNet, 0);
+  assert.equal(recovered.impacts[0].initialMerchandise, 0);
   const missing = order([
     event("1", "0.00"),
     event("2", "24.98", { line_type: "SHIPPING", line_item_id: null }),

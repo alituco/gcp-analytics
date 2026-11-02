@@ -22,6 +22,8 @@ export type AnalyticsBrandAvailability = Readonly<
 
 export type AnalyticsCapability =
   | "analytics.read"
+  | "dbac.sales.read"
+  | "dbac.sales.manage"
   | "data_validation.admin"
   | "dunn.lto.export"
   | "dunn.lto.manage"
@@ -42,6 +44,7 @@ export type AnalyticsEntry = {
   showOnHome?: boolean;
   adminOnly?: boolean;
   beta?: boolean;
+  accessScope?: "capability";
   brandAvailability: AnalyticsBrandAvailability;
   requiredCapability?: AnalyticsCapability;
   requiredAnyCapabilities?: readonly AnalyticsCapability[];
@@ -73,18 +76,6 @@ const DUNN_DEVELOPMENT = {
 } as const satisfies AnalyticsBrandAvailability;
 
 export const ANALYTICS_REGISTRY = [
-  {
-    id: "dbac-sales",
-    title: "Shopify Sales",
-    description: "Shopify sales, order sources and product comparisons",
-    href: "/app/analytics/shopify-sales",
-    status: "ready",
-    category: "admin",
-    adminOnly: true,
-    beta: true,
-    brandAvailability: DUNN_READY,
-    requiredCapability: "analytics.read",
-  },
   {
     id: "ezcater-connection",
     title: "ezCater Connection",
@@ -425,6 +416,17 @@ export const ANALYTICS_REGISTRY = [
     showOnHome: false,
     brandAvailability: BOTH_READY,
     requiredCapability: "data_validation.admin",
+  },
+  {
+    id: "dbac-sales",
+    title: "Shopify Sales",
+    description: "Shopify sales, order sources and product comparisons",
+    href: "/app/analytics/shopify-sales",
+    status: "ready",
+    category: "analytics",
+    accessScope: "capability",
+    brandAvailability: DUNN_READY,
+    requiredAnyCapabilities: ["dbac.sales.read", "dbac.sales.manage"],
   },
 ] as const satisfies readonly AnalyticsEntry[];
 

@@ -3,6 +3,9 @@ import { channelLabel } from "./channelMapping";
 import { dashboardSales } from "./fhSalesPresentation";
 import { SOURCE_LABELS } from "./utils";
 
+export const AVERAGE_ORDER_VALUE_DESCRIPTION =
+  "Initial product sales after discounts and reporting pricing adjustments, divided by orders placed. Excludes shipping, tax and later changes or reversals.";
+
 /** Unknown activity is not a verified zero. Preserve missing evidence in totals. */
 export function sumKnownValues(
   values: readonly (number | null | undefined)[],

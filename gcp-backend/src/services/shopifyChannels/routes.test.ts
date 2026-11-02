@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { createRequire, Module } from "node:module";
 import express from "express";
 import type { AddressInfo } from "node:net";
-test("every category read and write requires an authenticated admin with brand and analytics access", async (t) => {
+test("every category read and write requires the appropriate DBAC capability", async (t) => {
   const req = createRequire(__filename);
   let signedIn = true,
     role = "admin",
     brand = true,
-    capability = true,
+    capability = false,
+    manage = false,
     calls = 0;
   const actors: string[] = [];
   const workbookActors: unknown[] = [];
@@ -118,7 +119,10 @@ test("every category read and write requires an authenticated admin with brand a
           },
           role,
           hasBrandAccess: () => brand,
-          hasCapability: () => capability,
+          hasCapability: (name: string) =>
+            capability &&
+            (name === "dbac.sales.read" ||
+              (name === "dbac.sales.manage" && manage)),
         }),
       },
     ],
@@ -239,6 +243,22 @@ test("every category read and write requires an authenticated admin with brand a
   assert.deepEqual(pricingOrderIds, []);
   assert.equal(pricingLists, 0);
   capability = true;
+  role = "viewer";
+  brand = false;
+  for (const p of [
+    "preview",
+    "assignments",
+    "missing-prices",
+    "order-pricing",
+    "workbook-review",
+    "ongoing-order-review",
+  ]) {
+    assert.equal((await call(p)).status, 403);
+  }
+  assert.deepEqual(actors, []);
+  assert.deepEqual(workbookActors, []);
+  assert.deepEqual(ongoingActors, []);
+  manage = true;
   for (const p of paths) {
     const result = await call(p);
     assert.equal(result.status, 200);

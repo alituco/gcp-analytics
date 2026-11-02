@@ -1,7 +1,10 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/requireAuth";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
-import { canReadDbacSales } from "../services/dbacSales/access";
+import {
+  canReadDbacSales,
+  canManageDbacSales,
+} from "../services/dbacSales/access";
 import {
   getChannelAccounts,
   getChannelAudit,
@@ -56,9 +59,13 @@ shopifyChannelsRoutes.use(
     res.setHeader("Cache-Control", "no-store");
     const auth = await requireRequestAuthContext(req, res);
     if (!auth) return;
-    if (!canReadDbacSales(auth)) {
+    if (
+      !(req.method === "GET" || req.method === "HEAD"
+        ? canReadDbacSales(auth)
+        : canManageDbacSales(auth))
+    ) {
       res.status(403).json({
-        error: "Administrator and Dunn Brothers analytics access required.",
+        error: "Explicit DBAC access required for this operation.",
       });
       return;
     }

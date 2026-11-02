@@ -4,12 +4,12 @@ import { createRequire, Module } from "node:module";
 import express from "express";
 import type { AddressInfo } from "node:net";
 
-test("both authenticated routes enforce analytics access, input validation and unavailable-data errors", async (t) => {
+test("authenticated DBAC reads enforce explicit grants, input validation and unavailable-data errors", async (t) => {
   const req = createRequire(__filename);
   let signedIn = true,
     role = "admin",
     brandAccess = true,
-    capability = true,
+    capability = false,
     unavailable = false;
   const calls: unknown[][] = [];
   const replacements: [string, unknown][] = [
@@ -41,7 +41,7 @@ test("both authenticated routes enforce analytics access, input validation and u
           hasBrandAccess: (brand: string) =>
             brandAccess && brand === "dunn_brothers",
           hasCapability: (name: string) =>
-            capability && name === "analytics.read",
+            capability && name === "dbac.sales.read",
         }),
       },
     ],
@@ -115,6 +115,8 @@ test("both authenticated routes enforce analytics access, input validation and u
   assert.equal((await get()).status, 403);
   assert.equal((await get("fiscal-periods")).status, 403);
   capability = true;
+  role = "viewer";
+  brandAccess = false;
   const allExclusions = await get("workbook-exclusions");
   assert.equal(allExclusions.status, 200);
   assert.equal((await allExclusions.json()).year, "all");

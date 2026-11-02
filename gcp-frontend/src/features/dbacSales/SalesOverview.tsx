@@ -5,7 +5,10 @@ import {
   dashboardSales,
   pricingAdjustmentBreakdown,
 } from "./fhSalesPresentation";
-import { sumKnownValues } from "./financialPresentation";
+import {
+  AVERAGE_ORDER_VALUE_DESCRIPTION,
+  sumKnownValues,
+} from "./financialPresentation";
 import { TrendChart, type ChartPoint } from "./Charts";
 import { HeroAmount, SalesChange, Delta } from "./MetricChange";
 import { Skeleton } from "./LoadingSkeleton";
@@ -60,10 +63,10 @@ export function SalesOverview({
   selected: "all" | BusinessChannel;
   onSelect: (channel: "all" | BusinessChannel) => void;
   onOrders: (channel: "all" | BusinessChannel) => void;
-  onReview: () => void;
-  onMissingPrices: (comparison?: boolean) => void;
-  onPricing: (channel?: BusinessChannel) => void;
-  onReversals: (channel: BusinessChannel) => void;
+  onReview?: () => void;
+  onMissingPrices?: (comparison?: boolean) => void;
+  onPricing?: (channel?: BusinessChannel) => void;
+  onReversals?: (channel: BusinessChannel) => void;
   flaggedPeriods: {
     key: string;
     year: number;
@@ -108,7 +111,8 @@ export function SalesOverview({
     0,
   );
   const orders = chosen.reduce((n, r) => n + (r.row?.orders ?? 0), 0);
-  const initial = sumKnownValues(
+  // Weight the API's initial reporting values, not the activity-date sales total.
+  const initialOrderValue = sumKnownValues(
     chosen.map((r) =>
       r.row?.orders === 0
         ? 0
@@ -117,6 +121,10 @@ export function SalesOverview({
           : r.row.aov * r.row.orders,
     ),
   );
+  const averageOrderValue =
+    !!data?.currency && orders > 0 && initialOrderValue != null
+      ? initialOrderValue / orders
+      : null;
   const points =
     data?.series.map((p) => {
       const entries = chosen.map((r) =>
@@ -144,7 +152,7 @@ export function SalesOverview({
         "Pricing adjustment reversed",
         "Shipping",
         "Sales incl. shipping",
-        "Shopify AOV",
+        "Average order value",
       ],
       ...rows.map(({ channel, row, adjustment }) => [
         CHANNEL_LABELS[channel],
@@ -157,7 +165,7 @@ export function SalesOverview({
         adjustment?.reversed,
         row?.shipping,
         dashboardSales(row),
-        row?.aov,
+        data?.currency ? row?.aov : null,
       ]),
       [
         "Total",
@@ -220,29 +228,31 @@ export function SalesOverview({
               : `${formatDate(data.filters.start)} – ${formatDate(data.filters.end)} · CT`
             : "\u00a0"}
         </p>
-        {!loading && (missingPrices > 0 || missingPriorPrices > 0) && (
-          <p className={styles.priceNotice}>
-            {missingPrices > 0 && (
-              <button
-                className={styles.reviewLink}
-                title="Original FH merchandise prices are missing. Known amounts remain included; missing prices are not estimated."
-                onClick={() => onMissingPrices()}
-              >
-                ⚑ {missingPrices} FH {missingPrices === 1 ? "price" : "prices"}{" "}
-                missing →
-              </button>
-            )}
-            {missingPriorPrices > 0 && (
-              <button
-                className={styles.reviewLink}
-                onClick={() => onMissingPrices(true)}
-              >
-                Last year: {missingPriorPrices} FH{" "}
-                {missingPriorPrices === 1 ? "price" : "prices"} missing →
-              </button>
-            )}
-          </p>
-        )}
+        {!loading &&
+          onMissingPrices &&
+          (missingPrices > 0 || missingPriorPrices > 0) && (
+            <p className={styles.priceNotice}>
+              {missingPrices > 0 && (
+                <button
+                  className={styles.reviewLink}
+                  title="Original FH merchandise prices are missing. Known amounts remain included; missing prices are not estimated."
+                  onClick={() => onMissingPrices()}
+                >
+                  ⚑ {missingPrices} FH{" "}
+                  {missingPrices === 1 ? "price" : "prices"} missing →
+                </button>
+              )}
+              {missingPriorPrices > 0 && (
+                <button
+                  className={styles.reviewLink}
+                  onClick={() => onMissingPrices(true)}
+                >
+                  Last year: {missingPriorPrices} FH{" "}
+                  {missingPriorPrices === 1 ? "price" : "prices"} missing →
+                </button>
+              )}
+            </p>
+          )}
         {loading ? (
           <Skeleton width="100%" height={280} />
         ) : (
@@ -272,11 +282,8 @@ export function SalesOverview({
           {[
             { label: "Orders", value: formatQuantity(orders) },
             {
-              label: "Shopify AOV",
-              value: formatMoney(
-                orders && initial != null ? initial / orders : null,
-                currency,
-              ),
+              label: "Average order value",
+              value: formatMoney(averageOrderValue, currency),
             },
             {
               label: "Discounts",
@@ -293,7 +300,14 @@ export function SalesOverview({
               ),
             },
           ].map((m) => (
-            <div key={m.label}>
+            <div
+              key={m.label}
+              title={
+                m.label === "Average order value"
+                  ? AVERAGE_ORDER_VALUE_DESCRIPTION
+                  : undefined
+              }
+            >
               <span>{m.label}</span>
               {loading ? (
                 <Skeleton width={90} height={28} />
@@ -371,14 +385,17 @@ export function SalesOverview({
                 )}
               </span>
             </button>
-            {channel === "unclassified" && flaggedPeriods.length > 0 && (
-              <button className={styles.reviewLink} onClick={onReview}>
-                ⚑ Review {reviewFlagCount}{" "}
-                {reviewFlagCount === 1 ? "flag" : "flags"} · P
-                {flaggedPeriods[0].number} →
-              </button>
-            )}
+            {onReview &&
+              channel === "unclassified" &&
+              flaggedPeriods.length > 0 && (
+                <button className={styles.reviewLink} onClick={onReview}>
+                  ⚑ Review {reviewFlagCount}{" "}
+                  {reviewFlagCount === 1 ? "flag" : "flags"} · P
+                  {flaggedPeriods[0].number} →
+                </button>
+              )}
             {!loading &&
+              onMissingPrices &&
               channel === "fh_roasted" &&
               !!row?.missingInvoiceOrders && (
                 <button
@@ -450,9 +467,11 @@ export function SalesOverview({
         <div className={styles.heading}>
           <h2>By channel</h2>
           <div>
-            <button disabled={loading} onClick={() => onPricing()}>
-              Review order pricing
-            </button>
+            {onPricing && (
+              <button disabled={loading} onClick={() => onPricing()}>
+                Review order pricing
+              </button>
+            )}
             <button disabled={loading} onClick={() => onOrders(selected)}>
               View orders
             </button>
@@ -474,7 +493,7 @@ export function SalesOverview({
                   "Pricing adjustment",
                   "Shipping",
                   "Sales incl. shipping",
-                  "Shopify AOV",
+                  "Average order value",
                   "% of sales",
                   "vs. LY",
                 ].map((h) => (
@@ -487,7 +506,9 @@ export function SalesOverview({
                           ? "Shopify merchandise reversals at their recorded value. Reversals of recovered value appear under Pricing adjustment."
                           : h === "Pricing adjustment"
                             ? "Added reporting value less reversed reporting value, including discount recoveries and saved pricing decisions."
-                            : undefined
+                            : h === "Average order value"
+                              ? AVERAGE_ORDER_VALUE_DESCRIPTION
+                              : undefined
                     }
                   >
                     {h}
@@ -521,7 +542,10 @@ export function SalesOverview({
                         row?.aov,
                       ].map((v, i) => (
                         <td key={i}>
-                          {i === 3 && adjustment && adjustment.reversed > 0 ? (
+                          {i === 3 &&
+                          onReversals &&
+                          adjustment &&
+                          adjustment.reversed > 0 ? (
                             <button
                               type="button"
                               className={styles.pricingAdjustment}
@@ -545,7 +569,7 @@ export function SalesOverview({
                           ) : (
                             formatMoney(
                               v ?? null,
-                              currency,
+                              i === 6 ? (data?.currency ?? null) : currency,
                               false,
                               i === 6 ? 2 : 0,
                             )
@@ -589,8 +613,10 @@ export function SalesOverview({
         </div>
         <p className={styles.footnote}>
           Shipping includes saved shipping corrections and recorded shipping
-          reversals. Carrier costs are excluded. Historical workbook exclusions
-          remain flagged under Order review → Historical.
+          reversals. Carrier costs are excluded.
+          {onReview
+            ? " Historical workbook exclusions remain flagged under Order review → Historical."
+            : " Historical workbook exclusions remain excluded from reported sales."}
         </p>
         <details className={styles.ruleNote}>
           <summary>Pricing rules</summary>
@@ -602,8 +628,9 @@ export function SalesOverview({
           </p>
           <p>
             Saved order decisions replace the default. Price adjustments are
-            shown separately. Gross, discounts, reversals and Shopify AOV keep
-            their captured Shopify values.
+            shown separately. Gross, discounts and reversals keep their captured
+            Shopify values. Average order value includes initial merchandise
+            pricing adjustments and excludes shipping, tax and later changes.
           </p>
           <p>
             Returns and price edits can reverse previously added reporting

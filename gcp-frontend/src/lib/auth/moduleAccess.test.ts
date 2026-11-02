@@ -2,60 +2,234 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { getAnalyticsModuleAccess } from "./moduleAccess";
+import { ANALYTICS_REGISTRY } from "@/src/config/analyticsRegistry";
+import { filterMenuItemsForAccess } from "@/shared/layouts-components/sidebar/navAccess";
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
 
-test("Shopify Sales beta is available to Dunn analytics administrators in every environment", () => {
-  const base = {
-    role: "admin",
-    accessibleBrands: ["dunn_brothers"],
-    capabilities: ["analytics.read"],
-    brandOverride: "dunn_brothers" as const,
-  };
-  for (const releaseChannel of [
-    "development",
-    "staging",
-    "production",
-  ] as const) {
-    const access = getAnalyticsModuleAccess("dbac-sales", {
-      ...base,
-      releaseChannel,
-    });
-    assert.equal(access.allowed, true);
-    assert.equal(access.activeBrand, "dunn_brothers");
-    assert.equal(access.href, "/app/analytics/shopify-sales");
-
-    for (const overrides of [
-      { role: "viewer", capabilities: ["analytics.read", "features.preview"] },
-      { role: undefined },
-      { capabilities: [] },
-      { accessibleBrands: ["rusty_taco"] },
-      { accessibleBrands: [] },
-      { brandOverride: "rusty_taco" as const },
-    ]) {
-      assert.equal(
-        getAnalyticsModuleAccess("dbac-sales", {
-          ...base,
-          releaseChannel,
-          ...overrides,
-        }).allowed,
-        false,
-      );
+test("Shopify Sales follows server-issued capabilities in every environment", () => {
+  for (const role of ["admin", "viewer"]) {
+    for (const releaseChannel of [
+      "development",
+      "staging",
+      "production",
+    ] as const) {
+      for (const accessibleBrands of [["dunn_brothers"], ["rusty_taco"], []]) {
+        const base = { role, accessibleBrands, releaseChannel };
+        for (const capabilities of [
+          [],
+          ["analytics.read"],
+          ["analytics.read", "features.preview"],
+        ]) {
+          assert.equal(
+            getAnalyticsModuleAccess("dbac-sales", { ...base, capabilities })
+              .allowed,
+            false,
+          );
+        }
+        for (const capabilities of [
+          ["dbac.sales.read"],
+          ["dbac.sales.manage"],
+        ]) {
+          const access = getAnalyticsModuleAccess("dbac-sales", {
+            ...base,
+            capabilities,
+          });
+          assert.equal(access.allowed, true);
+          assert.equal(access.href, "/app/analytics/shopify-sales");
+          assert.equal(access.activeBrand, null);
+          assert.deepEqual(access.availableBrands, []);
+          assert.deepEqual(base.accessibleBrands, accessibleBrands);
+        }
+      }
     }
   }
 });
 
-test("Shopify Sales navigation selects authorized Dunn access when Rusty is selected", () => {
-  const access = getAnalyticsModuleAccess("dbac-sales", {
+test("server-authorized admins retain their normal modules and can open Shopify", () => {
+  const context = {
     role: "admin",
+    accessProfile: "standard",
     accessibleBrands: ["rusty_taco", "dunn_brothers"],
-    capabilities: ["analytics.read"],
+    capabilities: [
+      "analytics.read",
+      "dbac.sales.read",
+      "dbac.sales.manage",
+      "data_validation.admin",
+      "dunn.lto.export",
+      "dunn.lto.manage",
+      "dunn.plum.admin",
+      "rusty.plum.admin",
+      "store_profiles.edit",
+    ],
+    selectedBrand: "dunn_brothers",
+    releaseChannel: "production" as const,
+  };
+  for (const id of [
+    "dbac-sales",
+    "daily-sales",
+    "weekly-sales",
+    "hourly-sales",
+    "reciprofity-recipes",
+    "export-data",
+    "store-profiles",
+    "data-validation",
+    "ezcater-connection",
+    "ezcater-overview",
+  ] as const) {
+    assert.equal(getAnalyticsModuleAccess(id, context).allowed, true, id);
+  }
+  assert.deepEqual(context.accessibleBrands, ["rusty_taco", "dunn_brothers"]);
+});
+
+test("standard viewer DBAC grants add Shopify without changing restaurant or admin access", () => {
+  const context = {
+    role: "viewer",
+    accessProfile: "standard",
+    accessibleBrands: ["rusty_taco", "dunn_brothers"],
+    capabilities: VIEWER_CAPABILITIES,
     selectedBrand: "rusty_taco",
-    releaseChannel: "production",
+    releaseChannel: "production" as const,
+  };
+  const allowedIds = (capabilities: string[]) =>
+    ANALYTICS_REGISTRY.filter(
+      (entry) =>
+        getAnalyticsModuleAccess(entry, { ...context, capabilities }).allowed,
+    )
+      .map((entry) => entry.id)
+      .sort();
+  const existing = allowedIds(context.capabilities);
+  assert.equal(existing.includes("dbac-sales"), false);
+  assert.ok(existing.includes("reciprofity-recipes"));
+
+  for (const grant of [
+    ["dbac.sales.read"],
+    ["dbac.sales.read", "dbac.sales.manage"],
+  ]) {
+    const capabilities = [...context.capabilities, ...grant];
+    assert.deepEqual(
+      allowedIds(capabilities),
+      [...existing, "dbac-sales"].sort(),
+    );
+    for (const id of ["daily-sales", "weekly-sales", "hourly-sales"] as const) {
+      assert.deepEqual(
+        getAnalyticsModuleAccess(id, { ...context, capabilities })
+          .availableBrands,
+        ["rusty_taco", "dunn_brothers"],
+      );
+    }
+    for (const id of [
+      "data-validation",
+      "dunn-lto-campaigns",
+      "plum-ingestion-settings",
+      "ezcater-connection",
+      "cogs-items",
+    ] as const) {
+      assert.equal(
+        getAnalyticsModuleAccess(id, { ...context, capabilities }).allowed,
+        false,
+        id,
+      );
+    }
+  }
+  assert.deepEqual(context.accessibleBrands, ["rusty_taco", "dunn_brothers"]);
+  assert.deepEqual(context.capabilities, ["analytics.read", "dunn.lto.export"]);
+});
+
+test("DBAC reporting profile exposes exactly four modules and Dunn restaurant views", () => {
+  const context = {
+    role: "viewer",
+    accessProfile: "dbac_reporting",
+    accessibleBrands: ["rusty_taco", "dunn_brothers"],
+    capabilities: [
+      "analytics.read",
+      "dbac.sales.read",
+      "features.preview",
+      "store_profiles.edit",
+      "dunn.lto.manage",
+    ],
+    selectedBrand: "rusty_taco",
+    releaseChannel: "production" as const,
+  };
+  const allowed = ANALYTICS_REGISTRY.filter(
+    (entry) => getAnalyticsModuleAccess(entry, context).allowed,
+  )
+    .map((entry) => entry.id)
+    .sort();
+  assert.deepEqual(allowed, [
+    "daily-sales",
+    "dbac-sales",
+    "hourly-sales",
+    "weekly-sales",
+  ]);
+  for (const id of ["daily-sales", "weekly-sales", "hourly-sales"] as const) {
+    assert.deepEqual(getAnalyticsModuleAccess(id, context).availableBrands, [
+      "dunn_brothers",
+    ]);
+    assert.equal(
+      getAnalyticsModuleAccess(id, { ...context, brandOverride: "rusty_taco" })
+        .allowed,
+      false,
+    );
+    assert.equal(
+      getAnalyticsModuleAccess(id, { ...context, accessibleBrands: [] })
+        .allowed,
+      false,
+    );
+  }
+  assert.equal(
+    getAnalyticsModuleAccess("dbac-sales", { ...context, accessibleBrands: [] })
+      .allowed,
+    true,
+  );
+  assert.equal(
+    getAnalyticsModuleAccess("export-data", { ...context, role: "admin" })
+      .allowed,
+    true,
+  );
+});
+
+test("navigation and header search use the same profile and capability policy as routes", () => {
+  const items = [
+    {
+      title: "Analytics",
+      children: ANALYTICS_REGISTRY.map((entry) => ({
+        moduleId: entry.id,
+        title: entry.title,
+        path: entry.href,
+      })),
+    },
+    { title: "Unregistered report", path: "/app/analytics/secret" },
+  ];
+  const context = {
+    role: "viewer",
+    accessProfile: "dbac_reporting",
+    accessibleBrands: ["dunn_brothers"],
+    capabilities: ["analytics.read", "dbac.sales.read"],
+  };
+  const filtered = filterMenuItemsForAccess(items, context);
+  assert.equal(filtered.length, 1);
+  assert.deepEqual(filtered[0].children?.map((item) => item.moduleId).sort(), [
+    "daily-sales",
+    "dbac-sales",
+    "hourly-sales",
+    "weekly-sales",
+  ]);
+  const normalDunn = filterMenuItemsForAccess(items, {
+    ...context,
+    accessProfile: "standard",
+    capabilities: ["analytics.read"],
   });
-  assert.equal(access.allowed, true);
-  assert.equal(access.activeBrand, "dunn_brothers");
-  assert.deepEqual(access.availableBrands, ["dunn_brothers"]);
+  assert.equal(
+    normalDunn[0].children?.some((item) => item.moduleId === "dbac-sales"),
+    false,
+  );
+  assert.equal(
+    normalDunn[0].children?.some(
+      (item) => item.moduleId === "reciprofity-recipes",
+    ),
+    true,
+  );
 });
 
 test("ezCater beta overview and connection are admin-only in every environment", () => {

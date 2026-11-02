@@ -3,12 +3,51 @@
 The frontend is named **Shopify Sales** at `/app/analytics/shopify-sales`. Existing
 DBAC endpoint names remain unchanged for compatibility.
 
-Authenticated, administrator-only `GET /dbac/sales` and `GET /dbac/orders` read
-existing Neon `serving.shopify_orders` and `serving.shopify_order_items`. Access
-also requires Dunn Brothers brand access and `analytics.read`. Shopify orders
-are scoped to `dunn_brothers` / `dunn-brothers-coffee.myshopify.com`; cafe store
-access is not a Shopify authorization mapping. Reporting performs no Athena
-queries, database writes or additional runtime permission requests.
+Authenticated `GET /dbac/sales` and `GET /dbac/orders` require
+`dbac.sales.read` access. `dbac.sales.manage` includes read access and permits
+pricing, mapping and review changes. Administrators receive both capabilities
+automatically. Non-admin accounts need an explicit DBAC grant; Dunn brand access
+and restaurant assignments alone do not grant Shopify access. Shopify orders remain
+scoped to `dunn_brothers` / `dunn-brothers-coffee.myshopify.com`. Reporting reads
+existing `serving.shopify_orders` and `serving.shopify_order_items`, with no
+Athena queries or reporting writes.
+
+## Access and account setup
+
+Migration `0065_dbac_access.sql` adds `public.dbac_access_grants` and
+`public.users.access_profile`. It seeds no users or grants. Administrators keep
+their normal application access and can view and manage Shopify Sales without
+a separate grant. Active non-admin DBAC accounts need an explicit `read` or
+`manage` grant.
+
+To add Shopify to an existing non-admin account, save a `read` or `manage` grant
+and keep its role, `access_profile`, franchisee and store permissions unchanged.
+The grant adds Shopify capabilities to the account's existing access. Removing
+it removes only those capabilities; it does not remove restaurant access or
+turn the account into an administrator.
+
+For an account restricted to DBAC and the three restaurant reports, use
+`access_profile = 'dbac_reporting'` and assign its Shopify grant in the same
+transaction. This profile allows only the existing Dunn Daily, Weekly and
+Hourly dashboards, the Weekly store drilldown, and Shopify Sales. The account
+can still open its account page and log out. Its restaurant brands and stores
+come from the existing franchisee/store permissions; this feature creates no
+stores and adds no restaurant access. A reporting account without restaurant
+access can use Shopify without assigning a restaurant brand.
+
+The optional profile and Shopify grant are separate: deleting a grant revokes
+Shopify access while retaining any existing three-dashboard restriction. Do not
+change an account's profile when granting or revoking a feature unless a change
+to its broader application access is also intended.
+Missing grant tables deny non-admin DBAC access. Authentication rechecks active
+status, role, profile and grants on each request, so revocation applies to
+existing sessions.
+
+Apply the migration before assigning non-admin DBAC accounts. With no grants,
+administrators can still view and manage Shopify Sales, while other accounts
+cannot. Administrator access follows the current database role, not an email
+allowlist or a stored DBAC grant. This policy does not change account roles,
+restaurant brands or store assignments.
 
 Both routes accept inclusive `start`/`end` dates, `comparison=prior|yoy`,
 `source=all|shop|subscriptions|draft_orders`, and comma-separated `payments`. Omitted payment
@@ -57,17 +96,26 @@ and `comparisonShipping`. These use the same filtered financial events, dates,
 completeness checks and comparison availability as their net-sales fields.
 Shipping amounts include signed shipping reversals and exclude shipping tax.
 The UI's optional Include freight basis is `netSales + shipping`, never
-`totalSales` (which can also contain taxes, duties and fees). API `netSales`,
-item values and AOV retain their original meaning. The added response fields read
+`totalSales` (which can also contain taxes, duties and fees). API `netSales` and
+item values are unchanged; including freight never changes AOV. These fields read
 already captured data; there is no database migration, backfill, new query or
 Athena scan. Legacy snapshot mode supplies the existing captured shipping totals
 for its placed-order cohorts rather than claiming event-date accounting.
 
 `orders` counts distinct real orders **placed** within the dates, regardless of
 payment or cancellation. `activityOrders` counts placed orders plus earlier
-orders with financial activity (or an uncollected possible update). AOV uses
-initial merchandise sales after discounts, excluding subsequent changes and
-reversals, divided by orders placed. Quantity is the signed net product quantity.
+orders with financial activity (or an uncollected possible update). API `aov`
+(Average order value) uses initial product sales after discounts plus applicable
+reporting pricing adjustments, divided by those same orders placed. It excludes
+shipping, tax and later edits/returns. Automatic FH recovery, saved discount
+decisions and verified missing merchandise are applied to each placed order's
+initial product evidence, with a verified order amount added once. The period's
+net `invoiceAdjustment` is never used as the AOV numerator: it can contain
+returns or edits of earlier orders. Current/comparison totals, channels and
+sources use this same cohort basis. Missing initial product evidence or unresolved
+initial merchandise makes AOV null; a verified zero remains zero. Incomplete
+activity on an older order can withhold period sales while a fully verified
+placed-order AOV remains available. Quantity is the signed net product quantity.
 
 A history is usable only when its version, complete flag, parent updated
 instant, capture instant, IDs, event counts, currencies and signed values are
@@ -77,8 +125,8 @@ Missing histories remain visibly unknown, never empty zero ledgers or silent
 snapshot replacements. A stale older order updated during/after the period is
 included conservatively even if its saved event extent has no overlap.
 Coverage supplies current, comparison and item last-year completeness and
-missing-order counts. If any applicable history is incomplete, aggregate money,
-quantity, source rows and chart values stay null. Individual complete drawer
+missing-order counts. If any applicable history is incomplete, aggregate sales,
+quantity, source sales and chart values stay null. Individual complete drawer
 rows can still show their verified contributions. A product with unknown
 quantity can retain known money while its quantity stays null.
 
@@ -102,6 +150,8 @@ orders placed in the dates, allocated item net, cumulative captured refunds and
 exclusion of cancellations. Tax-inclusive or mixed-currency snapshots lack
 sufficient evidence and return null. This environment fallback is never used
 to mask an incomplete financial ledger once the event schema is available.
+Snapshot-mode AOV is null because current subtotals cannot establish the initial
+financial agreements and reporting pricing adjustments required by its definition.
 
 ## Optional FH Roasted invoice values
 
@@ -113,7 +163,9 @@ have been applied to the isolated child database only.
 
 When financial accounting, classifications and this column are available,
 `capabilities.invoiceValues` enables a separate optional reporting basis. Existing
-`netSales`, discounts, shipping, total sales, item values and AOV are unchanged.
+`netSales`, discounts, shipping, total sales and item values are unchanged.
+The main AOV uses the applicable initial-order merchandise adjustment as described
+above, independently of this optional invoice-value view.
 For confirmed FH Roasted orders whose initial merchandise was entirely free
 because of recoverable discounts, `invoiceAdjustment` restores those signed
 before-tax discounts on zero-net product events. Signed returns/updates reduce
@@ -138,9 +190,9 @@ summaries use `comparisonInvoiceAdjustment`; missing original-price counts are
 exposed as `missingInvoiceOrders` and `comparisonMissingInvoiceOrders` so a
 known recovered subtotal can remain visible with a flag.
 
-The missing-price view uses the admin-only
+The missing-price view uses the permission-checked
 `GET/POST /api/dbac/channels/missing-prices` endpoints. It lists only unresolved
-FH prices in the selected fiscal period. An admin supplies the confirmed
+FH prices in the selected fiscal period. A DBAC manager supplies the confirmed
 merchandise total (excluding shipping and tax) and a source reference. Explicit
 zero is allowed. The decision is stored as `invoice_reporting.merchandiseResolution`
 in the existing order row and audited in the existing channel audit/revision
@@ -204,7 +256,7 @@ freight import and exclusion decisions are child-database only.
 ### Reviewed workbook exclusions
 
 The simplified UI fixes invoice values, freight and fiscal LY, and displays only
-Wholesale, FH Roasted and CPG. Administrator-only
+Wholesale, FH Roasted and CPG. Permission-checked
 `GET /dbac/workbook-exclusions?year=all` (also the default without `year`) lists
 saved, currently valid exclusions across the reviewed workbook range,
 **December 29, 2024–October 2, 2026**, inclusive. An optional `year=YYYY`
@@ -212,7 +264,7 @@ restricts the result to that fiscal year independently of Overview. The response
 includes `coverage: { start, end }` and only fiscal periods overlapping coverage,
 with their original calendar boundaries. It returns the order/customer identifiers,
 mapped account name, category, Shopify order date and workbook cutoff; no contact
-addresses or credentials. It has the same brand/module authorization and
+addresses or credentials. It requires the same DBAC read capability and
 no-store policy as sales. This is a read-only view with no assignment controls
 or new-customer flags, and no further financial changes.
 
@@ -288,7 +340,7 @@ independent selections.
 ### Fiscal periods
 
 `GET /dbac/fiscal-periods` reads Dunn Brothers rows from the existing
-`public.fiscal_periods` calendar, with the same admin/brand/module authorization
+`public.fiscal_periods` calendar, with the same DBAC read capability
 and no-store response policy as sales. It returns the fiscal year, period number,
 inclusive dates and today's Central Time date. No schema or DSR changes are needed.
 

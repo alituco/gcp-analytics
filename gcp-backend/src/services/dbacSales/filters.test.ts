@@ -6,7 +6,7 @@ import {
   parsePagination,
   lastYear,
 } from "./filters";
-import { canReadDbacSales } from "./access";
+import { canReadDbacSales, canManageDbacSales } from "./access";
 
 test("date filters reject rolled dates, arrays, reversed and unbounded ranges", () => {
   for (const query of [
@@ -67,20 +67,25 @@ test("pagination and search cannot bypass bounds", () => {
     q: "#123",
   });
 });
-test("DBAC access requires administrator, analytics capability and Dunn brand access, with no fabricated store scope", () => {
-  const admin = {
-    role: "admin",
+test("DBAC access helpers enforce the capabilities resolved by authorization", () => {
+  const restaurantViewer = {
+    role: "viewer",
     hasBrandAccess: (brand: string) => brand === "dunn_brothers",
     hasCapability: (capability: string) => capability === "analytics.read",
   };
-  assert.equal(canReadDbacSales(admin), true);
-  assert.equal(canReadDbacSales({ ...admin, role: "viewer" }), false);
-  assert.equal(
-    canReadDbacSales({ ...admin, hasBrandAccess: () => false }),
-    false,
-  );
-  assert.equal(
-    canReadDbacSales({ ...admin, hasCapability: () => false }),
-    false,
-  );
+  assert.equal(canReadDbacSales(restaurantViewer), false);
+  assert.equal(canManageDbacSales(restaurantViewer), false);
+  const reader = {
+    ...restaurantViewer,
+    role: "viewer",
+    hasBrandAccess: () => false,
+    hasCapability: (capability: string) => capability === "dbac.sales.read",
+  };
+  assert.equal(canReadDbacSales(reader), true);
+  assert.equal(canManageDbacSales(reader), false);
+  const manager = {
+    hasCapability: (capability: string) => capability === "dbac.sales.manage",
+  };
+  assert.equal(canReadDbacSales(manager), true);
+  assert.equal(canManageDbacSales(manager), true);
 });

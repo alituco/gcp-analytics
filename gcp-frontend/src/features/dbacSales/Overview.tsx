@@ -5,6 +5,7 @@ import { downloadCsv } from "./exports";
 import { displaySales, salesLabel } from "./freightPresentation";
 import { channelPresentation, type BreakdownRow } from "./channelPresentation";
 import {
+  AVERAGE_ORDER_VALUE_DESCRIPTION,
   financialBreakdownRows,
   financialCoverageNotice,
 } from "./financialPresentation";
@@ -31,7 +32,7 @@ const columns = [
   { key: "discounts", label: "Discounts" },
   { key: "refunds", label: "Sales reversals" },
   { key: "sales", label: "Net" },
-  { key: "aov", label: "AOV" },
+  { key: "aov", label: "Average order value" },
   { key: "share", label: "% of net" },
   { key: "change", label: "Change" },
 ] as const;
@@ -153,9 +154,7 @@ export function Overview({
                 : "% of net"
               : invoiceMode && column.key === "discounts"
                 ? "Shopify discounts"
-                : invoiceMode && column.key === "aov"
-                  ? "Shopify AOV"
-                  : column.label,
+                : column.label,
   }));
   const comparisonLabel = filters.fiscalPeriod
     ? filters.comparison === "yoy"
@@ -190,11 +189,11 @@ export function Overview({
     },
     {
       key: "aov",
-      label: invoiceMode ? "Shopify AOV" : "AOV",
+      label: "Average order value",
       money: true,
       description: events
-        ? "Initial order merchandise value after discounts, before later changes or reversals, divided by orders placed."
-        : "Average order value: net merchandise sales divided by orders.",
+        ? AVERAGE_ORDER_VALUE_DESCRIPTION
+        : "Average order value is unavailable without initial order history.",
     },
     {
       key: "discounts",
@@ -257,7 +256,7 @@ export function Overview({
               className={styles.freightToggle}
               aria-pressed={invoiceMode}
               disabled={!data.capabilities.invoiceValues}
-              title="FH Roasted fully discounted merchandise uses its recoverable original value. Reviewed workbook exclusions apply only in this mode. Ordinary discounts and other channels keep Shopify net sales. Item sales and AOV remain Shopify-based."
+              title="FH Roasted fully discounted merchandise uses its recoverable original value. Reviewed workbook exclusions apply only in this mode. Ordinary discounts and other channels keep Shopify net sales. Item sales retain Shopify values. Average order value includes initial reporting pricing adjustments."
               onClick={() => {
                 setInspection(null);
                 onInvoiceChange(!invoiceMode);
@@ -275,7 +274,7 @@ export function Overview({
               title={
                 invoiceMode
                   ? "Uses recorded invoice freight for FH Roasted where available; missing freight requires review. Other channels retain net Shopify shipping. Excludes taxes."
-                  : "Adds shipping charges after shipping reversals. Excludes taxes. Item sales and AOV remain merchandise-only."
+                  : "Adds shipping charges after shipping reversals. Excludes taxes. Item sales and average order value exclude shipping."
               }
               onClick={() => {
                 setInspection(null);

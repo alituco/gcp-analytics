@@ -744,7 +744,7 @@ test("invoice values recover only fully discounted FH merchandise and use audite
   assert.equal(result.current.netSales, 380);
   assert.equal(result.current.discounts, 620);
   assert.equal(result.current.shipping, 0);
-  assert.equal(result.current.aov, 95);
+  assert.equal(result.current.aov, 220);
   assert.equal(result.current.invoiceSales, 880);
   assert.equal(result.current.invoiceAdjustment, 500);
   assert.equal(result.items[0].netSales, 380);
@@ -1992,6 +1992,7 @@ test("confirmed missing merchandise contributes once on its sale date and stale 
   };
   const f = filters("2026-09-07", "2026-10-04");
   assert.equal(summarize(s, f).current.missingInvoiceOrders, 1);
+  assert.equal(summarize(s, f).current.aov, null);
   row.invoice_reporting = {
     merchandiseResolution: {
       version: 1,
@@ -2011,6 +2012,7 @@ test("confirmed missing merchandise contributes once on its sale date and stale 
   assert.equal(resolved.current.invoiceAdjustment, 192.2);
   assert.equal(resolved.current.invoiceAdjustmentAdded, 192.2);
   assert.equal(resolved.current.invoiceAdjustmentReversed, 0);
+  assert.equal(resolved.current.aov, 192.2);
   assert.equal(
     resolved.series.reduce((n, p) => n + (p.invoiceAdjustment ?? 0), 0),
     192.2,
@@ -2042,13 +2044,322 @@ test("confirmed missing merchandise contributes once on its sale date and stale 
     "confirmed zero clears the flag without inventing sales",
   );
   assert.equal(summarize(s, f).current.invoiceAdjustment, 0);
+  assert.equal(summarize(s, f).current.aov, 0);
   resolution.amount = "192.20";
   const h = row.financial_history as { events: { total_amount: string }[] };
   h.events[1].total_amount = "30.00";
   assert.equal(summarize(s, f).current.missingInvoiceOrders, 1);
+  assert.equal(summarize(s, f).current.aov, null);
   assert.equal(
     summarize(s, f).current.invoiceAdjustment,
     0,
     "changed evidence never silently reuses an old decision",
   );
+});
+
+test("AOV uses the same placed-order cohort for current, comparison, channels and sources, excluding later activity and freight", () => {
+  const current = order("1", "2026-08-03", [
+    event("101", "2026-08-03", "0.00", { discount_before_tax: "200.00" }),
+    event("102", "2026-08-03", "11.00", {
+      line_type: "SHIPPING",
+      tax_amount: "1.00",
+    }),
+    event("103", "2026-08-04", "0.00", {
+      agreement_reason: "REFUND",
+      action_type: "RETURN",
+      discount_before_tax: "-50.00",
+    }),
+  ]);
+  const older = order(
+    "2",
+    "2026-06-01",
+    [
+      event("201", "2026-06-01", "0.00", { discount_before_tax: "600.00" }),
+      event("202", "2026-08-05", "0.00", {
+        agreement_reason: "REFUND",
+        action_type: "RETURN",
+        discount_before_tax: "-600.00",
+      }),
+    ],
+    { source_name: "shopify_draft_order", sales_channel: null },
+  );
+  const prior = order("3", "2026-07-03", [
+    event("301", "2026-07-03", "0.00", { discount_before_tax: "100.00" }),
+    event("302", "2026-07-05", "0.00", {
+      agreement_reason: "REFUND",
+      action_type: "RETURN",
+      discount_before_tax: "-20.00",
+    }),
+  ]);
+  const priced = order(
+    "4",
+    "2026-08-07",
+    [
+      event("401", "2026-08-07", "100.00", {
+        tax_amount: "10.00",
+        discount_before_tax: "10.00",
+      }),
+      event("402", "2026-08-07", "22.00", {
+        line_type: "SHIPPING",
+        tax_amount: "2.00",
+      }),
+      event("403", "2026-09-02", "-90.00", {
+        agreement_reason: "ORDER_EDIT",
+        action_type: "UPDATE",
+      }),
+      event("404", "2026-09-02", "60.00", {
+        agreement_reason: "ORDER_EDIT",
+        action_type: "UPDATE",
+      }),
+    ],
+    { source_name: "subscription_contract" },
+  );
+  const classifications = new Map([
+    [current.id, { channel: "fh_roasted" as const }],
+    [older.id, { channel: "fh_roasted" as const }],
+    [prior.id, { channel: "fh_roasted" as const }],
+    [priced.id, { channel: "ecomm" as const }],
+  ]);
+  const data = {
+    ...snapshot([current, older, prior, priced]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: classifications,
+  };
+  const original = structuredClone(data);
+  const result = summarizeChannels(
+    data,
+    filters("2026-08-01", "2026-08-31"),
+    classifications,
+  );
+  assert.equal(result.current.orders, 2);
+  assert.equal(result.current.aov, 145); // (200 restored + 90 after discounts) / 2.
+  assert.equal(result.current.netSales, 90);
+  assert.equal(result.current.invoiceAdjustment, -450); // 200 - 50 - older 600.
+  assert.equal(result.current.shipping, 30);
+  assert.equal(result.comparison!.orders, 1);
+  assert.equal(result.comparison!.aov, 100);
+  assert.equal(result.comparison!.invoiceAdjustment, 80);
+  assert.equal(
+    result.channels!.find((row) => row.channel === "fh_roasted")!.aov,
+    200,
+  );
+  assert.equal(result.sources.find((row) => row.source === "shop")!.aov, 200);
+  assert.equal(
+    result.sources.find((row) => row.source === "subscriptions")!.aov,
+    90,
+  );
+  const oldSource = result.sources.find(
+    (row) => row.source === "draft_orders",
+  )!;
+  assert.equal(oldSource.orders, 0);
+  assert.equal(oldSource.aov, null);
+  for (const groups of [result.channels!, result.sources]) {
+    assert.equal(
+      groups.reduce(
+        (sum, row) => sum + (row.orders ? row.aov! * row.orders : 0),
+        0,
+      ),
+      result.current.aov! * result.current.orders,
+    );
+  }
+  const returnOnly = summarize(data, filters("2026-08-05", "2026-08-05"));
+  assert.equal(returnOnly.current.orders, 0);
+  assert.equal(returnOnly.current.aov, null);
+  assert.equal(returnOnly.current.invoiceAdjustment, -600);
+  const editedPeriod = summarize(data, filters("2026-08-01", "2026-09-30"));
+  assert.equal(editedPeriod.current.aov, 145);
+  assert.equal(editedPeriod.current.netSales, 60);
+  assert.deepEqual(data, original);
+});
+
+test("AOV applies saved discount and verified missing-price decisions once on the initial order basis", () => {
+  const discounted = (id: string, net = "0.00", discount = "100.00") =>
+    order(id, "2026-08-03", [
+      event(`${id}01`, "2026-08-03", net, { discount_before_tax: discount }),
+    ]);
+  const decide = (row: OrderRow, mode: string, amount?: string) => ({
+    ...row,
+    invoice_reporting: {
+      pricingDecision: {
+        version: 1,
+        orderId: row.id,
+        currency: "USD",
+        mode,
+        amount,
+        financialHash: invoiceFinancialHash(row),
+        source: "Verified invoice",
+        actor: "72",
+        savedAt: stamp,
+      },
+    },
+  });
+  const keptFh = decide(discounted("1"), "keep_discount");
+  const restoredWholesale = decide(
+    order("2", "2026-08-03", [
+      event("201", "2026-08-03", "80.00", { discount_before_tax: "20.00" }),
+      event("202", "2026-08-09", "-80.00", {
+        agreement_reason: "REFUND",
+        action_type: "RETURN",
+        discount_before_tax: "-20.00",
+      }),
+    ]),
+    "restore_discount",
+  );
+  const restoredPartialFh = decide(
+    discounted("3", "80.00", "20.00"),
+    "restore_discount",
+  );
+  const missing = order("4", "2026-08-03", [
+    event("401", "2026-08-03", "0.00"),
+    event("402", "2026-08-03", "0.00", { line_item_id: "11" }),
+    event("403", "2026-08-03", "20.00", { line_type: "SHIPPING" }),
+  ]);
+  const manual = decide(missing, "manual_amount", "120.00");
+  const confirmedZero = {
+    ...missing,
+    invoice_reporting: {
+      merchandiseResolution: {
+        version: 1,
+        orderId: missing.id,
+        currency: "USD",
+        amount: "0.00",
+        financialHash: invoiceFinancialHash(missing),
+        source: "Verified free order",
+        actor: "72",
+        savedAt: stamp,
+      },
+    },
+  };
+  for (const [row, channel, expected] of [
+    [keptFh, "fh_roasted", 0],
+    [restoredWholesale, "wholesale", 100],
+    [restoredPartialFh, "fh_roasted", 100],
+    [manual, "fh_roasted", 120],
+    [confirmedZero, "fh_roasted", 0],
+  ] as const) {
+    const data = {
+      ...snapshot([row]),
+      invoiceReportingAvailable: true,
+      invoiceChannels: new Map([[row.id, { channel }]]),
+    };
+    const result = summarizeChannels(
+      data,
+      filters("2026-08-01", "2026-08-31"),
+      data.invoiceChannels,
+    );
+    assert.equal(
+      result.current.aov,
+      expected,
+      `${channel} ${JSON.stringify(row.invoice_reporting)}`,
+    );
+    assert.equal(
+      result.channels!.find((group) => group.channel === channel)!.aov,
+      expected,
+    );
+    assert.equal(
+      result.sources.find((group) => group.source === "shop")!.aov,
+      expected,
+    );
+    assert.equal(result.current.orders, 1);
+  }
+});
+
+test("AOV stays unknown for missing initial prices or evidence rather than treating them as zero", () => {
+  const missingPrice = order("1", "2026-08-03", [
+    event("101", "2026-08-03", "0.00"),
+    event("102", "2026-08-03", "20.00", { line_type: "SHIPPING" }),
+  ]);
+  const noInitial = order("2", "2026-08-03", [
+    event("201", "2026-08-04", "50.00", { agreement_reason: "ORDER_EDIT" }),
+  ]);
+  const empty = order("3", "2026-08-03", []);
+  const incomplete = { ...missingPrice, financial_captured_at: null };
+  const noCurrency = { ...missingPrice, currency: null };
+  for (const row of [missingPrice, noInitial, empty, incomplete, noCurrency]) {
+    const data = {
+      ...snapshot([row]),
+      invoiceReportingAvailable: true,
+      invoiceChannels: new Map([[row.id, { channel: "fh_roasted" as const }]]),
+    };
+    const result = summarizeChannels(
+      data,
+      filters("2026-08-01", "2026-08-31"),
+      data.invoiceChannels,
+    );
+    assert.equal(result.current.orders, 1);
+    assert.equal(result.current.aov, null);
+    assert.equal(
+      result.channels!.find((group) => group.channel === "fh_roasted")!.aov,
+      null,
+    );
+    assert.equal(
+      result.sources.find((group) => group.source === "shop")!.aov,
+      null,
+    );
+  }
+  const free = order("4", "2026-08-03", [event("401", "2026-08-03", "0.00")]);
+  assert.equal(
+    summarize(snapshot([free]), filters("2026-08-01", "2026-08-31")).current
+      .aov,
+    0,
+  );
+});
+
+test("missing older-order activity does not erase a verified placed-order AOV", () => {
+  const known = order("1", "2026-08-03", [
+    event("101", "2026-08-03", "100.00"),
+  ]);
+  const older = order(
+    "2",
+    "2026-07-01",
+    [event("201", "2026-07-01", "50.00")],
+    {
+      financial_captured_at: null,
+      source_name: "shopify_draft_order",
+      sales_channel: null,
+    },
+  );
+  const result = summarize(
+    snapshot([known, older]),
+    filters("2026-08-01", "2026-08-31"),
+  );
+  assert.equal(result.current.orders, 1);
+  assert.equal(result.current.netSales, null);
+  assert.equal(result.current.aov, 100);
+  assert.equal(result.sources.find((row) => row.source === "shop")!.aov, 100);
+});
+
+test("pricing-adjusted AOV leaves original Shopify merchandise in the customer review preview unchanged", () => {
+  const row = order("1", "2026-08-03", [
+    event("101", "2026-08-03", "0.00", { discount_before_tax: "100.00" }),
+  ]);
+  const category = { channel: "fh_roasted" as const };
+  const calendar = [
+    {
+      key: "2026-P8",
+      year: 2026,
+      number: 8,
+      start: "2026-08-01",
+      end: "2026-08-31",
+    },
+  ];
+  const data = {
+    ...snapshot([row]),
+    invoiceReportingAvailable: true,
+    invoiceChannels: new Map([[row.id, category]]),
+  };
+  assert.equal(
+    summarize(data, filters("2026-08-01", "2026-08-31")).current.aov,
+    100,
+  );
+  const review = buildCustomerOrderReview(
+    row,
+    [item(row.id)],
+    category,
+    calendar,
+  );
+  assert.equal(review.order.originalNet, 0);
+  assert.equal(review.order.originalMerchandise, 100);
+  assert.equal(review.impacts[0].initialMerchandise, 0);
+  assert.equal(review.impacts[0].orders, 1);
 });

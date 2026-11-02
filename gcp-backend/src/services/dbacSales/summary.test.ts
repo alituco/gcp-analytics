@@ -87,7 +87,12 @@ test("financial snapshots are counted once per order, refunds not double-subtrac
   );
   assert.equal(result.current.orders, 1);
   assert.equal(result.current.netSales, 9.99);
-  assert.equal(result.current.aov, 9.99);
+  assert.equal(result.current.aov, null);
+  assert.ok(
+    result.warnings.some((warning) =>
+      warning.includes("Average order value is unavailable"),
+    ),
+  );
   assert.equal(result.current.grossSales, 15);
   assert.equal(result.current.refunds, 3);
   assert.equal(result.current.quantity, 2);
@@ -427,7 +432,7 @@ test("source financial rows and comparison sparklines reconcile to the same elig
       discounts: 4.02,
       refunds: 6,
       netSales: 30.02,
-      aov: 15.01,
+      aov: null,
       comparisonNetSales: 50.01,
     },
   );

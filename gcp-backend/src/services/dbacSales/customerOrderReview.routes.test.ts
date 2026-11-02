@@ -4,12 +4,13 @@ import { createRequire, Module } from "node:module";
 import express from "express";
 import type { AddressInfo } from "node:net";
 
-test("customer order review enforces admin brand access and records only the server's actor", async (t) => {
+test("customer order review enforces DBAC capabilities and records only the server's actor", async (t) => {
   const req = createRequire(__filename);
   let signedIn = true,
     role = "admin",
     brand = true,
-    capability = true,
+    capability = false,
+    manage = false,
     calls = 0;
   const actors: unknown[] = [];
   class ChannelError extends Error {
@@ -59,7 +60,10 @@ test("customer order review enforces admin brand access and records only the ser
           user: { id: 72, email: "admin@example.com", full_name: "Real Admin" },
           role,
           hasBrandAccess: () => brand,
-          hasCapability: () => capability,
+          hasCapability: (name: string) =>
+            capability &&
+            (name === "dbac.sales.read" ||
+              (name === "dbac.sales.manage" && manage)),
         }),
       },
     ],
@@ -117,6 +121,10 @@ test("customer order review enforces admin brand access and records only the ser
   }
   assert.equal(calls, 0);
   capability = true;
+  role = "viewer";
+  brand = false;
+  assert.equal((await post()).status, 403);
+  manage = true;
   const response = await get();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");

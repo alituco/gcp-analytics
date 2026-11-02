@@ -1325,9 +1325,6 @@
   overscroll-behavior: contain;
   padding: 0 24px;
 }
-.drawerBody .tableScroll {
-  max-height: none;
-}
 .ordersTable {
   min-width: 1240px;
 }
