@@ -26,6 +26,14 @@
 
 ## Weekly Run And Summary Email
 
+- Franchisee invoices and individual test invoice previews send from
+  `Dashboard360 Royalties <royalty@dashboard360.cloud>`. This per-message sender
+  also applies to manual sends and resends; it does not change `SES_SMTP_FROM`.
+  Invoice Reply-To is `aaltaraif@galacapitalpartners.com`, so franchisee replies
+  go directly to the approved inbox. Internal run summaries (including test
+  summaries), reports, and alerts retain the general sender and reply behavior.
+  This does not create a mailbox or forwarding rule for mail addressed directly
+  to `royalty@dashboard360.cloud`; that requires separate inbound configuration.
 - `startFranchiseeInvoiceScheduler` starts with the backend process. The enabled
   flag, local weekday, local time, timezone, and summary recipients come from
   `public.franchisee_invoice_run_settings`.

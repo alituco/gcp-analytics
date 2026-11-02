@@ -1,17 +1,75 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
+import nodemailer, { type SendMailOptions } from "nodemailer";
 
-import { assertEmailDeliveryAllowed } from "./sesSmtp.service";
+import {
+  assertEmailDeliveryAllowed,
+  sendSesSmtpEmail,
+} from "./sesSmtp.service";
 
-const originalMode = process.env.EMAIL_DELIVERY_MODE;
-const originalAllowlist = process.env.EMAIL_DELIVERY_ALLOWLIST;
+const originalEnvironment = new Map(
+  [
+    "EMAIL_DELIVERY_MODE",
+    "EMAIL_DELIVERY_ALLOWLIST",
+    "SES_SMTP_FROM",
+    "SES_SMTP_USERNAME",
+    "SES_SMTP_PASSWORD",
+  ].map((key) => [key, process.env[key]]),
+);
 
 afterEach(() => {
-  if (originalMode === undefined) delete process.env.EMAIL_DELIVERY_MODE;
-  else process.env.EMAIL_DELIVERY_MODE = originalMode;
-  if (originalAllowlist === undefined)
-    delete process.env.EMAIL_DELIVERY_ALLOWLIST;
-  else process.env.EMAIL_DELIVERY_ALLOWLIST = originalAllowlist;
+  for (const [key, value] of originalEnvironment) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+it("isolates invoice sender and reply routing from later reports and default senders", async (t) => {
+  const messages: SendMailOptions[] = [];
+  t.mock.method(nodemailer, "createTransport", () => {
+    return {
+      sendMail: async (message: SendMailOptions) => {
+        messages.push(message);
+        return { messageId: "test-message" };
+      },
+    } as unknown as ReturnType<typeof nodemailer.createTransport>;
+  });
+  process.env.EMAIL_DELIVERY_MODE = "production";
+  process.env.SES_SMTP_USERNAME = "test-user";
+  process.env.SES_SMTP_PASSWORD = "test-password";
+  process.env.SES_SMTP_FROM = "Reports <reports@example.com>";
+  const email = {
+    recipients: ["recipient@example.com"],
+    subject: "Sender test",
+    text: "Test body",
+  };
+
+  await sendSesSmtpEmail({
+    ...email,
+    from: "Dashboard360 Royalties <royalty@dashboard360.cloud>",
+    replyTo: "aaltaraif@galacapitalpartners.com",
+  });
+  await sendSesSmtpEmail(email);
+  await sendSesSmtpEmail({ ...email, from: "  ", replyTo: "  " });
+  delete process.env.SES_SMTP_FROM;
+  await sendSesSmtpEmail(email);
+
+  assert.deepEqual(
+    messages.map((message) => message.from),
+    [
+      "Dashboard360 Royalties <royalty@dashboard360.cloud>",
+      "Reports <reports@example.com>",
+      "Reports <reports@example.com>",
+      "Dashboard360 <noreply@dashboard360.cloud>",
+    ],
+  );
+  assert.deepEqual(
+    messages.map((message) => message.replyTo),
+    ["aaltaraif@galacapitalpartners.com", undefined, undefined, undefined],
+  );
+  for (const message of messages) {
+    assert.deepEqual(message.to, email.recipients);
+  }
 });
 
 describe("email delivery guard", () => {
