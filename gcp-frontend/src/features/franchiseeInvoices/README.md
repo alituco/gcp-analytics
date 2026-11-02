@@ -47,6 +47,27 @@
   operations alert, and both fund statuses are recorded in
   `public.franchisee_billing_runs.metadata`.
 
+## Live Delivery Rollout
+
+- Migration `0066_franchisee_invoice_live_delivery.sql` clears the Rusty Taco
+  `recipient_override_email` and sets `subject_label` to `ROYALTY / AD FUND`.
+  It must be applied explicitly to the approved production database; merging
+  or deploying the file does not apply it automatically.
+- Verify each enabled store's active recipients before applying the migration.
+  The approved rollout keeps existing internal contacts, adds workbook contacts
+  for 18 stores, leaves Greenville internal-only, and disables invoice generation
+  and email delivery for Beavercreek and Rockford. Those recipient and store
+  settings are managed separately and are not changed by this migration.
+- The migration checks the expected internal-test settings, rejects an active
+  invoice run, and makes no changes if the live settings are already applied.
+  It preserves the schedule, summary recipients, thresholds, rates, and invoices.
+- Each new run reads the settings from the database, so the existing Monday
+  13:02 `America/Phoenix` schedule uses the configured store contacts after the
+  update. Applying the migration does not generate invoices or send emails.
+- Verify that the stored override is `NULL`, the label is `ROYALTY / AD FUND`,
+  and the remaining configuration is unchanged. The separate **Send Test Run**
+  feature retains its test-recipient restrictions and test labels.
+
 ## Accounting CSV
 
 - Both attached files use the same settings, fiscal label, and columns as the
