@@ -1,17 +1,26 @@
 import assert from "node:assert/strict";
 import { Module } from "node:module";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
 import test, { type TestContext } from "node:test";
 
 async function harness(t: TestContext) {
   const directory = await mkdtemp("/tmp/ec-monitor-");
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(async () => {
+    await chmod(path.join(directory, "worker-control"), 0o700).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      },
+    );
+    await rm(directory, { recursive: true, force: true });
+  });
   const state = {
     idle: false,
     online: false,
     missing: false,
     locked: true,
     error: false,
+    localError: false,
     released: 0,
     connections: 0,
     queries: [] as string[],
@@ -56,7 +65,13 @@ async function harness(t: TestContext) {
       "../jobs/workerControl.service",
       {
         idleWorkerEnabled: () => state.idle,
-        readWorkerStatus: async () => ({ online: state.online }),
+        readWorkerStatus: async () => {
+          if (state.localError)
+            throw Object.assign(new Error("private socket/path failure"), {
+              code: "EACCES",
+            });
+          return { online: state.online };
+        },
       },
     ],
     [
@@ -108,7 +123,7 @@ async function harness(t: TestContext) {
   }
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const api: typeof import("../jobs/workerMonitor.service") = require("../jobs/workerMonitor.service");
-  return { state, api };
+  return { state, api, directory };
 }
 test("missing/stale scraper heartbeat is detected from API without calling the worker", async (t) => {
   const { state, api } = await harness(t);
@@ -158,6 +173,10 @@ test("healthy idle worker monitoring makes zero database calls", async (t) => {
 test("idle mode retries offline alerts, resolves recovery once, then returns to zero database calls", async (t) => {
   const { state, api } = await harness(t);
   state.idle = true;
+  let now = 1_000;
+  t.mock.method(Date, "now", () => now);
+  await api.checkPortalWorker();
+  now += 180_000;
   await api.checkPortalWorker();
   await api.checkPortalWorker();
   assert.equal(state.connections, 2);
@@ -177,6 +196,10 @@ test("idle mode retries offline alerts, resolves recovery once, then returns to 
 test("idle mode resolves an incident after the API monitor module restarts", async (t) => {
   const { state, api } = await harness(t);
   state.idle = true;
+  let now = 1_000;
+  t.mock.method(Date, "now", () => now);
+  await api.checkPortalWorker();
+  now += 180_000;
   await api.checkPortalWorker();
   assert.equal(state.incidents.size, 3);
   delete require.cache[require.resolve("../jobs/workerMonitor.service")];
@@ -193,6 +216,7 @@ test("idle mode resolves an incident after the API monitor module restarts", asy
 test("API startup retains the three-minute worker grace period", async (t) => {
   const { state, api } = await harness(t);
   state.idle = true;
+  state.online = true;
   let now = 1_000;
   let tick: () => void = () => undefined;
   t.mock.method(Date, "now", () => now);
@@ -210,9 +234,117 @@ test("API startup retains the three-minute worker grace period", async (t) => {
   tick();
   // The check includes local filesystem operations before the database call.
   for (let attempt = 0; attempt < 100 && !state.connections; attempt++) {
+    tick();
     await new Promise((resolve) => setTimeout(resolve, 2));
   }
   assert.equal(state.connections, 1);
+});
+
+test("brief local health failure and recovery make zero database calls and reset the outage clock", async (t) => {
+  const { state, api } = await harness(t);
+  state.idle = true;
+  let now = 1_000;
+  t.mock.method(Date, "now", () => now);
+  await api.checkPortalWorker();
+  now += 1_000;
+  state.online = true;
+  await api.checkPortalWorker();
+  now += 180_000;
+  state.online = false;
+  await api.checkPortalWorker();
+  now += 179_999;
+  await api.checkPortalWorker();
+  assert.equal(state.connections, 0);
+  assert.equal(state.delivered.length, 0);
+  now += 1;
+  await api.checkPortalWorker();
+  assert.equal(state.connections, 1);
+  assert.equal(state.delivered.length, 3);
+});
+
+test("persistent local read errors receive the outage grace and recover without exposing their details", async (t) => {
+  const { state, api } = await harness(t);
+  state.idle = true;
+  state.localError = true;
+  let now = 1_000;
+  t.mock.method(Date, "now", () => now);
+  const diagnostics: string[] = [];
+  t.mock.method(console, "warn", (message: string) =>
+    diagnostics.push(message),
+  );
+  await api.checkPortalWorker();
+  assert.equal(state.connections, 0);
+  now += 180_000;
+  await api.checkPortalWorker();
+  assert.equal(state.incidents.size, 3);
+  state.localError = false;
+  state.online = true;
+  await api.checkPortalWorker();
+  await api.checkPortalWorker();
+  assert.equal(state.incidents.size, 0);
+  assert.equal(state.connections, 2);
+  assert.ok(diagnostics.length > 0);
+  assert.ok(diagnostics.every((line) => line.includes("CONFIGURATION_FAILED")));
+  assert.ok(diagnostics.every((line) => !line.includes("private")));
+});
+
+test("marker write failure cannot suppress offline alerts or their eventual recovery", async (t) => {
+  const { state, api, directory } = await harness(t);
+  const control = path.join(directory, "worker-control");
+  await mkdir(control, { mode: 0o700 });
+  await chmod(control, 0o500);
+  t.mock.method(console, "warn", () => undefined);
+  state.idle = true;
+  let now = 1_000;
+  t.mock.method(Date, "now", () => now);
+  await api.checkPortalWorker();
+  now += 180_000;
+  await api.checkPortalWorker();
+  assert.equal(state.incidents.size, 3);
+  assert.equal(state.connections, 1);
+  state.online = true;
+  await api.checkPortalWorker();
+  await api.checkPortalWorker();
+  assert.equal(state.incidents.size, 0);
+  assert.equal(state.connections, 2);
+});
+
+test("successful recovery does not poll SQL when its persisted marker cannot be deleted", async (t) => {
+  const { state, api, directory } = await harness(t);
+  const control = path.join(directory, "worker-control");
+  await mkdir(control, { mode: 0o700 });
+  await writeFile(path.join(control, "monitor-offline"), "reconcile\n");
+  await chmod(control, 0o500);
+  t.mock.method(console, "warn", () => undefined);
+  state.idle = true;
+  state.online = true;
+  await api.checkPortalWorker();
+  await api.checkPortalWorker();
+  assert.equal(state.connections, 1);
+});
+
+test("a later incident marker is reconciled once after an earlier successful recovery", async (t) => {
+  const { state, api, directory } = await harness(t);
+  const control = path.join(directory, "worker-control");
+  const marker = path.join(control, "monitor-offline");
+  await mkdir(control, { mode: 0o700 });
+  await writeFile(marker, "reconcile\n");
+  state.idle = true;
+  state.online = true;
+  await api.checkPortalWorker();
+  await api.checkPortalWorker();
+  assert.equal(state.connections, 1);
+  // Another API instance can report an outage after this process reconciles.
+  state.incidents.add("rusty_taco:worker:offline");
+  await writeFile(marker, "reconcile\n");
+  await api.checkPortalWorker();
+  assert.equal(state.connections, 2);
+  assert.equal(state.incidents.size, 0);
+  const queries = state.queries.length;
+  await api.checkPortalWorker();
+  await api.checkPortalWorker();
+  assert.equal(state.connections, 2);
+  assert.equal(state.queries.length, queries);
 });
 
 test("startup reconciles legacy offline rows once and retains retry through lock contention", async (t) => {

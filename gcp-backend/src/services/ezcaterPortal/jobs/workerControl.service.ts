@@ -53,6 +53,22 @@ function controlRoot() {
 function requestsRoot() {
   return path.join(controlRoot(), "wake");
 }
+function socketAddress(filename: string): string {
+  // Unix socket limits apply to the supplied address, not the resolved path.
+  // A checkout can have a long absolute prefix even with a short ../scratch
+  // path. Both spellings still address the same socket on the shared volume.
+  const relative = path.relative(process.cwd(), filename);
+  const address =
+    Buffer.byteLength(relative) < Buffer.byteLength(filename)
+      ? relative
+      : filename;
+  // Leave room for the terminator on macOS as well as Linux.
+  if (Buffer.byteLength(address) > 103)
+    throw new Error(
+      "ezCater worker socket path is too long. Set EZCATER_PORTAL_STATE_DIR to a shorter shared path.",
+    );
+  return address;
+}
 async function ensureDirectory(directory: string) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await chmod(directory, 0o700);
@@ -181,7 +197,9 @@ function parseStatus(value: unknown, id: string): ActiveStatus | null {
 // masquerade as a healthy worker after a crash. Each instance owns only its files.
 function probeInstance(root: string, id: string): Promise<ActiveStatus | null> {
   return new Promise((resolve) => {
-    const socket = net.createConnection(path.join(root, `${id}.sock`));
+    const socket = net.createConnection(
+      socketAddress(path.join(root, `${id}.sock`)),
+    );
     let data = "";
     let done = false;
     const finish = (status: ActiveStatus | null) => {
@@ -204,6 +222,50 @@ function probeInstance(root: string, id: string): Promise<ActiveStatus | null> {
       }
     });
   });
+}
+
+// Health can be stale or unresponsive while a process still owns its browser
+// sessions. A listening socket remains owned even when that process is paused.
+// Only a definitely absent/dead socket permits replacement; uncertain failures
+// fail closed rather than admitting another daemon.
+async function otherOwnerExists(root: string, ownId: string): Promise<boolean> {
+  const candidates = (await entries(root)).filter(
+    (name) =>
+      name.endsWith(".sock") &&
+      UUID.test(name.slice(0, -5)) &&
+      name.slice(0, -5) !== ownId,
+  );
+  const owners = await Promise.all(
+    candidates.map(
+      (name) =>
+        new Promise<boolean>((resolve, reject) => {
+          const socket = net.createConnection(
+            socketAddress(path.join(root, name)),
+          );
+          let finished = false;
+          const finish = (owned?: boolean) => {
+            if (finished) return;
+            finished = true;
+            socket.destroy();
+            if (owned === undefined)
+              reject(
+                new Error("Cannot safely verify ezCater worker ownership."),
+              );
+            else resolve(owned);
+          };
+          socket.once("connect", () => finish(true));
+          socket.on("error", (error: NodeJS.ErrnoException) => {
+            finish(
+              error.code === "ENOENT" || error.code === "ECONNREFUSED"
+                ? false
+                : undefined,
+            );
+          });
+          socket.setTimeout(1_000, () => finish());
+        }),
+    ),
+  );
+  return owners.some(Boolean);
 }
 
 async function liveInstances(root: string): Promise<ActiveStatus[]> {
@@ -258,6 +320,7 @@ export async function createWorkerControl(): Promise<WorkerControl> {
   const id = randomUUID();
   const statusPath = path.join(root, `${id}.json`);
   const socketPath = path.join(root, `${id}.sock`);
+  const address = socketAddress(socketPath);
   let status: ActiveStatus = {
     instanceId: id,
     state: "starting",
@@ -305,7 +368,7 @@ export async function createWorkerControl(): Promise<WorkerControl> {
   };
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(socketPath, () => {
+    server.listen(address, () => {
       server.off("error", reject);
       resolve();
     });
@@ -333,7 +396,7 @@ export async function createWorkerControl(): Promise<WorkerControl> {
   try {
     await chmod(socketPath, 0o600);
     await writeStatus();
-    if ((await liveInstances(root)).some((other) => other.instanceId !== id)) {
+    if (await otherOwnerExists(root, id)) {
       throw new Error("Another ezCater worker is already running.");
     }
     let scanning = false;

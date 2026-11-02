@@ -98,11 +98,10 @@ export function createDashboardPolling(options: PollingOptions) {
           (hasActiveWork(dashboard, now) || now < graceUntil)
         )
           delay = DASHBOARD_POLL_MS;
-      } else if (
-        hasActiveWork(dashboard, now) ||
-        now < graceUntil ||
-        (dashboard.worker.state === "starting" && now < startingUntil)
-      ) {
+      } else if (dashboard.worker.state === "starting") {
+        // Pending jobs or old login state cannot extend a stalled startup.
+        if (now < startingUntil) delay = DASHBOARD_POLL_MS;
+      } else if (hasActiveWork(dashboard, now) || now < graceUntil) {
         delay = DASHBOARD_POLL_MS;
       } else {
         const nextWakeAt = dashboard.worker.nextWakeAt;
@@ -143,7 +142,7 @@ export function createDashboardPolling(options: PollingOptions) {
   async function read() {
     if (disposed) return;
     clearTimer();
-    if (dashboard?.worker.state && !options.isVisible()) return;
+    if (!options.isVisible() && (!dashboard || dashboard.worker.state)) return;
     if (pending || options.isPaused()) {
       refreshAfterPending = true;
       if (!pending) schedule();
@@ -192,6 +191,7 @@ export function createDashboardPolling(options: PollingOptions) {
     const until = options.now() + STARTING_POLL_WINDOW_MS;
     if (afterAction) graceUntil = until;
     if (dashboard?.worker.state === "offline") offlineUntil = until;
+    if (dashboard?.worker.state === "starting") startingUntil = until;
     if (errorUntil) errorUntil = until;
     return read();
   }
@@ -200,7 +200,7 @@ export function createDashboardPolling(options: PollingOptions) {
     refresh,
     visibilityChanged() {
       if (options.isVisible()) void refresh();
-      else if (dashboard?.worker.state) clearTimer();
+      else if (!dashboard || dashboard.worker.state) clearTimer();
     },
     dispose() {
       disposed = true;

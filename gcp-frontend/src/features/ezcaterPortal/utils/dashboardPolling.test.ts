@@ -222,6 +222,51 @@ test("stale idle after an action and stale starting state both have bounded poll
   }
 });
 
+test("queued work and stale login cannot bypass the startup recovery polling limit", async () => {
+  for (const activity of ["queued", "verification_required"]) {
+    const h = harness();
+    h.state.response.worker.state = "starting";
+    if (activity === "queued") h.state.response.runs = [run()];
+    else h.state.response.connection.status = activity;
+    await h.polling.refresh();
+    await h.advance(STARTING_POLL_WINDOW_MS);
+    const calls = h.state.calls;
+    await h.advance(60000);
+    assert.equal(h.state.calls, calls, activity);
+  }
+});
+
+test("returning to a timed-out starting worker opens a fresh observation window", async () => {
+  const h = harness();
+  h.state.response.worker.state = "starting";
+  await h.polling.refresh();
+  await h.advance(STARTING_POLL_WINDOW_MS);
+  assert.equal(h.timers.size, 0);
+  h.state.visible = false;
+  h.polling.visibilityChanged();
+  h.state.visible = true;
+  h.polling.visibilityChanged();
+  await h.flush();
+  const working = dashboard();
+  working.worker.state = "working";
+  h.state.response = working;
+  await h.advance(DASHBOARD_POLL_MS);
+  assert.equal(h.state.seen.at(-1)?.worker.state, "working");
+});
+
+test("hiding before the first successful snapshot cancels pending error retries", async () => {
+  const h = harness();
+  h.state.load = async () => {
+    throw new Error("Initial load unavailable");
+  };
+  await h.polling.refresh();
+  const calls = h.state.calls;
+  h.state.visible = false;
+  h.polling.visibilityChanged();
+  await h.advance(DASHBOARD_POLL_MS);
+  assert.equal(h.state.calls, calls);
+});
+
 test("offline queued/running work and stale login challenges have bounded recovery", async () => {
   for (const activity of [
     "queued",

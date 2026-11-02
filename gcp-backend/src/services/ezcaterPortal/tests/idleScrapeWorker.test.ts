@@ -334,6 +334,34 @@ test("release joins an in-flight heartbeat before destroying its connection", as
   assert.equal(h.state.sql.length, before);
 });
 
+test("SIGTERM keeps leadership heartbeats alive while an active payment finishes", async (t) => {
+  const h = harness(t);
+  const run = deferred();
+  h.state.queue.push({ id: "finishing-payment", accountKey: "mooyah" });
+  let processing = false;
+  h.deps.processRun = async () => {
+    processing = true;
+    await run.promise;
+  };
+  const running = runIdleWorkerLoop(h.deps);
+  await until(() => processing);
+  process.emit("SIGTERM");
+  const before = h.state.sql.filter((sql) => sql === "SELECT 1").length;
+  try {
+    t.mock.timers.tick(30_000);
+    for (let index = 0; index < 10; index++) await Promise.resolve();
+    assert.ok(
+      h.state.sql.filter((sql) => sql === "SELECT 1").length > before,
+      "graceful shutdown must keep the leader transaction alive until active processing completes",
+    );
+    assert.equal(h.clients[0].released, false);
+  } finally {
+    run.resolve();
+    await running;
+  }
+  assert.equal(h.clients[0].released, true);
+});
+
 test("leadership failure invokes the abort hook and cleans up without claiming work", async (t) => {
   const h = harness(t);
   h.state.failPing = true;
@@ -352,6 +380,7 @@ test("leadership failure invokes the abort hook and cleans up without claiming w
 
 test("a leader error during active work invokes the abort hook before another claim", async (t) => {
   const h = harness(t);
+  const finish = deferred();
   h.state.queue.push(
     { id: "active-run", accountKey: "mooyah" },
     { id: "leave-queued", accountKey: "rusty_taco" },
@@ -359,8 +388,23 @@ test("a leader error during active work invokes the abort hook before another cl
   h.deps.processRun = async (id) => {
     h.state.processed.push(id);
     h.clients[0].emit("error", new Error("connection lost"));
+    await finish.promise;
   };
-  await runIdleWorkerLoop(h.deps);
+  const running = runIdleWorkerLoop(h.deps);
+  await until(() => h.state.ownershipLost === 1);
+  try {
+    const before = h.state.sql.length;
+    t.mock.timers.tick(30_000);
+    for (let index = 0; index < 10; index++) await Promise.resolve();
+    assert.equal(
+      h.state.sql.length,
+      before,
+      "lost ownership must stop heartbeat writes",
+    );
+  } finally {
+    finish.resolve();
+    await running;
+  }
   assert.equal(h.state.ownershipLost, 1);
   assert.deepEqual(h.state.processed, ["active-run"]);
   assert.equal(h.state.queue.length, 1);

@@ -119,12 +119,19 @@ acknowledging captured requests cannot remove a later request for the same accou
 Markers use atomic rename and filesystem synchronization. A one-second local
 directory scan supplements filesystem watch events, so losing an event does not
 leave an action waiting until the next reconciliation.
+If the API's publication connection drops, it publishes another wake after its
+action settles. If the API also crashes before that finalizer, durable queued work
+remains and the six-hour reconciliation covers this combined failure.
 
 Worker liveness also stays local. Each worker instance has a private Unix socket
 and its own heartbeat file under `worker-control`, with a 30-second heartbeat and
 a three-minute stale threshold. A fresh file alone is insufficient: the socket
 must respond, so a crashed process cannot look healthy until its file ages out.
 A duplicate live worker is rejected without modifying the original worker's files.
+Ownership uses a listening socket separately from health: a paused process or
+stale heartbeat cannot admit a second daemon. Relative socket addresses support
+long local checkout prefixes while keeping the socket on the same shared volume;
+if neither address fits the Unix limit, startup requires a shorter shared state path.
 If two new workers register at exactly the same time, admission fails closed;
 one or both may exit and be restarted by the supervisor. Run one worker service.
 Stale instance files never overwrite a replacement's status. The directory is mode
@@ -134,9 +141,13 @@ The Docker healthcheck uses this local liveness when the flag is enabled. The AP
 monitor retains its three-minute startup grace and one-minute checks, but a healthy
 unchanged worker causes no database query after one startup reconciliation. That
 initial reconciliation clears any legacy offline incident without a local marker;
-lock contention or database failure leaves a marker for a later retry. An offline incident triggers the
-existing notification/delivery path and retries while offline; recovery resolves
-the incident once. A local incident marker preserves recovery across API restarts.
+lock contention or database failure leaves a marker for a later retry. Offline or
+unreadable local health must persist across observations for three minutes before
+the existing notification/delivery path runs. A brief socket timeout followed by
+recovery creates no incident or polling SQL. Offline delivery retries continue
+after that grace; recovery resolves the incident once. A local incident marker
+preserves recovery across API restarts. If the filesystem cannot store that marker,
+the API retains recovery in memory and startup reconciliation covers its restart.
 With the flag disabled, the existing SQL healthcheck and monitor remain in use.
 Local health proves worker process responsiveness; it does not prove that an
 external portal, SMTP server, or database is available for the next job.

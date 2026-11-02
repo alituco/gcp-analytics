@@ -11,6 +11,11 @@ import path from "node:path";
 import { legacyStorageRoot } from "../config/accounts";
 import { idleWorkerEnabled, readWorkerStatus } from "./workerControl.service";
 
+const UNHEALTHY_GRACE_MS = 180_000;
+let unhealthySince: number | null = null;
+let recoveryNeededInMemory = false;
+let ignorePersistedMarker = false;
+
 // Persist only an unresolved local incident, so an API restart cannot forget to
 // resolve a previously reported outage. Normal healthy checks touch no database.
 function offlineMarker() {
@@ -26,26 +31,55 @@ async function hasOfflineMarker() {
   }
 }
 async function markRecoveryNeeded() {
-  await mkdir(path.dirname(offlineMarker()), { recursive: true, mode: 0o700 });
-  await writeFile(offlineMarker(), "reconcile\n", {
-    mode: 0o600,
-    flag: "wx",
-  }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "EEXIST") throw error;
-  });
+  recoveryNeededInMemory = true;
+  ignorePersistedMarker = false;
+  try {
+    await mkdir(path.dirname(offlineMarker()), {
+      recursive: true,
+      mode: 0o700,
+    });
+    await writeFile(offlineMarker(), "reconcile\n", {
+      mode: 0o600,
+      flag: "wx",
+    }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+  } catch {
+    // A broken shared directory must not also disable independent outage
+    // detection. Startup reconciliation covers recovery after an API restart.
+    diagnostic({ stage: "worker_monitor" }, "CONFIGURATION_FAILED");
+  }
 }
 
 // Runs in the API, not the scraper. A stopped scraper cannot report its own death.
-export async function checkPortalWorker() {
+export async function checkPortalWorker(
+  options: { startupGrace?: boolean } = {},
+) {
   const localHealth = idleWorkerEnabled();
   let localOnline: boolean | null = null;
   if (localHealth) {
-    localOnline = (await readWorkerStatus()).online;
-    if (localOnline && !(await hasOfflineMarker())) return;
-    if (!localOnline) {
-      await markRecoveryNeeded();
+    let needsRecovery = recoveryNeededInMemory;
+    try {
+      localOnline = (await readWorkerStatus()).online;
+      if (localOnline && !needsRecovery && !ignorePersistedMarker)
+        needsRecovery = await hasOfflineMarker();
+    } catch {
+      localOnline = false;
+      diagnostic({ stage: "worker_monitor" }, "CONFIGURATION_FAILED");
     }
-  }
+    if (!localOnline) {
+      unhealthySince ??= Date.now();
+      if (
+        options.startupGrace ||
+        Date.now() - unhealthySince < UNHEALTHY_GRACE_MS
+      )
+        return;
+      await markRecoveryNeeded();
+    } else {
+      unhealthySince = null;
+      if (options.startupGrace || !needsRecovery) return;
+    }
+  } else if (options.startupGrace) return;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -82,9 +116,18 @@ export async function checkPortalWorker() {
     }
     await client.query("COMMIT");
     if (localHealth && online) {
-      await unlink(offlineMarker()).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
-      });
+      recoveryNeededInMemory = false;
+      // Once DB recovery commits, an undeletable marker must not cause healthy
+      // polling SQL forever. A subsequent outage re-enables its reconciliation.
+      ignorePersistedMarker = false;
+      try {
+        await unlink(offlineMarker()).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+        });
+      } catch {
+        ignorePersistedMarker = true;
+        diagnostic({ stage: "worker_monitor" }, "CONFIGURATION_FAILED");
+      }
     }
   } catch (error) {
     await client.query("ROLLBACK");
@@ -100,16 +143,17 @@ export function startPortalWorkerMonitor() {
   let reconcileStartup = idleWorkerEnabled();
   const startedAt = Date.now();
   const timer = setInterval(() => {
-    if (pending || Date.now() - startedAt < 180_000) return;
+    if (pending) return;
+    const startupGrace = Date.now() - startedAt < UNHEALTHY_GRACE_MS;
     pending = true;
     void (async () => {
-      if (reconcileStartup) {
+      if (reconcileStartup && !startupGrace) {
         // Legacy offline incidents have no local marker. Reconcile once after
         // startup grace; retain the marker through lock contention or DB errors.
         await markRecoveryNeeded();
         reconcileStartup = false;
       }
-      await checkPortalWorker();
+      await checkPortalWorker({ startupGrace });
     })()
       .catch(() => diagnostic({ stage: "worker_monitor" }, "DATABASE_FAILED"))
       .finally(() => {

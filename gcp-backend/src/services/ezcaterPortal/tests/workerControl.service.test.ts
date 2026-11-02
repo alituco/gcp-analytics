@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import {
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
@@ -34,6 +35,71 @@ async function directory(t: TestContext) {
   });
   return root;
 }
+
+test("default local state supports long checkout prefixes through the shared relative socket path", async (t) => {
+  const root = await directory(t);
+  const cwd = path.join(root, "nested-checkout-".repeat(7), "gcp-backend");
+  await mkdir(cwd, { recursive: true });
+  const modulePath = require.resolve("../jobs/workerControl.service");
+  const healthPath = require.resolve("../../../scripts/check_ezcater_worker");
+  const child = spawn(
+    process.execPath,
+    [
+      "--import",
+      require.resolve("tsx"),
+      "-e",
+      `
+        const assert = require('node:assert/strict');
+        const { createWorkerControl, readWorkerStatus, writeWakeRequest, listWakeRequests } = require(${JSON.stringify(modulePath)});
+        const { checkWorkerHealth } = require(${JSON.stringify(healthPath)});
+        (async () => {
+          const control = await createWorkerControl();
+          try {
+            assert.equal((await readWorkerStatus()).online, true);
+            assert.equal(await checkWorkerHealth(), true);
+            await assert.rejects(createWorkerControl(), /already running/);
+            await writeWakeRequest('rusty_taco');
+            assert.equal((await listWakeRequests()).length, 1);
+          } finally { await control.close(); }
+          assert.equal(await checkWorkerHealth(), false);
+        })().catch(error => { console.error(error); process.exitCode = 1; });
+      `,
+    ],
+    {
+      cwd,
+      env: {
+        ...process.env,
+        EZCATER_PORTAL_STATE_DIR: "",
+        EZCATER_PORTAL_IDLE_SCHEDULER_ENABLED: "true",
+      },
+      timeout: 8_000,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  t.after(() => child.kill("SIGKILL"));
+  let error = "";
+  child.stderr.on("data", (chunk) => (error += chunk));
+  const [code] = await once(child, "exit");
+  assert.equal(code, 0, error);
+});
+
+test("socket paths with no short address fail with a controlled configuration error", async (t) => {
+  const root = await directory(t);
+  process.env.EZCATER_PORTAL_STATE_DIR = path.join(
+    root,
+    "long-path-".repeat(16),
+  );
+  await assert.rejects(
+    createWorkerControl(),
+    /socket path is too long.*EZCATER_PORTAL_STATE_DIR/,
+  );
+  assert.deepEqual(
+    await readdir(
+      path.join(process.env.EZCATER_PORTAL_STATE_DIR, "worker-control"),
+    ),
+    ["wake"],
+  );
+});
 
 test("wake requests are private, durable, validated, and acknowledged by captured UUID only", async (t) => {
   const root = await directory(t);
@@ -208,6 +274,61 @@ test("crashed worker's fresh file is offline and does not block a replacement", 
   const replacement = await createWorkerControl();
   t.after(() => replacement.close());
   assert.equal((await readWorkerStatus()).online, true);
+});
+
+test("an unresponsive or stale but alive worker still owns the daemon", async (t) => {
+  const root = await directory(t);
+  const modulePath = require.resolve("../jobs/workerControl.service");
+  const child = spawn(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "-e",
+      `require(${JSON.stringify(modulePath)}).createWorkerControl().then(() => console.log('ready')).catch(() => process.exit(1))`,
+    ],
+    { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env } },
+  );
+  t.after(async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, "exit");
+    child.kill("SIGCONT");
+    child.kill("SIGKILL");
+    await exited;
+  });
+  await Promise.race([
+    once(child.stdout!, "data"),
+    once(child, "exit").then(() => {
+      throw new Error("worker child exited before ready");
+    }),
+    new Promise((_, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("worker child startup timed out")),
+        8_000,
+      );
+      timer.unref();
+    }),
+  ]);
+  child.kill("SIGSTOP");
+  assert.equal((await readWorkerStatus()).online, false);
+  await assert.rejects(createWorkerControl(), /already running/);
+  child.kill("SIGCONT");
+  assert.equal((await readWorkerStatus()).online, true);
+  const files = (await readdir(path.join(root, "worker-control"))).filter(
+    (name) => name.endsWith(".json"),
+  );
+  assert.equal(files.length, 1);
+  const filename = path.join(root, "worker-control", files[0]);
+  const status = JSON.parse(await readFile(filename, "utf8"));
+  await writeFile(
+    filename,
+    JSON.stringify({
+      ...status,
+      heartbeatAt: new Date(Date.now() - 181_000).toISOString(),
+    }),
+  );
+  assert.equal((await readWorkerStatus()).online, false);
+  await assert.rejects(createWorkerControl(), /already running/);
 });
 
 test("simultaneous registrations never admit two workers or damage a later owner", async (t) => {

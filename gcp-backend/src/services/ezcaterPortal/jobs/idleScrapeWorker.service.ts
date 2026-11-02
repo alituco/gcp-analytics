@@ -35,12 +35,14 @@ export async function runIdleWorkerLoop(
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let pendingBeat: Promise<void> | undefined;
   let failedBeat: unknown;
+  let leadershipLost = false;
   const instance = randomUUID();
   const signal = () => {
     stopping = true;
     control.wake();
   };
   const lostLeader = () => {
+    leadershipLost = true;
     stopping = true;
     deps.ownershipLost();
     control.wake();
@@ -51,7 +53,7 @@ export async function runIdleWorkerLoop(
   const beat = async () => {
     // No interval callback can outlive its leadership transaction: release()
     // first clears the timer and joins the in-flight heartbeat.
-    if (!leader) return;
+    if (!leader || leadershipLost) return;
     try {
       await leader.query("SELECT 1");
     } catch (error) {
@@ -104,7 +106,10 @@ export async function runIdleWorkerLoop(
       if (stopping) break;
       await beat();
       heartbeat = setInterval(() => {
-        if (pendingBeat || stopping) return;
+        // SIGTERM stops new work, but an in-flight payment retains leadership
+        // throughout its grace period. Only release or actual failure ends its
+        // heartbeat; otherwise database idle limits can interrupt that payment.
+        if (pendingBeat || failedBeat || leadershipLost) return;
         pendingBeat = beat()
           .catch((error) => {
             failedBeat = error;
