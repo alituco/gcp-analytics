@@ -24,6 +24,8 @@ function harness(t: TestContext) {
     authenticated: true,
     role: "admin",
     featureEnabled: true,
+    wakeEnabled: false,
+    wakeError: false,
     portalResult: { status: "connected" } as { status: string; error?: string },
     portalError: null as Error | null,
     runs: [
@@ -47,6 +49,20 @@ function harness(t: TestContext) {
       return result;
     };
   const replacements: [string, unknown][] = [
+    [
+      "../jobs/workerWake.service",
+      {
+        beginWorkerWake: async (account: string) => {
+          if (!state.wakeEnabled) return async () => {};
+          calls.push({ name: "wake-start", args: [account] });
+          if (state.wakeError)
+            throw new Error("Please wait: worker wake storage unavailable.");
+          return async () => {
+            calls.push({ name: "wake-finish", args: [account] });
+          };
+        },
+      },
+    ],
     [
       "../../../middleware/requireAuth",
       {
@@ -372,6 +388,7 @@ test("failed or pending verification never requeues and failures notify only Dun
 
 test("mutation origin, JSON type, and connection header are checked before services run", async (t) => {
   const h = harness(t);
+  h.state.wakeEnabled = true;
   for (const invalid of [
     { origin: null },
     { origin: "https://unexpected.example" },
@@ -405,6 +422,7 @@ test("mutation origin, JSON type, and connection header are checked before servi
 
 test("connection exceptions are sanitized and retain the selected notification account", async (t) => {
   const h = harness(t);
+  h.state.wakeEnabled = true;
   h.state.portalError = new Error(
     "Synthetic internal path and private cookie must stay private",
   );
@@ -412,10 +430,60 @@ test("connection exceptions are sanitized and retain the selected notification a
     method: "POST",
   });
   assert.equal(result.status, 400);
+  assert.deepEqual(
+    h.calls.map((call) => call.name),
+    ["wake-start", "portal", "createNotification", "wake-finish"],
+  );
   assert.deepEqual(result.body, {
     error: "Connection request failed. Check the local configuration.",
   });
-  assert.equal(h.calls.at(-1)?.name, "createNotification");
+  assert.equal(h.calls.at(-2)?.name, "createNotification");
+  assert.equal(h.calls.at(-2)?.args[0], "dunn_brothers");
   assert.equal(h.calls.at(-1)?.args[0], "dunn_brothers");
   assert.equal(h.queries.length, 0);
+});
+
+test("accepted mutations publish a wake before work and finish it after saved state", async (t) => {
+  const h = harness(t);
+  h.state.wakeEnabled = true;
+  const response = await h.request("/admin/ezcater-portal/dunn_brothers/runs", {
+    method: "POST",
+    body: { startDate: "2026-10-26", endDate: "2026-11-01" },
+  });
+  assert.equal(response.status, 202);
+  assert.deepEqual(
+    h.calls.map((c) => c.name),
+    ["wake-start", "runs", "wake-finish"],
+  );
+  assert.deepEqual(h.calls[0].args, ["dunn_brothers"]);
+});
+
+test("a failed wake rejects the action, and reads/unauthorized calls never wake the worker", async (t) => {
+  const h = harness(t);
+  h.state.wakeEnabled = true;
+  h.state.wakeError = true;
+  assert.equal(
+    (
+      await h.request("/admin/ezcater-portal/dunn_brothers/runs", {
+        method: "POST",
+      })
+    ).status,
+    400,
+  );
+  assert.deepEqual(
+    h.calls.map((c) => c.name),
+    ["wake-start"],
+  );
+  h.calls.length = 0;
+  await h.request("/admin/ezcater-portal/dunn_brothers/dashboard");
+  assert.deepEqual(
+    h.calls.map((c) => c.name),
+    ["dashboard"],
+  );
+  h.calls.length = 0;
+  h.state.authenticated = false;
+  await h.request("/admin/ezcater-portal/dunn_brothers/start", {
+    method: "POST",
+  });
+  assert.deepEqual(h.calls, []);
 });

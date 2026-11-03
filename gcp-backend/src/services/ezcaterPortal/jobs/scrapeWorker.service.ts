@@ -25,6 +25,7 @@ import {
 } from "./portalOperations.service";
 import { datesBetween } from "./weeklySchedule";
 import { closeLoginBrowsers } from "../auth/browserLogin.service";
+import { idleWorkerEnabled } from "./workerControl.service";
 import {
   deliverNotifications,
   recordConnectionStatus,
@@ -412,12 +413,23 @@ export async function processRun(runId: string) {
     if (run.dry_run) await writeDryRunReport(runId, accountKey);
   }
 }
-async function deliverAlerts() {
+export async function deliverAlerts(): Promise<boolean> {
+  let loginActive = false;
   for (const account of listPortalAccounts()) {
     // A notification/configuration failure for one account must not interrupt a
     // financial checkpoint or keep another account's queued work from running.
     try {
       const connection = await portalAction(account.key, 1, "login_tick");
+      if (
+        [
+          "connecting",
+          "verifying",
+          "verification_required",
+          "browser_attention_required",
+        ].includes(connection.status)
+      ) {
+        loginActive = true;
+      }
       if (connection.status === "connected") {
         const waiting = await pool.query(
           "SELECT id FROM public.ezcater_portal_runs WHERE account_key=$1 AND status='needs_verification'",
@@ -426,6 +438,9 @@ async function deliverAlerts() {
         for (const run of waiting.rows) await resumeRun(account.key, run.id);
       }
     } catch {
+      // A busy account may still own a browser or a code challenge. Retry
+      // promptly instead of sleeping for six hours after a transient failure.
+      loginActive = true;
       console.warn(`ezCater login could not advance for ${account.key}.`);
     }
     try {
@@ -437,8 +452,16 @@ async function deliverAlerts() {
       );
     }
   }
+  return loginActive;
 }
 export async function runWorker(options: { once?: boolean } = {}) {
+  if (idleWorkerEnabled()) {
+    const { runIdleWorker } = await import("./idleScrapeWorker.service");
+    return runIdleWorker(options);
+  }
+  return runLegacyWorker(options);
+}
+async function runLegacyWorker(options: { once?: boolean } = {}) {
   requireEnabled();
   const leader = await pool.connect();
   // Hold one explicit transaction solely for leadership. Unlike a session lock,

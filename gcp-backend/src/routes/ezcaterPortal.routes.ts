@@ -19,6 +19,7 @@ import {
   recordConnectionStatus,
 } from "../services/ezcaterPortal/jobs/notifications.service";
 import { pool } from "../config/db";
+import { beginWorkerWake } from "../services/ezcaterPortal/jobs/workerWake.service";
 import {
   getPortalAccount,
   listPortalAccounts,
@@ -103,7 +104,10 @@ ezcaterPortalRoutes.all(
         return res.status(403).json({ error: "Request origin rejected." });
       }
     }
+    let releaseWake: (() => Promise<void>) | undefined;
     try {
+      if (req.method === "POST")
+        releaseWake = await beginWorkerWake(accountKey);
       const actor = auth.user.id,
         body = req.body || {};
       if (action === "dashboard")
@@ -176,7 +180,7 @@ ezcaterPortalRoutes.all(
     } catch (e) {
       // Only controlled application messages. Never return filesystem/DB/remote errors.
       const message = e instanceof Error ? e.message : "";
-      if (["start", "verify"].includes(action))
+      if (releaseWake && ["start", "verify"].includes(action))
         await createNotification(
           accountKey,
           "connection_failed",
@@ -192,6 +196,12 @@ ezcaterPortalRoutes.all(
         error: safe
           ? message
           : "Connection request failed. Check the local configuration.",
+      });
+    } finally {
+      await releaseWake?.().catch(() => {
+        // The durable request survives and destroying the connection releases
+        // its barrier, including when the API fails after saving the action.
+        console.warn("ezCater wake barrier disconnected; work remains queued.");
       });
     }
   },

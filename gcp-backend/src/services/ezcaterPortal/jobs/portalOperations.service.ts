@@ -4,6 +4,7 @@ import * as repo from "../../../repositories/ezcaterJobs.repo";
 import { localSnapshots } from "./legacySnapshots.service";
 import { orderBreakdown } from "../financials/orderBreakdown";
 import { pool } from "../../../config/db";
+import { idleWorkerEnabled, readWorkerStatus } from "./workerControl.service";
 import {
   connectionAction,
   enabled,
@@ -129,7 +130,9 @@ export async function dashboard(accountKey: string, actor: number) {
     repo.listRuns(accountKey),
     repo.listAlerts(accountKey),
     listFinancialPayments(accountKey, 100),
-    repo.workerHeartbeat(),
+    idleWorkerEnabled()
+      ? readWorkerStatus().then((status) => ({ rows: [status] }))
+      : repo.workerHeartbeat(),
     notificationSettings(accountKey),
     repo.emailHistory(accountKey),
     repo.sourceUploadSummary(accountKey),

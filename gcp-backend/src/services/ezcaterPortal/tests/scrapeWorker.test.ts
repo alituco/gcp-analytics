@@ -1693,6 +1693,23 @@ test("both accounts' notifications are delivered between payment checkpoints", a
   ]);
 });
 
+test("all interactive login phases keep the idle worker awake", async (t) => {
+  const h = await harness(t);
+  for (const status of [
+    "connecting",
+    "verifying",
+    "verification_required",
+    "browser_attention_required",
+  ]) {
+    h.state.connection = status;
+    assert.equal(await h.runner.deliverAlerts(), true, status);
+  }
+  for (const status of ["connected", "disconnected", "reconnect_required"]) {
+    h.state.connection = status;
+    assert.equal(await h.runner.deliverAlerts(), false, status);
+  }
+});
+
 test("connected worker resumes authentication-paused jobs and resets partial captures", async (t) => {
   const h = await harness(t);
   h.db.run.status = "needs_verification";
