@@ -194,6 +194,31 @@ recreation. Retained captures and wake files stay on disk.
 An unhealthy-but-live container still requires operator action: Docker's healthcheck
 does not itself restart it.
 
+### Production operations workflow
+
+The manual **ezCater production operations** workflow runs on the existing VPS
+runner. Select the `prod` branch and supply the full SHA of the successfully
+deployed release as `expected_release_sha`. Start with `action=inspect`; the
+workflow verifies the checkout, immutable image IDs, persisted/runtime flags,
+read-only database aggregates, local worker health, and saved connection status.
+It does not expose credentials, cookies, contact addresses, or source records.
+
+Use `action=enable` to persist the flag atomically and recreate API and worker
+together. Activation requires a quiet window: no queued/running jobs, active login,
+resumable verification run, or schedule/email due in the next 30 minutes. Failed
+activation restores the previous persisted value and attempts the same coordinated
+deployment again, while still marking the operation failed. `action=disable`
+performs the guarded reverse transition. Both workflows share a non-cancelling
+deployment concurrency group.
+
+The optional `verify_wake=true` check requires a healthy idle worker and an empty
+wake queue. It publishes one wake marker without creating a job or calling a
+business action, then verifies acknowledgment, return to idle, and unchanged
+financial, run, schedule, and notification aggregates. This proves the production
+wake path; it does not test an external portal login or scrape. Close ezCater tabs
+and compare sparse snapshots more than five minutes apart to verify the idle
+worker's SQL heartbeat stays unchanged while its local health remains fresh.
+
 ## Code boundaries and tests
 
 - `config/accounts.json`: shared TS/Python account registry; identity overrides use the
