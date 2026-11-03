@@ -1,0 +1,48 @@
+name: ezCater production operations
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Inspect or change the persisted idle scheduler mode
+        type: choice
+        options: [inspect, enable, disable]
+        default: inspect
+        required: true
+      expected_release_sha:
+        description: Full SHA of the already deployed production release
+        type: string
+        required: true
+      verify_wake:
+        description: Verify a no-op wake only after the read-only quiet-state check
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  operations:
+    if: github.ref == 'refs/heads/prod'
+    runs-on: [self-hosted, prod-vps]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Inspect or change ezCater idle mode
+        env:
+          EZCATER_OPERATION: ${{ inputs.action }}
+          EZCATER_EXPECTED_RELEASE_SHA: ${{ inputs.expected_release_sha }}
+          EZCATER_VERIFY_WAKE: ${{ inputs.verify_wake }}
+        run: python3 deploy/ezcater_operations.py
