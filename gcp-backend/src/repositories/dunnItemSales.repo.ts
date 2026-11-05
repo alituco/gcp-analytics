@@ -1,5 +1,11 @@
 import type { PoolClient } from "pg";
 import { pool } from "../config/db";
+import { listDunnDailyReportStores } from "./dunnDailyReport.repo";
+import { getReportDeliveryConfig } from "./reportDelivery.repo";
+import {
+  DUNN_BRAND_KEY,
+  DUNN_DAILY_REPORT_KEY,
+} from "../services/dunn/dunnDailyReportSettings.service";
 
 export type DunnItemSelection = {
   itemId: string;
@@ -478,16 +484,21 @@ export async function listDunnItemSalesStores(
   storeIds: number[],
 ): Promise<Array<{ id: number; name: string }>> {
   if (!storeIds.length) return [];
-  const { rows } = await pool.query(
-    `SELECT DISTINCT ltrim(store_key, '0') AS store_number, display_name
-     FROM public.stores WHERE brand_key = 'dunn_brothers'
-       AND ltrim(store_key, '0') = ANY($1::text[]) ORDER BY display_name`,
-    [storeIds.map(String)],
-  );
-  return rows.map((row) => ({
-    id: Number(row.store_number),
-    name: String(row.display_name),
-  }));
+  // Match the scheduled DSR's checklist and active-store rule, then apply
+  // the caller's store permissions. Never fall back to the full roster.
+  const [configured, activeStores] = await Promise.all([
+    getReportDeliveryConfig(DUNN_BRAND_KEY, DUNN_DAILY_REPORT_KEY),
+    listDunnDailyReportStores(),
+  ]);
+  const selected = new Set(configured?.selectedStoreIds ?? []);
+  const permitted = new Set(storeIds);
+  return activeStores
+    .filter(
+      (store) =>
+        selected.has(store.storeIdNum) && permitted.has(store.storeIdNum),
+    )
+    .map((store) => ({ id: store.storeIdNum, name: store.displayName }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export const dunnItemSalesRepositoryTestUtils = { describeChanges };
