@@ -41,6 +41,7 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
   "hourly-sales": { icon: "ri-time-line", tone: "orange" },
   "annual-sales": { icon: "ri-bar-chart-box-line", tone: "purple" },
   "export-data": { icon: "ri-export-line", tone: "green" },
+  "item-sales": { icon: "ri-list-check-3", tone: "green" },
   "reciprofity-recipes": { icon: "ri-book-open-line", tone: "orange" },
   "dunn-historical-checks": { icon: "ri-receipt-line", tone: "cyan" },
   "dunn-hot-cold-analysis": { icon: "ri-cup-line", tone: "cyan" },
@@ -211,6 +212,7 @@ const AnalyticsHome = () => {
     .filter(
       (entry) =>
         (entry.category ?? "analytics") === "analytics" &&
+        !entry.beta &&
         !IN_PROGRESS_IDS.includes(entry.id),
     )
     .map((entry) =>
@@ -219,14 +221,14 @@ const AnalyticsHome = () => {
       }),
     );
   const visiblePlumCards = visibleAnalyticsEntries
-    .filter((entry) => entry.category === "plum_admin")
+    .filter((entry) => entry.category === "plum_admin" && !entry.beta)
     .map((entry) =>
       toMenuCard(entry, {
         href: getAnalyticsModuleAccess(entry, accessContext).href,
       }),
     );
   const visibleProgressCards = IN_PROGRESS_IDS.map((id) =>
-    visibleAnalyticsEntries.find((entry) => entry.id === id),
+    visibleAnalyticsEntries.find((entry) => entry.id === id && !entry.beta),
   )
     .filter((entry): entry is AnalyticsEntry => Boolean(entry))
     .map((entry) =>
@@ -292,7 +294,7 @@ const AnalyticsHome = () => {
           <section className="analytics-home__section">
             <SectionHeader
               title="Beta Features"
-              subtitle="Admin preview."
+              subtitle="Try features in beta using live data."
               count={betaCards.length}
             />
             <div className="analytics-home__grid">

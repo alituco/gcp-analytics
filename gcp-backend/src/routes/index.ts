@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { healthRoutes } from "./health.routes";
 import { dunnRoutes } from "./dunn.routes";
+import { dunnItemSalesRoutes } from "./dunnItemSales.routes";
 import { authRoutes } from "./auth.routes";
 import { storesRoutes } from "./stores.routes";
 import { storeSiteProfilesRoutes } from "./storeSiteProfiles.routes";
@@ -20,6 +21,7 @@ export const routes = Router();
 
 routes.use(healthRoutes);
 routes.use(dunnRoutes);
+routes.use(dunnItemSalesRoutes);
 routes.use(authRoutes);
 routes.use(storesRoutes);
 routes.use(storeSiteProfilesRoutes);

@@ -182,7 +182,7 @@ export function getAnalyticsModuleAccess(
   const preferredHref = getAnalyticsModuleHref(entry, preferredBrand);
 
   if (
-    ((entry.adminOnly || entry.beta) && context.role !== "admin") ||
+    (entry.adminOnly && context.role !== "admin") ||
     !hasRequiredCapabilities(entry, context.capabilities)
   ) {
     return {
