@@ -129,11 +129,13 @@ export async function getDunnItemSalesBootstrap(
   const storeIds = scopeStores(authz, res);
   if (!storeIds) return;
   try {
-    const [groups, stores, availability] = await Promise.all([
+    const [groups, stores] = await Promise.all([
       listDunnItemSalesGroups(),
       listDunnItemSalesStores(storeIds),
-      getDunnItemSalesAvailability(storeIds),
     ]);
+    const availability = await getDunnItemSalesAvailability(
+      stores.map((store) => store.id),
+    );
     res.json({
       groups,
       stores,

@@ -22,6 +22,7 @@ type Mode =
   | "no_capability"
   | "dbac";
 let mode: Mode = "allowed";
+let permittedStoreIds = [109];
 let calls: { name: string; args: unknown[] }[] = [];
 let catalogUnavailable = false;
 let updateConflict = false;
@@ -44,14 +45,14 @@ stub("../services/auth/authorization.service", {
   },
   resolveScopedStoreIdNums: (_auth: unknown, brand: string, ids?: number[]) => {
     assert.equal(brand, "dunn_brothers");
-    return ids?.some((id) => id !== 109)
+    return ids?.some((id) => !permittedStoreIds.includes(id))
       ? {
           ok: false,
           status: 403,
           error: "forbidden",
           detail: "Store outside current access.",
         }
-      : { ok: true, storeIds: ids ?? [109] };
+      : { ok: true, storeIds: ids ?? permittedStoreIds };
   },
 });
 
@@ -164,6 +165,7 @@ const request = (
 
 test.beforeEach(() => {
   mode = "allowed";
+  permittedStoreIds = [109];
   catalogUnavailable = false;
   calls = [];
   updateConflict = false;
@@ -424,4 +426,17 @@ test("unseeded catalog returns an explicit 503 instead of an empty search", asyn
   );
   assert.equal(res.status(), 503);
   assert.equal((res.body() as { error: string }).error, "catalog_unavailable");
+});
+
+test("bootstrap availability uses only stores left in the active DSR selector", async () => {
+  permittedStoreIds = [109, 110, 111];
+  const res = responseRecorder();
+  await controller.getDunnItemSalesBootstrap(request(), res.response);
+  assert.equal(res.status(), 200);
+  assert.deepEqual(calls.find((call) => call.name === "stores")?.args, [
+    [109, 110, 111],
+  ]);
+  assert.deepEqual(calls.find((call) => call.name === "availability")?.args, [
+    [109],
+  ]);
 });
