@@ -107,6 +107,40 @@ testRequire.cache[dbFilename] = {
   loaded: true,
   exports: { pool: { connect: async () => client } },
 } as NodeModule;
+let reportStoreIds: number[] | null = [109, 110, 111];
+let rosterCalls = 0;
+const reportFilename = testRequire.resolve("./reportDelivery.repo");
+testRequire.cache[reportFilename] = {
+  id: reportFilename,
+  filename: reportFilename,
+  loaded: true,
+  exports: {
+    getReportDeliveryConfig: async (brand: string, report: string) => {
+      assert.equal(brand, "dunn_brothers");
+      assert.equal(report, "plum_daily_sales");
+      return reportStoreIds === null
+        ? null
+        : { selectedStoreIds: reportStoreIds };
+    },
+  },
+} as NodeModule;
+const rosterFilename = testRequire.resolve("./dunnDailyReport.repo");
+testRequire.cache[rosterFilename] = {
+  id: rosterFilename,
+  filename: rosterFilename,
+  loaded: true,
+  exports: {
+    listDunnDailyReportStores: async (includeInactive = false) => {
+      rosterCalls += 1;
+      assert.equal(includeInactive, false, "Use the DSR's active-only roster");
+      return [
+        { storeIdNum: 109, displayName: "Zeta" },
+        { storeIdNum: 111, displayName: "Alpha" },
+        { storeIdNum: 112, displayName: "Not on DSR checklist" },
+      ];
+    },
+  },
+} as NodeModule;
 const repository = testRequire(
   "./dunnItemSales.repo",
 ) as typeof import("./dunnItemSales.repo");
@@ -118,6 +152,8 @@ const input = () => ({
 });
 
 test.beforeEach(() => {
+  reportStoreIds = [109, 110, 111];
+  rosterCalls = 0;
   statements = [];
   auditArgs = [];
   failAudit = false;
@@ -314,4 +350,33 @@ test("changed exact matches, labels and ordering appear in the change summary", 
   assert.equal(changes.length, 2);
   assert.ok(changes[0].includes("Removed"));
   assert.ok(changes[1].includes("Added"));
+});
+
+test("store selector intersects active DSR checklist with user permissions", async () => {
+  assert.deepEqual(
+    await repository.listDunnItemSalesStores([109, 110, 111, 112]),
+    [
+      { id: 111, name: "Alpha" },
+      { id: 109, name: "Zeta" },
+    ],
+  );
+  assert.deepEqual(await repository.listDunnItemSalesStores([109, 110, 112]), [
+    { id: 109, name: "Zeta" },
+  ]);
+  reportStoreIds = [111];
+  assert.deepEqual(await repository.listDunnItemSalesStores([109, 111]), [
+    { id: 111, name: "Alpha" },
+  ]);
+});
+
+test("missing or empty DSR checklist never exposes the full store roster", async () => {
+  reportStoreIds = null;
+  assert.deepEqual(await repository.listDunnItemSalesStores([109]), []);
+  reportStoreIds = [];
+  assert.deepEqual(await repository.listDunnItemSalesStores([109]), []);
+});
+
+test("no permitted stores returns an empty selector without reading the roster", async () => {
+  assert.deepEqual(await repository.listDunnItemSalesStores([]), []);
+  assert.equal(rosterCalls, 0);
 });
