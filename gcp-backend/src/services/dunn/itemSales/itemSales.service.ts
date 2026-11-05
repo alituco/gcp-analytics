@@ -1,0 +1,324 @@
+import { searchItemCatalog } from "../../itemCatalog/itemCatalog.service";
+import { pool } from "../../../config/db";
+import {
+  streamAthenaQueryRows,
+  type AthenaQueryRow,
+} from "../../athena/athena.service";
+import { buildItemSalesExportSql } from "./queries";
+import {
+  assertDate,
+  centralToday,
+  ITEM_SALES_MAX_ROWS,
+  ITEM_SALES_MIN_DATE,
+  ItemSalesInputError,
+  shiftDate,
+  validateExport,
+  validateStores,
+} from "./validation";
+import type {
+  ItemSalesCatalogItem,
+  ItemSalesDayCoverage,
+  ItemSalesExportInput,
+  ItemSalesExportRow,
+} from "./types";
+
+export { ItemSalesInputError } from "./validation";
+export type {
+  ItemSelection,
+  ItemSalesCatalogItem,
+  ItemSalesExportInput,
+} from "./types";
+
+const STORED_STORE_NUMBER_SQL =
+  "CASE WHEN s.store_key ~ '^[0-9]+$' THEN s.store_key::bigint ELSE NULL END";
+
+export async function getDunnItemSalesAvailability(
+  storeIds: number[],
+): Promise<{ availableThrough: string | null }> {
+  if (!storeIds.length) return { availableThrough: null };
+  const ids = validateStores(storeIds);
+  const { rows } = await pool.query<{ available_through: string | null }>(
+    `
+    SELECT MAX(d.business_date)::text AS available_through
+    FROM public.dunn_daily_store_sales d JOIN public.stores s ON s.id=d.store_id AND s.brand_key=d.brand_key
+    WHERE d.brand_key='dunn_brothers' AND ${STORED_STORE_NUMBER_SQL}=ANY($1::bigint[])
+      AND d.business_date >= $2::date AND d.business_date < $3::date`,
+    [ids, ITEM_SALES_MIN_DATE, centralToday()],
+  );
+  return { availableThrough: rows[0]?.available_through ?? null };
+}
+
+async function dailyCoverage(
+  input: ItemSalesExportInput,
+): Promise<{ days: ItemSalesDayCoverage[]; names: Map<number, string> }> {
+  const { rows } = await pool.query<{
+    store_number: string;
+    display_name: string;
+    business_date: string | null;
+    trans_count: number | null;
+    net_sales: string | null;
+  }>(
+    `
+    SELECT ${STORED_STORE_NUMBER_SQL}::text AS store_number,s.display_name,d.business_date::text,d.trans_count,d.net_sales::text
+    FROM public.stores s LEFT JOIN public.dunn_daily_store_sales d ON d.store_id=s.id AND d.brand_key=s.brand_key
+      AND d.business_date BETWEEN $2::date AND $3::date
+    WHERE s.brand_key='dunn_brothers' AND ${STORED_STORE_NUMBER_SQL}=ANY($1::bigint[])`,
+    [input.storeIds, input.startDate, input.endDate],
+  );
+  const names = new Map<number, string>();
+  const days: ItemSalesDayCoverage[] = [];
+  for (const row of rows) {
+    const storeId = Number(row.store_number);
+    names.set(storeId, row.display_name);
+    if (row.business_date)
+      days.push({
+        storeId,
+        businessDate: row.business_date,
+        transactions: Number(row.trans_count),
+        netSales: Number(row.net_sales),
+      });
+  }
+  return { days, names };
+}
+
+export async function searchDunnItemSalesCatalog(input: {
+  storeIds: number[];
+  search?: string;
+  ids?: string[];
+}): Promise<{
+  items: ItemSalesCatalogItem[];
+  availableThrough: string | null;
+  truncated: boolean;
+}> {
+  return searchItemCatalog("dunn_brothers", input);
+}
+
+function cell(value: string, isText = false): string {
+  // CSV quoting alone does not prevent spreadsheet formula evaluation.
+  const safe =
+    isText && (/^[\s]*[=+\-@]/.test(value) || /^[\t\r\n]/.test(value))
+      ? `'${value}`
+      : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+export function itemSalesRowsToCsv(
+  rows: readonly ItemSalesExportRow[],
+): string {
+  const header =
+    "business_date,store_number,store_name,item_id,item_name,quantity_sold,net_item_sales,data_status";
+  return `${[
+    header,
+    ...rows.map((row) =>
+      [
+        cell(row.businessDate),
+        cell(String(row.storeId)),
+        cell(row.storeName, true),
+        cell(row.itemId, true),
+        cell(row.itemName, true),
+        row.quantity === null ? "" : String(row.quantity),
+        row.netSalesCents === null ? "" : (row.netSalesCents / 100).toFixed(2),
+        row.dataStatus,
+      ].join(","),
+    ),
+  ].join("\r\n")}\r\n`;
+}
+
+function finite(value: string | null | undefined, field: string): number {
+  if (value == null || value === "" || !Number.isFinite(Number(value)))
+    throw new Error(`Invalid source ${field}. Export was not generated.`);
+  return Number(value);
+}
+
+/** Coverage is conservative: independent store totals, all selected latest checks with items,
+ * and no unresolved physical keys are required before synthesizing a zero.
+ */
+export function assembleItemSalesRows(
+  input: ItemSalesExportInput,
+  sourceRows: readonly AthenaQueryRow[],
+  daily: readonly ItemSalesDayCoverage[],
+  throughDate: string,
+  names: ReadonlyMap<number, string> = new Map(),
+  minimumDate = ITEM_SALES_MIN_DATE,
+): ItemSalesExportRow[] {
+  const validated = validateExport(input, minimumDate);
+  assertDate(throughDate, "throughDate");
+  const allowed = new Set(validated.storeIds);
+  const coverage = new Map<string, AthenaQueryRow>();
+  const totals = new Map<string, AthenaQueryRow>();
+  const days = new Map(
+    daily.map((row) => [`${row.storeId}|${row.businessDate}`, row]),
+  );
+  for (const row of sourceRows) {
+    const store = finite(row.store_id, "store ID"),
+      date = String(row.business_date);
+    if (
+      !allowed.has(store) ||
+      date < input.startDate ||
+      date > input.endDate ||
+      date > throughDate
+    )
+      throw new Error(
+        "Source returned a store or date outside the export scope.",
+      );
+    const key = `${store}|${date}`;
+    if (row.row_type === "coverage") {
+      if (coverage.has(key))
+        throw new Error("Source returned duplicate coverage rows.");
+      coverage.set(key, row);
+    } else if (row.row_type === "item") {
+      const index = finite(row.selection_index, "item selection");
+      if (
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= validated.items.length
+      )
+        throw new Error("Source returned an unknown item selection.");
+      const itemKey = `${key}|${index}`;
+      if (totals.has(itemKey))
+        throw new Error("Source returned duplicate item totals.");
+      totals.set(itemKey, row);
+    } else throw new Error("Source returned an unexpected record type.");
+  }
+  const output: ItemSalesExportRow[] = [];
+  for (
+    let date = input.startDate;
+    date <= input.endDate;
+    date = shiftDate(date, 1)
+  ) {
+    for (const storeId of validated.storeIds) {
+      const key = `${storeId}|${date}`,
+        d = days.get(key),
+        c = coverage.get(key);
+      let dayStatus: ItemSalesExportRow["dataStatus"] = "available";
+      if (date > throughDate) dayStatus = "not_yet_available";
+      else if (!d) dayStatus = "missing_store_data";
+      else if (c && finite(c.source_conflict, "source conflict") > 0)
+        dayStatus = "source_conflict";
+      else if (!c) {
+        if (d.transactions !== 0 || d.netSales !== 0)
+          dayStatus = "incomplete_item_data";
+      } else if (
+        finite(c.item_check_count, "item check count") <
+          finite(c.check_count, "check count") ||
+        finite(c.check_count, "check count") < d.transactions
+      ) {
+        dayStatus = "incomplete_item_data";
+      }
+      validated.items.forEach((item, index) => {
+        const total = totals.get(`${key}|${index}`);
+        let dataStatus: ItemSalesExportRow["dataStatus"] = dayStatus;
+        if (dataStatus === "available" && !item.buttonNames.length)
+          dataStatus = "unverified_item";
+        if (
+          dataStatus === "available" &&
+          total &&
+          finite(total.adjustment_unresolved, "adjustment flag") > 0
+        )
+          dataStatus = "unresolved_adjustment";
+        let quantity: number | null = null,
+          netSalesCents: number | null = null;
+        if (dataStatus === "available") {
+          quantity = total ? finite(total.quantity, "item quantity") : 0;
+          netSalesCents = total
+            ? finite(total.net_sales_cents, "item net sales")
+            : 0;
+          if (!Number.isSafeInteger(netSalesCents))
+            throw new Error(
+              "Item sales amount exceeds safe currency precision.",
+            );
+        }
+        output.push({
+          businessDate: date,
+          storeId,
+          storeName:
+            input.storeNames?.[storeId] ??
+            names.get(storeId) ??
+            `Store ${storeId}`,
+          itemId: item.itemId,
+          itemName: item.itemName,
+          quantity,
+          netSalesCents,
+          dataStatus,
+        });
+      });
+    }
+  }
+  return output;
+}
+
+export async function buildDunnItemSalesCsv(
+  raw: ItemSalesExportInput,
+): Promise<{
+  csv: string;
+  rowCount: number;
+  filename: string;
+  availableThrough: string | null;
+  generatedAt: string;
+  warnings: string[];
+  queryExecutionId: string;
+  dataScannedBytes: number | null;
+}> {
+  const input = validateExport(raw);
+  const today = centralToday(),
+    throughDate = [input.endDate, shiftDate(today, -1)].sort()[0];
+  if (input.startDate > throughDate)
+    throw new ItemSalesInputError(
+      "This date range has not completed yet. Choose a start date before today.",
+    );
+  const { days, names } = await dailyCoverage(input);
+  const sourceRows: AthenaQueryRow[] = [];
+  const execution = await streamAthenaQueryRows(
+    buildItemSalesExportSql({
+      ...input,
+      endDate: throughDate,
+      sourceThroughDate: new Date().toISOString().slice(0, 10),
+    }),
+    async (rows) => {
+      sourceRows.push(...rows);
+      if (sourceRows.length > ITEM_SALES_MAX_ROWS + 80_000)
+        throw new Error(
+          "The export source exceeded its row limit. Please select a smaller range.",
+        );
+    },
+  );
+  const rows = assembleItemSalesRows(
+    input,
+    sourceRows,
+    days,
+    throughDate,
+    names,
+  );
+  const counts = new Map<string, number>();
+  for (const row of rows)
+    if (row.dataStatus !== "available")
+      counts.set(row.dataStatus, (counts.get(row.dataStatus) ?? 0) + 1);
+  const labels: Record<string, string> = {
+    missing_store_data: "rows have missing store data",
+    incomplete_item_data: "rows have incomplete item data",
+    unverified_item: "rows have an item ID that has not been verified",
+    unresolved_adjustment:
+      "rows need a check-level void or comp allocated to the item",
+    source_conflict: "rows have conflicting source records",
+    not_yet_available: "rows are for days that have not completed",
+  };
+  const warnings = [...counts.entries()].map(
+    ([status, count]) =>
+      `${count.toLocaleString("en-US")} ${labels[status]}; quantities and sales are blank.`,
+  );
+  const availableThrough =
+    days
+      .filter((day) => day.businessDate <= throughDate)
+      .map((day) => day.businessDate)
+      .sort()
+      .at(-1) ?? null;
+  return {
+    csv: itemSalesRowsToCsv(rows),
+    rowCount: rows.length,
+    filename: `Dunn_Item_Sales_${input.startDate}_to_${input.endDate}.csv`,
+    availableThrough,
+    generatedAt: new Date().toISOString(),
+    warnings,
+    queryExecutionId: execution.queryExecutionId,
+    dataScannedBytes: execution.dataScannedBytes,
+  };
+}

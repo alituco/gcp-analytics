@@ -1,0 +1,244 @@
+import {
+  buildDunnLatestSourceCtes,
+  dunnHotColdAthenaSourceTables,
+} from "../hotCold/sourceQuery.service";
+import type { ItemSelection } from "./types";
+import {
+  assertDate,
+  ItemSalesInputError,
+  validateItems,
+  validateStores,
+} from "./validation";
+
+function boundedSql(sql: string): string {
+  if (Buffer.byteLength(sql, "utf8") > 240_000)
+    throw new ItemSalesInputError(
+      "Too many item names for one export. Choose fewer items or aliases.",
+    );
+  return sql;
+}
+
+function text(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+function storeId(alias: string): string {
+  return `CASE WHEN TRIM(CAST(${alias}.site_id AS varchar)) = '1601' THEN 160
+    WHEN REGEXP_LIKE(LOWER(TRIM(CAST(${alias}.site_id AS varchar))), '^new[0-9]+$')
+      THEN TRY_CAST(REGEXP_EXTRACT(TRIM(CAST(${alias}.site_id AS varchar)), '([0-9]+)$', 1) AS integer)
+    ELSE TRY_CAST(TRIM(CAST(${alias}.site_id AS varchar)) AS integer) END`;
+}
+function source(input: {
+  startDate: string;
+  endDate: string;
+  sourceThroughDate: string;
+  storeIds: number[];
+}): string {
+  assertDate(input.startDate, "startDate");
+  assertDate(input.endDate, "endDate");
+  assertDate(input.sourceThroughDate, "sourceThroughDate");
+  const stores = validateStores(input.storeIds).join(",");
+  return `${buildDunnLatestSourceCtes(input.startDate, input.endDate, input.sourceThroughDate)},
+scoped_checks AS (
+ SELECT c.*, ${storeId("c")} AS store_id_num
+ FROM latest_source_checks c
+ WHERE (${storeId("c")}) IN (${stores}) AND LOWER(TRIM(c.check_status)) = 'closed'
+),
+scoped_items AS (
+ SELECT i.*, c.store_id_num
+ FROM latest_source_items i JOIN scoped_checks c
+ ON i.site_id=c.site_id AND i.busi_date=c.busi_date AND i.check_num=c.check_num
+ AND COALESCE(i.order_num,'__NULL__')=COALESCE(c.order_num,'__NULL__')
+ AND i.source_key=c.check_source_key
+ WHERE (${storeId("i")}) IN (${stores})
+)`;
+}
+
+export function buildItemSalesCatalogSql(input: {
+  startDate: string;
+  endDate: string;
+  sourceThroughDate: string;
+  storeIds: number[];
+  search?: string;
+  ids?: string[];
+}): string {
+  const terms: string[] = [];
+  if (input.search)
+    terms.push(
+      `STRPOS(LOWER(COALESCE(button_name,'')),${text(input.search.toLowerCase())})>0 OR STRPOS(LOWER(CAST(item_id AS varchar)),${text(input.search.toLowerCase())})>0`,
+    );
+  if (input.ids?.length)
+    terms.push(
+      `CAST(item_id AS varchar) IN (${input.ids.map(text).join(",")})`,
+    );
+  return boundedSql(`WITH ${source(input)}
+ SELECT TRIM(CAST(item_id AS varchar)) AS item_id, button_name AS item_name,
+ CAST(MIN(busi_date) AS varchar) AS first_seen, CAST(MAX(busi_date) AS varchar) AS last_seen,
+ CAST(COUNT(DISTINCT store_id_num) AS varchar) AS store_count
+ FROM scoped_items
+ WHERE NULLIF(TRIM(CAST(item_id AS varchar)),'') IS NOT NULL AND NULLIF(TRIM(button_name),'') IS NOT NULL
+ ${terms.length ? `AND (${terms.map((term) => `(${term})`).join(" OR ")})` : ""}
+ GROUP BY 1,2 ORDER BY MAX(busi_date) DESC,2,1 LIMIT 201`);
+}
+
+/** Offline snapshot only: retain each store's exact identities; never truncate. */
+export function buildItemSalesCatalogSnapshotSql(input: {
+  startDate: string;
+  endDate: string;
+  sourceThroughDate: string;
+  storeIds: number[];
+}): string {
+  return boundedSql(`WITH ${source(input)}
+ SELECT store_id_num AS store_id, TRIM(CAST(item_id AS varchar)) AS item_id,
+ button_name AS item_name, CAST(MIN(busi_date) AS varchar) AS first_seen,
+ CAST(MAX(busi_date) AS varchar) AS last_seen
+ FROM scoped_items
+ WHERE NULLIF(TRIM(CAST(item_id AS varchar)),'') IS NOT NULL
+ AND NULLIF(TRIM(button_name),'') IS NOT NULL
+ GROUP BY 1,2,3 ORDER BY 1,2,3`);
+}
+
+/** Select latest whole checks first, deduplicate physical lines, then aggregate selections.
+ * Check-level adjustments are detected, not arbitrarily assigned to products.
+ */
+export function buildItemSalesExportSql(input: {
+  startDate: string;
+  endDate: string;
+  sourceThroughDate: string;
+  storeIds: number[];
+  items: ItemSelection[];
+}): string {
+  const items = validateItems(input.items);
+  const pairs = items.flatMap((item, index) =>
+    item.buttonNames.map(
+      (name) => `(${index},${text(item.itemId)},${text(name)})`,
+    ),
+  );
+  const selection = pairs.length
+    ? `VALUES ${pairs.join(",")}`
+    : `SELECT CAST(NULL AS integer),CAST(NULL AS varchar),CAST(NULL AS varchar) WHERE false`;
+  const checkTable = dunnHotColdAthenaSourceTables().checks;
+  return boundedSql(`WITH ${source(input)},
+ selected_items(selection_index,item_id,item_name) AS (${selection}),
+ check_documents AS (
+ SELECT c.store_id_num,c.busi_date,c.check_num,COALESCE(c.order_num,'__NULL__') AS order_key,
+ MAX(CASE WHEN COALESCE(TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.isRefund') AS boolean),false)
+ OR LOWER(TRIM(COALESCE(JSON_EXTRACT_SCALAR(d.check_json,'$.orderType'),'')))='refund' THEN 1 ELSE 0 END) AS is_refund,
+ MAX(CASE WHEN COALESCE(TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.comps'))),0)>0
+ OR (JSON_EXTRACT(d.check_json,'$.comps') IS NOT NULL AND TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.comps'))) IS NULL) THEN 1 ELSE 0 END) AS comp_unresolved,
+ MAX(CASE WHEN JSON_EXTRACT(d.check_json,'$.voids') IS NOT NULL AND TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.voids'))) IS NULL THEN 1 ELSE 0 END) AS voids_unparsed,
+ MAX(JSON_FORMAT(JSON_EXTRACT(d.check_json,'$.voids'))) AS voids_json,
+ MIN(CASE WHEN TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.items')))=0
+ AND TRY_CAST(d.net_sales AS bigint)=0 AND TRY_CAST(d.gross_amount AS bigint)=0 THEN 1 ELSE 0 END) AS confirmed_empty,
+ COUNT(DISTINCT CAST(d.check_json AS varchar)) AS document_versions
+ FROM scoped_checks c JOIN ${checkTable} d ON d.restaurant=c.restaurant AND d.site_id=c.site_id
+ AND d.busi_date=c.busi_date AND d.check_num=c.check_num AND COALESCE(d.order_num,'__NULL__')=COALESCE(c.order_num,'__NULL__')
+ AND d.source_key=c.check_source_key
+ WHERE d.restaurant='dunn_brothers'
+ AND d.dt BETWEEN ${text(input.startDate)} AND ${text(input.sourceThroughDate)}
+ AND d.busi_date BETWEEN DATE ${text(input.startDate)} AND DATE ${text(input.endDate)}
+ AND (${storeId("d")}) IN (${validateStores(input.storeIds).join(",")})
+ GROUP BY 1,2,3,4
+ ),
+ normalized AS (
+ SELECT i.store_id_num,i.busi_date,COALESCE(CAST(i.check_num AS varchar),'') AS check_key,
+ COALESCE(CAST(i.order_num AS varchar),'__NULL__') AS order_key,COALESCE(CAST(i.timeslip_id AS varchar),'') AS timeslip_key,
+ COALESCE(NULLIF(TRIM(CAST(i.item_jn AS varchar)),''),NULLIF(JSON_EXTRACT_SCALAR(i.item_json,'$.jn'),'')) AS item_jn,
+ NULLIF(JSON_EXTRACT_SCALAR(i.item_json,'$.pjn'),'') AS parent_jn,
+ TRIM(CAST(i.item_id AS varchar)) AS item_id,COALESCE(i.button_name,'') AS item_name,
+ COALESCE(TRY_CAST(i.qty AS double),TRY_CAST(JSON_EXTRACT_SCALAR(i.item_json,'$.qty') AS double),TRY_CAST(JSON_EXTRACT_SCALAR(i.item_json,'$.quantity') AS double)) AS quantity,
+ TRY_CAST(i.amount AS bigint) AS gross_sales_cents,
+ TRY_CAST(i.amount AS bigint)-COALESCE(TRY_CAST(JSON_EXTRACT_SCALAR(i.item_json,'$.ticketDiscount') AS bigint),0)
+ -COALESCE(TRY_CAST(JSON_EXTRACT_SCALAR(i.item_json,'$.itemDiscount') AS bigint),0) AS net_sales_cents,
+ TRY_CAST(i.ingested_at AS timestamp) AS source_ingested_at
+ FROM scoped_items i
+ ),
+ ranked_lines AS (
+ SELECT n.*,DENSE_RANK() OVER(PARTITION BY store_id_num,busi_date,check_key,order_key,timeslip_key,item_jn
+ ORDER BY source_ingested_at DESC NULLS LAST) AS physical_rank FROM normalized n
+ ),
+ latest_lines AS (SELECT DISTINCT * FROM ranked_lines WHERE physical_rank=1 AND item_jn IS NOT NULL),
+ deduped_lines AS (
+ SELECT candidate.* FROM latest_lines candidate WHERE NOT(candidate.item_jn='0' AND EXISTS(
+ SELECT 1 FROM latest_lines real_item WHERE real_item.store_id_num=candidate.store_id_num AND real_item.busi_date=candidate.busi_date
+ AND real_item.check_key=candidate.check_key AND real_item.order_key=candidate.order_key AND real_item.timeslip_key=candidate.timeslip_key
+ AND real_item.item_jn<>'0' AND real_item.parent_jn IS NOT DISTINCT FROM candidate.parent_jn
+ AND real_item.item_id=candidate.item_id AND real_item.item_name=candidate.item_name
+ AND real_item.quantity IS NOT DISTINCT FROM candidate.quantity AND real_item.net_sales_cents IS NOT DISTINCT FROM candidate.net_sales_cents))
+ ),
+ checked_lines AS (
+ SELECT l.*,COUNT(*) OVER(PARTITION BY store_id_num,busi_date,check_key,order_key,timeslip_key,item_jn) AS physical_versions
+ FROM deduped_lines l
+ ),
+ item_check_keys AS (
+ SELECT DISTINCT store_id_num,busi_date,check_key,order_key FROM checked_lines
+ ),
+ source_checks AS (
+ SELECT c.store_id_num,c.busi_date,COUNT(*) AS check_count,
+ SUM(CASE WHEN k.check_key IS NOT NULL OR c.confirmed_empty=1 THEN 1 ELSE 0 END) AS checks_accounted_for,
+ MAX(CASE WHEN c.document_versions<>1 THEN 1 ELSE 0 END) AS check_conflict
+ FROM check_documents c LEFT JOIN item_check_keys k ON k.store_id_num=c.store_id_num AND k.busi_date=c.busi_date
+ AND k.check_key=c.check_num AND k.order_key=c.order_key GROUP BY 1,2
+ ),
+ item_checks AS (
+ SELECT store_id_num,busi_date,COUNT(DISTINCT ROW(check_key,order_key)) AS item_check_count,
+ MAX(CASE WHEN physical_versions>1 OR quantity IS NULL OR net_sales_cents IS NULL THEN 1 ELSE 0 END) AS line_conflict
+ FROM checked_lines GROUP BY 1,2
+ ),
+ unkeyed_lines AS (
+ SELECT store_id_num,busi_date,COUNT(*) AS unkeyed_count FROM normalized WHERE item_jn IS NULL GROUP BY 1,2
+ ),
+ void_entries AS (
+ SELECT c.store_id_num,c.busi_date,c.check_num,c.order_key,
+ NULLIF(TRIM(JSON_EXTRACT_SCALAR(v,'$.itemID')),'') AS item_id,
+ COALESCE(TRY_CAST(JSON_EXTRACT_SCALAR(v,'$.qty') AS double),TRY_CAST(JSON_EXTRACT_SCALAR(v,'$.quantity') AS double)) AS void_quantity,
+ TRY_CAST(JSON_EXTRACT_SCALAR(v,'$.amount') AS bigint) AS void_cents
+ FROM check_documents c CROSS JOIN UNNEST(COALESCE(TRY_CAST(JSON_PARSE(c.voids_json) AS ARRAY(JSON)),CAST(ARRAY[] AS ARRAY(JSON)))) AS t(v)
+ ),
+ void_check_status AS (
+ SELECT store_id_num,busi_date,check_num,order_key,MAX(CASE WHEN item_id IS NULL THEN 1 ELSE 0 END) AS unknown_item_void
+ FROM void_entries GROUP BY 1,2,3,4
+ ),
+ void_by_item AS (
+ SELECT store_id_num,busi_date,check_num,order_key,item_id,SUM(void_quantity) AS void_quantity,SUM(void_cents) AS void_cents,
+ MAX(CASE WHEN void_quantity IS NULL OR NOT IS_FINITE(void_quantity) OR void_quantity<0 OR void_cents IS NULL OR void_cents<0 THEN 1 ELSE 0 END) AS invalid_void
+ FROM void_entries WHERE item_id IS NOT NULL GROUP BY 1,2,3,4,5
+ ),
+ item_names_per_check AS (
+ SELECT store_id_num,busi_date,check_key,order_key,item_id,COUNT(DISTINCT item_name) AS name_count
+ FROM checked_lines GROUP BY 1,2,3,4,5
+ ),
+ selected_check_totals AS (
+ SELECT l.store_id_num,l.busi_date,l.check_key,l.order_key,l.item_id,s.selection_index,
+ SUM(l.quantity) AS quantity,SUM(l.net_sales_cents) AS net_sales_cents,SUM(l.gross_sales_cents) AS gross_sales_cents
+ FROM checked_lines l JOIN selected_items s ON l.item_id=s.item_id AND l.item_name=s.item_name
+ GROUP BY 1,2,3,4,5,6
+ ),
+ adjusted_check_totals AS (
+ SELECT l.store_id_num,l.busi_date,l.selection_index,
+ CASE WHEN c.is_refund=1 THEN 0 ELSE l.quantity-COALESCE(v.void_quantity,0) END AS quantity,
+ l.net_sales_cents-COALESCE(v.void_cents,0) AS net_sales_cents,
+ CASE WHEN c.comp_unresolved>0 OR c.voids_unparsed>0 OR COALESCE(vs.unknown_item_void,0)>0
+ OR (v.item_id IS NOT NULL AND (v.invalid_void>0 OR n.name_count<>1 OR l.quantity<v.void_quantity
+ OR l.quantity<0 OR l.gross_sales_cents<v.void_cents OR l.net_sales_cents<>l.gross_sales_cents))
+ THEN 1 ELSE 0 END AS adjustment_unresolved
+ FROM selected_check_totals l
+ JOIN check_documents c ON c.store_id_num=l.store_id_num AND c.busi_date=l.busi_date AND c.check_num=l.check_key AND c.order_key=l.order_key
+ JOIN item_names_per_check n ON n.store_id_num=l.store_id_num AND n.busi_date=l.busi_date AND n.check_key=l.check_key AND n.order_key=l.order_key AND n.item_id=l.item_id
+ LEFT JOIN void_by_item v ON v.store_id_num=l.store_id_num AND v.busi_date=l.busi_date AND v.check_num=l.check_key AND v.order_key=l.order_key AND v.item_id=l.item_id
+ LEFT JOIN void_check_status vs ON vs.store_id_num=l.store_id_num AND vs.busi_date=l.busi_date AND vs.check_num=l.check_key AND vs.order_key=l.order_key
+ ),
+ totals AS (
+ SELECT store_id_num,busi_date,selection_index,SUM(quantity) AS quantity,SUM(net_sales_cents) AS net_sales_cents,
+ MAX(adjustment_unresolved) AS adjustment_unresolved FROM adjusted_check_totals GROUP BY 1,2,3
+ )
+ SELECT 'coverage' AS row_type,CAST(c.store_id_num AS varchar) AS store_id,CAST(c.busi_date AS varchar) AS business_date,
+ CAST(NULL AS varchar) AS selection_index,CAST(NULL AS varchar) AS quantity,CAST(NULL AS varchar) AS net_sales_cents,
+ CAST(c.check_count AS varchar) AS check_count,CAST(c.checks_accounted_for AS varchar) AS item_check_count,
+ CAST(GREATEST(c.check_conflict,COALESCE(i.line_conflict,0),CASE WHEN COALESCE(u.unkeyed_count,0)>0 THEN 1 ELSE 0 END) AS varchar) AS source_conflict,
+ CAST(NULL AS varchar) AS adjustment_unresolved
+ FROM source_checks c LEFT JOIN item_checks i ON i.store_id_num=c.store_id_num AND i.busi_date=c.busi_date
+ LEFT JOIN unkeyed_lines u ON u.store_id_num=c.store_id_num AND u.busi_date=c.busi_date
+ UNION ALL
+ SELECT 'item',CAST(store_id_num AS varchar),CAST(busi_date AS varchar),CAST(selection_index AS varchar),CAST(quantity AS varchar),CAST(net_sales_cents AS varchar),
+ CAST(NULL AS varchar),CAST(NULL AS varchar),CAST(NULL AS varchar),CAST(adjustment_unresolved AS varchar) FROM totals`);
+}

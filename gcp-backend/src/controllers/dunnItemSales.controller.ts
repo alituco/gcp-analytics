@@ -1,0 +1,347 @@
+import type { Request, Response } from "express";
+import { ItemCatalogUnavailableError } from "../services/itemCatalog/errors";
+import {
+  archiveDunnItemSalesGroup,
+  createDunnItemSalesGroup,
+  DunnItemSalesRepositoryError,
+  getDunnItemSalesGroup,
+  listDunnItemSalesAudit,
+  listDunnItemSalesGroups,
+  listDunnItemSalesStores,
+  normalizeDunnItemSelections,
+  updateDunnItemSalesGroup,
+} from "../repositories/dunnItemSales.repo";
+import {
+  requireRequestAuthContext,
+  resolveScopedStoreIdNums,
+  type RequestAuthContext,
+} from "../services/auth/authorization.service";
+import {
+  buildDunnItemSalesCsv,
+  getDunnItemSalesAvailability,
+  ItemSalesInputError,
+  searchDunnItemSalesCatalog,
+} from "../services/dunn/itemSales/itemSales.service";
+
+const BRAND = "dunn_brothers";
+
+async function requireAccess(
+  req: Request,
+  res: Response,
+): Promise<RequestAuthContext | null> {
+  const authz = await requireRequestAuthContext(req, res);
+  if (!authz) return null;
+  if (
+    authz.accessProfile === "dbac_reporting" ||
+    !authz.hasBrandAccess(BRAND) ||
+    !authz.hasCapability("analytics.read")
+  ) {
+    res.status(403).json({
+      error: "forbidden",
+      detail: "Dunn restaurant analytics access is required.",
+    });
+    return null;
+  }
+  res.setHeader("Cache-Control", "no-store");
+  return authz;
+}
+
+function fail(res: Response, error: unknown): void {
+  if (error instanceof DunnItemSalesRepositoryError) {
+    res
+      .status(
+        error.code === "conflict" || error.code === "name_conflict"
+          ? 409
+          : error.code === "not_found"
+            ? 404
+            : 400,
+      )
+      .json({ error: error.code, detail: error.message });
+    return;
+  }
+  if (error instanceof ItemSalesInputError) {
+    res.status(400).json({ error: "bad_request", detail: error.message });
+    return;
+  }
+  if (error instanceof ItemCatalogUnavailableError) {
+    res.status(503).json({ error: error.code, detail: error.message });
+    return;
+  }
+  console.error("[dunn/item-sales] request failed", error);
+  res.status(500).json({
+    error: "internal_error",
+    detail: "Unable to complete the Item Sales request. Please try again.",
+  });
+}
+
+function positiveInteger(value: unknown, label: string): number {
+  if (
+    (typeof value !== "number" && typeof value !== "string") ||
+    !/^\d+$/.test(String(value)) ||
+    !Number.isSafeInteger(Number(value)) ||
+    Number(value) <= 0
+  )
+    throw new DunnItemSalesRepositoryError(
+      "bad_request",
+      `${label} must be a positive integer.`,
+    );
+  return Number(value);
+}
+
+function storeSelection(
+  value: unknown,
+  required: boolean,
+): number[] | undefined {
+  if (value === undefined && !required) return undefined;
+  if (!Array.isArray(value) || value.length === 0 || value.length > 500) {
+    throw new DunnItemSalesRepositoryError(
+      "bad_request",
+      "Select between 1 and 500 stores.",
+    );
+  }
+  return [...new Set(value.map((id) => positiveInteger(id, "Store number")))];
+}
+
+function defaultStoreSelection(value: unknown): number[] {
+  if (Array.isArray(value) && value.length === 0) return [];
+  return storeSelection(value, true)!;
+}
+
+function scopeStores(
+  authz: RequestAuthContext,
+  res: Response,
+  ids?: number[],
+): number[] | null {
+  const scope = resolveScopedStoreIdNums(authz, BRAND, ids);
+  if (!scope.ok) {
+    res.status(scope.status).json({ error: scope.error, detail: scope.detail });
+    return null;
+  }
+  return scope.storeIds;
+}
+
+export async function getDunnItemSalesBootstrap(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const authz = await requireAccess(req, res);
+  if (!authz) return;
+  const storeIds = scopeStores(authz, res);
+  if (!storeIds) return;
+  try {
+    const [groups, stores, availability] = await Promise.all([
+      listDunnItemSalesGroups(),
+      listDunnItemSalesStores(storeIds),
+      getDunnItemSalesAvailability(storeIds),
+    ]);
+    res.json({
+      groups,
+      stores,
+      availableThrough: availability.availableThrough,
+    });
+  } catch (error) {
+    fail(res, error);
+  }
+}
+
+export async function getDunnItemSalesGroups(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  if (!(await requireAccess(req, res))) return;
+  try {
+    res.json({ groups: await listDunnItemSalesGroups() });
+  } catch (error) {
+    fail(res, error);
+  }
+}
+
+export async function postDunnItemSalesGroup(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const authz = await requireAccess(req, res);
+  if (!authz) return;
+  try {
+    const defaults = defaultStoreSelection(req.body?.defaultStoreIds);
+    if (defaults.length && !scopeStores(authz, res, defaults)) return;
+    const group = await createDunnItemSalesGroup(req.body, {
+      id: authz.user.id,
+      email: authz.user.email,
+    });
+    res.status(201).json({ group });
+  } catch (error) {
+    fail(res, error);
+  }
+}
+
+export async function putDunnItemSalesGroup(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const authz = await requireAccess(req, res);
+  if (!authz) return;
+  try {
+    const id = positiveInteger(req.params.id, "Group ID");
+    const version = positiveInteger(req.body?.version, "Version");
+    const defaults = defaultStoreSelection(req.body?.defaultStoreIds);
+    const existing = await getDunnItemSalesGroup(id);
+    // Shared defaults can include stores outside this editor's access. Keep
+    // those existing defaults, but do not let the editor add unauthorized ones.
+    const added = defaults.filter(
+      (storeId) => !existing.defaultStoreIds.includes(storeId),
+    );
+    if (added.length && !scopeStores(authz, res, added)) return;
+    const group = await updateDunnItemSalesGroup(id, version, req.body, {
+      id: authz.user.id,
+      email: authz.user.email,
+    });
+    res.json({ group });
+  } catch (error) {
+    fail(res, error);
+  }
+}
+
+export async function deleteDunnItemSalesGroup(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const authz = await requireAccess(req, res);
+  if (!authz) return;
+  try {
+    const group = await archiveDunnItemSalesGroup(
+      positiveInteger(req.params.id, "Group ID"),
+      positiveInteger(req.body?.version, "Version"),
+      { id: authz.user.id, email: authz.user.email },
+    );
+    res.json({ group });
+  } catch (error) {
+    fail(res, error);
+  }
+}
+
+export async function getDunnItemSalesGroupAudit(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  if (!(await requireAccess(req, res))) return;
+  try {
+    const groupValue = req.params.id ?? req.query.groupId;
+    const groupId =
+      groupValue === undefined ? null : positiveInteger(groupValue, "Group ID");
+    const beforeId =
+      req.query.beforeId === undefined
+        ? undefined
+        : positiveInteger(req.query.beforeId, "History cursor");
+    const limit =
+      req.query.limit === undefined
+        ? 25
+        : positiveInteger(req.query.limit, "History page size");
+    if (limit > 100)
+      throw new DunnItemSalesRepositoryError(
+        "bad_request",
+        "History page size cannot exceed 100.",
+      );
+    res.json(await listDunnItemSalesAudit(groupId, { beforeId, limit }));
+  } catch (error) {
+    fail(res, error);
+  }
+}
+
+export async function postDunnItemSalesCatalog(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const authz = await requireAccess(req, res);
+  if (!authz) return;
+  try {
+    const storeIds = scopeStores(
+      authz,
+      res,
+      storeSelection(req.body?.storeIds, false),
+    );
+    if (!storeIds) return;
+    const search = req.body?.search;
+    const ids = req.body?.ids;
+    if (
+      search !== undefined &&
+      (typeof search !== "string" || search.length > 100)
+    ) {
+      throw new DunnItemSalesRepositoryError(
+        "bad_request",
+        "Search must be no more than 100 characters.",
+      );
+    }
+    if (
+      ids !== undefined &&
+      (!Array.isArray(ids) ||
+        ids.length > 250 ||
+        ids.some((id: unknown) => typeof id !== "string" || id.length > 64))
+    ) {
+      throw new DunnItemSalesRepositoryError(
+        "bad_request",
+        "Paste no more than 250 item IDs.",
+      );
+    }
+    res.json(await searchDunnItemSalesCatalog({ storeIds, search, ids }));
+  } catch (error) {
+    fail(res, error);
+  }
+}
+
+export async function postDunnItemSalesExport(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const authz = await requireAccess(req, res);
+  if (!authz) return;
+  try {
+    const storeIds = scopeStores(
+      authz,
+      res,
+      storeSelection(req.body?.storeIds, true),
+    );
+    if (!storeIds) return;
+    const items = normalizeDunnItemSelections(req.body?.items);
+    if (items.length === 0)
+      throw new DunnItemSalesRepositoryError(
+        "bad_request",
+        "Select at least one item to export.",
+      );
+    if (
+      typeof req.body?.startDate !== "string" ||
+      typeof req.body?.endDate !== "string"
+    ) {
+      throw new DunnItemSalesRepositoryError(
+        "bad_request",
+        "Start date and end date are required.",
+      );
+    }
+    const stores = await listDunnItemSalesStores(storeIds);
+    const result = await buildDunnItemSalesCsv({
+      startDate: req.body.startDate,
+      endDate: req.body.endDate,
+      storeIds,
+      items,
+      storeNames: Object.fromEntries(
+        stores.map((store) => [store.id, store.name]),
+      ),
+    });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${result.filename.replace(/[^A-Za-z0-9_.-]/g, "_")}"`,
+    );
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Export-Row-Count", String(result.rowCount));
+    res.setHeader("X-Data-Available-Through", result.availableThrough ?? "");
+    res.setHeader("X-Export-Generated-At", result.generatedAt);
+    res.setHeader(
+      "X-Export-Warnings",
+      encodeURIComponent(JSON.stringify(result.warnings)),
+    );
+    res.send(result.csv);
+  } catch (error) {
+    fail(res, error);
+  }
+}

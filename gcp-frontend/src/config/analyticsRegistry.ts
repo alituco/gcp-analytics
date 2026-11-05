@@ -7,8 +7,9 @@ import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 // 3) guarding the route with the same module id
 // Production exposes stage `ready`; staging/development also expose stages
 // `development` and `beta`. Stage `beta` requires `features.preview` in production.
-// The separate `beta: true` flag groups admin-only modules under Beta Features;
-// pair it with stage `ready` for an admin beta available in every environment.
+// The separate `beta: true` flag groups modules under Beta Features; it does
+// not grant or restrict access. Pair it with stage `ready` for a production
+// beta, and use explicit capabilities/adminOnly for any audience restrictions.
 
 export type AnalyticsModuleStage =
   | "ready"
@@ -155,6 +156,18 @@ export const ANALYTICS_REGISTRY = [
     category: "analytics",
     brandAvailability: BOTH_READY,
     requiredAnyCapabilities: ["analytics.read", "dunn.lto.export"],
+  },
+  {
+    id: "item-sales",
+    title: "Dunn Item Sales",
+    description:
+      "Save shared Dunn item groups and export daily quantities and sales by store",
+    href: "/app/analytics/item-sales",
+    status: "ready",
+    category: "analytics",
+    beta: true,
+    brandAvailability: DUNN_READY,
+    requiredCapability: "analytics.read",
   },
   {
     id: "reciprofity-recipes",
