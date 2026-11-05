@@ -7,6 +7,63 @@ import { filterMenuItemsForAccess } from "@/shared/layouts-components/sidebar/na
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
 
+test("Dunn Item Sales beta is available to standard Dunn viewers while Rusty stays disabled", () => {
+  const context = {
+    role: "viewer",
+    accessProfile: "standard",
+    accessibleBrands: ["dunn_brothers", "rusty_taco"],
+    capabilities: ["analytics.read"],
+    releaseChannel: "production" as const,
+  };
+  for (const releaseChannel of [
+    "development",
+    "staging",
+    "production",
+  ] as const) {
+    for (const selectedBrand of ["dunn_brothers", "rusty_taco"]) {
+      const access = getAnalyticsModuleAccess("item-sales", {
+        ...context,
+        releaseChannel,
+        selectedBrand,
+      });
+      assert.equal(access.allowed, true);
+      assert.equal(access.activeBrand, "dunn_brothers");
+      assert.deepEqual(access.availableBrands, ["dunn_brothers"]);
+      assert.equal(access.href, "/app/analytics/item-sales");
+    }
+    for (const role of ["viewer", "admin"]) {
+      assert.equal(
+        getAnalyticsModuleAccess("item-sales", {
+          ...context,
+          releaseChannel,
+          role,
+          accessibleBrands: ["rusty_taco"],
+          selectedBrand: "rusty_taco",
+        }).allowed,
+        false,
+      );
+    }
+  }
+  for (const overrides of [
+    { accessibleBrands: [] },
+    { capabilities: [] },
+    { accessProfile: "dbac_reporting" },
+  ]) {
+    assert.equal(
+      getAnalyticsModuleAccess("item-sales", { ...context, ...overrides })
+        .allowed,
+      false,
+    );
+  }
+  assert.equal(
+    getAnalyticsModuleAccess("item-sales", {
+      ...context,
+      brandOverride: "rusty_taco",
+    }).allowed,
+    false,
+  );
+});
+
 test("Shopify Sales follows server-issued capabilities in every environment", () => {
   for (const role of ["admin", "viewer"]) {
     for (const releaseChannel of [

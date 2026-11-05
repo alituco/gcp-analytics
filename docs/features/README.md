@@ -23,6 +23,7 @@ tables.
 | Franchisee Invoices     | [franchiseeInvoices](../../gcp-frontend/src/features/franchiseeInvoices/README.md)       | `/app/analytics/franchisee-invoices`           |
 | Franchisee Score Card   | [franchiseeScorecard](../../gcp-frontend/src/features/franchiseeScorecard/README.md)     | `/app/analytics/franchisee-score-card`         |
 | Hourly Sales            | [hourlySales](../../gcp-frontend/src/features/hourlySales/README.md)                     | `/app/analytics/hourly-sales`                  |
+| Item Sales              | [itemSales](../../gcp-frontend/src/features/itemSales/README.md)                         | `/app/analytics/item-sales`                    |
 | Momos Dashboard         | [momosDashboard](../../gcp-frontend/src/features/momosDashboard/README.md)               | `/app/analytics/momos`                         |
 | Net Sales               | [netSales](../../gcp-frontend/src/features/netSales/README.md)                           | `/app/analytics/net-sales`                     |
 | OLO Dashboard           | [oloDashboard](../../gcp-frontend/src/features/oloDashboard/README.md)                   | `/app/analytics/olo`                           |

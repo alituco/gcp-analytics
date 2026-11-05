@@ -7,6 +7,16 @@ on:
   workflow_dispatch:
 
 jobs:
+  item-catalog-serving-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Observed item catalogue publication and existing sales preservation
+        run: python -m unittest discover -s infra/item-catalog-serving-sync/tests -v
+
   rusty-silver-materialization:
     runs-on: ubuntu-latest
     steps:
@@ -63,6 +73,8 @@ jobs:
       - run: npm run test:ezcater-portal
       - name: Dunn hot/cold analysis tests
         run: npm run test:dunn-hot-cold
+      - name: Dunn Item Sales Beta tests
+        run: npm run test:item-sales
       - name: DBAC sales tests
         run: npm run test:dbac-sales
       - run: npm run build
@@ -110,6 +122,8 @@ jobs:
         run: node --import tsx --test src/services/dataValidation/rustyDataValidation.test.ts src/services/athena/athena.service.test.ts
       - name: Dunn hot/cold analysis tests
         run: npm run test:dunn-hot-cold
+      - name: Dunn Item Sales API, authorization and catalogue tests
+        run: npm run test:item-sales
       - name: DBAC sales and source metadata tests
         run: npm run test:dbac-sales
       - name: ezCater financials tests (TypeScript)

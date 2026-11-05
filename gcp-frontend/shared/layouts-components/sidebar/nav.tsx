@@ -153,10 +153,17 @@ export const MENUITEMS: any = [
   {
     title: "Beta Features",
     type: "sub",
-    adminOnly: true,
     icon: <i className="ri-flask-line side-menu__icon" />,
     active: false,
     children: [
+      {
+        moduleId: "item-sales",
+        path: "/app/analytics/item-sales",
+        title: "Dunn Item Sales · Beta",
+        type: "link",
+        active: false,
+        selected: false,
+      },
       {
         moduleId: "ezcater-overview",
         path: "/app/analytics/ezcater-overview",
