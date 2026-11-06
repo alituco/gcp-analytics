@@ -198,6 +198,9 @@ export function assembleItemSalesRows(
         if (d.transactions !== 0 || d.netSales !== 0)
           dayStatus = "incomplete_item_data";
       } else if (
+        // Both counts cover all latest receipts, including open checks. A
+        // missing receipt/item payload still makes the day incomplete; status
+        // alone must not manufacture a gap against DSR transactions.
         finite(c.item_check_count, "item check count") <
           finite(c.check_count, "check count") ||
         finite(c.check_count, "check count") < d.transactions

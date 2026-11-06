@@ -27,21 +27,28 @@ function storeId(alias: string): string {
       THEN TRY_CAST(REGEXP_EXTRACT(TRIM(CAST(${alias}.site_id AS varchar)), '([0-9]+)$', 1) AS integer)
     ELSE TRY_CAST(TRIM(CAST(${alias}.site_id AS varchar)) AS integer) END`;
 }
-function source(input: {
-  startDate: string;
-  endDate: string;
-  sourceThroughDate: string;
-  storeIds: number[];
-}): string {
+function source(
+  input: {
+    startDate: string;
+    endDate: string;
+    sourceThroughDate: string;
+    storeIds: number[];
+  },
+  receiptScope: "closed" | "all" = "closed",
+): string {
   assertDate(input.startDate, "startDate");
   assertDate(input.endDate, "endDate");
   assertDate(input.sourceThroughDate, "sourceThroughDate");
   const stores = validateStores(input.storeIds).join(",");
+  const statusFilter =
+    receiptScope === "closed"
+      ? " AND LOWER(TRIM(c.check_status)) = 'closed'"
+      : "";
   return `${buildDunnLatestSourceCtes(input.startDate, input.endDate, input.sourceThroughDate)},
 scoped_checks AS (
  SELECT c.*, ${storeId("c")} AS store_id_num
  FROM latest_source_checks c
- WHERE (${storeId("c")}) IN (${stores}) AND LOWER(TRIM(c.check_status)) = 'closed'
+ WHERE (${storeId("c")}) IN (${stores})${statusFilter}
 ),
 scoped_items AS (
  SELECT i.*, c.store_id_num
@@ -117,16 +124,30 @@ export function buildItemSalesExportSql(input: {
     ? `VALUES ${pairs.join(",")}`
     : `SELECT CAST(NULL AS integer),CAST(NULL AS varchar),CAST(NULL AS varchar) WHERE false`;
   const checkTable = dunnHotColdAthenaSourceTables().checks;
-  return boundedSql(`WITH ${source(input)},
+  // PMix quantities and receipt coverage include open checks. Payment status
+  // does not define quantity sold; latest-source selection still prevents a
+  // later receipt revision from adding the same sale a second time.
+  // A zero-total receipt is not necessarily voided: free items and discounts
+  // remain valid. The full-void rule below requires matching evidence from
+  // every retained line, including products outside the user's selection.
+  return boundedSql(`WITH ${source(input, "all")},
  selected_items(selection_index,item_id,item_name) AS (${selection}),
  check_documents AS (
  SELECT c.store_id_num,c.busi_date,c.check_num,COALESCE(c.order_num,'__NULL__') AS order_key,
+ MAX(CASE WHEN LOWER(TRIM(COALESCE(c.check_status,''))) IN ('cancelled','canceled','void','voided','deleted')
+ THEN 1 ELSE 0 END) AS is_cancelled,
  MAX(CASE WHEN COALESCE(TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.isRefund') AS boolean),false)
  OR LOWER(TRIM(COALESCE(JSON_EXTRACT_SCALAR(d.check_json,'$.orderType'),'')))='refund' THEN 1 ELSE 0 END) AS is_refund,
  MAX(CASE WHEN COALESCE(TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.comps'))),0)>0
  OR (JSON_EXTRACT(d.check_json,'$.comps') IS NOT NULL AND TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.comps'))) IS NULL) THEN 1 ELSE 0 END) AS comp_unresolved,
  MAX(CASE WHEN JSON_EXTRACT(d.check_json,'$.voids') IS NOT NULL AND TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.voids'))) IS NULL THEN 1 ELSE 0 END) AS voids_unparsed,
  MAX(JSON_FORMAT(JSON_EXTRACT(d.check_json,'$.voids'))) AS voids_json,
+ MIN(CASE WHEN TRY_CAST(d.net_sales AS bigint)=0 AND TRY_CAST(d.gross_amount AS bigint)=0
+ AND TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.total') AS bigint)=0
+ AND TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.totalAmount') AS bigint)=0
+ AND TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.discount') AS bigint)=0
+ AND (JSON_EXTRACT(d.check_json,'$.discounts') IS NULL OR TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.discounts')))=0)
+ THEN 1 ELSE 0 END) AS undiscounted_zero_total,
  MIN(CASE WHEN TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.items')))=0
  AND TRY_CAST(d.net_sales AS bigint)=0 AND TRY_CAST(d.gross_amount AS bigint)=0 THEN 1 ELSE 0 END) AS confirmed_empty,
  COUNT(DISTINCT CAST(d.check_json AS varchar)) AS document_versions
@@ -174,7 +195,7 @@ export function buildItemSalesExportSql(input: {
  ),
  source_checks AS (
  SELECT c.store_id_num,c.busi_date,COUNT(*) AS check_count,
- SUM(CASE WHEN k.check_key IS NOT NULL OR c.confirmed_empty=1 THEN 1 ELSE 0 END) AS checks_accounted_for,
+ SUM(CASE WHEN k.check_key IS NOT NULL OR c.confirmed_empty=1 OR c.is_cancelled=1 THEN 1 ELSE 0 END) AS checks_accounted_for,
  MAX(CASE WHEN c.document_versions<>1 THEN 1 ELSE 0 END) AS check_conflict
  FROM check_documents c LEFT JOIN item_check_keys k ON k.store_id_num=c.store_id_num AND k.busi_date=c.busi_date
  AND k.check_key=c.check_num AND k.order_key=c.order_key GROUP BY 1,2
@@ -195,7 +216,9 @@ export function buildItemSalesExportSql(input: {
  FROM check_documents c CROSS JOIN UNNEST(COALESCE(TRY_CAST(JSON_PARSE(c.voids_json) AS ARRAY(JSON)),CAST(ARRAY[] AS ARRAY(JSON)))) AS t(v)
  ),
  void_check_status AS (
- SELECT store_id_num,busi_date,check_num,order_key,MAX(CASE WHEN item_id IS NULL THEN 1 ELSE 0 END) AS unknown_item_void
+ SELECT store_id_num,busi_date,check_num,order_key,MAX(CASE WHEN item_id IS NULL THEN 1 ELSE 0 END) AS unknown_item_void,
+ SUM(void_cents) AS void_cents,
+ MAX(CASE WHEN void_quantity IS NULL OR NOT IS_FINITE(void_quantity) OR void_quantity<0 OR void_cents IS NULL OR void_cents<0 THEN 1 ELSE 0 END) AS invalid_void
  FROM void_entries GROUP BY 1,2,3,4
  ),
  void_by_item AS (
@@ -204,8 +227,37 @@ export function buildItemSalesExportSql(input: {
  FROM void_entries WHERE item_id IS NOT NULL GROUP BY 1,2,3,4,5
  ),
  item_names_per_check AS (
- SELECT store_id_num,busi_date,check_key,order_key,item_id,COUNT(DISTINCT item_name) AS name_count
+ SELECT store_id_num,busi_date,check_key,order_key,item_id,COUNT(DISTINCT item_name) AS name_count,
+ SUM(quantity) AS quantity,SUM(gross_sales_cents) AS gross_sales_cents
  FROM checked_lines GROUP BY 1,2,3,4,5
+ ),
+ full_void_checks AS (
+ SELECT c.store_id_num,c.busi_date,c.check_num,c.order_key,
+ MIN(CASE WHEN l.physical_versions=1 AND IS_FINITE(l.quantity) AND l.quantity>0
+ AND l.gross_sales_cents>=0 AND l.net_sales_cents=l.gross_sales_cents
+ AND v.invalid_void=0 AND v.void_quantity>0
+ AND v.void_quantity<=n.quantity AND v.void_cents<=n.gross_sales_cents
+ AND l.gross_sales_cents*v.void_quantity=v.void_cents*l.quantity
+ AND (l.gross_sales_cents>0 OR n.quantity=v.void_quantity OR parent.item_jn IS NOT NULL)
+ THEN 1 ELSE 0 END) AS fully_voided,
+ MIN(CASE WHEN l.physical_versions=1 AND IS_FINITE(l.quantity) AND l.quantity>=0
+ AND l.gross_sales_cents>=0 AND l.net_sales_cents=l.gross_sales_cents
+ THEN 1 ELSE 0 END) AS nonnegative_undiscounted_lines
+ FROM check_documents c JOIN checked_lines l ON l.store_id_num=c.store_id_num AND l.busi_date=c.busi_date
+ AND l.check_key=c.check_num AND l.order_key=c.order_key
+ JOIN item_names_per_check n ON n.store_id_num=l.store_id_num AND n.busi_date=l.busi_date
+ AND n.check_key=l.check_key AND n.order_key=l.order_key AND n.item_id=l.item_id
+ LEFT JOIN void_by_item v ON v.store_id_num=l.store_id_num AND v.busi_date=l.busi_date
+ AND v.check_num=l.check_key AND v.order_key=l.order_key AND v.item_id=l.item_id
+ LEFT JOIN void_check_status vs ON vs.store_id_num=c.store_id_num AND vs.busi_date=c.busi_date
+ AND vs.check_num=c.check_num AND vs.order_key=c.order_key
+ LEFT JOIN checked_lines parent ON parent.store_id_num=l.store_id_num AND parent.busi_date=l.busi_date
+ AND parent.check_key=l.check_key AND parent.order_key=l.order_key AND parent.timeslip_key=l.timeslip_key
+ AND parent.item_jn=l.parent_jn AND parent.gross_sales_cents>0
+ WHERE c.undiscounted_zero_total=1 AND c.is_refund=0 AND c.document_versions=1
+ AND c.comp_unresolved=0 AND c.voids_unparsed=0
+ AND vs.unknown_item_void=0 AND vs.invalid_void=0 AND vs.void_cents>0
+ GROUP BY 1,2,3,4
  ),
  selected_check_totals AS (
  SELECT l.store_id_num,l.busi_date,l.check_key,l.order_key,l.item_id,s.selection_index,
@@ -215,9 +267,11 @@ export function buildItemSalesExportSql(input: {
  ),
  adjusted_check_totals AS (
  SELECT l.store_id_num,l.busi_date,l.selection_index,
- CASE WHEN c.is_refund=1 THEN 0 ELSE l.quantity-COALESCE(v.void_quantity,0) END AS quantity,
- l.net_sales_cents-COALESCE(v.void_cents,0) AS net_sales_cents,
+ CASE WHEN c.is_refund=1 OR c.is_cancelled=1 OR COALESCE(f.fully_voided,0)=1 THEN 0 ELSE l.quantity-COALESCE(v.void_quantity,0) END AS quantity,
+ CASE WHEN c.is_cancelled=1 OR COALESCE(f.fully_voided,0)=1 THEN 0 ELSE l.net_sales_cents-COALESCE(v.void_cents,0) END AS net_sales_cents,
  CASE WHEN c.comp_unresolved>0 OR c.voids_unparsed>0 OR COALESCE(vs.unknown_item_void,0)>0
+ OR (c.is_refund=0 AND c.is_cancelled=0 AND f.fully_voided=0 AND f.nonnegative_undiscounted_lines=1
+ AND l.net_sales_cents-COALESCE(v.void_cents,0)>0)
  OR (v.item_id IS NOT NULL AND (v.invalid_void>0 OR n.name_count<>1 OR l.quantity<v.void_quantity
  OR l.quantity<0 OR l.gross_sales_cents<v.void_cents OR l.net_sales_cents<>l.gross_sales_cents))
  THEN 1 ELSE 0 END AS adjustment_unresolved
@@ -226,6 +280,7 @@ export function buildItemSalesExportSql(input: {
  JOIN item_names_per_check n ON n.store_id_num=l.store_id_num AND n.busi_date=l.busi_date AND n.check_key=l.check_key AND n.order_key=l.order_key AND n.item_id=l.item_id
  LEFT JOIN void_by_item v ON v.store_id_num=l.store_id_num AND v.busi_date=l.busi_date AND v.check_num=l.check_key AND v.order_key=l.order_key AND v.item_id=l.item_id
  LEFT JOIN void_check_status vs ON vs.store_id_num=l.store_id_num AND vs.busi_date=l.busi_date AND vs.check_num=l.check_key AND vs.order_key=l.order_key
+ LEFT JOIN full_void_checks f ON f.store_id_num=l.store_id_num AND f.busi_date=l.busi_date AND f.check_num=l.check_key AND f.order_key=l.order_key
  ),
  totals AS (
  SELECT store_id_num,busi_date,selection_index,SUM(quantity) AS quantity,SUM(net_sales_cents) AS net_sales_cents,
