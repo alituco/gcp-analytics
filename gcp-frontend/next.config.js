@@ -10,6 +10,11 @@ const nextConfig = {
   // Option A: do NOT use static export. This allows runtime/authenticated pages.
   // output: "export",
   reactStrictMode: false,
+  experimental: {
+    // Match the backend's bounded Athena timeout so CSV exports are not
+    // interrupted by Next's default 30-second rewrite proxy timeout.
+    proxyTimeout: 120_000,
+  },
   // trailingSlash is mainly useful for static export; keep disabled for normal Next hosting.
   trailingSlash: false,
   basePath: isProd ? "" : undefined,
