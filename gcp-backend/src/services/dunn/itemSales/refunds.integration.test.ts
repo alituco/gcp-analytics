@@ -14,6 +14,7 @@ type FixtureItem = {
   buttonName?: string;
   pjn?: number;
   itemDiscount?: number;
+  ticketDiscount?: number;
 };
 type FixtureCheck = {
   items: FixtureItem[];
@@ -21,6 +22,17 @@ type FixtureCheck = {
   orderType?: string;
   voids?: Record<string, unknown>[];
   comps?: Record<string, unknown>[];
+  discounts?: Record<string, unknown>[];
+  payments?: Record<string, unknown>[];
+  netSales?: number;
+  grossAmount?: number;
+  total?: number | string | null;
+  totalAmount?: number | string | null;
+  discount?: number;
+  checkNum?: string;
+  checkStatus?: string;
+  sourceDate?: string;
+  versionTimestamp?: string;
 };
 type FixtureCase = {
   label: string;
@@ -34,10 +46,12 @@ function literal(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-// Only the source tables are replaced. Refund JSON parsing, physical-line
-// handling, void attribution, coverage and final totals execute the real SQL.
+// Replace physical tables in the complete production query, so latest receipt
+// selection, status handling, exact item identity, coverage and adjustments all
+// execute unchanged. These inline fixtures must never read a real source table.
 function fixtureSql(cases: FixtureCase[]): { sql: string; checkCount: number } {
   const date = "2026-10-26";
+  const sourceThroughDate = "2026-10-27";
   const selections = cases.map((entry, index) => ({
     itemId: String(10000 + index),
     itemName: entry.label,
@@ -45,27 +59,55 @@ function fixtureSql(cases: FixtureCase[]): { sql: string; checkCount: number } {
   }));
   const checkValues: string[] = [];
   const itemValues: string[] = [];
+  const checkIdentities = new Set<string>();
   for (const [index, entry] of cases.entries()) {
     for (const check of entry.checks) {
-      const checkNum = String(checkValues.length + 1);
+      const {
+        checkNum = String(checkValues.length + 1),
+        checkStatus = "Closed",
+        sourceDate = date,
+        versionTimestamp = `${date} 12:00:00`,
+        ...receipt
+      } = check;
+      checkIdentities.add(checkNum);
+      const sourceKey = `fixture/${sourceDate}/${checkNum}-${checkValues.length}.json`;
       const items = check.items.map((item, itemIndex) => ({
         ...item,
         itemID: item.itemID ?? selections[index].itemId,
         buttonName: item.buttonName ?? entry.label,
         jn: itemIndex + 1,
       }));
-      const checkJson = { voids: [], comps: [], ...check, items };
-      const gross = items.reduce((sum, item) => sum + item.amount, 0);
-      const net = items.reduce(
-        (sum, item) => sum + item.amount - (item.itemDiscount ?? 0),
-        0,
-      );
+      const gross =
+        check.grossAmount ?? items.reduce((sum, item) => sum + item.amount, 0);
+      const net =
+        check.netSales ??
+        items.reduce(
+          (sum, item) =>
+            sum +
+            item.amount -
+            (item.itemDiscount ?? 0) -
+            (item.ticketDiscount ?? 0),
+          0,
+        );
+      const checkJson = {
+        voids: [],
+        comps: [],
+        discounts: [],
+        discount: 0,
+        netSales: net,
+        grossAmount: gross,
+        total: net,
+        totalAmount: net,
+        ...receipt,
+        status: checkStatus,
+        items,
+      };
       checkValues.push(
-        `(${literal(checkNum)},${literal(JSON.stringify(checkJson))},${net},${gross})`,
+        `(${literal(checkNum)},${literal(checkStatus)},${literal(sourceKey)},${literal(sourceDate)},TIMESTAMP ${literal(versionTimestamp)},${literal(JSON.stringify(checkJson))},${net},${gross})`,
       );
       for (const item of items) {
         itemValues.push(
-          `(${literal(checkNum)},${literal(String(item.jn))},${literal(item.itemID)},${literal(item.buttonName)},${item.qty},${item.amount},${literal(JSON.stringify(item))})`,
+          `(${literal(checkNum)},${literal(checkStatus)},${literal(sourceKey)},${literal(sourceDate)},TIMESTAMP ${literal(versionTimestamp)},${literal(String(item.jn))},${literal(item.itemID)},${literal(item.buttonName)},${item.qty},${item.amount},${literal(JSON.stringify(item))})`,
         );
       }
     }
@@ -73,16 +115,26 @@ function fixtureSql(cases: FixtureCase[]): { sql: string; checkCount: number } {
   const generated = buildItemSalesExportSql({
     startDate: date,
     endDate: date,
-    sourceThroughDate: date,
+    sourceThroughDate,
     storeIds: [42],
     items: selections,
   });
-  const start = generated.indexOf(" selected_items(");
-  assert.ok(start > 0, "The production selection CTE must be present");
-  const join = `JOIN ${dunnHotColdAthenaSourceTables().checks} d`;
-  const tail = generated.slice(start);
-  assert.equal(tail.split(join).length, 2, "Replace exactly one check table");
-  const production = tail.replace(join, "JOIN fixture_documents d");
+  assert.match(generated, /^\s*WITH\b/);
+  const tables = dunnHotColdAthenaSourceTables();
+  assert.equal(
+    generated.split(tables.checks).length,
+    3,
+    "Replace both check table references",
+  );
+  assert.equal(
+    generated.split(tables.items).length,
+    2,
+    "Replace the item table reference",
+  );
+  const production = generated
+    .replaceAll(tables.checks, "fixture_documents")
+    .replaceAll(tables.items, "fixture_items")
+    .replace(/^\s*WITH\b/, "");
   // Fail before network access if a real FROM/JOIN table survived replacement.
   assert.doesNotMatch(
     production.replace(/\bIS\s+NOT\s+DISTINCT\s+FROM\b/gi, "NULL_SAFE_EQUAL"),
@@ -90,28 +142,28 @@ function fixtureSql(cases: FixtureCase[]): { sql: string; checkCount: number } {
   );
   const fixtures = `fixture_documents AS (
  SELECT 'dunn_brothers' AS restaurant,'42' AS site_id,DATE '${date}' AS busi_date,
- check_num,check_num AS order_num,CONCAT('fixture/',check_num) AS source_key,
- '${date}' AS dt,check_text AS check_json,
- CAST(net_cents AS bigint) AS net_sales,CAST(gross_cents AS bigint) AS gross_amount
- FROM (VALUES ${checkValues.join(",")}) AS t(check_num,check_text,net_cents,gross_cents)
-), scoped_checks AS (
- SELECT 42 AS store_id_num,restaurant,site_id,busi_date,check_num,order_num,
- source_key AS check_source_key FROM fixture_documents
-), scoped_items AS (
- SELECT 42 AS store_id_num,DATE '${date}' AS busi_date,check_num,check_num AS order_num,
+ check_num,check_num AS order_num,check_status,source_key,dt,
+ version_timestamp AS opened_at,
+ CASE WHEN check_status = 'Closed' THEN version_timestamp ELSE CAST(NULL AS timestamp) END AS closed_at,
+ check_text AS check_json,CAST(net_cents AS bigint) AS net_sales,
+ CAST(gross_cents AS bigint) AS gross_amount
+ FROM (VALUES ${checkValues.join(",")}) AS t(check_num,check_status,source_key,dt,version_timestamp,check_text,net_cents,gross_cents)
+), fixture_items AS (
+ SELECT 'dunn_brothers' AS restaurant,'42' AS site_id,DATE '${date}' AS busi_date,
+ check_num,check_num AS order_num,check_status,source_key,dt,
  '1' AS timeslip_id,item_jn,item_id,button_name,CAST(qty AS double) AS qty,
  CAST(amount AS bigint) AS amount,item_text AS item_json,
- TIMESTAMP '${date} 12:00:00' AS ingested_at
- FROM (VALUES ${itemValues.join(",")}) AS t(check_num,item_jn,item_id,button_name,qty,amount,item_text)
+ version_timestamp AS ingested_at
+ FROM (VALUES ${itemValues.join(",")}) AS t(check_num,check_status,source_key,dt,version_timestamp,item_jn,item_id,button_name,qty,amount,item_text)
 )`;
   return {
     sql: `WITH ${fixtures},\n${production}`,
-    checkCount: checkValues.length,
+    checkCount: checkIdentities.size,
   };
 }
 
 test(
-  "Dunn refund units use explicit check flags without changing money, coverage or adjustment gates",
+  "Dunn receipt fixtures preserve latest open and closed quantities, exact item identity and conservative adjustments",
   {
     skip:
       process.env.RUN_DUNN_ITEM_SALES_ATHENA_TESTS !== "true"
@@ -120,6 +172,12 @@ test(
     timeout: 120_000,
   },
   async (context) => {
+    const zeroTotals = {
+      netSales: 0,
+      grossAmount: 0,
+      total: 0,
+      totalAmount: 0,
+    };
     const cases: FixtureCase[] = [
       {
         label: "Explicit refund",
@@ -274,6 +332,439 @@ test(
         checks: [{ orderType: "Refunded", items: [{ qty: 1, amount: 500 }] }],
         quantity: 1,
         netCents: 500,
+      },
+      {
+        label: "Open sale",
+        checks: [
+          {
+            checkStatus: "Open",
+            payments: [
+              { status: "Cancelled", amount: 699 },
+              { status: "Declined", amount: 699 },
+            ],
+            items: [{ qty: 1, amount: 699 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 699,
+      },
+      {
+        label: "Exact ID and name only",
+        checks: [
+          {
+            items: [
+              { qty: 1, amount: 500 },
+              {
+                qty: 7,
+                amount: 3500,
+                buttonName: "Different name for same ID",
+              },
+              { qty: 9, amount: 4500, itemID: "9001" },
+            ],
+          },
+        ],
+        quantity: 1,
+        netCents: 500,
+      },
+      {
+        label: "Newer closed receipt replaces open",
+        checks: [
+          {
+            checkNum: "versioned-closed",
+            checkStatus: "Open",
+            items: [{ qty: 9, amount: 4500 }],
+          },
+          {
+            checkNum: "versioned-closed",
+            checkStatus: "Closed",
+            sourceDate: "2026-10-27",
+            items: [{ qty: 2, amount: 1000 }],
+          },
+        ],
+        quantity: 2,
+        netCents: 1000,
+      },
+      {
+        label: "Newer open receipt replaces closed",
+        checks: [
+          {
+            checkNum: "versioned-open",
+            checkStatus: "Closed",
+            items: [{ qty: 9, amount: 4500 }],
+          },
+          {
+            checkNum: "versioned-open",
+            checkStatus: "Open",
+            versionTimestamp: "2026-10-26 13:00:00",
+            items: [{ qty: 3, amount: 1500 }],
+          },
+        ],
+        quantity: 3,
+        netCents: 1500,
+      },
+      {
+        label: "Fully voided duplicate paid test lines",
+        checks: [
+          {
+            ...zeroTotals,
+            items: [
+              { qty: 1, amount: 699 },
+              { qty: 1, amount: 699 },
+            ],
+            voids: [{ itemID: "10019", qty: 1, amount: 699, type: "Test" }],
+          },
+        ],
+        quantity: 0,
+        netCents: 0,
+      },
+      {
+        label: "Fully discounted sale survives",
+        checks: [
+          {
+            netSales: 0,
+            total: 0,
+            totalAmount: 0,
+            discount: 1000,
+            items: [{ qty: 2, amount: 1000, itemDiscount: 1000 }],
+          },
+        ],
+        quantity: 2,
+        netCents: 0,
+      },
+      {
+        label: "Paid partial void retains remaining units",
+        checks: [
+          {
+            netSales: 1000,
+            grossAmount: 1000,
+            total: 1000,
+            totalAmount: 1000,
+            items: [{ qty: 3, amount: 1500 }],
+            voids: [{ itemID: "10021", qty: 1, amount: 500 }],
+          },
+        ],
+        quantity: 2,
+        netCents: 1000,
+      },
+      {
+        label: "Free survivor prevents whole receipt zero",
+        checks: [
+          {
+            ...zeroTotals,
+            items: [
+              { qty: 1, amount: 699 },
+              { qty: 1, amount: 699 },
+              {
+                itemID: "8000",
+                buttonName: "Unselected free survivor",
+                qty: 1,
+                amount: 0,
+              },
+            ],
+            voids: [{ itemID: "10022", qty: 1, amount: 699 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 699,
+        unresolved: true,
+      },
+      {
+        label: "Same ID free survivor retains units",
+        checks: [
+          {
+            ...zeroTotals,
+            items: [
+              { qty: 1, amount: 699 },
+              { qty: 1, amount: 0 },
+            ],
+            voids: [{ itemID: "10023", qty: 1, amount: 699 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 0,
+      },
+      {
+        label: "Zero price partial void retains units",
+        checks: [
+          {
+            ...zeroTotals,
+            items: [{ qty: 2, amount: 0 }],
+            voids: [{ itemID: "10024", qty: 1, amount: 0 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 0,
+      },
+      {
+        label: "Malformed void stays unresolved",
+        checks: [
+          {
+            ...zeroTotals,
+            items: [
+              { qty: 1, amount: 699 },
+              { qty: 1, amount: 699 },
+            ],
+            voids: [{ itemID: "10025", qty: "invalid", amount: 699 }],
+          },
+        ],
+        quantity: 2,
+        netCents: 699,
+        unresolved: true,
+      },
+      {
+        label: "Missing total prevents whole receipt zero",
+        checks: [
+          {
+            ...zeroTotals,
+            total: null,
+            items: [
+              { qty: 1, amount: 699 },
+              { qty: 1, amount: 699 },
+            ],
+            voids: [{ itemID: "10026", qty: 1, amount: 699 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 699,
+      },
+      {
+        label: "Malformed total prevents whole receipt zero",
+        checks: [
+          {
+            ...zeroTotals,
+            totalAmount: "invalid",
+            items: [
+              { qty: 1, amount: 699 },
+              { qty: 1, amount: 699 },
+            ],
+            voids: [{ itemID: "10027", qty: 1, amount: 699 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 699,
+      },
+      {
+        label: "Free root partially voided beside paid root",
+        checks: [
+          {
+            ...zeroTotals,
+            items: [
+              { qty: 2, amount: 0 },
+              { itemID: "8000", buttonName: "Paid root", qty: 1, amount: 699 },
+            ],
+            voids: [
+              { itemID: "10028", qty: 1, amount: 0 },
+              { itemID: "8000", qty: 1, amount: 699 },
+            ],
+          },
+        ],
+        quantity: 1,
+        netCents: 0,
+      },
+      {
+        label: "Duplicate paid and free child test lines fully voided",
+        checks: [
+          {
+            ...zeroTotals,
+            items: [
+              { qty: 1, amount: 699 },
+              {
+                itemID: "8000",
+                buttonName: "Paid modifier",
+                qty: 1,
+                amount: 120,
+                pjn: 1,
+              },
+              {
+                itemID: "8001",
+                buttonName: "Free modifier",
+                qty: 1,
+                amount: 0,
+                pjn: 1,
+              },
+              { qty: 1, amount: 699 },
+              {
+                itemID: "8000",
+                buttonName: "Paid modifier",
+                qty: 1,
+                amount: 120,
+                pjn: 4,
+              },
+              {
+                itemID: "8001",
+                buttonName: "Free modifier",
+                qty: 1,
+                amount: 0,
+                pjn: 4,
+              },
+            ],
+            voids: [
+              { itemID: "10029", qty: 1, amount: 699 },
+              { itemID: "8000", qty: 1, amount: 120 },
+              { itemID: "8001", qty: 1, amount: 0 },
+            ],
+          },
+        ],
+        quantity: 0,
+        netCents: 0,
+      },
+      {
+        label: "Unknown void ID prevents whole receipt zero",
+        checks: [
+          {
+            ...zeroTotals,
+            items: [
+              { qty: 1, amount: 699 },
+              { qty: 1, amount: 699 },
+            ],
+            voids: [
+              { itemID: "10030", qty: 1, amount: 699 },
+              { qty: 1, amount: 0 },
+            ],
+          },
+        ],
+        quantity: 1,
+        netCents: 699,
+        unresolved: true,
+      },
+      {
+        label: "Negative void stays unresolved",
+        checks: [
+          {
+            ...zeroTotals,
+            items: [
+              { qty: 1, amount: 699 },
+              { qty: 1, amount: 699 },
+            ],
+            voids: [{ itemID: "10031", qty: -1, amount: -699 }],
+          },
+        ],
+        quantity: 3,
+        netCents: 2097,
+        unresolved: true,
+      },
+      {
+        label: "Check discount prevents whole receipt zero",
+        checks: [
+          {
+            ...zeroTotals,
+            discount: 699,
+            items: [
+              { qty: 1, amount: 699 },
+              { qty: 1, amount: 699 },
+            ],
+            voids: [{ itemID: "10032", qty: 1, amount: 699 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 699,
+      },
+      {
+        label: "Comp prevents whole receipt zero",
+        checks: [
+          {
+            ...zeroTotals,
+            comps: [{ amount: 699 }],
+            items: [
+              { qty: 1, amount: 699 },
+              { qty: 1, amount: 699 },
+            ],
+            voids: [{ itemID: "10033", qty: 1, amount: 699 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 699,
+        unresolved: true,
+      },
+
+      {
+        label: "Terminal receipts retain coverage but zero quantities",
+        checks: [" cAnCeLlEd ", "CANCELED", "Void", "Voided", "Deleted"].map(
+          (checkStatus) => ({
+            checkStatus,
+            items: [{ qty: 2, amount: 1398 }],
+          }),
+        ),
+        quantity: 0,
+        netCents: 0,
+      },
+      {
+        label: "Newer cancelled receipt replaces closed",
+        checks: [
+          {
+            checkNum: "versioned-cancelled",
+            checkStatus: "Closed",
+            items: [{ qty: 3, amount: 2097 }],
+          },
+          {
+            checkNum: "versioned-cancelled",
+            checkStatus: "Cancelled",
+            sourceDate: "2026-10-27",
+            items: [{ qty: 3, amount: 2097 }],
+          },
+        ],
+        quantity: 0,
+        netCents: 0,
+      },
+      {
+        label: "Empty terminal receipt is covered alongside open sale",
+        checks: [
+          {
+            checkStatus: "Cancelled",
+            netSales: 699,
+            grossAmount: 699,
+            items: [],
+          },
+          { checkStatus: "Open", items: [{ qty: 1, amount: 699 }] },
+        ],
+        quantity: 1,
+        netCents: 699,
+      },
+      {
+        label: "Selected free survivor remains available beside paid ambiguity",
+        checks: [
+          {
+            ...zeroTotals,
+            items: [
+              { qty: 1, amount: 0 },
+              {
+                itemID: "8000",
+                buttonName: "Unselected paid item",
+                qty: 1,
+                amount: 699,
+              },
+              {
+                itemID: "8000",
+                buttonName: "Unselected paid item",
+                qty: 1,
+                amount: 699,
+              },
+            ],
+            voids: [{ itemID: "8000", qty: 1, amount: 699 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 0,
+      },
+      {
+        label: "Negative price offset does not create zero-total ambiguity",
+        checks: [
+          {
+            ...zeroTotals,
+            items: [
+              { qty: 2, amount: 1398 },
+              {
+                itemID: "8000",
+                buttonName: "Negative price offset",
+                qty: 1,
+                amount: -699,
+              },
+            ],
+            voids: [{ itemID: "10038", qty: 1, amount: 699 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 699,
       },
     ];
     const { sql, checkCount } = fixtureSql(cases);

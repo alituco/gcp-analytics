@@ -38,7 +38,7 @@ const daily = [
 ];
 const source = { ...input, sourceThroughDate: "2026-10-30" };
 
-test("export uses latest whole checks before status filtering and the exact selected source file", () => {
+test("export covers open and closed receipts using only the latest whole check and its exact source file", () => {
   const sql = buildItemSalesExportSql(source);
   const ranked = sql.slice(
     sql.indexOf("ranked_source_checks AS"),
@@ -46,7 +46,10 @@ test("export uses latest whole checks before status filtering and the exact sele
   );
   assert.match(ranked, /ROW_NUMBER\(\) OVER/);
   assert.doesNotMatch(ranked, /check_status = 'Closed'/);
-  assert.match(sql, /LOWER\(TRIM\(c.check_status\)\) = 'closed'/);
+  assert.doesNotMatch(
+    sql.slice(sql.indexOf("scoped_checks AS"), sql.indexOf("scoped_items AS")),
+    /check_status/,
+  );
   assert.match(sql, /i\.source_key=c\.check_source_key/);
   assert.match(sql, /d\.source_key=c\.check_source_key/);
   assert.match(sql, /dt BETWEEN '2026-10-01' AND '2026-10-30'/);
@@ -75,7 +78,10 @@ test("physical line dedup retains distinct JNs and excludes JN0 shadows, without
   assert.match(sql, /real_item\.item_jn<>'0'/);
   assert.match(sql, /SUM\(l\.quantity\)/);
   assert.match(sql, /SUM\(l\.net_sales_cents\)/);
-  assert.doesNotMatch(sql, /WHERE[^;]*\b(?:qty|amount|quantity)\s*>\s*0/);
+  assert.doesNotMatch(
+    sql.slice(0, sql.indexOf(" void_entries AS")),
+    /WHERE[^;]*\b(?:qty|amount|quantity)\s*>\s*0/,
+  );
   assert.doesNotMatch(sql, /parent_jn IS NULL/);
   assert.match(sql, /ticketDiscount/);
   assert.match(sql, /itemDiscount/);
@@ -129,6 +135,34 @@ test("catalog includes exact ID and name variants, bounded results and escaped s
   assert.match(sql, /CAST\(item_id AS varchar\) IN \('123'\)/);
   assert.match(sql, /GROUP BY 1,2/);
   assert.match(sql, /LIMIT 201/);
+  assert.match(sql, /LOWER\(TRIM\(c.check_status\)\) = 'closed'/);
+});
+
+test("open receipts count toward DSR coverage without making genuinely missing receipts available", () => {
+  const sourceDay = { ...daily[0]!, transactions: 212 };
+  const received = { ...coverage, check_count: "212", item_check_count: "212" };
+  const available = assembleItemSalesRows(
+    input,
+    [received, total],
+    [sourceDay],
+    "2026-10-01",
+  )[0]!;
+  assert.equal(available.quantity, 3);
+  assert.equal(available.dataStatus, "available");
+
+  for (const incomplete of [
+    { ...received, check_count: "211", item_check_count: "211" },
+    { ...received, item_check_count: "211" },
+  ]) {
+    const row = assembleItemSalesRows(
+      input,
+      [incomplete, total],
+      [sourceDay],
+      "2026-10-01",
+    )[0]!;
+    assert.equal(row.quantity, null);
+    assert.equal(row.dataStatus, "incomplete_item_data");
+  }
 });
 
 test("export preserves signed and free quantities, and does not multiply extended revenue by quantity", () => {
