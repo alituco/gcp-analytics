@@ -120,6 +120,7 @@ function harness() {
         is_active: true,
         auth_policy: "cognito",
         google_linked: false,
+        remember_me: value.rememberMe === true,
       });
       return prior;
     },
@@ -152,8 +153,8 @@ function harness() {
     },
   };
   const service = new AuthService(config, repository, client, () => now);
-  async function login() {
-    const start = await service.startLogin();
+  async function login(rememberMe = false) {
+    const start = await service.startLogin({ rememberMe });
     return service.completeLogin({
       code: "code",
       state: start.state,
@@ -417,4 +418,131 @@ test("reauthentication revokes the latest refresh token captured while replacing
   assert.ok(h.revoked.includes("latest-old-grant"));
   assert.ok(!h.revoked.includes("private-refresh"));
   assert.ok(!h.revoked.includes("new-native-grant"));
+});
+
+test("remembered login gets a fixed 30-day window; other login keeps seven days", async () => {
+  for (const rememberMe of [false, true]) {
+    const h = harness();
+    const began = h.now();
+    const login = await h.login(rememberMe);
+    const expectedDays = rememberMe ? 30 : 7;
+    assert.equal(login.rememberMe, rememberMe);
+    assert.equal(
+      login.expiresAt.getTime(),
+      began + expectedDays * 24 * 60 * 60_000,
+    );
+    assert.equal(
+      h.rows.get(hashToken(login.sessionToken))?.remember_me,
+      rememberMe,
+    );
+    assert.equal(
+      (await h.service.authenticateSession(login.sessionToken))?.rememberMe,
+      rememberMe,
+    );
+  }
+});
+
+test("remember choice is stored at start and cannot be changed by callback parameters", async () => {
+  for (const rememberMe of [false, true]) {
+    const h = harness();
+    const start = await h.service.startLogin({ rememberMe });
+    assert.equal(
+      h.transactions.get(hashToken(start.state))?.remember_me,
+      rememberMe,
+    );
+    const callbackInput = {
+      code: "code",
+      state: start.state,
+      bindingToken: start.bindingToken,
+      // Unknown input from an HTTP query cannot override server-side OAuth state.
+      rememberMe: !rememberMe,
+    };
+    const login = await h.service.completeLogin(callbackInput);
+    assert.equal(login.rememberMe, rememberMe);
+    assert.equal(
+      login.expiresAt.getTime() - h.now(),
+      (rememberMe ? 30 : 7) * 24 * 60 * 60_000,
+    );
+  }
+});
+
+test("only a boolean true opts into persistent login", async () => {
+  const h = harness();
+  const start = await h.service.startLogin({
+    rememberMe: "true" as unknown as boolean,
+  });
+  assert.equal(h.transactions.get(hashToken(start.state))?.remember_me, false);
+});
+
+test("native step-up preserves both the remember choice and original absolute expiry", async () => {
+  for (const rememberMe of [false, true]) {
+    const h = harness();
+    const login = await h.login(rememberMe);
+    h.advance(6 * 60_000);
+    const start = await h.service.startLogin({
+      purpose: "reauth",
+      sessionToken: login.sessionToken,
+      rememberMe: !rememberMe,
+    });
+    assert.equal(
+      h.transactions.get(hashToken(start.state))?.remember_me,
+      rememberMe,
+    );
+    h.tokens.authTime = new Date(h.now());
+    const renewed = await h.service.completeLogin({
+      code: "code",
+      state: start.state,
+      bindingToken: start.bindingToken,
+      currentSessionToken: login.sessionToken,
+    });
+    assert.equal(renewed.rememberMe, rememberMe);
+    assert.equal(
+      renewed.expiresAt.toISOString(),
+      login.expiresAt.toISOString(),
+    );
+    assert.notEqual(renewed.sessionToken, login.sessionToken);
+    assert.equal(
+      h.rows.get(hashToken(renewed.sessionToken))?.remember_me,
+      rememberMe,
+    );
+  }
+});
+
+test("Google linking retains the current cookie persistence choice and absolute expiry", async () => {
+  for (const rememberMe of [false, true]) {
+    const h = harness();
+    const login = await h.login(rememberMe);
+    const start = await h.service.beginGoogleLink(login.sessionToken);
+    h.tokens.provider = "google";
+    h.tokens.subject = "google-subject";
+    const linked = await h.service.completeLogin({
+      code: "code",
+      state: start.state,
+      bindingToken: start.bindingToken,
+      currentSessionToken: login.sessionToken,
+    });
+    assert.equal(linked.rememberMe, rememberMe);
+    assert.equal(linked.expiresAt.toISOString(), login.expiresAt.toISOString());
+    assert.equal(linked.sessionToken, login.sessionToken);
+  }
+});
+
+test("refreshing a remembered session never extends its original 30-day deadline", async () => {
+  const h = harness();
+  const login = await h.login(true);
+  h.advance(24 * 60 * 60_000);
+  h.tokens.accessExpiresAt = new Date(h.now() + 15 * 60_000);
+  h.tokens.refreshToken = "rotated-day-two";
+  const refreshed = await h.service.authenticateSession(login.sessionToken);
+  assert.equal(refreshed?.rememberMe, true);
+  assert.equal(
+    refreshed?.expiresAt.toISOString(),
+    login.expiresAt.toISOString(),
+  );
+  assert.equal(
+    h.rows.get(hashToken(login.sessionToken))?.expires_at.toISOString(),
+    login.expiresAt.toISOString(),
+  );
+  h.advance(29 * 24 * 60 * 60_000);
+  assert.equal(await h.service.authenticateSession(login.sessionToken), null);
 });

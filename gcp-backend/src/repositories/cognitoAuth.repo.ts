@@ -33,6 +33,7 @@ export type SessionRecord = {
   is_active: boolean;
   auth_policy: "legacy" | "cognito";
   google_linked: boolean;
+  remember_me: boolean;
 };
 export type TransactionRecord = {
   state_hash: string;
@@ -47,6 +48,7 @@ export type TransactionRecord = {
   created_at: Date;
   expires_at: Date;
   consumed_at?: Date | null;
+  remember_me: boolean;
 };
 export type NewSession = {
   id: string;
@@ -57,6 +59,7 @@ export type NewSession = {
   accessExpiresAt: Date;
   expiresAt: Date;
   nativeAuthenticatedAt: Date | null;
+  rememberMe?: boolean;
   email: string;
 };
 export type SessionWriter = {
@@ -84,8 +87,8 @@ export class CognitoAuthRepository {
         LIMIT 100 FOR UPDATE SKIP LOCKED
       )
     ) INSERT INTO public.auth_transactions
-      (state_hash,browser_binding_hash,verifier_enc,nonce,purpose,expected_provider,bound_user_id,bound_session_id,return_to,created_at,expires_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      (state_hash,browser_binding_hash,verifier_enc,nonce,purpose,expected_provider,bound_user_id,bound_session_id,return_to,created_at,expires_at,remember_me)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [
         value.state_hash,
         value.browser_binding_hash,
@@ -98,6 +101,7 @@ export class CognitoAuthRepository {
         value.return_to,
         value.created_at,
         value.expires_at,
+        value.remember_me === true,
       ],
     );
   }
@@ -192,11 +196,19 @@ export class CognitoAuthRepository {
         );
         if (old.rowCount !== 1) throw new AuthError("INVALID_AUTH", 401);
         prior = old.rows[0];
+        // A step-up rotates credentials without extending the original session
+        // horizon or changing whether the browser should persist its cookie.
+        if (
+          prior.remember_me !== (value.rememberMe === true) ||
+          prior.expires_at.getTime() !== value.expiresAt.getTime()
+        ) {
+          throw new AuthError("INVALID_AUTH", 401);
+        }
       }
       const inserted = await client.query(
         `INSERT INTO public.auth_sessions
-        (id,token_hash,user_id,identity_id,refresh_token_enc,access_expires_at,expires_at,native_authenticated_at)
-        SELECT $1,$2,u.id,i.id,$5,$6,$7,$8 FROM public.users u JOIN public.user_auth_identities i ON i.user_id=u.id
+        (id,token_hash,user_id,identity_id,refresh_token_enc,access_expires_at,expires_at,native_authenticated_at,remember_me)
+        SELECT $1,$2,u.id,i.id,$5,$6,$7,$8,$10 FROM public.users u JOIN public.user_auth_identities i ON i.user_id=u.id
         WHERE u.id=$3 AND i.id=$4 AND u.is_active=true AND u.auth_policy='cognito' AND lower(trim(u.email))=$9
         RETURNING id`,
         [
@@ -209,6 +221,7 @@ export class CognitoAuthRepository {
           value.expiresAt,
           value.nativeAuthenticatedAt,
           value.email,
+          value.rememberMe === true,
         ],
       );
       if (inserted.rowCount !== 1)

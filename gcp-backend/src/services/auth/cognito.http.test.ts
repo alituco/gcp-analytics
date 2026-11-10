@@ -17,6 +17,7 @@ test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy cred
   let organizationFailure = false;
   let linkNeedsReauth = false;
   let revoked = false;
+  let remembered = false;
   const token = `s1.${"a".repeat(43)}`;
   const user = {
     id: 2,
@@ -40,7 +41,10 @@ test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy cred
     isOpaqueSession,
     getAuthMode: () => mode,
     getCognitoConfig: () => ({ publicOrigin: "http://localhost:3010" }),
-    startLogin: async () => start,
+    startLogin: async (input: { rememberMe?: boolean }) => {
+      remembered = input.rememberMe === true;
+      return start;
+    },
     beginReauthentication: async () => start,
     completeLogin: async (input: { state: string; bindingToken: string }) => {
       if (input.state !== "valid" || input.bindingToken !== "binding")
@@ -51,6 +55,7 @@ test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy cred
         returnTo: "/app",
         userId: 2,
         provider: "cognito",
+        rememberMe: remembered,
       };
     },
     authenticateSession: async () => {
@@ -178,13 +183,36 @@ test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy cred
     "/?auth_error=INVALID_TRANSACTION",
   );
   const callback = await call(
-    "/auth/cognito/callback?code=private&state=valid",
+    "/auth/cognito/callback?code=private&state=valid&remember=1",
     { cookie: `${env.COOKIE_NAME}_oauth=binding` },
   );
   assert.equal(callback.status, 303);
   assert.equal(callback.headers.get("location"), "/app");
   assert.equal(callback.headers.get("referrer-policy"), "no-referrer");
   assert.match(callback.headers.get("set-cookie") ?? "", /s1\./);
+  const sessionCookie =
+    callback.headers
+      .getSetCookie()
+      .find((value) => value.startsWith(`${env.COOKIE_NAME}=`)) ?? "";
+  assert.doesNotMatch(
+    sessionCookie,
+    /Max-Age|Expires/,
+    "callback query cannot promote a non-remembered session",
+  );
+  await call("/auth/cognito/login?remember=1");
+  const rememberedCallback = await call(
+    "/auth/cognito/callback?code=private&state=valid",
+    { cookie: `${env.COOKIE_NAME}_oauth=binding` },
+  );
+  const rememberedCookie =
+    rememberedCallback.headers
+      .getSetCookie()
+      .find((value) => value.startsWith(`${env.COOKIE_NAME}=`)) ?? "";
+  assert.match(
+    rememberedCookie,
+    /Max-Age=/,
+    "the server-bound choice determines cookie persistence",
+  );
 
   linkNeedsReauth = true;
   const link = await call("/auth/google/link", {

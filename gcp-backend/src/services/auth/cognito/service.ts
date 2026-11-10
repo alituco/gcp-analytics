@@ -26,6 +26,7 @@ import {
 import { AuthError } from "./errors";
 
 const SESSION_MILLISECONDS = 7 * 24 * 60 * 60_000;
+const REMEMBERED_SESSION_MILLISECONDS = 30 * 24 * 60 * 60_000;
 const TRANSACTION_MILLISECONDS = 10 * 60_000;
 const RECENT_NATIVE_MILLISECONDS = 5 * 60_000;
 export type AuthenticatedSession = {
@@ -35,6 +36,7 @@ export type AuthenticatedSession = {
   googleLinked: boolean;
   nativeAuthenticatedAt: Date | null;
   expiresAt: Date;
+  rememberMe: boolean;
 };
 export type LoginStart = {
   authorizationUrl: string;
@@ -47,6 +49,7 @@ export type LoginResult = {
   returnTo: string;
   userId: number;
   provider: Provider;
+  rememberMe: boolean;
 };
 export type StartLoginInput = {
   provider?: "Google" | "COGNITO" | Provider;
@@ -54,6 +57,7 @@ export type StartLoginInput = {
   purpose?: "login" | "link" | "reauth";
   sessionToken?: string;
   bindingToken?: string;
+  rememberMe?: boolean;
 };
 
 export class AuthService {
@@ -92,6 +96,7 @@ export class AuthService {
       googleLinked: row.google_linked,
       nativeAuthenticatedAt: row.native_authenticated_at,
       expiresAt: row.expires_at,
+      rememberMe: row.remember_me === true,
     };
   }
   private checkIdentity(
@@ -152,6 +157,9 @@ export class AuthService {
       nonce,
       purpose,
       expected_provider: provider,
+      remember_me: bound
+        ? bound.remember_me === true
+        : input.rememberMe === true,
       bound_user_id: bound?.user_id ?? null,
       bound_session_id: bound?.id ?? null,
       return_to: safeReturnTo(input.returnTo),
@@ -272,6 +280,7 @@ export class AuthService {
           returnTo: tx.return_to,
           userId: Number(bound.user_id),
           provider: bound.provider,
+          rememberMe: bound.remember_me === true,
         };
       }
       const identity = await this.repository.findIdentity(
@@ -292,7 +301,21 @@ export class AuthService {
       if (!tokens.refreshToken) throw new AuthError("AUTH_UNAVAILABLE", 503);
       const token = `s1.${randomToken()}`;
       const tokenHash = hashToken(token);
-      const expiresAt = new Date(this.clock() + SESSION_MILLISECONDS);
+      // The choice is bound to server-side state at login start, never read from
+      // callback parameters. Step-up reauthentication preserves the old deadline.
+      const rememberMe =
+        tx.purpose === "reauth"
+          ? bound!.remember_me === true
+          : tx.remember_me === true;
+      const expiresAt =
+        tx.purpose === "reauth"
+          ? bound!.expires_at
+          : new Date(
+              this.clock() +
+                (rememberMe
+                  ? REMEMBERED_SESSION_MILLISECONDS
+                  : SESSION_MILLISECONDS),
+            );
       const replaced = await this.repository.createSession(
         {
           id: randomUUID(),
@@ -306,6 +329,7 @@ export class AuthService {
           ),
           accessExpiresAt: tokens.accessExpiresAt,
           expiresAt,
+          rememberMe,
           nativeAuthenticatedAt:
             tokens.provider === "cognito" ? tokens.authTime : null,
           email: tokens.email,
@@ -332,6 +356,7 @@ export class AuthService {
         returnTo: tx.return_to,
         userId: Number(identity.user_id),
         provider: tokens.provider,
+        rememberMe,
       };
     } catch (error) {
       if (tokens.refreshToken)

@@ -18,16 +18,17 @@ Google controls that account's authentication.
 
 ## Schema and rollout modes
 
-Migration: `gcp-backend/src/migrations/0070_cognito_authentication.sql`.
+Migrations (in order): `gcp-backend/src/migrations/0070_cognito_authentication.sql`
+and `gcp-backend/src/migrations/0071_cognito_remembered_sessions.sql`.
 
-| Object                          | Purpose                                                                                          |
-| ------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `users.auth_policy`             | `legacy` by default; `cognito` blocks the old password and JWT for that account                  |
-| `users.legacy_auth_valid_after` | Prevents old JWTs becoming usable again if an account is explicitly reverted                     |
-| Nullable `users.password_hash`  | Supports future accounts without local passwords; existing hashes are preserved                  |
-| `user_auth_identities`          | Unique issuer/subject mapped to local user; one native and one Google identity per pool/user     |
-| `auth_sessions`                 | Hashed browser token, encrypted refresh token, fixed expiry, revocation and refresh generation   |
-| `auth_transactions`             | One-use state, browser binding, encrypted PKCE verifier, nonce and optional session/user binding |
+| Object                          | Purpose                                                                                                                           |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `users.auth_policy`             | `legacy` by default; `cognito` blocks the old password and JWT for that account                                                   |
+| `users.legacy_auth_valid_after` | Prevents old JWTs becoming usable again if an account is explicitly reverted                                                      |
+| Nullable `users.password_hash`  | Supports future accounts without local passwords; existing hashes are preserved                                                   |
+| `user_auth_identities`          | Unique issuer/subject mapped to local user; one native and one Google identity per pool/user                                      |
+| `auth_sessions`                 | Hashed browser token, encrypted refresh token, fixed expiry, remembered-browser choice, revocation and refresh generation         |
+| `auth_transactions`             | One-use state, browser binding, encrypted PKCE verifier, nonce optional session/user binding and the server-bound remember choice |
 
 `AUTH_MODE=legacy` is the default and works without the migration. `hybrid` enables
 Cognito while allowing unmigrated accounts to use legacy login. `cognito` rejects
@@ -52,13 +53,16 @@ a deployed account. Production Cognito mode also requires an HTTPS public origin
    signatures, expiry, matching subject, verified email and nonce.
 4. An approved identity receives a random `s1.` application cookie, not a Cognito
    JWT. Cookie is HttpOnly, SameSite=Lax, host-only, path `/`, and Secure for HTTPS.
+   Selecting Remember me creates a persistent cookie for up to 30 days; otherwise
+   it is a browser-session cookie with a seven-day maximum server lifetime.
 5. `requireAuth` resolves session state and fresh database grants on every request.
    Unsafe cookie-authenticated requests in hybrid/Cognito mode require the exact
    configured website Origin. Next API proxies forward the actual Origin.
 6. On-demand refresh occurs within 30 seconds of access-token expiry. A PostgreSQL
    row lock coordinates concurrent requests/processes, with timeouts and no
    background heartbeat. Refresh rotates the encrypted token and increments its
-   generation; the seven-day absolute app expiry is not extended.
+   generation. Remembered sessions expire 30 days after login; other sessions have
+   a seven-day server cap. Refresh never extends those absolute deadlines.
 7. Invalid refresh credentials revoke the local session. Temporary database,
    network or provider failures return 503 without clearing the browser cookie.
    The frontend shows Retry instead of falsely signing the user out.
@@ -82,7 +86,9 @@ Account settings POST `/api/auth/google/link`. Linking needs a native password
 authentication within five minutes. Otherwise the endpoint returns a URL for
 native reauthentication; its callback must match the same local user and bound
 session, demonstrate a fresh `auth_time`, rotate the app session and revoke the
-old one. Return to account settings and select Connect Google again.
+old one. Reauthentication keeps the existing remember choice and absolute
+expiry; it does not start another 30-day window. Return to account settings and
+select Connect Google again.
 
 The Google callback must match the original session, have a verified email equal
 to the approved user's email, and not belong to another mapped identity. Linking
@@ -117,6 +123,9 @@ npm run dev -- --hostname 127.0.0.1 --port 3010
 The test pool is `us-west-2_7Fejm5mMU`. Its client includes both localhost:3000 and
 3010 callbacks/logout URLs. Production uses a separate pool and credentials.
 Set Cognito's region independently; do not change the application's AWS region.
+The test app client's rotating refresh-token validity is 30 days, while access and
+ID tokens remain 15 minutes. Signing out ends the current remembered session; a
+subsequent login requires authentication again.
 
 App clients must read `email`, `email_verified` and `identities`, while writing
 only `email`. The signed `identities` claim distinguishes a Google login from a

@@ -2,6 +2,7 @@ import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
 import {
   authErrorMessage,
+  cognitoLoginPath,
   loadAuthConfiguration,
   type AuthConfiguration,
 } from "@/src/lib/auth/authClient";
@@ -21,6 +22,7 @@ const Page = () => {
   const [checkingSession, setCheckingSession] = useState(true);
   const [authConfig, setAuthConfig] = useState<AuthConfiguration | null>(null);
   const [configError, setConfigError] = useState(false);
+  const [remember, setRemember] = useState(false);
 
   const [data, setData] = useState({
     email: "",
@@ -50,9 +52,7 @@ const Page = () => {
 
   const startCognitoLogin = (provider?: "Google") => {
     setLoading(true);
-    window.location.assign(
-      withBase(`/api/auth/cognito/login${provider ? "?provider=Google" : ""}`),
-    );
+    window.location.assign(cognitoLoginPath(provider, remember));
   };
 
   const ensureSelectedBrand = async () => {
@@ -232,6 +232,31 @@ const Page = () => {
 
                 {authConfig?.cognitoEnabled && (
                   <div className="d-grid gap-3 mb-3">
+                    <div>
+                      <div className="gcp-login-remember">
+                        <input
+                          id="remember-cognito-login"
+                          type="checkbox"
+                          className="form-check-input"
+                          checked={remember}
+                          onChange={(event) =>
+                            setRemember(event.target.checked)
+                          }
+                          disabled={loading}
+                          aria-describedby="remember-cognito-help"
+                        />
+                        <label htmlFor="remember-cognito-login">
+                          Remember me for 30 days
+                        </label>
+                      </div>
+                      <p
+                        id="remember-cognito-help"
+                        className="gcp-login-help-text mt-2 mb-0"
+                      >
+                        Stay signed in on this browser for up to 30 days.
+                        Signing out ends access on this browser.
+                      </p>
+                    </div>
                     <button
                       type="button"
                       className="btn gcp-login-submit w-100"

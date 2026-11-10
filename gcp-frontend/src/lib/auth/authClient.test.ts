@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   authErrorMessage,
+  cognitoLoginPath,
   loadAuthConfiguration,
   logoutRedirect,
   safeAuthRedirect,
@@ -9,6 +10,27 @@ import {
 } from "./authClient";
 import { proxyAuthHeaders } from "../api/proxyAuthHeaders";
 import { isAuthUnavailable, setAuthUnavailable } from "./authAvailability";
+
+test("native and Google sign-in request remembered sessions only after opting in", () => {
+  assert.equal(cognitoLoginPath(), "/api/auth/cognito/login");
+  assert.equal(cognitoLoginPath(undefined, false), "/api/auth/cognito/login");
+  assert.equal(
+    cognitoLoginPath(undefined, true),
+    "/api/auth/cognito/login?remember=1",
+  );
+  assert.equal(
+    cognitoLoginPath("Google"),
+    "/api/auth/cognito/login?provider=Google",
+  );
+  assert.equal(
+    cognitoLoginPath("Google", false),
+    "/api/auth/cognito/login?provider=Google",
+  );
+  assert.equal(
+    cognitoLoginPath("Google", true),
+    "/api/auth/cognito/login?provider=Google&remember=1",
+  );
+});
 
 test("only authentication denials send a user back to sign in", () => {
   assert.equal(shouldRedirectToSignIn(401), true);

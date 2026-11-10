@@ -190,6 +190,7 @@ describe(
         nonce: randomToken(),
         purpose: "login",
         expected_provider: "cognito",
+        remember_me: false,
         bound_user_id: null,
         bound_session_id: null,
         return_to: "/app",
@@ -223,6 +224,7 @@ describe(
         nonce: randomToken(),
         purpose: "login",
         expected_provider: "cognito",
+        remember_me: false,
         bound_user_id: null,
         bound_session_id: null,
         return_to: "/app",
@@ -301,6 +303,126 @@ describe(
           !record.refresh_token_enc.includes("rotated-test-refresh-token"),
       );
     });
+
+    for (const rememberMe of [false, true]) {
+      test(`${rememberMe ? "remembered 30-day" : "ordinary seven-day"} login preserves its choice and deadline through refresh and reauthentication`, async () => {
+        const person = await identity();
+        let now = Date.now();
+        const startedAt = now;
+        let refreshes = 0;
+        const tokens = (): VerifiedTokens => ({
+          subject: person.subject,
+          email: person.email,
+          provider: "cognito",
+          authTime: new Date(now),
+          accessExpiresAt: new Date(now + 15 * 60_000),
+          refreshToken: randomToken(),
+        });
+        const service = new AuthService(
+          config,
+          repository,
+          {
+            exchange: async () => tokens(),
+            refresh: async () => {
+              refreshes++;
+              return tokens();
+            },
+            revoke: async () => undefined,
+          },
+          () => now,
+        );
+        const start = await service.startLogin({ rememberMe });
+        transactionHashes.push(hashToken(start.state));
+        const storedChoice = await db.query(
+          "SELECT remember_me FROM public.auth_transactions WHERE state_hash=$1",
+          [hashToken(start.state)],
+        );
+        assert.equal(storedChoice.rows[0].remember_me, rememberMe);
+        const initial = await service.completeLogin({
+          code: "remembered-login-code",
+          state: start.state,
+          bindingToken: start.bindingToken,
+        });
+        const expectedExpiry =
+          startedAt + (rememberMe ? 30 : 7) * 24 * 60 * 60_000;
+        assert.equal(initial.expiresAt.getTime(), expectedExpiry);
+        assert.equal(initial.rememberMe, rememberMe);
+        assert.equal(
+          (await repository.getSession(hashToken(initial.sessionToken)))
+            ?.remember_me,
+          rememberMe,
+        );
+
+        now += 16 * 60_000;
+        const refreshed = await service.authenticateSession(
+          initial.sessionToken,
+        );
+        assert.equal(refreshes, 1);
+        assert.equal(refreshed?.rememberMe, rememberMe);
+        assert.equal(refreshed?.expiresAt.getTime(), expectedExpiry);
+
+        // A conflicting choice supplied during step-up cannot replace the
+        // preference bound to the original session.
+        const reauth = await service.startLogin({
+          purpose: "reauth",
+          provider: "COGNITO",
+          sessionToken: initial.sessionToken,
+          rememberMe: !rememberMe,
+        });
+        transactionHashes.push(hashToken(reauth.state));
+        const replaced = await service.completeLogin({
+          code: "step-up-code",
+          state: reauth.state,
+          bindingToken: reauth.bindingToken,
+          currentSessionToken: initial.sessionToken,
+        });
+        assert.notEqual(replaced.sessionToken, initial.sessionToken);
+        assert.equal(replaced.rememberMe, rememberMe);
+        assert.equal(replaced.expiresAt.getTime(), expectedExpiry);
+        assert.equal(
+          await service.authenticateSession(initial.sessionToken),
+          null,
+        );
+        const active = await repository.getSession(
+          hashToken(replaced.sessionToken),
+        );
+        assert.ok(active);
+        assert.equal(active.remember_me, rememberMe);
+        assert.equal(active.expires_at.getTime(), expectedExpiry);
+
+        const replacement = {
+          id: randomUUID(),
+          tokenHash: hashToken(`s1.${randomToken()}`),
+          userId: person.userId,
+          identityId: person.identityId,
+          refreshTokenEnc: "encrypted-test-token",
+          accessExpiresAt: new Date(now + 15 * 60_000),
+          nativeAuthenticatedAt: new Date(now),
+          email: person.email,
+          expiresAt: new Date(expectedExpiry),
+          rememberMe,
+        };
+        await assert.rejects(
+          repository.createSession(
+            { ...replacement, expiresAt: new Date(expectedExpiry + 1) },
+            active.id,
+          ),
+          { code: "INVALID_AUTH" },
+        );
+        await assert.rejects(
+          repository.createSession(
+            { ...replacement, rememberMe: !rememberMe },
+            active.id,
+          ),
+          { code: "INVALID_AUTH" },
+        );
+        assert.equal(
+          (await repository.getSession(hashToken(replaced.sessionToken)))
+            ?.revoked_at,
+          null,
+        );
+      });
+    }
 
     test("transient provider failures preserve the session and a subsequent request can refresh", async () => {
       const s = await session({ expiredAccess: true });

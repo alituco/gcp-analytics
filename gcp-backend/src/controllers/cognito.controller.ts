@@ -65,6 +65,7 @@ export async function cognitoLogin(req: Request, res: Response) {
         : await startLogin({
             provider: provider === "Google" ? "google" : "cognito",
             returnTo: single(req.query.returnTo),
+            rememberMe: req.query.remember === "1",
           });
     setOAuthBindingCookie(res, started.bindingToken);
     return res.redirect(302, started.authorizationUrl);
@@ -90,7 +91,11 @@ export async function cognitoCallback(req: Request, res: Response) {
     clearOAuthBindingCookie(res);
     res.cookie(env.COOKIE_NAME, result.sessionToken, {
       ...authCookieOptions(),
-      maxAge: Math.max(0, result.expiresAt.getTime() - Date.now()),
+      ...(result.rememberMe
+        ? {
+            maxAge: Math.max(0, result.expiresAt.getTime() - Date.now()),
+          }
+        : {}),
     });
     return res.redirect(303, result.returnTo);
   } catch (error) {
@@ -105,12 +110,10 @@ export async function googleLink(req: Request, res: Response) {
     return res.status(404).json({ error: "not_found" });
   const token = req.cookies?.[env.COOKIE_NAME] ?? "";
   if (!isOpaqueSession(token))
-    return res
-      .status(403)
-      .json({
-        code: "REAUTH_REQUIRED",
-        reauthUrl: "/api/auth/cognito/login?returnTo=%2Fapp%2Faccount",
-      });
+    return res.status(403).json({
+      code: "REAUTH_REQUIRED",
+      reauthUrl: "/api/auth/cognito/login?returnTo=%2Fapp%2Faccount",
+    });
   try {
     const started = await beginGoogleLink(token);
     setOAuthBindingCookie(res, started.bindingToken);
@@ -118,12 +121,10 @@ export async function googleLink(req: Request, res: Response) {
   } catch (error) {
     const detail = publicError(error);
     if (detail.code === "REAUTH_REQUIRED") {
-      return res
-        .status(detail.status)
-        .json({
-          code: detail.code,
-          reauthUrl: "/api/auth/cognito/login?reauth=1",
-        });
+      return res.status(detail.status).json({
+        code: detail.code,
+        reauthUrl: "/api/auth/cognito/login?reauth=1",
+      });
     }
     return res
       .status(detail.status)

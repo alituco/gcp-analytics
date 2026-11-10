@@ -6,6 +6,17 @@ export type AuthConfiguration = {
   googleEnabled: boolean;
 };
 
+export function cognitoLoginPath(
+  provider?: "Google",
+  remember = false,
+): string {
+  const params = new URLSearchParams();
+  if (provider) params.set("provider", provider);
+  if (remember) params.set("remember", "1");
+  const query = params.toString();
+  return withBase(`/api/auth/cognito/login${query ? `?${query}` : ""}`);
+}
+
 export async function loadAuthConfiguration(): Promise<AuthConfiguration> {
   const response = await fetch(withBase("/api/auth/config"), {
     credentials: "include",
