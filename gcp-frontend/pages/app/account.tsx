@@ -335,8 +335,9 @@ export default function AccountPage() {
                       </Button>
                       <p className="small text-muted mt-2 mb-0">
                         Use the Google account with your approved email address.
-                        If asked to confirm your password, sign in and then
-                        select Connect Google again.
+                        If asked to confirm your sign-in, use your password and
+                        the code emailed to you, then select Connect Google
+                        again.
                       </p>
                     </>
                   )}

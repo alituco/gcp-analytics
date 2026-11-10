@@ -262,9 +262,16 @@ const Page = () => {
                       className="btn gcp-login-submit w-100"
                       disabled={loading}
                       onClick={() => startCognitoLogin()}
+                      aria-describedby="email-signin-help"
                     >
                       {loading ? "Opening sign-in..." : "Sign in with email"}
                     </button>
+                    <p
+                      id="email-signin-help"
+                      className="gcp-login-help-text my-0"
+                    >
+                      Use your password, then enter the code emailed to you.
+                    </p>
                     {authConfig.googleEnabled && (
                       <button
                         type="button"
@@ -358,7 +365,7 @@ const Page = () => {
                 )}
 
                 <p className="gcp-login-help-text">
-                  Need help? Contact your administrator.
+                  Need help or a password reset? Contact your administrator.
                 </p>
               </div>
             </div>

@@ -5,7 +5,7 @@ database migration and production account migration are separate rollout steps.
 
 ## Identity and authorization
 
-Cognito authenticates passwords/MFA and Google. The application still authorizes
+Cognito authenticates passwords with emailed verification codes and Google. The application still authorizes
 every request using its existing numeric `users.id`, active flag, roles,
 franchisee/store grants and DBAC profile. JWT claims never grant store access.
 
@@ -15,6 +15,27 @@ Unknown Google users can acquire a Cognito federated profile but cannot acquire 
 application session. No Lambda trigger or runtime administrative IAM permission
 is required. Cognito native MFA does not add MFA to federated Google logins;
 Google controls that account's authentication.
+
+## Native sign-in configuration
+
+The selected flow is **password followed by an emailed verification code**, with
+optional Remember me for 30 days. The test pool requires MFA with email enabled
+and authenticator-app/TOTP disabled. It retains password as the first factor;
+passwordless email sign-in is not enabled. Google sign-in remains federated.
+
+Email verification messages use the existing SES configuration, from
+`Dashboard360 <no-reply@dashboard360.cloud>`. Code lifetime follows the app client's
+five-minute authentication session. The website redirects to Cognito's managed
+login for password/code entry; passwords and email codes never go to our backend.
+
+Account recovery is `admin_only`: users contact an administrator for password
+resets. Cognito does not permit the same email destination for both email MFA and
+self-service password recovery. The existing native test account keeps the
+password the user already chose and now uses email MFA. These settings must also
+be applied to the production pool during its separately authorized rollout.
+
+References: [AWS email MFA](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-mfa-sms-email-message.html),
+[AWS account recovery](https://docs.aws.amazon.com/cognito/latest/developerguide/managing-users-passwords.html).
 
 ## Schema and rollout modes
 
@@ -135,8 +156,9 @@ that token attributes follow [client read permissions](https://docs.aws.amazon.c
 and describes the [identities claim](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-id-token.html).
 
 Ali's native test identity is mapped to existing test user 2, retaining its viewer
-role and grants. The temporary-password flow and authenticator enrollment are
-completed by the user in Cognito. The Google project remains External/Testing;
+role and grants. Initial password setup is complete. The user enters the emailed
+verification code in Cognito to finish sign-in. No authenticator enrollment is
+required. The Google project remains External/Testing;
 finish its required branding and publication before a broader rollout.
 
 ## Operator provisioning
@@ -183,7 +205,9 @@ Cognito passwords or Google credentials.
 
 ## Before production
 
-- Finish the user's native password/MFA and Google-link browser walkthrough.
+- Finish the user's password/email-code and Google-link browser walkthrough.
+- Apply required email MFA, disabled TOTP and administrator-assisted recovery to
+  the production pool; the current changes were applied only to the test pool.
 - Apply the additive migration through a reviewed direct database connection,
   then deploy this compatible code with production credentials and pilot mode.
 - Keep client secrets and encryption keys in server-only deployment secrets.
