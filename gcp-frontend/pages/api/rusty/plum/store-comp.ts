@@ -1,4 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { proxyAuthHeaders } from "@/src/lib/api/proxyAuthHeaders";
 
 const BACKEND_ORIGIN =
   process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://backend:4001";
@@ -13,8 +14,6 @@ export default async function handler(
   }
 
   const url = `${BACKEND_ORIGIN}/api/rusty/plum/store-comp`;
-  const cookieHeader =
-    typeof req.headers.cookie === "string" ? req.headers.cookie : "";
   const contentType =
     typeof req.headers["content-type"] === "string"
       ? req.headers["content-type"]
@@ -24,7 +23,7 @@ export default async function handler(
     const upstream = await fetch(url, {
       method: "PUT",
       headers: {
-        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+        ...proxyAuthHeaders(req.headers),
         "Content-Type": contentType,
       },
       body:

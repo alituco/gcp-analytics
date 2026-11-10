@@ -481,7 +481,12 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
   const failedLookup = await fetch(legacyUrl, { headers: { Cookie: cookie } });
   assert.equal(failedLookup.status, 503);
   assert.deepEqual(await failedLookup.json(), {
-    error: "authorization_unavailable",
+    error: "Authentication temporarily unavailable",
+    code: "TEMPORARILY_UNAVAILABLE",
   });
-  assert.deepEqual(forwardedErrors, [userLookupError]);
+  assert.deepEqual(
+    forwardedErrors,
+    [],
+    "auth failures are sanitized before reaching generic error logging",
+  );
 });

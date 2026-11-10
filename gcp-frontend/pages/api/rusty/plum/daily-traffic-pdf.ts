@@ -1,4 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { proxyAuthHeaders } from "@/src/lib/api/proxyAuthHeaders";
 
 const BACKEND_ORIGIN =
   process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://backend:4001";
@@ -17,8 +18,6 @@ export default async function handler(
     typeof req.headers["content-type"] === "string"
       ? req.headers["content-type"]
       : "application/json";
-  const cookieHeader =
-    typeof req.headers.cookie === "string" ? req.headers.cookie : "";
   const body =
     typeof req.body === "string" ? req.body : JSON.stringify(req.body ?? {});
 
@@ -27,7 +26,7 @@ export default async function handler(
       method: "POST",
       headers: {
         "Content-Type": contentType,
-        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+        ...proxyAuthHeaders(req.headers),
       },
       body,
       signal: AbortSignal.timeout(600_000),

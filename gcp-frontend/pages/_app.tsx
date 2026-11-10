@@ -3,6 +3,7 @@ import ContentLayout from "@/shared/layouts-components/layout/content-layout";
 import Authenticationlayout from "@/shared/layouts-components/layout/authentication-layout";
 import type { AppPageComponent } from "@/src/lib/pages/createAuthenticatedPage";
 import type { AppProps } from "next/app";
+import { AuthAvailabilityNotice } from "@/src/lib/auth/AuthAvailabilityNotice";
 import Head from "next/head";
 import { Poppins } from "next/font/google";
 import type { ComponentType, ReactNode } from "react";
@@ -42,6 +43,7 @@ function MyApp({ Component, pageProps }: AppPropsWithLayout) {
         />
       </Head>
       <div className={appFont.className}>
+        <AuthAvailabilityNotice />
         <Layout>
           <Component {...pageProps} />
         </Layout>

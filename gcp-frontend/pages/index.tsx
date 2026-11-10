@@ -1,11 +1,15 @@
 import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
 import {
+  authErrorMessage,
+  loadAuthConfiguration,
+  type AuthConfiguration,
+} from "@/src/lib/auth/authClient";
+import {
   getAuthLandingPath,
   selectAuthenticationBrand,
   type AuthLandingUser,
 } from "@/src/lib/auth/authLanding";
-import Link from "next/link";
 import { useRouter } from "next/router";
 import React, { useEffect, useState } from "react";
 import { Form } from "react-bootstrap";
@@ -15,6 +19,8 @@ const Page = () => {
   const [err, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [authConfig, setAuthConfig] = useState<AuthConfiguration | null>(null);
+  const [configError, setConfigError] = useState(false);
 
   const [data, setData] = useState({
     email: "",
@@ -23,6 +29,31 @@ const Page = () => {
 
   const { email, password } = data;
   const router = useRouter();
+
+  useEffect(() => {
+    let cancelled = false;
+    loadAuthConfiguration()
+      .then((config) => {
+        if (!cancelled) setAuthConfig(config);
+      })
+      .catch(() => {
+        if (!cancelled) setConfigError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (router.isReady) setError(authErrorMessage(router.query.auth_error));
+  }, [router.isReady, router.query.auth_error]);
+
+  const startCognitoLogin = (provider?: "Google") => {
+    setLoading(true);
+    window.location.assign(
+      withBase(`/api/auth/cognito/login${provider ? "?provider=Google" : ""}`),
+    );
+  };
 
   const ensureSelectedBrand = async () => {
     if (typeof window === "undefined") return {};
@@ -122,16 +153,18 @@ const Page = () => {
         }),
       });
 
-      const payload = await res.json().catch(() => ({}));
-
       if (!res.ok) {
-        setError(payload?.error || "Login failed");
+        setError(
+          res.status === 401 || res.status === 403
+            ? "Unable to sign in with those credentials. Please check them and try again."
+            : "Sign-in is temporarily unavailable. Please try again shortly.",
+        );
         return;
       }
 
       await routeToDailySales();
-    } catch (e: any) {
-      setError(e?.message || "Network error");
+    } catch {
+      setError("Unable to reach the sign-in service. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -173,7 +206,7 @@ const Page = () => {
 
                 <div className="gcp-login-card-head">
                   <h2>Welcome back</h2>
-                  <p>Enter your credentials to access your account</p>
+                  <p>Sign in to access your account</p>
                 </div>
 
                 {err ? (
@@ -182,106 +215,125 @@ const Page = () => {
                   </div>
                 ) : null}
 
-                <Form onSubmit={loginWithBackend} className="gcp-login-form">
-                  <Form.Group controlId="signin-email" className="mb-3">
-                    <Form.Label
-                      className="gcp-login-field-label"
-                      style={{ color: "#E9EFF7", opacity: 1 }}
+                {configError ? (
+                  <div className="alert alert-warning" role="alert">
+                    Unable to load sign-in options. Please try again.
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary d-block mt-2"
+                      onClick={() => window.location.reload()}
                     >
-                      <span style={{ color: "#E9EFF7", opacity: 1 }}>
-                        Email address
-                      </span>
-                    </Form.Label>
-                    <input
-                      id="signin-email"
-                      className="gcp-login-input"
-                      type="email"
-                      name="email"
-                      placeholder="you@company.com"
-                      value={email}
-                      onChange={changeHandler}
-                      autoComplete="email"
-                    />
-                  </Form.Group>
+                      Retry
+                    </button>
+                  </div>
+                ) : !authConfig ? (
+                  <p role="status">Loading sign-in options...</p>
+                ) : null}
 
-                  <Form.Group controlId="signin-password" className="mb-3">
-                    <Form.Label
-                      className="gcp-login-field-label d-flex justify-content-between align-items-center"
-                      style={{ color: "#E9EFF7", opacity: 1 }}
+                {authConfig?.cognitoEnabled && (
+                  <div className="d-grid gap-3 mb-3">
+                    <button
+                      type="button"
+                      className="btn gcp-login-submit w-100"
+                      disabled={loading}
+                      onClick={() => startCognitoLogin()}
                     >
-                      <span style={{ color: "#E9EFF7", opacity: 1 }}>
-                        Password
-                      </span>
-                      <Link
-                        href="#!"
-                        className="gcp-login-inline-link"
-                        style={{ color: "#8CA2BD" }}
-                      >
-                        Forgot?
-                      </Link>
-                    </Form.Label>
-
-                    <div className="position-relative">
-                      <input
-                        id="signin-password"
-                        className="gcp-login-input gcp-login-input--password"
-                        name="password"
-                        type={passwordVisible ? "text" : "password"}
-                        value={password}
-                        onChange={changeHandler}
-                        placeholder="Enter your password"
-                        autoComplete="current-password"
-                      />
+                      {loading ? "Opening sign-in..." : "Sign in with email"}
+                    </button>
+                    {authConfig.googleEnabled && (
                       <button
                         type="button"
-                        className="gcp-login-visibility-btn"
-                        aria-label={
-                          passwordVisible ? "Hide password" : "Show password"
-                        }
-                        onClick={() => setPasswordVisible((prev) => !prev)}
+                        className="btn btn-light w-100"
+                        disabled={loading}
+                        onClick={() => startCognitoLogin("Google")}
                       >
-                        <i
-                          className={
-                            passwordVisible
-                              ? "ri-eye-line align-middle"
-                              : "ri-eye-off-line align-middle"
-                          }
-                        ></i>
+                        Continue with Google
                       </button>
-                    </div>
-                  </Form.Group>
-
-                  <div className="gcp-login-remember mb-4">
-                    <input
-                      className="form-check-input"
-                      type="checkbox"
-                      value=""
-                      id="remember-login"
-                    />
-                    <label htmlFor="remember-login">
-                      Remember me for 30 days
-                    </label>
+                    )}
+                    {authConfig.mode === "hybrid" && (
+                      <p className="gcp-login-help-text my-1">
+                        Or use your existing password below
+                      </p>
+                    )}
                   </div>
+                )}
 
-                  <button
-                    type="submit"
-                    className="btn gcp-login-submit w-100"
-                    disabled={loading}
-                  >
-                    <span>{loading ? "Signing in..." : "Sign In"}</span>
-                    <i className="ri-arrow-right-line" />
-                  </button>
-                </Form>
+                {authConfig && authConfig.mode !== "cognito" && (
+                  <Form onSubmit={loginWithBackend} className="gcp-login-form">
+                    <Form.Group controlId="signin-email" className="mb-3">
+                      <Form.Label
+                        className="gcp-login-field-label"
+                        style={{ color: "#E9EFF7", opacity: 1 }}
+                      >
+                        <span style={{ color: "#E9EFF7", opacity: 1 }}>
+                          Email address
+                        </span>
+                      </Form.Label>
+                      <input
+                        id="signin-email"
+                        className="gcp-login-input"
+                        type="email"
+                        name="email"
+                        placeholder="you@company.com"
+                        value={email}
+                        onChange={changeHandler}
+                        autoComplete="email"
+                      />
+                    </Form.Group>
+
+                    <Form.Group controlId="signin-password" className="mb-3">
+                      <Form.Label
+                        className="gcp-login-field-label d-flex justify-content-between align-items-center"
+                        style={{ color: "#E9EFF7", opacity: 1 }}
+                      >
+                        <span style={{ color: "#E9EFF7", opacity: 1 }}>
+                          Password
+                        </span>
+                      </Form.Label>
+
+                      <div className="position-relative">
+                        <input
+                          id="signin-password"
+                          className="gcp-login-input gcp-login-input--password"
+                          name="password"
+                          type={passwordVisible ? "text" : "password"}
+                          value={password}
+                          onChange={changeHandler}
+                          placeholder="Enter your password"
+                          autoComplete="current-password"
+                        />
+                        <button
+                          type="button"
+                          className="gcp-login-visibility-btn"
+                          aria-label={
+                            passwordVisible ? "Hide password" : "Show password"
+                          }
+                          onClick={() => setPasswordVisible((prev) => !prev)}
+                        >
+                          <i
+                            className={
+                              passwordVisible
+                                ? "ri-eye-line align-middle"
+                                : "ri-eye-off-line align-middle"
+                            }
+                          ></i>
+                        </button>
+                      </div>
+                    </Form.Group>
+
+                    <button
+                      type="submit"
+                      className="btn gcp-login-submit w-100"
+                      disabled={loading}
+                    >
+                      <span>{loading ? "Signing in..." : "Sign In"}</span>
+                      <i className="ri-arrow-right-line" />
+                    </button>
+                  </Form>
+                )}
 
                 <p className="gcp-login-help-text">
-                  Need help? Contact{" "}
-                  <Link
-                    href="#!"
-                    className="gcp-login-support-link"
-                    style={{ color: "#8CA2BD" }}
-                  >
-                    support
-                  </Link>
+                  Need help? Contact your administrator.
                 </p>
               </div>
             </div>

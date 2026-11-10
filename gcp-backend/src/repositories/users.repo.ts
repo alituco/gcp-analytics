@@ -3,7 +3,9 @@ import { pool } from "../config/db";
 export type DbUser = {
   id: number;
   email: string;
-  password_hash: string;
+  password_hash: string | null;
+  auth_policy?: "legacy" | "cognito";
+  legacy_auth_valid_after?: Date | string | null;
   role: string;
   franchisee_id: number | null;
   is_active: boolean;
@@ -39,7 +41,7 @@ export async function findUserById(id: number): Promise<DbUser | null> {
 export async function createUser(
   email: string,
   passwordHash: string,
-  role = "admin",
+  role: string,
 ) {
   const { rows } = await pool.query(
     `INSERT INTO users (email, password_hash, role)

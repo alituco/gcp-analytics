@@ -12,9 +12,9 @@ import SpkBadge from "@/shared/@spk-reusable-components/reusable-uielements/spk-
 import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
 import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
 import SpkListgroup from "@/shared/@spk-reusable-components/reusable-uielements/spk-listgroup";
-import { useRouter } from "next/router";
 import { clearSelectedBrand } from "@/src/lib/auth/brandSelection";
 import { withBase } from "@/src/lib/api/client";
+import { logoutRedirect } from "@/src/lib/auth/authClient";
 import {
   EMPTY_MODULE_ACCESS_CONTEXT,
   LOCAL_PREVIEW_ACCESS_CONTEXT,
@@ -44,7 +44,8 @@ const BYPASS_AUTH =
 const HEADER_THEME_SELECTOR_ENABLED = false;
 
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
-  const router = useRouter();
+  const [logoutError, setLogoutError] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [organizationName, setOrganizationName] = useState<string | null>(null);
   const [userDisplayName, setUserDisplayName] = useState<string>("User");
   const [userRole, setUserRole] = useState<string>("member");
@@ -128,18 +129,18 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
     };
   }, []);
 
-  // Handle logout
+  // The top-level navigation also clears Cognito's managed-login session.
   const handleLogout = async () => {
+    setLoggingOut(true);
+    setLogoutError(false);
     try {
-      await fetch(withBase("/api/auth/logout"), {
-        method: "POST",
-        credentials: "include",
-      });
-
+      const destination = await logoutRedirect(window.location.origin);
       clearSelectedBrand();
-      router.push("/");
-    } catch (err) {
-      console.error("Logout failed:", err);
+      window.location.assign(destination);
+    } catch {
+      setLogoutError(true);
+    } finally {
+      setLoggingOut(false);
     }
   };
 
@@ -997,6 +998,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
                 <button
                   className="dropdown-item d-flex align-items-center"
                   onClick={handleLogout}
+                  disabled={loggingOut}
                   style={{
                     background: "none",
                     border: "none",
@@ -1005,7 +1007,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
                   }}
                 >
                   <i className="fe fe-lock p-1 rounded-circle bg-primary-transparent me-2 fs-16"></i>
-                  Log Out
+                  {loggingOut ? "Logging out..." : "Log Out"}
                 </button>
               </li>
             </SpkDropdown>
@@ -1019,6 +1021,24 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
         </div>
         {/* <!-- End::main-header-container --> */}
       </header>
+      <Modal show={logoutError} onHide={() => setLogoutError(false)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title>Unable to sign out</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          We couldn't complete sign-out. Please try again.
+        </Modal.Body>
+        <Modal.Footer>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={loggingOut}
+            onClick={() => void handleLogout()}
+          >
+            Try again
+          </button>
+        </Modal.Footer>
+      </Modal>
       <Modal
         show={show}
         onHide={handleClose}
